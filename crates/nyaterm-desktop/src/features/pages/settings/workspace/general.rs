@@ -146,7 +146,7 @@ impl SettingsPanel {
                                     palette,
                                     self.content_width,
                                     t!("settings.launchAtLogin"),
-                                    Some(SharedString::from(t!("settings.launchAtLoginDesc"))),
+                                    None,
                                     settings_switch(
                                         palette,
                                         "general-launch-at-login",

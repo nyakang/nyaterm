@@ -54,17 +54,11 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("translationPreferences.description")),
-            )
             .child(settings_search_item(
                 "translationPreferences.general",
                 settings_preference_section(
                     palette,
-                    Some(t!("translationPreferences.general")),
+                    None,
                     None,
                     settings_search_item(
                         "settings.targetLanguage",
@@ -72,7 +66,7 @@ impl SettingsPanel {
                             palette,
                             self.content_width,
                             t!("settings.targetLanguage"),
-                            Some(t!("translationPreferences.targetHint").into()),
+                            None,
                             select,
                         )
                         .into_any_element(),
@@ -241,14 +235,18 @@ impl SettingsPanel {
                                             .font_weight(FontWeight(500.))
                                             .child(t!(provider.label_key())),
                                     )
-                                    .child(
-                                        div().text_xs().text_color(rgb(palette.text_muted)).child(
-                                            t!(if provider.requires_credentials() {
-                                                "translationPreferences.credentialsRequired"
-                                            } else {
-                                                "settings.noKeyRequired"
-                                            }),
-                                        ),
+                                    .when(
+                                        provider.requires_credentials() && !view.configured,
+                                        |row| {
+                                            row.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgb(palette.text_muted))
+                                                    .child(t!(
+                                                        "translationPreferences.credentialsRequired"
+                                                    )),
+                                            )
+                                        },
                                     ),
                             )
                             .child(

@@ -5,6 +5,7 @@ use rust_i18n::t;
 
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb, svg};
 use nyaterm_core::{ExistingFileBehavior, RecordingMode, RecordingRotationPolicy};
+use nyaterm_ui::presentation::forms::caption_with_help;
 use nyaterm_ui::{NyaSelectOption, NyaTooltip};
 
 use crate::features::pages::settings::panel::SettingsPanel;
@@ -111,16 +112,14 @@ impl SettingsPanel {
                             .flex_col()
                             .gap_2()
                             .child(
-                                div()
-                                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                                    .text_color(gpui::rgb(palette.text))
-                                    .child(t!("settings.recordingPathTemplate")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                    .text_color(gpui::rgb(palette.text_dimmed))
-                                    .child(t!("settings.recordingPathTemplateDesc")),
+                                caption_with_help(
+                                    palette,
+                                    "settings-recording-template-help",
+                                    t!("settings.recordingPathTemplate"),
+                                    t!("settings.recordingPathTemplateDesc"),
+                                )
+                                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                                .text_color(gpui::rgb(palette.text)),
                             )
                             .child(
                                 div()
