@@ -506,8 +506,11 @@ impl NyaTermApp {
             })
             .or_else(|| {
                 use nyaterm_transport::SessionKind;
-                matches!(session.kind, SessionKind::AdbShell | SessionKind::AdbFiles | SessionKind::AdbScreen)
-                    .then(|| resolve_connection_icon(None, "ADB"))
+                matches!(
+                    session.kind,
+                    SessionKind::AdbShell | SessionKind::AdbFiles | SessionKind::AdbScreen
+                )
+                .then(|| resolve_connection_icon(None, "ADB"))
             });
         let is_locked = self.tab_tree_is_locked(&session.id);
         let drop_target_session_id = session.id.clone();

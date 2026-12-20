@@ -28,6 +28,7 @@ impl AiPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = snapshot.chrome.palette;
+        let control_height = snapshot.chrome.metrics.text_height(CONTROL_HEIGHT, 1);
         let metrics = snapshot.chrome.metrics;
         let composer_padding = px(metrics.padding());
         let composer_gap = px(metrics.gap());
@@ -137,8 +138,8 @@ impl AiPanel {
         let mention = NyaButton::new("ai-mention-session", "@")
             .small()
             .compact()
-            .height(px(CONTROL_HEIGHT))
-            .width(px(CONTROL_HEIGHT))
+            .height(px(control_height))
+            .width(px(control_height))
             .variant(NyaButtonVariant::Ghost)
             .tooltip(t!("ai.context.addTarget"))
             .disabled(composer_disabled || snapshot.running)
@@ -509,6 +510,7 @@ impl AiPanel {
         width: Option<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let control_height = snapshot.chrome.metrics.text_height(CONTROL_HEIGHT, 1);
         let items = snapshot
             .agent_choices
             .clone()
@@ -543,9 +545,9 @@ impl AiPanel {
         };
         div()
             .debug_selector(|| "ai-agent-kind-control".to_string())
-            .h(px(CONTROL_HEIGHT))
+            .h(px(control_height))
             .min_w_0()
-            .w(width.unwrap_or(px(CONTROL_HEIGHT)))
+            .w(width.unwrap_or(px(control_height)))
             .flex_none()
             .child(
                 menu.anchor(NyaMenuAnchor::BottomLeft)
@@ -570,6 +572,7 @@ impl AiPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = snapshot.chrome.palette;
+        let control_height = snapshot.chrome.metrics.text_height(CONTROL_HEIGHT, 1);
         let mode = &snapshot.command_execution_mode;
         let icon = match mode {
             AgentCommandExecutionMode::Auto => "icons/ai/exec-auto.svg",
@@ -590,7 +593,7 @@ impl AiPanel {
             .metrics(snapshot.chrome.metrics)
             .small()
             .compact()
-            .height(px(CONTROL_HEIGHT))
+            .height(px(control_height))
             .icon(icon)
             .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
             .variant(NyaButtonVariant::Ghost)

@@ -25,6 +25,7 @@ impl NyaTermApp {
             return;
         };
         self.dismiss_command_suggestions(cx);
+        self.terminal.assist.credential_scroll = gpui::ScrollHandle::new();
         let selected_index = (matches.len() == 1).then_some(0);
         self.terminal.assist.credential_suggestions = Some(CredentialSuggestionState {
             session_id,
@@ -101,24 +102,17 @@ impl NyaTermApp {
                 self.dismiss_credential_suggestions(cx);
                 true
             }
-            "up" => {
+            "up" | "down" => {
+                let delta = if keystroke.key == "up" { -1 } else { 1 };
                 if let Some(state) = self.terminal.assist.credential_suggestions.as_mut() {
                     state.selected_index = credential_suggestion_step_selection(
                         state.selected_index,
                         state.matches.len(),
-                        -1,
+                        delta,
                     );
-                    cx.notify();
-                }
-                true
-            }
-            "down" => {
-                if let Some(state) = self.terminal.assist.credential_suggestions.as_mut() {
-                    state.selected_index = credential_suggestion_step_selection(
-                        state.selected_index,
-                        state.matches.len(),
-                        1,
-                    );
+                    if let Some(index) = state.selected_index {
+                        self.terminal.assist.credential_scroll.scroll_to_item(index);
+                    }
                     cx.notify();
                 }
                 true

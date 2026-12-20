@@ -4,7 +4,6 @@ use std::borrow::Cow;
 
 use super::{
     TAB_ACTIONS_MENU_WIDTH, TabActionMenuGroup, TabActionPolicy, clamp_tab_actions_position,
-    tab_actions_menu_visible_height,
 };
 use crate::features::NyaTermApp;
 use crate::features::view_widgets::{tab_menu_icon, tab_menu_separator};
@@ -149,7 +148,7 @@ impl NyaTermApp {
                 .iter()
                 .map(|target| (target.workspace_id, target.ordinal)),
         );
-        let menu_visible_height = tab_actions_menu_visible_height(policy, viewport_h);
+        let max_height = px((viewport_h - 16.).max(0.));
         let font = self.gpui_ui_font().font();
         let menu_rows = |min_width| SessionMenuRows {
             fitted: FittedMenuRows::new(
@@ -248,7 +247,7 @@ impl NyaTermApp {
             .map(|submenu| {
             let mut submenu_rows = menu_rows(if submenu == TabActionsSubmenu::Color { 160. } else { 240. });
             let mut panel = div()
-                .max_h(px((viewport_h - 16.).max(80.)))
+                .max_h((max_height - FittedMenuRows::BORDER * 2.).max(px(0.)))
                 .overflow_y_scrollbar()
                 .p(FittedMenuRows::PADDING)
                 .flex()
@@ -490,7 +489,7 @@ impl NyaTermApp {
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         div()
-                            .max_h(px((menu_visible_height - 8.).max(0.)))
+                            .max_h((max_height - FittedMenuRows::frame_height(window)).max(px(0.)))
                             .overflow_y_scrollbar()
                             .flex()
                             .flex_col()
@@ -563,7 +562,7 @@ impl NyaTermApp {
                                     this.copy_session_name(&copy_name_session_id, cx);
                                 }),
                             ))
-                            .child(tab_menu_separator(palette))
+                            .child(rows.fitted.separator())
                             .when(support.session_spawn, |this| {
                                 this.child(rows.enabled_item(
                                     "tab-ctx-duplicate",
@@ -793,7 +792,7 @@ impl NyaTermApp {
                                 ))
                             })
                             .when(show_session_group, |this| {
-                                this.child(tab_menu_separator(palette))
+                                this.child(rows.fitted.separator())
                             })
                             .child(tab_actions_submenu_host(
                                 "tab-actions-move-window-submenu",
@@ -837,9 +836,7 @@ impl NyaTermApp {
                                     }),
                                 ))
                             })
-                            .when(show_split_group, |this| {
-                                this.child(tab_menu_separator(palette))
-                            })
+                            .when(show_split_group, |this| this.child(rows.fitted.separator()))
                             .when(support.split, |this| {
                                 this.child(rows.enabled_item(
                                     "tab-ctx-split-h",
@@ -905,7 +902,7 @@ impl NyaTermApp {
                                     }),
                                 ))
                             })
-                            .child(tab_menu_separator(palette))
+                            .child(rows.fitted.separator())
                             .child(rows.enabled_item(
                                 "tab-ctx-close",
                                 t!("tabCtx.close"),
@@ -971,19 +968,18 @@ impl NyaTermApp {
                     )
                     .map(|menu| {
                         let width = f32::from(rows.fitted.width());
-                        let (x, y) = if let Some((x, y)) = self.session.dialog_tab_actions_anchor()
-                        {
-                            clamp_tab_actions_position(
-                                x,
-                                y,
-                                width,
-                                menu_visible_height,
-                                viewport_w,
-                                viewport_h,
-                            )
-                        } else {
-                            (((viewport_w - width) * 0.5).max(8.), 74.)
-                        };
+                        let (x, y) = self
+                            .session
+                            .dialog_tab_actions_anchor()
+                            .unwrap_or(((viewport_w - width) * 0.5, 74.));
+                        let (x, y) = clamp_tab_actions_position(
+                            x,
+                            y,
+                            width,
+                            rows.fitted.height().min(max_height).into(),
+                            viewport_w,
+                            viewport_h,
+                        );
                         menu.left(px(x)).top(px(y)).w(px(width))
                     }),
             )
@@ -1017,7 +1013,7 @@ fn tab_actions_submenu_host(
         trigger
     };
     div()
-        .h(gpui::rems(1.875))
+        .h(FittedMenuRows::ROW_HEIGHT)
         .w_full()
         .flex_none()
         .child(hosted)

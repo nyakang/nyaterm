@@ -21,9 +21,7 @@ use nyaterm_core::{
     McpTerminalDisplayMode, RecordingMode, RecordingRotationPolicy, RiskLevel,
 };
 use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
-use nyaterm_ui::{
-    NYA_FORM_CONTROL_HEIGHT_PX, NyaSelect, NyaSelectEvent, NyaSelectOption, NyaSelectState,
-};
+use nyaterm_ui::{NyaSelect, NyaSelectEvent, NyaSelectOption, NyaSelectState};
 use std::collections::HashMap;
 
 pub(in crate::features) const FOLLOW_UI_THEME_VALUE: &str = "__nya_follow_ui_theme__";
@@ -234,7 +232,7 @@ impl NyaTermApp {
         div()
             .id(id)
             .w_full()
-            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+            .h(px(self.effective_ui_metrics().form_control_height()))
             .child(NyaSelect::new(&select))
     }
 

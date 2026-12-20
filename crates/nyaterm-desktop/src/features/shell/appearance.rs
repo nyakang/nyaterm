@@ -788,6 +788,10 @@ impl NyaTermApp {
             return;
         }
         self.sync_component_theme(cx);
+        // Snapshots carry their own metrics even when the panel is hidden.
+        self.defer_connection_panel_snapshot_flush(cx);
+        self.defer_remote_panel_snapshot_flush(cx);
+        self.defer_ai_panel_snapshot_flush(cx);
         self.defer_transfer_panel_snapshot_flush(cx);
         self.save_appearance_settings(cx);
     }
