@@ -1,5 +1,5 @@
 use crate::features::NyaTermApp;
-use crate::features::terminal::ai_execution::AutomatedCommand;
+use crate::features::terminal::ai_execution::{AutomatedCommand, CommandDisplay};
 use crate::models::recording::ExecutionRecordingEvent;
 use crate::terminal::{
     TerminalKeyMode, terminal_key_bytes_with_mode, terminal_key_release_bytes_with_mode,
@@ -12,26 +12,40 @@ use nyaterm_core::{
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
-fn visible_command_echo(command: &str, sensitive: bool) -> Option<String> {
+fn visible_command_echo(command: &str, sensitive: bool, display: CommandDisplay) -> Option<String> {
     if !nyaterm_core::completion::privacy::automatic_command_may_be_retained(command, sensitive) {
         return None;
     }
     let command = command.replace("\r\n", "\n").replace('\r', "\n");
+    let prefix = match display {
+        CommandDisplay::Silent => return None,
+        CommandDisplay::Inline => "[AI] ",
+        CommandDisplay::BackgroundSsh => "[AI:SSH] ",
+    };
     Some(format!(
-        "[AI] {}",
-        command.trim_end_matches('\n').replace('\n', "\n[AI] ")
+        "{prefix}{}",
+        command
+            .trim_end_matches('\n')
+            .replace('\n', &format!("\n{prefix}"))
     ))
 }
 
 #[test]
 fn visible_command_echo_retains_lines_but_excludes_sensitive_commands_and_controls() {
     assert_eq!(
-        visible_command_echo("pwd\r\nid\n", false).as_deref(),
+        visible_command_echo("pwd\r\nid\n", false, CommandDisplay::Inline).as_deref(),
         Some("[AI] pwd\n[AI] id")
     );
-    assert!(visible_command_echo("pwd", true).is_none());
-    assert!(visible_command_echo("curl -u example:fixture localhost", false).is_none());
-    assert!(visible_command_echo("echo \x1b[2J", false).is_none());
+    assert!(visible_command_echo("pwd", true, CommandDisplay::Inline).is_none());
+    assert!(
+        visible_command_echo(
+            "curl -u example:fixture localhost",
+            false,
+            CommandDisplay::Inline
+        )
+        .is_none()
+    );
+    assert!(visible_command_echo("echo \x1b[2J", false, CommandDisplay::Inline).is_none());
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1215,6 +1229,9 @@ impl NyaTermApp {
         command: Option<AutomatedCommand<'_>>,
     ) -> Result<(), String> {
         self.ensure_terminal_input_allowed(session_id)?;
+        if self.terminal.has_unsubmitted_input(session_id) {
+            return Err("The terminal has unfinished input. No bytes were sent.".into());
+        }
         if self.script_owns_terminal(session_id) {
             return Err("A script owns this terminal".into());
         }
@@ -1287,14 +1304,14 @@ impl NyaTermApp {
         command: AutomatedCommand<'_>,
     ) {
         let policy = self.recording.writer().capture_policy(session_id);
-        if policy.mode == nyaterm_recording::recording::RecordingMode::Raw {
+        if policy.mode != nyaterm_recording::recording::RecordingMode::Transcript {
             return;
         }
         let sensitive = self.recording_input_is_sensitive(session_id);
         // The terminal adds the command separately. Mirror only the command shown in
         // the AI block, without recording the wrapper, preview or terminal styling.
-        let command = if command.visible {
-            visible_command_echo(command.text, sensitive)
+        let command = if command.display != CommandDisplay::Silent {
+            visible_command_echo(command.text, sensitive, command.display)
         } else {
             (policy.include_input && !sensitive).then(|| command.text.to_owned())
         };
@@ -1398,6 +1415,9 @@ impl NyaTermApp {
             self.record_terminal_session_write_failure(session_id, "input", &error);
             return Err(error.into());
         }
+        if command.is_none() {
+            self.terminal.editing.note_accepted_input(session_id, bytes);
+        }
         self.invalidate_terminal_shell_evidence_after_input(session_id, bytes);
         if !bytes.is_empty() {
             self.terminal.cancel_pending_automatic_input(session_id);
@@ -1494,6 +1514,7 @@ impl NyaTermApp {
             self.record_terminal_session_write_failure(session_id, "raw input", &error);
             return Err(error.into());
         }
+        self.terminal.editing.note_accepted_input(session_id, bytes);
         self.invalidate_terminal_shell_evidence_after_input(session_id, bytes);
         if !bytes.is_empty() {
             self.terminal.cancel_pending_automatic_input(session_id);
@@ -1700,6 +1721,9 @@ impl NyaTermApp {
             self.record_terminal_session_write_failure(session_id, "framed input", &error);
             return Err(error);
         }
+        self.terminal
+            .editing
+            .note_accepted_input(session_id, wire_bytes);
         self.invalidate_terminal_shell_evidence_after_input(session_id, wire_bytes);
         if !wire_bytes.is_empty() {
             self.terminal.cancel_pending_automatic_input(session_id);

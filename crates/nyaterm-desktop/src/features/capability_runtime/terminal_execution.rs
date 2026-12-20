@@ -3,7 +3,7 @@ use crate::features::NyaTermApp;
 use crate::features::mcp::server::rpc_failure;
 use crate::features::runtime_jobs::await_blocking_result;
 use crate::features::terminal::ai_execution::{
-    AutomatedCommand, TerminalExecutionEvent, TerminalExecutionStatus,
+    AutomatedCommand, CommandDisplay, TerminalExecutionEvent, TerminalExecutionStatus,
 };
 use crate::models::SessionLaunchConfig;
 use crate::models::recording::ExecutionRecordingEvent;
@@ -1150,6 +1150,14 @@ impl NyaTermApp {
             );
             return;
         }
+        if !request.policy.background && self.terminal.has_unsubmitted_input(&request.session_id) {
+            self.reject_terminal_execution(
+                request,
+                "target_busy",
+                "Unfinished terminal input is protected. No command was sent. Wait for the user to clear the line or use terminal_start with backend ssh_exec if an independent SSH shell is appropriate.",
+            );
+            return;
+        }
         let profile =
             self.terminal_execution_profile(&request.session_id, request.policy.background);
         if !request.policy.background
@@ -1350,6 +1358,8 @@ impl NyaTermApp {
                 .insert(capture_marker_id, job);
         }
         task.raw_capture = raw_capture;
+        let step_index = task.step_index;
+        let max_lines = task.request.policy.max_lines;
         let cancellation = self.mcp.capabilities.terminal_executions.tasks[&session_id]
             .worker_cancellation
             .clone();
@@ -1360,11 +1370,19 @@ impl NyaTermApp {
         self.sync_session_event_bridge_session_policy(&session_id);
         self.ensure_terminal_execution_clock(cx);
         if let Some(target) = target {
+            let display = if show_command && matches!(target, BackgroundTerminalTarget::Ssh(_)) {
+                if let Some(job) = self.mcp.capabilities.terminal_executions.jobs.get_mut(&id) {
+                    job.enable_background_presentation(max_lines, step_index);
+                }
+                CommandDisplay::BackgroundSsh
+            } else {
+                CommandDisplay::Silent
+            };
             self.record_automated_terminal_command(
                 &session_id,
                 AutomatedCommand {
                     text: &command,
-                    visible: false,
+                    display,
                 },
             );
             let task = self
@@ -1435,7 +1453,11 @@ impl NyaTermApp {
         } else {
             let recorded_command = wrapped.as_ref().map(|_| AutomatedCommand {
                 text: &command,
-                visible: show_command,
+                display: if show_command {
+                    CommandDisplay::Inline
+                } else {
+                    CommandDisplay::Silent
+                },
             });
             let input = wrapped.unwrap_or_else(|| format!("{command}\r"));
             // Automatic input never broadcasts or learns completion history.
@@ -1552,6 +1574,16 @@ impl NyaTermApp {
         }
         if let Some(event) = completion.event {
             self.present_terminal_execution(event);
+        }
+        if let Some(event) = self
+            .mcp
+            .capabilities
+            .terminal_executions
+            .jobs
+            .get_mut(id)
+            .and_then(|job| job.take_background_result(id))
+        {
+            self.present_background_ssh(event);
         }
         let _ = completion.reply.send(completion.result);
         self.sync_session_event_bridge_session_policy(session_id);
