@@ -368,17 +368,23 @@
   "{major}.x（{minimum} 及以上）": {
     "message": "{major}.x ({minimum} or later)"
   },
-  "组件": {
-    "message": "Component"
+  "搜索组件和扩展": {
+    "message": "Search components and extensions"
   },
-  "版本": {
-    "message": "Version"
+  "没有与“{query}”匹配的组件或扩展。": {
+    "message": "No component or extension matches “{query}”."
   },
-  "查看离线安装包": {
-    "message": "See offline packages"
+  "安装说明": {
+    "message": "Installation guide"
   },
-  "各组件最新版本的 ZIP 包，请选择与目标设备的系统和架构一致的一项。": {
-    "message": "The latest ZIP package of each component. Pick the one that matches the operating system and architecture of the target device."
+  "关闭": {
+    "message": "Close"
+  },
+  "申请的能力": {
+    "message": "Requested capabilities"
+  },
+  "下载与目标设备的系统和架构一致的 ZIP，再在应用的“插件”中导入。应用会校验官方签名。": {
+    "message": "Download the ZIP that matches the operating system and architecture of the target device, then import it under Plugins in the app. The app verifies the official signature."
   },
   "读取中…": {
     "message": "Loading…"
@@ -401,27 +407,6 @@
   "官方扩展目录目前还没有上架扩展。目录更新后，这里和应用内的“发现”会同步显示。": {
     "message": "The official catalog has no published extensions yet. Once it is updated, they will appear here and under Discover in the app."
   },
-  "发布者": {
-    "message": "Publisher"
-  },
-  "在应用内安装": {
-    "message": "Install in the app"
-  },
-  "打开应用中的“插件”，在“官方组件”里选择需要的组件并安装，可以查看下载进度或随时取消。": {
-    "message": "Open Plugins in the app, pick the component you need under Official Components, and install it. You can watch the download progress or cancel at any time."
-  },
-  "或者等到用时再装": {
-    "message": "Or install when you need it"
-  },
-  "第一次使用需要组件的功能时，NyaTerm 会先询问是否下载；安装完成后继续刚才仍然有效的连接。": {
-    "message": "The first time you use a feature that needs a component, NyaTerm asks before downloading it, then resumes the connection you started if it is still valid."
-  },
-  "离线环境": {
-    "message": "Offline environments"
-  },
-  "在能联网的设备上下载与目标平台对应的组件 ZIP，再用“从文件导入组件”安装。应用会校验官方签名，校验失败的包不会被安装。": {
-    "message": "Download the component ZIP for the target platform on a connected device, then install it with Import Component from File. The app verifies the official signature and refuses packages that fail the check."
-  },
   "插件": {
     "message": "Plugins"
   },
@@ -431,26 +416,23 @@
   "需要时再安装的组件与扩展": {
     "message": "Components and extensions, installed when you need them"
   },
-  "NyaTerm 的主安装包只包含应用本身和 MCP helper。远程桌面、Android、X11 和浏览器等能力以官方签名的原生组件提供，按需安装；WASM 扩展则在受限的权限范围内为工作区增加新动作。": {
-    "message": "The main NyaTerm installer contains only the application and the MCP helper. Remote desktop, Android, X11, and the browser are delivered as officially signed native components that you install on demand, while WASM extensions add new actions to the workspace within a restricted set of permissions."
+  "主安装包只含应用本身，远程桌面、Android、X11 等能力按需安装。": {
+    "message": "The main installer contains only the app. Remote desktop, Android, X11, and more are installed on demand."
   },
   "官方原生组件": {
     "message": "Official native components"
   },
-  "每个组件独立发布和更新，与应用版本解耦。兼容的已安装版本会在应用升级后保留，更新由你手动执行，也可以回退到上一个组件版本。": {
-    "message": "Each component is released and updated on its own, independent of the application version. A compatible installed version is kept when the app is upgraded; you update it manually and can roll back to the previous component version."
+  "独立于应用版本发布，带官方签名。在应用的“插件”中安装，或在第一次用到时按提示下载。": {
+    "message": "Released independently of the app and officially signed. Install them under Plugins in the app, or accept the download prompt the first time a feature needs one."
   },
-  "暂时无法读取组件版本信息，上面显示的是固定说明；实际可用版本以应用内的“插件”为准。": {
-    "message": "Component version information cannot be loaded right now, so the cards above show fixed descriptions. Plugins in the app lists the versions that are actually available."
-  },
-  "安装文档中的“按需安装原生组件”": {
-    "message": "“Installing native components on demand” in the installation guide"
+  "暂时无法读取组件版本信息，实际可用版本以应用内的“插件”为准。": {
+    "message": "Component version information cannot be loaded right now. Plugins in the app lists the versions that are actually available."
   },
   "WASM 扩展": {
     "message": "WASM extensions"
   },
-  "扩展使用 v2 清单声明自己需要的能力。每项能力都要由你针对具体范围授权，例如某个网站、某个目录、某个本地程序或某条连接，并且可以随时撤销。官方目录中的发布包带有独立签名，安装前会校验。": {
-    "message": "An extension declares the capabilities it needs in a v2 manifest. You grant each capability for a specific scope, such as one website, one directory, one local program, or one connection, and can revoke it at any time. Packages in the official catalog carry a detached signature that is verified before installation."
+  "扩展声明自己需要的能力，每项能力由你按具体范围授权，可以随时撤销；官方目录中的发布包在安装前校验签名。": {
+    "message": "An extension declares the capabilities it needs. You grant each one for a specific scope and can revoke it at any time; packages in the official catalog are signature-verified before installation."
   },
   "扩展可以申请的能力": {
     "message": "Capabilities an extension can request"
