@@ -20,165 +20,11 @@
   line-height: 1.75;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
-  gap: 1rem;
-}
-
-/* Seven components in category order: three remote desktop cards on the first
-   row, then the device and display pairs. */
-@media (min-width: 997px) {
-  .componentGrid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-
-  .componentGrid > * {
-    grid-column: span 3;
-  }
-
-  .componentGrid > :nth-child(-n + 3) {
-    grid-column: span 2;
-  }
-}
-
-@media (min-width: 1440px) {
-  .componentGrid {
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-  }
-
-  .componentGrid > :nth-child(-n + 3) {
-    grid-column: span 4;
-  }
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 1.25rem;
-  border: 1px solid var(--ifm-toc-border-color);
-  border-radius: 8px;
-  background: var(--ifm-background-surface-color);
-}
-
-.cardHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.cardTitle {
-  margin: 0;
-  font-size: 1.1rem;
-}
-
-.category {
-  flex: none;
-  padding: 0.1rem 0.55rem;
-  border-radius: 999px;
-  background: rgba(37, 99, 235, 0.1);
-  color: var(--ifm-color-primary);
-  font-size: 0.72rem;
-  font-weight: 700;
-  line-height: 1.6;
-}
-
-[data-theme='dark'] .category {
-  background: rgba(125, 183, 255, 0.14);
-}
-
-.cardBody {
-  margin: 0;
-  color: var(--ifm-color-emphasis-800);
-  line-height: 1.65;
-}
-
-.cardNote {
-  margin: 0;
-  color: var(--ifm-color-emphasis-600);
-  font-size: 0.85rem;
-  line-height: 1.6;
-}
-
-.facts {
-  display: grid;
-  gap: 0.35rem;
-  margin: auto 0 0;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--ifm-toc-border-color);
-  font-size: 0.85rem;
-}
-
-.facts > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.facts dt {
-  color: var(--ifm-color-emphasis-600);
-  font-weight: 400;
-}
-
-.facts dd {
-  margin: 0;
-  color: var(--ifm-color-emphasis-800);
-  font-family: var(--ifm-font-family-monospace);
-  font-size: 0.8rem;
-  text-align: right;
-}
-
-.packages {
-  font-size: 0.85rem;
-}
-
-.packages summary {
-  color: var(--ifm-color-primary);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.packages ul {
-  display: grid;
-  gap: 0.3rem;
-  margin: 0.6rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.packages li {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.packages li span {
-  flex: none;
-  color: var(--ifm-color-emphasis-600);
-  font-variant-numeric: tabular-nums;
-}
-
-.cardLink {
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.catalogState {
-  margin: 1.25rem 0 0;
-  padding: 1rem 1.25rem;
-  border: 1px dashed var(--ifm-toc-border-color);
-  border-radius: 8px;
-  color: var(--ifm-color-emphasis-700);
-  line-height: 1.65;
-}
-
 .steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1rem;
-  margin: 2.5rem 0 0;
+  margin: 0 0 2.75rem;
   padding: 0;
   counter-reset: step;
   list-style: none;
@@ -187,6 +33,7 @@
 .steps li {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 0.4rem;
   padding-top: 0.9rem;
   border-top: 2px solid var(--ifm-toc-border-color);
@@ -206,21 +53,334 @@
   line-height: 1.7;
 }
 
-.footnote {
-  margin: 1.5rem 0 0;
-  font-size: 0.9rem;
+.steps a {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.groups {
+  display: grid;
+  gap: 2rem;
+}
+
+.groupTitle {
+  margin-bottom: 0.75rem;
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.95rem;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+  gap: 1rem;
+}
+
+/* Every category shares one column count, so cards keep the same width from
+   one category to the next. */
+.componentGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  border: 1px solid var(--ifm-toc-border-color);
+  border-radius: 8px;
+  background: var(--ifm-background-surface-color);
+  scroll-margin-top: calc(var(--ifm-navbar-height) + 1rem);
+}
+
+.card:target {
+  border-color: var(--ifm-color-primary);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 1.6rem;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.badge {
+  flex: none;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--ifm-color-primary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+
+[data-theme='dark'] .badge {
+  background: rgba(125, 183, 255, 0.14);
+}
+
+.skeleton {
+  display: inline-block;
+  width: 7rem;
+  height: 0.75rem;
+  border-radius: 4px;
+  background: var(--ifm-color-emphasis-300);
+  vertical-align: middle;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.badgeSkeleton {
+  flex: none;
+  width: 3.1rem;
+  height: 1.35rem;
+  border-radius: 999px;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+.cardBody {
+  margin: 0;
+  color: var(--ifm-color-emphasis-800);
+  line-height: 1.65;
+}
+
+.cardNote {
+  margin: 0;
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+
+/* The facts and the link row are the last two children of every component
+   card, so they line up across a row whatever the description length. */
+.facts {
+  display: grid;
+  gap: 0.35rem;
+  margin: auto 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--ifm-toc-border-color);
+  font-size: 0.85rem;
+}
+
+.facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.facts dt {
+  color: var(--ifm-color-emphasis-700);
+  font-weight: 400;
+}
+
+.facts dd {
+  margin: 0;
+  color: var(--ifm-color-emphasis-800);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.platforms {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.platformOff {
+  color: var(--ifm-color-emphasis-500);
+  text-decoration: line-through;
+}
+
+.cardLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.offlineLink {
+  margin-left: auto;
+  color: var(--ifm-color-emphasis-700);
+  font-weight: 400;
+}
+
+.offline {
+  margin-top: 3rem;
+}
+
+.offlineLead {
+  margin: -0.4rem 0 1rem;
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.925rem;
+  line-height: 1.7;
+}
+
+.offlineFrame {
+  overflow: hidden;
+  border: 1px solid var(--ifm-toc-border-color);
+  border-radius: 8px;
+  background: var(--ifm-background-surface-color);
+}
+
+/* Infima styles every table as a striped, bordered, block-level scroller. */
+.offlineTable {
+  --ifm-table-stripe-background: transparent;
+  --ifm-table-background: transparent;
+  --ifm-table-head-background: transparent;
+  --ifm-table-border-color: var(--ifm-toc-border-color);
+  display: table;
+  width: 100%;
+  margin: 0;
+  overflow: visible;
+  font-size: 0.875rem;
+}
+
+.offlineTable thead tr {
+  border-top: 0;
+  border-bottom-width: 1px;
+}
+
+.offlineTable tbody tr {
+  border-top: 1px solid var(--ifm-toc-border-color);
+  scroll-margin-top: calc(var(--ifm-navbar-height) + 1rem);
+}
+
+.offlineTable tbody tr:first-child {
+  border-top: 0;
+}
+
+.offlineTable tbody tr:target {
+  background: rgba(37, 99, 235, 0.07);
+}
+
+[data-theme='dark'] .offlineTable tbody tr:target {
+  background: rgba(125, 183, 255, 0.09);
+}
+
+.offlineTable th,
+.offlineTable td {
+  padding: 0.8rem 1.25rem;
+  border: 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.offlineTable thead th {
+  padding-top: 0.65rem;
+  padding-bottom: 0.65rem;
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.offlineTable tbody th {
+  color: var(--ifm-heading-color);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.offlineTable .offlineVersion {
+  color: var(--ifm-color-emphasis-700);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.offlineTable .offlineEmpty {
+  color: var(--ifm-color-emphasis-500);
+}
+
+.packageList {
+  display: grid;
+  gap: 0.3rem;
+  max-width: 15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.packageList li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.packageList span {
+  flex: none;
+  color: var(--ifm-color-emphasis-700);
+  font-variant-numeric: tabular-nums;
+}
+
+.catalogState {
+  margin: 0;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--ifm-color-emphasis-300);
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.925rem;
+  line-height: 1.7;
 }
 
 .split {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2.5rem;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 3rem;
   margin-top: 2.5rem;
 }
 
 .subTitle {
   margin-bottom: 0.9rem;
   font-size: 1.05rem;
+}
+
+.capabilities {
+  margin: 0;
+  padding: 0;
+  columns: 2;
+  column-gap: 2rem;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.capabilities li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.1rem 0.75rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--ifm-toc-border-color);
+  color: var(--ifm-color-emphasis-800);
+  break-inside: avoid;
+}
+
+.capabilities code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.75rem;
 }
 
 .chips {
@@ -262,7 +422,73 @@
     grid-template-columns: 1fr;
   }
 
+  .split {
+    gap: 2.5rem;
+  }
+
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  }
+
+  .componentGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .componentGrid {
+    grid-template-columns: 1fr;
+  }
+
+  /* Each component becomes a block: name and version on one line, then one
+     labelled package list per supported platform. */
+  .offlineTable,
+  .offlineTable tbody,
+  .offlineTable td,
+  .offlineTable th {
+    display: block;
+  }
+
+  .offlineTable thead {
+    display: none;
+  }
+
+  .offlineTable tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.6rem 1rem;
+    padding: 0.9rem 1.25rem;
+  }
+
+  .offlineTable tbody th,
+  .offlineTable tbody td {
+    padding: 0;
+  }
+
+  .offlineTable td[data-label] {
+    grid-column: 1 / -1;
+  }
+
+  .offlineTable td[data-label]::before {
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--ifm-color-emphasis-700);
+    content: attr(data-label);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .offlineTable .offlineEmpty {
+    display: none;
+  }
+
+  .packageList {
+    max-width: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .capabilities {
+    columns: 1;
   }
 }

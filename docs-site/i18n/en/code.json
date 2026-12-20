@@ -359,8 +359,26 @@
   "显示工具面板": {
     "message": "Show a tool panel"
   },
-  "最新版本": {
-    "message": "Latest version"
+  "{platform}：不支持": {
+    "message": "{platform}: not supported"
+  },
+  "{minimum} 及以上": {
+    "message": "{minimum} or later"
+  },
+  "{major}.x（{minimum} 及以上）": {
+    "message": "{major}.x ({minimum} or later)"
+  },
+  "组件": {
+    "message": "Component"
+  },
+  "版本": {
+    "message": "Version"
+  },
+  "查看离线安装包": {
+    "message": "See offline packages"
+  },
+  "各组件最新版本的 ZIP 包，请选择与目标设备的系统和架构一致的一项。": {
+    "message": "The latest ZIP package of each component. Pick the one that matches the operating system and architecture of the target device."
   },
   "读取中…": {
     "message": "Loading…"
