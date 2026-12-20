@@ -296,7 +296,8 @@
       "updated_at": "local",
       "created_at": "local",
       "use_count": "local",
-      "sort_order": "portable:sort_order"
+      "sort_order": "portable:sort_order",
+      "shortcut": "portable:shortcut"
     }
   },
   "QuickCommandCategory": {
@@ -376,6 +377,8 @@
       "terminal_font_weight_bold": "conditional:preference",
       "bold_default_foreground": "local",
       "font_smoothing": "local",
+      "default_local_shell": "local",
+      "default_local_shell_args": "secret",
       "x11_display": "local",
       "x11_mode": "local",
       "x11_clipboard": "local",
