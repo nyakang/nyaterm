@@ -151,6 +151,182 @@ fn start_execution_recording(
 }
 
 #[gpui::test]
+fn unfinished_input_blocks_all_inline_callers_until_the_user_clears_the_line(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::models::SessionLaunchConfig;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::models::connection::AiExecutionProfile;
+    use nyaterm_transport::TelnetSessionConfig;
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    cx.executor().allow_parking();
+    let dir = TestConfigDir::new("nyaterm-draft-guard");
+    let app = app_with_visible_local_session(cx, dir.path(), "other");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = TelnetSessionConfig {
+        host: "127.0.0.1".into(),
+        port: listener.local_addr().unwrap().port(),
+        raw_tcp: true,
+        ..Default::default()
+    };
+    let (manager, id) = cx.update_entity(&app, |app, _| {
+        let manager = app.session.manager_handle();
+        let info = manager.create_telnet_session(config.clone()).unwrap();
+        let mut metadata = app.session.metadata("other").unwrap().clone();
+        metadata.launch_config = SessionLaunchConfig::Telnet(config);
+        metadata.ai_execution_profile = AiExecutionProfile::Posix;
+        app.session.register_session_metadata(&info.id, metadata);
+        app.terminal
+            .seed_session_view(info.id.clone(), String::new(), "UTF-8");
+        (manager, info.id)
+    });
+    let (mut stream, _) = listener.accept().unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    cx.update_entity(&app, |app, cx| {
+        app.write_session_input_recorded(&id, b"draft").unwrap();
+        app.terminal.invalidate_shell_editing_session(&id);
+        assert!(app.terminal.has_unsubmitted_input(&id));
+        assert!(!app.terminal.has_unsubmitted_input("other"));
+        for (i, (mcp, asynchronous)) in [(false, false), (true, false), (true, true)]
+            .into_iter()
+            .enumerate()
+        {
+            let (mut request, mut rx) =
+                execution_request(&format!("draft-{i}"), "agent", &id, false);
+            request.mcp_owned = mcp;
+            request.async_job = asynchronous;
+            app.start_terminal_execution(request, cx);
+            assert_eq!(rx.try_recv().unwrap().unwrap_err().code, "target_busy");
+            assert!(!app.mcp.capabilities.terminal_executions.busy(&id));
+        }
+        assert!(
+            app.write_automated_terminal_input(&id, b"pwd\r", None)
+                .is_err()
+        );
+        app.write_session_input_recorded(&id, b"-more\x03").unwrap();
+        assert!(!app.terminal.has_unsubmitted_input(&id));
+        app.write_session_wire_input_recorded_as(&id, b"\x1b[200~a\n\x1b[201~", b"a\n")
+            .unwrap();
+        assert!(app.terminal.has_unsubmitted_input(&id));
+        app.write_session_input_recorded(&id, b"\r").unwrap();
+        assert!(!app.terminal.has_unsubmitted_input(&id));
+    });
+    // The test transport normalizes the pasted newline to its default Enter (CR).
+    let expected = b"draft-more\x03\x1b[200~a\r\x1b[201~\r";
+    let mut actual = vec![0; expected.len()];
+    stream.read_exact(&mut actual).unwrap();
+    assert_eq!(actual, expected);
+    manager.close(&id).unwrap();
+}
+
+#[gpui::test]
+fn background_ssh_preserves_draft_records_full_stream_once_and_keeps_poll_output(
+    cx: &mut gpui::TestAppContext,
+) {
+    use super::jobs::TerminalJob;
+    use crate::features::terminal::ai_execution::{AutomatedCommand, CommandDisplay};
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_recording::recording::RecordingMode;
+    use nyaterm_transport::ssh_execution::streaming::SshExecEvent;
+    cx.executor().allow_parking();
+    let dir = TestConfigDir::new("nyaterm-background-ssh-interleaved");
+    for (i, (mode, input, visible)) in [
+        (RecordingMode::Transcript, false, true),
+        (RecordingMode::Transcript, true, true),
+        (RecordingMode::Transcript, false, false),
+        (RecordingMode::Raw, false, true),
+        (RecordingMode::Asciicast, false, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let app = app_with_visible_ssh_session(cx, dir.path(), "ssh");
+        let path = dir.path().join(format!("case-{i}.log"));
+        let screen = cx.update_entity(&app, |app, cx| {
+            app.terminal
+                .seed_session_view("ssh".into(), String::new(), "UTF-8");
+            start_execution_recording(app, "ssh", &path, mode, input);
+            app.observe_recording_prompt_output("ssh", "$ ");
+            app.submit_terminal_decoded_output("ssh", "host$ part".into());
+            let (mut request, _reply) = execution_request("ssh-job", "codex", "ssh", true);
+            request.command = "pwd".into();
+            let mut job = TerminalJob::from_request(&request);
+            job.enable_background_presentation(u16::from(visible), 0);
+            let (tx, rx) = tokio::sync::mpsc::channel(10);
+            job.receiver = Some(rx);
+            app.mcp
+                .capabilities
+                .terminal_executions
+                .jobs
+                .insert("ssh-job".into(), job);
+            app.record_automated_terminal_command(
+                "ssh",
+                AutomatedCommand {
+                    text: &request.command,
+                    display: if visible {
+                        CommandDisplay::BackgroundSsh
+                    } else {
+                        CommandDisplay::Silent
+                    },
+                },
+            );
+            tx.try_send(SshExecEvent::Started).unwrap();
+            tx.try_send(SshExecEvent::Output {
+                data: b"first\x1b]2;hide".to_vec(),
+                stderr: false,
+            })
+            .unwrap();
+            app.poll_terminal_jobs(cx);
+            tx.try_send(SshExecEvent::Output {
+                data: b"me\x07\nsecond".to_vec(),
+                stderr: true,
+            })
+            .unwrap();
+            tx.try_send(SshExecEvent::ExitStatus(0)).unwrap();
+            tx.try_send(SshExecEvent::Finished {
+                confirmed: true,
+                interrupted: false,
+            })
+            .unwrap();
+            drop(tx);
+            app.poll_terminal_jobs(cx);
+            app.poll_terminal_jobs(cx);
+            let job = &app.mcp.capabilities.terminal_executions.jobs["ssh-job"];
+            assert_eq!(job.output.read(0, 100).unwrap().data, "first\nsecond");
+            app.submit_terminal_decoded_output("ssh", "ial".into());
+            app.terminal.recording_output_fence()().unwrap();
+            app.recording.writer().stop_complete("ssh".into()).unwrap();
+            futures::executor::block_on(app.terminal.request_frame_text_for_test("ssh"))
+                .unwrap()
+                .unwrap()
+        });
+        assert!(screen.contains("host$ partial"));
+        assert_eq!(
+            screen.matches("Background SSH").count(),
+            usize::from(visible)
+        );
+        if visible {
+            assert!(screen.find("│ $ pwd").unwrap() < screen.find("host$ partial").unwrap());
+            assert!(screen.contains("│ first"));
+            assert!(screen.contains("│ …"));
+            assert!(!screen.contains("second"));
+        }
+        let text = std::fs::read_to_string(path).unwrap();
+        let recorded = visible && mode == RecordingMode::Transcript;
+        for line in ["[AI:SSH] pwd", "first", "second"] {
+            assert_eq!(text.matches(line).count(), usize::from(recorded));
+        }
+        assert!(!text.contains("hideme") && !text.contains("┌ AI"));
+    }
+}
+
+#[gpui::test]
 fn automatic_execution_records_logical_commands_and_streamed_output_without_changing_raw(
     cx: &mut gpui::TestAppContext,
 ) {

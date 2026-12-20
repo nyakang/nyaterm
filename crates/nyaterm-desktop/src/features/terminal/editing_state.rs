@@ -23,6 +23,9 @@ pub(super) struct TerminalEditingState {
 
 #[derive(Default)]
 pub(super) struct SessionEditingState {
+    // Keep an interlock even when a resize, focus change or sensitive prompt
+    // invalidates the editable text. It never needs a copy of the input.
+    pub(super) unsubmitted_input: bool,
     pub(super) command_running: bool,
     pub(super) history_search: Option<super::history_search::HistorySearchRecovery>,
     // Survives snapshot reconciliation: recovering a history line is not typing.
@@ -198,6 +201,26 @@ impl SessionEditingState {
 }
 
 impl TerminalEditingState {
+    pub(super) fn note_accepted_input(&mut self, session: &str, bytes: &[u8]) {
+        if bytes.is_empty() || matches!(bytes, b"\x1b[I" | b"\x1b[O") {
+            return;
+        }
+        let state = self.sessions.entry(session.to_owned()).or_default();
+        // Bracketed paste may contain embedded newlines without submitting.
+        if bytes.starts_with(b"\x1b[200~") {
+            state.unsubmitted_input = true;
+            return;
+        }
+        for &byte in bytes {
+            match byte {
+                b'\r' | b'\n' | 3 => state.unsubmitted_input = false,
+                // Includes completion, history navigation and partial escape sequences.
+                b'\t' | 14 | 16 | 18 | 25 | 27 | 32..=126 | 128.. => state.unsubmitted_input = true,
+                _ => {}
+            }
+        }
+    }
+
     fn clear_free_type_interactions(&mut self) {
         // Retain sent edits and their echo confirmation; only retire unsent gestures.
         for state in self.sessions.values_mut() {
@@ -275,6 +298,7 @@ impl TerminalEditingState {
         let mut model = ShellEditState::default();
         model.version = version;
         *self.state_mut() = SessionEditingState {
+            unsubmitted_input: self.state_mut().unsubmitted_input,
             command_navigation,
             awaiting_snapshot,
             file_context,
@@ -285,6 +309,16 @@ impl TerminalEditingState {
 }
 
 impl super::state::TerminalFeatureState {
+    pub(in crate::features) fn has_unsubmitted_input(&self, session_id: &str) -> bool {
+        self.editing.sessions.get(session_id).is_some_and(|state| {
+            state.unsubmitted_input
+                || !state.model.input.value.is_empty()
+                || state.model.input.paste_mode
+                || state.suggestion_fill.is_some()
+                || state.history_search.is_some()
+        })
+    }
+
     pub(in crate::features) fn clear_free_type_interactions(&mut self) {
         self.editing.clear_free_type_interactions();
     }
@@ -298,6 +332,7 @@ impl super::state::TerminalFeatureState {
             .cancel_session(session_id);
         if let Some(state) = self.editing.sessions.get_mut(session_id) {
             state.file_context = Default::default();
+            state.unsubmitted_input = false;
         }
         self.invalidate_shell_editing_session(session_id);
     }
