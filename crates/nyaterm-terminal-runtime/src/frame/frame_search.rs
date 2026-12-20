@@ -285,6 +285,13 @@ impl FindSearchJob {
             .next_absolute_row
             .saturating_add(SELECTED_OCCURRENCE_SEARCH_CHUNK_ROWS)
             .min(stop);
+        // StartsWithin assigns each hit to one chunk. Include the rest of the
+        // final wrapped line now so later chunks don't scan it all over again.
+        let end = if end < stop && end > evicted {
+            (session.screen.search_chunk_end(end - evicted) + evicted).min(stop)
+        } else {
+            end
+        };
         let mut found = session.screen.search_grid_occurrences_in_selection(
             &self.query,
             self.next_absolute_row.saturating_sub(evicted)..end.saturating_sub(evicted),
