@@ -116,33 +116,36 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.ai.request_agent_auto_confirm();
+        let Some(target) = self.ai.request_agent_auto_confirm() else {
+            return;
+        };
+        let agent = nyaterm_core::ai::external_agents::display_name(
+            self.ai.settings_config(),
+            &self.ai.chat_agent_kind(),
+        );
         self.open_confirm_dialog(
             (
-                t!("ai.autoExecutionConfirmTitle").to_string(),
-                t!("ai.autoExecutionConfirmDesc").to_string(),
+                format!("{} · {agent}", t!("ai.autoExecutionConfirmTitle")),
+                format!(
+                    "{}\n\n{}",
+                    t!("ai.autoExecutionConfirmDesc"),
+                    t!("ai.fullAccess.confirmMessage")
+                ),
                 t!("ai.enableAutoExecution").to_string(),
                 true,
-                |app, _, cx| app.confirm_ai_auto_execution(cx),
+                move |app, _, cx| {
+                    let before = app.ai_header_presentation();
+                    if app.ai.confirm_agent_auto_execution(&target) {
+                        app.persist_ai_settings_now(cx);
+                        app.notify_root_if_ai_header_changed(before, cx);
+                    }
+                    true
+                },
             ),
             window,
             cx,
         );
         self.defer_ai_panel_snapshot_flush(cx);
         cx.notify();
-    }
-
-    pub(in crate::features) fn confirm_ai_auto_execution(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let before = self.ai_header_presentation();
-        if !self.ai.confirm_agent_auto_execution() {
-            return false;
-        }
-        self.persist_ai_settings_now(cx);
-        self.defer_ai_panel_snapshot_flush(cx);
-        self.notify_root_if_ai_header_changed(before, cx);
-        true
     }
 }

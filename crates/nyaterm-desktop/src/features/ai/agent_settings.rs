@@ -76,7 +76,22 @@ impl AgentSettingsEditor {
 
     pub fn project(&self, settings: &mut AiSettings) {
         if let Some(profiles) = &self.profiles {
-            settings.external_agents = Some(profiles.clone());
+            // A toolbar change can land while an unrelated profile draft is open.
+            // Keep it only for the same saved launch configuration.
+            let mut projected = profiles.clone();
+            for profile in &mut projected {
+                if let Some(saved) = settings
+                    .external_agents
+                    .iter()
+                    .flatten()
+                    .find(|saved| saved.id == profile.id && saved.revision == profile.revision)
+                {
+                    profile
+                        .terminal_command_policy
+                        .clone_from(&saved.terminal_command_policy);
+                }
+            }
+            settings.external_agents = Some(projected);
             if let Some(id) =
                 nyaterm_core::ai::external_agents::profile_id(&settings.default_agent_kind)
                 && self.deleted.contains(id)
@@ -123,6 +138,7 @@ impl AgentSettingsEditor {
                 "copy" => {
                     let mut profile = profiles[index].clone();
                     profile.id = nyaterm_core::uuid();
+                    profile.terminal_command_policy = None;
                     profile.name = format!("{} ({})", profile.name, rust_i18n::t!("ai.copy"));
                     profile.enabled = false;
                     for variable in &mut profile.environment {
@@ -210,10 +226,14 @@ impl AgentSettingsEditor {
                         comparable.name.clone_from(&original.name);
                         comparable.enabled = original.enabled;
                         comparable.default_model.clone_from(&original.default_model);
+                        comparable
+                            .terminal_command_policy
+                            .clone_from(&original.terminal_command_policy);
                         comparable.revision = original.revision;
                         profile.revision = if comparable == *original {
                             original.revision
                         } else {
+                            profile.terminal_command_policy = None;
                             original
                                 .revision
                                 .checked_add(1)

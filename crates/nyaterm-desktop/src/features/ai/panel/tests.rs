@@ -805,6 +805,77 @@ fn execution_mode_menu_opens_from_the_composer_inside_the_panel() {
 }
 
 #[test]
+fn codex_toolbar_auto_requires_its_own_confirmation_when_native_is_already_auto() {
+    use nyaterm_ui::{NyaDialogWindowExt as _, nya_root};
+
+    let root = TestConfigDir::new("nyaterm-codex-toolbar-policy");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = compact_app(&mut cx, root.path());
+    let panel = app.read_with(&cx, |app, _| app.ai_panel.clone());
+    let (_, vcx) = cx.add_window_view(move |window, cx| {
+        let view = cx.new(|_| CompactAiHost {
+            panel,
+            width: 420.,
+            height: 800.,
+        });
+        nya_root(view, window, cx)
+    });
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.ai
+                .edit_external_profile("builtin-codex", "enabled", String::new())
+                .unwrap();
+            let mut settings = app.ai.pending_settings();
+            settings.agent_command_execution_mode = AgentCommandExecutionMode::Auto;
+            app.ai.replace_settings_config(settings, true);
+            app.set_ai_run_mode(AiMode::Agent, AiAgentKind::Acp("builtin-codex".into()), cx);
+        });
+    });
+    compact_draw(&app, vcx);
+    let click = |vcx: &mut VisualTestContext, id: &'static str| {
+        let rect = vcx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        vcx.simulate_click(rect.center(), gpui::Modifiers::default());
+        compact_draw(&app, vcx);
+    };
+    for action in ["nya-dialog-cancel-button", "nya-dialog-action-button"] {
+        click(vcx, "ai-execution-mode-chip");
+        click(vcx, "ai-exec-auto");
+        vcx.update(|window, cx| {
+            assert!(window.has_active_nya_dialog(cx));
+            assert_eq!(
+                app.read(cx).ai_header_presentation().execution_mode,
+                Some(AgentCommandExecutionMode::ConfirmEach)
+            );
+        });
+        click(vcx, action);
+    }
+    for (next, expected) in [
+        ("ai-exec-smart", AgentCommandExecutionMode::Auto),
+        ("ai-exec-confirm", AgentCommandExecutionMode::Smart),
+    ] {
+        assert_eq!(
+            app.read_with(vcx, |app, _| app.ai.command_execution_mode()),
+            Some(expected)
+        );
+        click(vcx, "ai-execution-mode-chip");
+        click(vcx, next);
+    }
+    app.read_with(vcx, |app, _| {
+        assert_eq!(
+            app.ai.command_execution_mode(),
+            Some(AgentCommandExecutionMode::ConfirmEach)
+        );
+        assert_eq!(
+            app.ai.settings_config().agent_command_execution_mode,
+            AgentCommandExecutionMode::Auto
+        );
+    });
+}
+
+#[test]
 fn ask_then_agent_restores_the_previous_agent_runtime() {
     let root = TestConfigDir::new("nyaterm-ai-mode-memory");
     let mut cx = TestAppContext::single();

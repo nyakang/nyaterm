@@ -25,18 +25,23 @@ pub fn requires_single_approval(
         || assessment.is_some_and(|risk| risk.level == RiskLevel::Critical)
 }
 
+impl AgentCommandExecutionMode {
+    pub fn permission_mode(&self) -> AiPermissionMode {
+        match self {
+            Self::ConfirmEach => AiPermissionMode::Confirm,
+            Self::Smart => AiPermissionMode::Auto,
+            Self::Auto => AiPermissionMode::FullAccess,
+        }
+    }
+}
+
 pub fn decide_native_policy(
     mode: &AgentCommandExecutionMode,
     smart_max_risk: &RiskLevel,
     access: CapabilityAccess,
     assessment: Option<&RiskAssessment>,
 ) -> PolicyDecision {
-    let permission = match mode {
-        AgentCommandExecutionMode::ConfirmEach => AiPermissionMode::Confirm,
-        AgentCommandExecutionMode::Smart => AiPermissionMode::Auto,
-        AgentCommandExecutionMode::Auto => AiPermissionMode::FullAccess,
-    };
-    let decision = decide_policy(&permission, access, assessment);
+    let decision = decide_policy(&mode.permission_mode(), access, assessment);
     if decision == PolicyDecision::Allow
         && *mode == AgentCommandExecutionMode::Smart
         && assessment.is_some_and(|risk| risk.level > *smart_max_risk)
