@@ -11,8 +11,7 @@ use super::ai::{McpHelperStatus, mcp_helper_status};
 use futures::StreamExt;
 use gpui::Context;
 use nyaterm_core::{
-    AgentCommandExecutionMode, AiAgentKind, AiSettings, CapabilityScope, ExternalMcpSessionScope,
-    ExternalMcpSettings,
+    AiAgentKind, AiSettings, CapabilityScope, ExternalMcpSessionScope, ExternalMcpSettings,
 };
 use std::collections::HashMap;
 
@@ -24,39 +23,40 @@ pub(in crate::features) use super::capability_runtime::{
     CapabilityApprovalOutcome as McpApprovalOutcome,
     CapabilityApprovalRequest as McpApprovalRequest,
 };
+use nyaterm_core::ai::external_agents::{permissions::AgentPermissions, resolve_profile};
 
 const MCP_WINDOW_OWNER_PREFIX: &str = "mcp-window-";
 
-/// Frozen for one embedded agent turn. The host credential keeps its original
-/// permission for every capability outside terminal command execution.
-pub(in crate::features) struct AgentTerminalPolicy {
+/// Frozen for one embedded agent turn. Public MCP has no entry in this registry.
+pub(in crate::features) struct AgentToolPolicy {
     execution: TerminalExecutionPolicy,
-    commands: Option<AgentCommandExecutionMode>,
+    permissions: Option<AgentPermissions>,
 }
 
-impl AgentTerminalPolicy {
+impl AgentToolPolicy {
     pub(in crate::features) fn for_agent(settings: &AiSettings, kind: &AiAgentKind) -> Self {
         Self {
             execution: TerminalExecutionPolicy {
                 background: settings.agent_background_execution_enabled,
                 max_lines: settings.terminal_output_lines,
             },
-            commands: nyaterm_core::ai::external_agents::command_execution_mode(settings, kind),
+            permissions: resolve_profile(settings, kind)
+                .map(|profile| profile.permissions(&settings.external_agent_permission_mode)),
         }
     }
 }
 
 #[cfg(test)]
-impl From<TerminalExecutionPolicy> for AgentTerminalPolicy {
+impl From<TerminalExecutionPolicy> for AgentToolPolicy {
     fn from(execution: TerminalExecutionPolicy) -> Self {
         Self {
             execution,
-            commands: None,
+            permissions: None,
         }
     }
 }
 
-type AgentPolicies = std::sync::Arc<std::sync::Mutex<HashMap<String, AgentTerminalPolicy>>>;
+type AgentPolicies = std::sync::Arc<std::sync::Mutex<HashMap<String, AgentToolPolicy>>>;
 
 pub(in crate::features) struct McpHostFeatureState {
     runtime: Option<McpHostRuntime>,
@@ -210,7 +210,7 @@ impl McpHostFeatureState {
         session_ids: Vec<String>,
         default_session_id: Option<String>,
         permission_mode: nyaterm_core::AiPermissionMode,
-        policy: AgentTerminalPolicy,
+        policy: AgentToolPolicy,
     ) -> Result<McpEphemeralCredential, String> {
         let sender = self.request_sender.clone();
         let runtime = McpHostRuntime::start(
@@ -244,16 +244,15 @@ impl McpHostFeatureState {
             .map(|policy| policy.execution)
     }
 
-    pub(in crate::features) fn agent_command_mode(
+    pub(in crate::features) fn agent_permissions(
         &self,
         generation: &str,
-    ) -> Option<AgentCommandExecutionMode> {
+    ) -> Option<AgentPermissions> {
         self.ephemeral_generations
             .lock()
             .ok()?
             .get(generation)?
-            .commands
-            .clone()
+            .permissions
     }
 
     fn take_request_receiver(
@@ -495,7 +494,7 @@ impl NyaTermApp {
         session_ids: Vec<String>,
         default_session_id: Option<String>,
         permission_mode: nyaterm_core::AiPermissionMode,
-        policy: impl Into<AgentTerminalPolicy>,
+        policy: impl Into<AgentToolPolicy>,
     ) -> Result<McpEphemeralCredential, String> {
         self.mcp.create_ephemeral(
             session_ids,

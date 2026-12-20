@@ -281,6 +281,7 @@ impl AiFeatureState {
         };
         self.settings.config.default_mode = mode.clone();
         self.settings.config.default_agent_kind = kind.clone();
+        self.close_execution_menu();
         self.chat.run_mode = mode;
         self.chat.agent_kind = kind;
         true

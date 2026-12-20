@@ -212,10 +212,7 @@ impl NyaTermApp {
                 target_session_ids.clone(),
                 target_session_id.clone(),
                 request.permission_mode.clone(),
-                crate::features::mcp::AgentTerminalPolicy::for_agent(
-                    &settings,
-                    &request.agent_kind,
-                ),
+                crate::features::mcp::AgentToolPolicy::for_agent(&settings, &request.agent_kind),
             ) {
                 Ok(credential) => Some(credential),
                 Err(error) => {

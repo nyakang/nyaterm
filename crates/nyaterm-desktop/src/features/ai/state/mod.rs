@@ -15,6 +15,8 @@ pub(in crate::features) mod harness;
 mod history;
 mod panel;
 pub(in crate::features) mod pending;
+mod permissions;
+pub(in crate::features::ai) use permissions::{PermissionEdit, ProfilePolicy};
 mod presentation;
 mod providers;
 pub(super) mod references;
@@ -179,6 +181,7 @@ impl AiFeatureState {
             agent_management: AgentManagementState::new(),
             panel: AiPanelState {
                 execution_menu_open: false,
+                permission_edit: None,
                 reasoning_menu_open: false,
                 last_agent_kind: last_agent_kind_seed,
                 status: "AI settings ready".to_string(),

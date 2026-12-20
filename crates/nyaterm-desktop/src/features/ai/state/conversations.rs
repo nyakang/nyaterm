@@ -250,7 +250,7 @@ impl AiFeatureState {
         self.discovery.index = 0;
 
         self.panel.detected_error = None;
-        self.panel.execution_menu_open = false;
+        self.close_execution_menu();
         self.panel.reasoning_menu_open = false;
         self.panel.status = "new AI chat".to_string();
     }

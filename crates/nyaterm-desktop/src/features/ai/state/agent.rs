@@ -12,7 +12,6 @@ use std::sync::Arc;
 #[derive(PartialEq, Eq)]
 pub(in crate::features::ai) struct AgentAutoConfirmation {
     kind: AiAgentKind,
-    revision: Option<u64>,
     previous: AgentCommandExecutionMode,
 }
 
@@ -201,12 +200,11 @@ impl AiFeatureState {
 
     fn auto_confirmation_target(&self) -> Option<AgentAutoConfirmation> {
         let kind = self.chat_agent_kind();
-        let revision =
-            nyaterm_core::ai::external_agents::resolve_profile(self.settings_config(), &kind)
-                .map(|profile| profile.revision);
+        if kind != AiAgentKind::Nyaterm {
+            return None;
+        }
         Some(AgentAutoConfirmation {
             kind,
-            revision,
             previous: self.command_execution_mode()?,
         })
     }

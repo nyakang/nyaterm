@@ -539,8 +539,7 @@ impl AiFeatureState {
                     old.name.clone_from(&next.name);
                     // A different window can change the next turn's policy. Keep
                     // this turn's credential and model catalog until it finishes.
-                    old.terminal_command_policy
-                        .clone_from(&next.terminal_command_policy);
+                    old.copy_permissions_from(next);
                     old != *next
                 })
             })
@@ -775,25 +774,10 @@ impl AiFeatureState {
         &mut self,
         mode: AgentCommandExecutionMode,
     ) -> bool {
-        if self.chat_or_agent_is_running() || self.command_execution_mode().is_none() {
+        if self.chat_or_agent_is_running() || self.chat_agent_kind() != AiAgentKind::Nyaterm {
             return false;
         }
-        let kind = self.chat_agent_kind();
-        if let Some(id) = nyaterm_core::ai::external_agents::profile_id(&kind) {
-            let Some(profile) = self
-                .settings
-                .config
-                .external_agents
-                .iter_mut()
-                .flatten()
-                .find(|profile| profile.id == id)
-            else {
-                return false;
-            };
-            profile.terminal_command_policy = Some(mode.clone());
-        } else {
-            self.settings.config.agent_command_execution_mode = mode.clone();
-        }
+        self.settings.config.agent_command_execution_mode = mode.clone();
         self.panel.status = match mode {
             AgentCommandExecutionMode::ConfirmEach => {
                 rust_i18n::t!("ai.status.agentModeConfirmEach")

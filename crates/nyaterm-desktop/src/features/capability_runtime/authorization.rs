@@ -5,6 +5,7 @@ use crate::features::NyaTermApp;
 use crate::features::mcp::server::rpc_failure;
 use gpui::Context;
 use nyaterm_core::ai::RiskLevel;
+use nyaterm_core::ai::external_agents::permissions::{Operation, Rule};
 use nyaterm_core::capabilities::{
     CapabilityScopeSnapshot, CommandShell, PolicyDecision, RiskAssessment,
     assess_tool_risk_for_shell, decide_native_policy, decide_policy, requires_single_approval,
@@ -217,22 +218,26 @@ impl NyaTermApp {
                 }
             }
         }
-        // Only a live, embedded agent generation can carry a toolbar policy.
-        // Keep the host permission for all other tools and for public MCP clients.
-        let agent_mode = if matches!(request.caller, CapabilityCaller::Mcp)
-            && matches!(
-                request.tool.as_str(),
-                tool::TERMINAL_START | tool::TERMINAL_EXECUTE
-            )
+        // Only an embedded agent has a profile. Authorization for the public MCP
+        // host, the native runner and tools outside the profile stays independent.
+        let operation = Operation::for_tool(&request.tool);
+        let agent_rule = if matches!(request.caller, CapabilityCaller::Mcp)
             && request.permission_mode != nyaterm_core::AiPermissionMode::Observer
         {
-            self.mcp.agent_command_mode(&request.generation)
+            operation.and_then(|op| {
+                self.mcp
+                    .agent_permissions(&request.generation)
+                    .map(|p| p.rule(op))
+            })
         } else {
             None
         };
-        if let Some(mode) = &agent_mode {
-            request.permission_mode = mode.permission_mode();
+        if let Some(rule) = agent_rule {
+            request.permission_mode = rule.permission_mode();
         }
+        let agent_mode = agent_rule
+            .filter(|_| operation == Some(Operation::Commands))
+            .and_then(Rule::command_mode);
         let mut assessment = self.assess_capability_request_risk(&request);
         if saved_target.is_some()
             && request
@@ -253,7 +258,11 @@ impl NyaTermApp {
                     .ledger
                     .contains(&request.connection_id, &request.tool, key)
             });
-        let policy = if matches!(
+        let policy = if agent_rule == Some(Rule::Deny) {
+            // Observer alone still prompts for sensitive reads. An explicit denial
+            // in a custom profile must never be overridable by a session grant.
+            PolicyDecision::Deny
+        } else if matches!(
             request.tool.as_str(),
             tool::TERMINAL_POLL | tool::SFTP_TRANSFER_STATUS
         ) || known_operation
@@ -299,9 +308,10 @@ impl NyaTermApp {
             policy
         };
         let single_approval = requires_single_approval(definition.access, assessment.as_ref());
-        // A session-wide grant for terminal_start could also cover a different,
-        // higher-risk command later in a Smart turn.
+        // Session grants are per tool, not per argument. One approval must not
+        // authorize a later high-risk command or a forced write in Smart mode.
         let confirm_each = agent_mode.is_some()
+            || agent_rule == Some(Rule::Smart)
             || (matches!(request.caller, CapabilityCaller::Native { .. })
                 && request.tool == tool::TERMINAL_EXECUTE
                 && self.ai.run_settings().agent_command_execution_mode

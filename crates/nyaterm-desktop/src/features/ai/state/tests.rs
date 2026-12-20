@@ -1320,7 +1320,7 @@ fn action_and_discovery_catalog_updates_stay_on_settings_owner() {
 }
 
 #[test]
-fn agent_auto_confirmation_is_bound_to_the_profile_and_does_not_change_other_permissions() {
+fn full_access_confirmation_is_bound_to_the_profile_and_does_not_change_other_permissions() {
     use nyaterm_core::{AgentCommandExecutionMode as Mode, AiPermissionMode};
 
     let cx = TestAppContext::single();
@@ -1336,17 +1336,25 @@ fn agent_auto_confirmation_is_bound_to_the_profile_and_does_not_change_other_per
     let codex = AiAgentKind::Acp("builtin-codex".into());
     assert!(state.set_chat_run_mode(AiMode::Agent, codex.clone()));
     assert_eq!(state.command_execution_mode(), Some(Mode::ConfirmEach));
-    let stale = state.request_agent_auto_confirm().unwrap();
+    use super::PermissionEdit;
+    use nyaterm_core::ai::external_agents::permissions::AgentPermissions;
+    let select = |mode: AiPermissionMode, current: &super::AiFeatureState| PermissionEdit {
+        target: current.profile_policy().unwrap(),
+        next: AgentPermissions::preset(&mode),
+    };
+    let stale = select(AiPermissionMode::FullAccess, &state);
+    assert!(!state.apply_profile_permissions(&stale, false));
     assert!(state.set_chat_run_mode(AiMode::Agent, AiAgentKind::ClaudeCode));
-    assert!(!state.confirm_agent_auto_execution(&stale));
+    assert!(!state.apply_profile_permissions(&stale, true));
     assert_eq!(state.command_execution_mode(), Some(Mode::ConfirmEach));
     assert!(state.set_chat_run_mode(AiMode::Agent, codex.clone()));
-    assert!(state.set_settings_command_mode(Mode::Smart));
-    assert!(!state.confirm_agent_auto_execution(&stale));
-    let pending = state.request_agent_auto_confirm().unwrap();
+    let smart = select(AiPermissionMode::Auto, &state);
+    assert!(state.apply_profile_permissions(&smart, false));
+    assert!(!state.apply_profile_permissions(&stale, true));
+    let pending = select(AiPermissionMode::FullAccess, &state);
     assert_eq!(state.command_execution_mode(), Some(Mode::Smart));
-    assert!(state.confirm_agent_auto_execution(&pending));
-    assert!(!state.confirm_agent_auto_execution(&pending));
+    assert!(state.apply_profile_permissions(&pending, true));
+    assert!(!state.apply_profile_permissions(&pending, true));
     assert_eq!(state.command_execution_mode(), Some(Mode::Auto));
     state
         .edit_external_profile("builtin-claude", "name", "Test".into())
@@ -1362,6 +1370,10 @@ fn agent_auto_confirmation_is_bound_to_the_profile_and_does_not_change_other_per
     );
     assert_eq!(saved.agent_command_execution_mode, Mode::Auto);
     assert_eq!(
+        nyaterm_core::ai::external_agents::command_execution_mode(&saved, &AiAgentKind::ClaudeCode),
+        Some(Mode::ConfirmEach)
+    );
+    assert_eq!(
         nyaterm_core::ai::external_agents::command_execution_mode(&saved, &codex),
         Some(Mode::Auto)
     );
@@ -1375,7 +1387,7 @@ fn agent_auto_confirmation_is_bound_to_the_profile_and_does_not_change_other_per
             .unwrap()
             .last()
             .unwrap()
-            .terminal_command_policy,
+            .tool_permissions,
         None
     );
     state
@@ -1389,6 +1401,8 @@ fn agent_auto_confirmation_is_bound_to_the_profile_and_does_not_change_other_per
     state.settings.config.external_agent_permission_mode = AiPermissionMode::Observer;
     assert_eq!(state.command_execution_mode(), None);
     assert!(!state.set_settings_command_mode(Mode::Auto));
+    let blocked = select(AiPermissionMode::FullAccess, &state);
+    assert!(!state.apply_profile_permissions(&blocked, true));
 }
 
 #[test]
