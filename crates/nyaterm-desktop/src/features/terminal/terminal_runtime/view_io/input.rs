@@ -13,15 +13,17 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 fn visible_command_echo(command: &str, sensitive: bool, display: CommandDisplay) -> Option<String> {
-    if !nyaterm_core::completion::privacy::automatic_command_may_be_retained(command, sensitive) {
-        return None;
-    }
-    let command = command.replace("\r\n", "\n").replace('\r', "\n");
     let prefix = match display {
         CommandDisplay::Silent => return None,
         CommandDisplay::Inline => "[AI] ",
         CommandDisplay::BackgroundSsh => "[AI:SSH] ",
     };
+    // A command without stdout still needs an audit entry. Never expose a
+    // rejected command's contents, length or line count.
+    if !nyaterm_core::completion::privacy::automatic_command_may_be_recorded(command, sensitive) {
+        return Some(format!("{prefix}[REDACTED]"));
+    }
+    let command = command.replace("\r\n", "\n").replace('\r', "\n");
     Some(format!(
         "{prefix}{}",
         command
@@ -36,16 +38,22 @@ fn visible_command_echo_retains_lines_but_excludes_sensitive_commands_and_contro
         visible_command_echo("pwd\r\nid\n", false, CommandDisplay::Inline).as_deref(),
         Some("[AI] pwd\n[AI] id")
     );
-    assert!(visible_command_echo("pwd", true, CommandDisplay::Inline).is_none());
-    assert!(
-        visible_command_echo(
-            "curl -u example:fixture localhost",
-            false,
-            CommandDisplay::Inline
-        )
-        .is_none()
+    for (command, sensitive) in [
+        ("pwd", true),
+        ("curl -u example:fixture localhost", false),
+        ("echo \x1b[2J", false),
+        ("echo first\nexport TOKEN=fixture", false),
+    ] {
+        assert_eq!(
+            visible_command_echo(command, sensitive, CommandDisplay::Inline).as_deref(),
+            Some("[AI] [REDACTED]")
+        );
+    }
+    assert_eq!(
+        visible_command_echo("pwd", true, CommandDisplay::BackgroundSsh).as_deref(),
+        Some("[AI:SSH] [REDACTED]")
     );
-    assert!(visible_command_echo("echo \x1b[2J", false, CommandDisplay::Inline).is_none());
+    assert!(visible_command_echo("pwd", true, CommandDisplay::Silent).is_none());
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -327,6 +327,60 @@ fn background_ssh_preserves_draft_records_full_stream_once_and_keeps_poll_output
 }
 
 #[gpui::test]
+fn background_ssh_records_commands_without_stdout_in_order_even_when_redacted(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::terminal::ai_execution::{AutomatedCommand, CommandDisplay};
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::models::recording::ExecutionRecordingEvent;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_recording::recording::RecordingMode;
+
+    cx.executor().allow_parking();
+    let dir = TestConfigDir::new("nyaterm-ssh-transcript");
+    let command = "sudo -n systemctl --no-ask-password --no-block reboot";
+    for (include_input, label) in [(false, "OUTPUT"), (true, "INPUT")] {
+        let app = app_with_visible_ssh_session(cx, dir.path(), "ssh");
+        let path = dir.path().join(format!("{label}.log"));
+        cx.update_entity(&app, |app, _| {
+            app.terminal
+                .seed_session_view("ssh".into(), String::new(), "UTF-8");
+            start_execution_recording(app, "ssh", &path, RecordingMode::Transcript, include_input);
+            app.observe_recording_prompt_output("ssh", "$ ");
+            app.submit_terminal_decoded_output("ssh", "host$ draft".into());
+            // Exercise the recording path only. Neither command goes to a transport.
+            for text in [command, "systemctl --no-ask-password --password fixture"] {
+                app.record_automated_terminal_command(
+                    "ssh",
+                    AutomatedCommand {
+                        text,
+                        display: CommandDisplay::BackgroundSsh,
+                    },
+                );
+                if text == command {
+                    app.submit_terminal_decoded_output("ssh", "Broadcast message\r\n".into());
+                }
+                app.terminal.submit_execution_recording(
+                    "ssh",
+                    ExecutionRecordingEvent::Boundary { command: None },
+                );
+            }
+            app.terminal.recording_output_fence()().unwrap();
+            app.recording.writer().stop_complete("ssh".into()).unwrap();
+        });
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            format!(
+                "[OUTPUT] host$ draft\n\
+                 [{label}] [AI:SSH] {command}\n\
+                 [OUTPUT] Broadcast message\n\
+                 [{label}] [AI:SSH] [REDACTED]\n"
+            )
+        );
+    }
+}
+
+#[gpui::test]
 fn automatic_execution_records_logical_commands_and_streamed_output_without_changing_raw(
     cx: &mut gpui::TestAppContext,
 ) {
