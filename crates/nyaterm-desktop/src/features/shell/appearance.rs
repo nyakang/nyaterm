@@ -58,6 +58,7 @@ impl NyaTermApp {
             settings.diagnostics_retention_days,
         );
         self.settings.replace_summary(settings);
+        self.sync_local_shell_inputs(cx);
         if launch_at_login_changed {
             self.reconcile_launch_at_login(cx);
         }

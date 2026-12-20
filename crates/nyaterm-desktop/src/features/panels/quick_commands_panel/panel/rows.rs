@@ -120,7 +120,15 @@ impl NyaTermApp {
                                 .font_weight(FontWeight(500.))
                                 .text_color(rgb(palette.text))
                                 .truncate()
-                                .child(command.label.clone()),
+                                .child(command.label.clone())
+                                .when(command.shortcut.is_some(), |this| {
+                                    this.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.text_muted))
+                                            .child(command.shortcut.clone().unwrap_or_default()),
+                                    )
+                                }),
                         );
                     // GPUI tooltips use a passive native overlay; interactive copy and scroll
                     // controls must live in the hover card popup instead.
@@ -224,7 +232,15 @@ impl NyaTermApp {
                                             .font_weight(FontWeight(500.))
                                             .text_color(rgb(palette.text))
                                             .truncate()
-                                            .child(command.label.clone()),
+                                            .child(command.label.clone())
+                                .when(command.shortcut.is_some(), |this| {
+                                    this.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.text_muted))
+                                            .child(command.shortcut.clone().unwrap_or_default()),
+                                    )
+                                }),
                                     )
                                     .child(
                                         div()
@@ -344,7 +360,22 @@ impl NyaTermApp {
                                                         .font_weight(FontWeight(500.))
                                                         .text_color(rgb(palette.text))
                                                         .truncate()
-                                                        .child(command.label.clone()),
+                                                        .child(command.label.clone())
+                                                        .when(command.shortcut.is_some(), |this| {
+                                                            this.child(
+                                                                div()
+                                                                    .text_xs()
+                                                                    .text_color(rgb(
+                                                                        palette.text_muted
+                                                                    ))
+                                                                    .child(
+                                                                        command
+                                                                            .shortcut
+                                                                            .clone()
+                                                                            .unwrap_or_default(),
+                                                                    ),
+                                                            )
+                                                        }),
                                                 ),
                                         )
                                         .child(

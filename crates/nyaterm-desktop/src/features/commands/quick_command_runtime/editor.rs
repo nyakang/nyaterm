@@ -6,6 +6,7 @@ use nyaterm_store::StoreDomain;
 
 use crate::features::{NyaTermApp, formatting::non_empty_string};
 use crate::models::QuickCommandEditorField;
+use crate::shortcuts::{CommandShortcutTarget, validate_command_shortcut};
 
 use super::helpers::{unix_millis_now, validated_quick_command_text};
 
@@ -236,6 +237,27 @@ impl NyaTermApp {
             return;
         };
 
+        let shortcut = editor.shortcut.trim().to_string();
+        if !shortcut.is_empty()
+            && let Err(error) = validate_command_shortcut(
+                &shortcut,
+                &CommandShortcutTarget::QuickCommand(
+                    editor
+                        .original
+                        .as_ref()
+                        .map(|c| c.id.clone())
+                        .unwrap_or_default(),
+                ),
+                self.commands.quick_commands(),
+                &self.commands.macros.catalog,
+                &self.settings.summary().keybindings,
+            )
+        {
+            self.commands
+                .set_quick_editor_error(error, Some(QuickCommandEditorField::Shortcut));
+            cx.notify();
+            return;
+        }
         let segmented_send = if editor.execution_mode == "segmented" {
             let Some(interval_ms) = super::helpers::parse_segmented_send_interval(
                 &editor.segmented_send_interval_input,
@@ -294,6 +316,7 @@ impl NyaTermApp {
                 .unwrap_or_else(|| format!("qc-{}", uuid())),
             label,
             command: command_text,
+            shortcut: (!shortcut.is_empty()).then_some(shortcut),
             category_id,
             description: non_empty_string(editor.description.clone()),
             color_tag: editor.color_tag.clone(),
@@ -420,6 +443,7 @@ impl NyaTermApp {
         let field = match field {
             "label" => QuickCommandEditorField::Label,
             "command" => QuickCommandEditorField::Command,
+            "shortcut" => QuickCommandEditorField::Shortcut,
             "category" => QuickCommandEditorField::Category,
             "description" => QuickCommandEditorField::Description,
             "segmented-interval" => QuickCommandEditorField::SegmentedInterval,

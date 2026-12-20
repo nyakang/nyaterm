@@ -154,6 +154,14 @@ impl NyaTermApp {
             },
             cx,
         );
+        let shortcut_input = self
+            .text_input_box(
+                "quick-command.editor.shortcut",
+                &editor.shortcut,
+                TextInputSetup::placeholder("Ctrl+Alt+1, Ctrl+Alt+2"),
+                cx,
+            )
+            .height(px(32.));
         let command_input = quick_command_editor_script_field(
             self,
             QuickCommandEditorFieldSpec {
@@ -544,6 +552,8 @@ impl NyaTermApp {
                                     ),
                             )
                             .child(description_input)
+                            .child(div().text_size(nyaterm_ui::typography::UI_CAPTION_REMS).text_color(rgb(palette.text_muted)).child("Shortcut"))
+                            .child(shortcut_input)
                             .child(
                                 div()
                                     .rounded_sm()

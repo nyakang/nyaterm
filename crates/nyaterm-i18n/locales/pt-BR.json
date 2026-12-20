@@ -3931,6 +3931,15 @@
     "connectionTypesSummary": "%{count} tipos visíveis · Padrão: %{kind}",
     "basicPreferences": "Configurações básicas",
     "windowConnectionBehavior": "Comportamento de janelas e conexões",
+    "localTerminal": "Terminal local",
+    "defaultLocalShell": "Shell local padrão",
+    "defaultLocalShellDesc": "Aplica-se aos novos terminais locais neste dispositivo. As conexões salvas usam as próprias configurações.",
+    "localShellSystem": "Padrão do sistema",
+    "localShellCustom": "Personalizado",
+    "localShellPath": "Caminho do shell",
+    "localShellPathDesc": "Insira o nome do programa ou o caminho do executável. Deixe em branco para usar o padrão do sistema.",
+    "localShellArgs": "Argumentos do shell",
+    "localShellArgsDesc": "Por exemplo, -NoLogo ou -d Ubuntu. São ignorados ao usar --shell.",
     "sessionBehavior": "Comportamento da sessão",
     "cursorSettings": "Cursor",
     "fileTransferSettings": "Arquivos e editores",
@@ -6070,6 +6079,7 @@
     "commandPlaceholder": "Comando tmux, por ex. painel de redimensionamento -Z"
   },
   "externalOpen": {
+    "invalidShell": "Use --shell apenas uma vez com --local e informe o nome ou caminho do programa.",
     "conflictingWindowOptions": "--new-window e --reuse-window não podem ser usados juntos. Esta invocação não foi executada.",
     "queueFull": "Muitas solicitações de conexão externa. Tente novamente mais tarde.",
     "invalidUrl": "Uma solicitação de conexão externa foi rejeitada: parâmetros inválidos ou não suportados.",

@@ -42,6 +42,7 @@ pub(in crate::features) struct CommandFeatureState {
     completed_sensitive_submissions: std::collections::HashSet<String>,
     confirmed_submissions: std::collections::HashSet<String>,
     pub(in crate::features) staged: StagedQuickCommands,
+    pub(in crate::features) shortcut_registry: crate::shortcuts::CommandShortcutRegistry,
 }
 
 pub(in crate::features) struct CompletionSessionTransfer {
@@ -150,6 +151,7 @@ impl CommandFeatureState {
             completed_sensitive_submissions: std::collections::HashSet::new(),
             confirmed_submissions: std::collections::HashSet::new(),
             staged: StagedQuickCommands::default(),
+            shortcut_registry: Default::default(),
         }
     }
 
@@ -1055,6 +1057,7 @@ impl CommandFeatureState {
         match field {
             QuickCommandEditorField::Label => editor.label = text,
             QuickCommandEditorField::Command => editor.command = text,
+            QuickCommandEditorField::Shortcut => editor.shortcut = text,
             QuickCommandEditorField::Description => editor.description = text,
             QuickCommandEditorField::SegmentedInterval => {
                 editor.segmented_send_interval_input = text
@@ -1659,6 +1662,7 @@ mod tests {
             id: id.to_string(),
             label: id.to_string(),
             command: "pwd".to_string(),
+            shortcut: None,
             category_id: Some("category-1".to_string()),
             description: None,
             color_tag: None,

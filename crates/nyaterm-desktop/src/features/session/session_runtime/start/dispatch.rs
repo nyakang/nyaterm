@@ -8,6 +8,7 @@ use crate::features::session::session_runtime::start::config::credentials::{
 };
 use crate::models::{FtpSessionConfig, SessionLaunchConfig};
 use gpui::{Context, Window};
+use nyaterm_core::terminal::connection_input::{UnclosedShellQuote, parse_shell_args};
 use nyaterm_core::{AiExecutionProfile, ConnectionType, SavedConnection};
 use nyaterm_remote_desktop::parse_rdp_backend;
 use nyaterm_store::{StoreDomain, store_request};
@@ -23,19 +24,67 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut config = LocalSessionConfig::default();
+        if self.start_temporary_local_session(None, None, Default::default(), cx) {
+            self.focus_user_started_session_surface(SessionStartFocusTarget::Terminal, window, cx);
+        }
+    }
+
+    pub(in crate::features) fn start_temporary_local_session(
+        &mut self,
+        shell: Option<String>,
+        cwd: Option<String>,
+        options: SavedConnectionStartOptions,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Ok(mut config) = self.temporary_local_config(shell, cwd) else {
+            let message = t!("dialog.shellArgsUnclosedQuote").to_string();
+            self.shell.set_status(message.clone());
+            self.notify_operation(
+                "shell-arguments",
+                nyaterm_ui::notification::NyaNotificationKind::Error,
+                message,
+                cx,
+            );
+            return false;
+        };
         self.apply_desired_geometry_to_local_config(&mut config);
-        let name = config.name.clone();
         self.begin_background_session_start(
-            name,
+            config.name.clone(),
             SessionLaunchConfig::Local(config),
             None,
             AiExecutionProfile::Posix,
-            SavedConnectionStartOptions::default(),
+            options,
             cx,
         );
-        self.focus_user_started_session_surface(SessionStartFocusTarget::Terminal, window, cx);
+        true
     }
+
+    pub(in crate::features) fn temporary_local_config(
+        &self,
+        shell: Option<String>,
+        cwd: Option<String>,
+    ) -> Result<LocalSessionConfig, UnclosedShellQuote> {
+        // A pending settings edit must never select an executable for an external request.
+        let (shell_path, shell_args) = if let Some(program) = shell {
+            (Some(program), Vec::new())
+        } else {
+            let settings = self
+                .settings
+                .settings_draft_snapshot()
+                .map_or_else(|| self.settings.summary(), |base| &base.settings);
+            (
+                non_empty_string(settings.default_local_shell.clone()),
+                parse_shell_args(settings.default_local_shell_args.expose_secret())?,
+            )
+        };
+        Ok(LocalSessionConfig {
+            shell_path,
+            shell_args,
+            working_dir: cwd.map(Into::into),
+            ..Default::default()
+        })
+    }
+
     pub(in crate::features) fn start_saved_connection(
         &mut self,
         connection: SavedConnection,
@@ -562,28 +611,26 @@ impl NyaTermApp {
                 encoding,
                 ..
             } => {
-                let shell_args =
-                    match nyaterm_core::terminal::connection_input::parse_shell_args(&shell_args) {
-                        Ok(args) => args,
-                        Err(_) => {
-                            let message =
-                                rust_i18n::t!("dialog.shellArgsUnclosedQuote").to_string();
-                            self.fail_start_preparation(&options, message.clone(), cx);
-                            self.complete_mcp_session_open_failure(
-                                options.mcp_open_operation_id.as_deref().unwrap_or(""),
-                                &message,
-                            );
-                            self.shell.set_status(message.clone());
-                            self.notify_operation(
-                                "shell-arguments",
-                                nyaterm_ui::notification::NyaNotificationKind::Error,
-                                message,
-                                cx,
-                            );
-                            cx.notify();
-                            return;
-                        }
-                    };
+                let shell_args = match parse_shell_args(&shell_args) {
+                    Ok(args) => args,
+                    Err(_) => {
+                        let message = rust_i18n::t!("dialog.shellArgsUnclosedQuote").to_string();
+                        self.fail_start_preparation(&options, message.clone(), cx);
+                        self.complete_mcp_session_open_failure(
+                            options.mcp_open_operation_id.as_deref().unwrap_or(""),
+                            &message,
+                        );
+                        self.shell.set_status(message.clone());
+                        self.notify_operation(
+                            "shell-arguments",
+                            nyaterm_ui::notification::NyaNotificationKind::Error,
+                            message,
+                            cx,
+                        );
+                        cx.notify();
+                        return;
+                    }
+                };
                 let encoding = resolve_effective_connection_encoding(&encoding, self);
                 let mut config = LocalSessionConfig {
                     name: connection.name.clone(),

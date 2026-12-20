@@ -3931,6 +3931,15 @@
     "connectionTypesSummary": "Showing %{count} types · Default: %{kind}",
     "basicPreferences": "Basic settings",
     "windowConnectionBehavior": "Window and connection behavior",
+    "localTerminal": "Local terminal",
+    "defaultLocalShell": "Default local shell",
+    "defaultLocalShellDesc": "Applies to new local terminals on this device. Saved connections use their own settings.",
+    "localShellSystem": "System default",
+    "localShellCustom": "Custom",
+    "localShellPath": "Shell path",
+    "localShellPathDesc": "Enter a program name or executable path. Leave blank for the system default.",
+    "localShellArgs": "Shell arguments",
+    "localShellArgsDesc": "For example, -NoLogo or -d Ubuntu. Ignored when using --shell.",
     "sessionBehavior": "Session behavior",
     "cursorSettings": "Cursor",
     "fileTransferSettings": "Files and editors",
@@ -6070,6 +6079,7 @@
     "commandPlaceholder": "tmux command, e.g. resize-pane -Z"
   },
   "externalOpen": {
+    "invalidShell": "Use --shell once with --local and specify a program name or path.",
     "conflictingWindowOptions": "--new-window and --reuse-window cannot be used together. This invocation was not executed.",
     "queueFull": "Too many external connection requests. Try again later.",
     "invalidUrl": "An external connection request was rejected: invalid or unsupported parameters.",

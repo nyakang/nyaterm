@@ -101,7 +101,7 @@ pub trait SshAgentStoredKeyProvider: Send + Sync {
     fn load_snapshot(&self) -> Result<SshAgentStoredKeySnapshot, String>;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LocalSessionConfig {
     pub name: String,
     pub shell_path: Option<String>,
@@ -941,6 +941,17 @@ impl Default for TelnetSessionConfig {
             cols: 80,
             rows: 24,
         }
+    }
+}
+
+impl std::fmt::Debug for LocalSessionConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalSessionConfig")
+            .field("shell_arg_count", &self.shell_args.len())
+            .field("encoding", &self.encoding)
+            .field("cols", &self.cols)
+            .field("rows", &self.rows)
+            .finish_non_exhaustive()
     }
 }
 

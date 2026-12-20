@@ -233,7 +233,13 @@ NyaTerm.exe --new-window
 NyaTerm.exe --new-window ssh://root@example.com:22
 NyaTerm.exe --local --cwd "C:\中文 目录"
 NyaTerm.exe --local "--cwd=C:\My Projects"
+NyaTerm.exe --reuse-window --local --shell pwsh.exe --cwd "D:\Projects"
+NyaTerm.exe --local --shell="C:\Program Files\Git\bin\bash.exe"
 ```
+
+在 **设置 → 终端 → 常规 → 本地终端** 中选择默认 Shell 或填写可执行文件路径，还可以设置 `-NoLogo`、`-d Ubuntu` 等启动参数。清空路径和参数可恢复系统默认值。设置对新建本地终端和恢复的未绑定连接标签页生效，仅保存在本机并随完整备份导出。已保存的本地连接继续使用各自的配置。
+
+`--shell 程序` 和 `--shell=程序` 仅配合 `--local` 使用，每次调用只能指定一次。只填写程序名或路径，本次会话将忽略默认 Shell 及其启动参数。复用已运行的窗口时同样生效。Linux 和 macOS 示例为 `nyaterm --local --shell /bin/zsh --cwd "/home/user/My Projects"`。`nyaterm://connect/local` 链接仍只接受 `cwd` 参数。
 
 进程尚未运行时，正常启动会恢复保存清单中的工作区窗口；`--new-window` 会在恢复后额外创建并激活一个窗口。全新安装没有历史工作区时只创建一个窗口。会话标签恢复开关不控制独立工作区窗口恢复。
 

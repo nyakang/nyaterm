@@ -2229,6 +2229,21 @@ impl TerminalCore {
             .saturating_add_signed(first.line.0 as isize)
     }
 
+    /// Extend a nonempty search chunk to the end of its last logical line.
+    /// The regex iterator already scans that whole line even for a partial range.
+    pub fn search_chunk_end(&self, end: usize) -> usize {
+        if end == 0 || end >= self.total_rows() {
+            return end.min(self.total_rows());
+        }
+        let history = self.scrollback_len();
+        let line = Line(
+            ((end - 1) as i64 - history as i64).clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+                as i32,
+        );
+        let last = self.term.line_search_right(Point::new(line, Column(0)));
+        history.saturating_add_signed(last.line.0 as isize) + 1
+    }
+
     pub fn search_grid_occurrences_in_absolute_range(
         &self,
         query: &TerminalSearchQuery,
@@ -3478,19 +3493,20 @@ fn snapshot_row_from_term(
             })
             .collect()
     };
-    let mut text = String::with_capacity(cols);
-    for cell in &cells {
-        push_render_cell_text(&mut text, cell);
-    }
-    text.truncate(text.trim_end().len());
+    let (text, styled_spans) = compress_render_row(&cells);
+    let hyperlinks = if hyperlink_intern.is_empty() {
+        Box::default()
+    } else {
+        compress_render_hyperlinks(&cells).into_boxed_slice()
+    };
     TerminalSnapshotRow {
         cleared,
         display_line_number,
         unwrapped_line_index,
         line_id,
         revision,
-        styled_spans: compress_render_row(&cells).into_boxed_slice(),
-        hyperlinks: compress_render_hyperlinks(&cells).into_boxed_slice(),
+        styled_spans: styled_spans.into_boxed_slice(),
+        hyperlinks,
         cells: cells.into_boxed_slice(),
         text,
         signature,
@@ -3807,20 +3823,21 @@ impl TerminalCore {
     }
 }
 
-fn compress_render_row(row: &[RenderCell]) -> Vec<StyledSpan> {
+fn compress_render_row(row: &[RenderCell]) -> (String, Vec<StyledSpan>) {
+    let mut text = String::with_capacity(row.len());
     let mut spans = Vec::new();
-    let mut i = 0;
-    while i < row.len() {
-        let style = row[i].style;
-        let mut text = String::new();
-        let mut j = i;
-        while j < row.len() && row[j].style == style {
-            push_render_cell_text(&mut text, &row[j]);
-            j += 1;
+    for run in row.chunk_by(|a, b| a.style == b.style) {
+        let start = text.len();
+        for cell in run {
+            push_render_cell_text(&mut text, cell);
         }
-        spans.push(StyledSpan { text, style });
-        i = j;
+        // Styled blanks must survive trimming of the searchable row text.
+        spans.push(StyledSpan {
+            text: text[start..].to_owned(),
+            style: run[0].style,
+        });
     }
+    text.truncate(text.trim_end().len());
     if spans.is_empty() {
         spans.push(StyledSpan {
             text: String::new(),
@@ -3832,7 +3849,7 @@ fn compress_render_row(row: &[RenderCell]) -> Vec<StyledSpan> {
     }) {
         spans.pop();
     }
-    spans
+    (text, spans)
 }
 
 fn compress_render_hyperlinks(row: &[RenderCell]) -> Vec<HyperlinkSpan> {

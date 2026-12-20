@@ -11,13 +11,11 @@ use nyaterm_core::activation::{
     normalize_external_host,
 };
 use nyaterm_core::models::ssh_runtime::SshRuntimeMode;
-use nyaterm_core::{AiExecutionProfile, ConnectionType, SavedConnection};
-use nyaterm_transport::LocalSessionConfig;
+use nyaterm_core::{ConnectionType, SavedConnection};
 use nyaterm_ui::NyaDialogWindowExt as _;
 
 use super::NyaTermApp;
 use super::session::{SavedConnectionStartOptions, SessionStartFocusTarget};
-use crate::models::SessionLaunchConfig;
 use crate::temporary_ssh_link::{TemporarySshLinkConfig, TemporaryTelnetLinkConfig};
 
 pub(in crate::features) use state::ActivationFeatureState;
@@ -43,6 +41,9 @@ impl NyaTermApp {
                 Ok(ActivationAction::Activate) => None,
                 Ok(ActivationAction::Connect(request)) => (!self.activation.enqueue(request))
                     .then(|| rust_i18n::t!("externalOpen.queueFull").to_string()),
+                Err(ActivationParseError::InvalidShell) => {
+                    Some(rust_i18n::t!("externalOpen.invalidShell").to_string())
+                }
                 Err(ActivationParseError::ConflictingWindowOptions) => {
                     Some(rust_i18n::t!("externalOpen.conflictingWindowOptions").to_string())
                 }
@@ -261,20 +262,11 @@ impl NyaTermApp {
                 self.load_spice_file(path, cx);
                 return;
             }
-            ExternalConnectionRequest::Local { cwd } => {
-                let mut config = LocalSessionConfig {
-                    working_dir: cwd.map(Into::into),
-                    ..Default::default()
-                };
-                self.apply_desired_geometry_to_local_config(&mut config);
-                self.begin_background_session_start(
-                    config.name.clone(),
-                    SessionLaunchConfig::Local(config),
-                    None,
-                    AiExecutionProfile::Posix,
-                    Default::default(),
-                    cx,
-                );
+            ExternalConnectionRequest::Local { shell, cwd } => {
+                if !self.start_temporary_local_session(shell, cwd, Default::default(), cx) {
+                    self.activation.waiting_for_start = false;
+                    return;
+                }
             }
             ExternalConnectionRequest::Ssh {
                 host,
