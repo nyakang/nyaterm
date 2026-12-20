@@ -7,6 +7,7 @@ use super::registry::{
     ShortcutScope,
 };
 use gpui::{KeyContext, Keystroke};
+use rust_i18n::t;
 use std::collections::HashMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ShortcutDiagnosticKind {
@@ -326,17 +327,17 @@ pub(crate) struct CommandShortcutRegistry {
     entries: Vec<CommandShortcutEntry>,
     disabled_count: usize,
 }
-fn command_shortcut_builtin_conflict(binding: &ShortcutBinding, keymap: &ResolvedKeymap) -> bool {
-    binding.chords().iter().any(|chord| {
-        keymap.shortcuts.iter().any(|shortcut| {
-            SHORTCUT_REGISTRY
+fn command_shortcut_builtin_conflict(
+    binding: &ShortcutBinding,
+    keymap: &ResolvedKeymap,
+) -> Option<ShortcutId> {
+    keymap.shortcuts.iter().find_map(|shortcut| {
+        let definition = shortcut.id.definition();
+        (definition.scope.overlaps(ShortcutScope::Terminal)
+            && expanded_chords(definition, &shortcut.binding)
                 .iter()
-                .find(|item| item.id == shortcut.id)
-                .is_some_and(|definition| {
-                    definition.scope.overlaps(ShortcutScope::Terminal)
-                        && expanded_chords(definition, &shortcut.binding).contains(chord)
-                })
-        })
+                .any(|chord| binding.contains(chord)))
+        .then_some(shortcut.id)
     })
 }
 pub(crate) fn validate_command_shortcut(
@@ -345,10 +346,17 @@ pub(crate) fn validate_command_shortcut(
     commands: &[QuickCommand],
     macros: &MacroCatalog,
     overrides: &HashMap<String, String>,
-) -> Result<(), String> {
-    let binding = ShortcutBinding::parse(raw)?;
-    if command_shortcut_builtin_conflict(&binding, &ResolvedKeymap::resolve(overrides)) {
-        return Err("shortcut conflicts with a built-in shortcut".into());
+) -> Result<ShortcutBinding, String> {
+    let binding =
+        ShortcutBinding::parse(raw).map_err(|_| t!("settings.keybindingsInvalid").into_owned())?;
+    if let Some(conflict) =
+        command_shortcut_builtin_conflict(&binding, &ResolvedKeymap::resolve(overrides))
+    {
+        return Err(t!(
+            "settings.shortcutConflictMessage",
+            shortcut = t!(conflict.definition().label_key)
+        )
+        .into_owned());
     }
     for command in commands {
         let other = CommandShortcutTarget::QuickCommand(command.id.clone());
@@ -359,10 +367,7 @@ pub(crate) fn validate_command_shortcut(
                 .and_then(|v| ShortcutBinding::parse(v).ok())
                 .is_some_and(|v| binding.chords().iter().any(|c| v.chords().contains(c)))
         {
-            return Err(format!(
-                "shortcut conflicts with quick command '{}'",
-                command.label
-            ));
+            return Err(t!("settings.keybindingsConflict", name = &command.label).into_owned());
         }
     }
     for document in &macros.macros {
@@ -377,10 +382,10 @@ pub(crate) fn validate_command_shortcut(
                 .and_then(|v| ShortcutBinding::parse(v).ok())
                 .is_some_and(|v| binding.chords().iter().any(|c| v.chords().contains(c)))
         {
-            return Err(format!("shortcut conflicts with macro '{}'", document.name));
+            return Err(t!("settings.keybindingsConflict", name = &document.name).into_owned());
         }
     }
-    Ok(())
+    Ok(binding)
 }
 impl CommandShortcutRegistry {
     pub(crate) fn rebuild(
@@ -422,12 +427,12 @@ impl CommandShortcutRegistry {
                 let duplicate = candidates.iter().enumerate().any(|(j, (_, other))| {
                     i != j && binding.chords().iter().any(|c| other.chords().contains(c))
                 });
-                (!duplicate && !command_shortcut_builtin_conflict(binding, &keymap)).then(|| {
-                    CommandShortcutEntry {
+                (!duplicate && command_shortcut_builtin_conflict(binding, &keymap).is_none()).then(
+                    || CommandShortcutEntry {
                         target: target.clone(),
                         binding: binding.clone(),
-                    }
-                })
+                    },
+                )
             })
             .collect();
         disabled_count += candidates.len().saturating_sub(self.entries.len());

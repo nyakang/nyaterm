@@ -6,7 +6,9 @@ use nyaterm_store::StoreDomain;
 
 use crate::features::{NyaTermApp, formatting::non_empty_string};
 use crate::models::QuickCommandEditorField;
-use crate::shortcuts::{CommandShortcutTarget, validate_command_shortcut};
+use crate::shortcuts::{
+    CommandShortcutTarget, ShortcutBinding, keystroke_to_hotkey_string, validate_command_shortcut,
+};
 
 use super::helpers::{unix_millis_now, validated_quick_command_text};
 
@@ -239,19 +241,7 @@ impl NyaTermApp {
 
         let shortcut = editor.shortcut.trim().to_string();
         if !shortcut.is_empty()
-            && let Err(error) = validate_command_shortcut(
-                &shortcut,
-                &CommandShortcutTarget::QuickCommand(
-                    editor
-                        .original
-                        .as_ref()
-                        .map(|c| c.id.clone())
-                        .unwrap_or_default(),
-                ),
-                self.commands.quick_commands(),
-                &self.commands.macros.catalog,
-                &self.settings.summary().keybindings,
-            )
+            && let Err(error) = self.validate_quick_shortcut(&editor, &shortcut)
         {
             self.commands
                 .set_quick_editor_error(error, Some(QuickCommandEditorField::Shortcut));
@@ -404,6 +394,69 @@ impl NyaTermApp {
         if !submitted {
             self.commands.finish_quick_editor_save(save_generation);
         }
+        cx.notify();
+    }
+
+    fn validate_quick_shortcut(
+        &self,
+        editor: &crate::models::QuickCommandEditorState,
+        shortcut: &str,
+    ) -> Result<ShortcutBinding, String> {
+        validate_command_shortcut(
+            shortcut,
+            &CommandShortcutTarget::QuickCommand(
+                editor
+                    .original
+                    .as_ref()
+                    .map(|c| c.id.clone())
+                    .unwrap_or_default(),
+            ),
+            self.commands.quick_commands(),
+            &self.commands.macros.catalog,
+            &self.settings.summary().keybindings,
+        )
+    }
+
+    pub(in crate::features) fn record_quick_command_shortcut(
+        &mut self,
+        key: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.commands.quick_editor() else {
+            return;
+        };
+        if key.key == "escape" {
+            window.focus(self.commands.quick_editor_focus(), cx);
+            cx.notify();
+            return;
+        }
+        let Some(keys) = keystroke_to_hotkey_string(key) else {
+            return;
+        };
+        // Canonicalize legacy punctuation (e.g. Ctrl+,) before joining alternatives.
+        let binding = (|| {
+            let combined = if editor.shortcut.is_empty() {
+                keys
+            } else {
+                let previous = ShortcutBinding::parse(&editor.shortcut)
+                    .map_err(|_| t!("settings.keybindingsInvalid").into_owned())?;
+                format!("{},{}", previous.canonical(), keys)
+            };
+            self.validate_quick_shortcut(editor, &combined)
+        })();
+        match binding {
+            Ok(binding) => {
+                self.commands.apply_quick_editor_input(
+                    QuickCommandEditorField::Shortcut,
+                    binding.canonical(),
+                );
+            }
+            Err(error) => self
+                .commands
+                .set_quick_editor_error(error, Some(QuickCommandEditorField::Shortcut)),
+        }
+        window.focus(self.commands.quick_editor_focus(), cx);
         cx.notify();
     }
 
