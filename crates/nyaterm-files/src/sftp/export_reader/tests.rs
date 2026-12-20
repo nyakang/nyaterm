@@ -252,6 +252,7 @@ fn idle_incomplete_native_streams_do_not_starve_later_reads() {
 fn concurrent_export_honors_options_and_compatibility_uses_one_read() {
     for compatibility in [false, true] {
         let content: Vec<u8> = (0..700_000).map(|i| (i % 251) as u8).collect();
+        let expected_len = content.len() as u64;
         let (service, file, files) = fixture_mode(&content, compatibility);
         let expected_reads = if compatibility { 1 } else { 6 };
         let read_gate = Arc::new(tokio::sync::Semaphore::new(0));
@@ -286,7 +287,7 @@ fn concurrent_export_honors_options_and_compatibility_uses_one_read() {
         files.lock().unwrap().read_gate = None;
         read_gate.add_permits(expected_reads);
         reader.join().expect("SFTP reader worker");
-        assert_eq!(finished(&events).unwrap(), content.len() as u64);
+        assert_eq!(finished(&events).unwrap(), expected_len);
         let peer = files.lock().unwrap();
         assert_eq!(peer.max_active_reads, expected_reads);
         assert!(peer.reads.iter().any(|(_, length)| *length > 64 * 1024));
