@@ -1,9 +1,10 @@
-import React, {useEffect, useState} from 'react';
+import React, {type ReactNode, useEffect, useRef, useState} from 'react';
 import clsx from 'clsx';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import Link from '@docusaurus/Link';
 import Translate, {translate} from '@docusaurus/Translate';
+import useBaseUrl from '@docusaurus/useBaseUrl';
 
 import PageHero from '@site/src/components/PageHero';
 
@@ -27,16 +28,11 @@ const allPlatforms: Platform[] = ['Windows', 'macOS', 'Linux'];
 type NativeComponent = {
   id: string;
   name: string;
+  category: string;
   description: string;
   note?: string;
   platforms: Platform[];
   doc?: {to: string; label: string};
-};
-
-type ComponentGroup = {
-  id: string;
-  title: string;
-  components: NativeComponent[];
 };
 
 type NativePackage = {
@@ -62,6 +58,10 @@ type ExtensionListing = {
   version: string;
   capabilities: string[];
 };
+
+type Selection =
+  | {kind: 'component'; component: NativeComponent}
+  | {kind: 'extension'; extension: ExtensionListing};
 
 function compareVersions(left: string, right: string): number {
   const a = left.split('.').map(Number);
@@ -206,6 +206,12 @@ function platformOf(target: string): Platform | undefined {
   return target.includes('linux') ? 'Linux' : undefined;
 }
 
+function supportedPlatforms(component: NativeComponent, latest: NativeLatest | undefined): Platform[] {
+  return latest
+    ? allPlatforms.filter((platform) => latest.packages.some((item) => platformOf(item.target) === platform))
+    : component.platforms;
+}
+
 function describeVariant({target, runtime}: NativePackage): string {
   const arch = target.startsWith('aarch64') ? 'ARM64' : 'x64';
   const platform = platformOf(target);
@@ -240,75 +246,68 @@ function describeHostVersion(range: string): string {
     : translate({message: '{major}.x（{minimum} 及以上）'}, {major, minimum});
 }
 
-function getComponentGroups(): ComponentGroup[] {
+function getNativeComponents(): NativeComponent[] {
+  const remoteDesktop = translate({message: '远程桌面'});
+  const device = translate({message: '设备'});
+  const display = translate({message: '图形应用'});
+
   return [
     {
-      id: 'remote-desktop',
-      title: translate({message: '远程桌面'}),
-      components: [
-        {
-          id: 'rdp',
-          name: translate({message: '内置 RDP'}),
-          description: translate({message: '跨平台独立远程桌面引擎（IronRDP）。'}),
-          note: translate({message: 'Windows 上也可以改用系统自带的 Windows Native RDP，无需安装此组件。'}),
-          platforms: ['Windows', 'macOS', 'Linux'],
-          doc: {to: '/docs/guide/rdp', label: translate({message: 'RDP 使用说明'})},
-        },
-        {
-          id: 'vnc',
-          name: 'VNC',
-          description: translate({message: 'RFB 图形远程桌面连接与剪贴板同步。'}),
-          platforms: ['Windows', 'macOS', 'Linux'],
-          doc: {to: '/docs/guide/vnc', label: translate({message: 'VNC 使用说明'})},
-        },
-        {
-          id: 'spice',
-          name: 'SPICE',
-          description: translate({message: 'QEMU / Proxmox 虚拟机图形桌面协议。'}),
-          platforms: ['Windows', 'macOS', 'Linux'],
-        },
-      ],
+      id: 'rdp',
+      name: translate({message: '内置 RDP'}),
+      category: remoteDesktop,
+      description: translate({message: '跨平台独立远程桌面引擎（IronRDP）。'}),
+      note: translate({message: 'Windows 上也可以改用系统自带的 Windows Native RDP，无需安装此组件。'}),
+      platforms: ['Windows', 'macOS', 'Linux'],
+      doc: {to: '/docs/guide/rdp', label: translate({message: 'RDP 使用说明'})},
     },
     {
-      id: 'device',
-      title: translate({message: '设备'}),
-      components: [
-        {
-          id: 'android',
-          name: 'Android',
-          description: translate({message: 'ADB 设备投屏与交互控制（scrcpy）。'}),
-          note: translate({message: '组件内含 ADB、投屏 helper 和 FFmpeg。'}),
-          platforms: ['Windows', 'macOS', 'Linux'],
-        },
-        {
-          id: 'mtp',
-          name: 'Android MTP',
-          description: translate({message: '无需 USB 调试的 USB 文件浏览与传输。'}),
-          platforms: ['Windows', 'macOS', 'Linux'],
-        },
-      ],
+      id: 'vnc',
+      name: 'VNC',
+      category: remoteDesktop,
+      description: translate({message: 'RFB 图形远程桌面连接与剪贴板同步。'}),
+      platforms: ['Windows', 'macOS', 'Linux'],
+      doc: {to: '/docs/guide/vnc', label: translate({message: 'VNC 使用说明'})},
     },
     {
-      id: 'display',
-      title: translate({message: '图形应用'}),
-      components: [
-        {
-          id: 'x11',
-          name: 'X11 Server',
-          description: translate({message: 'SSH 远程图形应用显示支持。'}),
-          note: translate({
-            message: '仅用于 Windows x64（VcXsrv）；macOS 使用自行安装的 XQuartz，Linux 复用当前桌面的 X 服务。',
-          }),
-          platforms: ['Windows'],
-          doc: {to: '/docs/guide/ssh-connection', label: translate({message: 'SSH 连接说明'})},
-        },
-        {
-          id: 'browser',
-          name: translate({message: '浏览器'}),
-          description: translate({message: '隔离运行的内嵌浏览器组件。'}),
-          platforms: ['Windows', 'Linux'],
-        },
-      ],
+      id: 'spice',
+      name: 'SPICE',
+      category: remoteDesktop,
+      description: translate({message: 'QEMU / Proxmox 虚拟机图形桌面协议。'}),
+      platforms: ['Windows', 'macOS', 'Linux'],
+    },
+    {
+      id: 'android',
+      name: 'Android',
+      category: device,
+      description: translate({message: 'ADB 设备投屏与交互控制（scrcpy）。'}),
+      note: translate({message: '组件内含 ADB、投屏 helper 和 FFmpeg。'}),
+      platforms: ['Windows', 'macOS', 'Linux'],
+    },
+    {
+      id: 'mtp',
+      name: 'Android MTP',
+      category: device,
+      description: translate({message: '无需 USB 调试的 USB 文件浏览与传输。'}),
+      platforms: ['Windows', 'macOS', 'Linux'],
+    },
+    {
+      id: 'x11',
+      name: 'X11 Server',
+      category: display,
+      description: translate({message: 'SSH 远程图形应用显示支持。'}),
+      note: translate({
+        message: '仅用于 Windows x64（VcXsrv）；macOS 使用自行安装的 XQuartz，Linux 复用当前桌面的 X 服务。',
+      }),
+      platforms: ['Windows'],
+      doc: {to: '/docs/guide/ssh-connection', label: translate({message: 'SSH 连接说明'})},
+    },
+    {
+      id: 'browser',
+      name: translate({message: '浏览器'}),
+      category: display,
+      description: translate({message: '隔离运行的内嵌浏览器组件。'}),
+      platforms: ['Windows', 'Linux'],
     },
   ];
 }
@@ -330,24 +329,110 @@ function getCapabilityLabels(): Record<string, string> {
   };
 }
 
-function ComponentCard({component, remote}: {component: NativeComponent; remote: Remote<Record<string, NativeLatest>>}) {
-  const loading = remote.status === 'loading';
-  const latest = remote.status === 'ready' ? remote.data[component.id] : undefined;
-  const platforms = latest
-    ? allPlatforms.filter((platform) => latest.packages.some((item) => platformOf(item.target) === platform))
-    : component.platforms;
+// The same glyphs the application shows for each component.
+const strokeIcons: Record<string, ReactNode> = {
+  rdp: (
+    <>
+      <rect x="2" y="3" width="15" height="12" rx="2" />
+      <path d="M6 19h7m-3-4v4" />
+      <rect x="17" y="10" width="5" height="11" rx="1.5" />
+    </>
+  ),
+  vnc: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="m8 11 4-4 4 4m-4-4v10" />
+    </>
+  ),
+  spice: (
+    <>
+      <rect x="3" y="4" width="18" height="13" rx="2" />
+      <path d="M8 21h8m-4-4v4m-2-14 5 4-5 3z" />
+    </>
+  ),
+  x11: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 9h18M6 6.5h.1m3 0h.1" />
+    </>
+  ),
+  browser: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18" />
+      <path d="M12 3c2.2 2.4 3.6 5.5 3.6 9s-1.4 6.6-3.6 9c-2.2-2.4-3.6-5.5-3.6-9s1.4-6.6 3.6-9z" />
+    </>
+  ),
+  extension: <path d="M3 3h6v6H3z M17 2l5 5-5 5-5-5z M3 15h6v6H3z M15 15h6v6h-6z" />,
+};
+
+function PluginIcon({name}: {name: string}) {
+  const android = useBaseUrl('/img/os/android.svg');
 
   return (
-    <article id={component.id} className={styles.card}>
-      <div className={styles.cardHead}>
-        <Heading as="h4" className={styles.cardTitle}>
-          {component.name}
-        </Heading>
-        {latest ? <span className={styles.badge}>v{latest.version}</span> : null}
-        {loading ? <span className={clsx(styles.skeleton, styles.badgeSkeleton)} aria-hidden="true" /> : null}
+    <span className={styles.icon} aria-hidden="true">
+      {name === 'android' || name === 'mtp' ? (
+        <img src={android} alt="" />
+      ) : (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round">
+          {strokeIcons[name] ?? strokeIcons.extension}
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function Tile({
+  id,
+  icon,
+  name,
+  description,
+  meta,
+  version,
+  footnote,
+  onOpen,
+}: {
+  id?: string;
+  icon: string;
+  name: string;
+  description: string;
+  meta: string;
+  version: ReactNode;
+  footnote?: string;
+  onOpen: () => void;
+}) {
+  return (
+    <article id={id} className={styles.tile}>
+      <PluginIcon name={icon} />
+      <Heading as="h3" className={styles.tileTitle}>
+        <button type="button" className={styles.tileButton} aria-haspopup="dialog" onClick={onOpen}>
+          {name}
+        </button>
+      </Heading>
+      <p className={styles.tileBody}>{description}</p>
+      <div className={styles.tileMeta}>
+        <span>{meta}</span>
+        {version}
       </div>
-      <p className={styles.cardBody}>{component.description}</p>
-      {component.note ? <p className={styles.cardNote}>{component.note}</p> : null}
+      {footnote ? <div className={styles.tileFoot}>{footnote}</div> : null}
+    </article>
+  );
+}
+
+function ComponentDetail({component, remote}: {component: NativeComponent; remote: Remote<Record<string, NativeLatest>>}) {
+  const latest = remote.status === 'ready' ? remote.data[component.id] : undefined;
+  const platforms = supportedPlatforms(component, latest);
+
+  return (
+    <>
+      <p className={styles.detailBody}>{component.description}</p>
+      {component.note ? <p className={styles.detailNote}>{component.note}</p> : null}
 
       <dl className={styles.facts}>
         <div>
@@ -378,276 +463,305 @@ function ComponentCard({component, remote}: {component: NativeComponent; remote:
             <Translate>适用的 NyaTerm 版本</Translate>
           </dt>
           <dd>
-            {loading ? <span className={styles.skeleton} aria-hidden="true" /> : null}
-            {loading ? null : latest?.hostVersion ? describeHostVersion(latest.hostVersion) : '—'}
+            {remote.status === 'loading' ? <span className={styles.skeleton} aria-hidden="true" /> : null}
+            {remote.status === 'loading' ? null : latest?.hostVersion ? describeHostVersion(latest.hostVersion) : '—'}
           </dd>
         </div>
       </dl>
 
-      <div className={styles.cardLinks}>
-        {component.doc ? <Link to={component.doc.to}>{component.doc.label}</Link> : null}
-        <a className={styles.offlineLink} href={latest ? `#offline-${component.id}` : '#offline'}>
-          <Translate>离线安装包</Translate>
-        </a>
-      </div>
-    </article>
+      {component.doc ? (
+        <Link className={styles.detailLink} to={component.doc.to}>
+          {component.doc.label}
+        </Link>
+      ) : null}
+
+      <Heading as="h3" className={styles.subTitle}>
+        <Translate>离线安装包</Translate>
+      </Heading>
+      {latest ? (
+        <>
+          <p className={styles.detailNote}>
+            <Translate>下载与目标设备的系统和架构一致的 ZIP，再在应用的“插件”中导入。应用会校验官方签名。</Translate>
+          </p>
+          <div className={styles.packages}>
+            {allPlatforms.map((platform) => {
+              const packages = latest.packages.filter((item) => platformOf(item.target) === platform);
+              if (packages.length === 0) {
+                return null;
+              }
+
+              return (
+                <section key={platform}>
+                  <Heading as="h4" className={styles.packageHead}>
+                    {platform}
+                  </Heading>
+                  <ul className={styles.packageList}>
+                    {packages.map((item) => (
+                      <li key={item.url}>
+                        <a href={item.url}>{describeVariant(item)}</a>
+                        <span>{formatSize(item.size)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <p className={styles.catalogState}>
+          {remote.status === 'loading' ? (
+            <Translate>读取中…</Translate>
+          ) : (
+            <Translate>暂时无法读取组件版本信息，实际可用版本以应用内的“插件”为准。</Translate>
+          )}
+        </p>
+      )}
+    </>
   );
 }
 
-function OfflinePackages({
-  components,
-  remote,
-}: {
-  components: NativeComponent[];
-  remote: Remote<Record<string, NativeLatest>>;
-}) {
-  if (remote.status === 'loading') {
-    return (
-      <p className={styles.catalogState}>
-        <Translate>读取中…</Translate>
-      </p>
-    );
-  }
-
-  if (remote.status === 'failed') {
-    return (
-      <p className={styles.catalogState}>
-        <Translate>暂时无法读取组件版本信息，上面显示的是固定说明；实际可用版本以应用内的“插件”为准。</Translate>
-      </p>
-    );
-  }
-
-  return (
-    <div className={styles.offlineFrame}>
-      <table className={styles.offlineTable} aria-labelledby="offline">
-        <thead>
-          <tr>
-            <th scope="col">
-              <Translate>组件</Translate>
-            </th>
-            <th scope="col">
-              <Translate>版本</Translate>
-            </th>
-            {allPlatforms.map((platform) => (
-              <th key={platform} scope="col">
-                {platform}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {components.map((component) => {
-            const latest = remote.data[component.id];
-            if (!latest) {
-              return null;
-            }
-
-            return (
-              <tr key={component.id} id={`offline-${component.id}`}>
-                <th scope="row">{component.name}</th>
-                <td className={styles.offlineVersion}>v{latest.version}</td>
-                {allPlatforms.map((platform) => {
-                  const packages = latest.packages.filter((item) => platformOf(item.target) === platform);
-                  if (packages.length === 0) {
-                    return (
-                      <td
-                        key={platform}
-                        className={styles.offlineEmpty}
-                        aria-label={translate({message: '{platform}：不支持'}, {platform})}>
-                        —
-                      </td>
-                    );
-                  }
-
-                  return (
-                    <td key={platform} data-label={platform}>
-                      <ul className={styles.packageList}>
-                        {packages.map((item) => (
-                          <li key={item.url}>
-                            <a href={item.url}>{describeVariant(item)}</a>
-                            <span>{formatSize(item.size)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function ExtensionCatalog() {
-  const remote = useRemote([extensionCatalogUrl], ([document]) => collectExtensions(document));
+function ExtensionDetail({extension}: {extension: ExtensionListing}) {
   const labels = getCapabilityLabels();
 
-  if (remote.status === 'loading') {
-    return (
-      <p className={styles.catalogState}>
-        <Translate>正在读取官方扩展目录…</Translate>
-      </p>
-    );
-  }
-
-  if (remote.status === 'failed') {
-    return (
-      <p className={styles.catalogState}>
-        <Translate>暂时无法读取官方扩展目录，请在应用的“发现”中查看。</Translate>
-      </p>
-    );
-  }
-
-  if (remote.data.length === 0) {
-    return (
-      <p className={styles.catalogState}>
-        <Translate>官方扩展目录目前还没有上架扩展。目录更新后，这里和应用内的“发现”会同步显示。</Translate>
-      </p>
-    );
-  }
-
   return (
-    <div className={styles.grid}>
-      {remote.data.map((extension) => (
-        <article key={extension.id} className={styles.card}>
-          <div className={styles.cardHead}>
-            <Heading as="h3" className={styles.cardTitle}>
-              {extension.name}
-            </Heading>
-            <span className={styles.badge}>v{extension.version}</span>
+    <>
+      <p className={styles.detailBody}>{extension.description}</p>
+      {extension.capabilities.length > 0 ? (
+        <>
+          <Heading as="h3" className={styles.subTitle}>
+            <Translate>申请的能力</Translate>
+          </Heading>
+          <ul className={styles.chips}>
+            {extension.capabilities.map((capability) => (
+              <li key={capability}>{labels[capability] ?? capability}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function DetailDialog({
+  selection,
+  native,
+  onClose,
+}: {
+  selection: Selection | null;
+  native: Remote<Record<string, NativeLatest>>;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (selection && dialog && !dialog.open) {
+      dialog.showModal();
+    }
+  }, [selection]);
+
+  let content: ReactNode = null;
+  if (selection) {
+    const latest =
+      selection.kind === 'component' && native.status === 'ready' ? native.data[selection.component.id] : undefined;
+    const meta =
+      selection.kind === 'component'
+        ? [selection.component.category, latest ? `v${latest.version}` : '']
+        : [selection.extension.publisher, `v${selection.extension.version}`];
+
+    content = (
+      <div className={styles.dialogInner}>
+        <header className={styles.dialogHead}>
+          <PluginIcon name={selection.kind === 'component' ? selection.component.id : 'extension'} />
+          <div className={styles.dialogHeading}>
+            <h2 id="plugin-detail-title" className={styles.dialogTitle}>
+              {selection.kind === 'component' ? selection.component.name : selection.extension.name}
+            </h2>
+            <p className={styles.dialogMeta}>{meta.filter(Boolean).join(' · ')}</p>
           </div>
-          <p className={styles.cardBody}>{extension.description}</p>
-          {extension.publisher ? (
-            <p className={styles.cardNote}>
-              <Translate>发布者</Translate>: {extension.publisher}
-            </p>
-          ) : null}
-          {extension.capabilities.length > 0 ? (
-            <ul className={styles.chips}>
-              {extension.capabilities.map((capability) => (
-                <li key={capability}>{labels[capability] ?? capability}</li>
-              ))}
-            </ul>
-          ) : null}
-        </article>
-      ))}
-    </div>
+          <button
+            type="button"
+            className={styles.dialogClose}
+            aria-label={translate({message: '关闭'})}
+            onClick={() => ref.current?.close()}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
+            </svg>
+          </button>
+        </header>
+        {selection.kind === 'component' ? (
+          <ComponentDetail component={selection.component} remote={native} />
+        ) : (
+          <ExtensionDetail extension={selection.extension} />
+        )}
+      </div>
+    );
+  }
+
+  // The panel fills the dialog box, so a click that lands on the dialog element
+  // itself is a click on the backdrop.
+  return (
+    <dialog
+      ref={ref}
+      className={styles.dialog}
+      aria-labelledby="plugin-detail-title"
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === ref.current) {
+          ref.current.close();
+        }
+      }}>
+      {content}
+    </dialog>
   );
 }
 
 export default function PluginsPage(): React.ReactElement {
   const native = useRemote(nativeIndexUrls, collectLatest);
-  const groups = getComponentGroups();
-  const capabilities = Object.entries(getCapabilityLabels());
+  const extensions = useRemote([extensionCatalogUrl], ([document]) => collectExtensions(document));
+  const [query, setQuery] = useState('');
+  const [selection, setSelection] = useState<Selection | null>(null);
 
-  const steps = [
-    {
-      title: translate({message: '在应用内安装'}),
-      body: translate({
-        message: '打开应用中的“插件”，在“官方组件”里选择需要的组件并安装，可以查看下载进度或随时取消。',
-      }),
-      link: (
-        <Link to="/docs/getting-started/installation">
-          <Translate>安装文档中的“按需安装原生组件”</Translate>
-        </Link>
-      ),
-    },
-    {
-      title: translate({message: '或者等到用时再装'}),
-      body: translate({
-        message: '第一次使用需要组件的功能时，NyaTerm 会先询问是否下载；安装完成后继续刚才仍然有效的连接。',
-      }),
-    },
-    {
-      title: translate({message: '离线环境'}),
-      body: translate({
-        message: '在能联网的设备上下载与目标平台对应的组件 ZIP，再用“从文件导入组件”安装。应用会校验官方签名，校验失败的包不会被安装。',
-      }),
-      link: (
-        <a href="#offline">
-          <Translate>查看离线安装包</Translate>
-        </a>
-      ),
-    },
-  ];
+  const needle = query.trim().toLowerCase();
+  const searching = needle !== '';
+  const matches = (...fields: string[]) => !searching || fields.some((field) => field.toLowerCase().includes(needle));
+
+  const components = getNativeComponents().filter((component) =>
+    matches(component.id, component.name, component.category, component.description, component.note ?? ''),
+  );
+  const listings = (extensions.status === 'ready' ? extensions.data : []).filter((extension) =>
+    matches(extension.id, extension.name, extension.publisher, extension.description),
+  );
+  const capabilities = Object.entries(getCapabilityLabels());
+  const searchLabel = translate({message: '搜索组件和扩展'});
 
   return (
     <Layout
       title={translate({message: '插件'})}
       description={translate({message: 'NyaTerm 的官方原生组件与 WASM 扩展：按需安装、签名校验、按范围授权'})}>
-      <PageHero eyebrow={<Translate>插件</Translate>} title={<Translate>需要时再安装的组件与扩展</Translate>}>
-        <Translate>
-          NyaTerm 的主安装包只包含应用本身和 MCP helper。远程桌面、Android、X11 和浏览器等能力以官方签名的原生组件提供，按需安装；WASM 扩展则在受限的权限范围内为工作区增加新动作。
-        </Translate>
+      <PageHero
+        eyebrow={<Translate>插件</Translate>}
+        title={<Translate>需要时再安装的组件与扩展</Translate>}
+        actions={
+          <label className={styles.search}>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              type="search"
+              className={styles.searchInput}
+              value={query}
+              placeholder={searchLabel}
+              aria-label={searchLabel}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+        }>
+        <Translate>主安装包只含应用本身，远程桌面、Android、X11 等能力按需安装。</Translate>
       </PageHero>
 
       <main className={styles.page}>
-        <section className="container">
-          <div className={styles.sectionHead}>
-            <Heading as="h2" id="native" className={styles.sectionTitle}>
-              <Translate>官方原生组件</Translate>
-            </Heading>
+        {searching && components.length === 0 && listings.length === 0 ? (
+          <section className="container">
+            <p className={styles.catalogState} aria-live="polite">
+              {translate({message: '没有与“{query}”匹配的组件或扩展。'}, {query: query.trim()})}
+            </p>
+          </section>
+        ) : null}
+
+        {!searching || components.length > 0 ? (
+          <section className="container">
+            <div className={styles.sectionHead}>
+              <Heading as="h2" id="native" className={styles.sectionTitle}>
+                <Translate>官方原生组件</Translate>
+              </Heading>
+              <Link className={styles.sectionLink} to="/docs/getting-started/installation">
+                <Translate>安装说明</Translate>
+              </Link>
+            </div>
+            <p className={styles.sectionLead}>
+              <Translate>独立于应用版本发布，带官方签名。在应用的“插件”中安装，或在第一次用到时按提示下载。</Translate>
+            </p>
+            <div className={styles.tiles}>
+              {components.map((component) => {
+                const latest = native.status === 'ready' ? native.data[component.id] : undefined;
+                return (
+                  <Tile
+                    key={component.id}
+                    id={component.id}
+                    icon={component.id}
+                    name={component.name}
+                    description={component.description}
+                    meta={component.category}
+                    version={
+                      latest ? (
+                        <span className={styles.badge}>v{latest.version}</span>
+                      ) : native.status === 'loading' ? (
+                        <span className={clsx(styles.skeleton, styles.badgeSkeleton)} aria-hidden="true" />
+                      ) : null
+                    }
+                    footnote={supportedPlatforms(component, latest).join(' · ')}
+                    onOpen={() => setSelection({kind: 'component', component})}
+                  />
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
+        {!searching || listings.length > 0 ? (
+          <section className="container">
+            <div className={styles.sectionHead}>
+              <Heading as="h2" id="extensions" className={styles.sectionTitle}>
+                <Translate>WASM 扩展</Translate>
+              </Heading>
+              <Link className={styles.sectionLink} href={`${pluginRepositoryUrl}/blob/main/CONTRIBUTING.md`}>
+                <Translate>提交指南</Translate>
+              </Link>
+            </div>
             <p className={styles.sectionLead}>
               <Translate>
-                每个组件独立发布和更新，与应用版本解耦。兼容的已安装版本会在应用升级后保留，更新由你手动执行，也可以回退到上一个组件版本。
+                扩展声明自己需要的能力，每项能力由你按具体范围授权，可以随时撤销；官方目录中的发布包在安装前校验签名。
               </Translate>
             </p>
-          </div>
+            {listings.length > 0 ? (
+              <div className={styles.tiles}>
+                {listings.map((extension) => (
+                  <Tile
+                    key={extension.id}
+                    icon="extension"
+                    name={extension.name}
+                    description={extension.description}
+                    meta={extension.publisher}
+                    version={<span className={styles.badge}>v{extension.version}</span>}
+                    onOpen={() => setSelection({kind: 'extension', extension})}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className={styles.catalogState}>
+                {extensions.status === 'loading' ? (
+                  <Translate>正在读取官方扩展目录…</Translate>
+                ) : extensions.status === 'failed' ? (
+                  <Translate>暂时无法读取官方扩展目录，请在应用的“发现”中查看。</Translate>
+                ) : (
+                  <Translate>官方扩展目录目前还没有上架扩展。目录更新后，这里和应用内的“发现”会同步显示。</Translate>
+                )}
+              </p>
+            )}
+          </section>
+        ) : null}
 
-          <ol className={styles.steps}>
-            {steps.map((step) => (
-              <li key={step.title}>
-                <strong>{step.title}</strong>
-                <span>{step.body}</span>
-                {step.link}
-              </li>
-            ))}
-          </ol>
-
-          <div className={styles.groups}>
-            {groups.map((group) => (
-              <section key={group.id}>
-                <Heading as="h3" className={styles.groupTitle}>
-                  {group.title}
-                </Heading>
-                <div className={styles.componentGrid}>
-                  {group.components.map((component) => (
-                    <ComponentCard key={component.id} component={component} remote={native} />
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
-
-          <div className={styles.offline}>
-            <Heading as="h3" id="offline" className={styles.subTitle}>
-              <Translate>离线安装包</Translate>
-            </Heading>
-            <p className={styles.offlineLead}>
-              <Translate>各组件最新版本的 ZIP 包，请选择与目标设备的系统和架构一致的一项。</Translate>
-            </p>
-            <OfflinePackages components={groups.flatMap((group) => group.components)} remote={native} />
-          </div>
-        </section>
-
-        <section className="container">
-          <div className={styles.sectionHead}>
-            <Heading as="h2" id="extensions" className={styles.sectionTitle}>
-              <Translate>WASM 扩展</Translate>
-            </Heading>
-            <p className={styles.sectionLead}>
-              <Translate>
-                扩展使用 v2 清单声明自己需要的能力。每项能力都要由你针对具体范围授权，例如某个网站、某个目录、某个本地程序或某条连接，并且可以随时撤销。官方目录中的发布包带有独立签名，安装前会校验。
-              </Translate>
-            </p>
-          </div>
-
-          <ExtensionCatalog />
-
-          <div className={styles.split}>
+        {searching ? null : (
+          <section className={clsx('container', styles.split)}>
             <div>
               <Heading as="h3" className={styles.subTitle}>
                 <Translate>扩展可以申请的能力</Translate>
@@ -665,7 +779,7 @@ export default function PluginsPage(): React.ReactElement {
               <Heading as="h3" className={styles.subTitle}>
                 <Translate>开发与提交扩展</Translate>
               </Heading>
-              <p className={styles.cardBody}>
+              <p className={styles.detailBody}>
                 <Translate>
                   扩展目录、提交记录和签名工具都在独立的 nyaterm-plugins 仓库中维护。应用内的“插件”也支持从文件安装和注册开发目录，便于本地调试。
                 </Translate>
@@ -675,19 +789,16 @@ export default function PluginsPage(): React.ReactElement {
                   <Link href={pluginRepositoryUrl}>nyakang/nyaterm-plugins</Link>
                 </li>
                 <li>
-                  <Link href={`${pluginRepositoryUrl}/blob/main/CONTRIBUTING.md`}>
-                    <Translate>提交指南</Translate>
-                  </Link>
-                </li>
-                <li>
                   <Link href={`${pluginRepositoryUrl}/blob/main/SECURITY.md`}>
                     <Translate>信任与吊销说明</Translate>
                   </Link>
                 </li>
               </ul>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
+
+        <DetailDialog selection={selection} native={native} onClose={() => setSelection(null)} />
       </main>
     </Layout>
   );
