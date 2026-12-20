@@ -1378,14 +1378,19 @@ mod tests {
     }
 
     #[test]
-    fn nya_modern_palettes_follow_vscode_modern_surface_layers() {
+    fn nya_dark_uses_dark_2026_editor_background_for_the_terminal() {
         let dark = theme_palette("nya-modern-dark");
-        assert_eq!(dark.bg, 0x181818, "dark activity and shell background");
-        assert_eq!(dark.surface, 0x1f1f1f, "dark editor and panel surface");
-        assert_eq!(dark.input, 0x313131, "dark input background");
+        assert_eq!(dark.bg, 0x191a1b);
+        assert_eq!(dark.surface, 0x121314);
+        assert_eq!(dark.terminal_bg, dark.surface);
+        assert_eq!(dark.input, 0x202122);
+        assert_eq!(dark.hover, 0x292a2b);
+        assert_eq!(dark.border, 0x303132);
         assert_eq!(dark.primary, 0x0078d4, "dark action blue");
-        assert_eq!(dark.terminal_bg, 0x1f1f1f, "dark terminal background");
+    }
 
+    #[test]
+    fn nya_light_follows_vscode_light_modern_surface_layers() {
         let light = theme_palette("nya-modern-light");
         assert_eq!(light.bg, 0xf8f8f8, "light activity and shell background");
         assert_eq!(light.surface, 0xffffff, "light editor and panel surface");
