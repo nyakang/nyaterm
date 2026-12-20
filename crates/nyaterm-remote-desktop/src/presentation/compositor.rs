@@ -15,6 +15,8 @@ pub(crate) struct Compositor {
     changed: Vec<u64>,
     columns: u32,
     revision: u64,
+    acknowledged_revision: u64,
+    last_damage: Option<DirtyRect>,
     completed_revision: u64,
     update_sequence: u64,
     complete: bool,
@@ -31,6 +33,8 @@ impl Default for Compositor {
             changed: Vec::new(),
             columns: 0,
             revision: 0,
+            acknowledged_revision: 0,
+            last_damage: None,
             completed_revision: 0,
             update_sequence: 0,
             complete: false,
@@ -66,6 +70,8 @@ impl Compositor {
         self.columns = width.div_ceil(TILE_SIZE);
         self.changed = vec![0; (self.columns * height.div_ceil(TILE_SIZE)) as usize];
         self.revision = 0;
+        self.acknowledged_revision = 0;
+        self.last_damage = None;
         self.completed_revision = 0;
         self.update_sequence = 0;
         self.complete = false;
@@ -93,10 +99,12 @@ impl Compositor {
                 "remote desktop presentation sequence exhausted",
             )
         })?;
+        self.last_damage = Some(rect);
+        let left = rect.x / TILE_SIZE;
+        let right = (rect.x + rect.width).div_ceil(TILE_SIZE);
         for y in rect.y / TILE_SIZE..=(rect.y + rect.height - 1) / TILE_SIZE {
-            for x in rect.x / TILE_SIZE..=(rect.x + rect.width - 1) / TILE_SIZE {
-                self.changed[(y * self.columns + x) as usize] = self.revision;
-            }
+            let offset = y * self.columns;
+            self.changed[(offset + left) as usize..(offset + right) as usize].fill(self.revision);
         }
         self.complete = false;
         Ok(())
@@ -142,16 +150,12 @@ impl Compositor {
         {
             return;
         }
-        for changed in &mut self.changed {
-            if *changed <= id.sequence {
-                *changed = 0;
-            }
-        }
+        self.acknowledged_revision = self.acknowledged_revision.max(id.sequence);
         self.full_required = false;
     }
 
     pub(crate) fn ready(&self) -> bool {
-        self.complete && (self.full_required || self.changed.iter().any(|value| *value != 0))
+        self.complete && (self.full_required || self.revision > self.acknowledged_revision)
     }
 
     pub(crate) fn id(&self) -> Option<VncPresentationId> {
@@ -181,21 +185,38 @@ impl Compositor {
                 "invalid presentation crop",
             ));
         }
-        let mut rects: Vec<_> = tile_runs(&self.changed, self.columns, fb.width(), fb.height())
-            .into_iter()
-            .filter_map(|rect| {
-                let x = rect.x.max(crop.x);
-                let y = rect.y.max(crop.y);
-                let right = (rect.x + rect.width).min(crop.x + crop.width);
-                let bottom = (rect.y + rect.height).min(crop.y + crop.height);
-                (right > x && bottom > y).then(|| DirtyRect {
-                    x,
-                    y,
-                    width: right - x,
-                    height: bottom - y,
-                })
-            })
-            .collect();
+        // A lone update (e.g. a blinking caret) needs no tile expansion.
+        // Multiple outstanding revisions still use cumulative damage so a
+        // replaced presentation or late acknowledgment cannot lose pixels.
+        let mut rects = if self.full_required {
+            vec![crop]
+        } else if self.revision - self.acknowledged_revision == 1 {
+            vec![self.last_damage.expect("pixel revision has damage")]
+        } else {
+            tile_runs(
+                &self.changed,
+                self.acknowledged_revision,
+                self.columns,
+                fb.width(),
+                fb.height(),
+            )
+        };
+        rects.retain_mut(|rect| {
+            let x = rect.x.max(crop.x);
+            let y = rect.y.max(crop.y);
+            let right = (rect.x + rect.width).min(crop.x + crop.width);
+            let bottom = (rect.y + rect.height).min(crop.y + crop.height);
+            if right <= x || bottom <= y {
+                return false;
+            }
+            *rect = DirtyRect {
+                x,
+                y,
+                width: right - x,
+                height: bottom - y,
+            };
+            true
+        });
         let area: u64 = rects
             .iter()
             .map(|r| u64::from(r.width) * u64::from(r.height))
@@ -203,8 +224,9 @@ impl Compositor {
         let full = self.full_required
             || rects.len() > MAX_UPLOAD_REGIONS
             || area * 100 >= u64::from(crop.width) * u64::from(crop.height) * 60;
-        if full {
-            rects = vec![crop];
+        if full && !self.full_required {
+            rects.clear();
+            rects.push(crop);
         }
         let regions = rects
             .into_iter()
@@ -250,9 +272,14 @@ fn pack(fb: &Framebuffer, rect: DirtyRect) -> Result<VncUploadRegion, VncError> 
     })?;
     let stride = fb.width() as usize * 4;
     let row_bytes = rect.width as usize * 4;
-    for y in rect.y..rect.y + rect.height {
-        let start = y as usize * stride + rect.x as usize * 4;
-        pixels.extend_from_slice(&fb.pixels()[start..start + row_bytes]);
+    if row_bytes == stride {
+        let start = rect.y as usize * stride;
+        pixels.extend_from_slice(&fb.pixels()[start..start + bytes]);
+    } else {
+        for y in rect.y..rect.y + rect.height {
+            let start = y as usize * stride + rect.x as usize * 4;
+            pixels.extend_from_slice(&fb.pixels()[start..start + row_bytes]);
+        }
     }
     Ok(VncUploadRegion {
         rect,
@@ -261,19 +288,26 @@ fn pack(fb: &Framebuffer, rect: DirtyRect) -> Result<VncUploadRegion, VncError> 
 }
 
 /// Merge equal horizontal runs vertically; no bounding-box union of sparse areas.
-fn tile_runs(changed: &[u64], columns: u32, width: u32, height: u32) -> Vec<DirtyRect> {
+fn tile_runs(
+    changed: &[u64],
+    acknowledged: u64,
+    columns: u32,
+    width: u32,
+    height: u32,
+) -> Vec<DirtyRect> {
     let mut result: Vec<DirtyRect> = Vec::new();
     let mut previous: Vec<(u32, u32, usize)> = Vec::new();
+    let mut current = Vec::new();
     for (y, row) in changed.chunks(columns as usize).enumerate() {
-        let mut current = Vec::new();
+        current.clear();
         let mut x = 0;
         while x < columns {
-            if row[x as usize] == 0 {
+            if row[x as usize] <= acknowledged {
                 x += 1;
                 continue;
             }
             let start = x;
-            while x < columns && row[x as usize] != 0 {
+            while x < columns && row[x as usize] > acknowledged {
                 x += 1;
             }
             let top = y as u32 * TILE_SIZE;
@@ -294,7 +328,7 @@ fn tile_runs(changed: &[u64], columns: u32, width: u32, height: u32) -> Vec<Dirt
             };
             current.push((start, x, index));
         }
-        previous = current;
+        std::mem::swap(&mut previous, &mut current);
     }
     result
 }
@@ -365,7 +399,7 @@ mod tests {
 
     #[test]
     fn dirty_tiles_merge_matching_runs_and_clip_edge_tiles_without_joining_sparse_regions() {
-        let rects = tile_runs(&[1, 1, 0, 1, 1, 0, 0, 0, 1], 3, 130, 130);
+        let rects = tile_runs(&[2, 2, 1, 2, 2, 0, 0, 0, 2], 1, 3, 130, 130);
         assert_eq!(
             rects,
             vec![
