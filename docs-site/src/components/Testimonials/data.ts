@@ -197,4 +197,10 @@ export const testimonials: Testimonial[] = [
     zh: '为了支持nyaterm我把终身会员的xterminal都卸载了。积极给作者提建议，巨资开了GLM CC贡献PR……',
     en: 'To support NyaTerm, I uninstalled my lifetime membership of XTerminal. I actively gave suggestions to the author and spent a lot on GLM CC to contribute PRs…',
   },
+  {
+    author: '梁山居士',
+    avatar: 'wechat-18.webp',
+    zh: 'Kang佬牛逼，NyaTerm确实好用，完全成为了我的首选终端工具。话说我已经很久没有打开Xshell和MobaXterm了……',
+    en: 'Kang is awesome. NyaTerm is indeed very good and has completely become my terminal tool of choice. I have not opened Xshell or MobaXterm for a long time…',
+  },
 ];
