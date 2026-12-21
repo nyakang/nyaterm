@@ -188,13 +188,13 @@ export const testimonials: Testimonial[] = [
   {
     author: '风中漫步',
     avatar: 'wechat-16.webp',
-    zh: '我已经把windterm扔掉了',
+    zh: 'nyaterm确实很好，我从tabby转过来的，之前还用过xterminal，整体来说nyaterm更人性化……',
     en: 'NyaTerm is indeed very good. I switched from Tabby, and previously used XTerminal. Overall, NyaTerm is more user-friendly…',
   },
   {
     author: '鹏',
     avatar: 'wechat-17.webp',
-    zh: '为了支持nyaterm我把终身会员的xterminal都卸载了。积极给作者提建议，巨资开了GLM CC贡献PR…',
+    zh: '为了支持nyaterm我把终身会员的xterminal都卸载了。积极给作者提建议，巨资开了GLM CC贡献PR……',
     en: 'To support NyaTerm, I uninstalled my lifetime membership of XTerminal. I actively gave suggestions to the author and spent a lot on GLM CC to contribute PRs…',
   },
 ];
