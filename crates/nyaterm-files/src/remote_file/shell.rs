@@ -6,6 +6,11 @@ use std::time::Duration;
 
 const REMOTE_FILE_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The server refused the exec request for this channel.
+#[derive(Debug, thiserror::Error)]
+#[error("remote server refused the command channel")]
+pub(super) struct CommandChannelRefused;
+
 pub(super) mod metadata;
 mod transfer;
 
@@ -14,6 +19,8 @@ pub(super) struct ShellOutput {
     pub(super) stdout: Vec<u8>,
     pub(super) stderr: Vec<u8>,
     pub(super) exit_status: Option<u32>,
+    /// The server answered the exec request with a failure code.
+    pub(super) request_refused: bool,
 }
 
 #[derive(Clone)]
@@ -87,6 +94,9 @@ impl ShellRemote {
                         if !apply_channel_message(&mut output, &mut eof, message) {
                             break;
                         }
+                    }
+                    if output.request_refused {
+                        return Err(CommandChannelRefused.into());
                     }
                     Ok((output, complete))
                 }
@@ -211,26 +221,34 @@ async fn send_stdin_and_collect(
     let mut stderr = Vec::new();
     let mut exit_status = None;
     let mut eof_received = false;
+    let mut request_refused = false;
     loop {
         let message = channel.wait().await;
         let mut output = ShellOutput {
             stdout,
             stderr,
             exit_status,
+            request_refused,
         };
         let keep_collecting = apply_channel_message(&mut output, &mut eof_received, message);
         stdout = output.stdout;
         stderr = output.stderr;
         exit_status = output.exit_status;
+        request_refused = output.request_refused;
         if !keep_collecting {
             break;
         }
     }
     let _ = channel.close().await;
+    if request_refused {
+        // A refusal is a final answer; the channel is never reused.
+        return Err(CommandChannelRefused.into());
+    }
     Ok(ShellOutput {
         stdout,
         stderr,
         exit_status,
+        request_refused,
     })
 }
 
@@ -255,6 +273,13 @@ fn apply_channel_message(
             if output.exit_status.is_some() {
                 return false;
             }
+        }
+        // A refusal answers the exec request itself. Servers that do not offer a
+        // command channel keep the session alive afterwards, so waiting for EOF
+        // would block until the operation deadline.
+        Some(ChannelMsg::Failure) => {
+            output.request_refused = true;
+            return false;
         }
         Some(ChannelMsg::Close) | None => return false,
         Some(_) => {}
