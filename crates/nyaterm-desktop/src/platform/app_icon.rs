@@ -18,6 +18,8 @@ pub(crate) struct Artwork {
     dock: Vec<u8>,
     #[cfg(windows)]
     windows: [Vec<u8>; 2],
+    #[cfg(windows)]
+    resource: Option<std::path::PathBuf>,
 }
 
 #[cfg(target_os = "linux")]
@@ -34,7 +36,10 @@ fn png(colors: [u32; 2], size: u32) -> Option<Vec<u8>> {
 }
 
 impl Artwork {
-    pub(crate) fn render(colors: [u32; 2]) -> Option<Self> {
+    pub(crate) fn render(
+        colors: [u32; 2],
+        #[cfg(windows)] directory: &std::path::Path,
+    ) -> Option<Self> {
         #[cfg(target_os = "linux")]
         let (window, property) = {
             let mut pixels = render_app_icon(MARK, colors, 128, false)?.into_raw();
@@ -59,10 +64,14 @@ impl Artwork {
             dock: png(colors, 512)?,
             #[cfg(windows)]
             windows: [png(colors, 32)?, png(colors, 64)?],
+            #[cfg(windows)]
+            resource: resource::write(directory, colors)
+                .map_err(|_| tracing::warn!("could not cache taskbar icon"))
+                .ok(),
         })
     }
 
-    pub(crate) fn install(&self, cx: &mut App) {
+    pub(crate) fn install(&self, #[cfg(windows)] installed: bool, cx: &mut App) {
         #[cfg(target_os = "linux")]
         {
             cx.set_global(WindowIcon(self.window.clone()));
@@ -74,7 +83,7 @@ impl Artwork {
             }
         }
         #[cfg(windows)]
-        windows::install(&self.windows, cx);
+        windows::install(&self.windows, self.resource.as_deref(), installed, cx);
         #[cfg(target_os = "macos")]
         {
             use objc2::{AnyThread, MainThreadMarker};
@@ -109,5 +118,7 @@ pub(crate) fn window_options(options: WindowOptions, cx: &mut App) -> WindowOpti
     options
 }
 
+#[cfg(any(windows, test))]
+mod resource;
 #[cfg(windows)]
 mod windows;
