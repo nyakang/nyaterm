@@ -167,7 +167,7 @@ impl NyaTermApp {
                                 .gap_2()
                                 .mr_2()
                                 .debug_selector(|| "workspace-title-logo".into())
-                                .child(logo_mark(palette)),
+                                .child(logo_mark(palette, &self.settings.summary().app_icon_color)),
                         )
                     })
                     .when(narrow_left && !focus, |this| {

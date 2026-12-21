@@ -72,7 +72,9 @@ impl DesktopController {
         }
         let process_state = cx.new(|_| ProcessStateStore::new(snapshot));
         self.process_state = Some(process_state.clone());
+        self.refresh_icon(cx);
         cx.observe(&process_state, |controller, _, cx| {
+            controller.refresh_icon(cx);
             controller.request_tray_refresh(cx)
         })
         .detach();

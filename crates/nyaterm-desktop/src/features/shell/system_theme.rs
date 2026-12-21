@@ -13,6 +13,10 @@ pub(in crate::features) fn system_appearance(appearance: WindowAppearance) -> Sy
 }
 
 impl NyaTermApp {
+    pub(crate) fn icon_system_appearance(&self) -> SystemAppearance {
+        self.settings.system_appearance()
+    }
+
     pub(in crate::features) fn observe_system_appearance(
         &mut self,
         window: &mut Window,
@@ -45,6 +49,19 @@ impl NyaTermApp {
         {
             self.refresh_applied_theme(cx);
         } else {
+            self.request_settings_panel_refresh(cx);
+            cx.notify();
+        }
+    }
+
+    pub(in crate::features) fn update_app_icon_color(
+        &mut self,
+        color: nyaterm_core::themes::appearance::AppIconColor,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.summary().app_icon_color != color {
+            self.settings.set_app_icon_color(color);
+            self.save_appearance_settings(cx);
             self.request_settings_panel_refresh(cx);
             cx.notify();
         }

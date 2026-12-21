@@ -3973,6 +3973,17 @@
     "connectionTypesDefaultBadge": "既定",
     "connectionTypesKeepOneHint": "少なくとも1つのタイプを表示してください",
     "connectionTypesReset": "既定に戻す",
+    "appIconColor": "アプリアイコンの色",
+    "iconColor": {
+      "theme": "テーマに従う",
+      "mint": "ミント",
+      "blue": "ブルー",
+      "red": "チャイナレッド",
+      "violet": "バイオレット",
+      "orange": "オレンジ",
+      "pink": "桜色",
+      "graphite": "グラファイト"
+    },
     "themeMode": "テーマモード",
     "themeModeManual": "手動で選択",
     "themeModeSystem": "システムに従う",

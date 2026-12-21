@@ -3973,6 +3973,17 @@
     "connectionTypesDefaultBadge": "默认",
     "connectionTypesKeepOneHint": "至少保留一项可见类型",
     "connectionTypesReset": "恢复默认",
+    "appIconColor": "应用图标配色",
+    "iconColor": {
+      "theme": "跟随主题",
+      "mint": "薄荷绿",
+      "blue": "科技蓝",
+      "red": "中国红",
+      "violet": "紫罗兰",
+      "orange": "暖橙",
+      "pink": "樱花粉",
+      "graphite": "石墨灰"
+    },
     "themeMode": "主题模式",
     "themeModeManual": "手动选择",
     "themeModeSystem": "跟随系统",

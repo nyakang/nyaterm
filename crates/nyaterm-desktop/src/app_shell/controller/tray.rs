@@ -102,6 +102,8 @@ impl DesktopController {
                         || send_tray_event(TrayEvent::Installed),
                     )
                     .ok();
+                    #[cfg(not(target_os = "macos"))]
+                    controller.refresh_tray_icon();
                     controller.tray.is_some()
                 })
                 .unwrap_or(false);

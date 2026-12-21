@@ -28,6 +28,7 @@ use nyaterm_store::StoreTask;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
+mod app_icon;
 mod auto_sync;
 mod bootstrap;
 mod configuration_replacement;
@@ -119,6 +120,7 @@ pub struct DesktopController {
     /// The workspace that owns the process-wide settings editor. Settings are
     /// global, so only one window may hold a draft at a time.
     settings_owner: Option<WorkspaceId>,
+    app_icon: app_icon::IconState,
     tray: Option<SystemTray>,
     tray_refresh_pending: bool,
     screen_locked: bool,
@@ -185,6 +187,7 @@ impl DesktopController {
             tab_drag: TabDragCoordinator::default(),
             settings_owner: None,
             http_mcp: Default::default(),
+            app_icon: Default::default(),
             tray: None,
             tray_refresh_pending: false,
             screen_locked: false,

@@ -3973,6 +3973,17 @@
     "connectionTypesDefaultBadge": "Padrão",
     "connectionTypesKeepOneHint": "Mantenha pelo menos um tipo visível",
     "connectionTypesReset": "Restaurar padrões",
+    "appIconColor": "Cor do ícone do aplicativo",
+    "iconColor": {
+      "theme": "Seguir tema",
+      "mint": "Menta",
+      "blue": "Azul",
+      "red": "Vermelho China",
+      "violet": "Violeta",
+      "orange": "Laranja quente",
+      "pink": "Rosa cereja",
+      "graphite": "Grafite"
+    },
     "themeMode": "Modo tema",
     "themeModeManual": "Manual",
     "themeModeSystem": "Seguir o sistema",

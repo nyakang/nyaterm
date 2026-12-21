@@ -941,6 +941,37 @@ fn dragging_font_handles_reorders_only_the_target_stack_and_saves_on_apply() {
 }
 
 #[test]
+fn icon_color_cards_update_the_appearance_draft() {
+    use nyaterm_core::themes::appearance::AppIconColor;
+    let dir = TestConfigDir::new("nyaterm-icon-cards");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, vcx) = hosted(&mut cx, dir.path());
+    activate(&app, vcx, SettingsTab::Appearance);
+    draw(&app, vcx);
+    for (name, color) in [
+        ("app-icon-blue", AppIconColor::Blue),
+        ("app-icon-theme", AppIconColor::Theme),
+    ] {
+        let bounds = vcx.debug_bounds(name).expect("visible icon card");
+        vcx.simulate_click(bounds.center(), Modifiers::default());
+        draw(&app, vcx);
+        vcx.update(|_, cx| {
+            let app = app.read(cx);
+            assert_eq!(app.settings.summary().app_icon_color, color);
+            assert_eq!(
+                app.settings_panel
+                    .read(cx)
+                    .settings
+                    .summary()
+                    .app_icon_color,
+                color
+            );
+        });
+    }
+}
+
+#[test]
 fn system_theme_mode_controls_update_cached_settings_and_can_return_to_manual() {
     use nyaterm_core::themes::appearance::{SystemAppearance, ThemeMode};
     fn choose_mode(app: &Entity<NyaTermApp>, vcx: &mut VisualTestContext, system: bool) {

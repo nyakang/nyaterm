@@ -51,6 +51,18 @@ fn startup_mode_from_document(
         .into()
 }
 
+fn read_app_icon_color(
+    value: &serde_json::Value,
+) -> Result<nyaterm_core::themes::appearance::AppIconColor, StorageError> {
+    match json_path(value, &["appearance", "app_icon_color"]) {
+        None => Ok(Default::default()),
+        Some(serde_json::Value::String(raw)) => Ok(raw.clone().into()),
+        Some(_) => Err(StorageError::InvalidData(
+            "appearance.app_icon_color must be a string".into(),
+        )),
+    }
+}
+
 pub(super) fn read_theme_preferences(
     value: &serde_json::Value,
 ) -> Result<(ThemeMode, String, String), StorageError> {
@@ -126,6 +138,7 @@ impl ConnectionStore {
             read_window_appearance(&value)?;
         let (theme_mode, light_theme, dark_theme) = read_theme_preferences(&value)?;
         Ok(AppSettingsSummary {
+            app_icon_color: read_app_icon_color(&value)?,
             theme_mode,
             light_theme,
             dark_theme,
@@ -1379,6 +1392,7 @@ impl ConnectionStore {
         let mut value = self.load_settings_value()?;
         read_window_appearance(&value)?;
         read_theme_preferences(&value)?;
+        read_app_icon_color(&value)?;
         // Preserve a newer representation when the safe default is unchanged.
         let unsupported_line_roles =
             json_path(&value, &["ui", "highlight_line_roles"]).is_some_and(|raw| !raw.is_boolean());
@@ -1395,6 +1409,11 @@ impl ConnectionStore {
             settings.window_decorations.as_str().to_owned(),
         );
         set_nested_json_string(&mut value, &["appearance", "theme"], settings.theme.clone());
+        set_nested_json_string(
+            &mut value,
+            &["appearance", "app_icon_color"],
+            settings.app_icon_color.as_str().to_owned(),
+        );
         set_nested_json_string(
             &mut value,
             &["appearance", "theme_mode"],
@@ -3277,6 +3296,33 @@ mod local_shell_tests {
         preserve_device_local_sync_settings, project_sync_settings,
     };
     use nyaterm_core::test_support::TestTempDir;
+
+    #[test]
+    fn icon_colors_default_on_legacy_settings_and_survive_appearance_edits() {
+        use nyaterm_core::themes::appearance::AppIconColor;
+        let dir = TestTempDir::new("nyaterm-icon-color");
+        let store = ConnectionStore::open(dir.path()).unwrap();
+        store
+            .save_settings_value(&serde_json::json!({"appearance":{"theme":"github-dark"}}))
+            .unwrap();
+        let mut settings = store.load_app_settings_summary().unwrap();
+        assert_eq!(settings.app_icon_color, AppIconColor::Theme);
+        for color in AppIconColor::CHOICES
+            .into_iter()
+            .chain([AppIconColor::Unknown("future".into())])
+        {
+            settings.app_icon_color = color.clone();
+            store.save_appearance_settings(&settings).unwrap();
+            assert_eq!(
+                store.load_app_settings_summary().unwrap().app_icon_color,
+                color
+            );
+        }
+        let malformed = serde_json::json!({"appearance":{"app_icon_color":{"version":2}}});
+        store.save_settings_value(&malformed).unwrap();
+        assert!(store.save_appearance_settings(&settings).is_err());
+        assert_eq!(store.load_settings_value().unwrap(), malformed);
+    }
 
     #[test]
     fn default_local_shell_is_device_local_and_survives_a_native_backup() {

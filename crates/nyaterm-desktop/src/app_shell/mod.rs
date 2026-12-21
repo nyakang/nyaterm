@@ -447,6 +447,20 @@ impl AppShell {
             self._subscriptions
                 .push(cx.observe(&app, |_, _, cx| native_menu::request_refresh(cx)));
         }
+        let mut appearance = app.read(cx).icon_system_appearance();
+        self.controller.update(cx, |controller, cx| {
+            controller.icon_appearance_changed(appearance, cx)
+        });
+        self._subscriptions
+            .push(cx.observe(&app, move |shell, app, cx| {
+                let current = app.read(cx).icon_system_appearance();
+                if appearance != current {
+                    appearance = current;
+                    shell.controller.update(cx, |controller, cx| {
+                        controller.icon_appearance_changed(current, cx)
+                    });
+                }
+            }));
         let mut tray_key = app.read(cx).tray_change_key();
         let mut tray_locale = rust_i18n::locale().to_string();
         self._subscriptions

@@ -3973,6 +3973,17 @@
     "connectionTypesDefaultBadge": "기본",
     "connectionTypesKeepOneHint": "하나 이상의 유형을 표시해야 합니다",
     "connectionTypesReset": "기본값 복원",
+    "appIconColor": "앱 아이콘 색상",
+    "iconColor": {
+      "theme": "테마 따르기",
+      "mint": "민트",
+      "blue": "블루",
+      "red": "차이나 레드",
+      "violet": "바이올렛",
+      "orange": "오렌지",
+      "pink": "벚꽃 핑크",
+      "graphite": "흑연색"
+    },
     "themeMode": "테마 모드",
     "themeModeManual": "수동 선택",
     "themeModeSystem": "시스템 설정 따르기",
