@@ -261,3 +261,31 @@ async fn a_shell_channel_can_be_reopened_after_the_first_one_exits() {
     drop(handle);
     drop(listener);
 }
+
+/// The `none` probe every OpenSSH-style client sends before it offers a real
+/// credential is always rejected here, so it inherits the server's rejection
+/// padding. A password-mode client opens one connection per SFTP directory, so
+/// a one-second padding would turn every listing into a one-second stall.
+#[tokio::test]
+async fn a_rejected_probe_does_not_stall_the_connection() {
+    let listener = start_listener(false);
+    let mut handle = client::connect(
+        Arc::new(client::Config::default()),
+        ("127.0.0.1", listener.port),
+        Client,
+    )
+    .await
+    .expect("client connects");
+
+    let started = std::time::Instant::now();
+    let probe = handle
+        .authenticate_none("nyaterm")
+        .await
+        .expect("none probe answered");
+    let elapsed = started.elapsed();
+    assert!(!probe.success(), "the listener must reject a probe");
+    assert!(
+        elapsed < Duration::from_millis(600),
+        "rejected probe took {elapsed:?}"
+    );
+}
