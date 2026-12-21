@@ -1,0 +1,236 @@
+//! Loopback regression tests for the SSH/SFTP listener.
+//!
+//! These drive the real `russh` client and `russh-sftp` client against the real
+//! listener, which is the only way to see how a shell channel and an SFTP
+//! subsystem channel share one connection.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use nyaterm_core::models::networktools::SshSettings;
+use russh::client;
+use russh_sftp::client::SftpSession;
+
+use super::server::SshServer;
+use crate::networktools::event::NetworkToolEvent;
+
+struct Client;
+
+impl client::Handler for Client {
+    type Error = russh::Error;
+
+    async fn check_server_key(
+        &mut self,
+        _: &russh::keys::PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
+        Ok(true)
+    }
+}
+
+struct Listener {
+    _server: SshServer,
+    port: u16,
+    _directory: tempfile::TempDir,
+}
+
+fn start_listener(allow_shell: bool) -> Listener {
+    let directory = tempfile::tempdir().expect("temp dir");
+    std::fs::write(directory.path().join("hello.txt"), b"hi").expect("seed file");
+    std::fs::create_dir(directory.path().join("docs")).expect("seed directory");
+    std::fs::write(directory.path().join("docs").join("readme.txt"), b"docs").expect("seed file");
+    let mut settings = SshSettings {
+        bind_address: "127.0.0.1".into(),
+        port: 0,
+        root_dir: directory.path().display().to_string(),
+        username: "nyaterm".into(),
+        allow_shell,
+        allow_sftp: true,
+        host_key_path: directory
+            .path()
+            .join("ssh_host_ed25519")
+            .display()
+            .to_string(),
+        ..SshSettings::default()
+    };
+    settings.set_password("secret");
+    let (events, received) = std::sync::mpsc::sync_channel(16);
+    let server = SshServer::start(settings, events, Arc::new(Mutex::new(Vec::new())), 1)
+        .expect("listener starts");
+    let port = server.local_addr().port();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match received.recv_timeout(Duration::from_millis(100)) {
+            Ok(NetworkToolEvent::Started { .. }) => break,
+            Ok(_) => continue,
+            Err(_) if std::time::Instant::now() < deadline => continue,
+            Err(error) => panic!("listener never started: {error}"),
+        }
+    }
+    Listener {
+        _server: server,
+        port,
+        _directory: directory,
+    }
+}
+
+async fn connect(port: u16) -> client::Handle<Client> {
+    let mut handle = client::connect(
+        Arc::new(client::Config::default()),
+        ("127.0.0.1", port),
+        Client,
+    )
+    .await
+    .expect("client connects");
+    assert!(
+        handle
+            .authenticate_password("nyaterm", "secret")
+            .await
+            .expect("password auth")
+            .success()
+    );
+    handle
+}
+
+/// Open a shell channel and wait until the server has accepted it.
+async fn open_shell(handle: &client::Handle<Client>) -> russh::Channel<client::Msg> {
+    let mut channel = handle.channel_open_session().await.expect("shell channel");
+    // The PTY request asks for no reply, so the only verdict on the wire is the
+    // one for the shell request itself.
+    channel
+        .request_pty(false, "xterm", 80, 24, 0, 0, &[])
+        .await
+        .expect("pty request sent");
+    channel
+        .request_shell(true)
+        .await
+        .expect("shell request sent");
+    // A request reports its verdict as a channel message: anything other than a
+    // failure or a closed channel means the shell is being served.
+    match tokio::time::timeout(Duration::from_secs(5), channel.wait()).await {
+        Ok(Some(russh::ChannelMsg::Failure)) => panic!("the server rejected the shell request"),
+        Ok(Some(russh::ChannelMsg::Close)) | Ok(Some(russh::ChannelMsg::Eof)) => {
+            panic!("the server closed the shell channel instead of serving it")
+        }
+        Ok(None) => panic!("the shell channel ended immediately"),
+        _ => channel,
+    }
+}
+
+/// Assert that a shell channel is still being served rather than closed.
+async fn assert_shell_alive(channel: &mut russh::Channel<client::Msg>) {
+    match tokio::time::timeout(Duration::from_millis(300), channel.wait()).await {
+        Ok(Some(russh::ChannelMsg::Close)) | Ok(Some(russh::ChannelMsg::Eof)) | Ok(None) => {
+            panic!("the shell channel must stay open")
+        }
+        _ => {}
+    }
+}
+
+/// Request the SFTP subsystem, then prove it works by listing the jail.
+async fn open_sftp(handle: &client::Handle<Client>) -> (SftpSession, Vec<String>) {
+    let channel = handle.channel_open_session().await.expect("sftp channel");
+    channel
+        .request_subsystem(true, "sftp")
+        .await
+        .expect("subsystem request sent");
+    let sftp = SftpSession::new(channel.into_stream())
+        .await
+        .expect("the SFTP subsystem must complete its handshake");
+    let canonical = sftp
+        .canonicalize(".")
+        .await
+        .expect("the SFTP subsystem must resolve the jail root")
+        .to_string();
+    assert!(
+        canonical.starts_with('/'),
+        "canonical root was {canonical:?}"
+    );
+    let names = sftp
+        .read_dir(".")
+        .await
+        .expect("the SFTP subsystem must list the jail root")
+        .map(|entry| entry.file_name().to_string())
+        .collect();
+    (sftp, names)
+}
+
+#[tokio::test]
+async fn sftp_lists_the_jail_while_a_shell_channel_is_open() {
+    let listener = start_listener(true);
+    let handle = connect(listener.port).await;
+    let shell = open_shell(&handle).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let (_sftp, names) = open_sftp(&handle).await;
+    assert!(names.iter().any(|name| name == "hello.txt"), "{names:?}");
+
+    drop(shell);
+    drop(handle);
+    drop(listener);
+}
+
+#[tokio::test]
+async fn sftp_works_first_and_a_shell_still_opens_afterwards() {
+    let listener = start_listener(true);
+    let handle = connect(listener.port).await;
+    let (_sftp, names) = open_sftp(&handle).await;
+    assert!(names.iter().any(|name| name == "hello.txt"), "{names:?}");
+
+    let mut shell = open_shell(&handle).await;
+    assert_shell_alive(&mut shell).await;
+    drop(shell);
+    drop(handle);
+    drop(listener);
+}
+
+#[tokio::test]
+async fn relative_paths_resolve_inside_the_jail() {
+    // A fresh folder view asks for ".", ".." and plain relative names; all of
+    // them have to be normalized before the jail checks see them.
+    let listener = start_listener(true);
+    let handle = connect(listener.port).await;
+    let (sftp, _) = open_sftp(&handle).await;
+
+    assert_eq!(sftp.canonicalize("docs").await.expect("docs"), "/docs");
+    assert_eq!(sftp.canonicalize("../../..").await.expect("clamped"), "/");
+    let names: Vec<String> = sftp
+        .read_dir("docs")
+        .await
+        .expect("relative read_dir")
+        .map(|entry| entry.file_name().to_string())
+        .collect();
+    assert!(names.iter().any(|name| name == "readme.txt"), "{names:?}");
+
+    drop(sftp);
+    drop(handle);
+    drop(listener);
+}
+
+#[tokio::test]
+async fn a_second_sftp_channel_in_one_connection_is_served() {
+    // Clients such as WinSCP and FileZilla open a fresh subsystem channel when
+    // a panel reconnects without dropping the TCP connection.
+    let listener = start_listener(false);
+    let handle = connect(listener.port).await;
+    let (first, _) = open_sftp(&handle).await;
+    drop(first);
+    let (_second, names) = open_sftp(&handle).await;
+    assert!(names.iter().any(|name| name == "hello.txt"), "{names:?}");
+    drop(handle);
+    drop(listener);
+}
+
+#[tokio::test]
+async fn a_shell_channel_can_be_reopened_after_the_first_one_exits() {
+    let listener = start_listener(true);
+    let handle = connect(listener.port).await;
+    let shell = open_shell(&handle).await;
+    shell.eof().await.expect("close the first shell");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let mut second = open_shell(&handle).await;
+    assert_shell_alive(&mut second).await;
+    drop(second);
+    drop(handle);
+    drop(listener);
+}

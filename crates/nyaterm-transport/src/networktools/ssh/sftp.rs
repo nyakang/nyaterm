@@ -269,6 +269,16 @@ impl SftpHandler {
         Ok(path::file(&self.root, virtual_path)?)
     }
 
+    /// Normalize a client-supplied path into the virtual tree.
+    ///
+    /// Clients send relative names as often as absolute ones: listing a folder
+    /// right after `realpath` commonly asks for `.`, and a fresh panel may ask
+    /// for `..`. Those names only mean something after normalization, and the
+    /// jail checks reject them verbatim.
+    fn virtual_path(&self, path: &SftpString) -> Result<String, SftpError> {
+        Ok(path::normalize(path::ROOT, &path_string(path))?)
+    }
+
     fn write_allowed(&self) -> bool {
         self.context.settings.allow_upload
     }
@@ -296,7 +306,7 @@ impl Handler for SftpHandler {
         pflags: OpenFlags,
         _attrs: FileAttributes,
     ) -> Result<Handle, Self::Error> {
-        let filename = path_string(&filename);
+        let filename = self.virtual_path(&filename)?;
         let writes = pflags.intersects(
             OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::APPEND,
         );
@@ -458,7 +468,7 @@ impl Handler for SftpHandler {
     }
 
     async fn lstat(&mut self, id: u32, path: SftpString) -> Result<Attrs, Self::Error> {
-        let path = path_string(&path);
+        let path = self.virtual_path(&path)?;
         let target = if path == path::ROOT {
             self.root.clone()
         } else {
@@ -473,7 +483,7 @@ impl Handler for SftpHandler {
     }
 
     async fn stat(&mut self, id: u32, path: SftpString) -> Result<Attrs, Self::Error> {
-        let path = path_string(&path);
+        let path = self.virtual_path(&path)?;
         let target = if path == path::ROOT {
             self.root.clone()
         } else {
@@ -506,7 +516,7 @@ impl Handler for SftpHandler {
         if !self.write_allowed() {
             return Err(SftpError::denied());
         }
-        let path = path_string(&path);
+        let path = self.virtual_path(&path)?;
         let target = path::entry_path(&self.root, &path)?;
         apply_attributes(&target, &attrs)?;
         Ok(ok_status(id))
@@ -532,7 +542,7 @@ impl Handler for SftpHandler {
     }
 
     async fn opendir(&mut self, id: u32, path: SftpString) -> Result<Handle, Self::Error> {
-        let path = path_string(&path);
+        let path = self.virtual_path(&path)?;
         let directory = if path == path::ROOT {
             self.root.clone()
         } else {
@@ -563,7 +573,7 @@ impl Handler for SftpHandler {
         if !self.write_allowed() {
             return Err(SftpError::denied());
         }
-        let filename = path_string(&filename);
+        let filename = self.virtual_path(&filename)?;
         let target = path::existing_file(&self.root, &filename)?;
         tokio::fs::remove_file(&target)
             .await
@@ -580,7 +590,7 @@ impl Handler for SftpHandler {
         if !self.write_allowed() {
             return Err(SftpError::denied());
         }
-        let path = path_string(&path);
+        let path = self.virtual_path(&path)?;
         let target = path::entry_path(&self.root, &path)?;
         tokio::fs::create_dir(&target)
             .await
@@ -593,7 +603,7 @@ impl Handler for SftpHandler {
         if !self.write_allowed() {
             return Err(SftpError::denied());
         }
-        let path = path_string(&path);
+        let path = self.virtual_path(&path)?;
         let target = path::directory(&self.root, &path)?;
         if target == self.root {
             return Err(SftpError::denied());
@@ -605,14 +615,13 @@ impl Handler for SftpHandler {
     }
 
     async fn realpath(&mut self, id: u32, path: SftpString) -> Result<Name, Self::Error> {
-        let path = path_string(&path);
-        let normalized = path::normalize(path::ROOT, &path)?;
-        if normalized != path::ROOT {
-            path::entry_path(&self.root, &normalized)?;
+        let path = self.virtual_path(&path)?;
+        if path != path::ROOT {
+            path::entry_path(&self.root, &path)?;
         }
         Ok(Name {
             id,
-            files: vec![SftpFile::dummy(normalized)],
+            files: vec![SftpFile::dummy(path)],
         })
     }
 
@@ -625,8 +634,8 @@ impl Handler for SftpHandler {
         if !self.write_allowed() {
             return Err(SftpError::denied());
         }
-        let oldpath = path_string(&oldpath);
-        let newpath = path_string(&newpath);
+        let oldpath = self.virtual_path(&oldpath)?;
+        let newpath = self.virtual_path(&newpath)?;
         let overwrite = self.context.settings.allow_overwrite;
         let from = path::existing_file(&self.root, &oldpath)?;
         let to = path::rename_target(&self.root, &newpath, overwrite)?;
@@ -637,7 +646,7 @@ impl Handler for SftpHandler {
     }
 
     async fn readlink(&mut self, id: u32, path: SftpString) -> Result<Name, Self::Error> {
-        let path = path_string(&path);
+        let path = self.virtual_path(&path)?;
         let target = path::entry_path(&self.root, &path)?;
         let resolved = std::fs::canonicalize(&target).map_err(|error| io_error(&error))?;
         path::ensure_inside(&self.root, &resolved)?;

@@ -5,7 +5,7 @@
 //! outright, and every accepted session channel is remembered so the shell task
 //! can be handed the same channel object the client opened.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use portable_pty::PtySize;
@@ -27,8 +27,11 @@ pub(super) struct SshSession {
     /// Resize senders for live shell sessions. They share the PTY command
     /// channel with the shell task.
     resize: HashMap<ChannelId, mpsc::Sender<pty::PtyCommand>>,
-    shell_started: bool,
-    sftp_started: bool,
+    /// Channels that are already running a shell. These are per channel, not per
+    /// connection: a client may keep a shell open while it also browses SFTP.
+    shells: HashSet<ChannelId>,
+    /// Channels that are already serving the `sftp` subsystem.
+    sftp: HashSet<ChannelId>,
 }
 
 impl SshSession {
@@ -41,8 +44,8 @@ impl SshSession {
             channels: HashMap::new(),
             pty: HashMap::new(),
             resize: HashMap::new(),
-            shell_started: false,
-            sftp_started: false,
+            shells: HashSet::new(),
+            sftp: HashSet::new(),
         }
     }
 
@@ -183,7 +186,10 @@ impl russh::server::Handler for SshSession {
         channel: ChannelId,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        if !self.authenticated || !self.context.settings.allow_shell || self.shell_started {
+        if !self.authenticated
+            || !self.context.settings.allow_shell
+            || self.shells.contains(&channel)
+        {
             session.channel_failure(channel)?;
             return Ok(());
         }
@@ -195,7 +201,7 @@ impl russh::server::Handler for SshSession {
         let request = self.pty.remove(&channel).unwrap_or_default();
         let (commands, command_queue) = mpsc::channel::<pty::PtyCommand>(64);
         self.resize.insert(channel, commands.clone());
-        self.shell_started = true;
+        self.shells.insert(channel);
         session.channel_success(channel)?;
 
         let context = Arc::clone(&self.context);
@@ -239,7 +245,7 @@ impl russh::server::Handler for SshSession {
         if name != "sftp"
             || !self.authenticated
             || !self.context.settings.allow_sftp
-            || self.sftp_started
+            || self.sftp.contains(&channel)
             || self.context.root.is_none()
         {
             session.channel_failure(channel)?;
@@ -249,7 +255,7 @@ impl russh::server::Handler for SshSession {
             session.channel_failure(channel)?;
             return Ok(());
         };
-        self.sftp_started = true;
+        self.sftp.insert(channel);
         session.channel_success(channel)?;
 
         let context = Arc::clone(&self.context);
@@ -281,6 +287,8 @@ impl russh::server::Handler for SshSession {
         self.channels.remove(&channel);
         self.pty.remove(&channel);
         self.resize.remove(&channel);
+        self.shells.remove(&channel);
+        self.sftp.remove(&channel);
         Ok(())
     }
 }
