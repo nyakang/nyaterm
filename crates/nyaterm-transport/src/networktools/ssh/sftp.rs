@@ -6,7 +6,7 @@
 //! behind the same write switch, and every data path runs on the blocking pool
 //! instead of a runtime worker.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
@@ -54,8 +54,18 @@ struct OpenFile {
     transfer: Option<ActiveTransfer>,
 }
 
+/// A directory being paged out to the client.
+///
+/// The walk is kept between requests instead of being completed up front, so the
+/// first `READDIR` reply waits for one page rather than for every entry in the
+/// directory.
 struct OpenDirectory {
-    pending: VecDeque<SftpFile>,
+    directory: PathBuf,
+    /// `None` until the first page is read, and after the walk is exhausted.
+    reader: Option<std::fs::ReadDir>,
+    /// True once the walk reached its end, so a further `READDIR` is EOF instead
+    /// of a second pass over the directory.
+    exhausted: bool,
 }
 
 struct ActiveTransfer {
@@ -548,11 +558,10 @@ impl Handler for SftpHandler {
         } else {
             path::directory(&self.root, &path)?
         };
-        let entries = tokio::task::spawn_blocking(move || read_directory(&directory))
-            .await
-            .map_err(|error| SftpError::new(StatusCode::Failure, error.to_string()))??;
         let handle = self.insert_entry(Entry::Directory(OpenDirectory {
-            pending: entries.into(),
+            directory,
+            reader: None,
+            exhausted: false,
         }));
         Ok(Handle { id, handle })
     }
@@ -561,11 +570,19 @@ impl Handler for SftpHandler {
         let Some(Entry::Directory(directory)) = self.handles.get_mut(&handle) else {
             return Err(SftpError::unknown_handle());
         };
-        if directory.pending.is_empty() {
+        if directory.exhausted {
             return Err(SftpError::new(StatusCode::Eof, "end of directory"));
         }
-        let take = directory.pending.len().min(READDIR_PAGE);
-        let files: Vec<SftpFile> = directory.pending.drain(..take).collect();
+        let path = directory.directory.clone();
+        let reader = directory.reader.take();
+        let (files, reader) = directory_page(path, reader).await?;
+        if let Some(Entry::Directory(directory)) = self.handles.get_mut(&handle) {
+            directory.exhausted = reader.is_none();
+            directory.reader = reader;
+        }
+        if files.is_empty() {
+            return Err(SftpError::new(StatusCode::Eof, "end of directory"));
+        }
         Ok(Name { id, files })
     }
 
@@ -699,16 +716,49 @@ impl Handler for SftpHandler {
     }
 }
 
-fn read_directory(directory: &Path) -> Result<Vec<SftpFile>, SftpError> {
-    let mut files = Vec::new();
-    let entries = std::fs::read_dir(directory).map_err(|error| io_error(&error))?;
-    for entry in entries {
-        let entry = entry.map_err(|error| io_error(&error))?;
-        let name = entry.file_name().to_string_lossy().to_string();
-        let metadata = std::fs::symlink_metadata(entry.path()).map_err(|error| io_error(&error))?;
-        files.push(SftpFile::new(name, FileAttributes::from(&metadata)));
-    }
-    Ok(files)
+/// Read one page of a directory walk on the blocking pool.
+///
+/// The walk itself is threaded through the call so a large directory costs one
+/// page of system calls per request instead of one full scan at `OPENDIR`.
+async fn directory_page(
+    directory: PathBuf,
+    reader: Option<std::fs::ReadDir>,
+) -> Result<(Vec<SftpFile>, Option<std::fs::ReadDir>), SftpError> {
+    tokio::task::spawn_blocking(move || {
+        let mut reader = match reader {
+            Some(reader) => reader,
+            None => std::fs::read_dir(&directory).map_err(|error| io_error(&error))?,
+        };
+        let mut files = Vec::with_capacity(READDIR_PAGE);
+        while files.len() < READDIR_PAGE {
+            let Some(entry) = reader.next() else {
+                return Ok((files, None));
+            };
+            let entry = entry.map_err(|error| io_error(&error))?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            files.push(SftpFile::new(
+                name,
+                FileAttributes::from(&entry_metadata(&entry)?),
+            ));
+        }
+        Ok((files, Some(reader)))
+    })
+    .await
+    .map_err(|error| SftpError::new(StatusCode::Failure, error.to_string()))?
+}
+
+/// Metadata for one directory entry.
+///
+/// Windows already carries the entry attributes in the directory listing, so a
+/// second call only costs a round trip through the filesystem filter drivers.
+/// Elsewhere the link itself is described, so a symbolic link is reported as a
+/// link instead of as its target.
+fn entry_metadata(entry: &std::fs::DirEntry) -> Result<std::fs::Metadata, SftpError> {
+    #[cfg(windows)]
+    let metadata = entry.metadata();
+    #[cfg(not(windows))]
+    let metadata = std::fs::symlink_metadata(entry.path());
+    metadata.map_err(|error| io_error(&error))
 }
 
 fn apply_attributes(target: &Path, attrs: &FileAttributes) -> Result<(), SftpError> {

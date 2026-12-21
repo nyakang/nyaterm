@@ -207,6 +207,33 @@ async fn relative_paths_resolve_inside_the_jail() {
 }
 
 #[tokio::test]
+async fn a_directory_larger_than_one_page_is_listed_completely() {
+    // The walk is threaded across READDIR requests, so an exhausted listing must
+    // end with EOF instead of starting a second pass over the directory.
+    let listener = start_listener(true);
+    let bulk = listener._directory.path().join("bulk");
+    std::fs::create_dir(&bulk).expect("bulk directory");
+    for index in 0..450 {
+        std::fs::write(bulk.join(format!("f{index:03}.txt")), b"x").expect("seed file");
+    }
+    let handle = connect(listener.port).await;
+    let (sftp, _) = open_sftp(&handle).await;
+
+    let names: Vec<String> = sftp
+        .read_dir("bulk")
+        .await
+        .expect("paged read_dir")
+        .map(|entry| entry.file_name().to_string())
+        .collect();
+    assert_eq!(names.len(), 450);
+    assert!(names.iter().any(|name| name == "f449.txt"), "{names:?}");
+
+    drop(sftp);
+    drop(handle);
+    drop(listener);
+}
+
+#[tokio::test]
 async fn a_second_sftp_channel_in_one_connection_is_served() {
     // Clients such as WinSCP and FileZilla open a fresh subsystem channel when
     // a panel reconnects without dropping the TCP connection.
