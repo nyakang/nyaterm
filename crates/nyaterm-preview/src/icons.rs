@@ -85,6 +85,39 @@ pub fn decode_icon(bytes: &[u8]) -> Result<RasterImage, IconDecodeError> {
     })
 }
 
+/// Composite the bundled monochrome mark over the same rounded tile as the GPUI widget.
+/// The caller supplies trusted application artwork, never user-provided SVG.
+pub fn render_app_icon(
+    mark: &str,
+    [start, end]: [u32; 2],
+    size: u32,
+    dock: bool,
+) -> Option<image::RgbaImage> {
+    use resvg::{tiny_skia, usvg};
+    if !(1..=1024).contains(&size) {
+        return None;
+    }
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" color="white">
+        <defs><linearGradient id="tile" x2="100%" y2="100%">
+        <stop stop-color="#{start:06x}"/><stop offset="1" stop-color="#{end:06x}"/>
+        </linearGradient></defs>
+        <rect width="1024" height="1024" rx="192" fill="url(#tile)"/>
+        {mark}</svg>"##
+    );
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
+    let mut pixels = tiny_skia::Pixmap::new(size, size)?;
+    let inset = if dock { size as f32 * 0.1 } else { 0. };
+    let scale = (size as f32 - 2. * inset) / 1024.;
+    let transform = tiny_skia::Transform::from_row(scale, 0., 0., scale, inset, inset);
+    resvg::render(&tree, transform, &mut pixels.as_mut());
+    Some(image::RgbaImage::from_fn(size, size, |x, y| {
+        let pixel = pixels.pixels()[(y * size + x) as usize].demultiply();
+        image::Rgba([pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()])
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
@@ -204,5 +237,17 @@ mod tests {
                 Err(IconDecodeError::InvalidOrOversizedImage)
             ));
         }
+    }
+    #[test]
+    fn app_icon_preserves_white_mark_gradient_transparency_and_dock_inset() {
+        let mark = include_str!("../../nyaterm-app/assets/icons/logo.svg");
+        let render = |dock| super::render_app_icon(mark, [0xff0000, 0x0000ff], 128, dock).unwrap();
+        let tile = render(false);
+        assert_eq!(tile[(0, 0)][3], 0);
+        assert_eq!(tile[(64, 64)].0, [255; 4]);
+        assert!(tile[(16, 16)][0] > tile[(112, 112)][0]);
+        assert!(tile[(16, 16)][2] < tile[(112, 112)][2]);
+        assert_eq!(tile[(64, 5)][3], 255);
+        assert_eq!(render(true)[(64, 5)][3], 0);
     }
 }

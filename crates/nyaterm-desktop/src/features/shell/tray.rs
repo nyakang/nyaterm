@@ -15,11 +15,17 @@ use model::{
     escape_menu_text,
 };
 
+#[cfg(target_os = "linux")]
+enum TrayUpdate {
+    Menu(TraySnapshot),
+    Icon(Vec<u8>),
+}
+
 pub(crate) struct SystemTray {
     #[cfg(not(target_os = "linux"))]
     icon: TrayIcon,
     #[cfg(target_os = "linux")]
-    updates: Option<futures::channel::mpsc::UnboundedSender<TraySnapshot>>,
+    updates: Option<futures::channel::mpsc::UnboundedSender<TrayUpdate>>,
     #[cfg(target_os = "linux")]
     installed: std::sync::mpsc::Receiver<Result<TraySnapshot, String>>,
     #[cfg(target_os = "linux")]
@@ -52,6 +58,16 @@ impl SystemTray {
         {
             linux_tray(snapshot, pixels, width, height, installed_notify)
         }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn set_artwork(&self, pixels: Vec<u8>) {
+        #[cfg(target_os = "linux")]
+        if let Some(updates) = &self.updates {
+            let _ = updates.unbounded_send(TrayUpdate::Icon(pixels));
+        }
+        #[cfg(not(target_os = "linux"))]
+        replace_icon(&self.icon, pixels);
     }
 
     pub(crate) fn available(&self) -> bool {
@@ -103,7 +119,7 @@ impl SystemTray {
         }
         #[cfg(target_os = "linux")]
         if let Some(updates) = &self.updates {
-            self.update_pending = updates.unbounded_send(snapshot).is_ok();
+            self.update_pending = updates.unbounded_send(TrayUpdate::Menu(snapshot)).is_ok();
             if self.update_pending {
                 self.refresh_required = false;
             }
@@ -179,6 +195,16 @@ fn menu(snapshot: &TraySnapshot) -> Result<Menu, String> {
             .map_err(|error| error.to_string())?;
     }
     Ok(menu)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn replace_icon(tray: &TrayIcon, pixels: Vec<u8>) {
+    let Ok(icon) = tray_icon::Icon::from_rgba(pixels, 32, 32) else {
+        return;
+    };
+    if tray.set_icon(Some(icon)).is_err() {
+        tracing::warn!("could not update tray icon");
+    }
 }
 
 fn build_tray(
@@ -429,7 +455,7 @@ fn linux_tray(
 ) -> Result<SystemTray, String> {
     use futures::StreamExt as _;
     // At most one outstanding update, acknowledged on the GPUI thread.
-    let (updates, mut rx) = futures::channel::mpsc::unbounded::<TraySnapshot>();
+    let (updates, mut rx) = futures::channel::mpsc::unbounded::<TrayUpdate>();
     let (installed_tx, installed) = std::sync::mpsc::channel();
     let worker = crate::thread_owner::spawn_joinable("nyaterm-tray", move || {
         let initialized = gtk::init()
@@ -446,7 +472,14 @@ fn linux_tray(
         let _ = installed_tx.send(Ok(snapshot));
         installed_notify();
         gtk::glib::MainContext::default().spawn_local(async move {
-            while let Some(snapshot) = rx.next().await {
+            while let Some(update) = rx.next().await {
+                let snapshot = match update {
+                    TrayUpdate::Icon(pixels) => {
+                        replace_icon(&icon, pixels);
+                        continue;
+                    }
+                    TrayUpdate::Menu(snapshot) => snapshot,
+                };
                 let result = menu(&snapshot).map(|menu| {
                     icon.set_menu(Some(Box::new(menu)));
                     snapshot

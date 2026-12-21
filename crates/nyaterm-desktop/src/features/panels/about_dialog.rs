@@ -104,7 +104,11 @@ impl NyaTermApp {
                     .flex_col()
                     .items_center()
                     .gap_2()
-                    .child(nyaterm_app_icon(palette, 96.))
+                    .child(nyaterm_app_icon(
+                        palette,
+                        &self.settings.summary().app_icon_color,
+                        96.,
+                    ))
                     .child(
                         div()
                             .text_size(nyaterm_ui::typography::UI_PAGE_TITLE_REMS)

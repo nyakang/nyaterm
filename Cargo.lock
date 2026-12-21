@@ -8253,6 +8253,7 @@ dependencies = [
  "image",
  "nyaterm-core",
  "qrcode",
+ "resvg 0.51.0",
  "rqrr",
  "serde_json",
 ]

@@ -1,7 +1,7 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
-use nyaterm_core::themes::appearance::{SystemAppearance, ThemeMode};
+use nyaterm_core::themes::appearance::{AppIconColor, SystemAppearance, ThemeMode};
 use nyaterm_ui::{NyaSelectOption, ThemePalette};
 use rust_i18n::t;
 
@@ -60,7 +60,83 @@ impl SettingsPanel {
                 cx,
             ));
         }
-        content
+        content.child(settings_search_item(
+            "settings.appIconColor",
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .py_2()
+                .text_size(nyaterm_ui::typography::UI_BODY_REMS)
+                .text_color(rgb(palette.text))
+                .child(t!("settings.appIconColor"))
+                .child(self.icon_color_cards(palette, cx))
+                .into_any_element(),
+            cx,
+        ))
+    }
+
+    fn icon_color_cards(
+        &self,
+        palette: ThemePalette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let current = &self.settings.summary().app_icon_color;
+        let columns = if self.content_width >= 660. {
+            8
+        } else if self.content_width >= 350. {
+            4
+        } else {
+            2
+        };
+        let mut cards = div().grid().grid_cols(columns).gap_2().w_full();
+        for color in AppIconColor::CHOICES {
+            let selected = color == *current
+                || (matches!(current, AppIconColor::Unknown(_)) && color == AppIconColor::Theme);
+            let key = format!("settings.iconColor.{}", color.as_str());
+            let label = t!(&key).into_owned();
+            let id = format!("app-icon-{}", color.as_str());
+            let selector = id.clone();
+            let preview = nyaterm_ui::icons::nyaterm_app_icon(palette, &color, 40.);
+            cards = cards.child(
+                div()
+                    .debug_selector(move || selector.clone())
+                    .relative()
+                    .min_w_0()
+                    .child(
+                        nyaterm_ui::NyaButton::new(id, label.clone())
+                            .tooltip(label)
+                            .compact()
+                            .full_width()
+                            .height(px(64.))
+                            .selected(selected)
+                            .selected_colors(
+                                rgb(palette.surface_elevated)
+                                    .blend(rgb(palette.primary).opacity(0.12)),
+                                rgb(palette.primary),
+                            )
+                            .rich_label(preview)
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                panel.with_app(cx, |app, cx| {
+                                    app.update_app_icon_color(color.clone(), cx)
+                                });
+                            })),
+                    )
+                    .when(selected, |el| {
+                        el.child(
+                            gpui::svg()
+                                .absolute()
+                                .top_1()
+                                .right_1()
+                                .size(px(14.))
+                                .path("icons/check.svg")
+                                .text_color(rgb(palette.primary)),
+                        )
+                    }),
+            );
+        }
+        cards
     }
 
     fn system_theme_card(
