@@ -4,8 +4,10 @@ use crate::{
     AssetMonitoringCache, AssetSortDirection, AssetSortKey, AssetSortState, AssetStatsSnapshot,
     ConnectionType, Group, RecordAssetMonitoringPatch, SavedConnection,
     build_asset_patch_from_accelerator_snapshot, build_asset_patch_from_stats_snapshot,
-    build_asset_records, build_group_path, collect_descendant_group_ids,
-    connection_matches_filters, connections_for_asset_group, sort_asset_records,
+    build_asset_records, build_asset_search_text, build_group_path, collect_descendant_group_ids,
+    connection_matches_filters, connections_for_asset_group, format_asset_address,
+    format_asset_card_address, format_asset_port, get_asset_port, normalize_asset_sort_state,
+    sort_asset_records,
 };
 
 fn group(id: &str, name: &str, parent: Option<&str>, sort_order: i32) -> Group {
@@ -272,4 +274,151 @@ fn monitoring_snapshots_merge_per_session_and_accelerator_type() {
         connection_id: "c2",
         patch: Some(AssetMetadata::default())
     }));
+}
+
+#[test]
+fn port_formatting_search_and_sorting_cover_all_protocol_families() {
+    let labels = AssetDisplayLabels::default();
+
+    let mut ssh_custom = connection("ssh-custom", "SSH Custom", "10.0.0.10", None);
+    if let ConnectionType::Ssh { port, .. } = &mut ssh_custom.config {
+        *port = 2222;
+    }
+    let ipv6_ssh = connection("ssh-v6", "SSH IPv6", "2001:db8::1", None);
+
+    let rdp: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "rdp", "name": "Windows Host", "type": "rdp", "host": "10.0.0.20", "port": 3389,
+    }))
+    .unwrap();
+    let spice_dual: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "spice-dual", "name": "PVE VM", "type": "spice",
+        "endpoint": { "host": "10.0.0.30", "port": 5900, "tls_port": 5901 },
+    }))
+    .unwrap();
+    let spice_none: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "spice-none", "name": "SPICE Empty", "type": "spice",
+        "endpoint": { "host": "10.0.0.31", "port": null, "tls_port": null },
+    }))
+    .unwrap();
+    let browser_https: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "web-default", "name": "BMC", "type": "browser", "url": "https://bmc.example.test/ui",
+    }))
+    .unwrap();
+    let browser_custom: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "web-custom", "name": "Proxmox", "type": "browser", "url": "https://10.0.0.40:8006/",
+    }))
+    .unwrap();
+    let adb_tcp: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "adb-tcp", "name": "Android TV", "type": "adb",
+        "device": { "kind": "tcp", "host": "192.168.1.50", "port": 5555 },
+    }))
+    .unwrap();
+    let adb_usb: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "adb-usb", "name": "Pixel", "type": "adb",
+        "device": { "kind": "usb", "serial": "emulator-5554" },
+    }))
+    .unwrap();
+    let serial: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "serial", "name": "Switch Console", "type": "serial", "port_name": "COM3",
+    }))
+    .unwrap();
+    let local: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "local", "name": "Local Shell", "type": "local_terminal",
+    }))
+    .unwrap();
+
+    assert_eq!(format_asset_port(&ssh_custom, &labels), "2222");
+    assert_eq!(
+        format_asset_card_address(&ssh_custom, &labels),
+        "10.0.0.10:2222"
+    );
+    assert_eq!(
+        format_asset_card_address(&ipv6_ssh, &labels),
+        "[2001:db8::1]:22"
+    );
+    assert_eq!(format_asset_port(&rdp, &labels), "3389");
+    assert_eq!(format_asset_port(&spice_dual, &labels), "5900 / 5901");
+    assert_eq!(get_asset_port(&spice_dual), Some(5901));
+    assert_eq!(format_asset_port(&spice_none, &labels), "-");
+    assert_eq!(format_asset_port(&browser_https, &labels), "443");
+    assert_eq!(format_asset_port(&browser_custom, &labels), "8006");
+    assert_eq!(format_asset_address(&adb_tcp, &labels), "192.168.1.50");
+    assert_eq!(format_asset_port(&adb_tcp, &labels), "5555");
+    assert_eq!(
+        format_asset_card_address(&adb_tcp, &labels),
+        "192.168.1.50:5555"
+    );
+    assert_eq!(format_asset_address(&adb_usb, &labels), "emulator-5554");
+    assert_eq!(format_asset_port(&adb_usb, &labels), "-");
+    assert_eq!(format_asset_address(&serial, &labels), "COM3");
+    assert_eq!(format_asset_port(&serial, &labels), "-");
+    assert_eq!(format_asset_card_address(&serial, &labels), "COM3");
+    assert_eq!(format_asset_port(&local, &labels), "-");
+    assert_eq!(format_asset_card_address(&local, &labels), "Local");
+
+    let ssh_search = build_asset_search_text(&ssh_custom, "Assets");
+    assert!(ssh_search.contains("2222"));
+    assert!(ssh_search.contains("10.0.0.10:2222"));
+    let web_search = build_asset_search_text(&browser_custom, "Assets");
+    assert!(web_search.contains("8006"));
+    assert!(web_search.contains("10.0.0.40:8006"));
+
+    assert_eq!(
+        normalize_asset_sort_state(Some("port"), Some("desc")),
+        Some(AssetSortState {
+            key: AssetSortKey::Port,
+            direction: AssetSortDirection::Desc,
+        })
+    );
+
+    let mut records = build_asset_records(
+        &[local, rdp, ssh_custom, browser_https, serial, adb_tcp],
+        &[],
+        "Assets",
+    );
+    sort_asset_records(
+        &mut records,
+        Some(AssetSortState {
+            key: AssetSortKey::Port,
+            direction: AssetSortDirection::Asc,
+        }),
+        &labels,
+    );
+    assert_eq!(
+        records
+            .iter()
+            .map(|item| item.connection.id.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "web-default",
+            "ssh-custom",
+            "rdp",
+            "adb-tcp",
+            "local",
+            "serial"
+        ]
+    );
+
+    sort_asset_records(
+        &mut records,
+        Some(AssetSortState {
+            key: AssetSortKey::Port,
+            direction: AssetSortDirection::Desc,
+        }),
+        &labels,
+    );
+    assert_eq!(
+        records
+            .iter()
+            .map(|item| item.connection.id.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "adb-tcp",
+            "rdp",
+            "ssh-custom",
+            "web-default",
+            "local",
+            "serial"
+        ]
+    );
 }

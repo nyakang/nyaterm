@@ -47,6 +47,7 @@ pub(in crate::features) const ASSET_CARD_ROW_HEIGHT: f32 = 198.;
 pub(in crate::features) enum AssetColumn {
     Name,
     Address,
+    Port,
     ConnectionTime,
     Cpu,
     Memory,
@@ -55,9 +56,10 @@ pub(in crate::features) enum AssetColumn {
 }
 
 impl AssetColumn {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Name,
         Self::Address,
+        Self::Port,
         Self::ConnectionTime,
         Self::Cpu,
         Self::Memory,
@@ -69,11 +71,12 @@ impl AssetColumn {
         match self {
             Self::Name => 0,
             Self::Address => 1,
-            Self::ConnectionTime => 2,
-            Self::Cpu => 3,
-            Self::Memory => 4,
-            Self::Storage => 5,
-            Self::Accelerators => 6,
+            Self::Port => 2,
+            Self::ConnectionTime => 3,
+            Self::Cpu => 4,
+            Self::Memory => 5,
+            Self::Storage => 6,
+            Self::Accelerators => 7,
         }
     }
 
@@ -81,6 +84,7 @@ impl AssetColumn {
         match self {
             Self::Name => AssetSortKey::Name,
             Self::Address => AssetSortKey::Address,
+            Self::Port => AssetSortKey::Port,
             Self::ConnectionTime => AssetSortKey::ConnectionTime,
             Self::Cpu => AssetSortKey::Cpu,
             Self::Memory => AssetSortKey::Memory,
@@ -109,7 +113,7 @@ pub(in crate::features) struct StartWorkspaceFeatureState {
     view_mode: AssetViewMode,
     context_connection_id: Option<String>,
     sort: Option<AssetSortState>,
-    column_widths: [f32; 7],
+    column_widths: [f32; AssetColumn::ALL.len()],
     column_resize: Option<AssetColumnResize>,
     table_horizontal_scroll: ScrollHandle,
     list_scroll: UniformListScrollHandle,
@@ -197,7 +201,7 @@ impl StartWorkspaceFeatureState {
                 settings.ui_asset_sort_key.as_deref(),
                 settings.ui_asset_sort_direction.as_deref(),
             ),
-            column_widths: [280., 150., 170., 110., 110., 120., 190.],
+            column_widths: [260., 145., 88., 136., 96., 104., 112., 190.],
             column_resize: None,
             table_horizontal_scroll: ScrollHandle::new(),
             list_scroll: UniformListScrollHandle::new(),
@@ -619,7 +623,8 @@ impl StartWorkspaceFeatureState {
         let minimum = match resize.column {
             AssetColumn::Name => 180.,
             AssetColumn::Address => 120.,
-            AssetColumn::ConnectionTime => 140.,
+            AssetColumn::Port => 68.,
+            AssetColumn::ConnectionTime => 120.,
             AssetColumn::Cpu => 80.,
             AssetColumn::Memory => 88.,
             AssetColumn::Storage => 96.,
