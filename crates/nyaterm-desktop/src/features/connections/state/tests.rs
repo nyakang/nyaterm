@@ -1698,6 +1698,35 @@ fn connection_password_input_replaces_or_removes_the_existing_secret_without_tri
 }
 
 #[test]
+fn working_directory_placeholder_tracks_connection_kind_and_mtp_mode() {
+    use super::editor_logic::ConnectionEditorPlaceholder::{I18n, Literal};
+    use super::editor_logic::editor_field_seeds;
+
+    let mut draft = connection_editor_state_with_secret_draft();
+    for (kind, mtp, expected) in [
+        (
+            ConnectionKindTab::Adb,
+            false,
+            I18n("android.directoryPlaceholder"),
+        ),
+        (ConnectionKindTab::Adb, true, Literal("/")),
+        (
+            ConnectionKindTab::Local,
+            true,
+            I18n("dialog.workingDirPlaceholder"),
+        ),
+    ] {
+        draft.kind = kind;
+        draft.android_mtp = mtp;
+        let (_, _, _, placeholder) = editor_field_seeds(&draft)
+            .into_iter()
+            .find(|(field, ..)| *field == ConnectionEditorField::WorkingDir)
+            .unwrap();
+        assert_eq!(placeholder, expected);
+    }
+}
+
+#[test]
 fn stored_password_placeholder_is_fixed_and_disappears_when_deleted_or_replaced() {
     use super::editor_logic::{ConnectionEditorPlaceholder, editor_field_seeds};
     use crate::models::ConnectionPasswordEdit;

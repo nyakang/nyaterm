@@ -8,7 +8,7 @@ use nyaterm_remote_desktop::{
     parse_vnc_scale_mode, parse_vnc_security_mode,
 };
 use nyaterm_store::{StoreDomain, store_request};
-use nyaterm_transport::{LocalSessionConfig, SessionInfo};
+use nyaterm_transport::SessionInfo;
 
 use crate::features::{NyaTermApp, session::SavedConnectionStartOptions};
 use crate::models::{SessionLaunchConfig, WorkspacePaneNode, WorkspaceSplitDirection};
@@ -867,13 +867,9 @@ impl NyaTermApp {
         }
 
         if session_type == "local" || session_type.is_empty() {
-            let mut config = LocalSessionConfig::default();
-            self.apply_desired_geometry_to_local_config(&mut config);
-            self.begin_background_session_start(
-                config.name.clone(),
-                SessionLaunchConfig::Local(config),
+            return self.start_temporary_local_session(
                 None,
-                AiExecutionProfile::Posix,
+                None,
                 SavedConnectionStartOptions {
                     custom_name,
                     tab_color,
@@ -885,7 +881,6 @@ impl NyaTermApp {
                 },
                 cx,
             );
-            return true;
         }
 
         self.shell.set_operation(ShellStatus::UnsupportedTab {
@@ -1326,6 +1321,52 @@ mod tests {
                 assert_eq!(app.session.session_order(), &["existing"]);
                 assert!(!app.session.start_has_pending());
                 assert!(app.session.dialogs.serial_connect_prompt().is_none());
+            });
+        });
+    }
+
+    #[test]
+    fn local_shell_restore_and_new_tabs_share_defaults_but_saved_connections_keep_their_own() {
+        let root = TestConfigDir::new("nyaterm-local-shell-restore");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "existing");
+        let saved: SavedConnection = serde_json::from_value(serde_json::json!({
+            "id":"saved", "name":"Saved", "type":"local_terminal",
+            "shell_path":"nyaterm-saved-fixture", "shell_args":"--saved"
+        }))
+        .unwrap();
+        let cx = session_focus_test_window(&mut cx, &app);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let mut settings = app.settings.summary().clone();
+                settings.default_local_shell = "nyaterm-default-fixture".into();
+                settings.default_local_shell_args = "--default".into();
+                app.settings.replace_summary(settings);
+                app.connection_state.replace_loaded(vec![saved], Vec::new());
+                for (connection_id, expected, arg) in [
+                    (None, "nyaterm-default-fixture", "--default"),
+                    (Some(""), "nyaterm-default-fixture", "--default"),
+                    (Some("saved"), "nyaterm-saved-fixture", "--saved"),
+                ] {
+                    if let Some(id) = connection_id {
+                        let tab: RestorableOpenTab = serde_json::from_value(serde_json::json!({
+                            "connection_id":id, "session_type":"Local"
+                        }))
+                        .unwrap();
+                        assert!(app.start_restorable_open_tab(&tab, window, cx));
+                    } else {
+                        app.start_local_session(window, cx);
+                    }
+                    let (id, pending) = app.session.start_pending_entries().next().unwrap();
+                    let Some(SessionLaunchConfig::Local(config)) = pending.launch_config.as_ref()
+                    else {
+                        panic!("expected local session");
+                    };
+                    assert_eq!(config.shell_path.as_deref(), Some(expected));
+                    assert_eq!(config.shell_args, [arg]);
+                    app.close_pending_session_start(id.clone(), cx);
+                }
             });
         });
     }

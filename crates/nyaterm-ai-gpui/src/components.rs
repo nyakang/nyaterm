@@ -22,7 +22,7 @@ pub fn execution_mode_label(mode: &AgentCommandExecutionMode) -> String {
     t!(match mode {
         AgentCommandExecutionMode::ConfirmEach => "ai.executionModeConfirmEach",
         AgentCommandExecutionMode::Smart => "ai.executionModeSmart",
-        AgentCommandExecutionMode::Auto => "ai.executionModeAuto",
+        AgentCommandExecutionMode::Auto => "ai.executionAutoLabel",
     })
     .to_string()
 }
@@ -45,14 +45,14 @@ pub fn ai_send_button(
 ) -> impl IntoElement {
     div()
         .debug_selector(|| "ai-send-control".to_string())
-        .size(px(28.))
+        .size(crate::layout::SEND_SIZE)
         .flex_none()
         .child(
             NyaButton::new("ai-ask-run", "")
                 .radius(px(14.))
                 .small()
                 .full_width()
-                .height(px(28.))
+                .height(crate::layout::SEND_SIZE)
                 .icon(if running {
                     "icons/ai/stop.svg"
                 } else {

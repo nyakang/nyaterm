@@ -292,7 +292,7 @@ fn menu_item_body(
     div()
         .id(SharedString::from(id.clone()))
         .debug_selector(move || id.clone())
-        .min_h(rems(1.875))
+        .min_h(FittedMenuRows::ROW_HEIGHT)
         .py_0p5()
         .flex_none()
         .px(ITEM_GAP)
@@ -342,7 +342,7 @@ pub fn menu_separator(palette: ThemePalette) -> impl IntoElement {
     div()
         .h(px(1.))
         .flex_none()
-        .my_1()
+        .my(FittedMenuRows::PADDING)
         .bg(rgba(palette.divider_border_rgba()))
 }
 
@@ -577,6 +577,9 @@ fn conversation_panel_header_with_actions_body(
         actions,
         metrics,
     )
+    // Keep the conversation actions and floating close control on one row at 160px.
+    .px(px(8.))
+    .gap_x(px(4.))
 }
 #[inline(never)]
 fn panel_header_shell(

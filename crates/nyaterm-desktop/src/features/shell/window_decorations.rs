@@ -5,10 +5,12 @@ use crate::features::NyaTermApp;
 use crate::window_chrome::request_window_decoration_refresh;
 
 impl NyaTermApp {
+    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
     pub(crate) fn requires_client_decorations(&self, handle: gpui::AnyWindowHandle) -> bool {
         self.transfer.owns_external_sync_window(handle)
     }
 
+    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
     pub(crate) fn window_decoration_preview(&self) -> Option<WindowDecoration> {
         self.settings
             .has_settings_draft()

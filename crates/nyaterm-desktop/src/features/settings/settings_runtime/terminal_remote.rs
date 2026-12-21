@@ -5,6 +5,54 @@ use crate::features::NyaTermApp;
 use super::general_interaction::SettingsSaveKind;
 
 impl NyaTermApp {
+    pub(in crate::features) fn sync_local_shell_inputs(&self, cx: &mut Context<Self>) {
+        let settings = self.settings.summary();
+        for (id, value) in [
+            (
+                "settings.terminal.local-shell",
+                settings.default_local_shell.as_str(),
+            ),
+            (
+                "settings.terminal.local-shell-args",
+                settings.default_local_shell_args.expose_secret(),
+            ),
+        ] {
+            if let Some(input) = self.existing_text_input(id) {
+                input.update(cx, |state, cx| state.set_content_silent(value, cx));
+            }
+        }
+    }
+
+    pub(in crate::features) fn select_default_local_shell(
+        &mut self,
+        program: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.settings.has_settings_draft() {
+            return;
+        }
+        self.settings.set_default_local_shell(program.to_owned());
+        self.sync_local_shell_inputs(cx);
+        self.save_terminal_settings(cx);
+    }
+
+    pub(in crate::features) fn prompt_default_local_shell(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(rust_i18n::t!("settings.localShellPath").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = receiver.await
+                && let Some(path) = paths.first().and_then(|path| path.to_str())
+            {
+                let _ = this.update(cx, |app, cx| app.select_default_local_shell(path, cx));
+            }
+        })
+        .detach();
+    }
+
     pub(in crate::features) fn set_x11_mode(
         &mut self,
         mode: nyaterm_core::x11::X11Mode,

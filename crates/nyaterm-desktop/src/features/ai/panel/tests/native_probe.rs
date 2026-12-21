@@ -294,7 +294,7 @@ fn ai_process_native_probe() {
                             if output_open { "output" } else { "compact" }
                         ));
                         cx.background_executor()
-                            .spawn(async move { image.save(file).unwrap() })
+                            .spawn(async move { crate::test_support::save_screenshot(image, file).unwrap() })
                             .await;
                     }
                 }

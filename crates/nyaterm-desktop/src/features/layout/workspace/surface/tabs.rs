@@ -499,10 +499,18 @@ impl NyaTermApp {
                     nyaterm_transport::SessionKind::Spice => "SPICE",
                     nyaterm_transport::SessionKind::AdbShell
                     | nyaterm_transport::SessionKind::AdbFiles
-                    | nyaterm_transport::SessionKind::AdbScreen => "Android",
+                    | nyaterm_transport::SessionKind::AdbScreen => "ADB",
                     nyaterm_transport::SessionKind::Ftp => "FTP",
                 };
                 resolve_connection_icon(Some(icon), kind)
+            })
+            .or_else(|| {
+                use nyaterm_transport::SessionKind;
+                matches!(
+                    session.kind,
+                    SessionKind::AdbShell | SessionKind::AdbFiles | SessionKind::AdbScreen
+                )
+                .then(|| resolve_connection_icon(None, "ADB"))
             });
         let is_locked = self.tab_tree_is_locked(&session.id);
         let drop_target_session_id = session.id.clone();
@@ -1077,6 +1085,9 @@ impl NyaTermApp {
                 }
                 SessionStripTabId::Workspace(crate::models::WorkspaceTabId::Settings) => {
                     self.settings_strip_tab(index, index + 1, group_active.as_deref(), cx)
+                }
+                SessionStripTabId::Workspace(crate::models::WorkspaceTabId::Assets) => {
+                    self.assets_strip_tab(index, index + 1, group_active.as_deref(), cx)
                 }
                 SessionStripTabId::Workspace(crate::models::WorkspaceTabId::Session(id)) => {
                     let Some(session) = self.session.session_info(&id) else {

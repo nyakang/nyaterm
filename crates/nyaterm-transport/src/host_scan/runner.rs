@@ -241,13 +241,21 @@ impl HostScanRunner {
 
     /// Non-blocking drain of every event published so far.
     pub fn take_events(&self) -> Vec<HostScanEvent> {
+        self.drain_events().0
+    }
+
+    /// Returns the current batch and whether every sender has disconnected.
+    /// Reverse lookups can outlive both the main worker and its Done event.
+    pub fn drain_events(&self) -> (Vec<HostScanEvent>, bool) {
         let mut events = Vec::new();
-        if let Ok(receiver) = self.events.lock() {
-            while let Ok(event) = receiver.try_recv() {
-                events.push(event);
+        let receiver = self.events.lock().unwrap_or_else(|err| err.into_inner());
+        loop {
+            match receiver.try_recv() {
+                Ok(event) => events.push(event),
+                Err(mpsc::TryRecvError::Empty) => return (events, false),
+                Err(mpsc::TryRecvError::Disconnected) => return (events, true),
             }
         }
-        events
     }
 }
 
@@ -722,6 +730,37 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("the scan did not finish in time");
+    }
+
+    #[test]
+    fn drain_waits_for_late_names_after_done() {
+        use std::sync::{Arc, Mutex, atomic::AtomicBool, mpsc};
+
+        let (sender, receiver) = mpsc::channel();
+        let runner = HostScanRunner {
+            events: Mutex::new(receiver),
+            stop: Arc::new(AtomicBool::new(false)),
+            running: Arc::new(AtomicBool::new(false)),
+            handle: Mutex::new(None),
+        };
+        sender.send(HostScanEvent::Done { deep: false }).unwrap();
+        let (events, closed) = runner.drain_events();
+        assert!(matches!(events.as_slice(), [HostScanEvent::Done { .. }]));
+        assert!(!closed);
+        assert!(!runner.drain_events().1);
+        sender
+            .send(HostScanEvent::HostName {
+                ip: Ipv4Addr::LOCALHOST,
+                hostname: Some("localhost".into()),
+            })
+            .unwrap();
+        drop(sender);
+        let (events, closed) = runner.drain_events();
+        assert!(matches!(
+            events.as_slice(),
+            [HostScanEvent::HostName { .. }]
+        ));
+        assert!(closed);
     }
 
     #[test]

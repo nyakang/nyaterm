@@ -1,5 +1,5 @@
 use crate::ssh_authentication::{
-    SshAuthenticationMaterial, SshAuthenticationRequest, SshAuthenticationResponse,
+    SshAuthMessages, SshAuthenticationMaterial, SshAuthenticationRequest, SshAuthenticationResponse,
 };
 use nyaterm_core::SecretString;
 use std::path::PathBuf;
@@ -101,7 +101,7 @@ pub trait SshAgentStoredKeyProvider: Send + Sync {
     fn load_snapshot(&self) -> Result<SshAgentStoredKeySnapshot, String>;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LocalSessionConfig {
     pub name: String,
     pub shell_path: Option<String>,
@@ -679,8 +679,11 @@ pub struct SshKeyboardInteractivePrompt {
     pub echo: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct SshKeyboardInteractiveRequest {
+    pub server: SshAuthMessages,
+    /// RFC 4252 password replacement, with local new-password and confirmation fields.
+    pub password_change: bool,
     pub host: String,
     pub port: u16,
     pub username: String,
@@ -692,7 +695,19 @@ pub struct SshKeyboardInteractiveRequest {
     pub otp_id: Option<String>,
 }
 
+impl std::fmt::Debug for SshKeyboardInteractiveRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SshKeyboardInteractiveRequest")
+            .field("round", &self.round)
+            .field("prompt_count", &self.prompts.len())
+            .finish_non_exhaustive()
+    }
+}
+
 pub trait SshCredentialProvider: Send + Sync {
+    /// Final server messages have no retry form. Keep them out of logged errors.
+    fn authentication_failed(&self, _host: &str, _port: u16, _messages: SshAuthMessages) {}
+
     fn for_attempt(
         &self,
         _attempt: crate::connection_attempt::ConnectionAttempt,
@@ -726,6 +741,10 @@ pub trait SshCredentialProvider: Send + Sync {
         &self,
         request: &SshKeyboardInteractiveRequest,
     ) -> Result<Option<Vec<String>>, String> {
+        if request.password_change {
+            // Legacy secret providers cannot confirm a replacement explicitly.
+            return Ok(None);
+        }
         let prompt_count = request.prompts.len();
         let mut responses = Vec::with_capacity(prompt_count);
         for (index, prompt) in request.prompts.iter().enumerate() {
@@ -922,6 +941,17 @@ impl Default for TelnetSessionConfig {
             cols: 80,
             rows: 24,
         }
+    }
+}
+
+impl std::fmt::Debug for LocalSessionConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalSessionConfig")
+            .field("shell_arg_count", &self.shell_args.len())
+            .field("encoding", &self.encoding)
+            .field("cols", &self.cols)
+            .field("rows", &self.rows)
+            .finish_non_exhaustive()
     }
 }
 

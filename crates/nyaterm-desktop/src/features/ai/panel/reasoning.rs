@@ -13,6 +13,32 @@ use nyaterm_ui::{
 use rust_i18n::t;
 
 use super::{AiPanel, AiPanelSnapshot};
+use crate::features::NyaTermApp;
+use crate::features::text_inputs::TextInputSetup;
+
+impl NyaTermApp {
+    pub(super) fn toggle_ai_model_picker(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selected_index = self.ai_selected_model_index();
+        if self.ai.toggle_discovery_menu(selected_index) {
+            self.reset_text_input("ai.model-search", "", cx);
+            let field = self.text_input(
+                "ai.model-search",
+                "",
+                TextInputSetup::placeholder(t!("ai.searchModels")),
+                cx,
+            );
+            if !self.ai_enabled_models().is_empty() {
+                window.focus(&field.read(cx).focus_handle(), cx);
+            }
+        } else {
+            self.focus_text_input_if_present("ai.chat.prompt", window, cx);
+        }
+    }
+}
 
 pub(super) struct ReasoningSlider {
     state: Entity<NyaSliderState>,
@@ -98,19 +124,8 @@ impl AiPanel {
     }
 
     pub(super) fn picker_height(&self) -> gpui::Pixels {
-        // The picker is anchored above the composer, inside the panel's viewport.
-        let metrics = self
-            .panel()
-            .map(|snapshot| snapshot.chrome.metrics)
-            .unwrap_or_default();
-        let chrome =
-            self.composer_layout.footer_height + px(metrics.padding()) * 2. + px(metrics.gap());
-        let body = self.composer_layout.context_height + self.composer_layout.prompt_height;
-        let body = self
-            .composer_layout
-            .limits_with_metrics(px(38.), metrics)
-            .map_or(body, |limits| body.min(limits.editable));
-        (self.composer_layout.panel_height - chrome - body - px(metrics.gap()))
+        // The editable body is behind the menu and does not consume its height budget.
+        (self.composer_layout.panel_height - self.composer_layout.footer_height() - px(8.))
             .clamp(px(40.), px(360.))
     }
 
@@ -126,14 +141,25 @@ impl AiPanel {
             .child(
                 NyaButton::new(
                     "ai-reasoning-selector",
-                    super::super::reasoning_effort_label(&snapshot.reasoning_effort),
+                    format!(
+                        "{} · {}",
+                        t!("ai.reasoningIntensity"),
+                        super::super::reasoning_effort_label(&snapshot.reasoning_effort)
+                    ),
+                )
+                .full_width()
+                .label_left()
+                .content(
+                    gpui::svg()
+                        .size(px(12.))
+                        .flex_none()
+                        .path("icons/menu/chevron-right.svg"),
                 )
                 .variant(NyaButtonVariant::Ghost)
                 .small()
                 .compact()
                 .height(px(28.))
                 .tooltip(t!("ai.reasoningIntensity"))
-                .selected(snapshot.reasoning_menu_open)
                 .on_click(cx.listener(|panel, _, window, cx| {
                     let open = panel.with_app(cx, |app, cx| {
                         let open = app.ai.toggle_reasoning_menu();
@@ -177,13 +203,8 @@ impl AiPanel {
         div()
             .id("ai-reasoning-menu")
             .debug_selector(|| "ai-reasoning-menu".to_string())
-            .absolute()
             .occlude()
-            .bottom(gpui::relative(1.))
-            .mb_1()
-            .right(px(8.))
-            .when(self.layout.is_compact(), |menu| menu.left(px(8.)))
-            .when(!self.layout.is_compact(), |menu| menu.w(px(260.)))
+            .w_full()
             .rounded(px(12.))
             .border_1()
             .border_color(rgb(palette.border))
@@ -195,8 +216,8 @@ impl AiPanel {
                 if event.button == MouseButton::Left
                     && !panel
                         .composer_layout
-                        .toolbar_bounds
-                        .is_some_and(|bounds| bounds.contains(&event.position))
+                        .toolbar
+                        .is_some_and(|toolbar| toolbar.bounds().contains(&event.position))
                 {
                     // A toolbar click owns the toggle/transition; dismissing on
                     // mouse-down would reopen the same menu on the later click.
@@ -247,6 +268,18 @@ impl AiPanel {
             .child(nyaterm_ai_gpui::composer::reasoning_content(
                 palette,
                 super::super::reasoning_effort_label(current),
+                div()
+                    .debug_selector(|| "ai-reasoning-back".to_string())
+                    .child(
+                        NyaIconButton::new("ai-reasoning-back", "icons/fe/arrow-left.svg")
+                            .size(px(28.))
+                            .tooltip(t!("ai.models"))
+                            .on_click(cx.listener(|panel, _, window, cx| {
+                                panel
+                                    .with_app(cx, |app, cx| app.toggle_ai_model_picker(window, cx));
+                            })),
+                    )
+                    .into_any_element(),
                 div()
                     .debug_selector(|| "ai-reasoning-reset-control".to_string())
                     .child(

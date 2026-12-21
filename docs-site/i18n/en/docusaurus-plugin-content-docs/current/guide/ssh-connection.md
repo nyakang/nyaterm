@@ -231,7 +231,13 @@ NyaTerm.exe --new-window
 NyaTerm.exe --new-window ssh://root@example.com:22
 NyaTerm.exe --local --cwd "C:\中文 目录"
 NyaTerm.exe --local "--cwd=C:\My Projects"
+NyaTerm.exe --reuse-window --local --shell pwsh.exe --cwd "D:\Projects"
+NyaTerm.exe --local --shell="C:\Program Files\Git\bin\bash.exe"
 ```
+
+Under **Settings → Terminal → General → Local terminal**, choose a default shell or enter an executable path. You can supply arguments such as `-NoLogo` or `-d Ubuntu`. Clear the path and arguments to restore the system default. These settings apply to new local terminals and restored tabs without a saved connection. They stay on this device and are included in full backups. Saved connections retain their own settings.
+
+Use `--shell PROGRAM` or `--shell=PROGRAM` once with `--local` to override both the default shell and its arguments for one session. Supply only a program name or path. For example, on Linux or macOS, run `nyaterm --local --shell /bin/zsh --cwd "/home/user/My Projects"`. The override works when reusing a running window. The `nyaterm://connect/local` URL accepts only `cwd`.
 
 When the process is not running, a normal launch restores the workspace windows in the saved list. `--new-window` restores them and creates one additional active window. A fresh installation with no saved workspaces opens only one window. The session-tab restoration setting does not control independent workspace window restoration.
 

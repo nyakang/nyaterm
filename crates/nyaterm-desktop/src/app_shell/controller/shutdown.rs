@@ -83,6 +83,7 @@ impl DesktopController {
             return Err(StoreSubmitError::ShuttingDown);
         }
         self.closing_workspaces.insert(workspace_id);
+        self.request_tray_refresh(cx);
         self.request_native_menu_refresh(cx);
         self.tab_drag.cancel_workspace(workspace_id);
         cx.spawn(async move |this, cx| {
@@ -209,8 +210,12 @@ impl DesktopController {
     ) {
         self.http_mcp_owner_closed(workspace_id, cx);
         self.tab_drag.close(workspace_id);
+        #[cfg(windows)]
+        self.system_shutdown
+            .forget(workspace_id, self.process_quitting, cx);
         let Some(entry) = self.windows.remove(&workspace_id) else {
             self.closing_workspaces.remove(&workspace_id);
+            self.request_tray_refresh(cx);
             return;
         };
         let cleanup = entry
@@ -234,6 +239,7 @@ impl DesktopController {
             }
             let _ = this.update(cx, |controller, cx| {
                 controller.closing_workspaces.remove(&workspace_id);
+                controller.request_tray_refresh(cx);
                 controller.close_failed_tab_windows(cx);
                 cx.defer(move |cx| {
                     let _ = entry
@@ -255,6 +261,7 @@ impl DesktopController {
         cx: &mut Context<Self>,
     ) {
         self.closing_workspaces.remove(&workspace_id);
+        self.request_tray_refresh(cx);
         if let Some(entry) = self.windows.get(&workspace_id) {
             let _ = entry.shell.update(cx, |shell, cx| {
                 shell.finish_workspace_close_failure(message, cx)

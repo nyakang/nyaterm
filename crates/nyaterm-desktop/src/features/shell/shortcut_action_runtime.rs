@@ -3,7 +3,7 @@ use gpui::{Context, Div, InteractiveElement, Stateful, Window};
 use crate::features::NyaTermApp;
 use crate::models::{NavItem, StartupCommandAction};
 use crate::shortcuts::{
-    CloseTab, CopySelectedConnections, DownloadFiles, DuplicateSession,
+    CloseTab, CommandShortcutTarget, CopySelectedConnections, DownloadFiles, DuplicateSession,
     DuplicateSessionWithCommand, LockScreen, ManageSyncGroups, MultiplexSsh,
     MultiplexSshWithCommand, NewLocalTerminal, NewSession, NextTab, NextTerminalGroup, OpenChat,
     OpenLayoutMenu, OpenNewSessionMenu, OpenSettings, PreviousTab, PreviousTerminalGroup,
@@ -49,6 +49,12 @@ impl NyaTermApp {
                     // Interceptors run before GPUI's keymap, so this is the only place
                     // that can keep a key being recorded (Ctrl+W, Ctrl+Shift+W, ...)
                     // from also firing the action already bound to it.
+                    if this.commands.quick_editor().is_some()
+                        && this.commands.quick_shortcut_recorder().is_focused(window)
+                    {
+                        this.record_quick_command_shortcut(&event.keystroke, window, cx);
+                        return true;
+                    }
                     if this.settings.keybinding_recording().is_some() {
                         if !this.settings.keybinding_focus().is_focused(window) {
                             return false;
@@ -77,6 +83,32 @@ impl NyaTermApp {
                         return false;
                     }
                     if main_window && this.try_focus_security_search(&event.keystroke, window, cx) {
+                        return true;
+                    }
+                    if main_window
+                        && let Some(target) = this
+                            .commands
+                            .shortcut_registry
+                            .resolve(&event.keystroke, &event.context_stack)
+                    {
+                        match target {
+                            CommandShortcutTarget::QuickCommand(id) => {
+                                this.apply_quick_command_by_id(&id, false, cx)
+                            }
+                            CommandShortcutTarget::TerminalMacro(id) => {
+                                if let Some(document) = this
+                                    .commands
+                                    .macros
+                                    .catalog
+                                    .macros
+                                    .iter()
+                                    .find(|d| d.id == id)
+                                    .cloned()
+                                {
+                                    this.request_macro_run(document, cx);
+                                }
+                            }
+                        }
                         return true;
                     }
                     let Some(invocation) = crate::shortcuts::resolve_shortcut_invocation(

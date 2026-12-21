@@ -1,6 +1,7 @@
 //! Shared character sets for terminal streams and remote path labels.
 
 use encoding_rs::Encoding;
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CharacterEncoding {
@@ -42,8 +43,11 @@ impl CharacterEncoding {
     ];
 
     pub fn parse(label: &str) -> Result<Self, EncodingError> {
-        match label.trim().to_ascii_lowercase().as_str() {
-            "utf8" | "utf-8" => Ok(Self::Utf8),
+        let label = label.trim();
+        if label.eq_ignore_ascii_case("utf-8") || label.eq_ignore_ascii_case("utf8") {
+            return Ok(Self::Utf8);
+        }
+        match label.to_ascii_lowercase().as_str() {
             "windows-1252" | "windows1252" | "cp1252" | "1252" | "iso-8859-1" | "latin1"
             | "latin-1" => Ok(Self::Windows1252),
             "gbk" | "gb2312" | "cp936" => Ok(Self::Gbk),
@@ -80,12 +84,16 @@ impl CharacterEncoding {
     }
 
     pub fn encode(self, text: &str) -> Result<Vec<u8>, EncodingError> {
+        self.encode_cow(text).map(Cow::into_owned)
+    }
+
+    pub fn encode_cow(self, text: &str) -> Result<Cow<'_, [u8]>, EncodingError> {
         let (bytes, _, had_errors) = self.codec().encode(text);
         // WHATWG encoders otherwise insert HTML references into shell input.
         if had_errors {
             return Err(EncodingError::UnrepresentableText(self));
         }
-        Ok(bytes.into_owned())
+        Ok(bytes)
     }
 
     pub fn resolve_connection(label: &str, default: &str) -> Result<Self, EncodingError> {
@@ -140,6 +148,23 @@ mod tests {
                 Err(EncodingError::UnsupportedEncoding)
             );
         }
+    }
+
+    #[test]
+    fn logical_input_borrows_unchanged_bytes_and_rejects_lossy_encoding() {
+        use std::borrow::Cow;
+        for encoding in CharacterEncoding::ALL {
+            assert!(matches!(encoding.encode_cow("ls\r"), Ok(Cow::Borrowed(_))));
+        }
+        assert!(matches!(
+            CharacterEncoding::Utf8.encode_cow("中文"),
+            Ok(Cow::Borrowed(_))
+        ));
+        assert_eq!(
+            CharacterEncoding::Gbk.encode_cow("中").unwrap().as_ref(),
+            &[0xd6, 0xd0]
+        );
+        assert!(CharacterEncoding::Windows1252.encode_cow("中").is_err());
     }
 
     #[test]

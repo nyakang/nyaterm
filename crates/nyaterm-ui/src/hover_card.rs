@@ -537,7 +537,7 @@ impl RenderOnce for NyaHoverCard {
                         state.read(cx).pointer_anchor,
                         content,
                     ))
-                    .with_priority(POPUP_PRIORITY),
+                    .with_priority(gpui_base::layer_priority(POPUP_PRIORITY)),
                 )
                 .into_any_element();
         }
@@ -559,7 +559,7 @@ impl RenderOnce for NyaHoverCard {
                     .margin(px(8.))
                     .child(content),
             )
-            .with_priority(POPUP_PRIORITY),
+            .with_priority(gpui_base::layer_priority(POPUP_PRIORITY)),
         )
         .into_any_element()
     }

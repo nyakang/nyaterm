@@ -39,6 +39,14 @@ impl NyaTermApp {
                 cx,
             )
             .height(px(32.));
+        let shortcut = self
+            .text_input_box(
+                "macro.shortcut",
+                document.shortcut.as_deref().unwrap_or_default(),
+                TextInputSetup::placeholder("Ctrl+Alt+1, Ctrl+Alt+2"),
+                cx,
+            )
+            .height(px(32.));
         let category = self.form_select_control(
             "macro.category",
             std::iter::once(NyaSelectOption::new(
@@ -408,6 +416,14 @@ impl NyaTermApp {
                             .gap_1()
                             .child(field_label(palette, t!("macro.description")))
                             .child(description),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(field_label(palette, "Shortcut"))
+                            .child(shortcut),
                     ),
             )
             .child(

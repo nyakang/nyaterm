@@ -270,7 +270,7 @@ mod native_probe {
                     cx.background_executor().timer(Duration::from_millis(300)).await;
                     let image = cx.update_window(window.into(), |_, window, _| window.render_to_image().unwrap()).unwrap();
                     let file = std::path::Path::new(&output).join(format!("batch-{width}x{height}-font{font_size}.png"));
-                    cx.background_executor().spawn(async move { image.save(file).unwrap(); }).await;
+                    cx.background_executor().spawn(async move { crate::test_support::save_screenshot(image, file).unwrap(); }).await;
                     cx.update_window(window.into(), |_, window, cx| {
                         window.dispatch_event(gpui::PlatformInput::Scroll(gpui::ScrollEvent {
                             position: gpui::point(px(width - 40.), px(240.)),
@@ -281,7 +281,7 @@ mod native_probe {
                     cx.background_executor().timer(Duration::from_millis(150)).await;
                     let image = cx.update_window(window.into(), |_, window, _| window.render_to_image().unwrap()).unwrap();
                     let file = std::path::Path::new(&output).join(format!("batch-{width}x{height}-font{font_size}-scrolled.png"));
-                    cx.background_executor().spawn(async move { image.save(file).unwrap(); }).await;
+                    cx.background_executor().spawn(async move { crate::test_support::save_screenshot(image, file).unwrap(); }).await;
                 }
                 cx.update(|cx| cx.quit());
             }).detach();

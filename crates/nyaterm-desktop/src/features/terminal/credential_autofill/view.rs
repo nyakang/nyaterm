@@ -1,7 +1,6 @@
 use crate::features::NyaTermApp;
 use crate::features::terminal::command_suggestions::{
-    SUGGESTION_OVERLAY_FOOTER_HEIGHT, SUGGESTION_OVERLAY_HEADER_HEIGHT, SuggestionOverlayPolicy,
-    SuggestionOverlayTarget, suggestion_overlay_desired_height,
+    SuggestionLayout, SuggestionOverlayPolicy, SuggestionOverlayTarget,
 };
 use crate::models::{
     CredentialAutofillTarget, credential_autofill_target_display_name,
@@ -35,8 +34,10 @@ impl NyaTermApp {
         else {
             return div().into_any_element();
         };
-        let menu_w = 340.0_f32;
-        let menu_h = suggestion_overlay_desired_height(state.matches.len(), 36.0);
+        let metrics = self.effective_ui_metrics();
+        let layout = SuggestionLayout::credentials(metrics);
+        let menu_w = metrics.menu_default_width(340.);
+        let menu_h = layout.desired_height(state.matches.len());
         let Some(placement) = self.suggestion_overlay_position_for_session_in_bounds(
             Some(&state.session_id),
             SuggestionOverlayTarget {
@@ -45,7 +46,7 @@ impl NyaTermApp {
             },
             viewport_bounds,
             SuggestionOverlayPolicy::Adaptive {
-                minimum_height: suggestion_overlay_desired_height(1, 36.0),
+                minimum_height: layout.desired_height(1),
             },
         ) else {
             return div().into_any_element();
@@ -66,14 +67,13 @@ impl NyaTermApp {
             t!("credentialAutofill.dismiss")
         );
 
-        let mut list = div()
-            .id(SharedString::from("credential-suggestions-list"))
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scrollbar();
-
+        let scroll = &self.terminal.assist.credential_scroll;
+        let mut list = layout.list(
+            "credential-suggestions-list",
+            scroll,
+            state.selected_index,
+            placement.height,
+        );
         for (index, credential) in state.matches.iter().enumerate() {
             let selected = state.selected_index == Some(index);
             let clicked_candidate = credential.clone();
@@ -88,7 +88,7 @@ impl NyaTermApp {
                     .id(SharedString::from(format!(
                         "credential-suggestion-{row_key}"
                     )))
-                    .h(px(36.))
+                    .h(px(layout.row))
                     .flex_none()
                     .px_3()
                     .flex()
@@ -130,6 +130,8 @@ impl NyaTermApp {
                                     .child(
                                         div()
                                             .min_w_0()
+                                            .truncate()
+                                            .line_height(nyaterm_ui::typography::UI_CAPTION_LINE)
                                             .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                             .text_color(rgb(palette.text))
                                             .child(truncate_preview(
@@ -146,6 +148,7 @@ impl NyaTermApp {
                                                 .px(px(4.))
                                                 .rounded(px(3.))
                                                 .bg(rgb(palette.hover))
+                                                .line_height(nyaterm_ui::typography::UI_MICRO_LINE)
                                                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                 .text_color(rgb(palette.accent))
                                                 .child(t!("credentialAutofill.otpBadge")),
@@ -154,8 +157,10 @@ impl NyaTermApp {
                             )
                             .child(
                                 div()
+                                    .line_height(nyaterm_ui::typography::UI_MICRO_LINE)
                                     .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .text_color(rgb(palette.text_dimmed))
+                                    .truncate()
                                     .child(truncate_preview(
                                         credential_autofill_target_subtitle(credential),
                                         40,
@@ -182,7 +187,7 @@ impl NyaTermApp {
             .overflow_hidden()
             .child(
                 div()
-                    .h(px(SUGGESTION_OVERLAY_HEADER_HEIGHT))
+                    .h(px(layout.bar))
                     .flex_none()
                     .px_2()
                     .border_b_1()
@@ -195,6 +200,7 @@ impl NyaTermApp {
                             .flex()
                             .items_center()
                             .gap_1()
+                            .line_height(nyaterm_ui::typography::UI_MICRO_LINE)
                             .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .font_weight(FontWeight(600.))
                             .text_color(rgb(palette.text_dimmed))
@@ -209,24 +215,34 @@ impl NyaTermApp {
                     .child(
                         div()
                             .ml_auto()
+                            .line_height(nyaterm_ui::typography::UI_MICRO_LINE)
                             .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(palette.text_dimmed))
                             .child(format!("{}", state.matches.len())),
                     ),
             )
-            .child(list)
             .child(
                 div()
-                    .h(px(SUGGESTION_OVERLAY_FOOTER_HEIGHT))
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(list)
+                    .vertical_scrollbar(scroll),
+            )
+            .child(
+                div()
+                    .h(px(layout.bar))
                     .flex_none()
                     .px_2()
                     .border_t_1()
                     .border_color(rgb(palette.border))
                     .flex()
                     .items_center()
+                    .line_height(nyaterm_ui::typography::UI_MICRO_LINE)
                     .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_dimmed))
-                    .child(footer),
+                    .child(div().min_w_0().truncate().child(footer)),
             )
             .into_any_element();
         anchored()

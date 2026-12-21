@@ -81,7 +81,10 @@ pub(super) fn build(
             } else {
                 editor.working_dir.clone()
             };
-            if !directory.starts_with('/') || directory.contains('\0') {
+            if directory.contains('\0') {
+                return Err(ConnectionEditorValidationError::AndroidDirectoryNul);
+            }
+            if !directory.starts_with('/') {
                 return Err(ConnectionEditorValidationError::AndroidDirectoryInvalid);
             }
             editor

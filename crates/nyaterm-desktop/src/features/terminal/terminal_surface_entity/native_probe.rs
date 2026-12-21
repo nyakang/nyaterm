@@ -187,7 +187,7 @@ fn keyword_highlight_native_probe() {
             let image = window.update(cx, |_, window, _| screenshot.as_ref().map(|_| window.render_to_image().expect("native screenshot"))).unwrap();
             if let Some(image) = image {
                 let path = screenshot.unwrap();
-                cx.background_executor().spawn(async move { image.save(path).expect("save native fixture"); }).await;
+                cx.background_executor().spawn(async move { crate::test_support::save_screenshot(image, path).expect("save native fixture"); }).await;
             }
             println!("{}", serde_json::json!({
                 "case": case, "custom_rules": rule_count, "panes": panes, "roles": roles, "theme": theme, "samples": SAMPLES,
@@ -271,7 +271,7 @@ fn command_blocks_native_probe() {
                 cx.background_executor().timer(Duration::from_millis(300)).await;
                 let image = window.update(cx, |_, window, _| window.render_to_image().expect("command screenshot")).unwrap();
                 let path = std::path::Path::new(&output).join(format!("{theme}-{}{name}-{}.png", if inferred { "inferred-" } else { "" }, if large { "large" } else { "normal" }));
-                cx.background_executor().spawn(async move { image.save(path).expect("save command screenshot"); }).await;
+                cx.background_executor().spawn(async move { crate::test_support::save_screenshot(image, path).expect("save command screenshot"); }).await;
             }
             cx.update(|cx| cx.quit());
         }).detach();

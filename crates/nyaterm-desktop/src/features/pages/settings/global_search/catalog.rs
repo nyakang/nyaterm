@@ -114,6 +114,9 @@ pub(super) fn build_index(locale: &str, settings: &AppSettingsSummary) -> Vec<Se
             if def.key == "settings.windowDecorations" && !cfg!(target_os = "linux") {
                 continue;
             }
+            if def.key == "settings.launchAtLogin" && !cfg!(windows) {
+                continue;
+            }
             if matches!(def.key, "settings.fontRendering" | "settings.fontSmoothing")
                 && !cfg!(target_os = "macos")
             {
@@ -235,6 +238,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         tab: SettingsTab::AiGeneral,
         key: "ai.recordHistory",
         description: None,
+        parent: "__page__",
+        anchor: None,
+        aliases: "",
+    },
+    Definition {
+        tab: SettingsTab::AiGeneral,
+        key: "ai.terminalErrorDetection",
+        description: Some("ai.terminalErrorDetectionDesc"),
         parent: "__page__",
         anchor: None,
         aliases: "",
@@ -449,6 +460,30 @@ pub(super) const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
+        key: "settings.defaultLocalShell",
+        description: Some("settings.defaultLocalShellDesc"),
+        parent: "settings.localTerminal",
+        anchor: None,
+        aliases: "pwsh powershell cmd bash wsl zsh fish",
+    },
+    Definition {
+        tab: SettingsTab::TerminalGeneral,
+        key: "settings.localShellPath",
+        description: Some("settings.localShellPathDesc"),
+        parent: "settings.localTerminal",
+        anchor: None,
+        aliases: "shell executable",
+    },
+    Definition {
+        tab: SettingsTab::TerminalGeneral,
+        key: "settings.localShellArgs",
+        description: Some("settings.localShellArgsDesc"),
+        parent: "settings.localTerminal",
+        anchor: None,
+        aliases: "shell arguments",
+    },
+    Definition {
+        tab: SettingsTab::TerminalGeneral,
         key: "settings.scrollbackLines",
         description: None,
         parent: "settings.sessionBehavior",
@@ -558,7 +593,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         description: Some("settings.timestampFormatDesc"),
         parent: "settings.sessionBehavior",
         anchor: None,
-        aliases: "",
+        aliases: "HH:mm:ss YYYY-MM-DD SSS",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
@@ -614,7 +649,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         description: Some("settings.actionLinksDesc"),
         parent: "__page__",
         anchor: None,
-        aliases: "",
+        aliases: "IP MAC host:port URL 压缩包 archive",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
@@ -638,7 +673,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         description: Some("settings.lineRoleHighlightingHint"),
         parent: "settings.keywordHighlighting",
         anchor: None,
-        aliases: "",
+        aliases: "ip addr ps aux docker ps systemctl",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
@@ -1068,6 +1103,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         tab: SettingsTab::General,
         key: "settings.minimizeToTray",
         description: Some("settings.minimizeToTrayDesc"),
+        parent: "settings.windowConnectionBehavior",
+        anchor: None,
+        aliases: "",
+    },
+    Definition {
+        tab: SettingsTab::General,
+        key: "settings.launchAtLogin",
+        description: Some("settings.launchAtLoginDesc"),
         parent: "settings.windowConnectionBehavior",
         anchor: None,
         aliases: "",
@@ -1591,6 +1634,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         parent: "__page__",
         anchor: None,
         aliases: "",
+    },
+    Definition {
+        tab: SettingsTab::TerminalGeneral,
+        key: "settings.localTerminal",
+        description: None,
+        parent: "__page__",
+        anchor: None,
+        aliases: "shell",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,

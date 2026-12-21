@@ -92,7 +92,6 @@ pub fn title_drag_region(
                     && window.is_resizable()
                     && window.window_controls().maximize
                     && !window.is_fullscreen()
-                    && !window.is_simple_fullscreen()
                 {
                     on_event(&TitleDragEvent::DoubleClick, window, cx);
                 }
@@ -128,8 +127,7 @@ pub fn title_drag_region(
                         }
                         let left_pressed = event.pressed_button == Some(MouseButton::Left)
                             && window.is_window_active()
-                            && !window.is_fullscreen()
-                            && !window.is_simple_fullscreen();
+                            && !window.is_fullscreen();
                         if move_state.update(cx, |state, _| {
                             state.move_pointer(event.position, left_pressed)
                         }) {
@@ -154,8 +152,7 @@ pub fn title_drag_region(
                 let can_maximize = can_maximize
                     && window.is_resizable()
                     && window.window_controls().maximize
-                    && !window.is_fullscreen()
-                    && !window.is_simple_fullscreen();
+                    && !window.is_fullscreen();
                 if state.update(cx, |state, _| state.release(can_maximize)) {
                     on_event(&TitleDragEvent::DoubleClick, window, cx);
                     cx.stop_propagation();

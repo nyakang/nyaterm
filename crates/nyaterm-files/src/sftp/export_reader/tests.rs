@@ -252,8 +252,16 @@ fn idle_incomplete_native_streams_do_not_starve_later_reads() {
 fn concurrent_export_honors_options_and_compatibility_uses_one_read() {
     for compatibility in [false, true] {
         let content: Vec<u8> = (0..700_000).map(|i| (i % 251) as u8).collect();
+        let expected_len = content.len() as u64;
         let (service, file, files) = fixture_mode(&content, compatibility);
-        files.lock().unwrap().read_delay = Duration::from_millis(5);
+        let expected_reads = if compatibility { 1 } else { 6 };
+        let read_gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let (read_started, started_rx) = mpsc::channel();
+        {
+            let mut peer = files.lock().unwrap();
+            peer.read_gate = Some(read_gate.clone());
+            peer.read_started = Some(read_started);
+        }
         let (observe, events) = observer();
         let source = SftpReadSource::new(Arc::downgrade(&service), file, observe)
             .with_transfer_options(
@@ -261,17 +269,27 @@ fn concurrent_export_honors_options_and_compatibility_uses_one_read() {
                     .with_buffer_size_bytes(128 * 1024),
             );
         let mut stream = source.open().unwrap();
-        let mut buffer = [0; 64 * 1024];
-        let mut offset = 0;
-        while offset < content.len() {
-            let count = stream.read_at(offset as u64, &mut buffer).unwrap();
-            assert_eq!(&buffer[..count], &content[offset..offset + count]);
-            offset += count;
+        let reader = std::thread::spawn(move || {
+            let mut buffer = [0; 64 * 1024];
+            let mut offset = 0;
+            while offset < content.len() {
+                let count = stream.read_at(offset as u64, &mut buffer).unwrap();
+                assert_eq!(&buffer[..count], &content[offset..offset + count]);
+                offset += count;
+            }
+            drop(stream);
+        });
+        for _ in 0..expected_reads {
+            started_rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("all configured SFTP read lanes must start");
         }
-        drop(stream);
-        assert_eq!(finished(&events).unwrap(), content.len() as u64);
+        files.lock().unwrap().read_gate = None;
+        read_gate.add_permits(expected_reads);
+        reader.join().expect("SFTP reader worker");
+        assert_eq!(finished(&events).unwrap(), expected_len);
         let peer = files.lock().unwrap();
-        assert_eq!(peer.max_active_reads, if compatibility { 1 } else { 6 });
+        assert_eq!(peer.max_active_reads, expected_reads);
         assert!(peer.reads.iter().any(|(_, length)| *length > 64 * 1024));
     }
 }

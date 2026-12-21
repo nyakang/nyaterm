@@ -7,6 +7,7 @@ use super::registry::{
     ShortcutScope,
 };
 use gpui::{KeyContext, Keystroke};
+use rust_i18n::t;
 use std::collections::HashMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ShortcutDiagnosticKind {
@@ -307,5 +308,153 @@ pub(crate) fn expanded_chords(
                 (first..=last).map(move |index| template.with_key(index.to_string()))
             })
             .collect(),
+    }
+}
+
+use nyaterm_core::{QuickCommand, terminal_macro::MacroCatalog};
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CommandShortcutTarget {
+    QuickCommand(String),
+    TerminalMacro(String),
+}
+#[derive(Debug, Clone)]
+struct CommandShortcutEntry {
+    target: CommandShortcutTarget,
+    binding: ShortcutBinding,
+}
+#[derive(Debug, Default)]
+pub(crate) struct CommandShortcutRegistry {
+    entries: Vec<CommandShortcutEntry>,
+    disabled_count: usize,
+}
+fn command_shortcut_builtin_conflict(
+    binding: &ShortcutBinding,
+    keymap: &ResolvedKeymap,
+) -> Option<ShortcutId> {
+    keymap.shortcuts.iter().find_map(|shortcut| {
+        let definition = shortcut.id.definition();
+        (definition.scope.overlaps(ShortcutScope::Terminal)
+            && expanded_chords(definition, &shortcut.binding)
+                .iter()
+                .any(|chord| binding.contains(chord)))
+        .then_some(shortcut.id)
+    })
+}
+pub(crate) fn validate_command_shortcut(
+    raw: &str,
+    target: &CommandShortcutTarget,
+    commands: &[QuickCommand],
+    macros: &MacroCatalog,
+    overrides: &HashMap<String, String>,
+) -> Result<ShortcutBinding, String> {
+    let binding =
+        ShortcutBinding::parse(raw).map_err(|_| t!("settings.keybindingsInvalid").into_owned())?;
+    if let Some(conflict) =
+        command_shortcut_builtin_conflict(&binding, &ResolvedKeymap::resolve(overrides))
+    {
+        return Err(t!(
+            "settings.shortcutConflictMessage",
+            shortcut = t!(conflict.definition().label_key)
+        )
+        .into_owned());
+    }
+    for command in commands {
+        let other = CommandShortcutTarget::QuickCommand(command.id.clone());
+        if &other != target
+            && command
+                .shortcut
+                .as_deref()
+                .and_then(|v| ShortcutBinding::parse(v).ok())
+                .is_some_and(|v| binding.chords().iter().any(|c| v.chords().contains(c)))
+        {
+            return Err(t!("settings.keybindingsConflict", name = &command.label).into_owned());
+        }
+    }
+    for document in &macros.macros {
+        if document.version == 2 {
+            continue;
+        }
+        let other = CommandShortcutTarget::TerminalMacro(document.id.clone());
+        if &other != target
+            && document
+                .shortcut
+                .as_deref()
+                .and_then(|v| ShortcutBinding::parse(v).ok())
+                .is_some_and(|v| binding.chords().iter().any(|c| v.chords().contains(c)))
+        {
+            return Err(t!("settings.keybindingsConflict", name = &document.name).into_owned());
+        }
+    }
+    Ok(binding)
+}
+impl CommandShortcutRegistry {
+    pub(crate) fn rebuild(
+        &mut self,
+        commands: &[QuickCommand],
+        macros: &MacroCatalog,
+        overrides: &HashMap<String, String>,
+    ) {
+        let keymap = ResolvedKeymap::resolve(overrides);
+        let mut candidates = Vec::new();
+        let mut disabled_count = 0;
+        for c in commands {
+            if let Some(raw) = c.shortcut.as_deref().filter(|v| !v.trim().is_empty()) {
+                match ShortcutBinding::parse(raw) {
+                    Ok(b) => {
+                        candidates.push((CommandShortcutTarget::QuickCommand(c.id.clone()), b))
+                    }
+                    Err(_) => disabled_count += 1,
+                }
+            }
+        }
+        for m in &macros.macros {
+            if m.version == 2 {
+                continue;
+            }
+            if let Some(raw) = m.shortcut.as_deref().filter(|v| !v.trim().is_empty()) {
+                match ShortcutBinding::parse(raw) {
+                    Ok(b) => {
+                        candidates.push((CommandShortcutTarget::TerminalMacro(m.id.clone()), b))
+                    }
+                    Err(_) => disabled_count += 1,
+                }
+            }
+        }
+        self.entries = candidates
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (target, binding))| {
+                let duplicate = candidates.iter().enumerate().any(|(j, (_, other))| {
+                    i != j && binding.chords().iter().any(|c| other.chords().contains(c))
+                });
+                (!duplicate && command_shortcut_builtin_conflict(binding, &keymap).is_none()).then(
+                    || CommandShortcutEntry {
+                        target: target.clone(),
+                        binding: binding.clone(),
+                    },
+                )
+            })
+            .collect();
+        disabled_count += candidates.len().saturating_sub(self.entries.len());
+        self.disabled_count = disabled_count;
+    }
+    pub(crate) fn disabled_count(&self) -> usize {
+        self.disabled_count
+    }
+    pub(crate) fn resolve(
+        &self,
+        keystroke: &Keystroke,
+        contexts: &[KeyContext],
+    ) -> Option<CommandShortcutTarget> {
+        if !scope_allows(ShortcutScope::Terminal, contexts) {
+            return None;
+        }
+        self.entries.iter().find_map(|e| {
+            e.binding
+                .chords()
+                .iter()
+                .any(|c| keystroke_matches(keystroke, c.keystroke()))
+                .then_some(e.target.clone())
+        })
     }
 }

@@ -727,14 +727,13 @@ fn execution_mode_menu_opens_from_the_composer_inside_the_panel() {
     vcx.simulate_click(chip.center(), gpui::Modifiers::default());
     compact_draw(&app, vcx);
     let host = vcx.debug_bounds("ai-compact-host").unwrap();
-    let composer = vcx.debug_bounds("ai-composer").unwrap();
     let menu = vcx
         .debug_bounds("ai-execution-mode-menu")
         .expect("clicking the chip opens the menu");
     assert_inside(host, menu, "execution menu");
     assert!(
-        menu.bottom() <= composer.top() + px(1.),
-        "the menu opens upward from the composer"
+        menu.bottom() <= chip.top() + px(1.),
+        "the menu opens upward from the chip"
     );
 
     vcx.simulate_click(chip.center(), gpui::Modifiers::default());
@@ -763,18 +762,23 @@ fn ask_then_agent_restores_the_previous_agent_runtime() {
     });
     compact_draw(&app, vcx);
     let mode = vcx.debug_bounds("ai-work-mode-toggle").unwrap();
-    vcx.simulate_click(mode.center(), gpui::Modifiers::default());
-    vcx.simulate_keystrokes("down enter");
+    vcx.simulate_click(
+        gpui::point(mode.left() + px(24.), mode.center().y),
+        gpui::Modifiers::default(),
+    );
     compact_draw(&app, vcx);
     assert_eq!(
         app.read_with(vcx, |app, _| app.ai.chat_run_mode()),
         AiMode::Ask
     );
     assert!(vcx.debug_bounds("ai-agent-kind-control").is_none());
+    assert!(vcx.debug_bounds("ai-execution-mode-chip").is_none());
 
     let mode = vcx.debug_bounds("ai-work-mode-toggle").unwrap();
-    vcx.simulate_click(mode.center(), gpui::Modifiers::default());
-    vcx.simulate_keystrokes("down down enter");
+    vcx.simulate_click(
+        gpui::point(mode.right() - px(24.), mode.center().y),
+        gpui::Modifiers::default(),
+    );
     compact_draw(&app, vcx);
     app.read_with(vcx, |app, _| {
         assert_eq!(app.ai.chat_run_mode(), AiMode::Agent);

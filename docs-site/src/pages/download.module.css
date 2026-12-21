@@ -61,6 +61,7 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
   gap: 1rem;
 }
 
@@ -69,8 +70,28 @@
   flex-direction: column;
   padding: 1.25rem;
   border: 1px solid var(--ifm-toc-border-color);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--ifm-background-surface-color);
+}
+
+/* Two classes, so the rule holds wherever the minifier moves it. */
+.card.cardCurrent {
+  border-color: var(--ifm-color-primary);
+}
+
+.currentBadge {
+  margin-left: auto;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--ifm-color-primary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+[data-theme='dark'] .currentBadge {
+  background: rgba(125, 183, 255, 0.14);
 }
 
 .cardHead {
@@ -161,23 +182,73 @@
 .notes {
   display: grid;
   gap: 0.4rem;
-  margin: auto 0 0;
-  padding: 0;
+  margin: 0;
+  padding: 0.9rem 0 0;
+  border-top: 1px solid var(--ifm-toc-border-color);
   color: var(--ifm-color-emphasis-700);
   font-size: 0.8rem;
   line-height: 1.6;
   list-style: none;
 }
 
-.notes code {
+.notes code,
+.warning code {
   font-size: 0.95em;
   overflow-wrap: anywhere;
 }
 
-.notes .command {
-  display: block;
-  margin-top: 0.3rem;
-  padding: 0.3rem 0.55rem;
+.command {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+  padding: 0.3rem 0.3rem 0.3rem 0.6rem;
+  border: 1px solid var(--ifm-toc-border-color);
+  border-radius: 6px;
+  background: var(--ifm-background-color);
+}
+
+.command code {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ifm-font-color-base);
+}
+
+.copy {
+  flex: none;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--ifm-toc-border-color);
+  border-radius: 4px;
+  background: var(--ifm-background-surface-color);
+  color: var(--ifm-color-emphasis-800);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.copy:hover {
+  border-color: var(--ifm-color-primary);
+  color: var(--ifm-color-primary);
+}
+
+.warning {
+  margin: 0.9rem 0 0;
+  padding: 0.65rem 0.75rem;
+  border-left: 3px solid #d97706;
+  border-radius: 6px;
+  background: rgba(217, 119, 6, 0.08);
+  color: var(--ifm-color-emphasis-800);
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+
+[data-theme='dark'] .warning {
+  border-left-color: #f0b45a;
+  background: rgba(240, 180, 90, 0.1);
 }
 
 .footnote {

@@ -354,6 +354,7 @@ impl SessionFeatureState {
         self.input_instances.remove(session_id);
         let already_disconnected = metadata.disconnected;
         metadata.disconnected = true;
+        self.activity.changed();
         match &mut metadata.launch_config {
             crate::models::SessionLaunchConfig::AdbShell(config)
             | crate::models::SessionLaunchConfig::AdbFiles(config)
@@ -395,6 +396,8 @@ impl SessionFeatureState {
             .metadata
             .remove(session_id)
             .and_then(|metadata| metadata.ssh_multiplex_key);
+        self.activity.changed();
+        self.invalidate_tray_sessions();
         self.custom_names.remove(session_id);
         self.dynamic_titles.remove(session_id);
         self.cwds.remove(session_id);

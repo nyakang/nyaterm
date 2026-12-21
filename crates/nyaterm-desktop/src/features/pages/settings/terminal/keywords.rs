@@ -18,8 +18,7 @@ use nyaterm_core::keyword_highlight_presets::{
 };
 use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_ui::{
-    ColorSelect, NYA_FORM_CONTROL_HEIGHT_PX, NyaColorPickerEvent, NyaColorPickerState,
-    NyaSelectOption, NyaSwitch,
+    ColorSelect, NyaColorPickerEvent, NyaColorPickerState, NyaSelectOption, NyaSwitch,
 };
 
 use super::super::{
@@ -229,7 +228,8 @@ impl SettingsPanel {
             }
             return control.child(color_select).into_any_element();
         }
-        keyword_highlight_static_input(palette, value, false, true, 96.).into_any_element()
+        keyword_highlight_static_input(self.ui_metrics(), palette, value, false, true, 96.)
+            .into_any_element()
     }
 
     /// The selector that picks the regex engine of the user patterns.
@@ -478,7 +478,7 @@ impl SettingsPanel {
                                         .child(input)
                                         .into_any_element()
                                 } else {
-                                    keyword_highlight_static_input(
+                                    keyword_highlight_static_input(self.ui_metrics(),
                                         palette,
                                         &rule.name,
                                         false,
@@ -540,7 +540,7 @@ impl SettingsPanel {
                                         .child(input)
                                         .into_any_element()
                                 } else {
-                                    keyword_highlight_static_input(
+                                    keyword_highlight_static_input(self.ui_metrics(),
                                         palette,
                                         &patterns_value,
                                         true,
@@ -960,6 +960,7 @@ impl SettingsPanel {
 }
 
 fn keyword_highlight_static_input(
+    metrics: nyaterm_ui::sizing::UiMetrics,
     palette: ThemePalette,
     value: &str,
     multi_line: bool,
@@ -971,7 +972,7 @@ fn keyword_highlight_static_input(
         .when_else(
             multi_line,
             |this| this.h(px(88.)).py_2().items_start(),
-            |this| this.h(px(NYA_FORM_CONTROL_HEIGHT_PX)).items_center(),
+            |this| this.h(px(metrics.form_control_height())).items_center(),
         )
         .px_2()
         .rounded_sm()

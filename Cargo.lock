@@ -315,7 +315,7 @@ dependencies = [
  "libc",
  "log",
  "miow",
- "parking_lot",
+ "parking_lot 0.12.5",
  "piper",
  "polling",
  "regex-automata",
@@ -478,7 +478,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
- "parking_lot",
+ "parking_lot 0.12.5",
  "percent-encoding",
  "windows-sys 0.61.2",
  "wl-clipboard-rs",
@@ -2483,9 +2483,9 @@ dependencies = [
  "cfg-if",
  "crossbeam-utils",
  "hashbrown 0.14.5",
- "lock_api",
+ "lock_api 0.4.14",
  "once_cell",
- "parking_lot_core",
+ "parking_lot_core 0.9.12",
 ]
 
 [[package]]
@@ -3274,6 +3274,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
+name = "fearless_simd"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a7107516a8be9a4ffe92495f3dbfe04348be0ad18f17c67a1d846511f99e599"
+
+[[package]]
 name = "ff"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3329,6 +3335,43 @@ dependencies = [
  "cfg-if",
  "libc",
 ]
+
+[[package]]
+name = "filtra"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4fe2f96c3e8a70b25d12e19aee14e2680d8a8655e568debdc42803873014adc"
+dependencies = [
+ "filtra_core",
+ "filtra_kernels",
+ "filtra_types",
+]
+
+[[package]]
+name = "filtra_core"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d882e6081d3977a22432dd752f4b031e0ec36b0dc7b038dd245b48c79b59a85"
+dependencies = [
+ "filtra_types",
+]
+
+[[package]]
+name = "filtra_kernels"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "db6d702fd6fdb7ee6853aa518ede0e9eeb872f3ae0808e461d9f9c0ab2b851dc"
+dependencies = [
+ "fearless_simd 1.3.0",
+ "filtra_core",
+ "filtra_types",
+]
+
+[[package]]
+name = "filtra_types"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41f1c187a92e1ee39a2e70ca7c569d53302c13ed721cce8deefe834595263d9f"
 
 [[package]]
 name = "find-msvc-tools"
@@ -4107,7 +4150,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "accesskit 0.25.2",
  "anyhow",
@@ -4115,6 +4158,7 @@ dependencies = [
  "async-task",
  "backtrace",
  "bitflags 2.13.2",
+ "blocking",
  "derive_more",
  "env_logger",
  "etagere 0.3.1",
@@ -4129,9 +4173,9 @@ dependencies = [
  "gpui_shared_string",
  "gpui_sum_tree",
  "gpui_util",
+ "hashlink",
  "hdrhistogram",
  "heapless",
- "icu_properties",
  "icu_segmenter",
  "image",
  "inventory",
@@ -4144,7 +4188,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-video",
  "parking",
- "parking_lot",
+ "parking_lot 0.13.0",
  "pin-project",
  "pollster 1.0.3",
  "postage",
@@ -4152,11 +4196,12 @@ dependencies = [
  "proptest",
  "rand 0.9.5",
  "raw-window-handle",
- "resvg",
+ "resvg 0.51.0",
  "schemars 1.2.2",
  "seahash",
  "serde",
  "serde_json",
+ "skrifa 0.50.0",
  "slotmap",
  "smallvec",
  "spin 0.10.1",
@@ -4164,10 +4209,9 @@ dependencies = [
  "taffy",
  "thiserror 2.0.21",
  "tiny-skia-path",
- "ttf-parser",
  "unicode-segmentation",
  "url",
- "usvg",
+ "usvg 0.51.0",
  "uuid",
  "waker-fn",
  "web-time",
@@ -4176,8 +4220,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-base"
-version = "0.13.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=12870fd6d8860173f957947a88a1f610af2f2f11#12870fd6d8860173f957947a88a1f610af2f2f11"
+version = "1.0.0"
+source = "git+https://github.com/nyakang/gpui-kit?rev=8182b6dc545d200e68d59df420492fd64d47946e#8182b6dc545d200e68d59df420492fd64d47946e"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -4186,7 +4230,6 @@ dependencies = [
  "data-url",
  "futures",
  "gpui",
- "gpui-fast",
  "gpui-macros",
  "gpui_sum_tree",
  "html5ever",
@@ -4202,6 +4245,7 @@ dependencies = [
  "raw-window-handle",
  "regex",
  "ropey",
+ "rustc-hash 2.1.3",
  "schemars 1.2.2",
  "serde",
  "serde_json",
@@ -4218,8 +4262,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-component"
-version = "0.13.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=12870fd6d8860173f957947a88a1f610af2f2f11#12870fd6d8860173f957947a88a1f610af2f2f11"
+version = "1.0.0"
+source = "git+https://github.com/nyakang/gpui-kit?rev=8182b6dc545d200e68d59df420492fd64d47946e#8182b6dc545d200e68d59df420492fd64d47946e"
 dependencies = [
  "anyhow",
  "core-text",
@@ -4227,7 +4271,6 @@ dependencies = [
  "gpui",
  "gpui-base",
  "gpui-component-macros",
- "gpui-fast",
  "gpui-kit-assets",
  "gpui-macros",
  "gpui_sum_tree",
@@ -4245,7 +4288,7 @@ dependencies = [
  "paste",
  "raw-window-handle",
  "regex",
- "resvg",
+ "resvg 0.49.0",
  "ropey",
  "rust-i18n",
  "schemars 1.2.2",
@@ -4296,8 +4339,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-component-macros"
-version = "0.13.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=12870fd6d8860173f957947a88a1f610af2f2f11#12870fd6d8860173f957947a88a1f610af2f2f11"
+version = "1.0.0"
+source = "git+https://github.com/nyakang/gpui-kit?rev=8182b6dc545d200e68d59df420492fd64d47946e#8182b6dc545d200e68d59df420492fd64d47946e"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -4342,14 +4385,14 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-video",
  "parking",
- "parking_lot",
+ "parking_lot 0.12.5",
  "pin-project",
  "pollster 0.4.0",
  "profiling",
  "rand 0.9.5",
  "raw-window-handle",
  "regex",
- "resvg",
+ "resvg 0.49.0",
  "schemars 1.2.2",
  "seahash",
  "serde",
@@ -4364,11 +4407,10 @@ dependencies = [
  "ttf-parser",
  "unicode-segmentation",
  "url",
- "usvg",
+ "usvg 0.49.0",
  "uuid",
  "waker-fn",
  "windows 0.62.2",
- "zed-scap",
 ]
 
 [[package]]
@@ -4403,7 +4445,7 @@ dependencies = [
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-security",
- "parking_lot",
+ "parking_lot 0.12.5",
  "pathfinder_geometry",
  "smallvec",
  "thiserror 2.0.21",
@@ -4423,7 +4465,7 @@ dependencies = [
  "gpui-pre-util",
  "itertools 0.14.0",
  "log",
- "parking_lot",
+ "parking_lot 0.12.5",
  "windows 0.62.2",
  "windows-core 0.62.2",
 ]
@@ -4453,7 +4495,7 @@ dependencies = [
  "notify-rust",
  "oo7 0.6.0",
  "open",
- "parking_lot",
+ "parking_lot 0.12.5",
  "raw-window-handle",
  "smallvec",
  "smol",
@@ -4503,7 +4545,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers",
  "objc2-user-notifications",
- "parking_lot",
+ "parking_lot 0.12.5",
  "raw-window-handle",
  "semver",
  "serde_json",
@@ -4550,7 +4592,7 @@ dependencies = [
  "backtrace",
  "flume",
  "futures",
- "parking_lot",
+ "parking_lot 0.12.5",
  "rand 0.9.5",
  "wasm_thread 0.3.3 (registry+https://github.com/rust-lang/crates.io-index)",
  "web-time",
@@ -4573,7 +4615,7 @@ dependencies = [
  "gpui-pre-util",
  "js-sys",
  "log",
- "parking_lot",
+ "parking_lot 0.12.5",
  "raw-window-handle",
  "smallvec",
  "unicode-properties",
@@ -4602,7 +4644,7 @@ dependencies = [
  "itertools 0.14.0",
  "js-sys",
  "log",
- "parking_lot",
+ "parking_lot 0.12.5",
  "profiling",
  "raw-window-handle",
  "skrifa 0.40.0",
@@ -4635,7 +4677,7 @@ dependencies = [
  "image",
  "itertools 0.14.0",
  "log",
- "parking_lot",
+ "parking_lot 0.12.5",
  "rand 0.9.5",
  "raw-window-handle",
  "smallvec",
@@ -4648,13 +4690,12 @@ dependencies = [
 
 [[package]]
 name = "gpui-kit"
-version = "0.13.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=12870fd6d8860173f957947a88a1f610af2f2f11#12870fd6d8860173f957947a88a1f610af2f2f11"
+version = "1.0.0"
+source = "git+https://github.com/nyakang/gpui-kit?rev=8182b6dc545d200e68d59df420492fd64d47946e#8182b6dc545d200e68d59df420492fd64d47946e"
 dependencies = [
  "gpui",
  "gpui-base",
  "gpui-component",
- "gpui-fast",
  "gpui-fast-platform",
  "gpui-fast-web",
  "gpui-kit-assets",
@@ -4665,12 +4706,11 @@ dependencies = [
 
 [[package]]
 name = "gpui-kit-assets"
-version = "0.13.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=12870fd6d8860173f957947a88a1f610af2f2f11#12870fd6d8860173f957947a88a1f610af2f2f11"
+version = "1.0.0"
+source = "git+https://github.com/nyakang/gpui-kit?rev=8182b6dc545d200e68d59df420492fd64d47946e#8182b6dc545d200e68d59df420492fd64d47946e"
 dependencies = [
  "anyhow",
  "gpui",
- "gpui-fast",
  "log",
  "reqwest 0.12.28",
  "rust-embed",
@@ -4681,7 +4721,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -4725,14 +4765,14 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-video",
  "parking",
- "parking_lot",
+ "parking_lot 0.12.5",
  "pin-project",
  "pollster 0.4.0",
  "profiling",
  "rand 0.9.5",
  "raw-window-handle",
  "regex",
- "resvg",
+ "resvg 0.49.0",
  "schemars 1.2.2",
  "seahash",
  "serde",
@@ -4747,7 +4787,7 @@ dependencies = [
  "ttf-parser",
  "unicode-segmentation",
  "url",
- "usvg",
+ "usvg 0.49.0",
  "uuid",
  "waker-fn",
  "windows 0.62.2",
@@ -4785,7 +4825,7 @@ dependencies = [
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-security",
- "parking_lot",
+ "parking_lot 0.12.5",
  "pathfinder_geometry",
  "smallvec",
  "thiserror 2.0.21",
@@ -4814,7 +4854,7 @@ dependencies = [
  "futures",
  "http",
  "http-body",
- "parking_lot",
+ "parking_lot 0.12.5",
  "serde",
  "serde_json",
  "serde_urlencoded",
@@ -4838,7 +4878,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-ui-kit",
- "parking_lot",
+ "parking_lot 0.12.5",
  "raw-window-handle",
  "uuid",
 ]
@@ -4875,7 +4915,7 @@ dependencies = [
  "backtrace",
  "flume",
  "futures",
- "parking_lot",
+ "parking_lot 0.12.5",
  "rand 0.9.5",
  "web-time",
 ]
@@ -4916,7 +4956,7 @@ dependencies = [
 [[package]]
 name = "gpui_bench_metrics"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "anyhow",
  "criterion",
@@ -4928,7 +4968,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4938,7 +4978,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4946,17 +4986,16 @@ dependencies = [
  "http",
  "http-body",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "serde",
  "serde_json",
- "serde_urlencoded",
  "url",
 ]
 
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -4972,35 +5011,29 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "anyhow",
  "async-task",
  "block2 0.6.2",
- "cbindgen 0.29.4",
  "core-foundation 0.10.1",
  "core-foundation-sys",
  "core-graphics 0.24.0",
  "core-text",
  "dispatch2",
- "etagere 0.3.1",
  "futures",
  "gpui",
  "gpui_util",
- "image",
  "libc",
  "log",
  "mach2 0.8.1",
  "objc2 0.6.4",
  "objc2-core-foundation",
- "objc2-core-graphics",
  "objc2-core-text",
- "objc2-core-video",
  "objc2-foundation 0.3.2",
- "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-security",
- "parking_lot",
+ "parking_lot 0.13.0",
  "pathfinder_geometry",
  "smallvec",
  "thiserror 2.0.21",
@@ -5010,20 +5043,21 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
  "futures",
  "gpui",
  "gpui_platform_apple",
+ "gpui_renderer_metal",
  "log",
  "objc2 0.6.4",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-ui-kit",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
  "uuid",
 ]
@@ -5031,7 +5065,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_unix 0.24.2",
@@ -5055,10 +5089,9 @@ dependencies = [
  "notify-rust",
  "oo7 0.7.3",
  "open",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
  "smallvec",
- "strum",
  "url",
  "uuid",
  "wayland-backend",
@@ -5075,7 +5108,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_macos 0.27.3",
@@ -5090,19 +5123,20 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_platform_apple",
+ "gpui_renderer_metal",
  "gpui_scheduler",
  "gpui_util",
- "image",
- "itertools 0.14.0",
  "log",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-core-graphics",
  "objc2-core-video",
  "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
+ "objc2-quartz-core 0.3.2",
  "objc2-uniform-type-identifiers",
  "objc2-user-notifications",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
  "semver",
  "serde_json",
@@ -5114,7 +5148,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -5127,7 +5161,7 @@ dependencies = [
  "gpui_util",
  "js-sys",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "raw-window-handle",
  "smallvec",
  "unicode-properties",
@@ -5144,7 +5178,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_windows 0.35.3",
@@ -5156,12 +5190,12 @@ dependencies = [
  "gpui_renderer_d3d11",
  "gpui_scheduler",
  "gpui_util",
- "image",
  "itertools 0.14.0",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rand 0.9.5",
  "raw-window-handle",
+ "serde_json",
  "smallvec",
  "unicode-bidi",
  "uuid",
@@ -5174,7 +5208,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -5182,24 +5216,44 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "anyhow",
  "etagere 0.3.1",
  "find-msvc-tools",
  "gpui",
  "gpui_util",
- "image",
  "itertools 0.14.0",
  "log",
- "parking_lot",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "gpui_renderer_metal"
+version = "0.3.0"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
+dependencies = [
+ "anyhow",
+ "block2 0.6.2",
+ "cbindgen 0.29.4",
+ "dispatch2",
+ "etagere 0.3.1",
+ "gpui",
+ "log",
+ "objc2 0.6.4",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "parking_lot 0.13.0",
 ]
 
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -5207,16 +5261,16 @@ dependencies = [
  "etagere 0.3.1",
  "gpui",
  "gpui_util",
- "image",
  "itertools 0.14.0",
  "js-sys",
  "log",
- "parking_lot",
+ "parking_lot 0.13.0",
  "profiling",
  "raw-window-handle",
  "smallvec",
  "swash",
  "unicode-bidi",
+ "unicode-script",
  "unicode-segmentation",
  "web-sys",
  "wgpu 31.0.1",
@@ -5226,22 +5280,22 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "async-task",
  "backtrace",
+ "blocking",
  "flume",
  "futures",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rand 0.9.5",
- "wasm_thread 0.3.3 (git+https://github.com/zed-industries/wasm_thread?rev=0cf96c7708dfb97ccf3da50347e25edcf75d6937)",
  "web-time",
 ]
 
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "schemars 1.2.2",
  "serde",
@@ -5251,7 +5305,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "heapless",
  "rayon",
@@ -5260,7 +5314,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=479d46bf8272153646a8c8aad76990e31e9567a6#479d46bf8272153646a8c8aad76990e31e9567a6"
+source = "git+https://github.com/nyakang/gpui?rev=ab8c47c1b14a9fd56fb1b8add297ac75a43b7276#ab8c47c1b14a9fd56fb1b8add297ac75a43b7276"
 dependencies = [
  "anyhow",
  "log",
@@ -5424,6 +5478,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "harfrust"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytemuck",
+ "read-fonts 0.47.0",
+ "smallvec",
+ "yoke",
+]
+
+[[package]]
 name = "hash32"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5474,6 +5541,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
  "foldhash 0.2.0",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown 0.17.1",
 ]
 
 [[package]]
@@ -5531,7 +5607,7 @@ version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69374b3668dd45aeb3d3145cda68f2c7b4f223aaa2511e67d076f1c7d741388d"
 dependencies = [
- "fearless_simd",
+ "fearless_simd 0.4.1",
  "hayro-ccitt",
 ]
 
@@ -5541,7 +5617,7 @@ version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c75ab947623ef4ccaa7acf0579edf7cbb5a73838e3839a7be73335e522f433a1"
 dependencies = [
- "fearless_simd",
+ "fearless_simd 0.4.1",
 ]
 
 [[package]]
@@ -6626,9 +6702,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.189"
+version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
+checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "libdbus-sys"
@@ -6758,6 +6834,15 @@ name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
+name = "lock_api"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af"
 dependencies = [
  "scopeguard",
 ]
@@ -7610,7 +7695,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-agent-client"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "agent-client-protocol",
  "base64 0.22.1",
@@ -7629,7 +7714,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-ai-client"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "base64 0.22.1",
  "futures",
@@ -7646,7 +7731,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-ai-gpui"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "gpui",
  "nyaterm-core",
@@ -7660,7 +7745,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-android"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "hex",
  "libc",
@@ -7680,7 +7765,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-app"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -7689,6 +7774,7 @@ dependencies = [
  "gpui-kit",
  "gpui_platform",
  "log",
+ "mio",
  "nyaterm-core",
  "nyaterm-desktop",
  "nyaterm-store",
@@ -7700,14 +7786,14 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
- "usvg",
+ "usvg 0.51.0",
  "uuid",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "nyaterm-automation-runtime"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "futures",
  "nyaterm-core",
@@ -7718,7 +7804,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-browser"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -7741,7 +7827,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-cloud-storage"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "futures",
  "hex",
@@ -7766,7 +7852,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-completion-runtime"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "futures",
  "libc",
@@ -7778,7 +7864,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-connections-gpui"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "gpui",
  "nyaterm-core",
@@ -7790,7 +7876,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-core"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm",
@@ -7842,7 +7928,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-desktop"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "anyhow",
  "arboard",
@@ -7929,7 +8015,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-et"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "blake2 0.10.6",
  "crypto_secretbox",
@@ -7943,14 +8029,14 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-executor"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "futures",
 ]
 
 [[package]]
 name = "nyaterm-file-browser-gpui"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "gpui",
  "nyaterm-core",
@@ -7964,7 +8050,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-files"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -7997,7 +8083,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-host-tools-gpui"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "anyhow",
  "futures",
@@ -8014,7 +8100,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-i18n"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "regex",
  "rust-i18n",
@@ -8025,7 +8111,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-mcp"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "bytes",
  "dirs 6.0.0",
@@ -8053,7 +8139,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-mcp-host"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "anyhow",
  "futures",
@@ -8073,7 +8159,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-mcp-protocol"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "base64 0.22.1",
  "schemars 1.2.2",
@@ -8083,7 +8169,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-mosh"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -8102,7 +8188,7 @@ dependencies = [
 [[package]]
 name = "nyaterm-native-protocol"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/nyaterm-plugins?rev=6b013d7cb421fac8c9363e4af07b52d30f08f6bb#6b013d7cb421fac8c9363e4af07b52d30f08f6bb"
+source = "git+https://github.com/nyakang/nyaterm-plugins?rev=5ee34927b306d0141d6ca91b5eb9f1bb67df86ab#5ee34927b306d0141d6ca91b5eb9f1bb67df86ab"
 dependencies = [
  "serde",
  "serde_json",
@@ -8113,7 +8199,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-notes-gpui"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "gpui",
  "nyaterm-core",
@@ -8137,7 +8223,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-plugin-host"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "futures",
  "hex",
@@ -8160,7 +8246,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-preview"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "bytemuck",
  "hayro",
@@ -8173,7 +8259,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-recording"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "futures",
  "nyaterm-core",
@@ -8187,7 +8273,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-remote-desktop"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "anyhow",
  "nyaterm-core",
@@ -8202,7 +8288,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-remote-monitor-gpui"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "gpui",
  "gpui_platform",
@@ -8215,7 +8301,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-remote-ops"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "anyhow",
  "libc",
@@ -8235,7 +8321,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-store"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -8263,7 +8349,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-sync"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "automerge",
  "hex",
@@ -8279,7 +8365,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-terminal"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "alacritty_terminal",
  "base64 0.22.1",
@@ -8295,7 +8381,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-terminal-gpui"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "aho-corasick",
  "futures",
@@ -8314,7 +8400,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-terminal-runtime"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "futures",
  "nyaterm-core",
@@ -8327,7 +8413,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-translation-client"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "nyaterm-core",
  "serde_json",
@@ -8337,7 +8423,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-transport"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "anyhow",
  "async-http-proxy",
@@ -8384,7 +8470,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-ui"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "anyhow",
  "gpui",
@@ -8402,7 +8488,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-updater"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -8416,7 +8502,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-windows-rdp"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "anyhow",
  "cc",
@@ -8434,7 +8520,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm-x11"
-version = "2.1.5"
+version = "2.1.6"
 dependencies = [
  "futures",
  "libc",
@@ -9283,7 +9369,7 @@ dependencies = [
 [[package]]
 name = "pageant"
 version = "0.2.5"
-source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
+source = "git+https://github.com/nyakang/russh?rev=59e47e36df512753b17d11683b2d131c76391f81#59e47e36df512753b17d11683b2d131c76391f81"
 dependencies = [
  "base16ct 1.0.0",
  "byteorder",
@@ -9336,8 +9422,18 @@ version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
 dependencies = [
- "lock_api",
- "parking_lot_core",
+ "lock_api 0.4.14",
+ "parking_lot_core 0.9.12",
+]
+
+[[package]]
+name = "parking_lot"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
+dependencies = [
+ "lock_api 0.5.0",
+ "parking_lot_core 0.10.0",
 ]
 
 [[package]]
@@ -9348,7 +9444,19 @@ checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
 dependencies = [
  "cfg-if",
  "libc",
- "redox_syscall",
+ "redox_syscall 0.5.18",
+ "smallvec",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
+dependencies = [
+ "libc",
+ "redox_syscall 0.9.5",
  "smallvec",
  "windows-link 0.2.1",
 ]
@@ -9938,7 +10046,7 @@ checksum = "af3fb618632874fb76937c2361a7f22afd393c982a2165595407edc75b06d3c1"
 dependencies = [
  "atomic",
  "crossbeam-queue",
- "parking_lot",
+ "parking_lot 0.12.5",
  "pin-project",
  "pollster 0.2.5",
  "static_assertions",
@@ -10612,6 +10720,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "read-fonts"
+version = "0.47.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
+dependencies = [
+ "bytemuck",
+ "foldhash 0.2.0",
+ "font-types 0.12.7",
+ "once_cell",
+ "smallvec",
+ "yoke",
+]
+
+[[package]]
 name = "reborrow"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10631,6 +10753,15 @@ name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
+dependencies = [
+ "bitflags 2.13.2",
+]
+
+[[package]]
+name = "redox_syscall"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
 dependencies = [
  "bitflags 2.13.2",
 ]
@@ -10685,7 +10816,7 @@ dependencies = [
  "ahash",
  "fluent-uri 0.3.2",
  "once_cell",
- "parking_lot",
+ "parking_lot 0.12.5",
  "percent-encoding",
  "serde_json",
 ]
@@ -10911,7 +11042,25 @@ dependencies = [
  "rgb",
  "svgtypes",
  "tiny-skia",
- "usvg",
+ "usvg 0.49.0",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "resvg"
+version = "0.51.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "30b1d5d388d99fc4d575e4bb7c649638990e4468b1f4ac17ac6a92f974f96851"
+dependencies = [
+ "filtra",
+ "gif",
+ "image-webp",
+ "log",
+ "pico-args",
+ "rgb",
+ "svgtypes",
+ "tiny-skia",
+ "usvg 0.51.0",
  "zune-jpeg",
 ]
 
@@ -11067,8 +11216,8 @@ checksum = "5d79b4b604167921892e84afbbaad9d5ad74e091bf6c511d9dbfb0593f09fabd"
 
 [[package]]
 name = "russh"
-version = "0.66.1"
-source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
+version = "0.66.2"
+source = "git+https://github.com/nyakang/russh?rev=59e47e36df512753b17d11683b2d131c76391f81#59e47e36df512753b17d11683b2d131c76391f81"
 dependencies = [
  "aes 0.9.3",
  "aws-lc-rs",
@@ -11140,8 +11289,8 @@ dependencies = [
 
 [[package]]
 name = "russh-cryptovec"
-version = "0.66.0"
-source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
+version = "0.66.2"
+source = "git+https://github.com/nyakang/russh?rev=59e47e36df512753b17d11683b2d131c76391f81#59e47e36df512753b17d11683b2d131c76391f81"
 dependencies = [
  "log",
  "nix 0.31.3",
@@ -11172,7 +11321,7 @@ dependencies = [
 [[package]]
 name = "russh-util"
 version = "0.66.0"
-source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
+source = "git+https://github.com/nyakang/russh?rev=59e47e36df512753b17d11683b2d131c76391f81#59e47e36df512753b17d11683b2d131c76391f81"
 dependencies = [
  "tokio",
  "wasm-bindgen",
@@ -12164,6 +12313,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "skrifa"
+version = "0.50.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe"
+dependencies = [
+ "bytemuck",
+ "once_cell",
+ "read-fonts 0.47.0",
+ "smallvec",
+ "yoke",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12271,7 +12433,7 @@ version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
 dependencies = [
- "lock_api",
+ "lock_api 0.4.14",
 ]
 
 [[package]]
@@ -12280,7 +12442,7 @@ version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "023a211cb3138dbc438680b32560ad89f699977624c9f8dbb95a47d5b4c07dd3"
 dependencies = [
- "lock_api",
+ "lock_api 0.4.14",
 ]
 
 [[package]]
@@ -12354,9 +12516,9 @@ dependencies = [
 
 [[package]]
 name = "ssh-derive"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bbc661142a1aa08348e3a44998431cf38fcd253e31209152b8a15d56583cae0"
+checksum = "1f3ee6c86c2c0ca12fb0d6e0ab534b17fb477ea4a9c80444b5c029f801b925fe"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -12365,9 +12527,9 @@ dependencies = [
 
 [[package]]
 name = "ssh-encoding"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19ad4cd75a291e8d11849c57006442be90b7c871e2c0e7ea69ccadd5c44adc3b"
+checksum = "9e3fce4dfaa4d4a2ea59d9d7deb463460fb8c0419acd0ca8614578c737fd219f"
 dependencies = [
  "base64ct",
  "bytes",
@@ -12382,7 +12544,7 @@ dependencies = [
 [[package]]
 name = "ssh-key"
 version = "0.7.0"
-source = "git+https://github.com/nyakang/ssh-key?rev=7d6fba6714fe8ad6e0109d5843a79fbd80b5b467#7d6fba6714fe8ad6e0109d5843a79fbd80b5b467"
+source = "git+https://github.com/nyakang/ssh-key?rev=525d856d6259af253a35f0c66af7a72a73106a68#525d856d6259af253a35f0c66af7a72a73106a68"
 dependencies = [
  "argon2 0.6.0",
  "bcrypt-pbkdf",
@@ -12448,7 +12610,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf776ba3fa74f83bf4b63c3dcbbf82173db2632ed8452cb2d891d33f459de70f"
 dependencies = [
  "new_debug_unreachable",
- "parking_lot",
+ "parking_lot 0.12.5",
  "phf_shared 0.11.3",
  "precomputed-hash",
  "serde",
@@ -12519,9 +12681,9 @@ checksum = "0193cc4331cfd2f3d2011ef287590868599a2f33c3e69bc22c1a3d3acf9e02fb"
 
 [[package]]
 name = "svgtypes"
-version = "0.16.1"
+version = "0.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "695b5790b3131dafa99b3bbfd25a216edb3d216dad9ca208d4657bfb8f2abc3d"
+checksum = "9f12b12995e3638c70618c1facb1ce65302f6a6f706b675f07c58a5d7391120e"
 dependencies = [
  "kurbo",
  "siphasher",
@@ -12744,7 +12906,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -13832,6 +13994,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "usvg"
+version = "0.51.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df9fda038c83cfdaa2e872e0ca3256df6e5c31961285e316e642520c66d72074"
+dependencies = [
+ "base64 0.23.1",
+ "data-url",
+ "filtra_types",
+ "flate2",
+ "harfrust 0.16.2",
+ "imagesize",
+ "kurbo",
+ "log",
+ "pico-args",
+ "roxmltree 0.21.1",
+ "simplecss",
+ "siphasher",
+ "skrifa 0.50.0",
+ "strict-num",
+ "svgtypes",
+ "tiny-skia-path",
+ "unicode-bidi",
+ "unicode-script",
+ "unicode-vo",
+ "xmlwriter",
+]
+
+[[package]]
 name = "utf-8"
 version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13914,7 +14104,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3361bff7f7d82c0c496b92048db83846691f0e844cc28dee92b1c824291b55ee"
 dependencies = [
  "bytemuck",
- "fearless_simd",
+ "fearless_simd 0.4.1",
  "guillotiere",
  "hashbrown 0.17.1",
  "log",
@@ -13931,7 +14121,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19d672facaa2d697285a786cd9d44d614cd2ce54cdc022504bf339f8fff3b750"
 dependencies = [
  "bytemuck",
- "fearless_simd",
+ "fearless_simd 0.4.1",
  "guillotiere",
  "hashbrown 0.17.1",
  "log",
@@ -14604,7 +14794,7 @@ dependencies = [
  "js-sys",
  "log",
  "naga 30.0.2",
- "parking_lot",
+ "parking_lot 0.12.5",
  "portable-atomic",
  "profiling",
  "raw-window-handle",
@@ -14667,7 +14857,7 @@ dependencies = [
  "naga 30.0.2",
  "naga-types 30.0.2",
  "once_cell",
- "parking_lot",
+ "parking_lot 0.12.5",
  "portable-atomic",
  "profiling",
  "raw-window-handle",
@@ -14835,7 +15025,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "once_cell",
  "ordered-float",
- "parking_lot",
+ "parking_lot 0.12.5",
  "portable-atomic",
  "portable-atomic-util",
  "profiling",
@@ -14937,9 +15127,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d69b34b28350a5c6690d7023ebf72be32c9d1abed381045a0b6bdc067f20ba8"
 dependencies = [
  "cfg-if",
- "lock_api",
+ "lock_api 0.4.14",
  "once_cell",
- "parking_lot",
+ "parking_lot 0.12.5",
  "portable-atomic",
  "portable-atomic-util",
 ]
@@ -15078,7 +15268,7 @@ version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a4df73e95feddb9ec1a7e9c2ca6323b8c97d5eeeff78d28f1eccdf19c882b24"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.12.5",
  "rayon",
  "thiserror 2.0.21",
  "windows 0.61.3",

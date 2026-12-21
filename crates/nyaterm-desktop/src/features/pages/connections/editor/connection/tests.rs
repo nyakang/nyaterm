@@ -3292,7 +3292,7 @@ fn browser_editor_native_probe() {
                     std::path::Path::new(&output).join(format!("browser-{width}x{height}.png"));
                 cx.background_executor()
                     .spawn(async move {
-                        image.save(file).unwrap();
+                        crate::test_support::save_screenshot(image, file).unwrap();
                     })
                     .await;
             }

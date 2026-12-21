@@ -81,7 +81,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
-            session.state = RemoteDesktopViewState::Connecting;
+            session.set_state(RemoteDesktopViewState::Connecting);
         }
         let Some(session) = self.remote_desktop.sessions.get(session_id) else {
             return;
@@ -104,7 +104,7 @@ impl NyaTermApp {
                     use nyaterm_ui::{NyaDialogWindowExt as _, NyaInput, NyaInputState};
                     if window.has_active_nya_dialog(cx) {
                         if let Some(session) = app.remote_desktop.sessions.get_mut(&session_id) {
-                            session.state = RemoteDesktopViewState::Disconnected;
+                            session.set_state(RemoteDesktopViewState::Disconnected);
                         }
                         app.settle_remote_desktop_restore(cx);
                         return;
@@ -175,7 +175,7 @@ impl NyaTermApp {
                                     app.remote_desktop.sessions.get_mut(&cancel_id)
                                 {
                                     session.start_attempt.cancel();
-                                    session.state = RemoteDesktopViewState::Disconnected;
+                                    session.set_state(RemoteDesktopViewState::Disconnected);
                                 }
                                 app.settle_remote_desktop_restore(cx);
                                 cx.notify();
@@ -343,7 +343,7 @@ impl NyaTermApp {
             Err(message) => {
                 if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
                     cancel_rdp_reconnect_schedule(session);
-                    session.state = RemoteDesktopViewState::Failed;
+                    session.set_state(RemoteDesktopViewState::Failed);
                     session.error =
                         Some(RdpError::new(RdpErrorKind::Unsupported, message.clone()).into());
                 }
@@ -364,7 +364,7 @@ impl NyaTermApp {
             metadata.launch_config = config;
         }
         if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
-            session.state = RemoteDesktopViewState::Connecting;
+            session.set_state(RemoteDesktopViewState::Connecting);
             session.reconnect_at = None;
         }
         if connection
@@ -759,7 +759,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if let Some(session) = self.remote_desktop.sessions.get_mut(&session_id) {
-            session.state = RemoteDesktopViewState::Connecting;
+            session.set_state(RemoteDesktopViewState::Connecting);
         }
         let Some(session) = self.remote_desktop.sessions.get(&session_id) else {
             return;
@@ -789,7 +789,7 @@ impl NyaTermApp {
                         if let Some(session) =
                             this.remote_desktop.sessions.get_mut(&response_session_id)
                         {
-                            session.state = RemoteDesktopViewState::Failed;
+                            session.set_state(RemoteDesktopViewState::Failed);
                         }
                         this.settle_remote_desktop_restore(cx);
                         cx.notify();
@@ -977,7 +977,7 @@ impl NyaTermApp {
         session.reconnect_attempts += 1;
         let delay = rdp_reconnect_delay(session.reconnect_attempts, rand::random_range(0..250));
         session.reconnect_at = Some(Instant::now() + delay);
-        session.state = RemoteDesktopViewState::Reconnecting;
+        session.set_state(RemoteDesktopViewState::Reconnecting);
         self.shell.set_operation(ShellStatus::RdpRetry {
             delay,
             attempt: session.reconnect_attempts,
@@ -1118,7 +1118,7 @@ impl NyaTermApp {
             Instant::now()
                 + rdp_reconnect_delay(session.reconnect_attempts, rand::random_range(0..250)),
         );
-        session.state = RemoteDesktopViewState::Reconnecting;
+        session.set_state(RemoteDesktopViewState::Reconnecting);
         true
     }
 

@@ -28,6 +28,8 @@ pub struct MacroCatalog {
 pub struct TerminalMacro {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<String>,
     #[serde(default)]
     pub category_id: Option<String>,
     #[serde(default)]
@@ -261,6 +263,7 @@ impl TerminalMacro {
         Self {
             id,
             name,
+            shortcut: None,
             category_id: None,
             description: String::new(),
             version: 1,

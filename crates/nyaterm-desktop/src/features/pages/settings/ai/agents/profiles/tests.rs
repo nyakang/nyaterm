@@ -125,7 +125,7 @@ fn agent_settings_native_probe() {
                     .unwrap();
                 cx.background_executor()
                     .spawn(async move {
-                        image.save(output).unwrap();
+                        crate::test_support::save_screenshot(image, output).unwrap();
                     })
                     .await;
                 cx.update(|cx| cx.quit());

@@ -467,7 +467,7 @@ impl NyaTermApp {
             .child(quick_command_toolbar_icon_button(
                 palette,
                 "quick-command-bar-add",
-                "icons/conn/add.svg",
+                "icons/settings/plus.svg",
                 false,
                 t!("quickCommands.addCommand"),
                 cx.listener(|this, _, window, cx| {
@@ -585,7 +585,15 @@ impl NyaTermApp {
                         .font_weight(FontWeight(500.))
                         .text_color(rgb(palette.text))
                         .truncate()
-                        .child(command.label.clone()),
+                        .child(command.label.clone())
+                        .when(command.shortcut.is_some(), |this| {
+                            this.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette.text_muted))
+                                    .child(command.shortcut.clone().unwrap_or_default()),
+                            )
+                        }),
                 );
 
             let hover_wrapped = NyaHoverCard::new(
@@ -870,7 +878,15 @@ impl NyaTermApp {
                         .font_weight(FontWeight(500.))
                         .text_color(rgb(palette.text))
                         .truncate()
-                        .child(command.label.clone()),
+                        .child(command.label.clone())
+                        .when(command.shortcut.is_some(), |this| {
+                            this.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette.text_muted))
+                                    .child(command.shortcut.clone().unwrap_or_default()),
+                            )
+                        }),
                 )
                 .when(command.pinned.unwrap_or_default(), |this| {
                     this.child(quick_command_pin_mark(palette, 10.))
@@ -1158,6 +1174,7 @@ mod tests {
             id: id.to_string(),
             label: label.to_string(),
             command: "uptime".to_string(),
+            shortcut: None,
             category_id: None,
             description: None,
             color_tag: None,

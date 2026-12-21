@@ -13,6 +13,52 @@ impl NyaTermApp {
         close_after_apply: bool,
         cx: &mut Context<Self>,
     ) {
+        // A login-startup change is a platform side effect. Complete it before
+        // committing the draft so a registry failure leaves both the draft and
+        // persisted preference unchanged.
+        let launch_at_login_changed = self.settings.settings_draft_snapshot().is_some_and(|base| {
+            base.settings.launch_at_login != self.settings.summary().launch_at_login
+        });
+        if launch_at_login_changed && crate::platform::launch_at_login_supported() {
+            // Preserve the normal validation and theme-designer flows before
+            // starting the platform operation.
+            let validation_blocked =
+                self.settings_draft_dirty() && self.pending_settings_validation_error().is_some();
+            if validation_blocked || self.settings.theme_designer().dirty() {
+                self.apply_settings_draft_without_launch_preflight(close_after_apply, cx);
+                return;
+            }
+            let enabled = self.settings.summary().launch_at_login;
+            cx.spawn(async move |this, cx| {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { crate::platform::set_launch_at_login(enabled) })
+                    .await;
+                let _ = this.update(cx, |app, cx| match result {
+                    Ok(()) => {
+                        app.apply_settings_draft_without_launch_preflight(close_after_apply, cx)
+                    }
+                    Err(error) => {
+                        let message =
+                            t!("settings.launchAtLoginFailed", error = error.as_str()).to_string();
+                        app.settings.update_store_status(message.clone(), false);
+                        app.shell.set_status(message);
+                        app.request_settings_panel_refresh(cx);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
+        self.apply_settings_draft_without_launch_preflight(close_after_apply, cx);
+    }
+
+    fn apply_settings_draft_without_launch_preflight(
+        &mut self,
+        close_after_apply: bool,
+        cx: &mut Context<Self>,
+    ) {
         // Theme saves commit independently before resuming this intent. Reject an
         // invalid ordinary draft before starting that flow, but allow theme-only saves.
         if self.settings_draft_dirty()

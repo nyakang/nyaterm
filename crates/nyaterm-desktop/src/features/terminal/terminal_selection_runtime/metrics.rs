@@ -278,7 +278,11 @@ impl NyaTermApp {
         let font_id = text_system.resolve_font(&font);
         let width = text_system
             .ch_advance(font_id, size)
-            .or_else(|_| text_system.em_advance(font_id, size))
+            .or_else(|_| {
+                text_system
+                    .advance(font_id, size, 'm')
+                    .map(|advance| advance.width)
+            })
             .ok()
             .map(f32::from)
             .filter(|width| width.is_finite() && *width > 1.0)

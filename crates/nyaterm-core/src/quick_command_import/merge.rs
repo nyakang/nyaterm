@@ -111,6 +111,7 @@ pub fn merge_import(
             id,
             label,
             command: command_text,
+            shortcut: command.shortcut,
             category_id,
             description: trim_optional(command.description),
             color_tag: trim_optional(command.color_tag),

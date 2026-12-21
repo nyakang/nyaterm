@@ -173,6 +173,7 @@ impl NyaTermApp {
                 crate::models::WorkspaceTabId::Settings => {
                     self.settings_view(cx).into_any_element()
                 }
+                crate::models::WorkspaceTabId::Assets => self.asset_workspace_tab_state(cx),
             }
         } else {
             self.empty_workspace_state(cx).into_any_element()

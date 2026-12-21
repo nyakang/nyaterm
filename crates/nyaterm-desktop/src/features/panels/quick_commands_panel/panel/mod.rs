@@ -442,7 +442,7 @@ impl NyaTermApp {
                     .child(quick_command_toolbar_icon_button(
                         palette,
                         "quick-command-add",
-                        "icons/conn/add.svg",
+                        "icons/settings/plus.svg",
                         false,
                         t!("quickCommands.addCommand"),
                         cx.listener(|this, _, window, cx| {
@@ -472,6 +472,17 @@ impl NyaTermApp {
                             this.prompt_quick_command_export(cx);
                         }),
                     ))
+                    .child(
+                        NyaIconButton::new("quick-command-clear-all", "icons/settings/trash.svg")
+                            .size(px(24.))
+                            .icon_size(px(15.))
+                            .color(rgb(palette.text_muted))
+                            .tooltip(t!("quickCommands.clearAllTitle"))
+                            .disabled(!self.commands.can_clear_quick_commands())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_clear_quick_commands_confirm(window, cx);
+                            })),
+                    )
                     .child(quick_command_toolbar_divider(palette))
                     .child(
                         NyaIconButton::new("terminal-macros-open", "icons/file/terminal.svg")

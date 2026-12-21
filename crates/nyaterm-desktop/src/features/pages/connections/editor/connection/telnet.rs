@@ -290,10 +290,14 @@ fn telnet_compatibility(
                         cx,
                     ))
                     .child(
-                        div()
-                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                            .text_color(rgb(palette.text_muted))
-                            .child(t!("dialog.telnetKeepAliveIntervalDesc")),
+                        nyaterm_ui::presentation::forms::caption_with_help(
+                            palette,
+                            "connection-telnet-keepalive-help",
+                            t!("dialog.telnetKeepAliveIntervalHint"),
+                            t!("dialog.telnetKeepAliveIntervalDesc"),
+                        )
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .text_color(rgb(palette.text_muted)),
                     ),
             )
             .child(

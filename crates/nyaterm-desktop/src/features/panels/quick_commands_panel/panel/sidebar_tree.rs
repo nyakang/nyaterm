@@ -435,6 +435,14 @@ impl NyaTermApp {
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.prompt_quick_command_export(cx);
                                 })),
+                            NyaMenuItem::separator(),
+                            NyaMenuItem::action(t!("quickCommands.clearAll"))
+                                .icon("icons/settings/trash.svg")
+                                .danger()
+                                .disabled(!app.commands.can_clear_quick_commands())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_clear_quick_commands_confirm(window, cx);
+                                })),
                         ]);
                         items
                     })
@@ -483,7 +491,7 @@ impl NyaTermApp {
             .child(quick_command_toolbar_icon_button(
                 palette,
                 "quick-command-sidebar-add",
-                "icons/conn/add.svg",
+                "icons/settings/plus.svg",
                 false,
                 t!("quickCommands.addCommand"),
                 cx.listener(|this, _, window, cx| {
@@ -1235,6 +1243,7 @@ mod tests {
             id: id.to_string(),
             label: label.to_string(),
             command: script.to_string(),
+            shortcut: None,
             category_id: category_id.map(ToOwned::to_owned),
             description: None,
             color_tag: None,

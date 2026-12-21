@@ -4,8 +4,7 @@ use crate::features::NyaTermApp;
 use crate::features::sync::CloudSyncLiveState;
 use crate::models::NavItem;
 use gpui::{Context, Window};
-#[cfg(target_os = "linux")]
-use std::time::Duration;
+
 use tray_icon::{
     TrayIcon, TrayIconBuilder,
     menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
@@ -20,7 +19,7 @@ pub(crate) struct SystemTray {
     #[cfg(not(target_os = "linux"))]
     icon: TrayIcon,
     #[cfg(target_os = "linux")]
-    updates: Option<std::sync::mpsc::SyncSender<TraySnapshot>>,
+    updates: Option<futures::channel::mpsc::UnboundedSender<TraySnapshot>>,
     #[cfg(target_os = "linux")]
     installed: std::sync::mpsc::Receiver<Result<TraySnapshot, String>>,
     #[cfg(target_os = "linux")]
@@ -38,6 +37,7 @@ impl SystemTray {
         pixels: Vec<u8>,
         width: u32,
         height: u32,
+        #[cfg(target_os = "linux")] installed_notify: impl Fn() + Send + 'static,
     ) -> Result<Self, String> {
         #[cfg(not(target_os = "linux"))]
         {
@@ -50,7 +50,7 @@ impl SystemTray {
         }
         #[cfg(target_os = "linux")]
         {
-            linux_tray(snapshot, pixels, width, height)
+            linux_tray(snapshot, pixels, width, height, installed_notify)
         }
     }
 
@@ -74,9 +74,12 @@ impl SystemTray {
                 match result {
                     Ok(installed) => {
                         self.snapshot = Some(installed);
-                        self.refresh_required = false;
                     }
-                    Err(_) => tracing::warn!("could not install tray menu"),
+                    Err(_) => {
+                        self.refresh_required = true;
+                        tracing::warn!("could not install tray menu");
+                        return;
+                    }
                 }
             }
             if self.update_pending || !self.available() {
@@ -93,12 +96,26 @@ impl SystemTray {
                 self.snapshot = Some(snapshot);
                 self.refresh_required = false;
             }
-            Err(_) => tracing::warn!("could not install tray menu"),
+            Err(_) => {
+                self.refresh_required = true;
+                tracing::warn!("could not install tray menu");
+            }
         }
         #[cfg(target_os = "linux")]
         if let Some(updates) = &self.updates {
-            self.update_pending = updates.try_send(snapshot).is_ok();
+            self.update_pending = updates.unbounded_send(snapshot).is_ok();
+            if self.update_pending {
+                self.refresh_required = false;
+            }
         }
+    }
+
+    pub(crate) fn needs_retry(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.update_pending {
+            return false;
+        }
+        self.refresh_required && self.available()
     }
 
     pub(crate) fn refresh_checkmark(&mut self) {
@@ -184,8 +201,8 @@ fn build_tray(
 }
 
 impl NyaTermApp {
-    pub(crate) fn tray_window_snapshot(&self) -> TrayWindowSnapshot {
-        let sync_state = if self.cloud_sync.job_running() {
+    fn tray_sync_state(&self) -> TraySyncState {
+        if self.cloud_sync.job_running() {
             TraySyncState::Running
         } else if self.cloud_sync.conflict().is_some() {
             TraySyncState::Conflict
@@ -206,7 +223,21 @@ impl NyaTermApp {
                     _ => TraySyncState::Idle,
                 },
             }
-        };
+        }
+    }
+
+    pub(crate) fn tray_change_key(&self) -> impl PartialEq + use<> {
+        (
+            self.session.tray_revision(),
+            self.tray_sync_state(),
+            self.tray_screen_locked(),
+            self.cloud_sync.settings().enabled,
+            self.settings.summary().minimize_to_tray,
+            self.settings.summary().enable_startup_lock || self.settings.summary().enable_idle_lock,
+        )
+    }
+
+    pub(crate) fn tray_window_snapshot(&self) -> TrayWindowSnapshot {
         TrayWindowSnapshot {
             sessions: self
                 .session
@@ -218,7 +249,7 @@ impl NyaTermApp {
                     kind: session.kind,
                 })
                 .collect(),
-            sync_state,
+            sync_state: self.tray_sync_state(),
             sync_enabled: self.cloud_sync.settings().enabled,
             minimize_to_tray: self.settings.summary().minimize_to_tray,
             lock_available: self.settings.summary().enable_startup_lock
@@ -394,8 +425,11 @@ fn linux_tray(
     pixels: Vec<u8>,
     width: u32,
     height: u32,
+    installed_notify: impl Fn() + Send + 'static,
 ) -> Result<SystemTray, String> {
-    let (updates, rx) = std::sync::mpsc::sync_channel::<TraySnapshot>(1);
+    use futures::StreamExt as _;
+    // At most one outstanding update, acknowledged on the GPUI thread.
+    let (updates, mut rx) = futures::channel::mpsc::unbounded::<TraySnapshot>();
     let (installed_tx, installed) = std::sync::mpsc::channel();
     let worker = crate::thread_owner::spawn_joinable("nyaterm-tray", move || {
         let initialized = gtk::init()
@@ -405,26 +439,26 @@ fn linux_tray(
             Ok(icon) => icon,
             Err(error) => {
                 let _ = installed_tx.send(Err(error));
+                installed_notify();
                 return;
             }
         };
         let _ = installed_tx.send(Ok(snapshot));
-        loop {
-            while gtk::events_pending() {
-                gtk::main_iteration_do(false);
-            }
-            match rx.recv_timeout(Duration::from_millis(20)) {
-                Ok(snapshot) => {
-                    let result = menu(&snapshot).map(|menu| {
-                        icon.set_menu(Some(Box::new(menu)));
-                        snapshot
-                    });
-                    let _ = installed_tx.send(result);
+        installed_notify();
+        gtk::glib::MainContext::default().spawn_local(async move {
+            while let Some(snapshot) = rx.next().await {
+                let result = menu(&snapshot).map(|menu| {
+                    icon.set_menu(Some(Box::new(menu)));
+                    snapshot
+                });
+                if installed_tx.send(result).is_err() {
+                    break;
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                installed_notify();
             }
-        }
+            gtk::main_quit();
+        });
+        gtk::main();
     })
     .map_err(|error| error.to_string())?;
     Ok(SystemTray {
@@ -535,6 +569,26 @@ mod tests {
                 assert_eq!(IsZoomed(window.0), 0, "preserve normal state");
             }
         }
+    }
+
+    #[test]
+    fn tray_changes_for_new_names_but_not_repeated_titles() {
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let root = std::env::temp_dir().join(format!("nyaterm-tray-titles-{}", uuid()));
+        let app = app_with_visible_local_session(&mut cx, &root, "session");
+        cx.update_entity(&app, |app, _| {
+            let original = app.tray_change_key();
+            app.session
+                .set_dynamic_title("session", Some("shell".into()));
+            let titled = app.tray_change_key();
+            assert!(original != titled);
+            app.session
+                .set_dynamic_title("session", Some("shell".into()));
+            assert!(titled == app.tray_change_key());
+            app.session.set_custom_name("session".into(), "work".into());
+            assert!(titled != app.tray_change_key());
+        });
     }
 
     #[test]

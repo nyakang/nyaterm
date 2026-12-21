@@ -800,6 +800,17 @@ impl AiFeatureState {
         self.panel.status = "AI history recording updated".to_string();
     }
 
+    pub(in crate::features) fn toggle_settings_terminal_error_detection(&mut self) -> bool {
+        self.settings.config.terminal_error_detection_enabled =
+            !self.settings.config.terminal_error_detection_enabled;
+        if !self.settings.config.terminal_error_detection_enabled {
+            self.panel.detected_error = None;
+            self.panel.error_notice_at.clear();
+        }
+        self.panel.status = "AI terminal error detection updated".to_string();
+        self.settings.config.terminal_error_detection_enabled
+    }
+
     pub(in crate::features) fn set_settings_context_line_limit(&mut self, value: u32) {
         self.invalidate_provider_jobs();
         self.settings.config.context_line_limit = value.clamp(50, 500);

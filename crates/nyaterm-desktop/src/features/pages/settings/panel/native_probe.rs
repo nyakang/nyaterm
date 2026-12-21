@@ -182,7 +182,7 @@ fn settings_layout_native_probe() {
                         .join(format!("settings-{tab:?}-{width}-{theme}-{locale}.png"));
                     cx.background_executor()
                         .spawn(async move {
-                            image.save(file).unwrap();
+                            crate::test_support::save_screenshot(image, file).unwrap();
                         })
                         .await;
                 }
@@ -290,7 +290,7 @@ fn settings_layout_native_probe() {
                     ));
                     cx.background_executor()
                         .spawn(async move {
-                            image.save(file).unwrap();
+                            crate::test_support::save_screenshot(image, file).unwrap();
                         })
                         .await;
                 }
@@ -322,7 +322,7 @@ fn settings_layout_native_probe() {
                 let file = std::path::Path::new(&output).join("settings-General-collapsed.png");
                 cx.background_executor()
                     .spawn(async move {
-                        image.save(file).unwrap();
+                        crate::test_support::save_screenshot(image, file).unwrap();
                     })
                     .await;
                 cx.update(|cx| cx.quit());
@@ -416,7 +416,7 @@ fn keyword_highlight_settings_native_probe() {
                 let file = std::path::Path::new(&output).join("settings-keyword-match-options.png");
                 cx.background_executor()
                     .spawn(async move {
-                        image.save(file).unwrap();
+                        crate::test_support::save_screenshot(image, file).unwrap();
                     })
                     .await;
 

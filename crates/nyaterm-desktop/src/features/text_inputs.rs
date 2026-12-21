@@ -695,6 +695,12 @@ impl NyaTermApp {
             self.edit_theme_designer(field, text, cx);
         } else if id.as_ref() == "settings.interaction.word-separators" {
             self.apply_interaction_word_separators(text, cx);
+        } else if id.as_ref() == "settings.terminal.local-shell" {
+            self.settings.set_default_local_shell(text);
+            self.save_terminal_settings(cx);
+        } else if id.as_ref() == "settings.terminal.local-shell-args" {
+            self.settings.set_default_local_shell_args(text);
+            self.save_terminal_settings(cx);
         } else if id.as_ref() == "settings.terminal.x11-display" {
             self.apply_terminal_x11_display(text, cx);
         } else if id.as_ref() == "settings.terminal.timestamp-format" {

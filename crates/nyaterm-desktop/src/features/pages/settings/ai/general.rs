@@ -96,6 +96,23 @@ impl SettingsPanel {
                 )
                 .into_any_element(),
                 cx,
+            ))
+            .child(settings_search_item(
+                "ai.terminalErrorDetection",
+                settings_preference_toggle_row(
+                    palette,
+                    self.content_width,
+                    t!("ai.terminalErrorDetection"),
+                    Some(t!("ai.terminalErrorDetectionDesc").into()),
+                    settings_switch(
+                        palette,
+                        "ai-terminal-error-detection-toggle",
+                        settings.terminal_error_detection_enabled,
+                        cx.listener(|panel, _, _, cx| panel.toggle_ai_terminal_error_detection(cx)),
+                    ),
+                )
+                .into_any_element(),
+                cx,
             ));
         let fields = settings_preference_rows(palette)
             .child(
@@ -315,7 +332,7 @@ impl SettingsPanel {
                     palette,
                     self.content_width,
                     t!("ai.terminalOutputLines"),
-                    None,
+                    Some(t!("ai.terminalOutputLinesDesc").into()),
                     self.existing_number_input_box("ai.number.terminal-output-lines"),
                 )
                 .into_any_element(),
@@ -356,12 +373,6 @@ impl SettingsPanel {
                 cx,
             ))
             .child(params)
-            .child(
-                div()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("ai.terminalOutputLinesDesc")),
-            )
             .child(settings_search_item(
                 "ai.agentCustomInstructions",
                 div()
@@ -395,8 +406,7 @@ impl SettingsPanel {
             .gap_6()
             .child(settings_search_item(
                 "ai.general",
-                settings_preference_section(palette, Some(t!("ai.general")), None, general)
-                    .into_any_element(),
+                settings_preference_section(palette, None, None, general).into_any_element(),
                 cx,
             ))
             .child(settings_search_item(

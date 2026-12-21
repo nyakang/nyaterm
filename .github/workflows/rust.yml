@@ -213,6 +213,8 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install script test dependencies
+        run: python -m pip install --disable-pip-version-check -r scripts/completion/requirements.txt
       - name: Install script test tools
         run: sudo apt-get update && sudo apt-get install -y minisign dpkg-dev g++ binutils
       - name: Test packaging helpers

@@ -120,7 +120,15 @@ impl NyaTermApp {
                                 .font_weight(FontWeight(500.))
                                 .text_color(rgb(palette.text))
                                 .truncate()
-                                .child(command.label.clone()),
+                                .child(command.label.clone())
+                                .when(command.shortcut.is_some(), |this| {
+                                    this.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.text_muted))
+                                            .child(command.shortcut.clone().unwrap_or_default()),
+                                    )
+                                }),
                         );
                     // GPUI tooltips use a passive native overlay; interactive copy and scroll
                     // controls must live in the hover card popup instead.
@@ -224,7 +232,15 @@ impl NyaTermApp {
                                             .font_weight(FontWeight(500.))
                                             .text_color(rgb(palette.text))
                                             .truncate()
-                                            .child(command.label.clone()),
+                                            .child(command.label.clone())
+                                .when(command.shortcut.is_some(), |this| {
+                                    this.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.text_muted))
+                                            .child(command.shortcut.clone().unwrap_or_default()),
+                                    )
+                                }),
                                     )
                                     .child(
                                         div()
@@ -344,7 +360,22 @@ impl NyaTermApp {
                                                         .font_weight(FontWeight(500.))
                                                         .text_color(rgb(palette.text))
                                                         .truncate()
-                                                        .child(command.label.clone()),
+                                                        .child(command.label.clone())
+                                                        .when(command.shortcut.is_some(), |this| {
+                                                            this.child(
+                                                                div()
+                                                                    .text_xs()
+                                                                    .text_color(rgb(
+                                                                        palette.text_muted
+                                                                    ))
+                                                                    .child(
+                                                                        command
+                                                                            .shortcut
+                                                                            .clone()
+                                                                            .unwrap_or_default(),
+                                                                    ),
+                                                            )
+                                                        }),
                                                 ),
                                         )
                                         .child(
@@ -519,7 +550,7 @@ impl NyaTermApp {
         items.extend([
             NyaMenuItem::separator(),
             NyaMenuItem::action(t!("common.delete"))
-                .icon("icons/net/delete.svg")
+                .icon("icons/settings/trash.svg")
                 .danger()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_delete_quick_command_confirm(delete_command_id.clone(), window, cx);
@@ -644,7 +675,7 @@ impl NyaTermApp {
                 })),
             NyaMenuItem::separator(),
             NyaMenuItem::action(t!("common.delete"))
-                .icon("icons/net/delete.svg")
+                .icon("icons/settings/trash.svg")
                 .danger()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_delete_quick_command_confirm(delete_command_id.clone(), window, cx);
