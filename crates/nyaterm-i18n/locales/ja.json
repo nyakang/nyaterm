@@ -2573,6 +2573,71 @@
         "anonymousLoopback": "匿名アクセスはループバックアドレスでのみ許可されます"
       }
     },
+    "ntp":   {
+    "title": "NTP サーバー",
+    "shortName": "NTP",
+    "description": "ローカル時計または検証済み上流サーバーで SNTP 時刻要求に応答します",
+    "section": {
+      "sync": "時刻ソース",
+      "advertisement": "広告する参照",
+      "validation": "上流の検証"
+    },
+    "field": {
+      "syncMode": "同期ソース",
+      "upstreams": "上流サーバー",
+      "upstreamMinPoll": "最小ポーリング（秒）",
+      "upstreamMaxPoll": "最大ポーリング（秒）",
+      "upstreamTimeout": "タイムアウト（ms）",
+      "stratum": "ストラタム",
+      "referenceId": "参照 ID",
+      "precision": "精度（log2 秒）",
+      "rateLimit": "毎秒要求数",
+      "burst": "バースト",
+      "rootDistance": "最大ルート距離（ms）",
+      "maxOffset": "最大オフセット（ms）",
+      "dispersion": "最大分散（ms）",
+      "unsynchronized": "未同期のとき"
+    },
+    "hint": {
+      "port": "ポート 123 は通常管理者権限が必要で、既に使用中のこともあります",
+      "syncMode": "ローカル時計はネットワーク不要。上流モードは下のサーバーを採取します",
+      "upstreams": "空白かカンマで区切ります。ポート省略時は 123",
+      "upstreamPoll": "同じサーバーを問い合わせる間隔（秒）",
+      "stratum": "1〜%{max}。上流モードでは採取元より 1 段下を広告します",
+      "referenceId": "印刷可能文字を最大 4 文字",
+      "precision": "%{min}〜%{max}。小さいほど高精度",
+      "localClock": "この端末を時刻ソースとして宣言します",
+      "noNts": "上流を採取し各応答を検証します。システム時計は変更しません",
+      "rateLimit": "1 クライアントあたり毎秒 1〜%{max} 要求",
+      "burst": "一度に許可する要求は 1〜%{max}",
+      "rootDistance": "ルート距離がこれを超える応答は拒否します",
+      "rootDistanceLimit": "1〜%{max} ms",
+      "maxOffset": "1〜%{max} ms。超えると偽時計とみなします",
+      "dispersion": "1〜%{max} ms。それ以上食い違う上流は破棄します",
+      "unsynchronized": "有効なサンプルが無いとき、未同期として応答するか黙って破棄します"
+    },
+    "error": {
+      "stratum": "ストラタムは 1〜%{max} です",
+      "precision": "精度は %{min}〜%{max} です",
+      "referenceId": "印刷可能文字を最大 4 文字にしてください",
+      "rateLimit": "毎秒 1〜%{max} 要求にしてください",
+      "burst": "バーストは 1〜%{max} にしてください",
+      "rootDistance": "1〜%{max} ms にしてください",
+      "maxOffset": "1〜%{max} ms にしてください",
+      "dispersion": "1〜%{max} ms にしてください",
+      "upstreams": "上流サーバーを 1 つ以上追加してください",
+      "upstreamCount": "上流サーバーは最大 %{max} 個です",
+      "upstreamEntry": "各項目は host または host:port です",
+      "upstreamPoll": "ポーリング間隔は %{min}〜%{max} 秒、最大は最小以上にしてください",
+      "upstreamTimeout": "タイムアウトは %{min}〜%{max} ms です"
+    },
+    "option": {
+      "local": "ローカル時計",
+      "upstream": "上流サーバー",
+      "answer": "未同期として応答",
+      "drop": "要求を破棄"
+    }
+  },
     "hostScan": {
       "title": "ネットワークスキャン",
       "panel": {

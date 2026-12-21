@@ -2573,6 +2573,71 @@
         "anonymousLoopback": "Anonymous access is only allowed on a loopback address"
       }
     },
+    "ntp":   {
+    "title": "NTP Server",
+    "shortName": "NTP",
+    "description": "Answer SNTP time requests from the local clock or from validated upstreams",
+    "section": {
+      "sync": "Time source",
+      "advertisement": "Advertised reference",
+      "validation": "Upstream checks"
+    },
+    "field": {
+      "syncMode": "Sync source",
+      "upstreams": "Upstream servers",
+      "upstreamMinPoll": "Min poll (s)",
+      "upstreamMaxPoll": "Max poll (s)",
+      "upstreamTimeout": "Timeout (ms)",
+      "stratum": "Stratum",
+      "referenceId": "Reference ID",
+      "precision": "Precision (log2 s)",
+      "rateLimit": "Requests per second",
+      "burst": "Burst",
+      "rootDistance": "Max root distance (ms)",
+      "maxOffset": "Max offset (ms)",
+      "dispersion": "Max dispersion (ms)",
+      "unsynchronized": "When not synchronized"
+    },
+    "hint": {
+      "port": "Port 123 usually needs administrator rights and may already be in use",
+      "syncMode": "A local clock needs no network; upstream mode samples the servers below",
+      "upstreams": "Separate with spaces or commas; port 123 when omitted",
+      "upstreamPoll": "Seconds between polls of the same server",
+      "stratum": "1 to %{max}; upstream answers advertise one level below the sampled server",
+      "referenceId": "Up to four printable characters",
+      "precision": "%{min} to %{max}; lower is finer",
+      "localClock": "Declare this device as the time source",
+      "noNts": "Sample servers and validate every reply; the system clock is never changed",
+      "rateLimit": "1 to %{max} requests per second from one client address",
+      "burst": "1 to %{max} requests admitted at once",
+      "rootDistance": "Answers whose root distance exceeds this are refused",
+      "rootDistanceLimit": "1 to %{max} ms",
+      "maxOffset": "1 to %{max} ms; larger offsets are treated as falsetickers",
+      "dispersion": "1 to %{max} ms; upstreams that disagree more are dropped",
+      "unsynchronized": "Without a validated sample the server either answers \"not synchronized\" or stays silent"
+    },
+    "error": {
+      "stratum": "Stratum must be 1-%{max}",
+      "precision": "Precision must be %{min} to %{max}",
+      "referenceId": "Use at most four printable characters",
+      "rateLimit": "Use 1 to %{max} requests per second",
+      "burst": "Use a burst of 1 to %{max}",
+      "rootDistance": "Use 1 to %{max} ms",
+      "maxOffset": "Use 1 to %{max} ms",
+      "dispersion": "Use 1 to %{max} ms",
+      "upstreams": "Add at least one upstream server",
+      "upstreamCount": "Use at most %{max} upstream servers",
+      "upstreamEntry": "Each upstream must be host or host:port",
+      "upstreamPoll": "Poll intervals must be %{min}-%{max} seconds, max at least min",
+      "upstreamTimeout": "Timeout must be %{min}-%{max} ms"
+    },
+    "option": {
+      "local": "Local clock",
+      "upstream": "Upstream servers",
+      "answer": "Answer as unsynchronized",
+      "drop": "Drop the request"
+    }
+  },
     "hostScan": {
       "title": "Network Scan",
       "panel": {

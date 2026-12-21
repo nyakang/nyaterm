@@ -11,6 +11,7 @@ mod common;
 mod ftp;
 mod host_scan;
 mod http;
+mod ntp;
 mod panel;
 mod ping;
 mod port_scan;
@@ -86,6 +87,13 @@ macro_rules! networktools_log {
             NetworkToolKind::Telnet => {
                 tracing::event!(
                     target: "nyaterm::networktools::telnet",
+                    $level,
+                    $($fields)*
+                )
+            }
+            NetworkToolKind::Ntp => {
+                tracing::event!(
+                    target: "nyaterm::networktools::ntp",
                     $level,
                     $($fields)*
                 )
@@ -603,6 +611,7 @@ impl NyaTermApp {
             NetworkToolKind::Http => self.http_config_window_view(cx),
             NetworkToolKind::Ssh => self.ssh_config_window_view(cx),
             NetworkToolKind::Telnet => self.telnet_config_window_view(cx),
+            NetworkToolKind::Ntp => self.ntp_config_window_view(cx),
         }
     }
 
@@ -618,6 +627,7 @@ impl NyaTermApp {
             NetworkToolKind::Http => self.save_http_config(cx),
             NetworkToolKind::Ssh => self.save_ssh_config(cx),
             NetworkToolKind::Telnet => self.save_telnet_config(cx),
+            NetworkToolKind::Ntp => self.save_ntp_config(cx),
         }
     }
 }
