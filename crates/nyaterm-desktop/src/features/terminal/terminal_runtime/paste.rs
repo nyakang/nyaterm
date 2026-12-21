@@ -1,8 +1,10 @@
+use super::clipboard_files::{ClipboardContent, clipboard_content};
 use gpui::{AppContext as _, Context, KeyDownEvent, Keystroke, Window};
 use nyaterm_core::completion::types::supports_full_command_fill;
 use nyaterm_core::terminal::editing::{EditIntent, plan_edit};
 use nyaterm_core::terminal::input_tracker::apply_terminal_input_data_in_place;
 use nyaterm_core::terminal_input_fanout_status;
+use nyaterm_transport::SessionKind;
 use nyaterm_ui::{NyaDocumentEditorEvent, NyaDocumentEditorState};
 use rust_i18n::t;
 use std::time::Instant;
@@ -30,27 +32,46 @@ impl NyaTermApp {
             return;
         }
         let clipboard = cx.read_from_clipboard();
-        if let Some(clipboard) = clipboard.as_ref() {
-            if let Some(paths) = clipboard.entries().iter().find_map(|entry| match entry {
-                gpui::ClipboardEntry::ExternalPaths(paths) => Some(paths),
-                _ => None,
-            }) {
+        let entries = clipboard
+            .as_ref()
+            .map(|item| item.entries())
+            .unwrap_or_default();
+        let text = match clipboard_content(
+            entries,
+            self.settings.summary().terminal_paste_image_as_path,
+        ) {
+            ClipboardContent::Files(paths) => {
                 if let Some(id) = self.session.active_id_owned() {
-                    self.handle_terminal_external_file_drop(id, paths.paths().to_vec(), window, cx);
+                    match self.session.session_info(&id).map(|info| info.kind) {
+                        Some(SessionKind::LocalPty) => self.insert_local_paths(id, &paths, cx),
+                        Some(SessionKind::Ssh) => self.paste_clipboard_files(id, paths, None, cx),
+                        _ => self.handle_terminal_external_file_drop(id, paths, window, cx),
+                    }
                 }
                 return;
             }
-            if self.settings.summary().terminal_paste_image_as_path
-                && let Some(image) = clipboard.entries().iter().find_map(|entry| match entry {
-                    gpui::ClipboardEntry::Image(image) => Some(image.clone()),
-                    _ => None,
-                })
-            {
-                self.paste_clipboard_image(image, cx);
+            ClipboardContent::Image(image) => {
+                if let Some(id) = self.session.active_id_owned() {
+                    self.paste_clipboard_files(id, Vec::new(), Some(image), cx);
+                }
                 return;
             }
+            ClipboardContent::Text(text) => text,
+        };
+        #[cfg(target_os = "linux")]
+        if self.settings.summary().terminal_paste_image_as_path
+            && (text.is_empty() || text.starts_with('/') || text.starts_with("file://"))
+            && let Some(id) = self.session.active_id_owned()
+            && self
+                .session
+                .session_info(&id)
+                .is_some_and(|info| matches!(info.kind, SessionKind::LocalPty | SessionKind::Ssh))
+            && let Some(instance) = self.session.input_instance(&id)
+        {
+            self.paste_linux_file_offer(id, instance, text, window, cx);
+            return;
         }
-        let Some(text) = clipboard.and_then(|item| item.text()) else {
+        if text.is_empty() {
             self.shell
                 .set_status("clipboard does not contain text".to_string());
             cx.notify();
