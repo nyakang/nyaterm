@@ -2788,6 +2788,28 @@ impl SftpService {
         remote_path: impl AsRef<str>,
         control: SftpTransferControl,
         path_options: SftpPathTransferOptions,
+        progress: F,
+    ) -> anyhow::Result<SftpTransferSummary>
+    where
+        F: FnMut(SftpTransferProgress) + Send + 'static,
+    {
+        self.upload_path_impl(
+            local_path,
+            remote_path,
+            control,
+            path_options,
+            true,
+            progress,
+        )
+    }
+
+    pub(crate) fn upload_path_impl<F>(
+        &self,
+        local_path: impl Into<PathBuf>,
+        remote_path: impl AsRef<str>,
+        control: SftpTransferControl,
+        path_options: SftpPathTransferOptions,
+        allow_directory: bool,
         mut progress: F,
     ) -> anyhow::Result<SftpTransferSummary>
     where
@@ -2801,6 +2823,10 @@ impl SftpService {
         self.run_operation("upload_path", async move {
             let upload_state = path_options.upload_runtime().clone();
             let metadata = tokio::fs::metadata(&local_path).await?;
+            anyhow::ensure!(
+                allow_directory || metadata.is_file(),
+                "Upload source must be a regular file"
+            );
             let remote_path = resolve_remote_upload_target(&local_path, &remote_path)?;
             let codec = SftpPathCodec::from_ssh_config(&config)?;
             codec.encode_path(&remote_path)?;

@@ -1,5 +1,42 @@
 //! Terminal external file-drop helpers (Tauri `terminalFileDrop.ts` parity).
 
+use crate::completion::types::ShellDialect;
+
+/// Format a single paste without letting a filename send terminal controls.
+pub fn format_pasted_paths<'a>(
+    paths: impl Iterator<Item = &'a str>,
+    dialect: ShellDialect,
+    local: bool,
+) -> Option<String> {
+    let mut quoted = Vec::new();
+    for path in paths {
+        if path.is_empty() || path.chars().any(char::is_control) {
+            return None;
+        }
+        let arg = match dialect {
+            ShellDialect::Cmd => {
+                if path.contains(['"', '%', '!']) {
+                    return None;
+                }
+                format!("\"{path}\"")
+            }
+            ShellDialect::PowerShell => format!("'{}'", path.replace('\'', "''")),
+            ShellDialect::Fish => format!("'{}'", path.replace('\\', "\\\\").replace('\'', "\\'")),
+            ShellDialect::Unknown if local && cfg!(windows) => quote_local_path(path),
+            _ if local
+                && path
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b)) =>
+            {
+                path.to_owned()
+            }
+            _ => format!("'{}'", path.replace('\'', "'\\''")),
+        };
+        quoted.push(arg);
+    }
+    (!quoted.is_empty()).then(|| quoted.join(" "))
+}
+
 /// Quote a local filesystem path for shell insertion.
 pub fn quote_local_path(path: &str) -> String {
     if !path
@@ -37,7 +74,46 @@ pub fn terminal_drop_overlay_copy(session_kind: &str) -> (&'static str, &'static
 
 #[cfg(test)]
 mod tests {
-    use super::{format_local_terminal_drop_input, quote_local_path, terminal_drop_overlay_copy};
+    use super::{
+        ShellDialect, format_local_terminal_drop_input, format_pasted_paths, quote_local_path,
+        terminal_drop_overlay_copy,
+    };
+
+    #[test]
+    fn paths_preserve_order_and_reject_terminal_controls() {
+        let paths = ["/目录/a b", "/it's $(x).png"];
+        assert_eq!(
+            format_pasted_paths(paths.into_iter(), ShellDialect::Bash, false).unwrap(),
+            r"'/目录/a b' '/it'\''s $(x).png'"
+        );
+        for local in [true, false] {
+            for invalid in ["/a\rb", "/a\nb", "/a\x1bb"] {
+                assert!(
+                    format_pasted_paths(["/ok", invalid].into_iter(), ShellDialect::Bash, local)
+                        .is_none()
+                );
+            }
+        }
+        #[cfg(unix)]
+        assert_eq!(
+            format_pasted_paths(["/a;echo", "/dir"].into_iter(), ShellDialect::Bash, true).unwrap(),
+            "'/a;echo' /dir"
+        );
+    }
+
+    #[test]
+    fn paste_respects_the_target_shell() {
+        let path = r"C:\it's $file";
+        assert_eq!(
+            format_pasted_paths([path].into_iter(), ShellDialect::PowerShell, true).unwrap(),
+            r"'C:\it''s $file'"
+        );
+        assert_eq!(
+            format_pasted_paths([path].into_iter(), ShellDialect::Cmd, true).unwrap(),
+            format!("\"{path}\"")
+        );
+        assert!(format_pasted_paths(["%NAME%"].into_iter(), ShellDialect::Cmd, true).is_none());
+    }
 
     #[test]
     fn local_directory_paths_use_the_same_quoting_as_files_without_metadata() {

@@ -1306,6 +1306,29 @@ impl RemoteFileService {
             .download_to_destination(remote_path, destination, control, options, progress)
     }
 
+    /// Upload one regular file over SFTP, returning the selected non-conflicting path.
+    pub fn upload_sftp_file_renaming_duplicates<F>(
+        &self,
+        local_path: PathBuf,
+        remote_path: &str,
+        control: SftpTransferControl,
+        options: SftpTransferOptions,
+        progress: F,
+    ) -> anyhow::Result<SftpTransferSummary>
+    where
+        F: FnMut(SftpTransferProgress) + Send + 'static,
+    {
+        control.check_cancelled()?;
+        self.sftp()?.upload_path_impl(
+            local_path,
+            remote_path,
+            control,
+            SftpPathTransferOptions::new(SftpDuplicatePolicy::Rename, None, options),
+            false,
+            progress,
+        )
+    }
+
     /// Explicit SFTP upload; no shell fallback can weaken exclusive-creation semantics.
     pub fn upload_sftp_file_with_overwrite_policy<F>(
         &self,

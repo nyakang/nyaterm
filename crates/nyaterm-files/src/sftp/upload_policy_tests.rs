@@ -371,3 +371,36 @@ fn an_unacknowledged_create_is_not_reclassified_as_a_destination_conflict() -> a
     assert!(!peer.request_kinds[open + 1..].contains(&7));
     Ok(())
 }
+
+#[test]
+fn clipboard_upload_renames_conflicts_and_refuses_directories_and_cancellation()
+-> anyhow::Result<()> {
+    let (sftp, files) = service("UTF-8");
+    let service = crate::remote_file::RemoteFileService::with_test_sftp(sftp);
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("file.png");
+    std::fs::write(&path, b"first")?;
+    let upload = |path, control| {
+        service.upload_sftp_file_renaming_duplicates(
+            path,
+            "/file.png",
+            control,
+            SftpTransferOptions::default(),
+            |_| {},
+        )
+    };
+    let first = upload(path.clone(), SftpTransferControl::new())?;
+    assert_eq!(first.remote_path, "/file.png");
+    std::fs::write(&path, b"second")?;
+    let second = upload(path.clone(), SftpTransferControl::new())?;
+    assert_ne!(second.remote_path, first.remote_path);
+    assert!(second.remote_path.ends_with(".png"));
+    assert!(upload(root.path().to_owned(), SftpTransferControl::new()).is_err());
+    let cancelled = SftpTransferControl::new();
+    cancelled.cancel();
+    assert!(upload(path, cancelled).is_err());
+    let files = files.lock().unwrap();
+    assert_eq!(files.contents[first.remote_path.as_bytes()], b"first");
+    assert_eq!(files.contents[second.remote_path.as_bytes()], b"second");
+    Ok(())
+}
