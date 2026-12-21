@@ -1205,3 +1205,95 @@ fn narrow_batch_form_retains_zero_applicability_rows_and_enables_them_after_back
         assert!(draft.field_available(BatchFieldKey::RdpWidth));
     });
 }
+
+#[test]
+fn asset_port_column_sits_between_address_and_connection_time_and_supports_sort_search_and_resize()
+{
+    use crate::features::assets::AssetColumn;
+    use nyaterm_core::AssetSortDirection;
+
+    let root = TestTempDir::new("nyaterm-assets-port-column");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, &root, AssetViewMode::List);
+    app.update(&mut cx, |app, _| {
+        let mut ssh_high = ssh_connection("ssh-2222");
+        if let nyaterm_core::ConnectionType::Ssh { port, .. } = &mut ssh_high.config {
+            *port = 2222;
+        }
+        let connections = vec![
+            connection("local-1"),
+            rdp_connection("rdp-3389"),
+            ssh_connection("ssh-22"),
+            ssh_high,
+        ];
+        app.connection_state.replace_loaded(connections, Vec::new());
+    });
+
+    let cx = host(&mut cx, &app);
+    let address_header = cx.debug_bounds("asset-sort-address").unwrap();
+    let port_header = cx.debug_bounds("asset-sort-port").unwrap();
+    let time_header = cx.debug_bounds("asset-sort-connectionTime").unwrap();
+    assert_eq!(address_header.right(), port_header.left());
+    assert_eq!(port_header.right(), time_header.left());
+
+    click(cx, port_header.center(), MouseButton::Left, 1);
+    app.read_with(cx, |app, _| {
+        let sort = app.start_workspace.sort().unwrap();
+        assert_eq!(sort.key, AssetSortKey::Port);
+        assert_eq!(sort.direction, AssetSortDirection::Asc);
+        assert_eq!(
+            app.start_workspace
+                .visible_records()
+                .iter()
+                .map(|record| record.connection.id.as_str())
+                .collect::<Vec<_>>(),
+            ["ssh-22", "ssh-2222", "rdp-3389", "local-1"]
+        );
+    });
+
+    click(cx, port_header.center(), MouseButton::Left, 1);
+    app.read_with(cx, |app, _| {
+        let sort = app.start_workspace.sort().unwrap();
+        assert_eq!(sort.key, AssetSortKey::Port);
+        assert_eq!(sort.direction, AssetSortDirection::Desc);
+        assert_eq!(
+            app.start_workspace
+                .visible_records()
+                .iter()
+                .map(|record| record.connection.id.as_str())
+                .collect::<Vec<_>>(),
+            ["rdp-3389", "ssh-2222", "ssh-22", "local-1"]
+        );
+    });
+
+    app.update(cx, |app, cx| {
+        let initial = app.start_workspace.column_width(AssetColumn::Port);
+        app.start_workspace
+            .begin_column_resize(AssetColumn::Port, 200.);
+        assert!(app.start_workspace.update_column_resize(100.));
+        assert_eq!(app.start_workspace.column_width(AssetColumn::Port), 68.);
+        assert!(app.start_workspace.update_column_resize(230.));
+        assert_eq!(
+            app.start_workspace.column_width(AssetColumn::Port),
+            initial + 30.
+        );
+        assert!(app.start_workspace.finish_column_resize());
+
+        app.start_workspace.search_field().update(cx, |_, cx| {
+            cx.emit(NyaInputEvent::Changed("2222".into()));
+        });
+        cx.notify();
+    });
+    draw(cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.start_workspace
+                .visible_records()
+                .iter()
+                .map(|record| record.connection.id.as_str())
+                .collect::<Vec<_>>(),
+            ["ssh-2222"]
+        );
+    });
+}
