@@ -624,8 +624,13 @@ impl RemoteFileService {
 
     pub fn home_dir(&self) -> anyhow::Result<String> {
         let backend = self.backend()?;
-        let output = self.shell(backend).exec_ok("printf '%s' \"$HOME\"", None)?;
-        Ok(String::from_utf8(output)?.trim().to_string())
+        match self.shell(backend).exec_ok("printf '%s' \"$HOME\"", None) {
+            Ok(output) => Ok(String::from_utf8(output)?.trim().to_string()),
+            // A server without a command channel (file-only SSH server) still
+            // has a root, and its SFTP root is the only start we can know.
+            Err(error) if error.is::<shell::CommandChannelRefused>() => Ok("/".to_string()),
+            Err(error) => Err(error),
+        }
     }
 
     pub fn list_dir(&self, path: impl AsRef<str>) -> anyhow::Result<Vec<SftpFileEntry>> {
