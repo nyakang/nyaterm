@@ -13,7 +13,7 @@ use nyaterm_terminal_gpui::gutter::{
     TerminalTimestampFormatter, terminal_gutter_labels, terminal_gutter_row_count,
     terminal_timestamp_format_width_chars,
 };
-use nyaterm_terminal_gpui::keywords::precompute_terminal_keyword_highlights_for_ranges_with_stats_and_cancel;
+use nyaterm_terminal_gpui::keywords::precompute_terminal_keyword_highlights_cooperatively;
 use nyaterm_terminal_gpui::keywords::window::{
     TerminalKeywordHighlightRequestKey, terminal_keyword_highlight_prefetch_rows,
     terminal_keyword_highlight_request_key, terminal_keyword_highlight_visible_rows,
@@ -1598,14 +1598,14 @@ impl TerminalSurface {
                         Arc::new(compile_terminal_keyword_highlighter(rules.as_ref(), config))
                     });
                     let highlight_started_at = Instant::now();
-                    let result =
-                        precompute_terminal_keyword_highlights_for_ranges_with_stats_and_cancel(
-                            snapshot.as_ref(),
-                            highlighter.as_ref(),
-                            previous_highlights.as_deref(),
-                            &requested_ranges,
-                            || cancel_epoch.load(Ordering::Acquire) != request_cancel_epoch,
-                        );
+                    let result = precompute_terminal_keyword_highlights_cooperatively(
+                        snapshot.as_ref(),
+                        highlighter.as_ref(),
+                        previous_highlights.as_deref(),
+                        &requested_ranges,
+                        || cancel_epoch.load(Ordering::Acquire) != request_cancel_epoch,
+                    )
+                    .await;
                     let highlight_duration = highlight_started_at.elapsed();
                     (rules, highlighter, result, highlight_duration)
                 })
@@ -1652,6 +1652,7 @@ impl TerminalSurface {
                             processed_bytes = stats.processed_bytes,
                             oversized_wrapped_groups = stats.oversized_wrapped_groups,
                             degraded_rows = stats.degraded_rows,
+                            regex_limits_hit = stats.regex_limits_hit,
                             match_duration_us = stats.match_duration_us,
                             range_build_duration_us = stats.range_build_duration_us,
                             duration_us = highlight_duration.as_micros(),

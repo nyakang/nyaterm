@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
+use futures::FutureExt;
 use nyaterm_core::regex_engine::{
     CompiledPattern, PatternMatch, RegexEnginePolicy, RegexLimits, RegexScan,
 };
@@ -17,6 +18,8 @@ use crate::semantic::{
     KeywordPaintRange, SemanticContext, SemanticHighlighter, extend_region, fallback_prompt,
 };
 use crate::types::{TerminalHighlightSpan, TerminalKeywordRange};
+
+type KeywordMatch = (usize, usize, u32, Option<u32>);
 
 pub(super) type CompiledKeywordRules = Vec<CompiledKeywordRule>;
 
@@ -120,6 +123,7 @@ pub struct TerminalKeywordHighlightPrecomputeStats {
     pub processed_bytes: usize,
     pub oversized_wrapped_groups: usize,
     pub degraded_rows: usize,
+    pub regex_limits_hit: usize,
 }
 
 const MAX_KEYWORD_WRAPPED_GROUP_ROWS: usize = 512;
@@ -589,12 +593,11 @@ pub fn precompute_terminal_keyword_highlights_for_rows_with_stats_and_cancel(
     TerminalKeywordHighlightPrecomputeStats,
 )> {
     let _ = palette;
-    precompute_keyword_rows(
+    precompute_terminal_keyword_highlights_for_ranges_with_stats_and_cancel(
         snapshot,
         highlighter,
         previous,
         &[requested_rows],
-        false,
         cancelled,
     )
 }
@@ -615,9 +618,34 @@ pub fn precompute_terminal_keyword_highlights_for_ranges_with_stats_and_cancel(
         highlighter,
         previous,
         requested_rows,
-        false,
         cancelled,
+        None,
     )
+    .now_or_never()
+    .expect("synchronous precompute never yields")
+}
+
+/// Give other background jobs a turn between logical lines without publishing
+/// a partial snapshot or restarting the scan of already completed rows.
+pub async fn precompute_terminal_keyword_highlights_cooperatively(
+    snapshot: &TerminalSnapshot,
+    highlighter: &TerminalKeywordHighlighter,
+    previous: Option<&TerminalKeywordHighlightSnapshot>,
+    requested_rows: &[Range<usize>],
+    cancelled: impl FnMut() -> bool,
+) -> Option<(
+    TerminalKeywordHighlightSnapshot,
+    TerminalKeywordHighlightPrecomputeStats,
+)> {
+    precompute_keyword_rows(
+        snapshot,
+        highlighter,
+        previous,
+        requested_rows,
+        cancelled,
+        Some(Duration::from_millis(4)),
+    )
+    .await
 }
 
 /// Expand soft lines, but never reconnect text across a folded output block.
@@ -661,13 +689,13 @@ pub fn terminal_keyword_highlight_expanded_ranges(
     merged
 }
 
-fn precompute_keyword_rows(
+async fn precompute_keyword_rows(
     snapshot: &TerminalSnapshot,
     highlighter: &TerminalKeywordHighlighter,
     previous: Option<&TerminalKeywordHighlightSnapshot>,
     requested_rows: &[Range<usize>],
-    assume_input: bool,
     mut cancelled: impl FnMut() -> bool,
+    time_slice: Option<Duration>,
 ) -> Option<(
     TerminalKeywordHighlightSnapshot,
     TerminalKeywordHighlightPrecomputeStats,
@@ -679,9 +707,23 @@ fn precompute_keyword_rows(
         ..TerminalKeywordHighlightPrecomputeStats::default()
     };
     let mut records = BTreeMap::new();
+    let mut started = Instant::now();
     for requested in &requested_rows {
         let mut row = requested.start;
         while row < requested.end {
+            if !records.is_empty() && time_slice.is_some_and(|slice| started.elapsed() >= slice) {
+                let mut yielded = false;
+                futures::future::poll_fn(|cx| {
+                    if yielded {
+                        return std::task::Poll::Ready(());
+                    }
+                    yielded = true;
+                    cx.waker().wake_by_ref();
+                    std::task::Poll::Pending
+                })
+                .await;
+                started = Instant::now();
+            }
             if cancelled() {
                 return None;
             }
@@ -706,6 +748,7 @@ fn precompute_keyword_rows(
             } else {
                 let group_is_input = group_range.contains(&snapshot.cursor.row)
                     && terminal_keyword_group_is_input(&snapshot.rows()[group_range.clone()]);
+                let mut scan = KeywordScan::new(&mut cancelled);
                 let ranges = if group.oversized {
                     stats.oversized_wrapped_groups += 1;
                     stats.degraded_rows += group_range.len();
@@ -718,17 +761,15 @@ fn precompute_keyword_rows(
                                 highlighter,
                                 Some(&mut stats),
                                 true,
-                                assume_input
-                                    || (row == snapshot.cursor.row
-                                        && terminal_keyword_group_is_input(
-                                            &snapshot.rows()[row..row + 1],
-                                        )),
+                                row == snapshot.cursor.row
+                                    && terminal_keyword_group_is_input(
+                                        &snapshot.rows()[row..row + 1],
+                                    ),
+                                &mut scan,
                             )
-                            .into_iter()
-                            .next()
-                            .unwrap_or_default()
+                            .map(|mut rows| rows.pop().unwrap_or_default())
                         })
-                        .collect()
+                        .collect::<Option<Vec<_>>>()?
                 } else {
                     terminal_keyword_ranges_for_wrapped_group(
                         snapshot,
@@ -736,9 +777,11 @@ fn precompute_keyword_rows(
                         highlighter,
                         Some(&mut stats),
                         false,
-                        assume_input || group_is_input,
-                    )
+                        group_is_input,
+                        &mut scan,
+                    )?
                 };
+                stats.regex_limits_hit += scan.limits_hit;
                 ranges
                     .into_iter()
                     .map(|ranges| (!ranges.is_empty()).then(|| Arc::new(ranges)))
@@ -1007,7 +1050,8 @@ fn terminal_keyword_ranges_for_wrapped_group(
     mut stats: Option<&mut TerminalKeywordHighlightPrecomputeStats>,
     suppress_line_roles: bool,
     assume_input: bool,
-) -> Vec<Vec<TerminalKeywordRange>> {
+    scan: &mut KeywordScan<'_>,
+) -> Option<Vec<Vec<TerminalKeywordRange>>> {
     let range_build_started = Instant::now();
     let row_count = rows.end.saturating_sub(rows.start);
     let mut row_ranges = vec![Vec::new(); row_count];
@@ -1016,7 +1060,7 @@ fn terminal_keyword_ranges_for_wrapped_group(
             && highlighter.global.is_empty()
             && highlighter.semantic.is_empty())
     {
-        return row_ranges;
+        return Some(row_ranges);
     }
 
     let cell_count = snapshot.rows()[rows.clone()]
@@ -1093,11 +1137,11 @@ fn terminal_keyword_ranges_for_wrapped_group(
                 .range_build_duration_us
                 .saturating_add(duration_micros_u64(line_build_duration));
         }
-        return row_ranges;
+        return Some(row_ranges);
     }
 
     let match_started = Instant::now();
-    let matches = keyword_matches_with_context(&line, highlighter, &context);
+    let matches = scan_keyword_layers(&line, highlighter, &context, scan)?;
     let match_duration = match_started.elapsed();
     let range_map_started = Instant::now();
     for found in matches {
@@ -1140,7 +1184,7 @@ fn terminal_keyword_ranges_for_wrapped_group(
             .saturating_add(duration_micros_u64(range_map_started.elapsed()));
     }
 
-    row_ranges
+    Some(row_ranges)
 }
 
 fn duration_micros_u64(duration: Duration) -> u64 {
@@ -1158,16 +1202,51 @@ fn keyword_matches_highlighter(
         .collect()
 }
 
+#[derive(Debug)]
+struct ScanCancelled;
+
+struct KeywordScan<'a> {
+    cancelled: &'a mut dyn FnMut() -> bool,
+    limits_hit: usize,
+}
+
+impl<'a> KeywordScan<'a> {
+    fn new(cancelled: &'a mut dyn FnMut() -> bool) -> Self {
+        Self {
+            cancelled,
+            limits_hit: 0,
+        }
+    }
+}
+
+#[cfg(test)]
 fn keyword_matches_with_context(
     line: &str,
     highlighter: &TerminalKeywordHighlighter,
     context: &SemanticContext,
 ) -> Vec<KeywordPaintRange> {
-    let session = keyword_layer_matches(line, &highlighter.session);
-    let global = keyword_layer_matches(line, &highlighter.global);
-    highlighter
-        .semantic
-        .ranges_with_background(line, context, &session, &global)
+    scan_keyword_layers(
+        line,
+        highlighter,
+        context,
+        &mut KeywordScan::new(&mut || false),
+    )
+    .unwrap()
+}
+
+fn scan_keyword_layers(
+    line: &str,
+    highlighter: &TerminalKeywordHighlighter,
+    context: &SemanticContext,
+    scan: &mut KeywordScan<'_>,
+) -> Option<Vec<KeywordPaintRange>> {
+    let session = keyword_layer_matches(line, &highlighter.session, scan)?;
+    let global = keyword_layer_matches(line, &highlighter.global, scan)?;
+    Some(
+        highlighter
+            .semantic
+            .ranges_with_background(line, context, &session, &global),
+    )
 }
 
 fn row_semantic_key(row: &TerminalSnapshotRow) -> u64 {
@@ -1190,9 +1269,10 @@ fn row_semantic_key(row: &TerminalSnapshotRow) -> u64 {
 fn keyword_layer_matches(
     line: &str,
     layer: &CompiledKeywordLayer,
-) -> Vec<(usize, usize, u32, Option<u32>)> {
+    scan: &mut KeywordScan<'_>,
+) -> Option<Vec<KeywordMatch>> {
     if line.is_empty() || layer.is_empty() {
-        return Vec::new();
+        return Some(Vec::new());
     }
 
     // ASCII literals can also match Unicode case-fold equivalents (K/K and
@@ -1234,8 +1314,9 @@ fn keyword_layer_matches(
     };
     let regex_rules = || layer.regex_rules.iter().chain(unicode_rules);
     let mut regex_pending = regex_rules()
-        .map(|rule| pending_regex_match(rule, line, 0))
-        .collect::<Vec<_>>();
+        .map(|rule| pending_regex_match(rule, line, 0, scan))
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
     let next_literal = |cursor: usize| {
         layer
             .literal_automaton
@@ -1282,44 +1363,56 @@ fn keyword_layer_matches(
         }
         for (rule, pending) in regex_rules().zip(&mut regex_pending) {
             if pending.is_some_and(|candidate| candidate.start < cursor) {
-                *pending = pending_regex_match(rule, line, cursor);
+                *pending = pending_regex_match(rule, line, cursor, scan).ok()?;
             }
         }
     }
-    matches
+    Some(matches)
 }
 
 fn pending_regex_match(
     rule: &CompiledKeywordRule,
     line: &str,
-    cursor: usize,
-) -> Option<PendingKeywordMatch> {
-    find_next_non_empty_match(&rule.pattern, line, cursor).map(|(start, end)| PendingKeywordMatch {
-        start,
-        end,
-        color: rule.color,
-        background: rule.background,
-        priority: rule.priority,
-    })
+    mut cursor: usize,
+    scan: &mut KeywordScan<'_>,
+) -> Result<Option<PendingKeywordMatch>, ScanCancelled> {
+    while cursor < line.len() {
+        // Even a zero-width rule can require many separate VM invocations.
+        if rule.pattern.is_enhanced() && (scan.cancelled)() {
+            return Err(ScanCancelled);
+        }
+        match rule.pattern.scan_from(line, cursor) {
+            RegexScan::Match(range) if !range.is_empty() => {
+                return Ok(Some(PendingKeywordMatch {
+                    start: range.start,
+                    end: range.end,
+                    color: rule.color,
+                    background: rule.background,
+                    priority: rule.priority,
+                }));
+            }
+            RegexScan::Match(range) => {
+                cursor = next_char_boundary(line, range.start).unwrap_or(line.len());
+            }
+            RegexScan::NoMatch => break,
+            RegexScan::Limit => {
+                scan.limits_hit += 1;
+                break;
+            }
+        }
+    }
+    Ok(None)
 }
 
 pub(super) fn keyword_matches_compiled(
     line: &str,
     compiled: &[CompiledKeywordRule],
-) -> Vec<(usize, usize, u32, Option<u32>)> {
+) -> Vec<KeywordMatch> {
+    let mut never_cancel = || false;
+    let mut scan = KeywordScan::new(&mut never_cancel);
     let mut pending = compiled
         .iter()
-        .map(|rule| {
-            find_next_non_empty_match(&rule.pattern, line, 0).map(|(start, end)| {
-                PendingKeywordMatch {
-                    start,
-                    end,
-                    color: rule.color,
-                    background: rule.background,
-                    priority: rule.priority,
-                }
-            })
-        })
+        .map(|rule| pending_regex_match(rule, line, 0, &mut scan).unwrap())
         .collect::<Vec<_>>();
     let mut matches = Vec::new();
     let mut cursor = 0;
@@ -1327,16 +1420,7 @@ pub(super) fn keyword_matches_compiled(
     loop {
         for (rule, candidate) in compiled.iter().zip(pending.iter_mut()) {
             if candidate.is_some_and(|candidate| candidate.start < cursor) {
-                *candidate =
-                    find_next_non_empty_match(&rule.pattern, line, cursor).map(|(start, end)| {
-                        PendingKeywordMatch {
-                            start,
-                            end,
-                            color: rule.color,
-                            background: rule.background,
-                            priority: rule.priority,
-                        }
-                    });
+                *candidate = pending_regex_match(rule, line, cursor, &mut scan).unwrap();
             }
         }
 
@@ -1385,29 +1469,6 @@ fn keyword_match_is_better(candidate: PendingKeywordMatch, current: PendingKeywo
         || (candidate.start == current.start
             && candidate.end == current.end
             && candidate.priority < current.priority)
-}
-
-fn find_next_non_empty_match(
-    pattern: &CompiledPattern,
-    line: &str,
-    start: usize,
-) -> Option<(usize, usize)> {
-    let mut cursor = start;
-    while cursor < line.len() {
-        match pattern.scan_from(line, cursor) {
-            RegexScan::Match(range) => {
-                if range.end > range.start {
-                    return Some((range.start, range.end));
-                }
-                cursor = next_char_boundary(line, range.start)?;
-            }
-            RegexScan::NoMatch => return None,
-            // The enhanced engine gave up on this line. The rest of the line
-            // stays unhighlighted instead of blocking the scan.
-            RegexScan::Limit => return None,
-        }
-    }
-    None
 }
 
 fn next_char_boundary(line: &str, start: usize) -> Option<usize> {
@@ -2625,6 +2686,72 @@ mod tests {
     }
 
     #[test]
+    fn enhanced_limit_keeps_other_rules_and_later_lines() {
+        let rule = rule_with_options(&[r"(?:(?=a)a|aa)+$", "b"], true, false, true);
+        let highlighter = compile_terminal_keyword_highlighter(&[rule], Default::default());
+        let mut snapshot = TerminalScreen::new(65, 2).snapshot();
+        set_snapshot_row(&mut snapshot, 0, format!("{}b", "a".repeat(64)), 1);
+        set_snapshot_row(&mut snapshot, 1, "a".repeat(65), 2);
+        let (result, stats) =
+            super::precompute_terminal_keyword_highlights_for_ranges_with_stats_and_cancel(
+                &snapshot,
+                &highlighter,
+                None,
+                std::slice::from_ref(&(0..2)),
+                || false,
+            )
+            .unwrap();
+        assert_eq!(stats.regex_limits_hit, 1);
+        assert_eq!(result.range_count(), 2);
+    }
+
+    #[test]
+    fn cancellation_during_zero_width_scans_discards_the_whole_snapshot() {
+        let rule = rule_with_options(&[r"(?=a)"], true, false, true);
+        let highlighter = compile_terminal_keyword_highlighter(&[rule], Default::default());
+        let mut snapshot = TerminalScreen::new(20, 2).snapshot();
+        set_snapshot_row(&mut snapshot, 0, "a".repeat(20), 1);
+        let mut checks = 0;
+        let result = super::precompute_terminal_keyword_highlights_for_ranges_with_stats_and_cancel(
+            &snapshot,
+            &highlighter,
+            None,
+            std::slice::from_ref(&(0..1)),
+            || {
+                checks += 1;
+                checks == 4
+            },
+        );
+        assert!(result.is_none());
+        assert_eq!(checks, 4);
+    }
+
+    #[test]
+    fn sliced_precompute_resumes_without_rescanning_completed_rows() {
+        let rule = rule_with_options(&[r"a(?=b)"], true, false, true);
+        let highlighter = compile_terminal_keyword_highlighter(&[rule], Default::default());
+        let mut snapshot = TerminalScreen::new(20, 2).snapshot();
+        set_snapshot_row(&mut snapshot, 0, "ab", 1);
+        set_snapshot_row(&mut snapshot, 1, "abab", 2);
+        let range = 0..2;
+        let mut job = std::pin::pin!(super::precompute_keyword_rows(
+            &snapshot,
+            &highlighter,
+            None,
+            std::slice::from_ref(&range),
+            || false,
+            Some(std::time::Duration::ZERO)
+        ));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(job.as_mut().poll(&mut cx).is_pending());
+        let std::task::Poll::Ready(Some((result, stats))) = job.as_mut().poll(&mut cx) else {
+            panic!("second slice should finish the remaining row");
+        };
+        assert_eq!(result.range_count(), 3);
+        assert_eq!(stats.known_rows, 2);
+    }
+
+    #[test]
     fn pattern_lines_choose_longest_match_independently_of_line_order() {
         for (patterns, text, use_regex) in [
             ([r"10\.0\.0\.1", r"10\.0\.0\.10"], "10.0.0.10", true),
@@ -2646,7 +2773,12 @@ mod tests {
         let rule = rule_with_options(&["aa|aaaa"], false, false, true);
         let highlighter = compile_terminal_keyword_highlighter(&[rule], Default::default());
         assert_eq!(
-            super::keyword_layer_matches("aaaa", &highlighter.global),
+            super::keyword_layer_matches(
+                "aaaa",
+                &highlighter.global,
+                &mut super::KeywordScan::new(&mut || false)
+            )
+            .unwrap(),
             vec![(0, 2, 0xffffff, None), (2, 4, 0xffffff, None)]
         );
     }
