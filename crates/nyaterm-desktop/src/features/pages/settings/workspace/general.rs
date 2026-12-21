@@ -139,6 +139,27 @@ impl SettingsPanel {
                             .into_any_element(),
                             cx,
                         ))
+                        .when(crate::platform::launch_at_login_supported(), |this| {
+                            this.child(settings_search_item(
+                                "settings.launchAtLogin",
+                                settings_preference_toggle_row(
+                                    palette,
+                                    self.content_width,
+                                    t!("settings.launchAtLogin"),
+                                    None,
+                                    settings_switch(
+                                        palette,
+                                        "general-launch-at-login",
+                                        self.settings.summary().launch_at_login,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.set_launch_at_login(cx);
+                                        }),
+                                    ),
+                                )
+                                .into_any_element(),
+                                cx,
+                            ))
+                        })
                         .child(settings_search_item(
                             "settings.confirmOnClose",
                             settings_preference_toggle_row(

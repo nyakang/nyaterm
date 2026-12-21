@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useEffect, useRef} from 'react';
 import clsx from 'clsx';
 import Link from '@docusaurus/Link';
 import Translate, {translate} from '@docusaurus/Translate';
@@ -15,6 +15,27 @@ export default function DownloadButton(): React.ReactElement {
   const packages = release.status === 'ready' ? release.data.packages : {};
   const recommended = packages[platformKey];
   const className = clsx('button button--lg', styles.primary);
+  const menuRef = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    const close = (event: PointerEvent | KeyboardEvent) => {
+      const menu = menuRef.current;
+      if (!menu?.open) {
+        return;
+      }
+
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !menu.contains(event.target as Node)) {
+        menu.open = false;
+      }
+    };
+
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, []);
   const label = (
     <>
       <Translate>下载</Translate>
@@ -33,7 +54,7 @@ export default function DownloadButton(): React.ReactElement {
           {label}
         </Link>
       )}
-      <details className={styles.menu}>
+      <details ref={menuRef} className={styles.menu}>
         <summary className={styles.menuToggle} aria-label={translate({message: '选择下载平台'})}>
           <span />
         </summary>

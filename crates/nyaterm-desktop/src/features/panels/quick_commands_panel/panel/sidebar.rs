@@ -466,7 +466,7 @@ impl NyaTermApp {
                     this.open_rename_quick_command_category(rename_id.clone(), window, cx);
                 })),
             NyaMenuItem::action(t!("common.delete"))
-                .icon("icons/net/delete.svg")
+                .icon("icons/settings/trash.svg")
                 .danger()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_delete_quick_command_category_confirm(delete_id.clone(), window, cx);

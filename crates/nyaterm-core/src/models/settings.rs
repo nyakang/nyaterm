@@ -487,6 +487,10 @@ pub struct AppSettingsSummary {
     /// only applied on macOS and excluded from cloud-synced preferences.
     #[serde(default)]
     pub font_smoothing: bool,
+    #[serde(default)]
+    pub default_local_shell: String,
+    #[serde(default)]
+    pub default_local_shell_args: crate::secret::SecretString,
     pub x11_display: String,
     #[serde(default)]
     pub x11_mode: crate::x11::X11Mode,
@@ -744,6 +748,11 @@ pub struct AppSettingsSummary {
     /// When true, minimize hides the main window to the system tray (platform-dependent).
     #[serde(default)]
     pub minimize_to_tray: bool,
+    /// When true, register NyaTerm to launch after the current Windows user logs in.
+    /// This is a device-local preference and is ignored on platforms without a
+    /// native per-user login registration mechanism.
+    #[serde(default)]
+    pub launch_at_login: bool,
     pub confirm_on_close: bool,
     /// When true, saving a newly created connection starts it immediately.
     /// Editing an existing connection is unaffected. Defaults off so existing
@@ -930,6 +939,8 @@ impl Default for AppSettingsSummary {
             terminal_font_weight_bold: default_terminal_font_weight_bold(),
             bold_default_foreground: false,
             font_smoothing: false,
+            default_local_shell: String::new(),
+            default_local_shell_args: Default::default(),
             x11_display: String::new(),
             x11_mode: Default::default(),
             x11_clipboard: false,
@@ -1062,6 +1073,7 @@ impl Default for AppSettingsSummary {
             startup_targets: Vec::new(),
             startup_restore_window_layout: true,
             minimize_to_tray: false,
+            launch_at_login: false,
             confirm_on_close: true,
             open_new_connection_after_save: false,
             connection_type_layout: Default::default(),
@@ -1475,6 +1487,8 @@ mod tests {
 
         let summary: AppSettingsSummary =
             serde_json::from_str(json).expect("legacy summary deserializes");
+        assert!(summary.default_local_shell.is_empty());
+        assert!(summary.default_local_shell_args.is_empty());
         assert!(summary.terminal_bell_enabled);
         assert!(AppSettingsSummary::default().terminal_bell_enabled);
         assert!(summary.terminal_show_command_blocks);

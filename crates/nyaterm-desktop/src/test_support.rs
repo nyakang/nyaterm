@@ -296,6 +296,38 @@ fn synchronized_test_store_cannot_recreate_its_tree_after_cleanup() {
     );
 }
 
+/// GPUI readback uses straight-alpha BGRA. The PNG encoder expects RGBA.
+pub(crate) fn save_screenshot(
+    image: gpui::BgraImage,
+    path: impl AsRef<Path>,
+) -> image::ImageResult<()> {
+    let size = image.size();
+    let mut pixels = image.into_bytes();
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    image::save_buffer(
+        path,
+        &pixels,
+        size.width.0 as u32,
+        size.height.0 as u32,
+        image::ColorType::Rgba8,
+    )
+}
+
+#[test]
+fn screenshot_preserves_straight_alpha_and_swaps_red_and_blue() {
+    let dir = TestConfigDir::new("nyaterm-readback");
+    std::fs::create_dir_all(dir.path()).unwrap();
+    let path = dir.join("readback.png");
+    let image = gpui::BgraImage::from_bgra(1, 1, vec![32, 64, 128, 192]).unwrap();
+    save_screenshot(image, &path).unwrap();
+    assert_eq!(
+        image::open(path).unwrap().to_rgba8().as_raw(),
+        &[128, 64, 32, 192]
+    );
+}
+
 #[cfg(test)]
 mod gpui_cleanup_tests {
     use std::cell::Cell;

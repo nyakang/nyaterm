@@ -112,6 +112,9 @@ impl NyaTermApp {
             ConnectionEditorValidationError::AndroidHostInvalid => {
                 t!("android.errors.hostInvalid").into()
             }
+            ConnectionEditorValidationError::AndroidDirectoryNul => {
+                t!("android.errors.directoryNul").into()
+            }
             ConnectionEditorValidationError::AndroidDirectoryInvalid => {
                 t!("android.errors.directoryInvalid").into()
             }

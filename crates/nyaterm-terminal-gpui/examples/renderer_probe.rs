@@ -379,6 +379,12 @@ fn main() {
                 (screenshot_path.as_ref().map(|_| window.render_to_image().expect("native GPU readback")), window.scale_factor(), window.gpu_specs())
             }).unwrap();
             if let Some(image) = image {
+                let size = image.size();
+                let mut pixels = image.into_bytes();
+                for pixel in pixels.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
+                }
+                let image = image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, pixels).expect("tightly packed readback");
                 if ime_wallpaper.is_some() {
                     let sample = |x: f32, y: f32| image.get_pixel((x * actual_scale) as u32, (y * actual_scale) as u32);
                     // Beyond the two composed glyphs, the replaced area must

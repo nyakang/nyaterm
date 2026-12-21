@@ -10,19 +10,21 @@ import Translate, {translate} from '@docusaurus/Translate';
 
 import DownloadButton from '@site/src/components/Download';
 import FeatureShowcase, {type ShowcaseFeature} from '@site/src/components/FeatureShowcase';
+import Testimonials from '@site/src/components/Testimonials';
 
 import styles from './index.module.css';
 
 function HomepageHeader() {
   const {siteConfig} = useDocusaurusContext();
   const logoUrl = useBaseUrl('/img/logo.svg');
-  const productLight = useBaseUrl('/img/home/product-light.png');
-  const productDark = useBaseUrl('/img/home/product-dark.png');
+  const productLight = useBaseUrl('/img/home/product-light.webp');
+  const productDark = useBaseUrl('/img/home/product-dark.webp');
 
-  const badges = [
+  const protocols = [
     translate({message: 'SSH'}),
     translate({message: 'Local Shell'}),
     translate({message: 'Telnet / Serial'}),
+    translate({message: 'RDP / VNC'}),
     translate({message: 'SFTP'}),
     translate({message: 'WebDAV / S3'}),
   ];
@@ -32,18 +34,19 @@ function HomepageHeader() {
       <div className="container">
         <div className={styles.heroInner}>
           <div className={styles.heroCopy}>
-            <div className={styles.heroBrandRow}>
-              <img src={logoUrl} alt="NyaTerm Logo" className={styles.heroLogo} />
-              <div className={styles.heroBrandText}>
-                <Heading as="h1" className={styles.heroTitle}>
-                  {siteConfig.title}
-                </Heading>
-              </div>
-            </div>
-
-            <p className={styles.heroSubtitle}>
-              <Translate>用于 SSH、串口和本地命令行工作的桌面终端客户端。</Translate>
+            <p className={styles.heroBrandRow}>
+              <img src={logoUrl} alt="" className={styles.heroLogo} />
+              <span className={styles.heroBrandName}>{siteConfig.title}</span>
             </p>
+
+            <Heading as="h1" className={styles.heroTitle}>
+              <span>
+                <Translate id="home.hero.titleLead">SSH、串口和本地命令行</Translate>
+              </span>{' '}
+              <span>
+                <Translate id="home.hero.titleTail">一个桌面终端</Translate>
+              </span>
+            </Heading>
             <p className={styles.heroDescription}>
               <Translate>
                 NyaTerm 将终端会话、远程文件、认证信息、端口转发和配置备份放在同一个桌面应用中，适合日常开发、服务器维护和设备调试。
@@ -51,26 +54,22 @@ function HomepageHeader() {
             </p>
 
             <div className={styles.heroButtons}>
+              <DownloadButton />
               <Link
-                className={clsx('button button--lg', styles.primaryButton)}
+                className={clsx('button button--lg', styles.secondaryButton)}
                 to="/docs/getting-started/quick-start">
                 <Translate>快速开始</Translate>
               </Link>
-              <DownloadButton />
             </div>
-            <p className={styles.heroNotice}>
-              <Link to="/docs/getting-started/migration-v2">
-                <Translate id="home.migrationV2">1.x 升级到 2.0：便携版与 MSI 请先阅读手动迁移说明</Translate>
-              </Link>
-            </p>
+            <Link className={styles.heroNotice} to="/docs/getting-started/migration-v2">
+              <Translate id="home.migrationV2">1.x 升级到 2.0：便携版与 MSI 请先阅读手动迁移说明</Translate>
+            </Link>
 
-            <div className={styles.heroBadges}>
-              {badges.map((badge) => (
-                <span key={badge} className={styles.heroBadge}>
-                  {badge}
-                </span>
+            <ul className={styles.heroProtocols}>
+              {protocols.map((protocol) => (
+                <li key={protocol}>{protocol}</li>
               ))}
-            </div>
+            </ul>
           </div>
 
           <div className={styles.heroPreview}>
@@ -88,52 +87,118 @@ function HomepageHeader() {
   );
 }
 
+const capabilityIcons = {
+  monitor: <path d="M3 12h4l3-7 4 14 3-7h4" />,
+  desktop: (
+    <>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
+    </>
+  ),
+  assistant: (
+    <>
+      <path d="M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9z" />
+      <path d="M19 16v4M17 18h4" />
+    </>
+  ),
+  command: <path d="M13 3L5 13h6l-1 8 8-10h-6z" />,
+  script: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M7 9l3 3-3 3M13 15h4" />
+    </>
+  ),
+  translate: (
+    <>
+      <path d="M4 6h9M8.5 4v2M11 6c-.6 3.2-2.8 5.8-6 7.5M6.5 9.5c1 1.8 2.6 3.2 4.5 4" />
+      <path d="M13 20l4-9 4 9M14.5 17h5" />
+    </>
+  ),
+  import: (
+    <>
+      <path d="M12 3v11M8 10l4 4 4-4" />
+      <path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" />
+    </>
+  ),
+  plugin: (
+    <>
+      <rect x="4" y="4" width="6" height="6" rx="1" />
+      <rect x="4" y="14" width="6" height="6" rx="1" />
+      <rect x="14" y="14" width="6" height="6" rx="1" />
+      <path d="M17 4v6M14 7h6" />
+    </>
+  ),
+};
+
+type Capability = {
+  icon: keyof typeof capabilityIcons;
+  title: string;
+  description: string;
+  to: string;
+};
+
+function CapabilityText({capability}: {capability: Capability}) {
+  return (
+    <>
+      <span className={styles.capabilityIcon}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          {capabilityIcons[capability.icon]}
+        </svg>
+      </span>
+      <Heading as="h3" className={styles.capabilityTitle}>
+        {capability.title}
+      </Heading>
+      <p className={styles.capabilityDescription}>{capability.description}</p>
+    </>
+  );
+}
+
 function CapabilitySection() {
-  const capabilities = [
+  const capabilities: Capability[] = [
     {
-      tag: 'RDP · VNC',
-      title: translate({message: '远程桌面'}),
-      description: translate({message: '连接 Windows 主机和提供 RFB 服务的图形桌面，与终端共用标签页、分屏和已保存连接。'}),
-      to: '/docs/guide/rdp',
-    },
-    {
-      tag: 'Monitor',
+      icon: 'monitor',
       title: translate({message: '远程主机监控'}),
       description: translate({message: '在 SSH 会话旁查看资源、NVIDIA GPU、Ascend NPU、进程和容器。'}),
       to: '/docs/guide/remote-monitoring',
     },
     {
-      tag: 'AI',
+      icon: 'desktop',
+      title: translate({message: '远程桌面'}),
+      description: translate({message: '连接 Windows 主机和提供 RFB 服务的图形桌面，与终端共用标签页、分屏和已保存连接。'}),
+      to: '/docs/guide/rdp',
+    },
+    {
+      icon: 'assistant',
       title: translate({message: 'AI 助手'}),
       description: translate({message: '从终端上下文、选中文本或文件操作发起请求，提供 Ask 和 Agent 两种模式。'}),
       to: '/docs/guide/ai-assistant',
     },
     {
-      tag: 'Commands',
+      icon: 'command',
       title: translate({message: '快捷命令'}),
       description: translate({message: '把常用命令保存成可复用动作，快速发送到当前终端。'}),
       to: '/docs/guide/quick-commands',
     },
     {
-      tag: 'NyaScript',
+      icon: 'script',
       title: translate({message: '终端自动化'}),
       description: translate({message: '用 NyaScript 调用连接、终端和凭据，运行交互式任务。'}),
       to: '/docs/guide/nyascript',
     },
     {
-      tag: 'Translate',
+      icon: 'translate',
       title: translate({message: '终端内翻译'}),
       description: translate({message: '选中日志、报错或命令说明，用内置的多个翻译引擎直接翻译。'}),
       to: '/docs/guide/translation',
     },
     {
-      tag: 'Import',
+      icon: 'import',
       title: translate({message: '会话导入'}),
       description: translate({message: '从 Xshell、MobaXterm、WindTerm、SecureCRT、FinalShell 和 Termius 导入已有会话。'}),
       to: '/docs/guide/ssh-connection',
     },
     {
-      tag: 'Plugins',
+      icon: 'plugin',
       title: translate({message: '插件与组件'}),
       description: translate({message: '按需安装远程桌面、Android、X11 等原生组件，并支持 WASM 扩展。'}),
       to: '/plugins',
@@ -155,63 +220,9 @@ function CapabilitySection() {
         <div className={styles.capabilityGrid}>
           {capabilities.map((capability) => (
             <Link key={capability.to} className={styles.capabilityCard} to={capability.to}>
-              <span className={styles.capabilityTag}>{capability.tag}</span>
-              <Heading as="h3" className={styles.capabilityTitle}>
-                {capability.title}
-              </Heading>
-              <p className={styles.capabilityDescription}>{capability.description}</p>
+              <CapabilityText capability={capability} />
             </Link>
           ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function AppearanceSection() {
-  const coverLight = useBaseUrl('/img/home/cover-light.png');
-  const coverDark = useBaseUrl('/img/home/cover-dark.png');
-  const title = translate({message: '用背景图定制主窗口氛围'});
-
-  const bullets = [
-    translate({message: '使用本地图片作为主窗口的 Background Image'}),
-    translate({message: '通过 cover、contain、stretch 和 tile 控制图片铺法'}),
-    translate({message: '分别调整 Image Opacity 和 Background Content Opacity'}),
-  ];
-
-  return (
-    <section className={clsx(styles.section, styles.sectionTinted)}>
-      <div className="container">
-        <div className={styles.appearance}>
-          <div className={styles.appearanceShot}>
-            <ThemedImage
-              sources={{light: coverLight, dark: coverDark}}
-              alt={title}
-              width={1920}
-              height={1030}
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-          <div>
-            <span className={styles.sectionEyebrow}>
-              <Translate>外观</Translate>
-            </span>
-            <Heading as="h2" className={styles.appearanceTitle}>
-              {title}
-            </Heading>
-            <p className={styles.sectionDescription}>
-              <Translate>主窗口支持本地背景图，可在保留面板可读性的同时营造更个性化的工作区视觉效果。</Translate>
-            </p>
-            <ul className={styles.appearanceList}>
-              {bullets.map((bullet) => (
-                <li key={bullet}>{bullet}</li>
-              ))}
-            </ul>
-            <Link className={styles.inlineLink} to="/docs/guide/themes">
-              <Translate>查看主题与外观</Translate>
-            </Link>
-          </div>
         </div>
       </div>
     </section>
@@ -271,7 +282,7 @@ function FaqSection() {
   ];
 
   return (
-    <section className={styles.section}>
+    <section className={clsx(styles.section, styles.sectionTinted)}>
       <div className="container">
         <div className={styles.sectionHeading}>
           <Heading as="h2" className={styles.sectionTitle}>
@@ -301,50 +312,17 @@ function FaqSection() {
   );
 }
 
-function JourneySection() {
-  const steps = [
-    {
-      title: translate({message: '安装并建立第一个连接'}),
-      description: translate({message: '了解安装方式、创建连接和进入工作区的基本流程。'}),
-      to: '/docs/getting-started/quick-start',
-      label: translate({message: '查看快速开始'}),
-    },
-    {
-      title: translate({message: '按功能查阅使用说明'}),
-      description: translate({message: '查看 SSH、RDP/VNC、SFTP、终端操作、AI 助手、OTP、代理和云同步的具体用法。'}),
-      to: '/docs/',
-      label: translate({message: '查看文档'}),
-    },
-    {
-      title: translate({message: '查看版本变化'}),
-      description: translate({message: '了解各版本新增功能、行为调整和需要注意的兼容性变化。'}),
-      to: '/changelog',
-      label: translate({message: '查看更新记录'}),
-    },
-  ];
-
+function TestimonialSection() {
   return (
-    <section className={clsx(styles.section, styles.sectionTinted)}>
+    <section className={styles.section}>
       <div className="container">
         <div className={styles.sectionHeading}>
           <Heading as="h2" className={styles.sectionTitle}>
-            <Translate>继续了解 NyaTerm</Translate>
+            <Translate>他们这么说</Translate>
           </Heading>
         </div>
 
-        <div className={styles.journeyGrid}>
-          {steps.map((step) => (
-            <article key={step.title} className={styles.journeyCard}>
-              <Heading as="h3" className={styles.journeyTitle}>
-                {step.title}
-              </Heading>
-              <p className={styles.journeyDescription}>{step.description}</p>
-              <Link className={styles.inlineLink} to={step.to}>
-                {step.label}
-              </Link>
-            </article>
-          ))}
-        </div>
+        <Testimonials />
       </div>
     </section>
   );
@@ -427,9 +405,8 @@ export default function Home(): React.ReactElement {
       <main>
         <FeatureShowcase id="features" heading={translate({message: '功能展示'})} features={features} />
         <CapabilitySection />
-        <AppearanceSection />
         <FaqSection />
-        <JourneySection />
+        <TestimonialSection />
       </main>
     </Layout>
   );

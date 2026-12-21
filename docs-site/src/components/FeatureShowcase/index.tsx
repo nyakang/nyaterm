@@ -1,6 +1,3 @@
-// Adapted from Motty (https://github.com/t8y2/motty), Copyright 2026 Motty
-// contributors, licensed under Apache-2.0; modified for NyaTerm.
-
 import React, {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 import clsx from 'clsx';
 import Heading from '@theme/Heading';

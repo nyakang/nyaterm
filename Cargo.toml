@@ -56,7 +56,7 @@ resolver = "3"
 exclude = ["temp", "examples/plugins/guests"]
 
 [workspace.package]
-version = "2.1.5"
+version = "2.1.6"
 edition = "2024"
 authors = ["Kang"]
 license = "Apache-2.0"
@@ -67,7 +67,7 @@ nyaterm-et = { path = "crates/nyaterm-et" }
 nyaterm-mosh = { path = "crates/nyaterm-mosh" }
 nyaterm-browser = { path = "crates/nyaterm-browser" }
 nyaterm-x11 = { path = "crates/nyaterm-x11" }
-nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "6b013d7cb421fac8c9363e4af07b52d30f08f6bb" }
+nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "5ee34927b306d0141d6ca91b5eb9f1bb67df86ab" }
 agent-client-protocol = { version = "=5.5.1", features = ["unstable_auth_status"] }
 blocking = "1"
 nyaterm-remote-monitor-gpui = { path = "crates/nyaterm-remote-monitor-gpui" }
@@ -103,16 +103,17 @@ encoding_rs = "0.8"
 flate2 = "1.1"
 fancy-regex = "0.21"
 futures = "0.3"
+mio = { version = "1", features = ["net", "os-poll"] }
 genai = { version = "=0.7.3", default-features = false, features = ["rustls-tls", "system-proxy"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "stream", "socks", "system-proxy"] }
 same-file = "1"
 tempfile = "3"
 glob = "0.3.4"
-gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "479d46bf8272153646a8c8aad76990e31e9567a6" }
-gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "12870fd6d8860173f957947a88a1f610af2f2f11" }
-gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "12870fd6d8860173f957947a88a1f610af2f2f11" }
-gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "12870fd6d8860173f957947a88a1f610af2f2f11" }
-gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "479d46bf8272153646a8c8aad76990e31e9567a6" }
+gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "ab8c47c1b14a9fd56fb1b8add297ac75a43b7276" }
+gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "8182b6dc545d200e68d59df420492fd64d47946e" }
+gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "8182b6dc545d200e68d59df420492fd64d47946e" }
+gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "8182b6dc545d200e68d59df420492fd64d47946e" }
+gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "ab8c47c1b14a9fd56fb1b8add297ac75a43b7276" }
 # Pure-Rust, `#![forbid(unsafe)]` PDF rasterizer (MIT OR Apache-2.0). Pinned
 # exactly: the crate is pre-1.0 and explicitly experimental, so a caret range
 # could pull in a breaking 0.8 without review. `embed-fonts` bundles the 14
@@ -164,7 +165,7 @@ rmcp = "=3.1.4"
 rustls = { version = "0.23.43", default-features = false, features = ["aws_lc_rs", "std"] }
 rustls-native-certs = "0.8.4"
 tokio-rustls = "0.26.5"
-russh = { git = "https://github.com/nyakang/russh", rev = "4e622284c33c9f66d7537de64f381c317c09d76b", features = ["des", "dsa"] }
+russh = { git = "https://github.com/nyakang/russh", rev = "59e47e36df512753b17d11683b2d131c76391f81", features = ["des", "dsa"] }
 russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "47b921570c0342f5de5b8094fe0ab6a3f01f87e5" }
 rusty-leveldb = "4.0"
 rust-embed = { version = "8.11", features = ["include-exclude", "debug-embed"] }
@@ -192,7 +193,7 @@ tracing-appender = "0.2.4"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # Test-only. Feature set must mirror gpui's own usvg dependency (default-features
 # = false) so asset tests cannot pass under capabilities the app does not build.
-usvg = { version = "0.49", default-features = false }
+usvg = { version = "0.51", default-features = false, features = ["svgz"] }
 url = "=2.5.8"
 unicode-normalization = "0.1"
 unicode-segmentation = "1.12"
@@ -255,6 +256,6 @@ codegen-units = 16
 opt-level = 1
 
 [patch.crates-io]
-ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "7d6fba6714fe8ad6e0109d5843a79fbd80b5b467" }
+ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "525d856d6259af253a35f0c66af7a72a73106a68" }
 suppaftp = { git = "https://github.com/nyakang/suppaftp", rev = "8d8ea39d79579b80111f2050aff17dcbce02b303" }
 alacritty_terminal = { git = "https://github.com/nyakang/alacritty", rev = "df680099a3843f3878ca173648e2e99cb665d166" }

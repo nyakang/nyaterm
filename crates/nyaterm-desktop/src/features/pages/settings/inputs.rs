@@ -379,6 +379,18 @@ impl NyaTermApp {
     fn ensure_terminal_inputs(&mut self, cx: &mut Context<Self>) {
         let summary = self.settings.summary().clone();
         self.ensure_text_input(
+            "settings.terminal.local-shell",
+            &summary.default_local_shell,
+            TextInputSetup::placeholder(t!("dialog.shellPathPlaceholder")),
+            cx,
+        );
+        self.ensure_text_input(
+            "settings.terminal.local-shell-args",
+            summary.default_local_shell_args.expose_secret(),
+            TextInputSetup::placeholder(t!("dialog.shellArgsPlaceholder")),
+            cx,
+        );
+        self.ensure_text_input(
             "settings.terminal.x11-display",
             &summary.x11_display,
             TextInputSetup::placeholder(t!("settings.x11DisplayPlaceholder")),

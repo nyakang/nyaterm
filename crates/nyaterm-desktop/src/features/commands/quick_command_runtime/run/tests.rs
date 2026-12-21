@@ -18,6 +18,7 @@ fn command_with_execution_mode(execution_mode: Option<&str>) -> QuickCommand {
         id: "command-1".to_string(),
         label: "Command".to_string(),
         command: "pwd".to_string(),
+        shortcut: None,
         category_id: None,
         description: None,
         color_tag: None,

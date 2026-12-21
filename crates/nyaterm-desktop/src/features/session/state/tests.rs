@@ -1378,12 +1378,27 @@ fn no_totp_clock_without_a_code_on_screen() {
     );
 }
 
+#[test]
+fn password_change_only_accepts_matching_nonempty_responses() {
+    let mut state = totp_prompt_for_test(30);
+    state.request.password_change = true;
+    state.responses = vec![String::new(); 2];
+    assert!(!state.can_submit());
+    state.responses[0] = "fixture".into();
+    state.responses[1] = "different".into();
+    assert!(!state.can_submit());
+    state.responses[1] = "fixture".into();
+    assert!(state.can_submit());
+}
+
 fn totp_prompt_for_test(period: u64) -> KeyboardInteractivePromptState {
     let (response_tx, _response_rx) = mpsc::channel();
     // The receiver is dropped, which is fine: these tests never send a response.
     KeyboardInteractivePromptState {
         id: "keyboard-totp".to_string(),
         request: SshKeyboardInteractiveRequest {
+            server: Default::default(),
+            password_change: false,
             host: "example.test".to_string(),
             port: 22,
             username: "nya".to_string(),
@@ -1418,6 +1433,8 @@ fn otp_missing_entry_preserves_manual_timing_but_clears_refresh_timing() {
     prompts.activate_keyboard_interactive(KeyboardInteractivePromptState {
         id: "keyboard-1".to_string(),
         request: SshKeyboardInteractiveRequest {
+            server: Default::default(),
+            password_change: false,
             host: "example.test".to_string(),
             port: 22,
             username: "nya".to_string(),

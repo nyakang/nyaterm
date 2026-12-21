@@ -70,6 +70,7 @@ class RustTestRunnerTests(unittest.TestCase):
     def test_cargo_failures_are_classified_without_publishing_panic_details(self):
         log = ("test one ... FAILED\ntest two ... FAILED\n"
                "---- one stdout ----\nassertion failed: private-data\n"
+               "test cases::timeout ... ok\n"
                "---- two stdout ----\nwire read timeout for target 2\n")
         self.assertEqual(test_rust.test_failures(log, None), [
             {"name": "one", "kind": "assertion"}, {"name": "two", "kind": "timeout"}])

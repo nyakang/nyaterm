@@ -2,7 +2,9 @@ use crate::features::NyaTermApp;
 use crate::features::remote_desktop::state::frame_source::RemoteDesktopFrameSource;
 use crate::models::SessionLaunchConfig;
 use gpui::{ClipboardItem, Context, Window};
-use nyaterm_remote_desktop::spice::protocol::{SpiceControl, SpiceErrorKind, SpiceSessionState};
+use nyaterm_remote_desktop::spice::protocol::{
+    SpiceControl, SpiceErrorKind, SpiceInput, SpiceSessionState,
+};
 use nyaterm_remote_desktop::spice::session::SpiceEvent;
 use nyaterm_remote_desktop::{ClipboardOrigin, RemoteDesktopViewState};
 
@@ -216,12 +218,34 @@ impl NyaTermApp {
         };
         match control {
             SpiceControl::State { state } => {
-                session.state = match state {
+                if state != SpiceSessionState::Connected {
+                    session.keys = Default::default();
+                    session.modifiers = Default::default();
+                    session.pending_pointer = None;
+                    session.last_pointer = None;
+                    session.wheel_remainder_x = 0.0;
+                    session.wheel_remainder_y = 0.0;
+                    if let Some(spice) = session.spice.as_mut() {
+                        spice.capabilities_ready = false;
+                    }
+                    if let Some(capture) = self.remote_desktop.spice_pointer_capture.as_mut()
+                        && capture.session_id == id
+                    {
+                        capture.release_requested = true;
+                    }
+                    let _ = self.remote_desktop.spice_manager.send(
+                        id,
+                        SpiceControl::Input {
+                            events: vec![SpiceInput::ReleaseAll],
+                        },
+                    );
+                }
+                session.set_state(match state {
                     SpiceSessionState::Connecting => RemoteDesktopViewState::Connecting,
                     SpiceSessionState::Connected => RemoteDesktopViewState::Connected,
                     SpiceSessionState::Migrating => RemoteDesktopViewState::Reconnecting,
                     SpiceSessionState::Disconnected => RemoteDesktopViewState::Disconnected,
-                };
+                });
                 if let Some(metadata) = self.session.metadata_mut(id) {
                     metadata.disconnected = state == SpiceSessionState::Disconnected;
                 }
@@ -236,7 +260,26 @@ impl NyaTermApp {
             }
             SpiceControl::Capabilities { capabilities } => {
                 if let Some(spice) = session.spice.as_mut() {
-                    spice.capabilities = capabilities;
+                    let mode_changed = spice.apply_capabilities(capabilities);
+                    if mode_changed {
+                        session.keys = Default::default();
+                        session.modifiers = Default::default();
+                        session.pending_pointer = None;
+                        session.last_pointer = None;
+                        session.wheel_remainder_x = 0.0;
+                        session.wheel_remainder_y = 0.0;
+                        if let Some(capture) = self.remote_desktop.spice_pointer_capture.as_mut()
+                            && capture.session_id == id
+                        {
+                            capture.release_requested = true;
+                        }
+                        let _ = self.remote_desktop.spice_manager.send(
+                            id,
+                            SpiceControl::Input {
+                                events: vec![SpiceInput::ReleaseAll],
+                            },
+                        );
+                    }
                 }
                 cx.notify();
             }
@@ -338,9 +381,25 @@ impl NyaTermApp {
         let Some(session) = self.remote_desktop.sessions.get_mut(id) else {
             return;
         };
+        if let Some(capture) = self.remote_desktop.spice_pointer_capture.as_mut()
+            && capture.session_id == id
+        {
+            capture.release_requested = true;
+        }
         session.keys = Default::default();
+        session.modifiers = Default::default();
         session.pending_pointer = None;
+        session.last_pointer = None;
+        session.wheel_remainder_x = 0.0;
+        session.wheel_remainder_y = 0.0;
+        let _ = self.remote_desktop.spice_manager.send(
+            id,
+            SpiceControl::Input {
+                events: vec![SpiceInput::ReleaseAll],
+            },
+        );
         if let Some(spice) = session.spice.as_mut() {
+            spice.capabilities_ready = false;
             spice.fail_transfer();
         }
         session.error = Some(super::spice_error(error));
@@ -354,9 +413,9 @@ impl NyaTermApp {
                 std::time::Instant::now()
                     + std::time::Duration::from_secs(1 << session.reconnect_attempts.min(5)),
             );
-            session.state = RemoteDesktopViewState::Reconnecting;
+            session.set_state(RemoteDesktopViewState::Reconnecting);
         } else {
-            session.state = RemoteDesktopViewState::Failed;
+            session.set_state(RemoteDesktopViewState::Failed);
         }
         if let Some(metadata) = self.session.metadata_mut(id) {
             metadata.disconnected = true;

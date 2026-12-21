@@ -16,7 +16,6 @@ use nyaterm_ui::{NyaScrollable, NyaSearchInput, NyaTooltip};
 use crate::features::NyaTermApp;
 use crate::features::capability_runtime::approvals::NativeCapabilityApproval;
 use crate::features::formatting::{group_ai_sessions_by_date, short_id};
-use crate::features::text_inputs::TextInputSetup;
 use crate::features::view_widgets::tab_menu_separator;
 use crate::models::{AiDetectedErrorState, SettingsTab};
 use crate::theme::ThemePalette;
@@ -825,14 +824,12 @@ impl AiPanel {
     ) -> impl IntoElement {
         let content = div()
             .min_w_0()
-            .flex_1()
             .flex()
             .items_center()
             .gap_1()
             .child(
                 div()
                     .min_w_0()
-                    .flex_1()
                     .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_ellipsis()
                     .child(snapshot.model_label.clone()),
@@ -843,7 +840,7 @@ impl AiPanel {
                     .flex_none()
                     .path("icons/chevron-down.svg"),
             );
-        div().min_w_0().flex_1().relative().child(
+        div().ml_auto().min_w_0().max_w(px(280.)).child(
             div()
                 .debug_selector(|| "ai-model-control".to_string())
                 .h(px(28.))
@@ -855,26 +852,12 @@ impl AiPanel {
                         .variant(nyaterm_ui::NyaButtonVariant::Ghost)
                         .small()
                         .height(px(28.))
-                        .full_width()
+                        .compact()
                         .content(content)
                         .tooltip(snapshot.model_label.clone())
                         .on_click(cx.listener(|panel, _, window, cx| {
                             panel.with_app(cx, |app, cx| {
-                                let selected_index = app.ai_selected_model_index();
-                                if app.ai.toggle_discovery_menu(selected_index) {
-                                    app.reset_text_input("ai.model-search", "", cx);
-                                    let field = app.text_input(
-                                        "ai.model-search",
-                                        "",
-                                        TextInputSetup::placeholder(t!("ai.searchModels")),
-                                        cx,
-                                    );
-                                    if !app.ai_enabled_models().is_empty() {
-                                        window.focus(&field.read(cx).focus_handle(), cx);
-                                    }
-                                } else {
-                                    app.focus_text_input_if_present("ai.chat.prompt", window, cx);
-                                }
+                                app.toggle_ai_model_picker(window, cx);
                             });
                         })),
                 ),
@@ -893,14 +876,7 @@ impl AiPanel {
             .id("ai-model-menu")
             .debug_selector(|| "ai-model-menu".to_string())
             .occlude()
-            .absolute()
-            // Anchor to the composer shell, independently of the model label
-            // shrinking between the other toolbar controls.
-            .right(px(8.))
-            .bottom(gpui::relative(1.))
-            .mb_1()
-            .when(self.layout.is_compact(), |menu| menu.left(px(8.)))
-            .when(!self.layout.is_compact(), |menu| menu.w(px(260.)))
+            .w_full()
             .max_h(self.picker_height())
             .overflow_hidden()
             .rounded_md()
@@ -915,8 +891,8 @@ impl AiPanel {
                 if event.button == MouseButton::Left
                     && !panel
                         .composer_layout
-                        .toolbar_bounds
-                        .is_some_and(|bounds| bounds.contains(&event.position))
+                        .toolbar
+                        .is_some_and(|toolbar| toolbar.bounds().contains(&event.position))
                 {
                     // A toolbar click owns the toggle/transition; dismissing on
                     // mouse-down would reopen the same menu on the later click.
@@ -978,10 +954,16 @@ impl AiPanel {
                     .child(model_search_input),
             );
         }
+        let show_reasoning = snapshot.selected_model_exists
+            && !snapshot.external_agent
+            && snapshot.reasoning_choices.len() > 1;
+        if show_reasoning {
+            menu = menu.child(self.ai_reasoning_selector(snapshot, cx));
+        }
         let mut rows = div()
             .id(SharedString::from("ai-model-choice-list"))
             .min_h_0()
-            .max_h((self.picker_height() - px(48.)).max(px(28.)))
+            .max_h((self.picker_height() - px(if show_reasoning { 76. } else { 48. })).max(px(28.)))
             .overflow_y_scroll()
             .track_scroll(&self.model_scroll)
             .flex()
@@ -1251,18 +1233,11 @@ impl AiPanel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = snapshot.chrome.palette;
-        // Opens upward from the composer's execution chip and stays inside the
-        // panel: a fixed width at the trailing edge, both edges when compact.
         div()
             .id(SharedString::from("ai-execution-mode-menu"))
             .debug_selector(|| "ai-execution-mode-menu".to_string())
             .occlude()
-            .absolute()
-            .bottom(gpui::relative(1.))
-            .mb_1()
-            .right(px(8.))
-            .when(self.layout.is_compact(), |menu| menu.left(px(8.)))
-            .when(!self.layout.is_compact(), |menu| menu.w(px(260.)))
+            .w_full()
             .rounded_md()
             .border_1()
             .border_color(rgb(palette.border))
@@ -1275,8 +1250,8 @@ impl AiPanel {
                 if event.button == MouseButton::Left
                     && !panel
                         .composer_layout
-                        .toolbar_bounds
-                        .is_some_and(|bounds| bounds.contains(&event.position))
+                        .toolbar
+                        .is_some_and(|toolbar| toolbar.bounds().contains(&event.position))
                 {
                     // A toolbar click owns the toggle/transition; dismissing on
                     // mouse-down would reopen the same menu on the later click.

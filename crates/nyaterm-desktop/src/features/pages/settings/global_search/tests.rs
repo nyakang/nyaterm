@@ -19,6 +19,24 @@ fn search_matches_names_in_chinese_and_english_and_requires_every_word() {
 }
 
 #[test]
+fn terminal_settings_remain_searchable_by_examples_omitted_from_captions() {
+    nyaterm_i18n::preload().expect("catalog");
+    let entries = build_index("zh-CN", &nyaterm_core::AppSettingsSummary::default());
+    for (query, key) in [
+        ("HH:mm:ss", "settings.timestampFormat"),
+        ("host:port", "settings.actionLinks"),
+        ("docker ps", "settings.lineRoleHighlighting"),
+    ] {
+        assert!(
+            find(&entries, query)
+                .into_iter()
+                .any(|index| entries[index].id.key == key),
+            "{query} should find {key}"
+        );
+    }
+}
+
+#[test]
 fn font_rendering_search_entries_are_only_available_on_macos() {
     nyaterm_i18n::preload().expect("catalog");
     let entries = build_index("en", &nyaterm_core::AppSettingsSummary::default());

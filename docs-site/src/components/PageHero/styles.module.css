@@ -21,7 +21,6 @@
   display: inline-block;
   margin-bottom: 0.75rem;
   color: var(--ifm-color-primary);
-  font-family: var(--ifm-font-family-monospace);
   font-size: 0.8rem;
   font-weight: 700;
 }
@@ -38,7 +37,7 @@
   max-width: 42rem;
   color: var(--ifm-color-emphasis-700);
   line-height: 1.75;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 .actions {

@@ -3664,6 +3664,7 @@ fn save_general_and_diagnostics_settings_roundtrip() {
     summary.startup_mode = nyaterm_core::models::startup::StartupMode::LastSession;
     summary.startup_restore_window_layout = false;
     summary.minimize_to_tray = true;
+    summary.launch_at_login = true;
     summary.confirm_on_close = false;
     summary.open_new_connection_after_save = true;
     summary.language = "zh-CN".to_string();
@@ -3671,6 +3672,7 @@ fn save_general_and_diagnostics_settings_roundtrip() {
     assert!(saved.startup_mode.restores_last_session());
     assert!(!saved.startup_restore_window_layout);
     assert!(saved.minimize_to_tray);
+    assert!(saved.launch_at_login);
     assert!(!saved.confirm_on_close);
     assert!(saved.open_new_connection_after_save);
     assert_eq!(saved.language, "zh-CN");
@@ -3689,6 +3691,10 @@ fn save_general_and_diagnostics_settings_roundtrip() {
     let raw = store.load_settings_value().expect("raw");
     assert_eq!(
         raw["general"]["minimize_to_tray"],
+        serde_json::Value::Bool(true)
+    );
+    assert_eq!(
+        raw["general"]["launch_at_login"],
         serde_json::Value::Bool(true)
     );
     assert_eq!(
@@ -6916,6 +6922,7 @@ fn quick_commands_round_trip_and_upsert_preserves_created_use_count() {
                 id: "cmd-1".to_string(),
                 label: "List".to_string(),
                 command: "ls -la".to_string(),
+                shortcut: None,
                 category_id: Some("cat-shell".to_string()),
                 description: Some("List files".to_string()),
                 color_tag: Some("blue".to_string()),
@@ -6951,6 +6958,7 @@ fn quick_commands_round_trip_and_upsert_preserves_created_use_count() {
                 id: "cmd-1".to_string(),
                 label: "List all".to_string(),
                 command: "ls -lah".to_string(),
+                shortcut: None,
                 category_id: Some("cat-shell".to_string()),
                 description: None,
                 color_tag: Some("green".to_string()),
@@ -7064,6 +7072,7 @@ fn quick_commands_export_matches_tauri_json_shape() {
             id: "cmd-1".to_string(),
             label: "List".to_string(),
             command: "ls -la".to_string(),
+            shortcut: None,
             category_id: Some("cat-shell".to_string()),
             description: Some("List files".to_string()),
             color_tag: Some("blue".to_string()),

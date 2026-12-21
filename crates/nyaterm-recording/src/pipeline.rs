@@ -819,20 +819,32 @@ fn run_recording_writer(
     let mut last_flush = Instant::now();
     let mut last_status = Instant::now();
     loop {
-        if last_flush.elapsed() >= FLUSH_INTERVAL {
-            manager.flush_recordings();
+        // Every start/rekey publishes a status, and stop removes it. With no
+        // recordings there is no status or flush deadline to service.
+        let command = if publisher.sent.is_empty() {
+            let Ok(command) = receiver.recv() else { break };
             last_flush = Instant::now();
-        }
-        if last_status.elapsed() >= STATUS_INTERVAL {
-            for status in manager.list_recording_statuses() {
-                publisher.status(&manager, &handle, &status.session_id, false);
+            last_status = last_flush;
+            command
+        } else {
+            if last_flush.elapsed() >= FLUSH_INTERVAL {
+                manager.flush_recordings();
+                last_flush = Instant::now();
             }
-            last_status = Instant::now();
-        }
-        let command = match receiver.recv_timeout(STATUS_INTERVAL) {
-            Ok(command) => command,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(_) => break,
+            if last_status.elapsed() >= STATUS_INTERVAL {
+                for status in manager.list_recording_statuses() {
+                    publisher.status(&manager, &handle, &status.session_id, false);
+                }
+                last_status = Instant::now();
+            }
+            let timeout = STATUS_INTERVAL
+                .saturating_sub(last_status.elapsed())
+                .min(FLUSH_INTERVAL.saturating_sub(last_flush.elapsed()));
+            match receiver.recv_timeout(timeout) {
+                Ok(command) => command,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => break,
+            }
         };
         match command {
             RecordingWriteCommand::Execution { session_id, event } => {

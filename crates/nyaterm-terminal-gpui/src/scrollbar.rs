@@ -113,6 +113,18 @@ pub fn terminal_scrollbar_thumb_color(palette: nyaterm_ui::ThemePalette, _active
     palette.scroll_thumb
 }
 
+fn thumb_rgba(color: u32, active: bool, hovered: bool) -> u32 {
+    // Preserve the theme's contrast direction on both dark and light tracks.
+    let alpha = if hovered {
+        0xe8
+    } else if active {
+        0xd0
+    } else {
+        0x90
+    };
+    (color << 8) | alpha
+}
+
 pub fn terminal_scrollbar_thumb_element(
     id: SharedString,
     metrics: TerminalScrollbarMetrics,
@@ -133,12 +145,10 @@ pub fn terminal_scrollbar_thumb_element(
         .top(px(metrics.thumb_top))
         .w(px(width))
         .h(px(metrics.thumb_height))
-        .bg(rgba(
-            (color << 8) | if dragging || active { 0xa8 } else { 0x68 },
-        ))
+        .bg(rgba(thumb_rgba(color, dragging || active, false)))
         .hover(move |this| {
             this.w(px(TERMINAL_SCROLLBAR_THUMB_ACTIVE_WIDTH))
-                .bg(rgba((color << 8) | 0xc0))
+                .bg(rgba(thumb_rgba(color, active, true)))
         })
 }
 
@@ -266,7 +276,32 @@ mod tests {
         TerminalOverviewMarker, TerminalOverviewMarkerKind, TerminalScrollbarInput,
         terminal_overview_marker_buckets, terminal_scroll_offset_from_pointer,
         terminal_scrollbar_grab_offset_for_pointer, terminal_scrollbar_metrics,
+        terminal_scrollbar_thumb_color, thumb_rgba,
     };
+
+    #[test]
+    fn thumb_keeps_theme_color_and_increases_opacity_with_interaction() {
+        for id in [
+            "github-dark",
+            "github-light",
+            "nya-modern-dark",
+            "nya-modern-light",
+        ] {
+            let palette = nyaterm_ui::theme_palette(id);
+            for (active, hovered, alpha) in [
+                (false, false, 0x90),
+                (true, false, 0xd0),
+                (false, true, 0xe8),
+                (true, true, 0xe8),
+            ] {
+                let color = terminal_scrollbar_thumb_color(palette, active);
+                assert_eq!(
+                    thumb_rgba(color, active, hovered),
+                    (palette.scroll_thumb << 8) | alpha
+                );
+            }
+        }
+    }
 
     #[test]
     fn terminal_scrollbar_metrics_handle_no_scrollback() {

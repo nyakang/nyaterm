@@ -1,4 +1,5 @@
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job};
+use crate::image_presentation::image_format_extension;
 use crate::models::{
     TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobState,
     TransferJobStatus,
@@ -25,7 +26,7 @@ impl NyaTermApp {
         let name = format!(
             "nyaterm-clipboard-{}.{}",
             nyaterm_core::uuid(),
-            image.format.extension()
+            image_format_extension(&image.format)
         );
         let local_path = std::env::temp_dir().join(&name);
         let control = SftpTransferControl::new();

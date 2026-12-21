@@ -42,6 +42,8 @@ mod shutdown;
 #[cfg(test)]
 mod shutdown_tests;
 pub(super) mod system_notifications;
+#[cfg(windows)]
+mod system_shutdown;
 #[cfg(test)]
 mod tab_drag_tests;
 mod tab_moves;
@@ -118,6 +120,7 @@ pub struct DesktopController {
     /// global, so only one window may hold a draft at a time.
     settings_owner: Option<WorkspaceId>,
     tray: Option<SystemTray>,
+    tray_refresh_pending: bool,
     screen_locked: bool,
     idle_lock: idle_lock::IdleLockCoordinator,
     most_recent_workspace_id: Option<WorkspaceId>,
@@ -125,6 +128,8 @@ pub struct DesktopController {
     recent_connections: nyaterm_core::activation::RecentConnectionRequests,
     closing_workspaces: HashSet<WorkspaceId>,
     process_quitting: bool,
+    #[cfg(windows)]
+    system_shutdown: system_shutdown::SystemShutdown,
     restart: restart::DataDirectoryRestartState,
     pending_bootstrap: Option<StoreTask<BootstrapSnapshot>>,
     bootstrap_in_flight: bool,
@@ -181,12 +186,15 @@ impl DesktopController {
             settings_owner: None,
             http_mcp: Default::default(),
             tray: None,
+            tray_refresh_pending: false,
             screen_locked: false,
             idle_lock: idle_lock::IdleLockCoordinator::new(cx),
             recent_activations: RecentActivationCache::default(),
             recent_connections: Default::default(),
             closing_workspaces: HashSet::new(),
             process_quitting: false,
+            #[cfg(windows)]
+            system_shutdown: system_shutdown::SystemShutdown::new(cx),
             restart: restart::DataDirectoryRestartState::default(),
             pending_bootstrap,
             bootstrap_in_flight: false,

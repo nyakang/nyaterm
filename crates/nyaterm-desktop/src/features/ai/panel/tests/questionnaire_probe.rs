@@ -200,7 +200,7 @@ fn ai_questionnaire_native_probe() {
                         .unwrap();
                     let file = output.join(format!("ai-questionnaire-{theme}.png"));
                     cx.background_executor()
-                        .spawn(async move { image.save(file).unwrap() })
+                        .spawn(async move { crate::test_support::save_screenshot(image, file).unwrap() })
                         .await;
                 }
                 cx.update(|cx| cx.quit());

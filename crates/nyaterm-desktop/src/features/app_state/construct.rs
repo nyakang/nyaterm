@@ -393,6 +393,7 @@ impl NyaTermApp {
                 focus: QuickCommandFeatureFocus {
                     editor: cx.focus_handle(),
                     category_trigger: cx.focus_handle(),
+                    shortcut_recorder: cx.focus_handle(),
                     details: cx.focus_handle(),
                     variable: cx.focus_handle(),
                 },
@@ -562,11 +563,18 @@ impl NyaTermApp {
         }
 
         app.update_custom_icons(custom_icons, cx);
-        app.ensure_networktools_pump(cx);
         // The cached settings panel starts on General, even before navigation
         // opens it. Build that tab's input before publishing its first snapshot.
         app.ensure_settings_tab_inputs(crate::models::SettingsTab::General, cx);
         app.sync_quick_command_selected_category(cx);
+        app.refresh_command_shortcuts();
+        // Portable installations can move between releases or directories. The
+        // persisted preference is local to this device, so repair the Run entry
+        // against the executable that actually started this process.
+        #[cfg(not(test))]
+        if app.settings.summary().launch_at_login {
+            app.reconcile_launch_at_login(cx);
+        }
         app
     }
 

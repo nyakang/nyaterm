@@ -1905,6 +1905,29 @@ fn panel_status_and_error_banner_change_only_through_owner_operations() {
 }
 
 #[test]
+fn disabling_terminal_error_detection_clears_the_current_banner() {
+    let cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+
+    assert!(state.note_detected_error(
+        "session".to_string(),
+        "permission denied".to_string(),
+        Instant::now(),
+    ));
+    assert!(state.panel_detected_error().is_some());
+    assert!(!state.toggle_settings_terminal_error_detection());
+    assert!(!state.settings_config().terminal_error_detection_enabled);
+    assert!(state.panel_detected_error().is_none());
+    assert!(state.toggle_settings_terminal_error_detection());
+    assert!(state.note_detected_error(
+        "session".to_string(),
+        "command failed".to_string(),
+        Instant::now(),
+    ));
+}
+
+#[test]
 fn provider_presets_keep_accounts_models_and_secret_drafts_isolated() {
     use nyaterm_core::ai::provider_settings::model_belongs_to_provider;
     let cx = TestAppContext::single();

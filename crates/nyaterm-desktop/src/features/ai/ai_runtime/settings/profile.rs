@@ -76,6 +76,17 @@ impl NyaTermApp {
         self.persist_ai_settings_now(cx);
     }
 
+    pub(in crate::features) fn toggle_ai_terminal_error_detection(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        let enabled = self.ai.toggle_settings_terminal_error_detection();
+        self.persist_ai_settings_now(cx);
+        if !enabled {
+            self.defer_ai_panel_snapshot_flush(cx);
+        }
+    }
+
     pub(in crate::features) fn set_ai_context_line_limit(
         &mut self,
         value: u32,

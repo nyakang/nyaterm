@@ -1,7 +1,7 @@
 //! Concrete layout boundaries shared by settings pages.
-use crate::ThemePalette;
 use crate::typography::{UI_BODY_REMS, UI_CAPTION_REMS, UI_COMPACT_REMS, UI_WEIGHT_HEADING};
-use gpui::{FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
+use crate::{NyaTooltip, ThemePalette};
+use gpui::{FontWeight, Role, SharedString, div, prelude::*, px, rgb, rgba, svg};
 use std::borrow::Cow;
 
 pub const SETTINGS_LABEL_WIDTH_PX: f32 = 280.;
@@ -17,6 +17,35 @@ pub enum SettingsSectionStyle {
     Plain,
     Contained,
     Grouped,
+}
+
+/// Keep reference material available to screen readers as well as on hover.
+pub fn caption_with_help(
+    palette: ThemePalette,
+    id: &'static str,
+    caption: impl Into<SharedString>,
+    help: impl Into<SharedString>,
+) -> gpui::Stateful<gpui::Div> {
+    let caption = caption.into();
+    let help = help.into();
+    div()
+        .id(id)
+        .role(Role::Label)
+        .aria_label(caption.clone())
+        .aria_description(help.clone())
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(div().min_w_0().child(caption))
+        .child(
+            svg()
+                .flex_none()
+                .size(px(13.))
+                .path("icons/menu/info.svg")
+                .text_color(rgb(palette.text_dimmed)),
+        )
+        .tooltip(move |window, cx| NyaTooltip::new(help.clone()).build(window, cx))
 }
 
 #[inline(never)]

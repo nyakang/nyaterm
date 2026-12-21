@@ -211,6 +211,66 @@ impl NyaTermApp {
         self.save_general_settings(cx);
     }
 
+    pub(in crate::features) fn set_launch_at_login(&mut self, cx: &mut Context<Self>) {
+        if !crate::platform::launch_at_login_supported() {
+            return;
+        }
+        let enabled = !self.settings.summary().launch_at_login;
+        if self.settings.has_settings_draft() {
+            self.settings.set_launch_at_login(enabled);
+            self.save_general_settings(cx);
+            return;
+        }
+
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { crate::platform::set_launch_at_login(enabled) })
+                .await;
+            let _ = this.update(cx, |app, cx| match result {
+                Ok(()) => {
+                    app.settings.set_launch_at_login(enabled);
+                    app.save_general_settings(cx);
+                }
+                Err(error) => {
+                    let message =
+                        rust_i18n::t!("settings.launchAtLoginFailed", error = error.as_str())
+                            .to_string();
+                    app.settings.update_store_status(message.clone(), false);
+                    app.shell.set_status(message);
+                    app.request_settings_panel_refresh(cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(in crate::features) fn reconcile_launch_at_login(&self, cx: &mut Context<Self>) {
+        if !crate::platform::launch_at_login_supported() {
+            return;
+        }
+        let enabled = self.settings.summary().launch_at_login;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { crate::platform::set_launch_at_login(enabled) })
+                .await;
+            if let Err(error) = result {
+                let _ = this.update(cx, |app, cx| {
+                    let message =
+                        rust_i18n::t!("settings.launchAtLoginFailed", error = error.as_str())
+                            .to_string();
+                    app.settings.update_store_status(message.clone(), false);
+                    app.shell.set_status(message);
+                    app.request_settings_panel_refresh(cx);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(in crate::features) fn toggle_minimize_to_tray_from_tray(
         &mut self,
         cx: &mut Context<Self>,

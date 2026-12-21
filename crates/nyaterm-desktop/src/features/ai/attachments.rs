@@ -5,6 +5,7 @@ use nyaterm_core::ai::{
     AiAttachment,
     attachments::{self, AttachmentError},
 };
+use nyaterm_preview::{ai_attachment, content::RasterImage};
 use nyaterm_store::StoreDomain;
 use nyaterm_ui::NyaDialogWindowExt as _;
 use rust_i18n::t;
@@ -12,22 +13,20 @@ use rust_i18n::t;
 use super::state::attachments::DraftAttachment;
 use crate::{
     features::{NyaTermApp, runtime_jobs::await_blocking_job},
-    image_presentation::render_image_from_bgra,
+    image_presentation::{image_format_extension, render_image_from_bgra},
 };
 
 enum Source {
     Path(PathBuf),
-    Clipboard(gpui::Image),
+    ClipboardBmp(Vec<u8>),
+    ClipboardImage(Vec<u8>),
 }
 
-fn prepare(
-    id: String,
-    name: String,
-    bytes: Vec<u8>,
+fn render_prepared(
+    prepared: Result<(AiAttachment, Option<RasterImage>), AttachmentError>,
     redact: bool,
 ) -> Result<(AiAttachment, Option<Arc<RenderImage>>), String> {
-    let (mut attachment, raster) = nyaterm_preview::ai_attachment::prepare(id, name, bytes)
-        .map_err(|error| error.to_string())?;
+    let (mut attachment, raster) = prepared.map_err(|error| error.to_string())?;
     if redact {
         attachments::redact(std::slice::from_mut(&mut attachment));
     }
@@ -91,19 +90,23 @@ impl NyaTermApp {
         let Some(clipboard) = cx.read_from_clipboard() else {
             return false;
         };
-        for entry in clipboard.entries() {
+        for entry in clipboard.into_entries() {
             match entry {
                 gpui::ClipboardEntry::ExternalPaths(paths) => {
                     self.add_ai_attachment_paths(paths.paths().to_vec(), false, cx);
                     return true;
                 }
                 gpui::ClipboardEntry::Image(image) => {
-                    self.add_ai_attachment_source(
-                        format!("clipboard.{}", image.format().extension()),
-                        Source::Clipboard(image.clone()),
-                        true,
-                        cx,
-                    );
+                    let (name, source) = match image.format() {
+                        format if format == gpui::ImageFormat::BMP => {
+                            ("clipboard.png".into(), Source::ClipboardBmp(image.bytes))
+                        }
+                        format => (
+                            format!("clipboard.{}", image_format_extension(&format)),
+                            Source::ClipboardImage(image.bytes),
+                        ),
+                    };
+                    self.add_ai_attachment_source(name, source, true, cx);
                     return true;
                 }
                 _ => {}
@@ -141,7 +144,7 @@ impl NyaTermApp {
                 if cancel.is_cancelled() {
                     return Err("Attachment preparation cancelled".into());
                 }
-                let bytes = match source {
+                let prepared = match source {
                     Source::Path(path) => {
                         let mut options = std::fs::OpenOptions::new();
                         options.read(true);
@@ -169,22 +172,25 @@ impl NyaTermApp {
                         if bytes.len() > attachments::MAX_IMAGE_BYTES {
                             return Err(AttachmentError::ImageSize.to_string());
                         }
-                        bytes
-                    }
-                    Source::Clipboard(image) => {
-                        if image.bytes().len() as u64 > file_limit {
+                        if bytes.len() as u64 > file_limit {
                             return Err(AttachmentError::ConfiguredSize(file_limit).to_string());
                         }
-                        if image.bytes().len() > attachments::MAX_IMAGE_BYTES {
+                        ai_attachment::prepare(task_id, name, bytes)
+                    }
+                    Source::ClipboardBmp(bytes) => {
+                        ai_attachment::prepare_clipboard_bmp(task_id, name, bytes, file_limit)
+                    }
+                    Source::ClipboardImage(bytes) => {
+                        if bytes.len() as u64 > file_limit {
+                            return Err(AttachmentError::ConfiguredSize(file_limit).to_string());
+                        }
+                        if bytes.len() > attachments::MAX_IMAGE_BYTES {
                             return Err(AttachmentError::ImageSize.to_string());
                         }
-                        image.bytes().to_vec()
+                        ai_attachment::prepare(task_id, name, bytes)
                     }
                 };
-                if bytes.len() as u64 > file_limit {
-                    return Err(AttachmentError::ConfiguredSize(file_limit).to_string());
-                }
-                let prepared = prepare(task_id, name, bytes, redact)?;
+                let prepared = render_prepared(prepared, redact)?;
                 if images && !attachments::is_image(&prepared.0) {
                     return Err(AttachmentError::Unsupported.to_string());
                 }
@@ -288,7 +294,10 @@ impl NyaTermApp {
                     .ok_or_else(|| t!("ai.attachmentUnavailable").to_string())?
                     .0
                     .to_vec();
-                prepare(attachment.id, attachment.name, bytes, false)
+                render_prepared(
+                    ai_attachment::prepare(attachment.id, attachment.name, bytes),
+                    false,
+                )
             });
         cx.spawn(async move |this, cx| {
             let result = await_blocking_job(task).await.and_then(|value| value);

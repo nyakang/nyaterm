@@ -31,6 +31,7 @@ impl NyaTermApp {
     pub(crate) fn has_live_sessions(&self) -> bool {
         !self.session.ordered_sessions().is_empty()
     }
+
     pub(crate) fn live_session_count(&self) -> usize {
         self.session.ordered_sessions().len()
     }

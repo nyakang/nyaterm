@@ -30,7 +30,6 @@ pub(super) fn format_bytes(bytes: u64) -> String {
 
 impl NyaTermApp {
     pub(in crate::features) fn networktools_panel(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        self.ensure_networktools_pump(cx);
         let palette = self.theme_palette();
         let rows = NetworkToolKind::ALL
             .iter()

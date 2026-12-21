@@ -842,6 +842,7 @@ fn quick_command(id: &str, category: Option<&str>, pinned: bool, order: i32) -> 
         id: id.to_string(),
         label: id.to_string(),
         command: id.to_string(),
+        shortcut: None,
         category_id: category.map(ToString::to_string),
         description: None,
         color_tag: None,
@@ -1719,4 +1720,21 @@ fn gm_preferences_round_trip_as_existing_custom_connection_format() {
     let restored: SavedConnection = serde_json::from_str(&encoded).unwrap();
     assert_eq!(restored, connection);
     assert_eq!(restored.ssh_algorithms.unwrap().host_keys, ["sm2"]);
+}
+
+#[test]
+fn quick_command_shortcut_round_trips_and_legacy_data_defaults() {
+    let config: QuickCommandsConfig = serde_json::from_value(serde_json::json!({
+        "commands": [{"id": "id", "label": "Label", "command": "echo ok", "shortcut": "Ctrl+Alt+1"}],
+        "categories": []
+    })).expect("shortcut config parses");
+    assert_eq!(config.commands[0].shortcut.as_deref(), Some("Ctrl+Alt+1"));
+    let encoded = serde_json::to_value(&config).expect("shortcut config serializes");
+    assert_eq!(encoded["commands"][0]["shortcut"], "Ctrl+Alt+1");
+    let legacy: QuickCommandsConfig = serde_json::from_value(serde_json::json!({
+        "commands": [{"id": "legacy", "label": "Legacy", "command": "echo legacy"}],
+        "categories": []
+    }))
+    .expect("legacy config parses");
+    assert_eq!(legacy.commands[0].shortcut, None);
 }

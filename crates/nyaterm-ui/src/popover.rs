@@ -368,7 +368,7 @@ impl RenderOnce for NyaPopover {
                     .margin(px(8.))
                     .child(content),
             )
-            .with_priority(POPUP_PRIORITY),
+            .with_priority(gpui_base::layer_priority(POPUP_PRIORITY)),
         );
         root.into_any_element()
     }

@@ -24,8 +24,10 @@ use nyaterm_remote_desktop::{
     RdpServerCapabilities, RdpSessionManager, RemoteDesktopError, RemoteDesktopViewState,
     VncServerCapabilities, VncSessionManager,
 };
+use nyaterm_transport::SessionKind;
 
 pub(in crate::features) struct RemoteDesktopFeatureState {
+    pub(super) activity: crate::features::system_shutdown::ActivitySignal,
     pub(super) helper_launches: HashMap<String, String>,
     pub(in crate::features) routes:
         HashMap<String, Arc<nyaterm_transport::network_route::NetworkRoute>>,
@@ -115,6 +117,7 @@ pub(super) struct RemoteModifierState {
 }
 
 pub(super) struct RemoteDesktopSessionState {
+    pub(super) activity: crate::features::system_shutdown::ActivitySignal,
     pub(super) spice: Option<spice::SpiceViewState>,
     pub(super) start_token: String,
     pub(super) start_attempt: nyaterm_transport::connection_attempt::ConnectionAttempt,
@@ -189,9 +192,21 @@ pub(super) struct RemoteDesktopSessionState {
     pub(super) native_surface_ready: bool,
 }
 
+impl RemoteDesktopSessionState {
+    pub(super) fn set_state(&mut self, state: RemoteDesktopViewState) {
+        if (self.state == RemoteDesktopViewState::Connected)
+            != (state == RemoteDesktopViewState::Connected)
+        {
+            self.activity.changed();
+        }
+        self.state = state;
+    }
+}
+
 impl Default for RemoteDesktopSessionState {
     fn default() -> Self {
         Self {
+            activity: Default::default(),
             spice: None,
             start_token: nyaterm_core::uuid(),
             start_attempt: Default::default(),
@@ -248,6 +263,59 @@ impl Default for RemoteDesktopSessionState {
 }
 
 impl RemoteDesktopFeatureState {
+    #[cfg(windows)]
+    pub(in crate::features) fn observe_activity(
+        &mut self,
+        signal: crate::features::system_shutdown::ActivitySignal,
+    ) {
+        for session in self.sessions.values_mut() {
+            session.activity = signal.clone();
+        }
+        self.activity = signal;
+    }
+
+    #[cfg(windows)]
+    pub(in crate::features) fn has_connected_sessions(&self) -> bool {
+        self.sessions
+            .values()
+            .any(|session| session.state == RemoteDesktopViewState::Connected)
+    }
+
+    #[cfg(windows)]
+    pub(in crate::features) fn request_system_disconnect(
+        &mut self,
+        session_kinds: Vec<(String, SessionKind)>,
+    ) -> impl FnOnce() + Send + 'static {
+        let ids = session_kinds
+            .into_iter()
+            .filter_map(|(id, kind)| {
+                let session = self.sessions.get_mut(&id)?;
+                session.start_attempt.cancel();
+                session.reconnect_at = None;
+                Some((id, kind))
+            })
+            .collect::<Vec<_>>();
+        let rdp = self.manager.clone();
+        let vnc = self.vnc_manager.clone();
+        let spice = self.spice_manager.clone();
+        move || {
+            for (id, kind) in ids {
+                match kind {
+                    SessionKind::Rdp => {
+                        let _ = rdp.close_detached(&id);
+                    }
+                    SessionKind::Vnc => {
+                        let _ = vnc.close_detached(&id);
+                    }
+                    SessionKind::Spice => {
+                        let _ = spice.close_detached(&id);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
     pub(in crate::features) fn take_spice_shutdown(&mut self) -> impl FnOnce() + Send + 'static {
         for session in self.sessions.values_mut().filter(|s| s.spice.is_some()) {
             session.start_attempt.cancel();
@@ -414,6 +482,7 @@ impl RemoteDesktopFeatureState {
             spice_wake.signal(ANY_INTEREST);
         }));
         Self {
+            activity: Default::default(),
             spice_manager,
             spice_routes: HashMap::new(),
             helper_launches: HashMap::new(),
@@ -578,7 +647,7 @@ impl RemoteDesktopFeatureState {
         self.insert_connecting(session_id.clone());
         if let Some(session) = self.sessions.get_mut(&session_id) {
             let error = RemoteDesktopError::from(RdpError::new(kind, message));
-            session.state = RemoteDesktopViewState::Failed;
+            session.set_state(RemoteDesktopViewState::Failed);
             session.error = Some(error);
             session.pending_pointer = None;
             session.pending_resize = None;
@@ -600,6 +669,7 @@ impl RemoteDesktopFeatureState {
         }
         self.spice_routes.remove(session_id);
         if let Some(mut session) = self.sessions.remove(session_id) {
+            self.activity.changed();
             session.start_attempt.cancel();
             if let Some(texture) = session.texture.take() {
                 self.pending_texture_removals.push(PendingTextureRemoval {
@@ -623,7 +693,10 @@ impl RemoteDesktopFeatureState {
             .sessions
             .get(&session_id)
             .map(|session| (session.viewport, session.viewport_scale_factor));
-        let mut session = RemoteDesktopSessionState::default();
+        let mut session = RemoteDesktopSessionState {
+            activity: self.activity.clone(),
+            ..Default::default()
+        };
         if let Some((viewport, viewport_scale_factor)) = measured {
             // The panel belongs to the tab, not to the connection: a failed or
             // restarted session is still shown in the same place, so forgetting
@@ -632,6 +705,7 @@ impl RemoteDesktopFeatureState {
             session.viewport_scale_factor = viewport_scale_factor;
         }
         if let Some(previous) = self.sessions.insert(session_id, session) {
+            self.activity.changed();
             previous.start_attempt.cancel();
         }
     }
@@ -639,7 +713,7 @@ impl RemoteDesktopFeatureState {
     pub(in crate::features) fn insert_disconnected(&mut self, session_id: String) {
         self.insert_connecting(session_id.clone());
         if let Some(session) = self.sessions.get_mut(&session_id) {
-            session.state = RemoteDesktopViewState::Disconnected;
+            session.set_state(RemoteDesktopViewState::Disconnected);
         }
     }
 }
@@ -675,9 +749,35 @@ pub(in crate::features) fn native_surface_needed(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    use futures::{StreamExt as _, channel::mpsc};
     use nyaterm_remote_desktop::{RdpErrorKind, RemoteDesktopViewState};
 
     use super::RemoteDesktopFeatureState;
+
+    #[cfg(windows)]
+    #[test]
+    fn connected_remote_desktop_transitions_wake_shutdown_controller() {
+        let cx = gpui::TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let focus = cx.update(|cx| cx.focus_handle());
+        let mut state = RemoteDesktopFeatureState::new(focus);
+        let (sender, mut receiver) = mpsc::unbounded();
+        let signal = crate::features::system_shutdown::ActivitySignal::for_workspace(
+            nyaterm_core::WorkspaceId::legacy(),
+            sender,
+        );
+        state.observe_activity(signal);
+        state.insert_connecting("remote".into());
+        state
+            .sessions
+            .get_mut("remote")
+            .unwrap()
+            .set_state(RemoteDesktopViewState::Connected);
+        let event = futures::executor::block_on(receiver.next()).expect("connected wakeup");
+        assert_eq!(event.0, nyaterm_core::WorkspaceId::legacy());
+        assert!(state.has_connected_sessions());
+    }
 
     #[test]
     fn configuration_replacement_ignores_display_only_tabs_but_protects_pending_work() {

@@ -596,6 +596,8 @@ pub struct AiSettings {
     pub allow_save_command: bool,
     #[serde(default = "default_true")]
     pub record_history: bool,
+    #[serde(default = "default_true")]
+    pub terminal_error_detection_enabled: bool,
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
     #[serde(default = "default_request_user_agent")]

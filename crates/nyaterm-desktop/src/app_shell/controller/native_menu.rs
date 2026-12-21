@@ -5,9 +5,11 @@ use nyaterm_core::app_identity::AppFlavor;
 use nyaterm_ui::{NyaCopy, NyaCut, NyaPaste, NyaRedo, NyaSelectAll, NyaUndo};
 use rust_i18n::t;
 
+#[cfg(target_os = "macos")]
+use crate::app_shell::NativeNewWindow;
 use crate::app_shell::{
     AppShellLifecycle, DesktopController, DesktopControllerGlobal, NativeHide, NativeHideOthers,
-    NativeNewWindow, NativeQuit, NativeShowAll,
+    NativeQuit, NativeShowAll,
 };
 use crate::features::layout::title_bar::definition::{
     TitleMenuCommand, TitleMenuDefinition, TitleMenuKind, UnavailableTitleMenuCommand,
@@ -293,42 +295,48 @@ pub(crate) fn keymap_changed(cx: &mut App) {
 }
 
 pub(crate) fn init(cx: &mut App) {
-    if !cfg!(target_os = "macos") {
-        return;
+    #[cfg(not(target_os = "macos"))]
+    let _ = cx;
+
+    #[cfg(target_os = "macos")]
+    {
+        cx.bind_keys([
+            gpui::KeyBinding::new("cmd-q", NativeQuit, None),
+            gpui::KeyBinding::new("cmd-h", NativeHide, None),
+            gpui::KeyBinding::new("cmd-alt-h", NativeHideOthers, None),
+        ]);
+        cx.on_action(|command: &TitleMenuCommand, cx| {
+            route(command.clone(), cx);
+        });
+        cx.on_action(|_: &NativeNewWindow, cx| route(TitleMenuCommand::NewWindow, cx));
+        cx.on_action(|_: &NativeHide, cx| {
+            cx.hide();
+        });
+        cx.on_action(|_: &NativeHideOthers, cx| {
+            cx.hide_other_apps();
+        });
+        cx.on_action(|_: &NativeShowAll, cx| {
+            cx.unhide_other_apps();
+        });
+        cx.on_action(|_: &NativeQuit, cx| {
+            if let Some(global) = cx.try_global::<DesktopControllerGlobal>() {
+                let controller = global.0.clone();
+                controller.update(cx, |controller, cx| controller.request_quit(cx));
+            }
+        });
+        // Window handlers consume these actions on a main window. Global handlers provide
+        // the application-level fallback while a secondary window is focused.
+        cx.on_action(|_: &crate::shortcuts::NewSession, cx| {
+            route(TitleMenuCommand::NewSession, cx)
+        });
+        cx.on_action(|_: &crate::shortcuts::OpenSettings, cx| {
+            route(TitleMenuCommand::OpenSettings, cx)
+        });
+        cx.on_window_closed(|cx, _| request_refresh(cx)).detach();
     }
-    cx.bind_keys([
-        gpui::KeyBinding::new("cmd-q", NativeQuit, None),
-        gpui::KeyBinding::new("cmd-h", NativeHide, None),
-        gpui::KeyBinding::new("cmd-alt-h", NativeHideOthers, None),
-    ]);
-    cx.on_action(|command: &TitleMenuCommand, cx| {
-        route(command.clone(), cx);
-    });
-    cx.on_action(|_: &NativeNewWindow, cx| route(TitleMenuCommand::NewWindow, cx));
-    cx.on_action(|_: &NativeHide, cx| {
-        cx.hide();
-    });
-    cx.on_action(|_: &NativeHideOthers, cx| {
-        cx.hide_other_apps();
-    });
-    cx.on_action(|_: &NativeShowAll, cx| {
-        cx.unhide_other_apps();
-    });
-    cx.on_action(|_: &NativeQuit, cx| {
-        if let Some(global) = cx.try_global::<DesktopControllerGlobal>() {
-            let controller = global.0.clone();
-            controller.update(cx, |controller, cx| controller.request_quit(cx));
-        }
-    });
-    // Window handlers consume these actions on a main window. Global handlers provide
-    // the application-level fallback while a secondary window is focused.
-    cx.on_action(|_: &crate::shortcuts::NewSession, cx| route(TitleMenuCommand::NewSession, cx));
-    cx.on_action(|_: &crate::shortcuts::OpenSettings, cx| {
-        route(TitleMenuCommand::OpenSettings, cx)
-    });
-    cx.on_window_closed(|cx, _| request_refresh(cx)).detach();
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn route(command: TitleMenuCommand, cx: &mut App) {
     let Some(global) = cx.try_global::<DesktopControllerGlobal>() else {
         return;
@@ -414,6 +422,7 @@ impl DesktopController {
         )
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn prepare_native_title_command(
         &mut self,
         command: &TitleMenuCommand,

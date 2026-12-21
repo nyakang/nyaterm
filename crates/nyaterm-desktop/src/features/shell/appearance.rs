@@ -31,6 +31,8 @@ impl NyaTermApp {
         settings: AppSettingsSummary,
         cx: &mut Context<Self>,
     ) {
+        let launch_at_login_changed =
+            self.settings.summary().launch_at_login != settings.launch_at_login;
         self.request_idle_lock_refresh(cx);
         let command_blocks_changed = self.settings.summary().terminal_show_command_blocks
             != settings.terminal_show_command_blocks;
@@ -56,6 +58,10 @@ impl NyaTermApp {
             settings.diagnostics_retention_days,
         );
         self.settings.replace_summary(settings);
+        self.sync_local_shell_inputs(cx);
+        if launch_at_login_changed {
+            self.reconcile_launch_at_login(cx);
+        }
         for field in TerminalSpacing::ALL {
             self.sync_terminal_spacing_input(field, cx);
         }
@@ -783,6 +789,10 @@ impl NyaTermApp {
             return;
         }
         self.sync_component_theme(cx);
+        // Snapshots carry their own metrics even when the panel is hidden.
+        self.defer_connection_panel_snapshot_flush(cx);
+        self.defer_remote_panel_snapshot_flush(cx);
+        self.defer_ai_panel_snapshot_flush(cx);
         self.defer_transfer_panel_snapshot_flush(cx);
         self.save_appearance_settings(cx);
     }

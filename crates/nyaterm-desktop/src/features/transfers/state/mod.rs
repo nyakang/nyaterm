@@ -1472,6 +1472,7 @@ impl TransferFeatureState {
         self.external_sync.windows.get(prompt_id)?.handle()
     }
 
+    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
     pub(in crate::features) fn owns_external_sync_window(
         &self,
         handle: gpui::AnyWindowHandle,

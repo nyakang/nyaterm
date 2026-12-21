@@ -70,6 +70,7 @@ fn assert_controls_visible(vcx: &mut VisualTestContext) {
     let host = vcx.debug_bounds("ai-compact-host").unwrap();
     for id in [
         "ai-composer-controls",
+        "ai-composer-session-controls",
         "ai-model-control",
         "ai-send-control",
     ] {

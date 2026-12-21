@@ -44,6 +44,7 @@ use nyaterm_transport::networktools::runtime::{
 };
 
 const EVENT_CHANNEL_CAPACITY: usize = 4096;
+const EVENT_BATCH_SIZE: usize = 256;
 
 /// Each run owns its event receiver. Removing the slot immediately retires
 /// that generation, even if a worker sends a last event during cancellation.
@@ -1127,7 +1128,7 @@ pub(in crate::features) struct NetworkToolsFeatureState {
     config_revisions: HashMap<NetworkToolKind, u64>,
     close_after_restart: HashMap<NetworkToolKind, u64>,
     events: Option<Receiver<NetworkToolEvent>>,
-    pub(in crate::features) pump: Option<Task<()>>,
+    pub(super) pump: Option<Task<()>>,
     transfers: HashMap<NetworkToolKind, Vec<TransferSnapshot>>,
     /// Enumerated once when a configuration window opens; rendering only reads
     /// this snapshot and never touches the network stack.
@@ -1225,6 +1226,19 @@ impl NetworkToolsFeatureState {
             .unwrap_or_default()
     }
 
+    pub(super) fn needs_pump(&self, events_drained: usize) -> bool {
+        events_drained == EVENT_BATCH_SIZE
+            || !self.pending_operations.is_empty()
+            || self.statuses.values().any(NetworkToolStatus::is_running)
+            || self.ping.runner().is_some()
+            || self.host_scan.runner().is_some()
+            || self.port_scan.runner().is_some()
+            || self
+                .runtime
+                .as_ref()
+                .is_some_and(NetworkToolsRuntime::has_pending_snapshot)
+    }
+
     pub(super) fn refresh_runtime_snapshot(&mut self) -> bool {
         let Some(snapshot) = self
             .runtime
@@ -1233,11 +1247,11 @@ impl NetworkToolsFeatureState {
         else {
             return false;
         };
-        self.apply_runtime_snapshot(snapshot);
-        true
+        self.apply_runtime_snapshot(snapshot)
     }
 
-    fn apply_runtime_snapshot(&mut self, snapshot: RuntimeSnapshot) {
+    fn apply_runtime_snapshot(&mut self, snapshot: RuntimeSnapshot) -> bool {
+        let mut changed = false;
         for (
             kind,
             ServiceSnapshot {
@@ -1247,26 +1261,39 @@ impl NetworkToolsFeatureState {
             },
         ) in snapshot.services
         {
-            if generation < self.generations.get(&kind).copied().unwrap_or(0) {
+            let current = self.generations.get(&kind).copied().unwrap_or(0);
+            if generation < current
+                || (generation == current
+                    && self.status(kind) == status
+                    && self.transfers(kind) == transfers)
+            {
                 continue;
             }
+            changed = true;
             self.generations.insert(kind, generation);
             self.statuses.insert(kind, status);
             self.transfers.insert(kind, transfers);
         }
+        changed
     }
 
-    pub(super) fn accept_event(&mut self, event: &NetworkToolEvent) -> bool {
+    /// Lifecycle and request events only log. A generation change can still
+    /// remove visible transfers before the next runtime snapshot arrives.
+    pub(super) fn accept_event(&mut self, event: &NetworkToolEvent) -> (bool, bool) {
         let (kind, generation) = event.service();
         let current = self.generations.entry(kind).or_default();
         if generation < *current {
-            return false;
+            return (false, false);
         }
+        let mut cleared = false;
         if generation > *current {
             *current = generation;
-            self.transfers.remove(&kind);
+            cleared = self
+                .transfers
+                .remove(&kind)
+                .is_some_and(|rows| !rows.is_empty());
         }
-        true
+        (true, cleared)
     }
 
     pub(super) fn config_revision(&self, kind: NetworkToolKind) -> u64 {
@@ -1713,7 +1740,7 @@ impl NetworkToolsFeatureState {
             return Vec::new();
         };
         let mut events = Vec::new();
-        events.extend(receiver.try_iter().take(256));
+        events.extend(receiver.try_iter().take(EVENT_BATCH_SIZE));
         events
     }
 
@@ -1765,7 +1792,10 @@ mod tests {
     use std::net::Ipv4Addr;
     use std::sync::Arc;
 
-    use super::NetworkToolsFeatureState;
+    use super::{
+        EVENT_BATCH_SIZE, NetworkToolStatus, NetworkToolsFeatureState, RuntimeSnapshot,
+        ServiceSnapshot,
+    };
 
     fn host_update(ip: Ipv4Addr, alive: bool, ports: Vec<(u16, PortState)>) -> HostScanHostUpdate {
         HostScanHostUpdate {
@@ -1982,6 +2012,41 @@ mod tests {
     }
 
     #[test]
+    fn pump_stays_active_until_the_last_service_and_event_batch_finish() {
+        let mut state = state();
+        let http = NetworkToolKind::Http;
+        let ftp = NetworkToolKind::Ftp;
+        let update = |kind, status| RuntimeSnapshot {
+            services: [(
+                kind,
+                ServiceSnapshot {
+                    generation: 1,
+                    status,
+                    transfers: Vec::new(),
+                },
+            )]
+            .into(),
+        };
+        assert!(!state.needs_pump(0));
+        assert!(state.begin_operation(http));
+        assert!(state.needs_pump(0));
+        let running = NetworkToolStatus::running("127.0.0.1:8080".parse().unwrap());
+        assert!(state.apply_runtime_snapshot(update(http, running.clone())));
+        state.finish_operation(http);
+        assert!(state.needs_pump(0));
+        assert!(!state.apply_runtime_snapshot(update(http, running.clone())));
+        assert!(state.apply_runtime_snapshot(update(ftp, running)));
+        assert!(state.apply_runtime_snapshot(update(http, NetworkToolStatus::default())));
+        assert!(state.needs_pump(0));
+        assert!(
+            state
+                .apply_runtime_snapshot(update(ftp, NetworkToolStatus::failed("listener stopped")))
+        );
+        assert!(state.needs_pump(EVENT_BATCH_SIZE));
+        assert!(!state.needs_pump(0));
+    }
+
+    #[test]
     fn stale_events_and_snapshots_cannot_mutate_a_restarted_service() {
         let mut state = state();
         let kind = NetworkToolKind::Tftp;
@@ -2004,11 +2069,16 @@ mod tests {
             },
         );
         state.apply_runtime_snapshot(latest);
+        let current = nyaterm_transport::networktools::NetworkToolEvent::Stopped {
+            kind,
+            generation: 2,
+        };
+        assert_eq!(state.accept_event(&current), (true, false));
         let old = nyaterm_transport::networktools::NetworkToolEvent::Stopped {
             kind,
             generation: 1,
         };
-        assert!(!state.accept_event(&old));
+        assert_eq!(state.accept_event(&old), (false, false));
         let mut stale = super::RuntimeSnapshot::default();
         stale.services.insert(
             kind,
@@ -2018,9 +2088,16 @@ mod tests {
                 transfers: Vec::new(),
             },
         );
-        state.apply_runtime_snapshot(stale);
+        assert!(!state.apply_runtime_snapshot(stale));
         assert!(state.is_running(kind));
         assert_eq!(state.transfers(kind)[0].id, 8);
+        let restarted = nyaterm_transport::networktools::NetworkToolEvent::Stopped {
+            kind,
+            generation: 3,
+        };
+        assert_eq!(state.accept_event(&restarted), (true, true));
+        assert_eq!(state.accept_event(&restarted), (true, false));
+        assert!(state.transfers(kind).is_empty());
     }
 
     #[test]
@@ -2059,26 +2136,33 @@ mod tests {
     fn progress_snapshots_replace_rows_and_finished_rows_are_reconciled() {
         let mut state = state();
         let kind = NetworkToolKind::Tftp;
-        for done in [0, 8, 16] {
+        let mut transfer = TransferSnapshot::new(
+            1,
+            1,
+            TransferDirection::Upload,
+            "progress.bin".into(),
+            "peer".into(),
+            None,
+        );
+        for (done, elapsed, changed) in [
+            (0, 0, true),
+            (0, 0, false),
+            (8, 0, true),
+            (8, 1, true),
+            (16, 1, true),
+        ] {
             let mut snapshot = super::RuntimeSnapshot::default();
-            let mut transfer = TransferSnapshot::new(
-                1,
-                1,
-                TransferDirection::Upload,
-                "progress.bin".into(),
-                "peer".into(),
-                None,
-            );
             transfer.done = done;
+            transfer.elapsed_secs = elapsed;
             snapshot.services.insert(
                 kind,
                 super::ServiceSnapshot {
                     generation: 1,
                     status: nyaterm_transport::networktools::NetworkToolStatus::default(),
-                    transfers: vec![transfer],
+                    transfers: vec![transfer.clone()],
                 },
             );
-            state.apply_runtime_snapshot(snapshot);
+            assert_eq!(state.apply_runtime_snapshot(snapshot), changed);
             assert_eq!(state.transfers(kind).len(), 1);
             assert_eq!(state.transfers(kind)[0].done, done);
         }
@@ -2091,7 +2175,7 @@ mod tests {
                 transfers: Vec::new(),
             },
         );
-        state.apply_runtime_snapshot(snapshot);
+        assert!(state.apply_runtime_snapshot(snapshot));
         assert!(state.transfers(kind).is_empty());
     }
 

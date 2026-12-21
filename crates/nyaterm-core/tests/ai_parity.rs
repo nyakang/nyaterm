@@ -25,12 +25,30 @@ fn tauri_ai_settings_generations_are_valid_and_loadable() {
         let settings: AiSettings = serde_json::from_value(value).expect("load Tauri AI settings");
         assert_eq!(settings.schema_version, expected_version);
         assert!(settings.enabled);
+        assert!(settings.terminal_error_detection_enabled);
         assert_eq!(
             settings.external_mcp.terminal_display_mode,
             McpTerminalDisplayMode::Inline,
             "legacy settings should default to inline"
         );
     }
+}
+
+#[test]
+fn terminal_error_detection_setting_defaults_and_round_trips() {
+    let legacy: AiSettings = serde_json::from_value(serde_json::json!({
+        "schema_version": 6,
+        "enabled": true
+    }))
+    .expect("legacy settings should deserialize");
+    assert!(legacy.terminal_error_detection_enabled);
+
+    let mut settings = AiSettings::default();
+    settings.terminal_error_detection_enabled = false;
+    let serialized = serde_json::to_value(&settings).expect("serialize settings");
+    assert_eq!(serialized["terminal_error_detection_enabled"], false);
+    let restored: AiSettings = serde_json::from_value(serialized).expect("restore settings");
+    assert!(!restored.terminal_error_detection_enabled);
 }
 
 #[test]

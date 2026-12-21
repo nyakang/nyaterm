@@ -282,7 +282,7 @@ fn child_window_target(
                 let use_live_bounds = if cfg!(target_os = "windows") {
                     window.visibility().is_visible()
                 } else {
-                    window.is_fullscreen() || window.is_simple_fullscreen() || window.is_maximized()
+                    window.is_fullscreen() || window.is_maximized()
                 };
                 let parent_bounds = if use_live_bounds {
                     window.bounds()

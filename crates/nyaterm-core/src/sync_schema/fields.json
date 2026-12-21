@@ -296,7 +296,8 @@
       "updated_at": "local",
       "created_at": "local",
       "use_count": "local",
-      "sort_order": "portable:sort_order"
+      "sort_order": "portable:sort_order",
+      "shortcut": "portable:shortcut"
     }
   },
   "QuickCommandCategory": {
@@ -376,6 +377,8 @@
       "terminal_font_weight_bold": "conditional:preference",
       "bold_default_foreground": "local",
       "font_smoothing": "local",
+      "default_local_shell": "local",
+      "default_local_shell_args": "secret",
       "x11_display": "local",
       "x11_mode": "local",
       "x11_clipboard": "local",
@@ -511,6 +514,7 @@
       "startup_targets": "local",
       "startup_restore_window_layout": "local",
       "minimize_to_tray": "local",
+      "launch_at_login": "local",
       "confirm_on_close": "local",
       "enable_screen_lock": "local",
       "enable_startup_lock": "local",
@@ -531,6 +535,7 @@
       "redaction_enabled": "local",
       "allow_save_command": "local",
       "record_history": "local",
+      "terminal_error_detection_enabled": "local",
       "timeout_ms": "local",
       "request_user_agent": "local",
       "active_profile_id": "local",

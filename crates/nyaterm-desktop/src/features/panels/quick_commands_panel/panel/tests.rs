@@ -467,6 +467,86 @@ fn category(id: &str, parent: Option<&str>, order: i32) -> QuickCommandCategory 
     }
 }
 
+#[test]
+fn quick_command_clear_all_requires_confirmation_and_preserves_macros_across_filters() {
+    use nyaterm_core::terminal_macro::TerminalMacro;
+    use nyaterm_store::StoreDomain;
+
+    let root = TestTempDir::new("nyaterm-clear-quick-commands");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, &root);
+    let document = TerminalMacro::new("macro".into(), "Example".into());
+    let mut grouped = document.clone();
+    grouped.category_id = Some("child".into());
+    app.update(&mut cx, |app, _| {
+        let mut first = command("first", "pwd");
+        first.category_id = Some("child".into());
+        app.commands.replace_quick_command_catalog(
+            vec![first, command("second", "ls")],
+            vec![
+                category("parent", None, 0),
+                category("child", Some("parent"), 0),
+            ],
+        );
+        app.commands.select_quick_category("child".into());
+        app.commands.expand_quick_sidebar_category("parent".into());
+        app.commands.set_quick_search_draft("first".into());
+        let config = app.commands.quick_command_config();
+        app.store_blocking_client()
+            .request_fn(StoreDomain::Commands, move |store| {
+                store.save_quick_commands(config)?;
+                store.upsert_terminal_macro(grouped, None)?;
+                Ok(())
+            })
+            .unwrap();
+    });
+    let cx = host(&mut cx, &app);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    for button in ["nya-dialog-cancel-button", "nya-dialog-action-button"] {
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.open_clear_quick_commands_confirm(window, cx)
+            });
+        });
+        draw(cx);
+        draw(cx);
+        let bounds = cx.debug_bounds(button).unwrap();
+        cx.simulate_click(bounds.center(), Modifiers::default());
+        draw(cx);
+        if button == "nya-dialog-cancel-button" {
+            app.read_with(cx, |app, _| {
+                assert_eq!(app.commands.quick_commands().len(), 2);
+                assert_eq!(app.commands.quick_search_draft(), "first");
+            });
+        }
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while app.read_with(cx, |app, _| app.commands.can_clear_quick_commands()) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "clear all did not complete"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        draw(cx);
+    }
+    app.update(cx, |app, _| {
+        assert!(app.commands.quick_commands().is_empty());
+        assert!(app.commands.quick_command_categories().is_empty());
+        assert!(app.commands.quick_sidebar_expanded_categories().is_empty());
+        assert_eq!(app.commands.quick_selected_category(), "all");
+        assert_eq!(app.commands.quick_search_draft(), "");
+        let (catalog, macros) = app
+            .store_blocking_client()
+            .request_fn(StoreDomain::Commands, |store| {
+                Ok((store.load_quick_commands()?, store.load_terminal_macros()?))
+            })
+            .unwrap();
+        assert_eq!(catalog, nyaterm_core::QuickCommandsConfig::default());
+        assert_eq!(macros.macros, vec![document]);
+    });
+}
+
 struct QuickCommandVariableFixture {
     app: Entity<NyaTermApp>,
 }

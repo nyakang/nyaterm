@@ -115,6 +115,9 @@ impl SettingsFeatureState {
     pub(in crate::features) fn toggle_minimize_to_tray(&mut self) {
         self.summary.minimize_to_tray = !self.summary.minimize_to_tray;
     }
+    pub(in crate::features) fn set_launch_at_login(&mut self, enabled: bool) {
+        self.summary.launch_at_login = enabled;
+    }
     pub(in crate::features) fn set_diagnostics_level(&mut self, level: &str) -> bool {
         let level = match level {
             "warn" | "debug" => level,
@@ -233,6 +236,14 @@ impl SettingsFeatureState {
     pub(in crate::features) fn toggle_x11_clipboard(&mut self) {
         self.summary.x11_clipboard = !self.summary.x11_clipboard;
     }
+    pub(in crate::features) fn set_default_local_shell(&mut self, text: String) {
+        self.summary.default_local_shell = text;
+    }
+
+    pub(in crate::features) fn set_default_local_shell_args(&mut self, text: String) {
+        self.summary.default_local_shell_args = text.into();
+    }
+
     pub(in crate::features) fn set_terminal_x11_display(&mut self, text: String) {
         self.summary.x11_display = text;
     }

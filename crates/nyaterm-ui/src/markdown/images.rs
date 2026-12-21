@@ -32,7 +32,7 @@ fn https_image_source(uri: &SharedUri) -> ImageSource {
         PLACEHOLDER
             .get_or_init(|| {
                 Arc::new(Image::from_bytes(
-                    ImageFormat::Svg,
+                    ImageFormat::SVG,
                     br##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24" viewBox="0 0 32 24"><rect x="1" y="1" width="30" height="22" rx="3" fill="none" stroke="#808080"/><path d="m5 18 7-8 5 5 4-4 6 7M5 3l22 18" fill="none" stroke="#808080" stroke-width="2"/></svg>"##.to_vec(),
                 ))
             })

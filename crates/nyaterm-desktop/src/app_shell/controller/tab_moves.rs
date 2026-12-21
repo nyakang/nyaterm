@@ -79,7 +79,7 @@ impl DesktopController {
                 app.focus_terminal_session(&request.root_tab_id, window, cx);
             });
         });
-        self.mark_active(request.target_workspace_id);
+        self.mark_active(request.target_workspace_id, cx);
         Ok(())
     }
 

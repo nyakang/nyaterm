@@ -3,7 +3,7 @@ use nyaterm_ui::{NyaIconButton, NyaInput, NyaTag};
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
-use crate::features::pages::connections::list::{ConnectionEditorFields, EDITOR_CONTROL_HEIGHT_PX};
+use crate::features::pages::connections::list::ConnectionEditorFields;
 use crate::features::text_inputs::{ordinary_input_focus_ring, ordinary_input_shell_border_color};
 use crate::models::{ConnectionEditorField, ConnectionEditorState};
 use crate::theme::ThemePalette;
@@ -22,7 +22,7 @@ pub(super) fn connection_tags_field(
         .debug_selector(|| "connection-editor-tags".to_string())
         .w_full()
         .min_w_0()
-        .min_h(px(EDITOR_CONTROL_HEIGHT_PX))
+        .min_h(px(fields.control_height))
         .flex_none()
         .flex()
         .flex_wrap()
