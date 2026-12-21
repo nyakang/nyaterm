@@ -19,7 +19,8 @@ use crate::thread_owner::BackgroundCleanup;
 use gpui::Task;
 use nyaterm_core::models::host_scan::host_scan_ports;
 use nyaterm_core::models::networktools::{
-    FtpSettings, HttpSettings, NetworkToolsSettings, SshSettings, TelnetSettings, TftpSettings,
+    FtpSettings, HttpSettings, NetworkToolsSettings, NtpSettings, SshSettings, TelnetSettings,
+    TftpSettings,
 };
 use nyaterm_core::models::port_scan::{
     PortScanGroup, PortScanGroupError, PortScanSettings, PortSpecError, port_service_name,
@@ -105,6 +106,7 @@ pub(in crate::features) enum NetworkToolDraft {
     Http(HttpSettings),
     Ssh(SshSettings),
     Telnet(TelnetSettings),
+    Ntp(NtpSettings),
 }
 
 impl NetworkToolDraft {
@@ -115,6 +117,7 @@ impl NetworkToolDraft {
             Self::Http(_) => NetworkToolKind::Http,
             Self::Ssh(_) => NetworkToolKind::Ssh,
             Self::Telnet(_) => NetworkToolKind::Telnet,
+            Self::Ntp(_) => NetworkToolKind::Ntp,
         }
     }
 
@@ -125,12 +128,14 @@ impl NetworkToolDraft {
             Self::Http(draft) => settings.http = draft,
             Self::Ssh(draft) => settings.ssh = draft,
             Self::Telnet(draft) => settings.telnet = draft,
+            Self::Ntp(draft) => settings.ntp = draft,
         }
     }
 
     /// The directory this draft serves. Every card renders the same field, so
     /// the window's probe does not need a per-service branch. Telnet has no
-    /// jail, so it shows its shell working directory here.
+    /// jail, so it shows its shell working directory here. NTP serves no files
+    /// at all and shows an empty value.
     fn root_dir(&self) -> &str {
         match self {
             Self::Tftp(draft) => &draft.root_dir,
@@ -138,6 +143,7 @@ impl NetworkToolDraft {
             Self::Http(draft) => &draft.root_dir,
             Self::Ssh(draft) => &draft.root_dir,
             Self::Telnet(draft) => &draft.working_dir,
+            Self::Ntp(_) => "",
         }
     }
 
@@ -148,6 +154,7 @@ impl NetworkToolDraft {
             Self::Http(draft) => &draft.bind_address,
             Self::Ssh(draft) => &draft.bind_address,
             Self::Telnet(draft) => &draft.bind_address,
+            Self::Ntp(draft) => &draft.bind_address,
         }
     }
 
@@ -158,6 +165,8 @@ impl NetworkToolDraft {
             Self::Http(draft) => draft.root_dir = value,
             Self::Ssh(draft) => draft.root_dir = value,
             Self::Telnet(draft) => draft.working_dir = value,
+            // NTP has no share directory; the panel never renders the field.
+            Self::Ntp(_) => {}
         }
     }
 
@@ -168,6 +177,7 @@ impl NetworkToolDraft {
             Self::Http(draft) => draft.bind_address = value,
             Self::Ssh(draft) => draft.bind_address = value,
             Self::Telnet(draft) => draft.bind_address = value,
+            Self::Ntp(draft) => draft.bind_address = value,
         }
     }
 }
@@ -1500,6 +1510,7 @@ impl NetworkToolsFeatureState {
             NetworkToolKind::Http => NetworkToolDraft::Http(self.settings.http.clone()),
             NetworkToolKind::Ssh => NetworkToolDraft::Ssh(self.settings.ssh.clone()),
             NetworkToolKind::Telnet => NetworkToolDraft::Telnet(self.settings.telnet.clone()),
+            NetworkToolKind::Ntp => NetworkToolDraft::Ntp(self.settings.ntp.clone()),
         };
         // The backup keeps the saved value (possibly an empty directory) so
         // Cancel restores exactly what is persisted.
@@ -1539,6 +1550,8 @@ impl NetworkToolsFeatureState {
             // A Telnet listener has no share directory; its working directory
             // is optional and defaults to the user's home.
             NetworkToolKind::Telnet => false,
+            // NTP serves time, not files.
+            NetworkToolKind::Ntp => false,
         }
     }
 
@@ -1565,6 +1578,7 @@ impl NetworkToolsFeatureState {
                 NetworkToolKind::Http => self.settings.http.root_dir.clone(),
                 NetworkToolKind::Ssh => self.settings.ssh.root_dir.clone(),
                 NetworkToolKind::Telnet => self.settings.telnet.working_dir.clone(),
+                NetworkToolKind::Ntp => String::new(),
             })
     }
 
@@ -1578,6 +1592,7 @@ impl NetworkToolsFeatureState {
                 NetworkToolKind::Http => self.settings.http.bind_address.clone(),
                 NetworkToolKind::Ssh => self.settings.ssh.bind_address.clone(),
                 NetworkToolKind::Telnet => self.settings.telnet.bind_address.clone(),
+                NetworkToolKind::Ntp => self.settings.ntp.bind_address.clone(),
             })
     }
 
@@ -1732,6 +1747,34 @@ impl NetworkToolsFeatureState {
         match self.drafts.get_mut(&kind) {
             Some(NetworkToolDraft::Telnet(draft)) => draft,
             _ => unreachable!("the Telnet draft was just inserted"),
+        }
+    }
+
+    /// The NTP draft. Falls back to the saved settings when no window has
+    /// opened yet, so a caller never sees a fabricated default.
+    pub(in crate::features) fn ntp_draft(&self) -> NtpSettings {
+        match self.drafts.get(&NetworkToolKind::Ntp) {
+            Some(NetworkToolDraft::Ntp(draft)) => draft.clone(),
+            _ => self.settings.ntp.clone(),
+        }
+    }
+
+    pub(in crate::features) fn set_ntp_draft(&mut self, draft: NtpSettings) {
+        self.drafts
+            .insert(NetworkToolKind::Ntp, NetworkToolDraft::Ntp(draft));
+    }
+
+    /// Mutable NTP draft for the form's controls. Creates the entry from the
+    /// saved settings if the window has not populated it yet.
+    pub(in crate::features) fn ntp_draft_mut(&mut self) -> &mut NtpSettings {
+        let kind = NetworkToolKind::Ntp;
+        if !self.drafts.contains_key(&kind) {
+            let draft = self.settings.ntp.clone();
+            self.drafts.insert(kind, NetworkToolDraft::Ntp(draft));
+        }
+        match self.drafts.get_mut(&kind) {
+            Some(NetworkToolDraft::Ntp(draft)) => draft,
+            _ => unreachable!("the NTP draft was just inserted"),
         }
     }
 

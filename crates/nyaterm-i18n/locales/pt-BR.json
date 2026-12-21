@@ -2573,6 +2573,71 @@
         "anonymousLoopback": "O acesso anônimo só é permitido em um endereço de loopback"
       }
     },
+    "ntp":   {
+    "title": "Servidor NTP",
+    "shortName": "NTP",
+    "description": "Responde a requisições SNTP com o relógio local ou upstreams validados",
+    "section": {
+      "sync": "Fonte de hora",
+      "advertisement": "Referência anunciada",
+      "validation": "Checagens do upstream"
+    },
+    "field": {
+      "syncMode": "Fonte de sincronização",
+      "upstreams": "Servidores upstream",
+      "upstreamMinPoll": "Consulta mín. (s)",
+      "upstreamMaxPoll": "Consulta máx. (s)",
+      "upstreamTimeout": "Tempo limite (ms)",
+      "stratum": "Estrato",
+      "referenceId": "ID de referência",
+      "precision": "Precisão (log2 s)",
+      "rateLimit": "Requisições por segundo",
+      "burst": "Rajada",
+      "rootDistance": "Distância raiz máx. (ms)",
+      "maxOffset": "Deslocamento máx. (ms)",
+      "dispersion": "Dispersão máx. (ms)",
+      "unsynchronized": "Quando não sincronizado"
+    },
+    "hint": {
+      "port": "A porta 123 costuma exigir direitos de administrador e pode já estar em uso",
+      "syncMode": "Relógio local não usa rede; o modo upstream amostra os servidores abaixo",
+      "upstreams": "Separe com espaços ou vírgulas; porta 123 quando omitida",
+      "upstreamPoll": "Segundos entre consultas ao mesmo servidor",
+      "stratum": "1 a %{max}; no modo upstream anuncia um nível abaixo do servidor amostrado",
+      "referenceId": "Até quatro caracteres imprimíveis",
+      "precision": "%{min} a %{max}; menor é mais fino",
+      "localClock": "Declarar este dispositivo como fonte de hora",
+      "noNts": "Amostra os upstreams e valida cada resposta; o relógio do sistema nunca é alterado",
+      "rateLimit": "1 a %{max} requisições por segundo por endereço de cliente",
+      "burst": "1 a %{max} requisições admitidas de uma vez",
+      "rootDistance": "Respostas com distância raiz acima disso são recusadas",
+      "rootDistanceLimit": "1 a %{max} ms",
+      "maxOffset": "1 a %{max} ms; acima disso o upstream é falso",
+      "dispersion": "1 a %{max} ms; upstreams mais divergentes são descartados",
+      "unsynchronized": "Sem amostra validada, o servidor responde \"não sincronizado\" ou fica em silêncio"
+    },
+    "error": {
+      "stratum": "O estrato deve ser 1-%{max}",
+      "precision": "A precisão deve ser %{min} a %{max}",
+      "referenceId": "Use no máximo quatro caracteres imprimíveis",
+      "rateLimit": "Use 1 a %{max} requisições por segundo",
+      "burst": "Use uma rajada de 1 a %{max}",
+      "rootDistance": "Use 1 a %{max} ms",
+      "maxOffset": "Use 1 a %{max} ms",
+      "dispersion": "Use 1 a %{max} ms",
+      "upstreams": "Adicione ao menos um servidor upstream",
+      "upstreamCount": "Use no máximo %{max} servidores upstream",
+      "upstreamEntry": "Cada upstream deve ser host ou host:porta",
+      "upstreamPoll": "Os intervalos devem ser %{min}-%{max} s, máx. pelo menos o mín.",
+      "upstreamTimeout": "O tempo limite deve ser %{min}-%{max} ms"
+    },
+    "option": {
+      "local": "Relógio local",
+      "upstream": "Servidores upstream",
+      "answer": "Responder como não sincronizado",
+      "drop": "Descartar a requisição"
+    }
+  },
     "hostScan": {
       "title": "Varredura de rede",
       "panel": {

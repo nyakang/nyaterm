@@ -269,6 +269,25 @@ impl NyaTermApp {
             return;
         }
 
+        // The NTP window's dropdowns are routed the same way: the id names the
+        // service, so only NTP claims these suffixes.
+        if id.ends_with(".sync-mode")
+            && let Some(rest) = id.strip_prefix("networktools.")
+            && rest.split('.').next()
+                == Some(nyaterm_transport::networktools::NetworkToolKind::Ntp.log_name())
+        {
+            self.set_ntp_sync_mode(Some(value), cx);
+            return;
+        }
+        if id.ends_with(".unsynchronized")
+            && let Some(rest) = id.strip_prefix("networktools.")
+            && rest.split('.').next()
+                == Some(nyaterm_transport::networktools::NetworkToolKind::Ntp.log_name())
+        {
+            self.set_ntp_unsynchronized(Some(value), cx);
+            return;
+        }
+
         if id == "remote.process.sort" {
             use crate::models::RemoteProcessSortKey;
             if let Some(key) = [

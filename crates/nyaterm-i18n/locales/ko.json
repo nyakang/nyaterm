@@ -2573,6 +2573,71 @@
         "anonymousLoopback": "익명 액세스는 루프백 주소에서만 허용됩니다"
       }
     },
+    "ntp":   {
+    "title": "NTP 서버",
+    "shortName": "NTP",
+    "description": "로컬 시계 또는 검증된 업스트림으로 SNTP 시간 요청에 응답합니다",
+    "section": {
+      "sync": "시간 원본",
+      "advertisement": "공개 참조",
+      "validation": "업스트림 검증"
+    },
+    "field": {
+      "syncMode": "동기화 원본",
+      "upstreams": "업스트림 서버",
+      "upstreamMinPoll": "최소 폴링(초)",
+      "upstreamMaxPoll": "최대 폴링(초)",
+      "upstreamTimeout": "시간 초과(ms)",
+      "stratum": "계층(Stratum)",
+      "referenceId": "참조 ID",
+      "precision": "정밀도(log2 초)",
+      "rateLimit": "초당 요청 수",
+      "burst": "버스트",
+      "rootDistance": "최대 루트 거리(ms)",
+      "maxOffset": "최대 오프셋(ms)",
+      "dispersion": "최대 분산(ms)",
+      "unsynchronized": "미동기화일 때"
+    },
+    "hint": {
+      "port": "123 포트는 보통 관리자 권한이 필요하며 이미 사용 중일 수 있습니다",
+      "syncMode": "로컬 시계는 네트워크가 필요 없습니다. 업스트림 모드는 아래 서버를 샘플링합니다",
+      "upstreams": "공백이나 쉼표로 구분합니다. 포트 생략 시 123",
+      "upstreamPoll": "같은 서버를 조회하는 간격(초)",
+      "stratum": "1~%{max}. 업스트림 모드에서는 샘플링한 서버보다 한 단계 낮게 알립니다",
+      "referenceId": "인쇄 가능 문자 최대 4자",
+      "precision": "%{min}~%{max}. 작을수록 정밀합니다",
+      "localClock": "이 장치를 시간 원본으로 선언합니다",
+      "noNts": "업스트림을 샘플링하고 모든 응답을 검증합니다. 시스템 시계는 바꾸지 않습니다",
+      "rateLimit": "클라이언트 주소당 초당 1~%{max} 요청",
+      "burst": "한 번에 허용할 요청 1~%{max}",
+      "rootDistance": "루트 거리가 이 값을 넘는 응답은 거부합니다",
+      "rootDistanceLimit": "1~%{max} ms",
+      "maxOffset": "1~%{max} ms. 초과하면 거짓 시계로 봅니다",
+      "dispersion": "1~%{max} ms. 더 벌어지는 업스트림은 버립니다",
+      "unsynchronized": "유효한 샘플이 없을 때 미동기화로 응답하거나 조용히 버립니다"
+    },
+    "error": {
+      "stratum": "계층은 1~%{max}입니다",
+      "precision": "정밀도는 %{min}~%{max}입니다",
+      "referenceId": "인쇄 가능 문자 최대 4자",
+      "rateLimit": "초당 1~%{max} 요청으로 설정하세요",
+      "burst": "버스트는 1~%{max}로 설정하세요",
+      "rootDistance": "1~%{max} ms로 설정하세요",
+      "maxOffset": "1~%{max} ms로 설정하세요",
+      "dispersion": "1~%{max} ms로 설정하세요",
+      "upstreams": "업스트림 서버를 하나 이상 추가하세요",
+      "upstreamCount": "업스트림 서버는 최대 %{max}개입니다",
+      "upstreamEntry": "각 항목은 host 또는 host:port여야 합니다",
+      "upstreamPoll": "폴링 간격은 %{min}~%{max}초이며 최대값이 최소값 이상이어야 합니다",
+      "upstreamTimeout": "시간 초과는 %{min}~%{max} ms입니다"
+    },
+    "option": {
+      "local": "로컬 시계",
+      "upstream": "업스트림 서버",
+      "answer": "미동기화로 응답",
+      "drop": "요청 버리기"
+    }
+  },
     "hostScan": {
       "title": "네트워크 스캔",
       "panel": {

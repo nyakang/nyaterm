@@ -19,6 +19,7 @@ use nyaterm_core::models::networktools::NetworkToolsSettings;
 use super::event::NetworkToolEvent;
 use super::ftp::FtpServer;
 use super::http::HttpServer;
+use super::ntp::NtpServer;
 use super::ssh::SshServer;
 use super::status::{NetworkToolStatus, TransferSnapshot};
 use super::telnet::TelnetServer;
@@ -33,6 +34,7 @@ pub enum NetworkToolKind {
     Http,
     Ssh,
     Telnet,
+    Ntp,
 }
 
 /// Transport a service listens on. Panel and form copy comes from the i18n
@@ -57,7 +59,14 @@ pub struct NetworkToolCapabilities {
 }
 
 impl NetworkToolKind {
-    pub const ALL: [Self; 5] = [Self::Tftp, Self::Ftp, Self::Http, Self::Ssh, Self::Telnet];
+    pub const ALL: [Self; 6] = [
+        Self::Tftp,
+        Self::Ftp,
+        Self::Http,
+        Self::Ssh,
+        Self::Telnet,
+        Self::Ntp,
+    ];
 
     /// i18n keys only; the transport crate never loads a catalog.
     pub const fn name_key(self) -> &'static str {
@@ -67,6 +76,7 @@ impl NetworkToolKind {
             Self::Http => "networktools.http.title",
             Self::Ssh => "networktools.ssh.title",
             Self::Telnet => "networktools.telnet.title",
+            Self::Ntp => "networktools.ntp.title",
         }
     }
 
@@ -78,6 +88,7 @@ impl NetworkToolKind {
             Self::Http => "networktools.http.shortName",
             Self::Ssh => "networktools.ssh.shortName",
             Self::Telnet => "networktools.telnet.shortName",
+            Self::Ntp => "networktools.ntp.shortName",
         }
     }
 
@@ -88,6 +99,7 @@ impl NetworkToolKind {
             Self::Http => "networktools.http.description",
             Self::Ssh => "networktools.ssh.description",
             Self::Telnet => "networktools.telnet.description",
+            Self::Ntp => "networktools.ntp.description",
         }
     }
 
@@ -103,6 +115,7 @@ impl NetworkToolKind {
             Self::Http => "http",
             Self::Ssh => "ssh",
             Self::Telnet => "telnet",
+            Self::Ntp => "ntp",
         }
     }
 
@@ -138,6 +151,13 @@ impl NetworkToolKind {
             },
             Self::Telnet => NetworkToolCapabilities {
                 transport: NetworkToolTransport::Tcp,
+                uses_bind_address: true,
+                uses_port: true,
+                needs_root_dir: false,
+                supports_upload: false,
+            },
+            Self::Ntp => NetworkToolCapabilities {
+                transport: NetworkToolTransport::Udp,
                 uses_bind_address: true,
                 uses_port: true,
                 needs_root_dir: false,
@@ -212,6 +232,7 @@ enum ToolRuntime {
     Http(HttpServer),
     Ssh(SshServer),
     Telnet(TelnetServer),
+    Ntp(NtpServer),
 }
 
 impl ToolRuntime {
@@ -222,6 +243,7 @@ impl ToolRuntime {
             Self::Http(server) => server.is_running(),
             Self::Ssh(server) => server.is_running(),
             Self::Telnet(server) => server.is_running(),
+            Self::Ntp(server) => server.is_running(),
         }
     }
 
@@ -232,6 +254,7 @@ impl ToolRuntime {
             Self::Http(server) => server.stop(),
             Self::Ssh(server) => server.stop(),
             Self::Telnet(server) => server.stop(),
+            Self::Ntp(server) => server.stop(),
         }
     }
 }
@@ -323,6 +346,14 @@ impl NetworkToolRegistry {
                     |server| {
                         let addr = server.local_addr();
                         (ToolRuntime::Telnet(server), addr)
+                    },
+                )
+            }
+            NetworkToolKind::Ntp => {
+                NtpServer::start(settings.ntp.clone(), self.events.clone(), generation).map(
+                    |server| {
+                        let addr = server.local_addr();
+                        (ToolRuntime::Ntp(server), addr)
                     },
                 )
             }

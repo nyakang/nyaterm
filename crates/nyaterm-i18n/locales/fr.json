@@ -2573,6 +2573,71 @@
         "anonymousLoopback": "L’accès anonyme n’est autorisé que sur une adresse de loopback"
       }
     },
+    "ntp":   {
+    "title": "Serveur NTP",
+    "shortName": "NTP",
+    "description": "Répond aux requêtes SNTP avec l'horloge locale ou des amonts validés",
+    "section": {
+      "sync": "Source de temps",
+      "advertisement": "Référence annoncée",
+      "validation": "Contrôles des amonts"
+    },
+    "field": {
+      "syncMode": "Source de synchronisation",
+      "upstreams": "Serveurs amont",
+      "upstreamMinPoll": "Interrogation min (s)",
+      "upstreamMaxPoll": "Interrogation max (s)",
+      "upstreamTimeout": "Délai (ms)",
+      "stratum": "Strate",
+      "referenceId": "Identifiant de référence",
+      "precision": "Précision (log2 s)",
+      "rateLimit": "Requêtes par seconde",
+      "burst": "Rafale",
+      "rootDistance": "Distance racine max (ms)",
+      "maxOffset": "Décalage max (ms)",
+      "dispersion": "Dispersion max (ms)",
+      "unsynchronized": "Si non synchronisé"
+    },
+    "hint": {
+      "port": "Le port 123 exige souvent des droits administrateur et peut déjà être pris",
+      "syncMode": "Une horloge locale ne demande aucun réseau ; le mode amont échantillonne les serveurs ci-dessous",
+      "upstreams": "Séparez par des espaces ou des virgules ; port 123 par défaut",
+      "upstreamPoll": "Secondes entre deux interrogations du même serveur",
+      "stratum": "1 à %{max} ; en mode amont, un niveau sous le serveur échantillonné est annoncé",
+      "referenceId": "Jusqu'à quatre caractères imprimables",
+      "precision": "%{min} à %{max} ; plus petit est plus fin",
+      "localClock": "Déclarer cet appareil comme source de temps",
+      "noNts": "Échantillonne les amonts et valide chaque réponse ; l'horloge système n'est jamais modifiée",
+      "rateLimit": "1 à %{max} requêtes par seconde et par adresse cliente",
+      "burst": "1 à %{max} requêtes admises d'un coup",
+      "rootDistance": "Les réponses dont la distance racine dépasse ce seuil sont refusées",
+      "rootDistanceLimit": "1 à %{max} ms",
+      "maxOffset": "1 à %{max} ms ; au-delà, l'amont est jugé faux",
+      "dispersion": "1 à %{max} ms ; les amonts plus divergents sont écartés",
+      "unsynchronized": "Sans échantillon validé, le serveur répond « non synchronisé » ou reste muet"
+    },
+    "error": {
+      "stratum": "La strate doit être 1-%{max}",
+      "precision": "La précision doit être %{min} à %{max}",
+      "referenceId": "Quatre caractères imprimables au maximum",
+      "rateLimit": "Utilisez 1 à %{max} requêtes par seconde",
+      "burst": "Utilisez une rafale de 1 à %{max}",
+      "rootDistance": "Utilisez 1 à %{max} ms",
+      "maxOffset": "Utilisez 1 à %{max} ms",
+      "dispersion": "Utilisez 1 à %{max} ms",
+      "upstreams": "Ajoutez au moins un serveur amont",
+      "upstreamCount": "Utilisez au plus %{max} serveurs amont",
+      "upstreamEntry": "Chaque amont doit être hôte ou hôte:port",
+      "upstreamPoll": "Les intervalles doivent être %{min}-%{max} s, max au moins égal à min",
+      "upstreamTimeout": "Le délai doit être %{min}-%{max} ms"
+    },
+    "option": {
+      "local": "Horloge locale",
+      "upstream": "Serveurs amont",
+      "answer": "Répondre non synchronisé",
+      "drop": "Ignorer la requête"
+    }
+  },
     "hostScan": {
       "title": "Analyse réseau",
       "panel": {

@@ -2573,6 +2573,71 @@
         "anonymousLoopback": "匿名存取僅允許綁定回環位址"
       }
     },
+    "ntp":   {
+    "title": "NTP 伺服器",
+    "shortName": "NTP",
+    "description": "用本機時鐘或經校驗的上游伺服器回應 SNTP 時間請求",
+    "section": {
+      "sync": "時間來源",
+      "advertisement": "對外宣告",
+      "validation": "上游校驗"
+    },
+    "field": {
+      "syncMode": "同步來源",
+      "upstreams": "上游伺服器",
+      "upstreamMinPoll": "最小輪詢（秒）",
+      "upstreamMaxPoll": "最大輪詢（秒）",
+      "upstreamTimeout": "逾時（毫秒）",
+      "stratum": "階層（Stratum）",
+      "referenceId": "參考標識",
+      "precision": "精度（log2 秒）",
+      "rateLimit": "每秒請求數",
+      "burst": "突發額度",
+      "rootDistance": "最大根距離（毫秒）",
+      "maxOffset": "最大偏移（毫秒）",
+      "dispersion": "最大離散度（毫秒）",
+      "unsynchronized": "未同步時"
+    },
+    "hint": {
+      "port": "123 埠通常需要管理員權限，也可能已被占用",
+      "syncMode": "本機時鐘不需要網路；上游模式會取樣下方伺服器",
+      "upstreams": "用空格或逗號分隔；省略埠時使用 123",
+      "upstreamPoll": "同一伺服器的兩次輪詢間隔（秒）",
+      "stratum": "1 到 %{max}；上游模式下對外宣告比被取樣伺服器低一級",
+      "referenceId": "最多四個可列印字元",
+      "precision": "%{min} 到 %{max}；越小越精細",
+      "localClock": "將本機宣告為時間來源",
+      "noNts": "取樣上游並逐項校驗回應；不會修改系統時鐘",
+      "rateLimit": "單一用戶端位址每秒 1 到 %{max} 個請求",
+      "burst": "一次最多放行 1 到 %{max} 個請求",
+      "rootDistance": "根距離超過此值的回應會被拒絕",
+      "rootDistanceLimit": "1 到 %{max} 毫秒",
+      "maxOffset": "1 到 %{max} 毫秒；超出即視為假時鐘",
+      "dispersion": "1 到 %{max} 毫秒；分歧更大的上游會被丟棄",
+      "unsynchronized": "沒有有效樣本時，伺服器或回答「未同步」，或直接靜默"
+    },
+    "error": {
+      "stratum": "階層必須為 1-%{max}",
+      "precision": "精度必須為 %{min} 到 %{max}",
+      "referenceId": "最多四個可列印字元",
+      "rateLimit": "每秒請求數必須為 1 到 %{max}",
+      "burst": "突發額度必須為 1 到 %{max}",
+      "rootDistance": "必須為 1 到 %{max} 毫秒",
+      "maxOffset": "必須為 1 到 %{max} 毫秒",
+      "dispersion": "必須為 1 到 %{max} 毫秒",
+      "upstreams": "至少新增一個上游伺服器",
+      "upstreamCount": "上游伺服器最多 %{max} 個",
+      "upstreamEntry": "每項須為 host 或 host:port",
+      "upstreamPoll": "輪詢間隔須在 %{min}-%{max} 秒之間，且最大值不小於最小值",
+      "upstreamTimeout": "逾時須在 %{min}-%{max} 毫秒之間"
+    },
+    "option": {
+      "local": "本機時鐘",
+      "upstream": "上游伺服器",
+      "answer": "以未同步狀態回應",
+      "drop": "丟棄請求"
+    }
+  },
     "hostScan": {
       "title": "網路掃描",
       "panel": {

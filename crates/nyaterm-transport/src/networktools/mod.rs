@@ -9,6 +9,7 @@
 pub mod event;
 pub(crate) mod ftp;
 mod http;
+mod ntp;
 pub mod registry;
 pub mod runtime;
 mod socket;
