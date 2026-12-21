@@ -1,7 +1,7 @@
 use rust_i18n::t;
 
 use gpui::{Context, KeyDownEvent, Window};
-use nyaterm_core::{QuickCommand, QuickCommandCategory, QuickCommandsConfig};
+use nyaterm_core::{QuickCommand, QuickCommandCategory, QuickCommandsConfig, uuid};
 use nyaterm_store::{StoreDomain, store_request};
 
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
@@ -298,6 +298,50 @@ impl NyaTermApp {
         );
     }
 
+    pub(in crate::features) fn duplicate_quick_command(
+        &mut self,
+        command_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(source) = self
+            .commands
+            .quick_commands()
+            .iter()
+            .find(|item| item.id == command_id)
+        else {
+            self.shell
+                .set_status("quick command is no longer available".to_string());
+            cx.notify();
+            return;
+        };
+        let copy = duplicate_quick_command_record(source);
+        let label = copy.label.clone();
+        self.submit_store_request(
+            0,
+            nyaterm_store::store_mutation(StoreDomain::Commands, move |store| {
+                store.upsert_quick_command(copy, None)
+            }),
+            move |this, event, cx| {
+                match event.outcome {
+                    Ok(config) => {
+                        this.replace_quick_command_catalog(config.commands, config.categories, cx);
+                        let message = format!("quick command '{label}' saved");
+                        this.settings.update_store_status(message.clone(), true);
+                        this.shell.set_status(message);
+                    }
+                    Err(error) => {
+                        let message = format!("quick command duplicate failed: {error}");
+                        this.settings.update_store_status(message.clone(), false);
+                        this.shell.set_status(message);
+                        this.refresh_quick_commands(cx);
+                    }
+                }
+                cx.notify();
+            },
+            cx,
+        );
+    }
+
     pub(in crate::features) fn move_quick_command_category_from_menu(
         &mut self,
         command_id: String,
@@ -432,5 +476,84 @@ impl NyaTermApp {
             _ => return false,
         }
         true
+    }
+}
+
+pub(in crate::features) fn duplicate_quick_command_record(source: &QuickCommand) -> QuickCommand {
+    let mut copy = source.clone();
+    copy.id = format!("qc-{}", uuid());
+    copy.label = format!("{} (copy)", source.label);
+    // Do not duplicate the hotkey: two commands sharing one chord would disable
+    // both bindings in `CommandShortcutRegistry` and fail editor validation.
+    copy.shortcut = None;
+    copy.created_at = None;
+    copy.updated_at = None;
+    copy.use_count = None;
+    copy.sort_order = None;
+    copy
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use nyaterm_core::{
+        QuickCommand, QuickCommandSegmentedSend, QuickCommandSegmentedSendMode, RiskLevel,
+    };
+
+    use super::duplicate_quick_command_record;
+
+    #[test]
+    fn duplicate_quick_command_record_preserves_settings_and_resets_identity_and_shortcut() {
+        let mut extra = BTreeMap::new();
+        extra.insert("future_flag".to_string(), serde_json::json!(true));
+        let source = QuickCommand {
+            id: "qc-original".to_string(),
+            label: "Deploy service".to_string(),
+            command: "systemctl restart {{service}}\n".to_string(),
+            shortcut: Some("ctrl+shift+d".to_string()),
+            category_id: Some("ops".to_string()),
+            description: Some("Restart systemd unit".to_string()),
+            color_tag: Some("emerald".to_string()),
+            icon_tag: Some("docker".to_string()),
+            pinned: Some(true),
+            execution_mode: Some("append".to_string()),
+            segmented_send: Some(QuickCommandSegmentedSend {
+                mode: QuickCommandSegmentedSendMode::Character,
+                interval_ms: 25,
+                ..QuickCommandSegmentedSend::default()
+            }),
+            raw_send: Some(true),
+            source: Some("windterm".to_string()),
+            risk_level: Some(RiskLevel::High),
+            updated_at: Some(200),
+            created_at: Some(100),
+            use_count: Some(42),
+            sort_order: Some(3),
+            extra: extra.clone(),
+        };
+
+        let copy = duplicate_quick_command_record(&source);
+
+        assert_ne!(copy.id, source.id);
+        assert!(copy.id.starts_with("qc-"));
+        assert_eq!(copy.label, "Deploy service (copy)");
+        assert_eq!(copy.command, source.command);
+        assert_eq!(copy.shortcut, None);
+        assert_eq!(copy.category_id, source.category_id);
+        assert_eq!(copy.description, source.description);
+        assert_eq!(copy.color_tag, source.color_tag);
+        assert_eq!(copy.icon_tag, source.icon_tag);
+        assert_eq!(copy.pinned, source.pinned);
+        assert_eq!(copy.execution_mode, source.execution_mode);
+        assert_eq!(copy.segmented_send, source.segmented_send);
+        assert_eq!(copy.raw_send, source.raw_send);
+        assert_eq!(copy.source, source.source);
+        assert_eq!(copy.risk_level, source.risk_level);
+        assert_eq!(copy.created_at, None);
+        assert_eq!(copy.updated_at, None);
+        assert_eq!(copy.use_count, None);
+        assert_eq!(copy.sort_order, None);
+        assert_eq!(copy.extra, extra);
     }
 }
