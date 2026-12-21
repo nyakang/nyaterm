@@ -16,6 +16,9 @@ use crate::sftp::{
     RemoteFilePath, SftpFileEntry, SftpFileType, SftpPathCodec, SftpService, SftpTransferControl,
 };
 
+/// Budget for the optional owner/group name lookup of one directory listing.
+const IDENTITY_BUDGET: Duration = Duration::from_secs(3);
+
 #[derive(Default)]
 pub(super) struct BrowseResources {
     pool: Arc<pool::Pool>,
@@ -54,7 +57,9 @@ impl SftpService {
         // Release the compatibility gate before independent exec enrichment.
         sink(BrowseEvent::Complete);
         self.export_runtime()?.block_on(async {
-            let (owners, groups) = tokio::time::timeout(Duration::from_secs(10), async {
+            // Owner/group names are decoration: never hold a listing open for
+            // a command channel that may be refused or throttled remotely.
+            let (owners, groups) = tokio::time::timeout(IDENTITY_BUDGET, async {
                 tokio::join!(
                     self.browse
                         .identities
