@@ -141,7 +141,7 @@ mod tests {
                 persistent: false,
             }),
         });
-        let factory = SftpSessionFactory::new(Default::default(), None, None);
+        let factory = SftpSessionFactory::new(Default::default(), None, None, None);
         let lease = pool
             .acquire(&factory, &SftpTransferControl::new())
             .await
@@ -163,7 +163,7 @@ mod tests {
         let _second = pool.permits.clone().acquire_owned().await.unwrap();
         let control = SftpTransferControl::new();
         control.cancel();
-        let factory = SftpSessionFactory::new(Default::default(), None, None);
+        let factory = SftpSessionFactory::new(Default::default(), None, None, None);
         assert!(pool.acquire(&factory, &control).await.is_err());
         assert!(pool.idle.lock().unwrap().is_empty());
     }
