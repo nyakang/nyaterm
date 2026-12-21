@@ -578,3 +578,24 @@ fn command_target_picker_labels_resolve_from_shared_backend_in_every_locale() {
         }
     }
 }
+
+#[test]
+fn duplicate_menu_labels_stay_distinct_from_clipboard_copy_labels() {
+    crate::preload().unwrap();
+    assert_eq!(text("en", "savedConnections.copy"), "Copy");
+    assert_eq!(text("zh-CN", "savedConnections.copy"), "复制");
+    assert_eq!(text("en", "savedConnections.duplicate"), "Duplicate");
+    assert_eq!(text("zh-CN", "savedConnections.duplicate"), "复制副本");
+    assert_eq!(
+        text("en", "savedConnections.copySelected"),
+        "Duplicate Selected"
+    );
+    assert_eq!(
+        text("zh-CN", "savedConnections.copySelected"),
+        "复制所选副本"
+    );
+    assert_eq!(text("en", "quickCommands.duplicate"), "Duplicate");
+    assert_eq!(text("zh-CN", "quickCommands.duplicate"), "复制副本");
+    assert_eq!(text("en", "quickCommands.copyCommand"), "Copy command");
+    assert_eq!(text("zh-CN", "quickCommands.copyCommand"), "复制命令");
+}

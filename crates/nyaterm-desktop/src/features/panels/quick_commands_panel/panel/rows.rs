@@ -518,6 +518,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) -> Vec<NyaMenuItem> {
         let edit_command_id = command_id.clone();
+        let duplicate_command_id = command_id.clone();
         let copy_command_id = command_id.clone();
         let all_command_id = command_id.clone();
         let delete_command_id = command_id;
@@ -527,6 +528,11 @@ impl NyaTermApp {
                 .icon("icons/net/edit.svg")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_edit_quick_command_editor(edit_command_id.clone(), window, cx);
+                })),
+            NyaMenuItem::action(t!("quickCommands.duplicate"))
+                .icon("icons/copy.svg")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.duplicate_quick_command(duplicate_command_id.clone(), cx);
                 })),
             NyaMenuItem::action(t!("quickCommands.copyCommand"))
                 .icon("icons/copy.svg")
@@ -596,6 +602,7 @@ impl NyaTermApp {
             .map(ToOwned::to_owned);
 
         let edit_command_id = command_id.clone();
+        let duplicate_command_id = command_id.clone();
         let pin_command_id = command_id.clone();
         let copy_command_id = command_id.clone();
         let all_command_id = command_id.clone();
@@ -640,6 +647,11 @@ impl NyaTermApp {
                 .icon("icons/net/edit.svg")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_edit_quick_command_editor(edit_command_id.clone(), window, cx);
+                })),
+            NyaMenuItem::action(t!("quickCommands.duplicate"))
+                .icon("icons/copy.svg")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.duplicate_quick_command(duplicate_command_id.clone(), cx);
                 })),
             NyaMenuItem::action(if is_pinned {
                 t!("quickCommands.unpin")
@@ -719,8 +731,11 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = menu_app(&mut cx);
-        let items = cx.update_entity(&app, |app, cx| {
-            app.quick_command_row_menu_items("command-1".to_string(), cx)
+        let (items, extended) = cx.update_entity(&app, |app, cx| {
+            (
+                app.quick_command_row_menu_items("command-1".to_string(), cx),
+                app.quick_command_extended_menu_items("command-1".to_string(), cx),
+            )
         });
 
         assert_eq!(
@@ -728,9 +743,33 @@ mod tests {
                 .iter()
                 .map(|item| item.test_label())
                 .collect::<Vec<_>>(),
-            vec!["Edit", "Copy command", "Send to All", "", "Delete"]
+            vec![
+                "Edit",
+                "Duplicate",
+                "Copy command",
+                "Send to All",
+                "",
+                "Delete",
+            ]
         );
-        assert!(items[2].test_presentation().3);
+        assert!(items[3].test_presentation().3);
+        assert_eq!(
+            extended
+                .iter()
+                .map(|item| item.test_label())
+                .collect::<Vec<_>>(),
+            vec![
+                "Edit",
+                "Duplicate",
+                "Pin",
+                "Move to Category",
+                "Copy command",
+                "Send to All",
+                "",
+                "Delete",
+            ]
+        );
+        assert!(extended[5].test_presentation().3);
         assert_eq!(QUICK_COMMAND_MENU_WIDTH, 148.);
     }
 }
