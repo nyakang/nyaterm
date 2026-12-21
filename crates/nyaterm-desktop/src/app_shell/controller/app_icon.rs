@@ -73,12 +73,21 @@ impl DesktopController {
         let Some((generation, cached)) = self.app_icon.request(colors) else {
             return;
         };
+        #[cfg(windows)]
+        let directory = self.runtime.local_dir().join("icons");
         cx.spawn(async move |this, cx| {
             let result = match cached {
                 Some(art) => Some(art),
                 None => {
-                    cx.background_spawn(async move { Artwork::render(colors).map(Arc::new) })
-                        .await
+                    cx.background_spawn(async move {
+                        Artwork::render(
+                            colors,
+                            #[cfg(windows)]
+                            &directory,
+                        )
+                        .map(Arc::new)
+                    })
+                    .await
                 }
             };
             let _ = this.update(cx, |controller, cx| {
@@ -88,7 +97,11 @@ impl DesktopController {
                 let Some(art) = controller.app_icon.complete(generation, result) else {
                     return;
                 };
-                art.install(cx);
+                art.install(
+                    #[cfg(windows)]
+                    (controller.runtime.mode() == nyaterm_core::RuntimeMode::Installed),
+                    cx,
+                );
                 #[cfg(not(target_os = "macos"))]
                 controller.refresh_tray_icon();
             });
@@ -107,7 +120,16 @@ impl DesktopController {
 #[test]
 fn icon_cache_rejects_stale_results_and_reuses_recent_gradients() {
     let mut state = IconState::default();
-    let art = Arc::new(Artwork::render([0x34d399, 0x059669]).unwrap());
+    #[cfg(windows)]
+    let dir = tempfile::tempdir().unwrap();
+    let art = Arc::new(
+        Artwork::render(
+            [0x34d399, 0x059669],
+            #[cfg(windows)]
+            dir.path(),
+        )
+        .unwrap(),
+    );
     let (first, _) = state.request([1, 2]).unwrap();
     assert!(state.request([1, 2]).is_none());
     let (next, _) = state.request([2, 3]).unwrap();
