@@ -10,4 +10,7 @@ mod pty;
 mod server;
 mod sftp;
 
+#[cfg(test)]
+mod tests;
+
 pub(crate) use server::SshServer;
