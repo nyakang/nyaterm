@@ -413,7 +413,7 @@ mod tests {
             let selected = app.connection_context_menu_items(connections[0].clone(), cx);
             assert_eq!(menu_labels(&selected), expected_labels);
             expected_labels[0] = rust_i18n::t!("savedConnections.connect").to_string();
-            expected_labels[4] = rust_i18n::t!("savedConnections.copy").to_string();
+            expected_labels[4] = rust_i18n::t!("savedConnections.duplicate").to_string();
             let unselected = app.connection_context_menu_items(connections[2].clone(), cx);
             assert_eq!(menu_labels(&unselected), expected_labels);
             let asset = app.connection_target_menu_items("first".into(), vec!["first".into()], cx);
