@@ -951,6 +951,7 @@ fn icon_color_cards_update_the_appearance_draft() {
     draw(&app, vcx);
     for (name, color) in [
         ("app-icon-blue", AppIconColor::Blue),
+        ("app-icon-black_gold", AppIconColor::BlackGold),
         ("app-icon-theme", AppIconColor::Theme),
     ] {
         let bounds = vcx.debug_bounds(name).expect("visible icon card");

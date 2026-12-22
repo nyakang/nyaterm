@@ -84,9 +84,9 @@ impl SettingsPanel {
     ) -> impl IntoElement + use<> {
         let current = &self.settings.summary().app_icon_color;
         let columns = if self.content_width >= 660. {
-            8
-        } else if self.content_width >= 350. {
-            4
+            9
+        } else if self.content_width >= 220. {
+            3
         } else {
             2
         };

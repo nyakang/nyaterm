@@ -89,7 +89,7 @@ pub fn decode_icon(bytes: &[u8]) -> Result<RasterImage, IconDecodeError> {
 /// The caller supplies trusted application artwork, never user-provided SVG.
 pub fn render_app_icon(
     mark: &str,
-    [start, end]: [u32; 2],
+    colors: nyaterm_core::themes::appearance::AppIconColors,
     size: u32,
     dock: bool,
 ) -> Option<image::RgbaImage> {
@@ -97,8 +97,10 @@ pub fn render_app_icon(
     if !(1..=1024).contains(&size) {
         return None;
     }
+    let [start, end] = colors.gradient;
+    let mark_color = colors.mark;
     let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" color="white">
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" color="#{mark_color:06x}">
         <defs><linearGradient id="tile" x2="100%" y2="100%">
         <stop stop-color="#{start:06x}"/><stop offset="1" stop-color="#{end:06x}"/>
         </linearGradient></defs>
@@ -239,15 +241,22 @@ mod tests {
         }
     }
     #[test]
-    fn app_icon_preserves_white_mark_gradient_transparency_and_dock_inset() {
+    fn app_icon_preserves_mark_color_gradient_transparency_and_dock_inset() {
+        use nyaterm_core::themes::appearance::{AppIconColor, AppIconColors};
         let mark = include_str!("../../nyaterm-app/assets/icons/logo.svg");
-        let render = |dock| super::render_app_icon(mark, [0xff0000, 0x0000ff], 128, dock).unwrap();
-        let tile = render(false);
+        let render = |colors, dock| super::render_app_icon(mark, colors, 128, dock).unwrap();
+        let red_blue = AppIconColors {
+            gradient: [0xff0000, 0x0000ff],
+            mark: 0xffffff,
+        };
+        let tile = render(red_blue, false);
         assert_eq!(tile[(0, 0)][3], 0);
         assert_eq!(tile[(64, 64)].0, [255; 4]);
         assert!(tile[(16, 16)][0] > tile[(112, 112)][0]);
         assert!(tile[(16, 16)][2] < tile[(112, 112)][2]);
         assert_eq!(tile[(64, 5)][3], 255);
-        assert_eq!(render(true)[(64, 5)][3], 0);
+        assert_eq!(render(red_blue, true)[(64, 5)][3], 0);
+        let black_gold = render(AppIconColor::BlackGold.colors([0, 0]), false);
+        assert_eq!(black_gold[(64, 64)].0, [0xf5, 0xc4, 0x51, 0xff]);
     }
 }
