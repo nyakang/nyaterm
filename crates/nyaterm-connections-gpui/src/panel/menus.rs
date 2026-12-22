@@ -25,6 +25,10 @@ pub enum ConnectionMenuAction {
         ids: Vec<String>,
         parent: Option<String>,
     },
+    MoveGroup {
+        id: String,
+        parent: Option<String>,
+    },
     Delete(Vec<String>),
     NewConnection(Option<String>),
     EditGroup {
@@ -196,6 +200,38 @@ impl ConnectionMenus {
                     ),
             ]);
         }
+        let mut destinations = Vec::new();
+        let move_to = |parent| {
+            self.listener(ConnectionMenuAction::MoveGroup {
+                id: group_id.clone(),
+                parent,
+            })
+        };
+        if self
+            .groups
+            .iter()
+            .any(|(g, _)| g.id == group_id && g.parent_id.is_some())
+        {
+            destinations.push(
+                NyaMenuItem::action(t!("savedConnections.dropRoot"))
+                    .icon("icons/conn/folder.svg")
+                    .on_click(move_to(None)),
+            );
+        }
+        for (group, depth) in group_destinations(&self.groups, &group_id) {
+            let label = format!("{:indent$}{}", "", group.name, indent = depth * 2);
+            destinations.push(
+                NyaMenuItem::action(label)
+                    .icon("icons/conn/folder.svg")
+                    .on_click(move_to(Some(group.id.clone()))),
+            );
+        }
+        if !destinations.is_empty() {
+            items.push(
+                NyaMenuItem::submenu(t!("savedConnections.moveToGroup"), destinations)
+                    .icon("icons/net/move.svg"),
+            );
+        }
         items.extend([
             NyaMenuItem::separator(),
             NyaMenuItem::action(t!("savedConnections.renameFolder"))
@@ -337,9 +373,31 @@ impl ConnectionMenus {
     }
 }
 
+// The editor supplies a depth-first list. Skip the entire dragged subtree and
+// its current parent, since selecting the latter would silently reorder siblings.
+fn group_destinations<'a>(
+    groups: &'a [(Group, usize)],
+    source: &str,
+) -> impl Iterator<Item = &'a (Group, usize)> {
+    let mut skip_depth = None;
+    let parent = groups
+        .iter()
+        .find(|(g, _)| g.id == source)
+        .and_then(|(g, _)| g.parent_id.as_deref());
+    groups.iter().filter(move |(group, depth)| {
+        if skip_depth.is_some_and(|d| *depth > d) {
+            return false;
+        }
+        skip_depth = (group.id == source).then_some(*depth);
+        skip_depth.is_none() && Some(group.id.as_str()) != parent
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::panel::menus::{ConnectionMenuAction, ConnectionMenuSource, ConnectionMenus};
+    use crate::panel::menus::{
+        ConnectionMenuAction, ConnectionMenuSource, ConnectionMenus, group_destinations,
+    };
     use gpui::{Context, IntoElement, Render, TestAppContext, Window, div};
     use nyaterm_core::SavedConnection;
     use std::{cell::RefCell, rc::Rc};
@@ -438,5 +496,31 @@ mod tests {
         assert!(
             matches!(&received[1], ConnectionMenuAction::Copy { ids, clear_selection: false } if ids == &["first"])
         );
+    }
+
+    #[test]
+    fn group_menu_excludes_current_parent_and_entire_source_subtree() {
+        let groups = [
+            ("a", 0, None),
+            ("b", 1, Some("a")),
+            ("c", 2, Some("b")),
+            ("d", 3, Some("c")),
+            ("e", 1, Some("a")),
+            ("f", 0, None),
+        ]
+        .map(|(id, depth, parent)| {
+            (
+                nyaterm_core::Group {
+                    id: id.into(),
+                    parent_id: parent.map(String::from),
+                    ..Default::default()
+                },
+                depth,
+            )
+        });
+        let ids: Vec<_> = group_destinations(&groups, "b")
+            .map(|(group, _)| group.id.as_str())
+            .collect();
+        assert_eq!(ids, ["e", "f"]);
     }
 }

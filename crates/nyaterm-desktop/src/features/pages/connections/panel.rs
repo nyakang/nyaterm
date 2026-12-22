@@ -535,6 +535,89 @@ mod tests {
     }
 
     #[test]
+    fn tree_drag_keeps_expanded_group_target_stable_and_root_accessible() {
+        use gpui::MouseButton;
+        let directory = TestConfigDir::new("nyaterm-tree-drag-root");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let mut nested = group("nested", "Nested");
+        nested.parent_id = Some("a".into());
+        let connections: Vec<_> = (0..100)
+            .map(|i| connection(&format!("c{i}"), &format!("C{i}"), Some("b")))
+            .collect();
+        let store = nyaterm_store::ConnectionStore::open(directory.path().join("config")).unwrap();
+        for folder in [group("a", "A"), nested, group("b", "B")] {
+            store.save_group(&folder).unwrap();
+        }
+        store.save_connections_atomic(&connections).unwrap();
+        let saved = store.load_sessions().unwrap();
+        drop(store);
+        let (app, cx) = hosted(&mut cx, directory.path(), saved.connections, saved.groups);
+        app.update(cx, |app, cx| {
+            app.connection_state.set_all_catalog_groups_expanded(true);
+            app.flush_connection_panel_snapshot(cx);
+        });
+        draw(&app, cx);
+        let source = cx.debug_bounds("connection-group-nested").unwrap().center();
+        let target = cx.debug_bounds("connection-group-b").unwrap().center();
+        cx.simulate_mouse_down(source, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(
+            source + point(px(8.), px(0.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        draw(&app, cx);
+        let root = cx.debug_bounds("connections-drop-root").unwrap().center();
+        for _ in 0..3 {
+            cx.simulate_mouse_move(target, MouseButton::Left, Modifiers::none());
+            draw(&app, cx);
+            assert_eq!(
+                cx.debug_bounds("connection-group-b").unwrap().center(),
+                target
+            );
+            cx.read(|cx| {
+                let panel = app.read(cx).connection_panel.read(cx);
+                assert_eq!(
+                    panel
+                        .tree_projection()
+                        .unwrap()
+                        .destination
+                        .parent
+                        .as_deref(),
+                    Some("b")
+                );
+            });
+        }
+        cx.simulate_mouse_move(root, MouseButton::Left, Modifiers::none());
+        draw(&app, cx);
+        cx.read(|cx| {
+            let panel = app.read(cx).connection_panel.read(cx);
+            let p = panel.tree_projection().unwrap();
+            assert!(p.inside && p.destination.parent.is_none() && p.destination.before.is_none());
+            assert_eq!(panel.tree_scroll_offset().unwrap().y, px(0.));
+        });
+        cx.simulate_mouse_up(root, MouseButton::Left, Modifiers::none());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            cx.run_until_parked();
+            if cx.read(|cx| {
+                app.read(cx)
+                    .connection_state
+                    .groups()
+                    .iter()
+                    .any(|g| g.id == "nested" && g.parent_id.is_none())
+            }) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "root drop did not persist"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
     fn tree_drag_scrolls_at_viewport_edge_with_reduced_motion() {
         use gpui::MouseButton;
         use std::time::Duration;
@@ -566,6 +649,24 @@ mod tests {
             let panel = app.read(cx).connection_panel.read(cx);
             assert!(panel.tree_scroll_offset().unwrap().y < px(0.));
             assert!(panel.tree_projection().is_some());
+        });
+        let center = bounds.center();
+        cx.simulate_mouse_move(center, MouseButton::Left, Modifiers::none());
+        let before = cx.read(|cx| {
+            let panel = app.read(cx).connection_panel.read(cx);
+            panel.tree_projection().unwrap().index
+        });
+        cx.simulate_event(ScrollEvent {
+            position: center,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-180.))),
+            ..Default::default()
+        });
+        draw(&app, cx);
+        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let panel = app.read(cx).connection_panel.read(cx);
+            assert!(panel.tree_projection().unwrap().index > before);
         });
         let outside = point(px(500.), source.y);
         cx.simulate_mouse_move(outside, MouseButton::Left, Modifiers::none());

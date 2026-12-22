@@ -46,8 +46,9 @@ impl NyaTermApp {
         );
     }
 
-    pub(in crate::features) fn move_connections_into_group(
+    pub(in crate::features) fn move_tree_nodes_into_group(
         &mut self,
+        kind: nyaterm_core::connection_tree::NodeKind,
         source_ids: Vec<String>,
         parent: Option<String>,
         cx: &mut Context<Self>,
@@ -61,9 +62,16 @@ impl NyaTermApp {
         );
         let sources: Vec<_> = nodes
             .iter()
-            .filter(|n| n.key.kind == NodeKind::Connection && source_ids.contains(&n.key.id))
+            .filter(|n| {
+                n.key.kind == kind
+                    && source_ids.contains(&n.key.id)
+                    && (kind != NodeKind::Group || n.parent != parent)
+            })
             .map(|n| n.key.clone())
             .collect();
+        if sources.is_empty() {
+            return;
+        }
         let mut requests = Vec::new();
         for source in sources {
             let request = MoveRequest {
