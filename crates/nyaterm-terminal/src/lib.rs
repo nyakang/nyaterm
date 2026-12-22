@@ -1924,7 +1924,11 @@ impl TerminalCore {
         self.synchronized_output = synchronized_output;
     }
 
-    fn advance_terminal_data_with_boundaries(&mut self, data: &[u8], boundaries: &[ShellBoundary]) {
+    fn advance_terminal_data_with_boundaries(
+        &mut self,
+        data: &[u8],
+        boundaries: &[StreamBoundary],
+    ) {
         self.scroll_region_tracker.advance(data);
         let mut start = 0usize;
         for boundary in boundaries {
@@ -1932,7 +1936,14 @@ impl TerminalCore {
             if end > start {
                 self.advance_parser_chunks(&data[start..end]);
             }
-            self.apply_shell_boundary(boundary.kind);
+            match boundary.kind {
+                StreamBoundaryKind::Shell(kind) => self.apply_shell_boundary(kind),
+                StreamBoundaryKind::ScrollbackCleared => {
+                    // VTE may still buffer the erase inside a synchronized frame.
+                    self.flush_synchronized_parser();
+                    self.restart_line_numbers();
+                }
+            }
             start = end;
         }
         if start < data.len() {
@@ -1977,7 +1988,23 @@ impl TerminalCore {
         self.parser.advance(&mut self.term, CLEAR_SAVED_LINES);
         self.drain_alacritty_events();
         self.sync_presentation_state();
+        self.restart_line_numbers();
         self.retain_active_presentation_range();
+    }
+
+    /// Number the first line left after the scrollback was cleared as one.
+    fn restart_line_numbers(&mut self) {
+        if self.alternate_screen() {
+            return;
+        }
+        let state = self.active_line_state_mut();
+        // Rows above a local clear's input are blank and stay unnumbered.
+        let first = state
+            .clear_line_origin
+            .map_or(state.logical_origin, |origin| {
+                origin.max(state.logical_origin)
+            });
+        state.line_numbers.start_at(first);
     }
 
     pub fn history_state(&self) -> TerminalHistoryState {
@@ -3901,15 +3928,24 @@ enum ShellBoundaryKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ShellBoundary {
+enum StreamBoundaryKind {
+    Shell(ShellBoundaryKind),
+    /// `CSI 3 J` erased the scrollback.
+    ScrollbackCleared,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StreamBoundary {
     offset: usize,
-    kind: ShellBoundaryKind,
+    kind: StreamBoundaryKind,
 }
 
 #[derive(Default)]
 struct NyaTermSidecar {
     osc: Option<Vec<u8>>,
     escaped: bool,
+    /// Bytes of `CSI 3 J` matched so far; the sequence may span output chunks.
+    clear_scrollback_matched: u8,
     file_context: Option<Arc<nyaterm_core::terminal::file_context::ShellFileContext>>,
     window_title: Option<String>,
     cwd: Option<String>,
@@ -3929,7 +3965,7 @@ impl NyaTermSidecar {
             self.pending_lifecycle.push(ShellLifecycleEvent::Lost);
         }
     }
-    fn advance(&mut self, bytes: &[u8]) -> Vec<ShellBoundary> {
+    fn advance(&mut self, bytes: &[u8]) -> Vec<StreamBoundary> {
         let mut boundaries = Vec::new();
         for (offset, &byte) in bytes.iter().enumerate() {
             if self.osc.is_some() {
@@ -3937,9 +3973,9 @@ impl NyaTermSidecar {
                     self.escaped = false;
                     let payload = self.osc.take().unwrap();
                     if let Some(kind) = self.handle_osc(&payload) {
-                        boundaries.push(ShellBoundary {
+                        boundaries.push(StreamBoundary {
                             offset: offset + 1,
-                            kind,
+                            kind: StreamBoundaryKind::Shell(kind),
                         });
                     }
                 } else if byte == 0x1b {
@@ -3968,6 +4004,19 @@ impl NyaTermSidecar {
                 if self.escaped && byte == b'c' {
                     self.file_context = None;
                 }
+                self.clear_scrollback_matched = match (self.clear_scrollback_matched, byte) {
+                    (_, 0x1b) => 1,
+                    (1, b'[') => 2,
+                    (2, b'3') => 3,
+                    (3, b'J') => {
+                        boundaries.push(StreamBoundary {
+                            offset: offset + 1,
+                            kind: StreamBoundaryKind::ScrollbackCleared,
+                        });
+                        0
+                    }
+                    _ => 0,
+                };
                 self.escaped = byte == 0x1b;
             }
         }
