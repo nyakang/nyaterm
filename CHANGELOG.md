@@ -19,6 +19,10 @@ preparing a release and keep their releases and sections in step.
 
 - **Command send panel** With escape parsing enabled, line mode now waits only between editor lines. Replace escaped `\r` or `\n` with an actual line break wherever you need the configured delay.
 
+### Fixed
+
+- **Terminal** Line numbers restart at 1 when `clear` erases the scrollback.
+
 ## [2.1.7] - 2026-12-21
 
 ### Added
