@@ -272,6 +272,13 @@ impl DesktopController {
     }
 
     pub(super) fn show_recent_tray_window(&mut self, cx: &mut Context<Self>) {
+        // While the privacy lock is up the lock screen is the only window the
+        // process may show, so a tray click brings that one forward instead of
+        // revealing a window the lock took off screen.
+        if let Some(handle) = self.privacy_lock.lock_window() {
+            let _ = handle.update(cx, |_, window, cx| show_tray_window(window, cx));
+            return;
+        }
         let id = self
             .most_recent_workspace_id
             .filter(|id| self.windows.contains_key(id))
