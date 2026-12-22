@@ -5,6 +5,17 @@ use std::time::Duration;
 use nyaterm_agent_client::acp::{AgentEvent, AgentOperation, run};
 use nyaterm_core::ai::external_agents::ExternalAgentProfile;
 
+fn answer_fixture(questions: &nyaterm_agent_client::acp::questions::AgentQuestions) {
+    let [choice, custom] = questions.questions() else {
+        return;
+    };
+    let answered = questions.submit(&[
+        (choice.name.clone(), "Selected".into()),
+        (custom.name.clone(), "Fixture text".into()),
+    ]);
+    println!("questions_answered={answered}");
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let strategy = args.get(1).ok_or(
@@ -40,6 +51,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let helper = args.get(4).map(std::path::Path::new);
     let prompt = matches!(operation, AgentOperation::Prompt { .. });
+    let test_questions = args.iter().any(|arg| arg == "--questions");
+    let mut pending = None;
     let first = run(
         &profile,
         operation,
@@ -59,9 +72,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 AgentEvent::Authentication { authenticated } => {
                     println!("authenticated={authenticated:?}")
                 }
+                AgentEvent::Questions(questions) if test_questions => {
+                    if questions.asynchronous() {
+                        pending = Some(questions);
+                    } else {
+                        answer_fixture(&questions);
+                    }
+                }
                 AgentEvent::Session(_) => println!("session=true"),
                 AgentEvent::Models(models) => println!("models={}", models.len()),
-                AgentEvent::Tool { status, .. } => println!("tool_status={status}"),
+                AgentEvent::Tool { status, .. } => {
+                    println!("tool_status={status}");
+                    if let Some(questions) = pending.take() {
+                        println!("tool_during_question={}", questions.is_pending());
+                        answer_fixture(&questions);
+                    }
+                }
                 _ => {}
             }
             Ok(())
@@ -85,10 +111,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::collections::HashMap::from([("ACCEPTANCE_REQUEST_ID".into(), "second".into())]),
             &AtomicBool::new(false),
             Duration::from_secs(30),
-            &mut |_| Ok(()),
+            &mut |event| {
+                if test_questions && let AgentEvent::Questions(questions) = event {
+                    pending = Some(questions);
+                }
+                Ok(())
+            },
             &mut || {},
         )?;
         println!("resumed={}", second.binding.is_some());
+        if let Some(expired) = pending {
+            println!(
+                "late_answer_rejected={}",
+                !expired.is_pending() && !expired.skip()
+            );
+        }
     }
     Ok(())
 }

@@ -29,6 +29,10 @@ Agent mode characteristics:
 
 ## Agent tools, plans and questions
 
+When Codex asks a structured question, a card appears above the chat input. Choose an option or type a custom answer when offered. For a group of questions, use **Previous** and **Next** to review your answers. **Skip** dismisses the request without cancelling the task. Command and file approvals remain separate.
+
+The card tells you whether Codex is waiting or still working. Answer a background question before the current turn ends. Switching terminals keeps the draft with its original task. The pending requests menu takes you back to it. The model decides when to use a question card. Answer ordinary text questions in chat as usual.
+
 Native Agent and external MCP share capability contracts, scope, risk checks, approvals, output paging and redacted audits. Native does not need the MCP service or helper. Claude/Codex continue to access capabilities exclusively through MCP.
 
 Native can query the environment and sessions, execute terminal commands, read recent output, list/stat/read text through SFTP, and read subsequent output pages. SFTP writes are outside this stage. Available targets are fixed when the run starts; calls with multiple targets must select one explicitly.

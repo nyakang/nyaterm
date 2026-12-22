@@ -92,6 +92,7 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub native_run: Option<super::state::harness::NativeRunView>,
     pub native_approvals: Arc<[NativeCapabilityApproval]>,
     pub acp_approvals: Arc<[nyaterm_core::ai::external_agents::AcpPermissionView]>,
+    acp_questions: Option<super::state::acp::QuestionView>,
     pub native_questionnaire: Option<Entity<nyaterm_ui::questionnaire::NyaQuestionnaireState>>,
     pub chrome: AiPanelChrome,
     pub ui_font_family: SharedString,
@@ -197,6 +198,8 @@ pub(in crate::features) struct AiPanel {
     composer_layout: AiComposerLayout,
     prompt_observation: Option<Subscription>,
     questionnaire_observation: Option<Subscription>,
+    acp_question_observation: Option<Subscription>,
+    displayed_acp_form: Option<Entity<nyaterm_ui::questionnaire::NyaQuestionnaireState>>,
     reasoning_slider: Option<reasoning::ReasoningSlider>,
     #[cfg(test)]
     paint_count: usize,
@@ -233,11 +236,13 @@ impl AiPanel {
                 scroll.scroll_to_item(index, cx);
             });
         }
-        if let Some(questionnaire) = self
-            .snapshot
-            .as_ref()
-            .and_then(|snapshot| snapshot.native_questionnaire.as_ref())
-        {
+        if let Some(questionnaire) = self.snapshot.as_ref().and_then(|snapshot| {
+            snapshot
+                .acp_questions
+                .as_ref()
+                .map(|q| &q.state)
+                .or(snapshot.native_questionnaire.as_ref())
+        }) {
             questionnaire.update(cx, |state, cx| state.focus(window, cx));
         }
         cx.notify();
@@ -265,6 +270,8 @@ impl AiPanel {
             composer_layout: AiComposerLayout::default(),
             prompt_observation: None,
             questionnaire_observation: None,
+            acp_question_observation: None,
+            displayed_acp_form: None,
             reasoning_slider: None,
             #[cfg(test)]
             paint_count: 0,
@@ -304,6 +311,17 @@ impl AiPanel {
                     cx.notify();
                 })
             });
+        }
+        let form = snapshot.acp_questions.as_ref().map(|q| &q.state);
+        if self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.acp_questions.as_ref())
+            .map(|q| &q.state)
+            != form
+        {
+            self.acp_question_observation =
+                form.map(|state| cx.observe(state, |_, _, cx| cx.notify()));
         }
         self.sync_reasoning_slider(&snapshot, cx);
         snapshot.index = Arc::new(nyaterm_ai_gpui::transcript::TranscriptIndex::build(
@@ -538,6 +556,9 @@ impl AiPanel {
                             .child(self.ai_transcript_body(&snapshot, cx)),
                     ),
             )
+            .when_some(snapshot.acp_questions.as_ref(), |panel, questions| {
+                panel.child(self.acp_questions_card(&snapshot, questions))
+            })
             .child(self.ai_composer_resize_handle(&snapshot, cx))
             .child(self.ai_composer(&snapshot, window, cx))
             .child(
@@ -1926,6 +1947,26 @@ impl gpui::Render for AiPanel {
             if search_focused && let Some(focus) = focus {
                 window.focus(&focus, cx);
             }
+        }
+        // An incoming background question must not interrupt typing. Only
+        // move focus if it was inside a form that has just been dismissed.
+        let current = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.acp_questions.as_ref())
+            .map(|q| q.state.clone());
+        if self.displayed_acp_form != current {
+            if let Some(previous) = self.displayed_acp_form.take() {
+                let focused = previous
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_some_and(|handle| handle.contains_focused(window, cx));
+                previous.update(cx, |state, cx| state.deactivate(window, cx));
+                if focused && let Some(snapshot) = &self.snapshot {
+                    window.focus(&snapshot.prompt_input.read(cx).focus_handle(), cx);
+                }
+            }
+            self.displayed_acp_form = current;
         }
         if let Some((_, _, previous)) = &self.focused_question
             && self

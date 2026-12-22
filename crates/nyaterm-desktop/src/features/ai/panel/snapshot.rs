@@ -316,6 +316,7 @@ impl NyaTermApp {
             native_run,
             native_approvals,
             acp_approvals: self.ai.acp_approval_views().into(),
+            acp_questions: self.ai.acp_question_view(),
             native_questionnaire,
             ui_font_family: if self.settings.summary().ui_font_family.trim().is_empty() {
                 crate::features::shell::gpui_ui_font_fallback().into()

@@ -40,17 +40,17 @@ const DISABLED_FEATURES: &[&str] = &[
     "shell_snapshot",
     "shell_snapshot_v2",
     "goals",
-    "default_mode_request_user_input",
     "collaboration_modes",
     "request_permissions",
     "request_permissions_tool",
 ];
 
 fn features(code_mode_host: bool) -> impl Iterator<Item = (&'static str, bool)> {
-    DISABLED_FEATURES
-        .iter()
-        .map(|&name| (name, false))
-        .chain([("code_mode_host", code_mode_host)])
+    DISABLED_FEATURES.iter().map(|&name| (name, false)).chain([
+        ("code_mode_host", code_mode_host),
+        ("default_mode_request_user_input", true),
+        ("send_message_to_user_async", true),
+    ])
 }
 
 fn startup_overrides(code_mode_host: bool) -> impl Iterator<Item = String> {
@@ -60,7 +60,7 @@ fn startup_overrides(code_mode_host: bool) -> impl Iterator<Item = String> {
             [
                 "web_search=\"disabled\"",
                 "notify=[]",
-                "tools.experimental_request_user_input.enabled=false",
+                "tools.experimental_request_user_input.enabled=true",
                 "tools.update_plan.enabled=false",
             ]
             .map(str::to_owned),
@@ -78,7 +78,7 @@ pub(super) fn config(code_mode_host: bool) -> Value {
         "web_search": "disabled",
         "notify": [],
         "tools": {
-            "experimental_request_user_input": {"enabled": false},
+            "experimental_request_user_input": {"enabled": true},
             "update_plan": {"enabled": false}
         },
         "features": features
@@ -406,6 +406,18 @@ mod tests {
             assert_eq!(thread["approval_policy"], "on-request");
             assert_eq!(thread["approvals_reviewer"], "user");
             assert_eq!(thread["features"]["code_mode_host"], enabled);
+            for name in [
+                "default_mode_request_user_input",
+                "send_message_to_user_async",
+            ] {
+                assert_eq!(thread["features"][name], true);
+                assert!(source.contains(&format!("features.{name}=true")));
+            }
+            assert_eq!(
+                thread["tools"]["experimental_request_user_input"]["enabled"],
+                true
+            );
+            assert!(source.contains("tools.experimental_request_user_input.enabled=true"));
             assert!(source.contains(&format!("features.code_mode_host={enabled}")));
             for name in [
                 "code_mode",
