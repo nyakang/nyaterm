@@ -1064,10 +1064,9 @@ impl RenderOnce for NyaAnimatedLogoMark {
             container = container.debug_selector(move || selector.to_string());
         }
         if let Some(on_click) = self.on_click {
-            if !reduce_motion {
-                container = container.cursor_pointer();
-            }
-            container = container.on_click(move |event, window, cx| on_click(event, window, cx));
+            container = container
+                .cursor_default()
+                .on_click(move |event, window, cx| on_click(event, window, cx));
         }
 
         container
