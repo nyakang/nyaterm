@@ -1,7 +1,10 @@
 use std::time::Duration;
 
+use crate::features::runtime_jobs::AiChatWorkerEvent;
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use nyaterm_agent_client::acp::questions::AgentQuestions;
 use nyaterm_core::AiMode;
+use nyaterm_core::ai::external_agents::ExternalAgentProfile;
 use nyaterm_core::ai::harness::{AgentRunStatus, AgentToolRegistry};
 use nyaterm_ui::questionnaire::{NyaQuestionnaireEvent, NyaQuestionnaireState};
 use serde_json::{Value, json};
@@ -366,5 +369,151 @@ fn leaving_a_questionnaire_cancels_delayed_choice_confirmation_but_keeps_its_dra
             AgentRunStatus::WaitingForUser,
             "returning to a question must not revive the previous delayed submission"
         );
+    });
+}
+
+fn start_codex_fixture(app: &mut NyaTermApp) -> (u64, String) {
+    app.ai.switch_scope("terminal:owner");
+    let mut profile = ExternalAgentProfile::new("fixture".into(), "codex");
+    profile.enabled = true;
+    profile.executable = "fixture".into();
+    let mut settings = app.ai.settings_config_cloned();
+    settings.external_agents = Some(vec![profile.clone()]);
+    app.ai.replace_settings_config(settings, true);
+    assert!(
+        app.ai
+            .set_chat_run_mode(AiMode::Agent, profile.agent_kind())
+    );
+    let job = app
+        .ai
+        .begin_chat_request("fixture".into(), AiMode::Agent, None);
+    (job.job_id, job.session_id)
+}
+
+#[test]
+fn codex_card_preserves_focus_and_submits_a_choice_and_text_while_streaming() {
+    let root = TestConfigDir::new("nyaterm-codex-questions");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = sized_host(&mut cx, root.path(), 300.);
+    let (questions, mut reply) = AgentQuestions::fixture("fixture", true);
+    let (state, focus) = vcx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            let (job_id, session_id) = start_codex_fixture(app);
+            app.flush_ai_panel_snapshot(cx);
+            let prompt = app
+                .ai_panel
+                .read(cx)
+                .snapshot()
+                .unwrap()
+                .prompt_input
+                .clone();
+            let focus = prompt.read(cx).component_focus_handle(cx);
+            window.focus(&focus, cx);
+            app.dispatch_ai_chat_event(
+                AiChatWorkerEvent::AcpQuestions {
+                    job_id,
+                    session_id: session_id.clone(),
+                    questions,
+                },
+                cx,
+            );
+            app.dispatch_ai_chat_event(
+                AiChatWorkerEvent::Delta {
+                    job_id,
+                    session_id,
+                    text_delta: "Still working".into(),
+                    reasoning_delta: None,
+                },
+                cx,
+            );
+            app.flush_ai_panel_snapshot(cx);
+            assert_eq!(app.workspace_pending_count(), 2);
+            let view = app.ai.acp_question_view().unwrap();
+            assert!(view.asynchronous);
+            (view.state, focus)
+        })
+    });
+    compact_draw(&app, vcx);
+    vcx.update(|window, _| assert!(focus.is_focused(window)));
+    let host = vcx.debug_bounds("ai-compact-host").unwrap();
+    let first = vcx.debug_bounds("nya-questionnaire-choice-0-0").unwrap();
+    assert!(first.left() >= host.left() && first.right() <= host.right());
+    assert!(vcx.debug_bounds("ai-codex-questionnaire").is_some());
+    vcx.simulate_click(first.center(), gpui::Modifiers::default());
+    settle_choice(&app, vcx);
+    vcx.update(|window, cx| {
+        assert_eq!(state.read(cx).current_index(cx), Some(1));
+        let input = state.read(cx).input(1).unwrap();
+        window.focus(&input.read(cx).component_focus_handle(cx), cx);
+    });
+    vcx.simulate_input("my details");
+    vcx.simulate_keystrokes("enter");
+    compact_draw(&app, vcx);
+    assert_eq!(
+        serde_json::to_value(reply.try_recv().unwrap().unwrap()).unwrap(),
+        json!({"action":"accept","content":{"scope":"Selected","summary":"my details"}})
+    );
+    assert!(vcx.debug_bounds("ai-codex-questionnaire").is_none());
+    vcx.update(|_, cx| {
+        assert_eq!(app.read(cx).workspace_pending_count(), 0);
+        assert!(app.read(cx).ai.chat_is_pending());
+    });
+}
+
+#[test]
+fn codex_questions_keep_drafts_across_scopes_prioritize_blocking_and_expire_on_cancel() {
+    let root = TestConfigDir::new("nyaterm-codex-question-scopes");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = sized_host(&mut cx, root.path(), 360.);
+    let (background, mut reply) = AgentQuestions::fixture("fixture", true);
+    let (blocking, mut skipped) = AgentQuestions::fixture("fixture", false);
+    let (job_id, draft) = vcx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            let (job_id, _) = start_codex_fixture(app);
+            assert!(app.receive_acp_questions(job_id, background.clone(), cx));
+            let draft = app.ai.acp_question_view().unwrap().state;
+            draft.update(cx, |state, cx| {
+                state.set_input_value("scope", "draft", window, cx)
+            });
+            app.flush_ai_panel_snapshot(cx);
+            (job_id, draft)
+        })
+    });
+    compact_draw(&app, vcx);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.ai.switch_scope("terminal:other");
+            app.flush_ai_panel_snapshot(cx);
+            assert!(app.ai.acp_question_view().is_none());
+            assert!(!app.ai.answer_acp_questions(background.id(), &[]));
+            assert_eq!(app.workspace_pending_count(), 2);
+        })
+    });
+    compact_draw(&app, vcx);
+    assert!(vcx.debug_bounds("ai-codex-questionnaire").is_none());
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.ai.switch_scope("terminal:owner");
+            assert!(app.receive_acp_questions(job_id, blocking.clone(), cx));
+            assert_eq!(app.ai.acp_question_view().unwrap().id, blocking.id());
+            assert!(!app.ai.answer_acp_questions(background.id(), &[]));
+            assert!(app.ai.answer_acp_questions(blocking.id(), &[]));
+            assert_eq!(
+                serde_json::to_value(skipped.try_recv().unwrap().unwrap()).unwrap(),
+                json!({"action":"decline"})
+            );
+            assert!(app.ai.chat_is_pending());
+            assert_eq!(app.ai.acp_question_view().unwrap().state, draft);
+            assert_eq!(draft.read(cx).answer("scope", cx).as_deref(), Some("draft"));
+            assert!(reply.try_recv().unwrap().is_none());
+            app.cancel_ai_chat(cx);
+            assert!(!background.is_pending());
+            assert!(!app.ai.answer_acp_questions(background.id(), &[]));
+            assert!(app.ai.acp_question_view().is_none());
+            let (stale, _rx) = AgentQuestions::fixture("fixture", true);
+            assert!(!app.receive_acp_questions(job_id, stale, cx));
+        })
     });
 }

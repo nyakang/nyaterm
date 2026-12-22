@@ -156,6 +156,30 @@ pub(super) fn run_external(
                 return Ok(());
             }
             match event {
+                AgentEvent::Questions(questions) => {
+                    if let Some(stream) = stream {
+                        stream
+                            .unbounded_send(AiChatWorkerEvent::AcpQuestions {
+                                job_id,
+                                session_id: session_id.to_owned(),
+                                questions,
+                            })
+                            .map_err(|_| "AI event receiver closed".to_owned())?;
+                    } else {
+                        questions.skip();
+                    }
+                }
+                AgentEvent::QuestionsClosed(id) => {
+                    if let Some(stream) = stream {
+                        stream
+                            .unbounded_send(AiChatWorkerEvent::AcpQuestionsClosed {
+                                job_id,
+                                session_id: session_id.to_owned(),
+                                id,
+                            })
+                            .map_err(|_| "AI event receiver closed".to_owned())?;
+                    }
+                }
                 AgentEvent::Permission(approval) => {
                     if let Some(stream) = stream {
                         stream

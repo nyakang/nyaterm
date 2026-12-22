@@ -912,6 +912,14 @@ impl NyaTermApp {
     fn apply_ai_chat_event(&mut self, event: AiChatWorkerEvent, cx: &mut Context<Self>) -> bool {
         let mut dirty = false;
         match event {
+            AiChatWorkerEvent::AcpQuestions {
+                job_id, questions, ..
+            } => {
+                dirty = self.receive_acp_questions(job_id, questions, cx);
+            }
+            AiChatWorkerEvent::AcpQuestionsClosed { job_id, id, .. } => {
+                dirty = self.ai.close_acp_questions(job_id, &id);
+            }
             AiChatWorkerEvent::AcpPermission {
                 job_id, approval, ..
             } => {

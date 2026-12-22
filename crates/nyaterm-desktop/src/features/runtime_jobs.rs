@@ -266,6 +266,16 @@ pub(in crate::features) struct AiChatJobResult {
 
 #[derive(Debug)]
 pub(in crate::features) enum AiChatWorkerEvent {
+    AcpQuestions {
+        job_id: u64,
+        session_id: String,
+        questions: nyaterm_agent_client::acp::questions::AgentQuestions,
+    },
+    AcpQuestionsClosed {
+        job_id: u64,
+        session_id: String,
+        id: String,
+    },
     AcpPermission {
         job_id: u64,
         session_id: String,
@@ -298,6 +308,8 @@ impl AiChatWorkerEvent {
     pub(in crate::features) fn session_id(&self) -> &str {
         match self {
             Self::AcpPermission { session_id, .. }
+            | Self::AcpQuestions { session_id, .. }
+            | Self::AcpQuestionsClosed { session_id, .. }
             | Self::Delta { session_id, .. }
             | Self::AgentToolCallDelta { session_id, .. }
             | Self::AgentProtocolFallback { session_id, .. }

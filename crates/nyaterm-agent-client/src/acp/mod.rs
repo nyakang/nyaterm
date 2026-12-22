@@ -5,6 +5,7 @@ pub mod discovery;
 mod generic_policy;
 pub mod permissions;
 pub mod policy;
+pub mod questions;
 mod runtime;
 
 pub use catalog::{CodexCatalog, CodexModel};
