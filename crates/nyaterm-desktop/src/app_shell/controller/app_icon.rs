@@ -1,7 +1,7 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use gpui::{AppContext as _, Context};
-use nyaterm_core::themes::appearance::{SystemAppearance, effective_theme_id};
+use nyaterm_core::themes::appearance::{AppIconColors, SystemAppearance, effective_theme_id};
 
 use super::DesktopController;
 use crate::platform::app_icon::Artwork;
@@ -9,14 +9,14 @@ use crate::platform::app_icon::Artwork;
 #[derive(Default)]
 pub(super) struct IconState {
     appearance: SystemAppearance,
-    requested: Option<[u32; 2]>,
+    requested: Option<AppIconColors>,
     generation: u64,
     // Each entry contains every size needed on this platform. Most recent first.
-    cache: VecDeque<([u32; 2], Arc<Artwork>)>,
+    cache: VecDeque<(AppIconColors, Arc<Artwork>)>,
 }
 
 impl IconState {
-    fn request(&mut self, colors: [u32; 2]) -> Option<(u64, Option<Arc<Artwork>>)> {
+    fn request(&mut self, colors: AppIconColors) -> Option<(u64, Option<Arc<Artwork>>)> {
         if self.requested == Some(colors) {
             return None;
         }
@@ -69,7 +69,7 @@ impl DesktopController {
         let palette = nyaterm_ui::resolve_theme_palette(theme, &settings.custom_themes);
         let colors = settings
             .app_icon_color
-            .gradient([palette.primary, palette.primary_hover]);
+            .colors([palette.primary, palette.primary_hover]);
         let Some((generation, cached)) = self.app_icon.request(colors) else {
             return;
         };
@@ -119,33 +119,45 @@ impl DesktopController {
 
 #[test]
 fn icon_cache_rejects_stale_results_and_reuses_recent_gradients() {
+    use nyaterm_core::themes::appearance::AppIconColor;
     let mut state = IconState::default();
+    let sample = |start, end| AppIconColors {
+        gradient: [start, end],
+        mark: 0xffffff,
+    };
     #[cfg(windows)]
     let dir = tempfile::tempdir().unwrap();
     let art = Arc::new(
         Artwork::render(
-            [0x34d399, 0x059669],
+            AppIconColor::Mint.colors([0, 0]),
             #[cfg(windows)]
             dir.path(),
         )
         .unwrap(),
     );
-    let (first, _) = state.request([1, 2]).unwrap();
-    assert!(state.request([1, 2]).is_none());
-    let (next, _) = state.request([2, 3]).unwrap();
+    let (first, _) = state.request(sample(1, 2)).unwrap();
+    assert!(state.request(sample(1, 2)).is_none());
+    let (next, _) = state.request(sample(2, 3)).unwrap();
     assert!(state.complete(first, Some(art.clone())).is_none());
     assert!(state.complete(next, Some(art.clone())).is_some());
     for i in 3..=10 {
-        let (generation, cached) = state.request([i, i + 1]).unwrap();
+        let (generation, cached) = state.request(sample(i, i + 1)).unwrap();
         assert!(cached.is_none());
         state.complete(generation, Some(art.clone()));
     }
     assert_eq!(state.cache.len(), 8);
-    let (generation, cached) = state.request([3, 4]).unwrap();
+    let (generation, cached) = state.request(sample(3, 4)).unwrap();
     assert!(Arc::ptr_eq(&cached.unwrap(), &art));
+    state.complete(generation, Some(art.clone()));
+    let gold = AppIconColors {
+        gradient: [3, 4],
+        mark: AppIconColor::BlackGold.mark(),
+    };
+    let (generation, cached) = state.request(gold).unwrap();
+    assert!(cached.is_none());
     state.complete(generation, Some(art));
-    let (generation, cached) = state.request([2, 3]).unwrap();
+    let (generation, cached) = state.request(sample(2, 3)).unwrap();
     assert!(cached.is_none());
     assert!(state.complete(generation, None).is_none());
-    assert!(state.request([2, 3]).is_some());
+    assert!(state.request(sample(2, 3)).is_some());
 }

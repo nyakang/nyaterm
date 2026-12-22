@@ -1,6 +1,7 @@
 //! Native icon pixels are prepared on the background executor. Only installation
 //! touches GPUI windows or operating system UI objects.
 use gpui::{App, WindowOptions};
+use nyaterm_core::themes::appearance::AppIconColors;
 use nyaterm_preview::icons::render_app_icon;
 
 const MARK: &str = include_str!("../../../nyaterm-app/assets/icons/logo.svg");
@@ -28,7 +29,7 @@ struct WindowIcon(std::sync::Arc<gpui::BgraImage>);
 impl gpui::Global for WindowIcon {}
 
 #[cfg(any(windows, target_os = "macos"))]
-fn png(colors: [u32; 2], size: u32) -> Option<Vec<u8>> {
+fn png(colors: AppIconColors, size: u32) -> Option<Vec<u8>> {
     let image = render_app_icon(MARK, colors, size, cfg!(target_os = "macos"))?;
     let mut out = std::io::Cursor::new(Vec::new());
     image.write_to(&mut out, image::ImageFormat::Png).ok()?;
@@ -37,7 +38,7 @@ fn png(colors: [u32; 2], size: u32) -> Option<Vec<u8>> {
 
 impl Artwork {
     pub(crate) fn render(
-        colors: [u32; 2],
+        colors: AppIconColors,
         #[cfg(windows)] directory: &std::path::Path,
     ) -> Option<Self> {
         #[cfg(target_os = "linux")]

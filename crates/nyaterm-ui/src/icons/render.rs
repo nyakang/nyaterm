@@ -79,13 +79,14 @@ pub fn color_icon(path: &'static str, size_px: f32) -> Img {
     img(path).size(px(size_px)).flex_none()
 }
 
-/// The same two gradient stops are used by native window and tray artwork.
+/// The same gradient stops and mark color are used by native window and tray artwork.
 pub fn nyaterm_app_icon(
     palette: ThemePalette,
     color: &nyaterm_core::themes::appearance::AppIconColor,
     size_px: f32,
 ) -> impl IntoElement + use<> {
-    let [start, end] = color.gradient([palette.primary, palette.primary_hover]);
+    let colors = color.colors([palette.primary, palette.primary_hover]);
+    let [start, end] = colors.gradient;
     div()
         .size(px(size_px))
         .flex_none()
@@ -104,7 +105,7 @@ pub fn nyaterm_app_icon(
                 .size(px(size_px))
                 .flex_none()
                 .path("icons/logo.svg")
-                .text_color(rgb(0xffffff)),
+                .text_color(rgb(colors.mark)),
         )
 }
 

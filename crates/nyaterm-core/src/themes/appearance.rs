@@ -5,6 +5,13 @@ use serde::{Deserialize, Serialize};
 use crate::models::settings::AppSettingsSummary;
 use crate::themes::{DEFAULT_THEME_ID, is_builtin};
 
+/// Resolved tile gradient stops and monochrome mark color for an [`AppIconColor`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AppIconColors {
+    pub gradient: [u32; 2],
+    pub mark: u32,
+}
+
 /// Device-local brand preference. Keep future values through unrelated edits.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
@@ -18,11 +25,12 @@ pub enum AppIconColor {
     Orange,
     Pink,
     Graphite,
+    BlackGold,
     Unknown(String),
 }
 
 impl AppIconColor {
-    pub const CHOICES: [Self; 8] = [
+    pub const CHOICES: [Self; 9] = [
         Self::Theme,
         Self::Mint,
         Self::Blue,
@@ -31,6 +39,7 @@ impl AppIconColor {
         Self::Orange,
         Self::Pink,
         Self::Graphite,
+        Self::BlackGold,
     ];
 
     pub fn as_str(&self) -> &str {
@@ -43,6 +52,7 @@ impl AppIconColor {
             Self::Orange => "orange",
             Self::Pink => "pink",
             Self::Graphite => "graphite",
+            Self::BlackGold => "black_gold",
             Self::Unknown(raw) => raw,
         }
     }
@@ -57,6 +67,21 @@ impl AppIconColor {
             Self::Orange => [0xfb923c, 0xea580c],
             Self::Pink => [0xf9a8d4, 0xdb2777],
             Self::Graphite => [0x94a3b8, 0x475569],
+            Self::BlackGold => [0x332f29, 0x11100e],
+        }
+    }
+
+    pub fn mark(&self) -> u32 {
+        match self {
+            Self::BlackGold => 0xf5c451,
+            _ => 0xffffff,
+        }
+    }
+
+    pub fn colors(&self, theme: [u32; 2]) -> AppIconColors {
+        AppIconColors {
+            gradient: self.gradient(theme),
+            mark: self.mark(),
         }
     }
 }
@@ -168,8 +193,12 @@ fn app_icon_color_round_trips_and_only_theme_or_unknown_follow_appearance() {
             value
         );
         assert_eq!(
-            value.gradient([1, 2]) != value.gradient([3, 4]),
+            value.colors([1, 2]) != value.colors([3, 4]),
             matches!(value, AppIconColor::Theme | AppIconColor::Unknown(_))
+        );
+        assert_eq!(
+            value.mark() != 0xffffff,
+            matches!(value, AppIconColor::BlackGold)
         );
     }
 }
