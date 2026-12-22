@@ -241,6 +241,21 @@ const SSH_TERMINAL: &[BatchRowSpec] = &[
     row(BatchRowLayout::Stack, &[spec(BatchFieldKey::Backspace)]),
 ];
 
+const FILE_ONLY_SFTP: &[BatchRowSpec] = &[
+    row(
+        BatchRowLayout::Stack,
+        &[spec(BatchFieldKey::SftpCompatibility)],
+    ),
+    row(
+        BatchRowLayout::Stack,
+        &[spec(BatchFieldKey::SftpFilenameEncoding)],
+    ),
+    row(
+        BatchRowLayout::Stack,
+        &[spec(BatchFieldKey::SftpPipelineDepth)],
+    ),
+];
+
 const MOSH_SFTP: &[BatchRowSpec] = &[
     row(BatchRowLayout::Stack, &[spec(BatchFieldKey::SftpEnabled)]),
     row(
@@ -858,7 +873,7 @@ pub fn batch_rows(
             MOSH_SFTP
         }
         // File-only sessions always enable SFTP and never follow a shell.
-        (ConnectionKindTab::Sftp, ConnectionEditorSection::Sftp) => &MOSH_SFTP[1..],
+        (ConnectionKindTab::Sftp, ConnectionEditorSection::Sftp) => FILE_ONLY_SFTP,
         (ConnectionKindTab::Ssh, ConnectionEditorSection::Sftp) => SSH_SFTP,
         (ConnectionKindTab::Ssh, ConnectionEditorSection::Forwarding) => SSH_FORWARDING,
         (

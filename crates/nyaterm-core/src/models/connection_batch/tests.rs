@@ -1353,11 +1353,16 @@ fn batch_kind_counts_keep_supported_order_and_ignore_missing_or_android_targets(
         "device": { "kind": "usb", "serial": "fixture" }
     }))
     .unwrap();
-    let ids = ["rdp", "android", "missing", "ssh", "ssh"].map(str::to_string);
+    let sftp: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id":"sftp", "name":"files", "type":"sftp", "host":"files.example"
+    }))
+    .unwrap();
+    let ids = ["rdp", "android", "missing", "ssh", "ssh", "sftp"].map(str::to_string);
     assert_eq!(
-        connection_kind_counts(&[rdp, android, ssh], &ids),
+        connection_kind_counts(&[rdp, android, ssh, sftp], &ids),
         vec![
             (ConnectionBatchKind::Ssh, 2),
+            (ConnectionBatchKind::Sftp, 1),
             (ConnectionBatchKind::Rdp, 1),
             (ConnectionBatchKind::Adb, 1),
         ]
