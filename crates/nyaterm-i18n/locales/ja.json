@@ -1657,6 +1657,7 @@
     "postLoginCommandContent": "コマンド",
     "interpretEscapes": "エスケープを解釈",
     "escapeHint": "\\r 復帰、\\n 改行、\\t タブ、\\p 追加で 1 秒待機、\\\\ バックスラッシュ",
+    "localPostLoginCommandDesc": "ローカルシェルの起動後に自動的にコマンドを送信します",
     "postLoginCommandDesc": "SSH ログインとシェル起動後に自動的にコマンドを送信します",
     "postLoginCommandRequired": "ログイン後コマンドを入力してください",
     "postLoginDelay": "遅延",

@@ -24,6 +24,7 @@ pub(super) fn connection_editor_local_section(
     let content = match section.editor.section {
         ConnectionEditorSection::Basic => local_startup(section, cx),
         ConnectionEditorSection::Terminal => local_terminal(section, cx),
+        ConnectionEditorSection::PostLogin => super::ssh::post_login_section(section, cx),
         _ => div(),
     };
     div()

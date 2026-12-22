@@ -1657,6 +1657,7 @@
     "postLoginCommandContent": "Comando",
     "interpretEscapes": "Interpretar escapes",
     "escapeHint": "\\r retorno de carro, \\n nova linha, \\t tabulação, \\p pausa extra de 1 s, \\\\ barra invertida",
+    "localPostLoginCommandDesc": "Enviar comandos automaticamente após a inicialização do shell local",
     "postLoginCommandDesc": "Enviar comandos automaticamente após login SSH e inicialização do Shell",
     "postLoginCommandRequired": "Digite um comando pós-login",
     "postLoginDelay": "Atraso",

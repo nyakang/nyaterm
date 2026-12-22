@@ -1226,9 +1226,11 @@ impl NyaTermApp {
                 // Do not append local log text through the full terminal decode path
                 // on connect success — that competes with the first SSH/PTY frames.
                 self.apply_workspace_split_for_duplicate(cx, workspace_split, &session_id);
-                if let Some(startup_command) = pending.and_then(|pending| pending.startup_command) {
-                    self.schedule_startup_command(session_id.clone(), startup_command, cx);
-                }
+                self.schedule_session_start_input(
+                    session_id.clone(),
+                    pending.and_then(|pending| pending.startup_command),
+                    cx,
+                );
                 self.shell.select_nav(NavItem::Workspace);
                 let ui_register_duration = ui_register_started_at.elapsed();
                 let request_to_ui_duration = requested_at
@@ -1418,9 +1420,7 @@ impl NyaTermApp {
                 )
             });
         self.apply_workspace_split_for_duplicate(cx, completion.workspace_split, new_id);
-        if let Some(startup_command) = completion.startup_command {
-            self.schedule_startup_command(new_id.to_string(), startup_command, cx);
-        }
+        self.schedule_session_start_input(new_id.to_string(), completion.startup_command, cx);
         self.shell.select_nav(NavItem::Workspace);
         cx.notify();
         true
@@ -1546,6 +1546,7 @@ fn launch_config_for_session_info(info: &SessionInfo) -> SessionLaunchConfig {
             name: info.name.clone(),
             shell_path: None,
             shell_args: Vec::new(),
+            post_login: None,
             working_dir: info.working_dir.clone(),
             encoding: "UTF-8".to_string(),
             cols: info.cols,

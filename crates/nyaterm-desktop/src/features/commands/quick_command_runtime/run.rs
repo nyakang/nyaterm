@@ -497,14 +497,7 @@ impl NyaTermApp {
         plan: QuickCommandSendPlan,
         cx: &mut Context<Self>,
     ) {
-        let QuickCommandSendPlan {
-            chunks,
-            literal,
-            segmented,
-            execute,
-            send_to_all,
-            segmented_source,
-        } = plan;
+        let send_to_all = plan.send_to_all;
         if !send_to_all && self.active_terminal_input_blocked() {
             return;
         }
@@ -537,6 +530,66 @@ impl NyaTermApp {
             return;
         }
 
+        self.run_staged_command(Some(label), plan, source_session_id, targets, cx);
+    }
+
+    pub(in crate::features) fn schedule_session_start_input(
+        &mut self,
+        session_id: String,
+        startup: Option<crate::models::StartupCommandRequest>,
+        cx: &mut Context<Self>,
+    ) {
+        // A one-off command replaces the saved command for this launch only.
+        if let Some(startup) = startup {
+            self.schedule_startup_command(session_id, startup, cx);
+            return;
+        }
+        let Some(metadata) = self.session.metadata(&session_id) else {
+            return;
+        };
+        let crate::models::SessionLaunchConfig::Local(config) = &metadata.launch_config else {
+            return;
+        };
+        let Some(command) = &config.post_login else {
+            return;
+        };
+        let chunks = nyaterm_core::quick_command_script::plan_post_login(command);
+        if chunks.is_empty() || metadata.disconnected {
+            return;
+        }
+        // Pin automatic input to this PTY even when focus or sync groups change.
+        self.run_staged_command(
+            None,
+            QuickCommandSendPlan {
+                chunks,
+                literal: true,
+                segmented: false,
+                execute: true,
+                send_to_all: false,
+                segmented_source: None,
+            },
+            Some(session_id.clone()),
+            vec![session_id],
+            cx,
+        );
+    }
+
+    fn run_staged_command(
+        &mut self,
+        label: Option<String>,
+        plan: QuickCommandSendPlan,
+        source_session_id: Option<String>,
+        targets: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let QuickCommandSendPlan {
+            chunks,
+            literal,
+            segmented,
+            execute,
+            send_to_all,
+            segmented_source,
+        } = plan;
         let run_id = self.commands.staged.begin(&targets);
         for id in &targets {
             if source_session_id.as_deref() != Some(id.as_str()) {
@@ -554,9 +607,11 @@ impl NyaTermApp {
                 (session_id, kind)
             })
             .collect::<Vec<_>>();
-        self.shell
-            .set_status(format!("sending quick command '{label}'"));
-        cx.notify();
+        if let Some(label) = &label {
+            self.shell
+                .set_status(format!("sending quick command '{label}'"));
+            cx.notify();
+        }
         cx.spawn(async move |this, cx| {
             let mut targets = cx
                 .background_executor()
@@ -645,7 +700,7 @@ impl NyaTermApp {
                     this.commands.staged.finish(&target.session_id, run_id);
                 }
                 this.commands.staged.end_run(run_id);
-                if !cancelled {
+                if !cancelled && let Some(label) = label {
                     this.shell.set_status(quick_command_delivery_status(
                         &label,
                         execute,

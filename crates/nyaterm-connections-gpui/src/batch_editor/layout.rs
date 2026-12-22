@@ -300,7 +300,7 @@ const SSH_FORWARDING: &[BatchRowSpec] = &[
     row(BatchRowLayout::Stack, &[spec(BatchFieldKey::X11)]),
 ];
 
-const SSH_POST_LOGIN: &[BatchRowSpec] = &[
+const POST_LOGIN: &[BatchRowSpec] = &[
     row(
         BatchRowLayout::Stack,
         &[spec(BatchFieldKey::PostLoginEnabled)],
@@ -855,9 +855,12 @@ pub fn batch_rows(
         (ConnectionKindTab::Ssh, ConnectionEditorSection::Sftp) => SSH_SFTP,
         (ConnectionKindTab::Ssh, ConnectionEditorSection::Forwarding) => SSH_FORWARDING,
         (
-            ConnectionKindTab::Et | ConnectionKindTab::Mosh | ConnectionKindTab::Ssh,
+            ConnectionKindTab::Et
+            | ConnectionKindTab::Mosh
+            | ConnectionKindTab::Ssh
+            | ConnectionKindTab::Local,
             ConnectionEditorSection::PostLogin,
-        ) => SSH_POST_LOGIN,
+        ) => POST_LOGIN,
         (
             ConnectionKindTab::Et | ConnectionKindTab::Mosh | ConnectionKindTab::Ssh,
             ConnectionEditorSection::Algorithms,

@@ -292,7 +292,7 @@ pub(super) fn connection_editor_ssh_section(
             ),
         ConnectionEditorSection::Network => ssh_network(section, labels.proxy, labels.jump, cx),
         ConnectionEditorSection::Forwarding => ssh_forwarding(section, cx),
-        ConnectionEditorSection::PostLogin => ssh_post_login(section, cx),
+        ConnectionEditorSection::PostLogin => post_login_section(section, cx),
         ConnectionEditorSection::Terminal
             if section.editor.kind == crate::models::ConnectionKindTab::Et =>
         {
@@ -1125,7 +1125,7 @@ fn ssh_forwarding(
                     )
 }
 
-fn ssh_post_login(
+pub(super) fn post_login_section(
     section: ConnectionEditorSectionContext<'_>,
     cx: &mut Context<NyaTermApp>,
 ) -> gpui::Div {
@@ -1138,7 +1138,11 @@ fn ssh_post_login(
     div().flex().flex_col().gap_3().child(ssh_advanced_content(
         palette,
         t!("dialog.postLoginCommand"),
-        t!("dialog.postLoginCommandDesc"),
+        if editor.kind == crate::models::ConnectionKindTab::Local {
+            t!("dialog.localPostLoginCommandDesc")
+        } else {
+            t!("dialog.postLoginCommandDesc")
+        },
         div()
             .flex()
             .flex_col()
