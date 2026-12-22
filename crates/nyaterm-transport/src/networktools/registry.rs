@@ -490,7 +490,7 @@ mod tests {
                     .unwrap();
                 settings.ssh.port = addr.port();
                 settings.telnet.port = addr.port();
-                for _ in 0..1 {
+                for _ in 0..5 {
                     registry.start(kind, &settings).unwrap();
                     registry.stop(kind);
                     registry.stop(kind);
