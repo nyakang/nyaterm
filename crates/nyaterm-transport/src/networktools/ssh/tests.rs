@@ -357,3 +357,22 @@ async fn sftp_does_not_follow_external_links_for_data_or_attributes() {
     );
     assert_eq!(std::fs::read(file).unwrap(), b"unchanged");
 }
+
+#[tokio::test]
+async fn stopping_with_an_active_shell_releases_the_port() {
+    let listener = start_listener(true);
+    let handle = connect(listener.port).await;
+    let mut shell = open_shell(&handle).await;
+    assert_shell_alive(&mut shell).await;
+    let port = listener.port;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        drop(listener);
+        let _ = tx.send(());
+    });
+    tokio::time::timeout(Duration::from_secs(4), rx)
+        .await
+        .unwrap()
+        .unwrap();
+    let _rebound = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+}

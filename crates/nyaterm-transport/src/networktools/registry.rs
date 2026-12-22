@@ -463,4 +463,52 @@ mod tests {
         assert!(!registry.status(NetworkToolKind::Tftp).is_running());
         assert!(registry.transfers(NetworkToolKind::Tftp).is_empty());
     }
+
+    #[test]
+    fn shell_listeners_stop_before_start_notification_and_during_login() {
+        use nyaterm_core::models::networktools::NetworkToolsSettings;
+        use std::net::{TcpListener, TcpStream};
+        use std::time::Duration;
+
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let dir = tempfile::tempdir().unwrap();
+            let mut settings = NetworkToolsSettings::default();
+            settings.ssh.root_dir = dir.path().display().to_string();
+            settings.ssh.host_key_path = dir.path().join("host_key").display().to_string();
+            settings.ssh.username = "fixture".into();
+            settings.ssh.set_password("fixture");
+            settings.telnet.username = "fixture".into();
+            settings.telnet.set_password("fixture");
+            // Deliberately keep the receiver alive without consuming events.
+            let (events, _rx) = std::sync::mpsc::sync_channel(1);
+            let mut registry = NetworkToolRegistry::new(events);
+            for kind in [NetworkToolKind::Ssh, NetworkToolKind::Telnet] {
+                let addr = TcpListener::bind("127.0.0.1:0")
+                    .unwrap()
+                    .local_addr()
+                    .unwrap();
+                settings.ssh.port = addr.port();
+                settings.telnet.port = addr.port();
+                for _ in 0..1 {
+                    registry.start(kind, &settings).unwrap();
+                    registry.stop(kind);
+                    registry.stop(kind);
+                    assert!(!registry.is_running(kind));
+                }
+                registry.start(kind, &settings).unwrap();
+                let mut peer = TcpStream::connect(addr).unwrap();
+                peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                std::io::Read::read_exact(&mut peer, &mut [0u8; 1]).unwrap();
+                registry.stop(kind);
+                drop(peer);
+                registry.start(kind, &settings).unwrap();
+                registry.stop_all();
+            }
+            done.send(()).unwrap();
+        });
+        result
+            .recv_timeout(Duration::from_secs(12))
+            .expect("stopping listeners must be bounded");
+    }
 }

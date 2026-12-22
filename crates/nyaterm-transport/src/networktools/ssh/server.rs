@@ -8,18 +8,17 @@
 
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use nyaterm_core::models::networktools::SshSettings;
 use russh::{MethodKind, MethodSet};
 
 use super::context::{
-    SshContext, SshEventSink, default_host_key_path, fingerprint, load_authorized_keys,
-    load_or_create_host_key,
+    SshContext, default_host_key_path, fingerprint, load_authorized_keys, load_or_create_host_key,
 };
 use crate::networktools::event::NetworkToolEvent;
 use crate::networktools::ftp::path;
@@ -44,8 +43,7 @@ const AUTH_REJECTION_TIME: Duration = Duration::from_millis(200);
 const AUTH_REJECTION_TIME_INITIAL: Duration = Duration::from_millis(20);
 
 pub struct SshServer {
-    stop: Arc<AtomicBool>,
-    shutdown: tokio::sync::watch::Sender<bool>,
+    shutdown: CancellationToken,
     thread: Option<JoinHandle<()>>,
     local_addr: SocketAddr,
     generation: u64,
@@ -113,15 +111,14 @@ impl SshServer {
             .map_err(NetworkToolError::Io)?;
         let local_addr = listener.local_addr().map_err(NetworkToolError::Io)?;
 
-        let sink = SshEventSink::new(events.clone()).map_err(NetworkToolError::Io)?;
-        let (shutdown, _) = tokio::sync::watch::channel(false);
+        let shutdown = CancellationToken::new();
         let context = Arc::new(SshContext {
             config: Arc::new(config),
             authorized_keys: Arc::new(load_authorized_keys(&settings.authorized_keys_path)),
             settings,
             root,
             shell_dir,
-            events: sink.clone(),
+            events: events.clone(),
             transfers,
             generation,
             shutdown: shutdown.clone(),
@@ -129,21 +126,18 @@ impl SshServer {
 
         // Publish the fingerprint before the listener advertises itself, so the
         // panel can show what clients will be asked to trust.
-        sink.send(NetworkToolEvent::HostKey {
+        context.send(NetworkToolEvent::HostKey {
             kind: NetworkToolKind::Ssh,
             generation,
             fingerprint: host_key_id,
         });
 
-        let stop = Arc::new(AtomicBool::new(false));
-        let thread_stop = Arc::clone(&stop);
         let thread = thread::Builder::new()
             .name("nyaterm-networktools-ssh".to_string())
-            .spawn(move || run(listener, context, thread_stop))
+            .spawn(move || run(listener, context))
             .map_err(NetworkToolError::Io)?;
 
         Ok(Self {
-            stop,
             shutdown,
             thread: Some(thread),
             local_addr,
@@ -158,7 +152,7 @@ impl SshServer {
     }
 
     pub(crate) fn is_running(&self) -> bool {
-        !self.stop.load(Ordering::Relaxed)
+        !self.shutdown.is_cancelled()
             && self
                 .thread
                 .as_ref()
@@ -170,14 +164,13 @@ impl SshServer {
     }
 
     fn stop_inner(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        let _ = self.shutdown.send(true);
+        self.shutdown.cancel();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
         if !self.stopped_announced {
             self.stopped_announced = true;
-            let _ = self.events.send(NetworkToolEvent::Stopped {
+            let _ = self.events.try_send(NetworkToolEvent::Stopped {
                 kind: NetworkToolKind::Ssh,
                 generation: self.generation,
             });
@@ -218,7 +211,7 @@ fn resolve_shell_dir(settings: &SshSettings, root: Option<&std::path::Path>) -> 
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn run(listener: TcpListener, context: Arc<SshContext>, stop: Arc<AtomicBool>) {
+fn run(listener: TcpListener, context: Arc<SshContext>) {
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_io()
@@ -228,8 +221,7 @@ fn run(listener: TcpListener, context: Arc<SshContext>, stop: Arc<AtomicBool>) {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            let _ = context.send_failed(format!("cannot start the SSH runtime: {error}"));
-            stop.store(true, Ordering::Relaxed);
+            context.send_failed(format!("cannot start the SSH runtime: {error}"));
             return;
         }
     };
@@ -253,7 +245,6 @@ async fn supervise(listener: TcpListener, context: Arc<SshContext>) {
             return;
         }
     };
-    let mut shutdown = context.shutdown.subscribe();
     let mut sessions = tokio::task::JoinSet::new();
     let limit = Arc::new(tokio::sync::Semaphore::new(usize::from(
         context.settings.max_connections,
@@ -261,11 +252,9 @@ async fn supervise(listener: TcpListener, context: Arc<SshContext>) {
     let mut failure = None;
     loop {
         tokio::select! {
-            changed = shutdown.changed() => {
-                if changed.is_err() || *shutdown.borrow() {
-                    break;
-                }
-            }
+            biased;
+            _ = context.shutdown.cancelled() => break,
+            _ = sessions.join_next(), if !sessions.is_empty() => continue,
             accepted = listener.accept() => match accepted {
                 Ok((stream, peer)) => {
                     // The cap counts live connections, including ones that have
@@ -277,10 +266,9 @@ async fn supervise(listener: TcpListener, context: Arc<SshContext>) {
                     let context = Arc::clone(&context);
                     sessions.spawn(async move {
                         let _permit = permit;
-                        let scope = Arc::new(ConnectionScope::new());
-                        let result = serve_connection(stream, peer, Arc::clone(&context), Arc::clone(&scope)).await;
-                        scope.close();
-                        let _ = result;
+                        let scope = context.shutdown.child_token();
+                        let _cancel = scope.clone().drop_guard();
+                        let _ = serve_connection(stream, peer, context, scope).await;
                     });
                 }
                 Err(error) => {
@@ -292,29 +280,10 @@ async fn supervise(listener: TcpListener, context: Arc<SshContext>) {
     }
     // Abort every connection task; each one closes its socket on drop, which is
     // also what unblocks a PTY that is still running.
+    context.shutdown.cancel();
     sessions.shutdown().await;
     if let Some(message) = failure {
         context.send_failed(format!("the SSH listener stopped: {message}"));
-    }
-}
-
-/// Signals every task of one accepted connection that the connection ended.
-pub(super) struct ConnectionScope {
-    closed: tokio::sync::watch::Sender<bool>,
-}
-
-impl ConnectionScope {
-    pub(super) fn new() -> Self {
-        let (closed, _) = tokio::sync::watch::channel(false);
-        Self { closed }
-    }
-
-    pub(super) fn close(&self) {
-        let _ = self.closed.send(true);
-    }
-
-    pub(super) fn subscribe(&self) -> tokio::sync::watch::Receiver<bool> {
-        self.closed.subscribe()
     }
 }
 
@@ -322,18 +291,16 @@ async fn serve_connection(
     stream: tokio::net::TcpStream,
     peer: SocketAddr,
     context: Arc<SshContext>,
-    scope: Arc<ConnectionScope>,
+    scope: CancellationToken,
 ) -> Result<(), String> {
-    let handler =
-        super::handler::SshSession::new(Arc::clone(&context), peer.to_string(), Arc::clone(&scope));
+    let handler = super::handler::SshSession::new(Arc::clone(&context), peer.to_string(), scope);
     let session = russh::server::run_stream(Arc::clone(&context.config), stream, handler)
         .await
         .map_err(|error| error.to_string())?;
     let handle = session.handle();
-    let mut shutdown = context.shutdown.subscribe();
     tokio::select! {
         result = session => result.map_err(|error| error.to_string())?,
-        _ = shutdown.changed() => {
+        _ = context.shutdown.cancelled() => {
             let _ = handle
                 .disconnect(russh::Disconnect::ByApplication, String::new(), "en".to_string())
                 .await;
