@@ -14,11 +14,10 @@ use gpui::Window;
 pub(crate) enum WindowConcealment {
     /// The window is off screen and [`reveal`] can put it back.
     Hidden(NativeWindowState),
-    /// The window is in the Dock, or this display server has no withdrawal
-    /// request and the window was minimized instead. Nothing needs restoring:
-    /// an unminiaturize is the user's, and a compositor that ignores
-    /// `set_minimized` left the window where it was.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    /// The window was already minimized by the user, or this display server has
+    /// no withdrawal request and the window was minimized instead. Nothing
+    /// needs restoring: an unminiaturize is the user's, and a compositor that
+    /// ignores `set_minimized` left the window where it was.
     Minimized,
     /// The window could not be taken off screen.
     Unsupported,
@@ -28,14 +27,18 @@ pub(crate) enum WindowConcealment {
 ///
 /// Windows disables an owner while a native modal child is open, and the lock
 /// screen lives in a window such a child may have disabled: hiding the child
-/// does not re-enable its owner. X11 and macOS keep no comparable bit.
+/// does not re-enable its owner. X11 keeps the EWMH state and desktop a
+/// withdrawn window must return to; macOS keeps no comparable bit.
 #[cfg(windows)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NativeWindowState {
     was_enabled: bool,
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub(crate) use crate::platform::linux::NativeWindowState;
+
+#[cfg(not(any(windows, target_os = "linux")))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NativeWindowState;
 
@@ -58,7 +61,12 @@ pub(crate) fn is_on_screen(window: &Window) -> bool {
         return macos::is_on_screen(window);
     }
 
-    #[cfg(not(any(windows, all(target_os = "macos", not(test)))))]
+    #[cfg(target_os = "linux")]
+    {
+        return crate::platform::linux::is_on_screen(window);
+    }
+
+    #[cfg(not(any(windows, all(target_os = "macos", not(test)), target_os = "linux")))]
     {
         window.is_visible()
     }
@@ -79,16 +87,7 @@ pub(crate) fn conceal(window: &mut Window) -> WindowConcealment {
 
     #[cfg(target_os = "linux")]
     {
-        if crate::platform::linux::hide_to_tray(&*window) {
-            return WindowConcealment::Hidden(NativeWindowState);
-        }
-        // Native Wayland has no window-withdrawal request. Minimizing is the
-        // only way to get the window off the screen there.
-        if window.is_minimizable() {
-            window.minimize_window();
-            return WindowConcealment::Minimized;
-        }
-        return WindowConcealment::Unsupported;
+        return crate::platform::linux::conceal(window);
     }
 
     #[cfg(not(any(windows, all(target_os = "macos", not(test)), target_os = "linux")))]
@@ -116,13 +115,10 @@ pub(crate) fn reveal(window: &mut Window, concealment: WindowConcealment) -> boo
 
             #[cfg(target_os = "linux")]
             {
-                let _ = state;
-                // Mapping alone: the lock window keeps the keyboard until the
-                // user hands it back. The map request is asynchronous, so this
-                // reports that it was issued rather than that X has already
-                // drawn the window.
-                crate::platform::linux::restore_from_tray(&*window);
-                return true;
+                // Mapping without activation: the lock window keeps the
+                // keyboard until the user hands it back. EWMH state and desktop
+                // are restored along with the map request.
+                return crate::platform::linux::reveal(window, state);
             }
 
             #[cfg(not(any(windows, all(target_os = "macos", not(test)), target_os = "linux")))]
@@ -132,9 +128,8 @@ pub(crate) fn reveal(window: &mut Window, concealment: WindowConcealment) -> boo
             }
         }
         // A minimized window is already back in the task switcher; restoring
-        // focus is the caller's decision, not a visibility change. Wayland is
-        // the only platform that takes this path, and there the user brings the
-        // window back through the compositor.
+        // focus is the caller's decision, not a visibility change. The user
+        // brings such a window back through the compositor or the Dock.
         WindowConcealment::Minimized => false,
         WindowConcealment::Unsupported => false,
     }

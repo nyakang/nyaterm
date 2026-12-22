@@ -21,6 +21,7 @@ use self::window_state::{
     MAIN_WINDOW_STATE_SAVE_DEBOUNCE, MainWindowStateController, capture_main_window_state,
 };
 pub use controller::{DesktopController, DesktopControllerGlobal};
+pub(crate) use controller::PrivacyLockWindowGlobal;
 pub(crate) use process_state::{
     GlobalStateMutation, ProcessStateStore, SettingsDraftRevisions, SharedStateDomain,
     SharedStateEvent, WorkspaceInitSnapshot,
