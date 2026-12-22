@@ -593,14 +593,8 @@ use crate::{WindtermImportReport, WindtermOneKeyConfigState, WindtermUnlinkedRea
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectionImportReportView {
     pub imported: usize,
-    /// Stored connections updated in place by filling empty fields.
-    pub merged: usize,
-    /// Stored connections overwritten by the imported record.
-    pub replaced: usize,
     pub skipped: usize,
     pub failed: usize,
-    /// Proxy chains dropped because their jump host was skipped.
-    pub proxy_downgraded: usize,
     pub missing_one_key: Vec<String>,
     pub skipped_account_sessions: Vec<String>,
     pub unsupported_one_key_sessions: Vec<String>,
@@ -626,11 +620,8 @@ impl ConnectionImportReportView {
         }
         Self {
             imported: report.imported_sessions,
-            merged: 0,
-            replaced: 0,
             skipped: report.skipped_sessions,
             failed: report.credential_warning_sessions,
-            proxy_downgraded: 0,
             missing_one_key: report
                 .missing_one_keys
                 .iter()
@@ -667,7 +658,7 @@ impl ConnectionImportReportView {
     }
 
     pub fn result_count(&self) -> usize {
-        self.imported + self.merged + self.replaced + self.skipped + self.failed
+        self.imported + self.skipped + self.failed
     }
 }
 

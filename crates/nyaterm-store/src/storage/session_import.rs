@@ -1,109 +1,27 @@
 use std::collections::{HashMap, HashSet};
 
-use redb::ReadableDatabase;
-
 use nyaterm_core::{
-    CatalogFingerprint, Group, ImportAction, ImportCatalog, ImportPlan, PreparedSessionConnection,
-    PreparedSessionImport, SavedConnection, SavedPassword, SecretString, SshKey, merge_connection,
-    replace_connection,
+    Group, PreparedSessionImport, SavedConnection, SavedPassword, SecretString, SshKey,
 };
 
 use super::vault::bump_ssh_key_revision;
 use super::{
-    CONNECTION_PASSWORD_PREFIX, CREDENTIALS_TABLE, ConnectionPasswordRecord, ConnectionStore,
-    LEGACY_TEXT_MASTER_KEY, META_MASTER_KEY, META_TABLE, PASSWORD_PREFIX, SSH_KEY_PREFIX,
-    StorageError, TEXT_DOCS_TABLE, connection_inline_password_requires_encryption,
-    deserialize_json, entity_key, prepare_connections_for_storage, save_connection_in_txn,
-    save_group_in_txn, write_json_in_txn,
+    CREDENTIALS_TABLE, ConnectionStore, LEGACY_TEXT_MASTER_KEY, META_MASTER_KEY, META_TABLE,
+    PASSWORD_PREFIX, SSH_KEY_PREFIX, StorageError, TEXT_DOCS_TABLE,
+    connection_inline_password_requires_encryption, entity_key, prepare_connections_for_storage,
+    save_connection_in_txn, save_group_in_txn, write_json_in_txn,
 };
 
-/// Outcome of one import commit, including duplicate resolution counts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ImportCommitSummary {
-    /// Records written as new connections.
-    pub imported: usize,
-    /// Stored connections updated in place by filling empty fields.
-    pub merged: usize,
-    /// Stored connections overwritten by the imported record.
-    pub replaced: usize,
-    /// Imported entries whose duplicate was left untouched.
-    pub skipped: usize,
-    /// Replacements that also changed the stored group.
-    pub moved_groups: usize,
-    /// Merge entries whose imported record disagreed with the stored one.
-    pub field_diffs: usize,
-    /// Imported accounts and keys that reused an existing record.
-    pub duplicate_credentials: usize,
-    /// Proxy chains dropped because their jump host was skipped.
-    pub proxy_downgraded: usize,
-}
-
-impl ImportCommitSummary {
-    pub fn total_written(self) -> usize {
-        self.imported + self.merged + self.replaced
-    }
-}
-
 impl ConnectionStore {
-    /// Read-only catalog view shared by the duplicate planner and the commit.
-    pub fn import_catalog(&self) -> Result<ImportCatalog, StorageError> {
-        Ok(ImportCatalog {
-            connections: self.list_connections()?,
-            groups: self.list_groups()?,
-            passwords: self.list_passwords()?,
-            ssh_keys: self.list_ssh_keys()?,
-        })
-    }
-
     pub fn commit_session_import(
         &self,
         prepared: PreparedSessionImport,
     ) -> Result<usize, StorageError> {
-        let plan = ImportPlan::import_all(prepared.connections.len());
-        Ok(self
-            .commit_session_import_with_plan(prepared, plan, None)?
-            .imported)
-    }
-
-    /// Commit a prepared import while honouring the user's duplicate decisions.
-    ///
-    /// `expected_catalog` is the fingerprint the plan was computed from. A
-    /// mismatch means another writer touched the catalog while the user was
-    /// deciding, so the whole import is rejected instead of overwriting newer
-    /// data with stale decisions.
-    pub fn commit_session_import_with_plan(
-        &self,
-        prepared: PreparedSessionImport,
-        plan: ImportPlan,
-        expected_catalog: Option<CatalogFingerprint>,
-    ) -> Result<ImportCommitSummary, StorageError> {
-        let mut summary = ImportCommitSummary::default();
-        let count = prepared.connections.len();
-        if count == 0 {
-            return Ok(summary);
-        }
-        if plan.entries.len() != count {
-            return Err(StorageError::InvalidData(
-                "import plan does not match the prepared connections".to_string(),
-            ));
+        if prepared.connections.is_empty() {
+            return Ok(0);
         }
 
-        let catalog = self.import_catalog()?;
-        if let Some(expected) = expected_catalog
-            && catalog.fingerprint() != expected
-        {
-            return Err(StorageError::StaleImportPlan);
-        }
-
-        let actions = (0..count)
-            .map(|index| {
-                plan.entry(index)
-                    .map(|entry| entry.action)
-                    .unwrap_or(ImportAction::Create)
-            })
-            .collect::<Vec<_>>();
-
-        let mut groups = catalog.groups.clone();
+        let mut groups = self.list_groups()?;
         let existing_group_count = groups.len();
         let mut path_map = build_group_path_map(&groups);
         let mut next_sort = groups
@@ -112,175 +30,81 @@ impl ConnectionStore {
             .max()
             .unwrap_or(0)
             + 1;
+
         for group_path in &prepared.groups {
             ensure_group_path(&mut groups, &mut path_map, &mut next_sort, group_path);
         }
 
-        let (passwords, password_remap) =
-            dedupe_passwords(prepared.passwords, &catalog.passwords, &mut summary);
-        let (ssh_keys, key_remap) =
-            dedupe_ssh_keys(prepared.ssh_keys, &catalog.ssh_keys, &mut summary);
-
-        let existing_by_id: HashMap<String, SavedConnection> = catalog
+        let count = prepared.connections.len();
+        let id_remap = prepared
             .connections
-            .into_iter()
-            .map(|connection| (connection.id.clone(), connection))
-            .collect();
-
-        let mut connections: Vec<SavedConnection> = Vec::with_capacity(count);
-        let mut final_ids: HashMap<String, String> = HashMap::new();
-        let mut skipped_ids: HashSet<String> = HashSet::new();
-        let mut preserved_password_ids: HashSet<String> = HashSet::new();
-
-        for ((index, connection), action) in
-            prepared.connections.into_iter().enumerate().zip(actions)
-        {
-            let PreparedSessionConnection {
-                saved,
-                name,
-                config,
-                group_path,
-                description,
-                sort_order,
-                icon,
-                auth,
-            } = connection;
-            let group_id = group_path.as_ref().and_then(|segments| {
+            .iter()
+            .filter_map(|connection| connection.saved.as_ref())
+            .map(|saved| (saved.id.clone(), uuid::Uuid::new_v4().to_string()))
+            .collect::<HashMap<_, _>>();
+        let mut connections = Vec::with_capacity(count);
+        for connection in prepared.connections {
+            let group_id = connection.group_path.as_ref().and_then(|segments| {
                 ensure_group_path(&mut groups, &mut path_map, &mut next_sort, segments)
             });
-            let source_id = saved.as_ref().map(|saved| saved.id.clone());
-            let mut imported = match saved {
-                Some(mut saved) => {
-                    saved.id = uuid::Uuid::new_v4().to_string();
-                    saved.group_id.clone_from(&group_id);
-                    saved.name = name;
-                    saved.tree_order = None;
-                    saved.description = description;
-                    saved.sort_order = sort_order;
-                    saved.icon = icon;
-                    saved.auth = auth;
-                    saved
+            if let Some(mut saved) = connection.saved {
+                saved.id = id_remap
+                    .get(&saved.id)
+                    .cloned()
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                if let Some(network) = saved.network.as_mut()
+                    && let Some(proxy_jump_id) = network.proxy_jump_id.as_mut()
+                    && let Some(remapped) = id_remap.get(proxy_jump_id)
+                {
+                    *proxy_jump_id = remapped.clone();
                 }
-                None => SavedConnection {
-                    extensions: Default::default(),
-                    tags: Vec::new(),
-                    id: uuid::Uuid::new_v4().to_string(),
-                    name,
-                    config,
-                    group_id: group_id.clone(),
-                    description,
-                    tree_order: None,
-                    sort_order,
-                    icon,
-                    icon_auto_detect: None,
-                    auth,
-                    network: None,
-                    post_login: None,
-                    recording: None,
-                    ssh_algorithms: None,
-                    allow_short_rsa_host_keys: false,
-                    ssh_compatibility_mode: false,
-                    ssh_profile: Default::default(),
-                    terminal_type: None,
-                    sftp: Default::default(),
-                    asset: None,
-                    created_at_ms: None,
-                    updated_at_ms: None,
-                    last_used_at_ms: None,
-                },
-            };
-            remap_auth_credentials(imported.auth.as_mut(), &password_remap, &key_remap);
-
-            let target = plan.entry(index).and_then(|entry| {
-                entry
-                    .primary()
-                    .map(|candidate| candidate.existing_id.clone())
+                saved.name = connection.name;
+                saved.group_id = group_id;
+                saved.tree_order = None;
+                saved.description = connection.description;
+                saved.sort_order = connection.sort_order;
+                saved.icon = connection.icon;
+                saved.auth = connection.auth;
+                connections.push(saved);
+                continue;
+            }
+            connections.push(SavedConnection {
+                extensions: Default::default(),
+                tags: Vec::new(),
+                id: uuid::Uuid::new_v4().to_string(),
+                name: connection.name,
+                config: connection.config,
+                group_id,
+                description: connection.description,
+                tree_order: None,
+                sort_order: connection.sort_order,
+                icon: connection.icon,
+                icon_auto_detect: None,
+                auth: connection.auth,
+                network: None,
+                post_login: None,
+                recording: None,
+                ssh_algorithms: None,
+                allow_short_rsa_host_keys: false,
+                ssh_compatibility_mode: false,
+                ssh_profile: Default::default(),
+                terminal_type: None,
+                sftp: Default::default(),
+                asset: None,
+                created_at_ms: None,
+                updated_at_ms: None,
+                last_used_at_ms: None,
             });
-            let existing = target.and_then(|id| existing_by_id.get(&id).cloned());
-            let (final_connection, final_action) = match (action, existing) {
-                (ImportAction::Skip, _) => {
-                    summary.skipped += 1;
-                    if let Some(id) = source_id {
-                        let resolved = plan
-                            .entry(index)
-                            .and_then(|entry| entry.primary())
-                            .map(|candidate| candidate.existing_id.clone());
-                        match resolved {
-                            // The duplicate is still stored, so proxy chains that
-                            // pointed at the skipped entry can keep working.
-                            Some(existing_id) => {
-                                final_ids.insert(id, existing_id);
-                            }
-                            None => {
-                                skipped_ids.insert(id);
-                            }
-                        }
-                    }
-                    continue;
-                }
-                (ImportAction::Merge, Some(existing)) => {
-                    if plan
-                        .entry(index)
-                        .and_then(|entry| entry.primary())
-                        .is_some_and(|candidate| !candidate.differing_fields.is_empty())
-                    {
-                        summary.field_diffs += 1;
-                    }
-                    let existing_group = existing.group_id.clone();
-                    let mut merged = merge_connection(&existing, &imported);
-                    merged.group_id = existing_group.or(group_id);
-                    preserved_password_ids.insert(merged.id.clone());
-                    (merged, ImportAction::Merge)
-                }
-                (ImportAction::Replace, Some(existing)) => {
-                    let previous_group = existing.group_id.clone();
-                    let replaced = replace_connection(&existing, &imported);
-                    if replaced.group_id != previous_group {
-                        summary.moved_groups += 1;
-                    }
-                    preserved_password_ids.insert(replaced.id.clone());
-                    (replaced, ImportAction::Replace)
-                }
-                _ => (imported, ImportAction::Create),
-            };
-
-            match final_action {
-                ImportAction::Create => summary.imported += 1,
-                ImportAction::Merge => summary.merged += 1,
-                ImportAction::Replace => summary.replaced += 1,
-                ImportAction::Skip => {}
-            }
-            if let Some(id) = source_id {
-                final_ids.insert(id, final_connection.id.clone());
-            }
-            connections.push(final_connection);
         }
-
-        for connection in &mut connections {
-            let Some(network) = connection.network.as_mut() else {
-                continue;
-            };
-            let Some(proxy_jump_id) = network.proxy_jump_id.clone() else {
-                continue;
-            };
-            if let Some(mapped) = final_ids.get(&proxy_jump_id) {
-                network.proxy_jump_id = Some(mapped.clone());
-            } else if skipped_ids.contains(&proxy_jump_id) {
-                network.proxy_jump_id = None;
-                summary.proxy_downgraded += 1;
-            }
-        }
-
-        self.preserve_inline_passwords(&mut connections, &preserved_password_ids)?;
 
         let crypto = self.credential_crypto()?;
-        let needs_master_key = passwords.iter().any(|entry| {
+        let needs_master_key = prepared.passwords.iter().any(|entry| {
             entry
                 .password
                 .as_ref()
                 .map(SecretString::expose_secret)
                 .is_some_and(|value| !value.is_empty())
-        }) || ssh_keys.iter().any(ssh_key_has_secret)
+        }) || prepared.ssh_keys.iter().any(ssh_key_has_secret)
             || connections
                 .iter()
                 .any(connection_inline_password_requires_encryption);
@@ -293,11 +117,13 @@ impl ConnectionStore {
         let master_key = existing_master_key
             .as_deref()
             .or(generated_master_key.as_deref());
-        let passwords = passwords
+        let passwords = prepared
+            .passwords
             .into_iter()
             .map(|entry| prepare_password(entry, &crypto, master_key))
             .collect::<Result<Vec<_>, _>>()?;
-        let ssh_keys = ssh_keys
+        let ssh_keys = prepared
+            .ssh_keys
             .into_iter()
             .map(|entry| prepare_ssh_key(entry, &crypto, master_key))
             .collect::<Result<Vec<_>, _>>()?;
@@ -347,143 +173,7 @@ impl ConnectionStore {
         if !ssh_keys.is_empty() {
             bump_ssh_key_revision();
         }
-        Ok(summary)
-    }
-
-    /// Re-attach the stored ciphertext of an inline connection password.
-    ///
-    /// Saving a connection always deletes and rewrites its inline password row.
-    /// A merge or replace that keeps the stored login has no plaintext to
-    /// encrypt, so the existing ciphertext is carried over verbatim instead of
-    /// silently dropping the credential.
-    fn preserve_inline_passwords(
-        &self,
-        connections: &mut [SavedConnection],
-        preserved_ids: &HashSet<String>,
-    ) -> Result<(), StorageError> {
-        if preserved_ids.is_empty() {
-            return Ok(());
-        }
-        let txn = self.db.begin_read()?;
-        let table = txn.open_table(CREDENTIALS_TABLE)?;
-        for connection in connections {
-            if !preserved_ids.contains(&connection.id) {
-                continue;
-            }
-            let Some(auth) = connection.auth.as_mut() else {
-                continue;
-            };
-            if auth.has_password
-                || auth
-                    .password
-                    .as_ref()
-                    .is_some_and(|password| !password.is_empty())
-            {
-                continue;
-            }
-            let Some(raw) =
-                table.get(entity_key(CONNECTION_PASSWORD_PREFIX, &connection.id).as_str())?
-            else {
-                continue;
-            };
-            let record: ConnectionPasswordRecord = deserialize_json(raw.value())?;
-            auth.password = Some(record.password);
-            auth.has_password = true;
-        }
-        Ok(())
-    }
-}
-
-fn credential_key(name: &str, username: &str) -> Option<(String, String)> {
-    let name = name.trim().to_lowercase();
-    if name.is_empty() {
-        return None;
-    }
-    Some((name, username.trim().to_lowercase()))
-}
-
-fn dedupe_passwords(
-    entries: Vec<SavedPassword>,
-    existing: &[SavedPassword],
-    summary: &mut ImportCommitSummary,
-) -> (Vec<SavedPassword>, HashMap<String, String>) {
-    let mut known: HashMap<(String, String), String> = HashMap::new();
-    for password in existing {
-        if let Some(key) = credential_key(&password.name, &password.username) {
-            known.entry(key).or_insert_with(|| password.id.clone());
-        }
-    }
-    let mut remap = HashMap::new();
-    let mut write = Vec::new();
-    for entry in entries {
-        let existing_id =
-            credential_key(&entry.name, &entry.username).and_then(|key| known.get(&key).cloned());
-        match existing_id {
-            Some(existing_id) => {
-                remap.insert(entry.id.clone(), existing_id);
-                summary.duplicate_credentials += 1;
-            }
-            None => {
-                if let Some(key) = credential_key(&entry.name, &entry.username) {
-                    known.insert(key, entry.id.clone());
-                }
-                write.push(entry);
-            }
-        }
-    }
-    (write, remap)
-}
-
-fn dedupe_ssh_keys(
-    entries: Vec<SshKey>,
-    existing: &[SshKey],
-    summary: &mut ImportCommitSummary,
-) -> (Vec<SshKey>, HashMap<String, String>) {
-    let mut known: HashMap<String, String> = HashMap::new();
-    for key in existing {
-        let name = key.name.trim().to_lowercase();
-        if !name.is_empty() {
-            known.entry(name).or_insert_with(|| key.id.clone());
-        }
-    }
-    let mut remap = HashMap::new();
-    let mut write = Vec::new();
-    for entry in entries {
-        let name = entry.name.trim().to_lowercase();
-        match (!name.is_empty())
-            .then(|| known.get(&name).cloned())
-            .flatten()
-        {
-            Some(existing_id) => {
-                remap.insert(entry.id.clone(), existing_id);
-                summary.duplicate_credentials += 1;
-            }
-            None => {
-                if !name.is_empty() {
-                    known.insert(name, entry.id.clone());
-                }
-                write.push(entry);
-            }
-        }
-    }
-    (write, remap)
-}
-
-fn remap_auth_credentials(
-    auth: Option<&mut nyaterm_core::ConnectionAuth>,
-    passwords: &HashMap<String, String>,
-    keys: &HashMap<String, String>,
-) {
-    let Some(auth) = auth else {
-        return;
-    };
-    for slot in [&mut auth.account_id, &mut auth.password_id] {
-        if let Some(remapped) = slot.as_deref().and_then(|id| passwords.get(id)) {
-            *slot = Some(remapped.clone());
-        }
-    }
-    if let Some(remapped) = auth.key_id.as_deref().and_then(|id| keys.get(id)) {
-        auth.key_id = Some(remapped.clone());
+        Ok(count)
     }
 }
 
@@ -623,7 +313,6 @@ mod tests {
     };
 
     use super::{ConnectionStore, META_MASTER_KEY, META_TABLE};
-    use crate::StorageError;
 
     fn mobaxterm_fixture(root: &std::path::Path) -> std::path::PathBuf {
         std::fs::create_dir_all(root).unwrap();
@@ -1152,244 +841,5 @@ mod tests {
             icon: None,
             auth: Some(auth),
         }
-    }
-
-    fn single_connection(connection: PreparedSessionConnection) -> PreparedSessionImport {
-        PreparedSessionImport {
-            warnings: Vec::new(),
-            custom_icons: Vec::new(),
-            groups: Vec::new(),
-            passwords: Vec::new(),
-            ssh_keys: Vec::new(),
-            connections: vec![connection],
-            notices: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn reimporting_the_same_source_skips_duplicates() {
-        let dir = crate::storage::tests::unique_temp_dir("session-import-dedupe-skip");
-        let store = ConnectionStore::open(&dir).expect("open store");
-        store
-            .commit_session_import(single_connection(prepared_saved_ssh("source-a", "A", None)))
-            .expect("first import");
-
-        let catalog = store.import_catalog().expect("catalog");
-        let prepared = single_connection(prepared_saved_ssh("source-a", "A", None));
-        let mut plan = nyaterm_core::plan_import(&prepared, &catalog);
-        assert!(plan.has_duplicates());
-        plan.set_all(nyaterm_core::ImportAction::Skip);
-
-        let summary = store
-            .commit_session_import_with_plan(prepared, plan, Some(catalog.fingerprint()))
-            .expect("second import");
-        assert_eq!(summary.skipped, 1);
-        assert_eq!(summary.imported, 0);
-        assert_eq!(store.list_connections().expect("connections").len(), 1);
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn merge_updates_in_place_and_replace_keeps_identity() {
-        let dir = crate::storage::tests::unique_temp_dir("session-import-dedupe-merge");
-        let store = ConnectionStore::open(&dir).expect("open store");
-        store
-            .commit_session_import(single_connection(prepared_saved_ssh("source-a", "A", None)))
-            .expect("first import");
-        let stored = store.list_connections().expect("connections").remove(0);
-        let created_at = stored.created_at_ms;
-
-        let merge_input = || {
-            let mut connection = prepared_saved_ssh("source-a", "A", None);
-            connection.name = "Renamed".to_string();
-            connection.description = Some("filled by merge".to_string());
-            connection
-        };
-        let prepared = single_connection(merge_input());
-        let catalog = store.import_catalog().expect("catalog");
-        let plan = nyaterm_core::plan_import(&prepared, &catalog);
-        assert_eq!(plan.entries[0].action, nyaterm_core::ImportAction::Merge);
-        let summary = store
-            .commit_session_import_with_plan(prepared, plan, Some(catalog.fingerprint()))
-            .expect("merge import");
-        assert_eq!(summary.merged, 1);
-
-        let connections = store.list_connections().expect("connections");
-        assert_eq!(connections.len(), 1);
-        assert_eq!(connections[0].id, stored.id);
-        assert_eq!(connections[0].name, "A");
-        assert_eq!(
-            connections[0].description.as_deref(),
-            Some("filled by merge")
-        );
-
-        let mut replace_input = prepared_saved_ssh(&stored.id, "Renamed", None);
-        replace_input.description = None;
-        let prepared = single_connection(replace_input);
-        let catalog = store.import_catalog().expect("catalog");
-        let mut plan = nyaterm_core::plan_import(&prepared, &catalog);
-        plan.set_all(nyaterm_core::ImportAction::Replace);
-        assert_eq!(
-            plan.entries[0].confidence(),
-            Some(nyaterm_core::DuplicateConfidence::ExactSourceId)
-        );
-        let summary = store
-            .commit_session_import_with_plan(prepared, plan, Some(catalog.fingerprint()))
-            .expect("replace import");
-        assert_eq!(summary.replaced, 1);
-
-        let connections = store.list_connections().expect("connections");
-        assert_eq!(connections.len(), 1);
-        assert_eq!(connections[0].id, stored.id);
-        assert_eq!(connections[0].name, "Renamed");
-        assert_eq!(connections[0].created_at_ms, created_at);
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn stale_catalog_fingerprint_rejects_the_commit() {
-        let dir = crate::storage::tests::unique_temp_dir("session-import-stale-plan");
-        let store = ConnectionStore::open(&dir).expect("open store");
-        let prepared = single_connection(prepared_saved_ssh("source-a", "A", None));
-        let catalog = store.import_catalog().expect("catalog");
-        let plan = nyaterm_core::plan_import(&prepared, &catalog);
-
-        store
-            .commit_session_import(single_connection(prepared_saved_ssh("source-b", "B", None)))
-            .expect("concurrent import");
-
-        let result =
-            store.commit_session_import_with_plan(prepared, plan, Some(catalog.fingerprint()));
-        assert!(matches!(result, Err(StorageError::StaleImportPlan)));
-        assert_eq!(store.list_connections().expect("connections").len(), 1);
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn duplicate_accounts_reuse_the_existing_record() {
-        let dir = crate::storage::tests::unique_temp_dir("session-import-account-dedupe");
-        let store = ConnectionStore::open(&dir).expect("open store");
-        store
-            .commit_session_import(prepared_import())
-            .expect("first import");
-        let passwords = store.list_passwords().expect("passwords");
-        assert_eq!(passwords.len(), 1);
-        let existing_id = passwords[0].id.clone();
-
-        let mut base = prepared_import();
-        let mut connection = base.connections.pop().expect("prepared connection");
-        connection.name = "Second shell".to_string();
-        if let ConnectionType::LocalTerminal { shell_path, .. } = &mut connection.config {
-            *shell_path = "/bin/bash".to_string();
-        }
-        connection.auth = Some(ConnectionAuth {
-            mode: "password".to_string(),
-            account_id: Some("password-1".to_string()),
-            password_source: Some(ConnectionPasswordSource::Account),
-            username_source: Some(ConnectionUsernameSource::Account),
-            ..ConnectionAuth::default()
-        });
-        let prepared = PreparedSessionImport {
-            warnings: Vec::new(),
-            custom_icons: Vec::new(),
-            groups: base.groups,
-            passwords: base.passwords,
-            ssh_keys: Vec::new(),
-            connections: vec![connection],
-            notices: Vec::new(),
-        };
-
-        let catalog = store.import_catalog().expect("catalog");
-        let plan = nyaterm_core::plan_import(&prepared, &catalog);
-        let summary = store
-            .commit_session_import_with_plan(prepared, plan, Some(catalog.fingerprint()))
-            .expect("second import");
-
-        assert_eq!(summary.duplicate_credentials, 1);
-        assert_eq!(store.list_passwords().expect("passwords").len(), 1);
-        let loaded = store.load_sessions().expect("load sessions");
-        let second = loaded
-            .connections
-            .iter()
-            .find(|connection| connection.name == "Second shell")
-            .expect("second shell");
-        let auth = second.auth.as_ref().expect("auth");
-        assert_eq!(auth.account_id.as_deref(), Some(existing_id.as_str()));
-        assert_eq!(
-            store
-                .load_decrypted_password_by_id(&existing_id)
-                .expect("account")
-                .expect("account record")
-                .password
-                .expect("password")
-                .expose_secret(),
-            "secret-value"
-        );
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn replacing_a_target_resolves_its_skipped_proxy_jump() {
-        let dir = crate::storage::tests::unique_temp_dir("session-import-proxy-jump");
-        let store = ConnectionStore::open(&dir).expect("open store");
-        let prepared = PreparedSessionImport {
-            warnings: Vec::new(),
-            custom_icons: Vec::new(),
-            groups: Vec::new(),
-            passwords: Vec::new(),
-            ssh_keys: Vec::new(),
-            connections: vec![
-                prepared_saved_ssh("source-jump", "Jump", None),
-                prepared_saved_ssh("source-target", "Target", Some("source-jump")),
-            ],
-            notices: Vec::new(),
-        };
-        store.commit_session_import(prepared).expect("first import");
-        let stored = store.list_connections().expect("connections");
-        let jump_id = stored
-            .iter()
-            .find(|connection| connection.name == "Jump")
-            .expect("jump")
-            .id
-            .clone();
-
-        let prepared = PreparedSessionImport {
-            warnings: Vec::new(),
-            custom_icons: Vec::new(),
-            groups: Vec::new(),
-            passwords: Vec::new(),
-            ssh_keys: Vec::new(),
-            connections: vec![
-                prepared_saved_ssh("source-jump", "Jump", None),
-                prepared_saved_ssh("source-target", "Target", Some("source-jump")),
-            ],
-            notices: Vec::new(),
-        };
-        let catalog = store.import_catalog().expect("catalog");
-        let mut plan = nyaterm_core::plan_import(&prepared, &catalog);
-        plan.entries[0].action = nyaterm_core::ImportAction::Skip;
-        plan.entries[1].action = nyaterm_core::ImportAction::Replace;
-
-        let summary = store
-            .commit_session_import_with_plan(prepared, plan, Some(catalog.fingerprint()))
-            .expect("second import");
-        assert_eq!(summary.skipped, 1);
-        assert_eq!(summary.replaced, 1);
-        assert_eq!(summary.proxy_downgraded, 0);
-
-        let connections = store.list_connections().expect("connections");
-        assert_eq!(connections.len(), 2);
-        let target = connections
-            .iter()
-            .find(|connection| connection.name == "Target")
-            .expect("target");
-        assert_eq!(
-            target
-                .network
-                .as_ref()
-                .and_then(|network| network.proxy_jump_id.as_deref()),
-            Some(jump_id.as_str())
-        );
-        std::fs::remove_dir_all(dir).ok();
     }
 }
