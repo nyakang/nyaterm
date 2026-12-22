@@ -599,3 +599,68 @@ fn duplicate_menu_labels_stay_distinct_from_clipboard_copy_labels() {
     assert_eq!(text("en", "quickCommands.copyCommand"), "Copy command");
     assert_eq!(text("zh-CN", "quickCommands.copyCommand"), "复制命令");
 }
+
+#[test]
+fn activity_bar_short_labels_resolve_in_every_locale_while_preserving_full_tooltips() {
+    use rust_i18n::Backend;
+    crate::preload().unwrap();
+    let backend = crate::SharedCatalogBackend;
+    let short_keys = [
+        "activeSessions",
+        "aiAssistant",
+        "commandHistory",
+        "dockerManager",
+        "fileExplorer",
+        "gpuMonitor",
+        "lock",
+        "network",
+        "networktools",
+        "notes",
+        "npuMonitor",
+        "plugins",
+        "ports",
+        "processManager",
+        "quickCommands",
+        "recording",
+        "resourceMonitor",
+        "savedConnections",
+        "securityAuth",
+        "serialSend",
+        "services",
+        "settings",
+        "syncBackupHistory",
+        "workspace",
+    ];
+    for (locale, json) in CATALOGS {
+        let catalog = flatten(json);
+        for item in short_keys {
+            let key = format!("activityBar.shortLabels.{item}");
+            let label = catalog
+                .get(&key)
+                .unwrap_or_else(|| panic!("{locale}: missing {key}"));
+            assert!(!label.trim().is_empty(), "{locale}: {key}");
+            assert_eq!(
+                backend.translate(locale, &key).as_deref(),
+                Some(label.as_str()),
+                "{locale}: {key}"
+            );
+        }
+    }
+
+    assert_eq!(
+        text("zh-CN", "activityBar.shortLabels.fileExplorer"),
+        "文件"
+    );
+    assert_eq!(text("zh-CN", "panel.fileExplorer"), "文件浏览器");
+    assert_eq!(
+        text("zh-CN", "activityBar.shortLabels.savedConnections"),
+        "连接"
+    );
+    assert_eq!(text("zh-CN", "panel.savedConnections"), "已保存的连接");
+    assert_eq!(text("zh-CN", "activityBar.shortLabels.gpuMonitor"), "GPU");
+    assert_eq!(text("zh-CN", "panel.gpuMonitor"), "NVIDIA GPU");
+    assert_eq!(text("zh-CN", "activityBar.shortLabels.npuMonitor"), "NPU");
+    assert_eq!(text("zh-CN", "panel.npuMonitor"), "Ascend NPU");
+    assert_eq!(text("zh-CN", "activityBar.shortLabels.lock"), "锁屏");
+    assert_eq!(text("zh-CN", "statusBar.lock"), "锁定屏幕");
+}
