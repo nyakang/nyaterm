@@ -281,4 +281,55 @@ mod tests {
             .expect("no login must fail");
         assert!(matches!(error, NetworkToolError::InvalidSettings(_)));
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn active_shell_is_reaped_on_stop() {
+        use std::io::Read;
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let script = root.path().join("shell");
+        std::fs::write(
+            &script,
+            "#!/bin/sh
+echo $$ > child.pid
+echo ready
+read wait_for_stop
+",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let settings = TelnetSettings {
+            port: 0,
+            allow_anonymous: true,
+            working_dir: root.path().display().to_string(),
+            shell_program: script.display().to_string(),
+            ..Default::default()
+        };
+        let (tx, _rx) = std::sync::mpsc::sync_channel(8);
+        let mut server = TelnetServer::start(settings, tx, 5).unwrap();
+        let mut socket = std::net::TcpStream::connect(server.local_addr()).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut data = Vec::new();
+        while !data.ends_with(b"ready") {
+            let mut byte = [0];
+            socket.read_exact(&mut byte).unwrap();
+            data.push(byte[0]);
+            assert!(data.len() < 4096);
+        }
+        let pid = std::fs::read_to_string(root.path().join("child.pid"))
+            .unwrap()
+            .trim()
+            .parse::<i32>()
+            .unwrap();
+        server.stop();
+        // Signal zero only queries whether the fixture process is still present.
+        assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
+    }
 }
