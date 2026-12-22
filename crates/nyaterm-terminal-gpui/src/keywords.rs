@@ -855,53 +855,49 @@ fn terminal_keyword_wrapped_group_bounds(
             .as_ref()
             .is_some_and(|projection| projection.hidden(source_start + row))
     };
-    let mut start = row.min(snapshot.row_count());
-    let mut rows = 1usize;
-    let mut bytes = snapshot
-        .row(start)
-        .map(terminal_keyword_row_bytes)
-        .unwrap_or(0);
+    let row = row.min(snapshot.row_count());
+    let mut start = row;
+    // The backward scan already counts the requested row. Extend this same
+    // half-open range so the end always advances past a valid request.
+    let mut end = row.saturating_add(1).min(snapshot.row_count());
+    let row_bytes = |idx| {
+        snapshot
+            .row(idx)
+            .map(terminal_keyword_row_bytes)
+            .unwrap_or(0)
+    };
+    let initial_bytes = row_bytes(row);
+    let mut bytes = initial_bytes;
     while start > 0
         && !hidden(start - 1)
         && snapshot.row(start).is_some_and(|row| row.wrapped)
-        && rows < MAX_KEYWORD_WRAPPED_GROUP_ROWS
+        && end - start < MAX_KEYWORD_WRAPPED_GROUP_ROWS
         && bytes < MAX_KEYWORD_WRAPPED_GROUP_BYTES
     {
+        let next_bytes = bytes.saturating_add(row_bytes(start - 1));
+        if next_bytes > MAX_KEYWORD_WRAPPED_GROUP_BYTES {
+            break;
+        }
         start -= 1;
-        rows = rows.saturating_add(1);
-        bytes = bytes.saturating_add(
-            snapshot
-                .row(start)
-                .map(terminal_keyword_row_bytes)
-                .unwrap_or(0),
-        );
+        bytes = next_bytes;
     }
     let truncated_before =
         start > 0 && !hidden(start - 1) && snapshot.row(start).is_some_and(|row| row.wrapped);
     if truncated_before {
-        start = row.min(snapshot.row_count());
-        rows = 1;
-        bytes = snapshot
-            .row(start)
-            .map(terminal_keyword_row_bytes)
-            .unwrap_or(0);
+        start = row;
+        bytes = initial_bytes;
     }
-    let mut end = start.saturating_add(1).min(snapshot.row_count());
     while end < snapshot.row_count()
         && !hidden(end)
         && snapshot.row(end).is_some_and(|row| row.wrapped)
-        && rows < MAX_KEYWORD_WRAPPED_GROUP_ROWS
+        && end - start < MAX_KEYWORD_WRAPPED_GROUP_ROWS
         && bytes < MAX_KEYWORD_WRAPPED_GROUP_BYTES
     {
-        let row_bytes = snapshot
-            .row(end)
-            .map(terminal_keyword_row_bytes)
-            .unwrap_or(0);
-        if bytes.saturating_add(row_bytes) > MAX_KEYWORD_WRAPPED_GROUP_BYTES {
+        let next_bytes = bytes.saturating_add(row_bytes(end));
+        if next_bytes > MAX_KEYWORD_WRAPPED_GROUP_BYTES {
             break;
         }
-        bytes = bytes.saturating_add(row_bytes);
-        rows = rows.saturating_add(1);
+        bytes = next_bytes;
         end += 1;
     }
     let truncated_after = end < snapshot.row_count()
@@ -1996,14 +1992,17 @@ mod tests {
     };
 
     use super::{
-        CompiledKeywordRule, MAX_KEYWORD_WRAPPED_GROUP_ROWS, TerminalKeywordHighlightConfig,
-        TerminalKeywordHighlightLookup, TerminalKeywordHighlightSnapshot, compile_keyword_rules,
+        CompiledKeywordRule, MAX_KEYWORD_WRAPPED_GROUP_BYTES, MAX_KEYWORD_WRAPPED_GROUP_ROWS,
+        TerminalKeywordHighlightConfig, TerminalKeywordHighlightLookup,
+        TerminalKeywordHighlightSnapshot, compile_keyword_rules,
         compile_terminal_keyword_highlighter, keyword_highlight_spans_compiled,
         keyword_matches_compiled, keyword_matches_highlighter, keyword_matches_with_context,
         parse_hex_rgb, precompute_terminal_keyword_highlights,
         precompute_terminal_keyword_highlights_for_rows,
         precompute_terminal_keyword_highlights_for_rows_with_stats, quick_highlight_background,
-        terminal_buffer_matches, terminal_keyword_row_reuse_keys, terminal_keyword_rules_key,
+        terminal_buffer_matches, terminal_keyword_row_reuse_keys,
+        terminal_keyword_row_reuse_keys_for_rows, terminal_keyword_rules_key,
+        terminal_keyword_wrapped_group_bounds,
     };
     use crate::contrast::contrast_ratio;
     use crate::element::TerminalSearchFlags;
@@ -3501,6 +3500,52 @@ mod tests {
                 .ranges()
                 .is_some()
         );
+    }
+
+    #[test]
+    fn partial_keyword_windows_inside_long_wrapped_lines_match_full_scan() {
+        for count in [MAX_KEYWORD_WRAPPED_GROUP_ROWS, 610] {
+            let mut screen = TerminalScreen::new(4, count as u16);
+            screen.advance("a".repeat(count * 4).as_bytes());
+            let snapshot = screen.snapshot();
+            let full = terminal_keyword_row_reuse_keys(&snapshot);
+            // Check progress before calling the batch loop, which would stall at row 256.
+            for row in 0..count {
+                let group = terminal_keyword_wrapped_group_bounds(&snapshot, row);
+                assert!((group.start..group.end).contains(&row), "row {row}");
+                assert_eq!(group.oversized, count > MAX_KEYWORD_WRAPPED_GROUP_ROWS);
+            }
+            for (start, len) in [(256, 67), (268, 77), (339, 67), (511, 67), (512, 77)] {
+                let range = start..(start + len).min(count);
+                assert_eq!(
+                    terminal_keyword_row_reuse_keys_for_rows(&snapshot, range.clone()),
+                    full[range]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn wrapped_keyword_byte_budget_counts_each_row_once_in_either_direction() {
+        let mut screen = TerminalScreen::new(4, 4);
+        screen.advance(b"abcdefghijklmnop");
+        let mut snapshot = screen.snapshot();
+        for extra in [0, 1] {
+            let rows = Arc::make_mut(&mut snapshot.row_data);
+            Arc::make_mut(&mut rows[0]).cells[0].text = "a"
+                .repeat(MAX_KEYWORD_WRAPPED_GROUP_BYTES - 15 + extra)
+                .into();
+            let full = terminal_keyword_row_reuse_keys(&snapshot);
+            for row in 0..4 {
+                let group = terminal_keyword_wrapped_group_bounds(&snapshot, row);
+                assert!((group.start..group.end).contains(&row));
+                assert_eq!(group.oversized, extra == 1);
+                assert_eq!(
+                    terminal_keyword_row_reuse_keys_for_rows(&snapshot, row..4),
+                    full[row..]
+                );
+            }
+        }
     }
 
     #[test]
