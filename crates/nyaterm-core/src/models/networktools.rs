@@ -2257,8 +2257,10 @@ mod tests {
 
     #[test]
     fn ntp_limits_and_reference_id_are_validated() {
-        let mut ntp = NtpSettings::default();
-        ntp.stratum = 0;
+        let mut ntp = NtpSettings {
+            stratum: 0,
+            ..Default::default()
+        };
         assert_eq!(
             ntp.validate(),
             Err(NetworkToolsSettingsError::InvalidNtpStratum)
@@ -2269,15 +2271,19 @@ mod tests {
             Err(NetworkToolsSettingsError::InvalidNtpStratum)
         );
 
-        let mut ntp = NtpSettings::default();
-        ntp.precision_exponent = 1;
+        let ntp = NtpSettings {
+            precision_exponent: 1,
+            ..Default::default()
+        };
         assert_eq!(
             ntp.validate(),
             Err(NetworkToolsSettingsError::InvalidNtpPrecision)
         );
 
-        let mut ntp = NtpSettings::default();
-        ntp.reference_id = "LOCAL".into();
+        let mut ntp = NtpSettings {
+            reference_id: "LOCAL".into(),
+            ..Default::default()
+        };
         assert_eq!(
             ntp.validate(),
             Err(NetworkToolsSettingsError::InvalidNtpReferenceId)
@@ -2288,29 +2294,37 @@ mod tests {
             Err(NetworkToolsSettingsError::InvalidNtpReferenceId)
         );
 
-        let mut ntp = NtpSettings::default();
-        ntp.burst = 0;
+        let ntp = NtpSettings {
+            burst: 0,
+            ..Default::default()
+        };
         assert_eq!(
             ntp.validate(),
             Err(NetworkToolsSettingsError::InvalidNtpRateLimit)
         );
 
-        let mut ntp = NtpSettings::default();
-        ntp.max_root_distance_ms = 0;
+        let ntp = NtpSettings {
+            max_root_distance_ms: 0,
+            ..Default::default()
+        };
         assert_eq!(
             ntp.validate(),
             Err(NetworkToolsSettingsError::InvalidNtpRootDistance)
         );
 
-        let mut ntp = NtpSettings::default();
-        ntp.max_offset_ms = 0;
+        let ntp = NtpSettings {
+            max_offset_ms: 0,
+            ..Default::default()
+        };
         assert_eq!(
             ntp.validate(),
             Err(NetworkToolsSettingsError::InvalidNtpMaxOffset)
         );
 
-        let mut ntp = NtpSettings::default();
-        ntp.max_dispersion_ms = 0;
+        let ntp = NtpSettings {
+            max_dispersion_ms: 0,
+            ..Default::default()
+        };
         assert_eq!(
             ntp.validate(),
             Err(NetworkToolsSettingsError::InvalidNtpDispersion)
@@ -2359,8 +2373,10 @@ mod tests {
 
     #[test]
     fn reference_id_is_normalised_to_four_printable_bytes() {
-        let mut ntp = NtpSettings::default();
-        ntp.reference_id = "L".into();
+        let mut ntp = NtpSettings {
+            reference_id: "L".into(),
+            ..Default::default()
+        };
         assert_eq!(ntp.reference_id_bytes(), *b"L   ");
         ntp.reference_id = "GPS ".into();
         assert_eq!(ntp.reference_id_bytes(), *b"GPS ");

@@ -1817,3 +1817,21 @@ fn local_post_login_batch_edit_sets_all_fields_and_skips_telnet() {
     );
     assert!(other.post_login.is_none());
 }
+
+#[test]
+fn post_login_batch_edit_excludes_file_only_sftp() {
+    let mut connection = ssh_connection();
+    connection.config =
+        serde_json::from_value(serde_json::json!({"type":"sftp","host":"files.example"})).unwrap();
+    connection.post_login = None;
+    let edit = ConnectionBatchEdit {
+        post_login_enabled: BatchField::Set(true),
+        post_login_command: BatchField::Set("echo ready".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        apply_connection_batch_edit(&mut connection, &edit).applied_fields,
+        0
+    );
+    assert!(connection.post_login.is_none());
+}
