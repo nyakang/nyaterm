@@ -100,6 +100,7 @@ jobs:
           cache-key: package-${{ inputs.release_type }}-${{ env.TARGET }}
           cache-on-failure: 'true'
           save-cache: always
+          sccache: 'true'
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-linux-deps
@@ -212,6 +213,7 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: ${{ inputs.release_type == 'snapshot' && 7 || 30 }}
+
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
         with:
@@ -220,4 +222,8 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: ${{ inputs.release_type == 'snapshot' && 7 || 30 }}
+
+      - name: Report Rust cache
+        if: always() && env.NYATERM_CACHE_STARTED != ''
+        uses: ./.github/actions/report-rust-cache
 

@@ -1,0 +1,11 @@
+name: Report Rust cache
+description: Summarize final Cargo cache sizes, elapsed time and numeric sccache statistics
+runs:
+  using: composite
+  steps:
+    - name: Report final Cargo cache
+      continue-on-error: true
+      shell: bash
+      env:
+        NYATERM_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      run: bash scripts/ci/cargo-cache.sh report final

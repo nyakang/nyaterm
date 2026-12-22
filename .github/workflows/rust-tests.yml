@@ -75,9 +75,9 @@ jobs:
         with:
           cache-key: test-v2-${{ matrix.label }}-${{ (inputs.tier == 'fast' && (matrix.label == 'macos-arm64' || matrix.label == 'windows-x64')) && 'platform-' || '' }}${{ runner.environment }}
           save-cache: ${{ startsWith(github.ref, 'refs/tags/v') && 'always' || 'auto' }}
-          # sccache is only effective on the Windows MSVC jobs; Linux and
-          # macOS compile through the ordinary rust-cache path.
-          sccache: ${{ startsWith(matrix.label, 'windows-') && 'true' || 'false' }}
+          # Hosted runners share compiler results through the Actions cache;
+          # setup-rust keeps self-hosted builds on their persistent local target.
+          sccache: 'true'
 
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
@@ -187,3 +187,7 @@ jobs:
       - name: Fail if a platform regression failed
         if: ${{ !cancelled() && contains(steps.*.outcome, 'failure') }}
         run: exit 1
+
+      - name: Report Rust cache
+        if: always() && env.NYATERM_CACHE_STARTED != ''
+        uses: ./.github/actions/report-rust-cache
