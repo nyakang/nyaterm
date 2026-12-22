@@ -880,6 +880,44 @@ impl ConnectionStore {
         Ok(())
     }
 
+    /// Patch the current record in place. The indexes are independent of the name,
+    /// and neither credentials nor unknown configuration fields need rewriting.
+    pub fn rename_connection(
+        &self,
+        id: &str,
+        expected: &str,
+        name: &str,
+    ) -> Result<(), StorageError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(StorageError::InvalidData("empty connection name".into()));
+        }
+        let txn = self.db.begin_write()?;
+        let key = entity_key(CONNECTION_PREFIX, id);
+        let mut value: serde_json::Value = {
+            let table = txn.open_table(CONNECTIONS_TABLE)?;
+            let raw = table.get(key.as_str())?.ok_or_else(|| {
+                StorageError::InvalidData("connection no longer available".into())
+            })?;
+            deserialize_json(raw.value())?
+        };
+        let current: SavedConnection = serde_json::from_value(value.clone())?;
+        if current.id != id || current.name != expected {
+            return Err(StorageError::InvalidData(
+                "connection changed during rename".into(),
+            ));
+        }
+        if expected == name {
+            return Ok(());
+        }
+        value["name"] = name.into();
+        value["updated_at_ms"] = current_time_ms().into();
+        cloud_sync_v4::record_change(&txn)?;
+        write_json_in_txn(&txn, CONNECTIONS_TABLE, &key, &value)?;
+        txn.commit()?;
+        Ok(())
+    }
+
     /// Persist a prepared batch in one transaction, including secrets, indexes and sync changes.
     /// No catalog-wide replacement is performed; unselected records are untouched.
     pub fn save_connections_atomic(

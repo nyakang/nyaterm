@@ -19,6 +19,7 @@ pub enum ConnectionPanelAction {
     PrepareConnectionMenu(String),
     HoverGroup(String, bool),
     ToggleGroup(String),
+    CancelRename(gpui::EntityId),
     GroupEditorKey(KeyDownEvent),
     Select {
         id: String,

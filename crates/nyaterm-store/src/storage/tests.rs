@@ -2445,6 +2445,72 @@ fn load_tunnels_reads_legacy_tunnel_table() {
 }
 
 #[test]
+fn rename_connection_keeps_legacy_and_unknown_fields() {
+    let root = TestTempDir::new("nyaterm-rename-legacy");
+    let store = ConnectionStore::open(root.path()).unwrap();
+    let key = entity_key("connections/", "legacy");
+    let mut legacy = serde_json::json!({
+        "id":"legacy", "type":"ssh", "name":"Old", "host":"localhost",
+        "agent_forwarding":true, "future":{"keep":true}
+    });
+    let txn = store.db.begin_write().unwrap();
+    write_json_in_txn(&txn, CONNECTIONS_TABLE, &key, &legacy).unwrap();
+    txn.commit().unwrap();
+    store.rename_connection("legacy", "Old", "New").unwrap();
+    let txn = store.db.begin_read().unwrap();
+    let table = txn.open_table(CONNECTIONS_TABLE).unwrap();
+    let raw = table.get(key.as_str()).unwrap().unwrap();
+    let mut value: serde_json::Value = deserialize_json(raw.value()).unwrap();
+    assert!(
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("updated_at_ms")
+            .unwrap()
+            .is_u64()
+    );
+    legacy["name"] = "New".into();
+    assert_eq!(value, legacy);
+}
+
+#[test]
+fn rename_connection_preserves_current_config_and_encrypted_password() {
+    let root = TestTempDir::new("nyaterm-rename-connection");
+    let store = ConnectionStore::open(root.path()).unwrap();
+    let mut connection = ssh_connection_for_asset("rename");
+    connection.auth = Some(ConnectionAuth {
+        mode: "password".into(),
+        password: Some("fixture".to_string().into()),
+        ..Default::default()
+    });
+    store.save_connection(&connection).unwrap();
+    let original = connection.name.clone();
+    connection.description = Some("changed while editing".into());
+    store.save_connection(&connection).unwrap();
+    let before = connection_password_record(&store, "rename");
+    assert!(store.rename_connection("rename", &original, "  ").is_err());
+    store
+        .rename_connection("rename", &original, "  新名称  ")
+        .unwrap();
+    assert!(
+        store
+            .rename_connection("rename", &original, "stale")
+            .is_err()
+    );
+    let after = connection_password_record(&store, "rename");
+    assert!(before.password.expose_secret() == after.password.expose_secret());
+    drop(store);
+    let store = ConnectionStore::open(root.path()).unwrap();
+    let saved = store.get_connection("rename").unwrap().unwrap();
+    assert_eq!(saved.name, "新名称");
+    assert_eq!(saved.description, connection.description);
+    assert!(saved.auth.unwrap().password.as_deref() == Some("fixture"));
+    store.delete_connection("rename").unwrap();
+    assert!(store.rename_connection("rename", "新名称", "gone").is_err());
+    assert!(store.get_connection("rename").unwrap().is_none());
+}
+
+#[test]
 fn save_and_delete_connection_updates_store() {
     let dir = unique_temp_dir("delete");
     let store = ConnectionStore::open(&dir).expect("store");

@@ -189,6 +189,82 @@ mod tests {
     }
 
     #[test]
+    fn connection_rename_is_scoped_to_its_source_and_submits_once() {
+        use nyaterm_connections_gpui::panel::menus::ConnectionMenuSource;
+        use std::time::{Duration, Instant};
+        let root = TestConfigDir::new("nyaterm-connection-rename");
+        let store = nyaterm_store::ConnectionStore::open(root.path().join("config")).unwrap();
+        store
+            .save_connection(&connection("a", "Alpha", None))
+            .unwrap();
+        let saved = store.load_sessions().unwrap();
+        drop(store);
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let (app, cx) = hosted(&mut cx, root.path(), saved.connections, saved.groups);
+        let open = |source, cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                app.update(cx, |app, cx| {
+                    app.begin_connection_rename("a".into(), source, window, cx)
+                })
+            });
+            draw(&app, cx);
+            cx.update(|window, cx| {
+                let app = app.read(cx);
+                let snapshot = app.connection_panel.read(cx).snapshot().unwrap();
+                let asset = app.connection_state.asset_rename("a");
+                assert_eq!(asset.is_some(), source == ConnectionMenuSource::Assets);
+                assert_eq!(
+                    snapshot.rename.is_some(),
+                    source == ConnectionMenuSource::Sidebar
+                );
+                let input = asset.or(snapshot.rename.as_ref()).unwrap().field.clone();
+                assert_eq!(input.read(cx).value(cx), "Alpha");
+                assert!(input.read(cx).component_focus_handle(cx).is_focused(window));
+                input
+            })
+        };
+        let first = open(ConnectionMenuSource::Sidebar, cx);
+        first.update(cx, |_, cx| cx.emit(NyaInputEvent::Submitted("  ".into())));
+        draw(&app, cx);
+        cx.read(|cx| {
+            assert!(
+                app.read(cx)
+                    .connection_state
+                    .sidebar_rename()
+                    .unwrap()
+                    .invalid
+            )
+        });
+        cx.simulate_keystrokes("escape");
+        draw(&app, cx);
+        cx.read(|cx| assert!(app.read(cx).connection_state.sidebar_rename().is_none()));
+        let second = open(ConnectionMenuSource::Assets, cx);
+        first.update(cx, |_, cx| cx.emit(NyaInputEvent::Blurred("stale".into())));
+        second.update(cx, |_, cx| {
+            cx.emit(NyaInputEvent::Submitted(" Beta ".into()));
+            cx.emit(NyaInputEvent::Blurred("duplicate".into()));
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            cx.run_until_parked();
+            if cx.read(|cx| {
+                app.read(cx)
+                    .connection_state
+                    .connection_by_id("a")
+                    .unwrap()
+                    .name
+                    == "Beta"
+            }) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "rename timed out");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        cx.read(|cx| assert!(app.read(cx).connection_state.asset_rename("a").is_none()));
+    }
+
+    #[test]
     fn tree_drag_preview_and_persisted_mixed_order_agree() {
         tree_drag_pending_preview(true);
     }
