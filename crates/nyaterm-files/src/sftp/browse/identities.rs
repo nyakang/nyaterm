@@ -47,14 +47,41 @@ impl IdentityCache {
         *blocked = Some(Instant::now() + UNAVAILABLE_BACKOFF);
     }
 
-    pub(super) async fn resolve(
+    pub(super) async fn resolve_listing(
+        &self,
+        service: &SftpService,
+        uids: HashSet<u32>,
+        gids: HashSet<u32>,
+        control: &SftpTransferControl,
+        budget: Duration,
+    ) -> (HashMap<u32, String>, HashMap<u32, String>) {
+        match tokio::time::timeout(budget, async {
+            tokio::join!(
+                self.resolve(service, "passwd", uids, control),
+                self.resolve(service, "group", gids, control)
+            )
+        })
+        .await
+        {
+            Ok(names) => names,
+            Err(_) => {
+                // Dropping the joined futures skips resolve's normal failure path.
+                if !control.is_cancelled() {
+                    self.suppress_enrichment();
+                }
+                Default::default()
+            }
+        }
+    }
+
+    async fn resolve(
         &self,
         service: &SftpService,
         database: &'static str,
         ids: HashSet<u32>,
         control: &SftpTransferControl,
     ) -> HashMap<u32, String> {
-        if ids.is_empty() || !self.enrichment_available() {
+        if ids.is_empty() {
             return HashMap::new();
         }
         let cache = if database == "passwd" {
@@ -81,7 +108,7 @@ impl IdentityCache {
         }
         missing.sort_unstable();
         for batch in missing.chunks(128) {
-            if control.is_cancelled() {
+            if control.is_cancelled() || !self.enrichment_available() {
                 break;
             }
             let names = query(service, database, batch, control).await;
@@ -131,12 +158,14 @@ async fn query(
 ) -> Option<HashMap<u32, String>> {
     let keys = ids.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
     let (tx, mut rx) = mpsc::channel(32);
+    let cancel = CancellationToken::new();
+    let _cancel_on_drop = cancel.clone().drop_guard();
     let task = tokio::spawn(stream_ssh_command(
         service.config.clone(),
         service.multiplex.clone(),
         format!("getent {database} {keys}").into_bytes(),
         Duration::from_secs(10),
-        CancellationToken::new(),
+        cancel,
         tx,
     ));
     let mut output = Vec::new();
@@ -346,6 +375,7 @@ mod tests {
     }
 
     struct RefusingPeer {
+        silent: bool,
         commands: Arc<AtomicUsize>,
         channels: std::collections::HashMap<ChannelId, Channel<Msg>>,
     }
@@ -372,13 +402,24 @@ mod tests {
         ) -> Result<(), Self::Error> {
             self.commands.fetch_add(1, Ordering::SeqCst);
             // Servers without a command channel refuse instead of answering.
-            session.channel_failure(id)?;
+            if !self.silent {
+                session.channel_failure(id)?;
+            }
             Ok(())
         }
     }
 
     #[tokio::test]
     async fn refused_exec_suppresses_later_identity_lookups() {
+        check_backoff(false).await;
+    }
+
+    #[tokio::test]
+    async fn silent_exec_suppresses_later_identity_lookups() {
+        check_backoff(true).await;
+    }
+
+    async fn check_backoff(silent: bool) {
         tokio::time::timeout(Duration::from_secs(15), async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
@@ -401,6 +442,7 @@ mod tests {
                     config,
                     socket,
                     RefusingPeer {
+                        silent,
                         commands: peer_commands,
                         channels: Default::default(),
                     },
@@ -428,8 +470,15 @@ mod tests {
             for _ in 0..3 {
                 assert!(
                     cache
-                        .resolve(&service, "passwd", HashSet::from([1000]), &control)
+                        .resolve_listing(
+                            &service,
+                            HashSet::from([1000]),
+                            HashSet::new(),
+                            &control,
+                            Duration::from_secs(1)
+                        )
                         .await
+                        .0
                         .is_empty()
                 );
             }

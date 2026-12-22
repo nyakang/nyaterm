@@ -1,10 +1,6 @@
 //! Shared state for one SSH listener generation.
 //!
-//! The context is immutable after start up except for the shutdown signal, so
-//! every connection, shell session and SFTP subsystem borrows the same copies of
-//! the settings, the jail root and the host key configuration. Events are
-//! published through [`SshEventSink`], which never blocks an async worker on the
-//! UI channel.
+//! Events use nonblocking delivery. Registry snapshots remain authoritative.
 
 use std::fs;
 use std::io;
@@ -14,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use nyaterm_core::models::networktools::SshSettings;
 use russh::keys::{Algorithm, HashAlg, PrivateKey, PublicKey, ssh_key};
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 use crate::networktools::event::NetworkToolEvent;
 use crate::networktools::registry::NetworkToolKind;
@@ -28,63 +24,30 @@ pub(super) struct SshContext {
     pub(super) config: Arc<russh::server::Config>,
     pub(super) settings: SshSettings,
     /// Canonical SFTP jail. `None` when SFTP is disabled.
-    pub(super) root: Option<PathBuf>,
+    pub(super) root: Option<Arc<cap_std::fs::Dir>>,
     /// Working directory for shell sessions when the jail is not configured.
     pub(super) shell_dir: PathBuf,
     /// Parsed `authorized_keys` entries. Empty when public key login is off.
     pub(super) authorized_keys: Arc<Vec<PublicKey>>,
-    pub(super) events: SshEventSink,
+    pub(super) events: SyncSender<NetworkToolEvent>,
     pub(super) transfers: Arc<Mutex<Vec<TransferSnapshot>>>,
     pub(super) generation: u64,
     /// Broadcasts listener shutdown to the accept loop and every session.
-    pub(super) shutdown: watch::Sender<bool>,
+    pub(super) shutdown: CancellationToken,
 }
 
 impl SshContext {
     pub(super) fn send(&self, event: NetworkToolEvent) {
-        self.events.send(event);
+        let _ = self.events.try_send(event);
     }
 
     /// Report a listener-level failure for this generation.
     pub(super) fn send_failed(&self, message: String) {
-        self.events.send(NetworkToolEvent::Failed {
+        let _ = self.events.try_send(NetworkToolEvent::Failed {
             kind: NetworkToolKind::Ssh,
             generation: self.generation,
             message,
         });
-    }
-}
-
-/// A non-blocking publisher for lifecycle events.
-///
-/// The desktop side is a bounded `SyncSender`; a blocking send from an async
-/// worker would stall a runtime thread when the UI is momentarily busy. The sink
-/// therefore queues without bound and a single forwarding thread performs the
-/// blocking write.
-#[derive(Clone)]
-pub(super) struct SshEventSink {
-    sender: std::sync::mpsc::Sender<NetworkToolEvent>,
-}
-
-impl SshEventSink {
-    pub(super) fn new(target: SyncSender<NetworkToolEvent>) -> io::Result<Self> {
-        let (sender, receiver) = std::sync::mpsc::channel::<NetworkToolEvent>();
-        std::thread::Builder::new()
-            .name("nyaterm-networktools-ssh-events".to_string())
-            .spawn(move || {
-                for event in receiver {
-                    // A closed desktop channel ends forwarding; the queue keeps
-                    // draining below so producers never block.
-                    if target.send(event).is_err() {
-                        continue;
-                    }
-                }
-            })?;
-        Ok(Self { sender })
-    }
-
-    pub(super) fn send(&self, event: NetworkToolEvent) {
-        let _ = self.sender.send(event);
     }
 }
 

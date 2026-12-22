@@ -492,3 +492,29 @@ fn script_statistics_follow_mode_target_and_tab_draft() {
         assert_eq!(state.payload_statistics(None, cx).unwrap().bytes, 2);
     });
 }
+
+#[test]
+fn escaped_line_statistics_and_delivery_share_editor_boundaries() {
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = send_command_state(&cx);
+    cx.update(|cx| {
+        state.apply_draft("ls\\rpwd\nwhoami".into());
+        state.set_interpret_escapes(true);
+        state.set_mode(SendCommandMode::Line).unwrap();
+        assert!(state.apply_control_input(SendCommandControlFocus::Interval, "10".into()));
+        let stats = state.payload_statistics(None, cx).unwrap();
+        assert_eq!((stats.units, stats.bytes), (2, 14));
+        let mut plan = state
+            .build_plan(&state.draft_for_send(false, cx), None, cx)
+            .unwrap();
+        assert_eq!(stats, plan.statistics());
+        let first = plan.next_batch(1024).unwrap();
+        assert_eq!(first.bytes, b"ls\rpwd\r");
+        assert!(first.delay.is_zero());
+        let second = plan.next_batch(1024).unwrap();
+        assert_eq!(second.bytes, b"whoami\r");
+        assert_eq!(second.delay, std::time::Duration::from_secs(10));
+        assert!(plan.next_batch(1024).is_none());
+    });
+}

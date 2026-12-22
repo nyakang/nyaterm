@@ -92,7 +92,7 @@ impl SendCommandComposerState {
             &self.text_draft,
             mode,
             ending,
-            TextInterpretation::Script,
+            TextInterpretation::EscapedLines,
             std::time::Duration::ZERO,
         )
         .statistics();
@@ -467,7 +467,7 @@ impl SendCommandFeatureState {
                     self.active().options.line_ending,
                 ),
                 if self.active().options.interpret_escapes {
-                    TextInterpretation::Script
+                    TextInterpretation::EscapedLines
                 } else {
                     TextInterpretation::Plain
                 },

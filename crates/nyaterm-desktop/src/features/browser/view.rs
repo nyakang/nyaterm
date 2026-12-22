@@ -19,8 +19,6 @@ use crate::features::browser::{MAX_ZOOM_MILLI, MIN_ZOOM_MILLI};
 use crate::features::runtime_jobs::await_blocking_job;
 use crate::models::WorkspaceTabId;
 
-/// Height of the chrome above the page.
-
 /// What the tab knows that changes how a load failure reads.
 #[derive(Clone, Copy, Default)]
 struct FailureContext<'a> {

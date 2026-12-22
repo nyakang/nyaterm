@@ -59,16 +59,11 @@ impl SftpService {
         self.export_runtime()?.block_on(async {
             // Owner/group names are decoration: never hold a listing open for
             // a command channel that may be refused or throttled remotely.
-            let (owners, groups) = tokio::time::timeout(IDENTITY_BUDGET, async {
-                tokio::join!(
-                    self.browse
-                        .identities
-                        .resolve(self, "passwd", uids, &cancel),
-                    self.browse.identities.resolve(self, "group", gids, &cancel),
-                )
-            })
-            .await
-            .unwrap_or_default();
+            let (owners, groups) = self
+                .browse
+                .identities
+                .resolve_listing(self, uids, gids, &cancel, IDENTITY_BUDGET)
+                .await;
             cancel.check_cancelled()?;
             sink(BrowseEvent::Identities { owners, groups });
             Ok(())

@@ -25,7 +25,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-Cargo.lock
 
 # IDE
 .vscode

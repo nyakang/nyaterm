@@ -1353,11 +1353,16 @@ fn batch_kind_counts_keep_supported_order_and_ignore_missing_or_android_targets(
         "device": { "kind": "usb", "serial": "fixture" }
     }))
     .unwrap();
-    let ids = ["rdp", "android", "missing", "ssh", "ssh"].map(str::to_string);
+    let sftp: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id":"sftp", "name":"files", "type":"sftp", "host":"files.example"
+    }))
+    .unwrap();
+    let ids = ["rdp", "android", "missing", "ssh", "ssh", "sftp"].map(str::to_string);
     assert_eq!(
-        connection_kind_counts(&[rdp, android, ssh], &ids),
+        connection_kind_counts(&[rdp, android, ssh, sftp], &ids),
         vec![
             (ConnectionBatchKind::Ssh, 2),
+            (ConnectionBatchKind::Sftp, 1),
             (ConnectionBatchKind::Rdp, 1),
             (ConnectionBatchKind::Adb, 1),
         ]
@@ -1788,4 +1793,50 @@ fn batch_editing_authentication_preserves_the_device_login_allowlist() {
         panic!("SSH expected")
     };
     assert_eq!(auth_agent_policy, policy);
+}
+
+#[test]
+fn local_post_login_batch_edit_sets_all_fields_and_skips_telnet() {
+    let mut local = local_connection();
+    local.post_login = None;
+    let edit = ConnectionBatchEdit {
+        post_login_enabled: BatchField::Set(true),
+        post_login_command: BatchField::Set("echo ready".into()),
+        post_login_interpret_escapes: BatchField::Set(true),
+        post_login_delay_ms: BatchField::Set(750),
+        ..Default::default()
+    };
+    assert_eq!(
+        apply_connection_batch_edit(&mut local, &edit).applied_fields,
+        4
+    );
+    let login = local.post_login.unwrap();
+    assert!(login.enabled && login.interpret_escapes);
+    assert_eq!(login.command, "echo ready");
+    assert_eq!(login.delay_ms, 750);
+    let mut other = telnet_connection();
+    other.post_login = None;
+    assert_eq!(
+        apply_connection_batch_edit(&mut other, &edit).applied_fields,
+        0
+    );
+    assert!(other.post_login.is_none());
+}
+
+#[test]
+fn post_login_batch_edit_excludes_file_only_sftp() {
+    let mut connection = ssh_connection();
+    connection.config =
+        serde_json::from_value(serde_json::json!({"type":"sftp","host":"files.example"})).unwrap();
+    connection.post_login = None;
+    let edit = ConnectionBatchEdit {
+        post_login_enabled: BatchField::Set(true),
+        post_login_command: BatchField::Set("echo ready".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        apply_connection_batch_edit(&mut connection, &edit).applied_fields,
+        0
+    );
+    assert!(connection.post_login.is_none());
 }

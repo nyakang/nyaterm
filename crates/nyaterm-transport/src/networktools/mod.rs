@@ -12,6 +12,7 @@ mod http;
 mod ntp;
 pub mod registry;
 pub mod runtime;
+mod shell_child;
 mod socket;
 mod ssh;
 pub mod status;

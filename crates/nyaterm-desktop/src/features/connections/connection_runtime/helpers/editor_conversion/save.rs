@@ -194,17 +194,24 @@ pub(in crate::features::connections::connection_runtime) fn build_saved_connecti
         _ => None,
     };
 
-    let post_login = if editor.kind == ConnectionKindTab::Ssh
-        && (editor.post_login_enabled
-            || editor.post_login_interpret_escapes
-            || !editor.post_login_command.trim().is_empty())
+    let post_login = if matches!(
+        editor.kind,
+        ConnectionKindTab::Ssh | ConnectionKindTab::Local
+    ) && (editor.post_login_enabled
+        || editor.post_login_interpret_escapes
+        || !editor.post_login_command.trim().is_empty())
     {
+        use nyaterm_core::models::connection::validation;
+        validation::validate_post_login_command(
+            editor.post_login_enabled,
+            &editor.post_login_command,
+        )?;
         let delay_ms = editor
             .post_login_delay_ms
             .trim()
             .parse::<u64>()
-            .unwrap_or(1000)
-            .min(60_000);
+            .map_err(|_| ConnectionEditorValidationError::PostLoginDelayInvalid)?;
+        validation::validate_post_login_delay(delay_ms)?;
         Some(ConnectionPostLogin {
             interpret_escapes: editor.post_login_interpret_escapes,
             enabled: editor.post_login_enabled,

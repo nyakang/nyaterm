@@ -385,7 +385,7 @@ impl ConnectionEditorSection {
                 Self::Session,
             ],
             ConnectionKindTab::Serial => &[Self::Basic, Self::Terminal],
-            ConnectionKindTab::Local => &[Self::Basic, Self::Terminal],
+            ConnectionKindTab::Local => &[Self::Basic, Self::Terminal, Self::PostLogin],
             ConnectionKindTab::Ftp => &[Self::Basic, Self::Charset, Self::Advanced],
             // An SFTP connection is an SSH file session: identity and routing
             // on the basic/network pages, transfer tuning on its own page, and

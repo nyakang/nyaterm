@@ -114,7 +114,7 @@ pub(super) fn resolve(stamp: Timestamp, near: i128) -> i128 {
 /// The field saturates at its largest representable value instead of wrapping,
 /// so an absurd configuration can never turn into a tiny root delay.
 pub(super) fn millis_to_fixed(millis: f64) -> u32 {
-    if !(millis > 0.0) {
+    if millis.is_nan() || millis <= 0.0 {
         return 0;
     }
     let scaled = millis / 1000.0 * 65536.0;

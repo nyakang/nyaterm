@@ -73,5 +73,7 @@ cargo test -p nyaterm-transport --lib tmux --locked
 cargo test -p nyaterm-transport --lib real_tmux --locked -- --ignored
 ```
 
-The existing compatibility CI runs real tmux 3.2a, 3.4 and 3.8 on Linux and
-the system tmux on macOS.
+The compatibility CI runs real tmux 3.2a, 3.4 and 3.8 sequentially in one Linux
+job, reusing the Rust test build, and the system tmux in a separate macOS job.
+Trusted branch push/schedule/manual Linux runs use the NyaTerm x64 self-hosted
+runners; PR and merge queue runs use hosted Linux runners.

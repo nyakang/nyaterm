@@ -10,27 +10,21 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use portable_pty::{CancellableWriter, Child, MasterPty, PtySize, WriteCancellation};
+use super::super::shell_child::ShellChild;
+use portable_pty::{CancellableWriter, MasterPty, PtySize};
 use russh::server::{Handle, Msg};
 use russh::{Channel, ChannelId};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use super::context::SshContext;
 
 /// Everything the client asked for before requesting a shell.
+#[derive(Default)]
 pub(super) struct PtyRequest {
     pub(super) term: String,
     pub(super) size: PtySize,
-}
-
-impl Default for PtyRequest {
-    fn default() -> Self {
-        Self {
-            term: String::new(),
-            size: PtySize::default(),
-        }
-    }
 }
 
 /// Commands the handler and the channel reader send to the PTY writer thread.
@@ -44,8 +38,7 @@ struct OpenedShell {
     master: Box<dyn MasterPty + Send>,
     reader: Box<dyn std::io::Read + Send>,
     writer: CancellableWriter,
-    cancellation: WriteCancellation,
-    child: Box<dyn Child + Send + Sync>,
+    child: ShellChild,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -58,7 +51,7 @@ pub(super) async fn serve(
     request: PtyRequest,
     commands: mpsc::Sender<PtyCommand>,
     mut command_queue: mpsc::Receiver<PtyCommand>,
-    mut scope: watch::Receiver<bool>,
+    scope: CancellationToken,
 ) {
     let term = if request.term.trim().is_empty() {
         context.settings.effective_term().to_string()
@@ -86,19 +79,7 @@ pub(super) async fn serve(
         }
     };
 
-    let mut killer = shell.child.clone_killer();
-    let (exit_tx, mut exit_rx) = oneshot::channel::<u32>();
-    let wait = std::thread::Builder::new()
-        .name("nyaterm-networktools-ssh-wait".to_string())
-        .spawn(move || {
-            let mut child = shell.child;
-            let code = child.wait().map(|status| status.exit_code()).unwrap_or(1);
-            let _ = exit_tx.send(code);
-        });
-    if wait.is_err() {
-        let _ = killer.kill();
-        return;
-    }
+    let mut child = shell.child;
 
     // The writer thread owns the master handle so a resize takes effect on the
     // live terminal instead of a clone that nothing reads from.
@@ -124,12 +105,9 @@ pub(super) async fn serve(
             })
     };
     if writer_thread.is_err() {
-        let _ = killer.kill();
-        shell.cancellation.cancel();
         return;
     }
 
-    let cancellation = shell.cancellation;
     let (output_tx, mut output_rx) = mpsc::channel::<Vec<u8>>(64);
     let read_thread = std::thread::Builder::new()
         .name("nyaterm-networktools-ssh-read".to_string())
@@ -150,8 +128,6 @@ pub(super) async fn serve(
             }
         });
     if read_thread.is_err() {
-        let _ = killer.kill();
-        cancellation.cancel();
         return;
     }
 
@@ -177,31 +153,18 @@ pub(super) async fn serve(
         }
     });
 
-    let mut shutdown = context.shutdown.subscribe();
     let mut exit_code = None;
     loop {
         tokio::select! {
             biased;
-            changed = scope.changed() => {
-                if changed.is_err() || *scope.borrow() {
-                    let _ = killer.kill();
-                    break;
-                }
-            }
-            changed = shutdown.changed() => {
-                if changed.is_err() || *shutdown.borrow() {
-                    let _ = killer.kill();
-                    break;
-                }
-            }
-            code = &mut exit_rx => {
+            _ = scope.cancelled() => break,
+            code = &mut child.status => {
                 exit_code = code.ok();
                 break;
             }
             chunk = output_rx.recv() => match chunk {
                 Some(chunk) => {
                     if channel_writer.write_all(&chunk).await.is_err() {
-                        let _ = killer.kill();
                         break;
                     }
                 }
@@ -214,14 +177,12 @@ pub(super) async fn serve(
         // Drain what the shell wrote before it exited, without letting a wedged
         // reader hold the channel open.
         let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
-        loop {
-            match tokio::time::timeout_at(deadline, output_rx.recv()).await {
-                Ok(Some(chunk)) => {
-                    if channel_writer.write_all(&chunk).await.is_err() {
-                        break;
-                    }
-                }
-                _ => break,
+        while let Ok(Some(chunk)) = tokio::time::timeout_at(deadline, output_rx.recv()).await {
+            if !matches!(
+                tokio::time::timeout_at(deadline, channel_writer.write_all(&chunk)).await,
+                Ok(Ok(()))
+            ) {
+                break;
             }
         }
         let _ = channel_writer.flush().await;
@@ -232,8 +193,6 @@ pub(super) async fn serve(
 
     input_task.abort();
     drop(commands);
-    // Unblock a writer that is still waiting on a full PTY input buffer.
-    cancellation.cancel();
 }
 
 fn open_shell(
@@ -247,12 +206,6 @@ fn open_shell(
         .openpty(size)
         .map_err(|error| format!("cannot open a pseudo terminal: {error}"))?;
     let command = shell_command(program, directory, term, size);
-    let child = pair
-        .slave
-        .spawn_command(command)
-        .map_err(|error| format!("cannot start the shell: {error}"))?;
-    // Dropping the slave is what lets the reader observe the shell exiting.
-    drop(pair.slave);
     let reader = pair
         .master
         .try_clone_reader()
@@ -261,11 +214,15 @@ fn open_shell(
         .master
         .take_cancellable_writer()
         .map_err(|error| format!("cannot write to the pseudo terminal: {error}"))?;
+    let child = pair
+        .slave
+        .spawn_command(command)
+        .map_err(|error| format!("cannot start the shell: {error}"))?;
+    let child = ShellChild::new(child, cancellation);
     Ok(OpenedShell {
         master: pair.master,
         reader,
         writer,
-        cancellation,
         child,
     })
 }
@@ -277,6 +234,7 @@ fn shell_command(
     size: PtySize,
 ) -> portable_pty::CommandBuilder {
     let config = crate::LocalSessionConfig {
+        post_login: None,
         name: "nyaterm-ssh".to_string(),
         shell_path: (!program.is_empty()).then(|| program.to_string()),
         shell_args: Vec::new(),

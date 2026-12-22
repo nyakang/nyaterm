@@ -10,9 +10,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::super::shell_child::ShellChild;
 use nyaterm_core::models::networktools::TelnetSettings;
-use portable_pty::{CancellableWriter, Child, MasterPty, PtySize, WriteCancellation};
-use tokio::sync::{mpsc, oneshot, watch};
+use portable_pty::{CancellableWriter, MasterPty, PtySize};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use super::codec;
 use super::context::{Activity, TelnetContext};
@@ -27,8 +29,7 @@ pub(super) struct OpenedShell {
     master: Box<dyn MasterPty + Send>,
     reader: Box<dyn std::io::Read + Send>,
     writer: CancellableWriter,
-    cancellation: WriteCancellation,
-    child: Box<dyn Child + Send + Sync>,
+    child: ShellChild,
 }
 
 /// How long shell output may still be drained after the child exits.
@@ -45,12 +46,6 @@ pub(super) fn open(
         .openpty(size)
         .map_err(|error| format!("cannot open a pseudo terminal: {error}"))?;
     let command = shell_command(settings, directory, term, size);
-    let child = pair
-        .slave
-        .spawn_command(command)
-        .map_err(|error| format!("cannot start the shell: {error}"))?;
-    // Dropping the slave is what lets the reader observe the shell exiting.
-    drop(pair.slave);
     let reader = pair
         .master
         .try_clone_reader()
@@ -59,11 +54,15 @@ pub(super) fn open(
         .master
         .take_cancellable_writer()
         .map_err(|error| format!("cannot write to the pseudo terminal: {error}"))?;
+    let child = pair
+        .slave
+        .spawn_command(command)
+        .map_err(|error| format!("cannot start the shell: {error}"))?;
+    let child = ShellChild::new(child, cancellation);
     Ok(OpenedShell {
         master: pair.master,
         reader,
         writer,
-        cancellation,
         child,
     })
 }
@@ -78,22 +77,10 @@ pub(super) async fn serve(
     mut commands: mpsc::Receiver<PtyCommand>,
     commands_tx: mpsc::Sender<PtyCommand>,
     out: mpsc::Sender<Vec<u8>>,
-    mut scope: watch::Receiver<bool>,
+    scope: CancellationToken,
     activity: Arc<Activity>,
 ) {
-    let mut killer = shell.child.clone_killer();
-    let (exit_tx, mut exit_rx) = oneshot::channel::<u32>();
-    let wait = std::thread::Builder::new()
-        .name("nyaterm-networktools-telnet-wait".to_string())
-        .spawn(move || {
-            let mut child = shell.child;
-            let code = child.wait().map(|status| status.exit_code()).unwrap_or(1);
-            let _ = exit_tx.send(code);
-        });
-    if wait.is_err() {
-        let _ = killer.kill();
-        return;
-    }
+    let mut child = shell.child;
 
     // The writer thread owns the master so a resize reaches the live terminal.
     let writer_thread = {
@@ -118,12 +105,9 @@ pub(super) async fn serve(
             })
     };
     if writer_thread.is_err() {
-        let _ = killer.kill();
-        shell.cancellation.cancel();
         return;
     }
 
-    let cancellation = shell.cancellation;
     let (output_tx, mut output_rx) = mpsc::channel::<Vec<u8>>(64);
     let read_activity = Arc::clone(&activity);
     let read_thread = std::thread::Builder::new()
@@ -149,8 +133,6 @@ pub(super) async fn serve(
             }
         });
     if read_thread.is_err() {
-        let _ = killer.kill();
-        cancellation.cancel();
         return;
     }
 
@@ -161,24 +143,12 @@ pub(super) async fn serve(
     let mut ticker = tokio::time::interval(tick);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
-    let mut shutdown = context.shutdown.subscribe();
     let mut exit_code = None;
     loop {
         tokio::select! {
             biased;
-            changed = scope.changed() => {
-                if changed.is_err() || *scope.borrow() {
-                    let _ = killer.kill();
-                    break;
-                }
-            }
-            changed = shutdown.changed() => {
-                if changed.is_err() || *shutdown.borrow() {
-                    let _ = killer.kill();
-                    break;
-                }
-            }
-            code = &mut exit_rx => {
+            _ = scope.cancelled() => break,
+            code = &mut child.status => {
                 exit_code = code.ok();
                 break;
             }
@@ -186,7 +156,6 @@ pub(super) async fn serve(
                 Some(chunk) => {
                     activity.touch();
                     if out.send(chunk).await.is_err() {
-                        let _ = killer.kill();
                         break;
                     }
                 }
@@ -195,7 +164,6 @@ pub(super) async fn serve(
             _ = ticker.tick() => {
                 if activity.idle() >= idle_timeout {
                     let _ = out.send(b"\r\nSession timed out.\r\n".to_vec()).await;
-                    let _ = killer.kill();
                     break;
                 }
             }
@@ -206,22 +174,18 @@ pub(super) async fn serve(
         // Drain what the shell wrote before exiting without letting a wedged
         // reader hold the connection open.
         let deadline = tokio::time::Instant::now() + DRAIN;
-        loop {
-            match tokio::time::timeout_at(deadline, output_rx.recv()).await {
-                Ok(Some(chunk)) => {
-                    if out.send(chunk).await.is_err() {
-                        break;
-                    }
-                }
-                _ => break,
+        while let Ok(Some(chunk)) = tokio::time::timeout_at(deadline, output_rx.recv()).await {
+            if !matches!(
+                tokio::time::timeout_at(deadline, out.send(chunk)).await,
+                Ok(Ok(()))
+            ) {
+                break;
             }
         }
     }
 
     drop(commands_tx);
     drop(out);
-    // Unblock a writer still waiting on a full PTY input buffer.
-    cancellation.cancel();
 }
 
 fn shell_command(
@@ -232,6 +196,7 @@ fn shell_command(
 ) -> portable_pty::CommandBuilder {
     let program = settings.shell_program.trim();
     let config = crate::LocalSessionConfig {
+        post_login: None,
         name: "nyaterm-telnet".to_string(),
         shell_path: (!program.is_empty()).then(|| program.to_string()),
         shell_args: Vec::new(),

@@ -15,12 +15,12 @@ use tokio::sync::mpsc;
 
 use super::context::SshContext;
 use super::pty::{self, PtyRequest};
-use super::server::ConnectionScope;
+use tokio_util::sync::CancellationToken;
 
 pub(super) struct SshSession {
     context: Arc<SshContext>,
     peer: String,
-    scope: Arc<ConnectionScope>,
+    scope: CancellationToken,
     authenticated: bool,
     channels: HashMap<ChannelId, Channel<Msg>>,
     pty: HashMap<ChannelId, PtyRequest>,
@@ -29,13 +29,13 @@ pub(super) struct SshSession {
     resize: HashMap<ChannelId, mpsc::Sender<pty::PtyCommand>>,
     /// Channels that are already running a shell. These are per channel, not per
     /// connection: a client may keep a shell open while it also browses SFTP.
-    shells: HashSet<ChannelId>,
+    shells: HashMap<ChannelId, CancellationToken>,
     /// Channels that are already serving the `sftp` subsystem.
     sftp: HashSet<ChannelId>,
 }
 
 impl SshSession {
-    pub(super) fn new(context: Arc<SshContext>, peer: String, scope: Arc<ConnectionScope>) -> Self {
+    pub(super) fn new(context: Arc<SshContext>, peer: String, scope: CancellationToken) -> Self {
         Self {
             context,
             peer,
@@ -44,7 +44,7 @@ impl SshSession {
             channels: HashMap::new(),
             pty: HashMap::new(),
             resize: HashMap::new(),
-            shells: HashSet::new(),
+            shells: HashMap::new(),
             sftp: HashSet::new(),
         }
     }
@@ -188,7 +188,7 @@ impl russh::server::Handler for SshSession {
     ) -> Result<(), Self::Error> {
         if !self.authenticated
             || !self.context.settings.allow_shell
-            || self.shells.contains(&channel)
+            || self.shells.contains_key(&channel)
         {
             session.channel_failure(channel)?;
             return Ok(());
@@ -201,11 +201,11 @@ impl russh::server::Handler for SshSession {
         let request = self.pty.remove(&channel).unwrap_or_default();
         let (commands, command_queue) = mpsc::channel::<pty::PtyCommand>(64);
         self.resize.insert(channel, commands.clone());
-        self.shells.insert(channel);
+        let scope = self.scope.child_token();
+        self.shells.insert(channel, scope.clone());
         session.channel_success(channel)?;
 
         let context = Arc::clone(&self.context);
-        let scope = self.scope.subscribe();
         let peer = self.peer.clone();
         let handle = session.handle();
         tokio::spawn(async move {
@@ -287,7 +287,9 @@ impl russh::server::Handler for SshSession {
         self.channels.remove(&channel);
         self.pty.remove(&channel);
         self.resize.remove(&channel);
-        self.shells.remove(&channel);
+        if let Some(scope) = self.shells.remove(&channel) {
+            scope.cancel();
+        }
         self.sftp.remove(&channel);
         Ok(())
     }

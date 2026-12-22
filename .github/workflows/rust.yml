@@ -41,6 +41,7 @@ jobs:
       run_python: ${{ steps.select.outputs.run_python }}
       run_workflows: ${{ steps.select.outputs.run_workflows }}
       test_tier: ${{ steps.select.outputs.test_tier }}
+      use_self_hosted_linux: ${{ steps.runner-policy.outputs.use_self_hosted_linux }}
     steps:
       - name: Checkout tested revision and comparison history
         uses: actions/checkout@v4
@@ -54,17 +55,34 @@ jobs:
           python-version: '3.12'
 
       - name: Test selection rules and workflow gates
-        run: python -m unittest scripts.tests.test_select_rust_jobs -v
+        run: python -m unittest scripts.tests.test_select_rust_jobs scripts.tests.test_linux_runner -v
 
       - name: Select jobs for this event
         id: select
         run: python scripts/ci/select_rust_jobs.py
 
+      - name: Select trusted Linux runner policy
+        id: runner-policy
+        shell: bash
+        run: |
+          use_self_hosted=false
+          case "$GITHUB_EVENT_NAME" in
+            push|schedule|workflow_dispatch)
+              case "$GITHUB_REF" in
+                refs/heads/main|refs/heads/migration/gpui|refs/heads/migration/standalone-gpui)
+                  use_self_hosted=true
+                  ;;
+              esac
+              ;;
+          esac
+          echo "use_self_hosted_linux=$use_self_hosted" >> "$GITHUB_OUTPUT"
+          echo "Trusted Linux self-hosted runners: $use_self_hosted" >> "$GITHUB_STEP_SUMMARY"
+
   lint:
     name: Lint
     needs: [orchestrate]
     if: needs.orchestrate.outputs.run_rust == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.orchestrate.outputs.use_self_hosted_linux == 'true' && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - name: Checkout repository
@@ -72,11 +90,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
           components: rustfmt, clippy
           cache-key: lint
+          sccache: 'true'
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -93,6 +117,10 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: Report Rust cache
+        if: always() && env.NYATERM_CACHE_STARTED != ''
+        uses: ./.github/actions/report-rust-cache
+
   test:
     needs: [orchestrate]
     if: needs.orchestrate.outputs.run_rust == 'true'
@@ -100,60 +128,51 @@ jobs:
     with:
       source_sha: ${{ github.sha }}
       tier: ${{ needs.orchestrate.outputs.test_tier }}
+      self_hosted_linux: ${{ needs.orchestrate.outputs.use_self_hosted_linux == 'true' }}
 
-  tmux-compatibility:
-    name: tmux (${{ matrix.tmux }}, ${{ matrix.os }})
+  tmux-linux-compatibility:
+    name: tmux (Linux 3.2a, 3.4, 3.8)
     needs: [orchestrate]
     if: needs.orchestrate.outputs.run_tmux == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ needs.orchestrate.outputs.use_self_hosted_linux == 'true' && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            tmux: 3.2a
-          - os: ubuntu-24.04
-            tmux: '3.4'
-          - os: ubuntu-24.04
-            tmux: '3.8'
-          - os: macos-15
-            tmux: system
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: tmux-${{ runner.os }}
+          cache-key: tmux-linux-${{ runner.environment }}
       - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
         uses: ./.github/actions/install-linux-deps
         with:
-          extra_packages: libevent-dev libncurses-dev
-      - name: Build pinned tmux release
-        if: runner.os == 'Linux'
+          extra_packages: libevent-dev libncurses-dev bison
+      - name: Test real Control Mode over Linux tmux versions
         shell: bash
-        env:
-          TMUX_VERSION: ${{ matrix.tmux }}
-        run: |
-          archive="$RUNNER_TEMP/tmux-$TMUX_VERSION.tar.gz"
-          curl --fail --location --retry 3 \
-            "https://github.com/tmux/tmux/releases/download/$TMUX_VERSION/tmux-$TMUX_VERSION.tar.gz" \
-            --output "$archive"
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/tmux-$TMUX_VERSION"
-          ./configure --prefix="$RUNNER_TEMP/tmux-install"
-          make -j2
-          make install
-          echo "NYATERM_TEST_TMUX=$RUNNER_TEMP/tmux-install/bin/tmux" >> "$GITHUB_ENV"
+        run: bash scripts/ci/test-tmux-linux.sh
+      - name: Report Rust cache
+        if: always() && env.NYATERM_CACHE_STARTED != ''
+        uses: ./.github/actions/report-rust-cache
+
+  tmux-macos-compatibility:
+    name: tmux (system, macos-15)
+    needs: [orchestrate]
+    if: needs.orchestrate.outputs.run_tmux == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: tmux-macos
       - name: Locate macOS tmux
-        if: runner.os == 'macOS'
         shell: bash
         run: |
           command -v tmux || brew install tmux
           echo "NYATERM_TEST_TMUX=$(command -v tmux)" >> "$GITHUB_ENV"
-      - name: Test real Control Mode over SSH
+      - name: Test real Control Mode over macOS tmux
         shell: bash
         run: |
           "$NYATERM_TEST_TMUX" -V
@@ -244,7 +263,7 @@ jobs:
   gate:
     name: Rust gate
     runs-on: ubuntu-24.04
-    needs: [orchestrate, lint, test, tmux-compatibility, plugin-sdk, python, workflows]
+    needs: [orchestrate, lint, test, tmux-linux-compatibility, tmux-macos-compatibility, plugin-sdk, python, workflows]
     if: always()
     timeout-minutes: 5
     steps:

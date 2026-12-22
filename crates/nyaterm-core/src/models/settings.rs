@@ -664,7 +664,7 @@ pub struct AppSettingsSummary {
     pub interaction_copy_on_select: bool,
     #[serde(default = "default_true")]
     pub interaction_free_type_enabled: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub interaction_allow_osc52_clipboard_write: bool,
     pub interaction_right_click_paste: bool,
     #[serde(default)]
@@ -1022,7 +1022,7 @@ impl Default for AppSettingsSummary {
             ui_panel_stack_sizes: HashMap::new(),
             interaction_copy_on_select: false,
             interaction_free_type_enabled: true,
-            interaction_allow_osc52_clipboard_write: false,
+            interaction_allow_osc52_clipboard_write: true,
             interaction_right_click_paste: false,
             interaction_terminal_right_click_action: TerminalRightClickAction::Menu,
             interaction_mouse_events_require_alt: false,
@@ -1406,20 +1406,23 @@ mod tests {
     }
 
     #[test]
-    fn free_type_defaults_on_for_legacy_summaries_and_round_trips_false() {
+    fn free_type_and_osc52_write_default_on_and_round_trip_false() {
         let defaults = AppSettingsSummary::default();
         assert!(defaults.interaction_free_type_enabled);
+        assert!(defaults.interaction_allow_osc52_clipboard_write);
         let mut legacy = serde_json::to_value(defaults).unwrap();
-        legacy
-            .as_object_mut()
-            .unwrap()
-            .remove("interaction_free_type_enabled");
+        let fields = legacy.as_object_mut().unwrap();
+        fields.remove("interaction_free_type_enabled");
+        fields.remove("interaction_allow_osc52_clipboard_write");
         let mut restored: AppSettingsSummary = serde_json::from_value(legacy).unwrap();
         assert!(restored.interaction_free_type_enabled);
+        assert!(restored.interaction_allow_osc52_clipboard_write);
         restored.interaction_free_type_enabled = false;
+        restored.interaction_allow_osc52_clipboard_write = false;
         let restored: AppSettingsSummary =
             serde_json::from_value(serde_json::to_value(restored).unwrap()).unwrap();
         assert!(!restored.interaction_free_type_enabled);
+        assert!(!restored.interaction_allow_osc52_clipboard_write);
     }
 
     #[test]

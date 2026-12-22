@@ -9,14 +9,14 @@
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use nyaterm_core::models::networktools::TelnetSettings;
 
-use super::context::{TelnetContext, TelnetEventSink};
+use super::context::TelnetContext;
 use super::session;
 use crate::networktools::event::NetworkToolEvent;
 use crate::networktools::registry::{NetworkToolError, NetworkToolKind};
@@ -25,8 +25,7 @@ use crate::networktools::registry::{NetworkToolError, NetworkToolKind};
 const RUNTIME_SHUTDOWN: Duration = Duration::from_secs(2);
 
 pub struct TelnetServer {
-    stop: Arc<AtomicBool>,
-    shutdown: tokio::sync::watch::Sender<bool>,
+    shutdown: CancellationToken,
     thread: Option<JoinHandle<()>>,
     local_addr: SocketAddr,
     generation: u64,
@@ -58,25 +57,21 @@ impl TelnetServer {
             .map_err(NetworkToolError::Io)?;
         let local_addr = listener.local_addr().map_err(NetworkToolError::Io)?;
 
-        let sink = TelnetEventSink::new(events.clone()).map_err(NetworkToolError::Io)?;
-        let (shutdown, _) = tokio::sync::watch::channel(false);
+        let shutdown = CancellationToken::new();
         let context = Arc::new(TelnetContext {
             settings,
             shell_dir,
-            events: sink,
+            events: events.clone(),
             generation,
             shutdown: shutdown.clone(),
         });
 
-        let stop = Arc::new(AtomicBool::new(false));
-        let thread_stop = Arc::clone(&stop);
         let thread = thread::Builder::new()
             .name("nyaterm-networktools-telnet".to_string())
-            .spawn(move || run(listener, context, thread_stop))
+            .spawn(move || run(listener, context))
             .map_err(NetworkToolError::Io)?;
 
         Ok(Self {
-            stop,
             shutdown,
             thread: Some(thread),
             local_addr,
@@ -91,7 +86,7 @@ impl TelnetServer {
     }
 
     pub(crate) fn is_running(&self) -> bool {
-        !self.stop.load(Ordering::Relaxed)
+        !self.shutdown.is_cancelled()
             && self
                 .thread
                 .as_ref()
@@ -103,14 +98,13 @@ impl TelnetServer {
     }
 
     fn stop_inner(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        let _ = self.shutdown.send(true);
+        self.shutdown.cancel();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
         if !self.stopped_announced {
             self.stopped_announced = true;
-            let _ = self.events.send(NetworkToolEvent::Stopped {
+            let _ = self.events.try_send(NetworkToolEvent::Stopped {
                 kind: NetworkToolKind::Telnet,
                 generation: self.generation,
             });
@@ -141,7 +135,7 @@ fn resolve_shell_dir(settings: &TelnetSettings) -> Result<PathBuf, NetworkToolEr
     Ok(std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(configured)))
 }
 
-fn run(listener: TcpListener, context: Arc<TelnetContext>, stop: Arc<AtomicBool>) {
+fn run(listener: TcpListener, context: Arc<TelnetContext>) {
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_io()
@@ -151,8 +145,7 @@ fn run(listener: TcpListener, context: Arc<TelnetContext>, stop: Arc<AtomicBool>
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            let _ = context.send_failed(format!("cannot start the Telnet runtime: {error}"));
-            stop.store(true, Ordering::Relaxed);
+            context.send_failed(format!("cannot start the Telnet runtime: {error}"));
             return;
         }
     };
@@ -176,7 +169,6 @@ async fn supervise(listener: TcpListener, context: Arc<TelnetContext>) {
             return;
         }
     };
-    let mut shutdown = context.shutdown.subscribe();
     let mut sessions = tokio::task::JoinSet::new();
     let limit = Arc::new(tokio::sync::Semaphore::new(usize::from(
         context.settings.max_connections,
@@ -184,11 +176,9 @@ async fn supervise(listener: TcpListener, context: Arc<TelnetContext>) {
     let mut failure = None;
     loop {
         tokio::select! {
-            changed = shutdown.changed() => {
-                if changed.is_err() || *shutdown.borrow() {
-                    break;
-                }
-            }
+            biased;
+            _ = context.shutdown.cancelled() => break,
+            _ = sessions.join_next(), if !sessions.is_empty() => continue,
             accepted = listener.accept() => match accepted {
                 Ok((stream, peer)) => {
                     // The cap counts live connections, including ones still on
@@ -198,12 +188,9 @@ async fn supervise(listener: TcpListener, context: Arc<TelnetContext>) {
                         continue;
                     };
                     let context = Arc::clone(&context);
-                    let (closed, scope) = tokio::sync::watch::channel(false);
-                    let session = session::serve(Arc::clone(&context), stream, peer, scope);
                     sessions.spawn(async move {
                         let _permit = permit;
-                        session.await;
-                        let _ = closed.send(true);
+                        session::serve(context, stream, peer).await;
                     });
                 }
                 Err(error) => {
@@ -213,6 +200,7 @@ async fn supervise(listener: TcpListener, context: Arc<TelnetContext>) {
             }
         }
     }
+    context.shutdown.cancel();
     sessions.shutdown().await;
     if let Some(message) = failure {
         context.send_failed(format!("the Telnet listener stopped: {message}"));
@@ -292,5 +280,56 @@ mod tests {
             .err()
             .expect("no login must fail");
         assert!(matches!(error, NetworkToolError::InvalidSettings(_)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn active_shell_is_reaped_on_stop() {
+        use std::io::Read;
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let script = root.path().join("shell");
+        std::fs::write(
+            &script,
+            "#!/bin/sh
+echo $$ > child.pid
+echo ready
+read wait_for_stop
+",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let settings = TelnetSettings {
+            port: 0,
+            allow_anonymous: true,
+            working_dir: root.path().display().to_string(),
+            shell_program: script.display().to_string(),
+            ..Default::default()
+        };
+        let (tx, _rx) = std::sync::mpsc::sync_channel(8);
+        let mut server = TelnetServer::start(settings, tx, 5).unwrap();
+        let mut socket = std::net::TcpStream::connect(server.local_addr()).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut data = Vec::new();
+        while !data.ends_with(b"ready") {
+            let mut byte = [0];
+            socket.read_exact(&mut byte).unwrap();
+            data.push(byte[0]);
+            assert!(data.len() < 4096);
+        }
+        let pid = std::fs::read_to_string(root.path().join("child.pid"))
+            .unwrap()
+            .trim()
+            .parse::<i32>()
+            .unwrap();
+        server.stop();
+        // Signal zero only queries whether the fixture process is still present.
+        assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
     }
 }

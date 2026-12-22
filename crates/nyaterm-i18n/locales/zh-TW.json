@@ -1658,6 +1658,7 @@
     "postLoginCommandContent": "命令內容",
     "interpretEscapes": "解析跳脫字元",
     "escapeHint": "\\r 歸位、\\n 換行、\\t 定位、\\p 額外暫停 1 秒、\\\\ 反斜線",
+    "localPostLoginCommandDesc": "本機 Shell 啟動後自動傳送命令",
     "postLoginCommandDesc": "SSH 登入並開啟 Shell 後自動傳送命令",
     "postLoginCommandRequired": "請輸入登入後要執行的命令",
     "postLoginDelay": "執行延遲",
