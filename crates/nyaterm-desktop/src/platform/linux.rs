@@ -243,6 +243,8 @@ const MAX_SAVED_WM_STATES: usize = 8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NativeWindowState {
     X11Withdrawn { saved: X11SavedState },
+    /// Wayland withdrew the surface buffer; the next draw maps it again.
+    WaylandConcealed,
 }
 
 /// The native X11 state the privacy lock has to restore on unlock.
@@ -484,8 +486,13 @@ pub(crate) fn is_on_screen(window: &Window) -> bool {
 /// Take one window off screen for the privacy lock.
 pub(crate) fn conceal(window: &Window) -> WindowConcealment {
     let Some(id) = x11_window_id(window) else {
-        // Native Wayland has no window-withdrawal request. Minimizing is the
-        // only client-side fallback there until the surface can be unmapped.
+        // Native Wayland has no unmap request for an xdg_toplevel, but
+        // detaching the surface buffer withdraws the window from screen
+        // without minimizing it; revealing attaches a buffer again.
+        if window.set_concealed(true) {
+            return WindowConcealment::Hidden(NativeWindowState::WaylandConcealed);
+        }
+        // Platforms without surface detachment fall back to minimization.
         if window.is_minimizable() && window.window_controls().minimize {
             // GPUI's test window does not implement native minimization.
             #[cfg(not(test))]
@@ -525,7 +532,10 @@ pub(crate) fn conceal(window: &Window) -> WindowConcealment {
 /// Bring one withdrawn X11 window back without taking focus from the lock
 /// screen, restoring the EWMH state it carried before the withdrawal.
 pub(crate) fn reveal(window: &Window, state: NativeWindowState) -> bool {
-    let NativeWindowState::X11Withdrawn { saved } = state;
+    let saved = match state {
+        NativeWindowState::WaylandConcealed => return window.set_concealed(false),
+        NativeWindowState::X11Withdrawn { saved } => saved,
+    };
     let Some(id) = x11_window_id(window) else {
         return false;
     };
