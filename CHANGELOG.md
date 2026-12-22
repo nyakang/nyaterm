@@ -13,6 +13,29 @@ The documentation site builds its changelog page from this file. The Simplified
 Chinese edition is `docs-site/i18n/CHANGELOG.zh-CN.md`; update both files when
 preparing a release and keep their releases and sections in step.
 
+## [2.1.7] - 2026-12-21
+
+### Added
+
+- **App icons:** Customize app icon colors in appearance settings, following the theme or choosing a preset, with native icon updates where supported.
+- **Quick commands:** Duplicate commands while retaining their configuration without copying shortcuts; record shortcuts and alternative bindings directly in the editor.
+- **Assets:** Add a separate port column with numeric sorting and search, and refine card address display.
+
+### Fixed
+
+- **SSH terminal:** Upload pasted local files through SFTP and insert remote paths; insert local paths directly in local terminals and improve clipboard image and file detection.
+- **Windows:** Correct NSIS updater installation path handling and modal dialog cursor flicker; improve app icon and shortcut management.
+- **Connections:** Correct duplicate-connection menu labels.
+
+### Performance and stability
+
+- **Terminal keyword highlighting:** Tighten live enhanced-regex backtracking limits and improve cooperative highlighting scans to reduce the impact of complex rules on responsiveness.
+
+### Documentation and localization
+
+- **Website:** Reorganize plugin component categories, search and offline package presentation, and update testimonials.
+- **Localization:** Improve shortcut conflict messages and labels for icon colors and asset ports.
+
 ## [2.1.6] - 2026-12-20
 
 ### Added
