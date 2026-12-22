@@ -13,6 +13,12 @@ The documentation site builds its changelog page from this file. The Simplified
 Chinese edition is `docs-site/i18n/CHANGELOG.zh-CN.md`; update both files when
 preparing a release and keep their releases and sections in step.
 
+## [Unreleased]
+
+### Changed
+
+- **Command send panel** With escape parsing enabled, line mode now waits only between editor lines. Replace escaped `\r` or `\n` with an actual line break wherever you need the configured delay.
+
 ## [2.1.7] - 2026-12-21
 
 ### Added

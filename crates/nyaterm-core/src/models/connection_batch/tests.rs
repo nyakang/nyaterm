@@ -1789,3 +1789,31 @@ fn batch_editing_authentication_preserves_the_device_login_allowlist() {
     };
     assert_eq!(auth_agent_policy, policy);
 }
+
+#[test]
+fn local_post_login_batch_edit_sets_all_fields_and_skips_telnet() {
+    let mut local = local_connection();
+    local.post_login = None;
+    let edit = ConnectionBatchEdit {
+        post_login_enabled: BatchField::Set(true),
+        post_login_command: BatchField::Set("echo ready".into()),
+        post_login_interpret_escapes: BatchField::Set(true),
+        post_login_delay_ms: BatchField::Set(750),
+        ..Default::default()
+    };
+    assert_eq!(
+        apply_connection_batch_edit(&mut local, &edit).applied_fields,
+        4
+    );
+    let login = local.post_login.unwrap();
+    assert!(login.enabled && login.interpret_escapes);
+    assert_eq!(login.command, "echo ready");
+    assert_eq!(login.delay_ms, 750);
+    let mut other = telnet_connection();
+    other.post_login = None;
+    assert_eq!(
+        apply_connection_batch_edit(&mut other, &edit).applied_fields,
+        0
+    );
+    assert!(other.post_login.is_none());
+}

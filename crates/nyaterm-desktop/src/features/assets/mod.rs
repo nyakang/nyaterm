@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod batch_edit;
+mod mascot;
 mod tab;
 
 #[cfg(test)]
@@ -130,6 +131,7 @@ pub(in crate::features) struct StartWorkspaceFeatureState {
     asset_selection_anchor: Option<String>,
     asset_hovered_id: Option<String>,
     asset_batch: Box<AssetBatchEditDraft>,
+    mascot: mascot::StartupMascotState,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -218,7 +220,34 @@ impl StartWorkspaceFeatureState {
             asset_selection_anchor: None,
             asset_hovered_id: None,
             asset_batch: Box::default(),
+            mascot: mascot::StartupMascotState::new(cx.background_executor().now()),
         }
+    }
+
+    pub fn mascot_playback(
+        &self,
+        now: gpui::Instant,
+        reduce_motion: bool,
+    ) -> nyaterm_ui::icons::CatMascotPlayback {
+        self.mascot.playback(now, reduce_motion)
+    }
+
+    pub fn trigger_mascot(
+        &mut self,
+        now: gpui::Instant,
+        reduce_motion: bool,
+    ) -> Option<nyaterm_ui::icons::CatMascotAnimation> {
+        self.mascot.trigger(now, reduce_motion)
+    }
+
+    #[cfg(test)]
+    pub fn reseed_mascot_for_test(&mut self, seed: u64, now: gpui::Instant) {
+        self.mascot = mascot::StartupMascotState::with_seed_for_test(seed, now);
+    }
+
+    #[cfg(test)]
+    pub fn mascot_generation(&self) -> u64 {
+        self.mascot.generation()
     }
 
     pub fn mode(&self) -> StartWorkspaceMode {

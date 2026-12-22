@@ -1658,6 +1658,7 @@
     "postLoginCommandContent": "命令内容",
     "interpretEscapes": "解析转义符",
     "escapeHint": "\\r 回车、\\n 换行、\\t 制表、\\p 额外暂停 1 秒、\\\\ 反斜杠",
+    "localPostLoginCommandDesc": "本地 Shell 启动后自动发送命令",
     "postLoginCommandDesc": "SSH 登录并打开 Shell 后自动发送命令",
     "postLoginCommandRequired": "请输入登录后要执行的命令",
     "postLoginDelay": "执行延迟",
