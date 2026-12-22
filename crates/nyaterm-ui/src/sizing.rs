@@ -71,7 +71,8 @@ impl UiMetrics {
 
     pub const fn activity_bar_width(self, show_labels: bool) -> f32 {
         if show_labels {
-            40. + self.ui_font_size.saturating_sub(16) as f32 * 2.
+            self.choose(56., 54.)
+                + (((self.ui_font_size.saturating_sub(16) as u32) * 5).div_ceil(2)) as f32
         } else {
             self.choose(40., 32.)
         }
@@ -82,7 +83,7 @@ impl UiMetrics {
     }
     pub const fn activity_item_height(self, show_labels: bool) -> f32 {
         if show_labels {
-            48.
+            self.text_height(self.choose(48., 44.), 1)
         } else {
             self.choose(36., 32.)
         }
@@ -298,7 +299,7 @@ mod tests {
                 assert!(m.tree_input_height() < m.connection_group_height());
                 assert!(m.connection_group_height() <= m.connection_row_height());
                 assert!(m.table_row_height() >= line && m.table_header_height() >= line);
-                assert!((40.0..=56.0).contains(&m.activity_bar_width(true)));
+                assert!((54.0..=76.0).contains(&m.activity_bar_width(true)));
                 assert_eq!(m.activity_bar_width(false), m.choose(40., 32.));
             }
         }
@@ -308,7 +309,8 @@ mod tests {
     fn compact_geometry_keeps_labels_and_large_text_inside_controls() {
         let metrics = UiMetrics::new(UiDensity::Compact);
         assert_eq!(metrics.activity_bar_width(false), 32.);
-        assert_eq!(metrics.activity_bar_width(true), 40.);
+        assert_eq!(metrics.activity_bar_width(true), 54.);
+        assert_eq!(UiMetrics::default().activity_bar_width(true), 56.);
         assert_eq!(metrics.form_control_height_for_line(36.), 40.);
         assert!(metrics.connection_row_height() >= 24. + 2.);
         assert!(metrics.panel_header_height() >= metrics.panel_action_size() + 6.);

@@ -167,4 +167,40 @@ export const testimonials: Testimonial[] = [
     zh: '我现在家里和公司的电脑都把nyaterm当主力用……',
     en: 'NyaTerm is now my main tool on both my home and work computers…',
   },
+  {
+    author: 'LIPiston',
+    avatar: 'wechat-13.webp',
+    zh: 'nya已经是目前我找到的里面最好用的了',
+    en: 'Nya is already the best I have found so far.',
+  },
+  {
+    author: '阿桂',
+    avatar: 'wechat-14.webp',
+    zh: '确实好用，今年出了很多开源term, 用了一圈还是nyaterm顺手',
+    en: 'It is indeed very useful. This year many open-source terminals have emerged, but after trying them all, NyaTerm remains the most convenient.',
+  },
+  {
+    author: 'Sol',
+    avatar: 'wechat-15.webp',
+    zh: '我已经把windterm扔掉了',
+    en: 'I have already discarded WindTerm.',
+  },
+  {
+    author: '风中漫步',
+    avatar: 'wechat-16.webp',
+    zh: 'nyaterm确实很好，我从tabby转过来的，之前还用过xterminal，整体来说nyaterm更人性化……',
+    en: 'NyaTerm is indeed very good. I switched from Tabby, and previously used XTerminal. Overall, NyaTerm is more user-friendly…',
+  },
+  {
+    author: '鹏',
+    avatar: 'wechat-17.webp',
+    zh: '为了支持nyaterm我把终身会员的xterminal都卸载了。积极给作者提建议，巨资开了GLM CC贡献PR……',
+    en: 'To support NyaTerm, I uninstalled my lifetime membership of XTerminal. I actively gave suggestions to the author and spent a lot on GLM CC to contribute PRs…',
+  },
+  {
+    author: '梁山居士',
+    avatar: 'wechat-18.webp',
+    zh: 'Kang佬牛逼，NyaTerm确实好用，完全成为了我的首选终端工具。话说我已经很久没有打开Xshell和MobaXterm了……',
+    en: 'Kang is awesome. NyaTerm is indeed very good and has completely become my terminal tool of choice. I have not opened Xshell or MobaXterm for a long time…',
+  },
 ];

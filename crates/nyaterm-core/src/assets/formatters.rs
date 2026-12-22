@@ -6,7 +6,7 @@
 
 use crate::models::{
     AssetAccelerator, AssetAcceleratorType, AssetDisk, AssetMetadata, ConnectionType,
-    SavedConnection,
+    SavedConnection, android::AdbDeviceSelector,
 };
 use crate::natural_order::natural_compare;
 use std::cmp::Ordering;
@@ -197,12 +197,32 @@ pub fn get_asset_connection_time_ms(value: Option<u64>) -> Option<u64> {
     value
 }
 
-/// Address column: local shells show the local label, serial shows the port,
-/// everything else shows the host.
+/// Address column: local shells show the local label, serial shows the device
+/// name, Android TCP shows the host while USB/MTP shows the device identifier,
+/// and network protocols show the host.
 pub fn format_asset_address(connection: &SavedConnection, labels: &AssetDisplayLabels) -> String {
     match &connection.config {
-        ConnectionType::Spice { endpoint, .. } => text(endpoint.host.expose_secret()),
-        ConnectionType::Adb { device, .. } => device.serial(),
+        ConnectionType::Spice { endpoint, .. } => {
+            let host = text(endpoint.host.expose_secret());
+            if host.is_empty() {
+                labels.not_applicable.clone()
+            } else {
+                host
+            }
+        }
+        ConnectionType::Adb { device, .. } => {
+            let value = match device {
+                AdbDeviceSelector::Tcp { host, .. } => text(host),
+                AdbDeviceSelector::Usb { serial } => text(serial),
+                AdbDeviceSelector::Mtp { id } => text(id),
+                AdbDeviceSelector::Unsupported(_) => String::new(),
+            };
+            if value.is_empty() {
+                labels.not_applicable.clone()
+            } else {
+                value
+            }
+        }
         ConnectionType::LocalTerminal { .. } => labels.local_machine.clone(),
         ConnectionType::Serial { port_name, .. } => {
             let port = text(port_name);
@@ -233,6 +253,69 @@ pub fn format_asset_address(connection: &SavedConnection, labels: &AssetDisplayL
                 None => labels.not_applicable.clone(),
             }
         }
+    }
+}
+
+/// Primary numeric network port for sorting and presence checks. Non-network
+/// targets (`LocalTerminal`, `Serial`, USB/MTP `Adb`) return `None`.
+pub fn get_asset_port(connection: &SavedConnection) -> Option<u16> {
+    match &connection.config {
+        ConnectionType::Spice { endpoint, .. } => endpoint
+            .tls_port
+            .filter(|&port| port > 0)
+            .or_else(|| endpoint.port.filter(|&port| port > 0)),
+        ConnectionType::Adb {
+            device: AdbDeviceSelector::Tcp { port, .. },
+            ..
+        } => (*port > 0).then_some(*port),
+        ConnectionType::Et { port, .. }
+        | ConnectionType::Mosh { port, .. }
+        | ConnectionType::Ssh { port, .. }
+        | ConnectionType::Telnet { port, .. }
+        | ConnectionType::Rdp { port, .. }
+        | ConnectionType::Ftp { port, .. }
+        | ConnectionType::Vnc { port, .. } => (*port > 0).then_some(*port),
+        ConnectionType::Browser { url, .. } => crate::browser::browser_url_port(&text(url)),
+        ConnectionType::Adb { .. }
+        | ConnectionType::LocalTerminal { .. }
+        | ConnectionType::Serial { .. } => None,
+    }
+}
+
+/// Port column display string. SPICE connections with distinct plain and TLS
+/// ports show both (`"<tcp> / <tls>"`); inapplicable connections show `-`.
+pub fn format_asset_port(connection: &SavedConnection, labels: &AssetDisplayLabels) -> String {
+    match &connection.config {
+        ConnectionType::Spice { endpoint, .. } => {
+            let tcp = endpoint.port.filter(|&port| port > 0);
+            let tls = endpoint.tls_port.filter(|&port| port > 0);
+            match (tcp, tls) {
+                (Some(tcp), Some(tls)) if tcp != tls => format!("{tcp} / {tls}"),
+                (Some(port), _) | (None, Some(port)) => port.to_string(),
+                (None, None) => labels.not_applicable.clone(),
+            }
+        }
+        _ => get_asset_port(connection)
+            .map(|port| port.to_string())
+            .unwrap_or_else(|| labels.not_applicable.clone()),
+    }
+}
+
+/// Compact `host:port` subtitle for asset cards, preserving the plain address
+/// when a connection has no network port or no resolved host.
+pub fn format_asset_card_address(
+    connection: &SavedConnection,
+    labels: &AssetDisplayLabels,
+) -> String {
+    let address = format_asset_address(connection, labels);
+    if address == labels.not_applicable || get_asset_port(connection).is_none() {
+        return address;
+    }
+    let port = format_asset_port(connection, labels);
+    if address.contains(':') && !address.starts_with('[') {
+        format!("[{address}]:{port}")
+    } else {
+        format!("{address}:{port}")
     }
 }
 
@@ -317,9 +400,9 @@ pub fn has_npu(asset: Option<&AssetMetadata>) -> bool {
 /// facts, and its group path so a single substring search covers everything.
 pub fn build_asset_search_text(connection: &SavedConnection, group_path: &str) -> String {
     let asset = connection.asset.as_ref();
-    let (host, username, port_name) = connection_address_fields(connection);
-
-    let mut parts: Vec<String> = vec![connection.name.clone(), host, username, port_name];
+    let mut parts = Vec::with_capacity(16);
+    parts.push(connection.name.clone());
+    parts.extend(connection_address_fields(connection));
     parts.push(connection.tags.join(" "));
     if let Some(asset) = asset {
         parts.push(asset.hostname.clone().unwrap_or_default());
@@ -353,51 +436,116 @@ pub fn build_asset_search_text(connection: &SavedConnection, group_path: &str) -
         .to_lowercase()
 }
 
-/// The host/username/port fields relevant for search, per connection kind.
-fn connection_address_fields(connection: &SavedConnection) -> (String, String, String) {
+fn push_host_port_tokens(parts: &mut Vec<String>, host: &str, port: u16) {
+    let trimmed_host = text(host);
+    if port > 0 {
+        parts.push(port.to_string());
+        if !trimmed_host.is_empty() {
+            if trimmed_host.contains(':') && !trimmed_host.starts_with('[') {
+                parts.push(format!("[{trimmed_host}]:{port}"));
+            } else {
+                parts.push(format!("{trimmed_host}:{port}"));
+            }
+        }
+    }
+}
+
+/// The host/username/port tokens relevant for search, per connection kind.
+fn connection_address_fields(connection: &SavedConnection) -> Vec<String> {
+    let mut parts = Vec::new();
     match &connection.config {
         ConnectionType::Spice {
             endpoint, username, ..
-        } => (
-            endpoint.host.expose_secret().to_owned(),
-            username.clone(),
-            endpoint
-                .tls_port
-                .or(endpoint.port)
-                .map(|port| port.to_string())
-                .unwrap_or_default(),
-        ),
-        ConnectionType::Adb { device, .. } => (device.serial(), String::new(), String::new()),
-        ConnectionType::Et { host, username, .. }
-        | ConnectionType::Mosh { host, username, .. }
-        | ConnectionType::Ssh { host, username, .. } => {
-            (host.clone(), username.clone(), String::new())
+        } => {
+            let host = endpoint.host.expose_secret().to_owned();
+            if let Some(port) = endpoint.port {
+                push_host_port_tokens(&mut parts, &host, port);
+            }
+            if let Some(tls_port) = endpoint.tls_port {
+                push_host_port_tokens(&mut parts, &host, tls_port);
+            }
+            parts.push(host);
+            parts.push(username.clone());
         }
-        ConnectionType::Telnet { host, username, .. } => {
-            (host.clone(), username.clone(), String::new())
+        ConnectionType::Adb { device, .. } => {
+            parts.push(device.serial());
+            if let AdbDeviceSelector::Tcp { host, port } = device {
+                parts.push(host.clone());
+                push_host_port_tokens(&mut parts, host, *port);
+            }
         }
-        ConnectionType::Rdp { host, username, .. } => {
-            (host.clone(), username.clone(), String::new())
+        ConnectionType::Et {
+            host,
+            port,
+            username,
+            et,
+            ..
+        } => {
+            parts.push(host.clone());
+            parts.push(username.clone());
+            push_host_port_tokens(&mut parts, host, *port);
+            let et_host = if et.tcp_host.trim().is_empty() {
+                host.as_str()
+            } else {
+                et.tcp_host.as_str()
+            };
+            push_host_port_tokens(&mut parts, et_host, et.tcp_port);
         }
-        ConnectionType::Vnc { host, .. } => (host.clone(), String::new(), String::new()),
-        ConnectionType::Ftp { host, username, .. } => {
-            (host.clone(), username.clone(), String::new())
+        ConnectionType::Mosh {
+            host,
+            port,
+            username,
+            ..
+        }
+        | ConnectionType::Ssh {
+            host,
+            port,
+            username,
+            ..
+        }
+        | ConnectionType::Telnet {
+            host,
+            port,
+            username,
+            ..
+        }
+        | ConnectionType::Rdp {
+            host,
+            port,
+            username,
+            ..
+        }
+        | ConnectionType::Ftp {
+            host,
+            port,
+            username,
+            ..
+        } => {
+            parts.push(host.clone());
+            parts.push(username.clone());
+            push_host_port_tokens(&mut parts, host, *port);
+        }
+        ConnectionType::Vnc { host, port, .. } => {
+            parts.push(host.clone());
+            push_host_port_tokens(&mut parts, host, *port);
         }
         ConnectionType::Serial { port_name, .. } => {
-            (String::new(), String::new(), port_name.clone())
+            parts.push(port_name.clone());
         }
         ConnectionType::Browser { url, username, .. } => {
             let url = text(url);
-            (
-                crate::browser::browser_url_host(&url)
-                    .unwrap_or_default()
-                    .to_owned(),
-                username.clone(),
-                String::new(),
-            )
+            let host = crate::browser::browser_url_host(&url)
+                .unwrap_or_default()
+                .to_owned();
+            if let Some(port) = crate::browser::browser_url_port(&url) {
+                push_host_port_tokens(&mut parts, &host, port);
+            }
+            parts.push(host);
+            parts.push(username.clone());
         }
-        ConnectionType::LocalTerminal { .. } => (String::new(), String::new(), String::new()),
+        ConnectionType::LocalTerminal { .. } => {}
     }
+    parts
 }
 
 fn parse_ipv4(value: &str) -> Option<[u16; 4]> {

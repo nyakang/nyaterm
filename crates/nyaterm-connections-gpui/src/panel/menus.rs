@@ -102,7 +102,7 @@ impl ConnectionMenus {
         let copy_label = if selected_count > 1 {
             t!("savedConnections.copySelected")
         } else {
-            t!("savedConnections.copy")
+            t!("savedConnections.duplicate")
         };
         let connect_ids = target_ids.clone();
         let copy_ids = target_ids.clone();
@@ -400,7 +400,7 @@ mod tests {
         );
         let copy = original
             .iter()
-            .find(|item| item.test_label() == rust_i18n::t!("savedConnections.copy"))
+            .find(|item| item.test_label() == rust_i18n::t!("savedConnections.duplicate"))
             .unwrap();
         let (_, vcx) = cx.add_window_view(|_, _| MenuHost);
         vcx.update(|window, cx| {

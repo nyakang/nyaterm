@@ -7,6 +7,37 @@ use gpui::AppContext as _;
 use gpui::TestAppContext;
 
 #[test]
+fn app_icon_color_previews_locally_and_commits_only_on_apply() {
+    use nyaterm_core::themes::appearance::AppIconColor;
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.update_app_icon_color(AppIconColor::Blue, cx);
+        assert_eq!(app.settings.summary().app_icon_color, AppIconColor::Blue);
+        assert!(app.settings_draft_dirty());
+    });
+    assert_eq!(
+        stored_settings_and_cloud(&app, &mut cx).0.app_icon_color,
+        AppIconColor::Theme
+    );
+    app.update(&mut cx, |app, cx| {
+        app.cancel_settings(cx);
+        assert_eq!(app.settings.summary().app_icon_color, AppIconColor::Theme);
+        app.begin_settings_draft(cx);
+        app.update_app_icon_color(AppIconColor::Pink, cx);
+        app.update_app_icon_color(AppIconColor::Graphite, cx);
+        app.apply_settings_draft(false, cx);
+    });
+    finish_settings_apply(&app, &mut cx);
+    assert_eq!(
+        stored_settings_and_cloud(&app, &mut cx).0.app_icon_color,
+        AppIconColor::Graphite
+    );
+}
+
+#[test]
 fn font_smoothing_draft_cancel_and_apply_preserve_committed_preferences() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);

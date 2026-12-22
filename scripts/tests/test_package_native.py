@@ -172,6 +172,46 @@ class PackageNativeTests(unittest.TestCase):
                 1024,
             )
 
+    @unittest.skipUnless(sys.platform == "win32" and shutil.which("makensis"), "requires Windows NSIS")
+    def test_windows_installer_normalizes_legacy_registry_directory_and_old_updater_override(self) -> None:
+        import winreg
+
+        with staged_package("x86_64-pc-windows-msvc") as (root, binary, info):
+            package_native.create_windows_packages(binary, info, "2.0.0", "2.0.0")
+            script = (root / "work" / "nyaterm-installer.nsi").read_text()
+            init = script[script.index("Function .onInit"):].split("FunctionEnd", 1)[0]
+            # Run only the generated initializer, without installing files or changing associations.
+            key = rf"Software\NyaTermTest-{root.name}"
+            probe = root / "probe.nsi"
+            probe.write_text(
+                rf'''
+                Unicode true
+                RequestExecutionLevel user
+                OutFile "probe.exe"
+                InstallDirRegKey HKCU "{key}" "InstallDir"
+                {init}
+                FunctionEnd
+                Section
+                  WriteRegStr HKCU "{key}" "InstallDir" "$INSTDIR"
+                SectionEnd
+                ''',
+                encoding="utf-8",
+            )
+            subprocess.run(["makensis", str(probe)], cwd=root, check=True)
+            directory = root / "NyaTerm Preview"
+            directory.mkdir()
+            legacy = "\\\\?\\" + str(directory)
+            try:
+                with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key, access=winreg.KEY_READ | winreg.KEY_WRITE) as handle:
+                    for saved, override in [(legacy, ""), (str(directory), ""), (str(root), f" /D={legacy}")]:
+                        with self.subTest(saved=saved, override=override):
+                            winreg.SetValueEx(handle, "InstallDir", 0, winreg.REG_SZ, saved)
+                            subprocess.run(f'"{root / "probe.exe"}" /S{override}', check=True, timeout=30)
+                            value, _ = winreg.QueryValueEx(handle, "InstallDir")
+                            self.assertEqual(value.rstrip("\\"), str(directory))
+            finally:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+
     def test_semver_resolves_application_identity(self) -> None:
         for version in ("2.0.0", "2.0.1", "2.1.0", "2.0.0+build-with-hyphen"):
             self.assertEqual(package_native.release_identity(version), package_native.STABLE_IDENTITY)

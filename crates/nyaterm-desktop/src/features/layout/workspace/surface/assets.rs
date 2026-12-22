@@ -8,7 +8,8 @@ use gpui::{
 use nyaterm_core::{
     AssetDisplayLabels, AssetFilterKey, AssetRecord, AssetSortDirection, AssetViewMode,
     SavedConnection, StartWorkspaceMode, build_group_path, format_accelerators,
-    format_asset_address, format_bytes, format_cpu_summary, format_disk_summary,
+    format_asset_address, format_asset_card_address, format_asset_port, format_bytes,
+    format_cpu_summary, format_disk_summary,
 };
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaContextMenu, NyaHorizontalScrollbar,
@@ -1031,6 +1032,7 @@ impl NyaTermApp {
         for (column, label) in [
             (AssetColumn::Name, t!("assets.name")),
             (AssetColumn::Address, t!("assets.address")),
+            (AssetColumn::Port, t!("assets.port")),
             (AssetColumn::ConnectionTime, t!("assets.connectionTime")),
             (AssetColumn::Cpu, t!("assets.cpu")),
             (AssetColumn::Memory, t!("assets.memory")),
@@ -1185,11 +1187,10 @@ impl NyaTermApp {
                 }
             })
             .unwrap_or(" ↕");
+        let sort_selector = format!("asset-sort-{}", column.sort_key().as_str());
         div()
-            .id(SharedString::from(format!(
-                "asset-sort-{}",
-                column.sort_key().as_str()
-            )))
+            .id(SharedString::from(sort_selector.clone()))
+            .debug_selector(move || sort_selector.clone())
             .relative()
             .w(px(self.start_workspace.column_width(column)))
             .h_full()
@@ -1210,7 +1211,14 @@ impl NyaTermApp {
                 this.persist_ui_layout();
                 cx.notify();
             }))
-            .child(format!("{}{indicator}", label.into()))
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(format!("{}{indicator}", label.into())),
+            )
             .child(
                 div()
                     .absolute()
@@ -1237,7 +1245,7 @@ impl NyaTermApp {
         index: usize,
         record: AssetRecord,
         labels: &AssetDisplayLabels,
-        widths: &[f32; 7],
+        widths: &[f32; AssetColumn::ALL.len()],
         min_table_width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1253,6 +1261,7 @@ impl NyaTermApp {
             .cloned();
         let values = [
             format_asset_address(&connection, labels),
+            format_asset_port(&connection, labels),
             format_last_used_ms(connection.last_used_at_ms),
             format_cpu_summary(asset, labels),
             format_bytes(asset.and_then(|value| value.memory_bytes), labels),
@@ -1555,9 +1564,12 @@ impl NyaTermApp {
                                 .child(
                                     div()
                                         .mt_1()
+                                        .whitespace_nowrap()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
                                         .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                         .text_color(rgb(palette.text_muted))
-                                        .child(format_asset_address(&connection, labels)),
+                                        .child(format_asset_card_address(&connection, labels)),
                                 )
                                 .child(
                                     div()

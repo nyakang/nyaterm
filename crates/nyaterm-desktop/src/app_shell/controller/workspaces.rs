@@ -159,6 +159,7 @@ impl DesktopController {
         let flavor = nyaterm_core::app_identity::AppFlavor::current();
         #[cfg(target_os = "linux")]
         let window_decorations = self.effective_window_decorations(cx);
+        let defaults = crate::platform::app_icon::window_options(WindowOptions::default(), cx);
         let handle = cx.open_window_sync(
             WindowOptions {
                 native_child_surfaces: cfg!(target_os = "windows"),
@@ -173,7 +174,7 @@ impl DesktopController {
                 window_decorations: Some(window_decorations),
                 window_bounds: Some(placement.window_bounds),
                 display_id: placement.display_id,
-                ..Default::default()
+                ..defaults
             },
             move |window, cx| {
                 #[cfg(target_os = "linux")]

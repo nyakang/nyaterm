@@ -420,6 +420,8 @@ pub enum RecordingRotationPolicy {
 pub struct AppSettingsSummary {
     pub theme: String,
     #[serde(default)]
+    pub app_icon_color: crate::themes::appearance::AppIconColor,
+    #[serde(default)]
     pub theme_mode: crate::themes::appearance::ThemeMode,
     #[serde(default = "crate::themes::appearance::default_light_theme")]
     pub light_theme: String,
@@ -913,6 +915,7 @@ impl Default for AppSettingsSummary {
     fn default() -> Self {
         Self {
             theme: "github-dark".to_string(),
+            app_icon_color: Default::default(),
             theme_mode: Default::default(),
             light_theme: crate::themes::appearance::default_light_theme(),
             dark_theme: crate::themes::appearance::default_dark_theme(),

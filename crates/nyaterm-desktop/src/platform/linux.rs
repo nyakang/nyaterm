@@ -100,6 +100,40 @@ use x11rb::protocol::xproto::{ConnectionExt, EventMask, UNMAP_NOTIFY_EVENT, Unma
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::xcb_ffi::XCBConnection;
 
+/// Resolve the server-wide atom off the UI thread. The borrowed GPUI
+/// connection below must never block waiting for an InternAtom reply.
+pub(super) fn window_icon_atom() -> Option<u32> {
+    std::env::var_os("DISPLAY")?;
+    let (connection, _) = x11rb::connect(None).ok()?;
+    Some(
+        connection
+            .intern_atom(false, b"_NET_WM_ICON")
+            .ok()?
+            .reply()
+            .ok()?
+            .atom,
+    )
+}
+
+pub(super) fn set_window_icon(
+    window: &(impl HasDisplayHandle + HasWindowHandle),
+    atom: u32,
+    pixels: &[u32],
+) {
+    with_x11_window(window, |connection, window, _| {
+        connection
+            .change_property32(
+                x11rb::protocol::xproto::PropMode::REPLACE,
+                window,
+                atom,
+                x11rb::protocol::xproto::AtomEnum::CARDINAL,
+                pixels,
+            )?
+            .ignore_error();
+        connection.flush()
+    });
+}
+
 pub(crate) fn set_window_class(
     window: &(impl HasDisplayHandle + HasWindowHandle),
     instance: &str,
@@ -195,7 +229,9 @@ fn withdraw_window(
 
 #[cfg(test)]
 mod tests {
-    use super::{hide_to_tray, restore_from_tray, set_window_class};
+    use super::{
+        hide_to_tray, restore_from_tray, set_window_class, set_window_icon, window_icon_atom,
+    };
     use raw_window_handle::{
         DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
         XcbDisplayHandle, XcbWindowHandle,
@@ -255,7 +291,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires an X11 display"]
-    fn startup_class_matches_desktop_entry_without_changing_the_instance() {
+    fn startup_class_and_runtime_icon_are_applied_to_the_same_window() {
         let (connection, screen_index) = XCBConnection::connect(None).unwrap();
         let screen = &connection.setup().roots[screen_index];
         let window = NativeWindow {
@@ -280,6 +316,17 @@ mod tests {
             .unwrap()
             .check()
             .unwrap();
+        let atom = window_icon_atom().unwrap();
+        for color in [0xffff0000, 0xff0000ff] {
+            let pixels = [1, 1, color];
+            set_window_icon(&window, atom, &pixels);
+            let property = connection
+                .get_property(false, window.id, atom, AtomEnum::CARDINAL, 0, 3)
+                .unwrap()
+                .reply()
+                .unwrap();
+            assert_eq!(property.value32().unwrap().collect::<Vec<_>>(), pixels);
+        }
         for (instance, class) in [
             ("nyaterm", "NyaTerm"),
             ("nyaterm-preview", "NyaTerm Preview"),

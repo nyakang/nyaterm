@@ -102,6 +102,60 @@ impl NavItem {
         })
     }
 
+    pub(crate) const fn short_label_i18n_key(self) -> &'static str {
+        match self {
+            NavItem::Workspace => "activityBar.shortLabels.workspace",
+            NavItem::Connections => "activityBar.shortLabels.savedConnections",
+            NavItem::Tunnels => "activityBar.shortLabels.network",
+            NavItem::Stats => "activityBar.shortLabels.resourceMonitor",
+            NavItem::GpuMonitor => "activityBar.shortLabels.gpuMonitor",
+            NavItem::AscendNpuMonitor => "activityBar.shortLabels.npuMonitor",
+            NavItem::Processes => "activityBar.shortLabels.processManager",
+            NavItem::Docker => "activityBar.shortLabels.dockerManager",
+            NavItem::Ports => "activityBar.shortLabels.ports",
+            NavItem::Services => "activityBar.shortLabels.services",
+            NavItem::NetworkTools => "activityBar.shortLabels.networktools",
+            NavItem::Transfers => "activityBar.shortLabels.fileExplorer",
+            NavItem::Notes => "activityBar.shortLabels.notes",
+            NavItem::Settings => "activityBar.shortLabels.settings",
+            NavItem::Plugins => "activityBar.shortLabels.plugins",
+            NavItem::AiAssistant => "activityBar.shortLabels.aiAssistant",
+            NavItem::ActiveSessions => "activityBar.shortLabels.activeSessions",
+            NavItem::CommandHistory => "activityBar.shortLabels.commandHistory",
+            NavItem::QuickCommands => "activityBar.shortLabels.quickCommands",
+            NavItem::SecurityAuth => "activityBar.shortLabels.securityAuth",
+            NavItem::SyncBackupHistory => "activityBar.shortLabels.syncBackupHistory",
+            NavItem::Recording => "activityBar.shortLabels.recording",
+        }
+    }
+
+    pub(crate) const fn short_label(self) -> &'static str {
+        match self {
+            NavItem::Workspace => "Space",
+            NavItem::Connections => "Connect",
+            NavItem::Tunnels => "Network",
+            NavItem::Stats => "Monitor",
+            NavItem::GpuMonitor => "GPU",
+            NavItem::AscendNpuMonitor => "NPU",
+            NavItem::Processes => "Process",
+            NavItem::Docker => "Docker",
+            NavItem::Ports => "Ports",
+            NavItem::Services => "Services",
+            NavItem::NetworkTools => "Net Tools",
+            NavItem::Transfers => "Files",
+            NavItem::Notes => "Notes",
+            NavItem::Settings => "Settings",
+            NavItem::Plugins => "Plugins",
+            NavItem::AiAssistant => "AI",
+            NavItem::ActiveSessions => "Sessions",
+            NavItem::CommandHistory => "History",
+            NavItem::QuickCommands => "Quick",
+            NavItem::SecurityAuth => "Security",
+            NavItem::SyncBackupHistory => "Sync",
+            NavItem::Recording => "Record",
+        }
+    }
+
     pub(crate) fn label(self) -> &'static str {
         match self {
             NavItem::Workspace => "Workspace",
@@ -343,6 +397,26 @@ impl ActivityBarEntry {
             Self::CommandSend => Some("panel.serialSend"),
             Self::Recording => Some("recording.panelTitle"),
             Self::Lock => Some("statusBar.lock"),
+        }
+    }
+
+    pub(crate) const fn short_label_i18n_key(self) -> &'static str {
+        match self {
+            Self::Panel(item) => item.short_label_i18n_key(),
+            Self::QuickCommands => "activityBar.shortLabels.quickCommands",
+            Self::CommandSend => "activityBar.shortLabels.serialSend",
+            Self::Recording => "activityBar.shortLabels.recording",
+            Self::Lock => "activityBar.shortLabels.lock",
+        }
+    }
+
+    pub(crate) const fn short_label(self) -> &'static str {
+        match self {
+            Self::Panel(item) => item.short_label(),
+            Self::QuickCommands => "Quick",
+            Self::CommandSend => "Send",
+            Self::Recording => "Record",
+            Self::Lock => "Lock",
         }
     }
 

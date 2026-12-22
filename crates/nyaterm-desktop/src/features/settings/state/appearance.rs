@@ -102,6 +102,13 @@ impl SettingsFeatureState {
     ) {
         self.appearance.subscription = Some(subscription);
     }
+    pub(in crate::features) fn set_app_icon_color(
+        &mut self,
+        color: nyaterm_core::themes::appearance::AppIconColor,
+    ) {
+        self.summary.app_icon_color = color;
+    }
+
     pub(in crate::features) fn set_theme_mode(&mut self, mode: ThemeMode) {
         self.summary.theme_mode = mode;
         self.refresh_theme_palettes();
