@@ -286,7 +286,7 @@ fn settings_allowlist_excludes_unknown_security_and_device_values() {
 }
 
 #[test]
-fn font_smoothing_remains_local_when_preferences_are_synced() {
+fn font_smoothing_and_app_icon_color_remain_local_when_preferences_are_synced() {
     let scope = SyncScope {
         preferences: true,
         ..Default::default()
@@ -303,6 +303,7 @@ fn font_smoothing_remains_local_when_preferences_are_synced() {
     for enabled in [false, true] {
         let mut changed = original.clone();
         changed["font_smoothing"] = json!(enabled);
+        changed["app_icon_color"] = json!("violet");
         assert_eq!(
             before,
             project_entities(&entities(changed), &scope).unwrap()

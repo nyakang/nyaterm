@@ -57,13 +57,11 @@ impl Default for RegexLimits {
 impl RegexLimits {
     /// The limits of the keyword highlight scan.
     pub fn highlight() -> Self {
-        Self {
-            backtrack: 1_000_000,
-        }
+        // Live output can trigger this scan for every rule on every changed line.
+        Self { backtrack: 50_000 }
     }
 
-    /// The limits of the buffer search. The search runs over the whole
-    /// scrollback, so it gets a tighter budget than the highlight scan.
+    /// An explicit buffer search can spend more steps on each match.
     pub fn search() -> Self {
         Self { backtrack: 250_000 }
     }

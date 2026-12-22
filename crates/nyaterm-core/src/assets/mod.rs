@@ -21,10 +21,10 @@ mod tests;
 
 pub use formatters::{
     AssetDisplayLabels, build_asset_search_text, compare_asset_address, format_accelerators,
-    format_asset_address, format_asset_connection_time, format_asset_system,
-    format_asset_updated_at, format_bytes, format_cpu_summary, format_disk_summary,
-    get_asset_connection_time_ms, get_disk_total_bytes, has_gpu, has_npu, is_linux_asset,
-    is_windows_asset,
+    format_asset_address, format_asset_card_address, format_asset_connection_time,
+    format_asset_port, format_asset_system, format_asset_updated_at, format_bytes,
+    format_cpu_summary, format_disk_summary, get_asset_connection_time_ms, get_asset_port,
+    get_disk_total_bytes, has_gpu, has_npu, is_linux_asset, is_windows_asset,
 };
 pub use groups::{
     ASSET_ROOT_SEGMENT_KEY, AssetGroupPathSegment, build_group_index, build_group_path,

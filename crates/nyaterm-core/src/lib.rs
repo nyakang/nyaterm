@@ -139,11 +139,12 @@ pub use assets::{
     build_asset_records, build_asset_search_text, build_group_index, build_group_options,
     build_group_path, collect_descendant_group_ids, compare_asset_address,
     connection_matches_filters, connections_for_asset_group, format_accelerators,
-    format_asset_address, format_asset_connection_time, format_asset_system,
-    format_asset_updated_at, format_bytes, format_cpu_summary, format_disk_summary,
-    get_asset_connection_time_ms, get_disk_total_bytes, group_path_label, has_gpu, has_npu,
-    is_linux_asset, is_ungrouped_connection, is_windows_asset, normalize_asset_sort_state,
-    parse_asset_view_mode, parse_start_workspace_mode, records_in_group, sort_asset_records,
+    format_asset_address, format_asset_card_address, format_asset_connection_time,
+    format_asset_port, format_asset_system, format_asset_updated_at, format_bytes,
+    format_cpu_summary, format_disk_summary, get_asset_connection_time_ms, get_asset_port,
+    get_disk_total_bytes, group_path_label, has_gpu, has_npu, is_linux_asset,
+    is_ungrouped_connection, is_windows_asset, normalize_asset_sort_state, parse_asset_view_mode,
+    parse_start_workspace_mode, records_in_group, sort_asset_records,
 };
 pub use capabilities::{
     CapabilityAccess, CapabilityDefinition, CapabilityScope, CapabilityScopeError,

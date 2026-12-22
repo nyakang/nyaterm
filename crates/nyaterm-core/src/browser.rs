@@ -183,6 +183,27 @@ pub fn browser_url_host(url: &str) -> Option<&str> {
     (!host.is_empty()).then_some(host)
 }
 
+/// Effective TCP port of a stored URL: the explicit port when present and
+/// valid, otherwise the default port of an `http`/`https` scheme.
+pub fn browser_url_port(url: &str) -> Option<u16> {
+    let (scheme, rest) = url.trim().split_once("://")?;
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.is_empty() {
+        return None;
+    }
+    let (host, port) = split_host_port(authority).ok()?;
+    if host.is_empty() {
+        return None;
+    }
+    match port {
+        Some(port) => port.parse::<u16>().ok().filter(|&value| value > 0),
+        None if scheme.eq_ignore_ascii_case("https") => Some(443),
+        None if scheme.eq_ignore_ascii_case("http") => Some(80),
+        None => None,
+    }
+}
+
 /// Scheme plus authority of a stored URL, without any path.
 ///
 /// This is the unit Auto-Type compares against the browser's address bar.
@@ -575,8 +596,8 @@ mod tests {
         BrowserHostPlatform, BrowserOpenMode, BrowserProxyError, BrowserProxyScheme,
         BrowserProxySpec, BrowserUrlError, MACOS_EMBEDDED_PROXY_MIN_MAJOR, MAX_BROWSER_URL_LEN,
         browser_proxy_fingerprint, browser_proxy_routable, browser_url_host, browser_url_origin,
-        normalize_browser_url, platform_supports_embedded, platform_supports_embedded_proxy,
-        resolve_open_mode, resolve_proxied_open_mode,
+        browser_url_port, normalize_browser_url, platform_supports_embedded,
+        platform_supports_embedded_proxy, resolve_open_mode, resolve_proxied_open_mode,
     };
     use crate::models::network::ProxyConfig;
 
@@ -733,6 +754,14 @@ mod tests {
         assert_eq!(browser_url_host("https://[::1]:8080/a"), Some("[::1]"));
         assert_eq!(browser_url_host("https://example.com"), Some("example.com"));
         assert_eq!(browser_url_host("not a url"), None);
+        assert_eq!(browser_url_port(url), Some(8443));
+        assert_eq!(browser_url_port("https://[::1]:8080/a"), Some(8080));
+        assert_eq!(browser_url_port("https://[::1]/a"), Some(443));
+        assert_eq!(browser_url_port("https://example.com"), Some(443));
+        assert_eq!(browser_url_port("http://example.com/console"), Some(80));
+        assert_eq!(browser_url_port("https://example.com:0"), None);
+        assert_eq!(browser_url_port("https://example.com:70000"), None);
+        assert_eq!(browser_url_port("not a url"), None);
     }
 
     #[test]

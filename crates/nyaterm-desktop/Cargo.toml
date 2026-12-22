@@ -27,7 +27,7 @@ dirs.workspace = true
 futures.workspace = true
 gpui.workspace = true
 hex.workspace = true
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "ico"] }
 keyring.workspace = true
 nyaterm-ai-client.workspace = true
 nyaterm-agent-client.workspace = true
@@ -91,6 +91,11 @@ redb.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nyaterm-windows-rdp.workspace = true
+windows = { version = "0.62", features = [
+    "Win32_Foundation", "Win32_Storage_EnhancedStorage", "Win32_Storage_FileSystem",
+    "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
@@ -119,13 +124,14 @@ objc2 = { version = "0.6.4", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",
     "NSApplication",
+    "NSImage",
     "NSResponder",
     "NSView",
     "NSWindow",
     "NSWorkspace",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
-    "std", "block2", "NSNotification", "NSOperation", "NSString",
+    "std", "block2", "NSData", "NSNotification", "NSOperation", "NSString",
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -351,6 +351,7 @@
     "source": "models/settings.rs",
     "fields": {
       "theme": "conditional:preference",
+      "app_icon_color": "local",
       "theme_mode": "conditional:preference",
       "light_theme": "conditional:preference",
       "dark_theme": "conditional:preference",

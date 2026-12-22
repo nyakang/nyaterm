@@ -666,6 +666,13 @@ impl NyaTermApp {
             .map(|key| t!(key))
             .unwrap_or_else(|| Cow::Borrowed(entry.label()))
             .to_string();
+        let short_key = entry.short_label_i18n_key();
+        let translated_short = t!(short_key);
+        let rail_label = if translated_short.as_ref() == short_key {
+            entry.short_label().to_string()
+        } else {
+            translated_short.into_owned()
+        };
         let palette = self.theme_palette();
         let active_color = rgb(palette.primary);
         let icon_color = if selected {
@@ -691,12 +698,13 @@ impl NyaTermApp {
             .when(show_labels, |this| {
                 this.w_full()
                     .min_h(px(self.effective_ui_metrics().activity_item_height(true)))
-                    .px_1()
-                    .py_1()
+                    .px(px(2.))
+                    .py(px(5.))
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(2.))
+                    .justify_center()
+                    .gap(px(3.))
             })
             .when(!show_labels, |this| {
                 this.w_full()
@@ -742,16 +750,19 @@ impl NyaTermApp {
                 this.child(
                     div()
                         .w_full()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .text_size(nyaterm_ui::typography::UI_RAIL_LABEL_REMS)
+                        .line_height(nyaterm_ui::typography::UI_RAIL_LABEL_LINE)
                         .font_weight(FontWeight::MEDIUM)
                         .text_center()
                         .whitespace_normal()
+                        .line_clamp(2)
+                        .text_ellipsis()
                         .text_color(if selected {
                             active_color
                         } else {
                             rgb(palette.text_muted)
                         })
-                        .child(tooltip.clone()),
+                        .child(rail_label),
                 )
             })
             // Every icon represents the insertion slot immediately before it.
@@ -1108,6 +1119,107 @@ mod tests {
                 zones.map(|zone| app.activity_entries_for_zone(zone)),
                 before
             );
+        });
+    }
+
+    #[test]
+    fn labeled_rail_widens_and_fits_short_labels_without_mid_word_breaks() {
+        nyaterm_i18n::preload().unwrap();
+        let test_dir = TestConfigDir::new("nyaterm-activity-short-labels");
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = test_app(&mut cx, test_dir.path());
+        app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+        let host_app = app.clone();
+        let (_, cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
+        draw(&app, cx);
+
+        app.read_with(cx, |app, _| {
+            assert_eq!(
+                app.workspace_activity_bar_width(crate::features::runtime_jobs::ActivitySide::Left),
+                40.
+            );
+        });
+        cx.update(|_, cx| {
+            app.update(cx, |app, cx| app.toggle_activity_bar_labels(cx));
+        });
+        draw(&app, cx);
+        app.read_with(cx, |app, _| {
+            assert_eq!(
+                app.workspace_activity_bar_width(crate::features::runtime_jobs::ActivitySide::Left),
+                56.
+            );
+        });
+
+        let entries = [
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::Transfers),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::Notes),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::Tunnels),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::SecurityAuth),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::NetworkTools),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::SyncBackupHistory),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::Plugins),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::Settings),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::Connections),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::AiAssistant),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::ActiveSessions),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::CommandHistory),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::Stats),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::GpuMonitor),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::AscendNpuMonitor),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::Processes),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::Docker),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::Ports),
+            crate::models::ActivityBarEntry::Panel(crate::models::NavItem::Services),
+            crate::models::ActivityBarEntry::QuickCommands,
+            crate::models::ActivityBarEntry::CommandSend,
+            crate::models::ActivityBarEntry::Recording,
+            crate::models::ActivityBarEntry::Lock,
+        ];
+
+        cx.update(|window, _| {
+            let font_size =
+                nyaterm_ui::typography::UI_RAIL_LABEL_REMS.to_pixels(window.rem_size());
+            // 1px rail hairline border + 2px horizontal padding on each side.
+            let standard_inner_w =
+                nyaterm_ui::sizing::UiMetrics::default().activity_bar_width(true) - 5.;
+            let compact_inner_w =
+                nyaterm_ui::sizing::UiMetrics::new(nyaterm_ui::sizing::UiDensity::Compact)
+                    .activity_bar_width(true)
+                    - 5.;
+
+            let measure = |text: &str| {
+                let mut style = window.text_style();
+                style.font_weight = gpui::FontWeight::MEDIUM;
+                let run = style.to_run(text.len());
+                f32::from(
+                    window
+                        .text_system()
+                        .shape_line(text.to_owned().into(), font_size, &[run], None)
+                        .width,
+                )
+            };
+
+            for entry in entries {
+                let key = entry.short_label_i18n_key();
+                let zh = rust_i18n::t!(key, locale = "zh-CN");
+                assert_ne!(zh.as_ref(), key);
+                assert!(
+                    measure(&zh) <= compact_inner_w,
+                    "zh-CN short label {zh:?} ({}px) should fit on one line inside compact rail ({compact_inner_w}px)",
+                    measure(&zh)
+                );
+
+                let en = rust_i18n::t!(key, locale = "en");
+                assert_ne!(en.as_ref(), key);
+                for word in en.split_whitespace() {
+                    assert!(
+                        measure(word) <= compact_inner_w && measure(word) <= standard_inner_w,
+                        "en word {word:?} in {en:?} ({}px) must not break mid-word inside compact rail ({compact_inner_w}px)",
+                        measure(word)
+                    );
+                }
+            }
         });
     }
 }

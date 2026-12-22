@@ -547,6 +547,40 @@ def create_windows_packages(
             !insertmacro MUI_UNPAGE_INSTFILES
             !insertmacro MUI_LANGUAGE "English"
 
+            Function .onInit
+              ; Older updaters passed verbatim paths via /D= and persisted them in InstallDir.
+              StrCpy $0 "$INSTDIR" 4
+              StrCmp $0 "\\?\" 0 done
+              StrCpy $0 "$INSTDIR" 4 4
+              StrCmp $0 "UNC\" unc
+              StrCpy $0 "$INSTDIR" "" 4
+              System::Call 'shlwapi::PathGetDriveNumberW(w r0) i.r1'
+              StrCmp $1 -1 done
+              StrCpy $1 "$0" 1 2
+              StrCmp $1 "\" check_path done
+            unc:
+              StrCpy $0 "$INSTDIR" "" 8
+              StrCpy $0 "\\$0"
+            check_path:
+              ; Preserve long paths and components ending in a dot or space.
+              StrLen $1 $0
+              IntCmp $1 260 done 0 done
+            component_end:
+              IntOp $1 $1 - 1
+              StrCpy $2 $0 1 $1
+              StrCmp $2 "." done
+              StrCmp $2 " " done
+            scan:
+              IntCmp $1 0 convert
+              StrCmp $2 "\" component_end
+              IntOp $1 $1 - 1
+              StrCpy $2 $0 1 $1
+              Goto scan
+            convert:
+              StrCpy $INSTDIR "$0"
+            done:
+            FunctionEnd
+
             Section "{identity.display_name}" SecMain
               SetOutPath "$INSTDIR"
               Delete "$INSTDIR\nyaterm-activex-helper.exe"
