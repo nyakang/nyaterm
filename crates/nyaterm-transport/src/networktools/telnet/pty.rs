@@ -232,6 +232,7 @@ fn shell_command(
 ) -> portable_pty::CommandBuilder {
     let program = settings.shell_program.trim();
     let config = crate::LocalSessionConfig {
+        post_login: None,
         name: "nyaterm-telnet".to_string(),
         shell_path: (!program.is_empty()).then(|| program.to_string()),
         shell_args: Vec::new(),

@@ -277,6 +277,7 @@ fn shell_command(
     size: PtySize,
 ) -> portable_pty::CommandBuilder {
     let config = crate::LocalSessionConfig {
+        post_login: None,
         name: "nyaterm-ssh".to_string(),
         shell_path: (!program.is_empty()).then(|| program.to_string()),
         shell_args: Vec::new(),
