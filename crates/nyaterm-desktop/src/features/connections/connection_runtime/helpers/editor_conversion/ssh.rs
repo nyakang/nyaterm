@@ -219,16 +219,6 @@ pub(super) fn validate(
                 endpoint_index,
             }
         })?;
-        validation::validate_post_login_command(
-            editor.post_login_enabled,
-            &editor.post_login_command,
-        )?;
-        let delay = editor
-            .post_login_delay_ms
-            .trim()
-            .parse::<u64>()
-            .map_err(|_| ConnectionEditorValidationError::PostLoginDelayInvalid)?;
-        validation::validate_post_login_delay(delay)?;
         let sftp_timeout = editor
             .sftp_shell_detection_timeout_ms
             .trim()

@@ -1658,6 +1658,7 @@
     "postLoginCommandContent": "Commande",
     "interpretEscapes": "Interpréter les échappements",
     "escapeHint": "\\r retour chariot, \\n saut de ligne, \\t tabulation, \\p pause supplémentaire de 1 s, \\\\ barre oblique inverse",
+    "localPostLoginCommandDesc": "Envoyer automatiquement des commandes après le démarrage du shell local",
     "postLoginCommandDesc": "Envoyer automatiquement des commandes après la connexion SSH et le démarrage du shell",
     "postLoginCommandRequired": "Saisissez une commande après connexion",
     "postLoginDelay": "Délai",

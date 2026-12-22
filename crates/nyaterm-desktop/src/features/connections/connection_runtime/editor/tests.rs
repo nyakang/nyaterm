@@ -1293,3 +1293,41 @@ fn browser_connection_rejects_an_address_it_could_not_open() {
         }
     }
 }
+
+#[test]
+fn local_post_login_validates_and_round_trips_legacy_and_disabled_connections() {
+    let root = TestTempDir::new("nyaterm-local-post-login");
+    let store = ConnectionStore::open(&root).unwrap();
+    let legacy: SavedConnection = serde_json::from_value(json!({
+        "id":"local", "name":"Local", "type":"local_terminal","shell_path":"/bin/sh"
+    }))
+    .unwrap();
+    let mut draft = connection_editor_from_saved(legacy, false);
+    assert!(
+        build_saved_connection_from_editor(&draft)
+            .unwrap()
+            .post_login
+            .is_none()
+    );
+    draft.post_login_enabled = true;
+    draft.post_login_command = "  ".into();
+    assert!(build_saved_connection_from_editor(&draft).is_err());
+    draft.post_login_command = r"echo first\r\pecho second".into();
+    draft.post_login_interpret_escapes = true;
+    for invalid in ["60001", "-1", "invalid"] {
+        draft.post_login_delay_ms = invalid.into();
+        assert!(build_saved_connection_from_editor(&draft).is_err());
+    }
+    for (enabled, delay) in [(true, "0"), (true, "60000"), (false, "750")] {
+        draft.post_login_enabled = enabled;
+        draft.post_login_delay_ms = delay.into();
+        let saved = build_saved_connection_from_editor(&draft).unwrap();
+        store.save_connection(&saved).unwrap();
+        draft =
+            connection_editor_from_saved(store.get_connection("local").unwrap().unwrap(), false);
+        assert_eq!(draft.post_login_enabled, enabled);
+        assert_eq!(draft.post_login_delay_ms, delay);
+        assert!(draft.post_login_interpret_escapes);
+        assert_eq!(draft.post_login_command, r"echo first\r\pecho second");
+    }
+}

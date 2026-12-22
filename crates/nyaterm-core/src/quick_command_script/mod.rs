@@ -18,6 +18,29 @@ pub struct QuickCommandChunk {
     pub bytes: Vec<u8>,
 }
 
+/// Use the same delay and literal newline rules for local and remote shells.
+pub fn plan_post_login(config: &crate::ConnectionPostLogin) -> Vec<QuickCommandChunk> {
+    if !config.enabled || config.command.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut chunks = if config.interpret_escapes {
+        plan_quick_command(&config.command, true)
+    } else {
+        let mut text = config.command.replace("\r\n", "\r").replace('\n', "\r");
+        if !text.ends_with('\r') {
+            text.push('\r');
+        }
+        vec![QuickCommandChunk {
+            bytes: text.into_bytes(),
+            delay: Duration::ZERO,
+        }]
+    };
+    if let Some(first) = chunks.first_mut() {
+        first.delay += Duration::from_millis(config.delay_ms.min(60_000));
+    }
+    chunks
+}
+
 /// Rewrite a quick command script into the writes it should perform.
 ///
 /// Recognised escapes:

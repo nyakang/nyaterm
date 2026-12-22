@@ -281,3 +281,63 @@ fn packet_batching_preserves_text_boundaries_and_arbitrary_hex_bytes() {
     assert_eq!(hex.next_batch(4).unwrap().bytes, [0x80; 4]);
     assert_eq!(hex.next_batch(4).unwrap().bytes, [0x80]);
 }
+
+fn panel_lines(text: &str, ending: SendCommandLineEnding) -> SendCommandPlan {
+    SendCommandPlan::text(
+        text,
+        SendCommandMode::Line,
+        ending,
+        TextInterpretation::EscapedLines,
+        Duration::from_secs(10),
+    )
+}
+
+#[test]
+fn panel_interval_separates_editor_lines_only() {
+    let mut plan = panel_lines("ls\\rpwd\nwhoami\\rdate\ndf -h", SendCommandLineEnding::Cr);
+    assert_eq!(plan.statistics().units, 3);
+    for (seconds, expected) in [
+        (0, b"ls\rpwd\r".as_slice()),
+        (10, b"whoami\rdate\r"),
+        (10, b"df -h\r"),
+    ] {
+        let batch = plan.next_batch(1024).unwrap();
+        assert_eq!(batch.bytes, expected);
+        assert_eq!(batch.units, 1);
+        assert_eq!(batch.delay, Duration::from_secs(seconds));
+    }
+    assert!(plan.next_batch(1024).is_none());
+}
+
+#[test]
+fn panel_preserves_explicit_endings_blank_lines_and_trailing_backslash() {
+    let plan = panel_lines(
+        "a\\r\r\n\nb\\n\nc\\r\\n\nd\\\ne\\t\\nf\\r",
+        SendCommandLineEnding::Crlf,
+    );
+    let lines: Vec<_> = plan.map(|chunk| chunk.bytes).collect();
+    assert_eq!(
+        lines,
+        [
+            b"a\r".as_slice(),
+            b"\r\n",
+            b"b\n",
+            b"c\r\n",
+            b"d\\\r\n",
+            b"e\t\nf\r"
+        ]
+    );
+}
+
+#[test]
+fn panel_pauses_split_writes_without_counting_extra_lines_or_intervals() {
+    let mut plan = panel_lines("a\\r\\pb\\r\\p\nc", SendCommandLineEnding::Cr);
+    assert_eq!(plan.statistics().units, 2);
+    for (seconds, units, expected) in [(0, 0, b"a\r"), (1, 1, b"b\r"), (11, 1, b"c\r")] {
+        let batch = plan.next_batch(1024).unwrap();
+        assert_eq!(batch.bytes, expected);
+        assert_eq!(batch.units, units);
+        assert_eq!(batch.delay, Duration::from_secs(seconds));
+    }
+    assert!(plan.next_batch(1024).is_none());
+}
