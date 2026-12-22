@@ -1412,6 +1412,7 @@
     "testConnectionSshOk": "SSH 认证成功。",
     "testConnectionTcpOk": "TCP 连接成功，未验证身份认证。",
     "testConnectionFtpOk": "FTP 认证成功。",
+    "testConnectionSftpOk": "SFTP 文件访问成功。",
     "testConnectionTelnetOk": "Telnet 认证成功。",
     "testConnectionSshAuthenticationFailed": "SSH 认证失败。",
     "testConnectionTelnetAuthenticationFailed": "Telnet 认证失败。",
@@ -1754,6 +1755,8 @@
     "shellPathSelectionCancelled": "已取消选择 Shell 路径。",
     "sftpAdvanced": "远程文件",
     "sftpAdvancedDesc": "控制 SSH 文件浏览器，以及终端目录跟随方式。",
+    "sftpInitialDirectory": "远端初始目录",
+    "sftpLocalInitialDirectory": "本地初始目录",
     "sftpCompatibilityMode": "兼容模式",
     "sftpCwdFollowMode": "目录跟随",
     "sftpCwdFollowOff": "关闭",
@@ -2518,6 +2521,154 @@
     "ungroupedConnections": "未分组"
   },
   "networktools": {
+    "ssh": {
+      "title": "SSH / SFTP 服务器",
+      "shortName": "SSH",
+      "description": "通过 SSH 提供终端会话和受限目录的 SFTP 访问",
+      "section": {
+        "login": "登录",
+        "capabilities": "能力"
+      },
+      "field": {
+        "username": "用户名",
+        "password": "密码",
+        "authorizedKeys": "公钥文件",
+        "shellProgram": "Shell 程序",
+        "allowShell": "允许交互式终端",
+        "allowSftp": "允许 SFTP",
+        "idleTimeout": "空闲超时（秒）",
+        "connections": "最大连接数",
+        "keepalive": "保活间隔（秒）",
+        "authAttempts": "认证尝试次数",
+        "hostKey": "主机密钥"
+      },
+      "hint": {
+        "username": "客户端只能用这个账户登录",
+        "password": "留空则保留已保存的密码",
+        "passwordUnset": "未设置密码",
+        "passwordStored": "已保存密码",
+        "authorizedKeys": "可选：OpenSSH authorized_keys 文件，用于公钥登录",
+        "shell": "开启终端会话会在本机启动一个本地终端",
+        "sftp": "文件访问不会超出共享目录",
+        "hostKey": "客户端会核对这个指纹",
+        "firewall": "22 端口通常需要管理员权限，也可能已被系统 SSH 服务占用"
+      },
+      "error": {
+        "capability": "请开启交互式终端或 SFTP，否则服务无法使用",
+        "timeout": "I/O 超时必须在 1-255 秒之间",
+        "idleTimeout": "空闲超时至少 1 秒",
+        "maxConnections": "连接数必须在 1 到 %{max} 之间",
+        "keepalive": "保活间隔必须在 0-3600 秒之间",
+        "authAttempts": "认证尝试次数必须在 1 到 10 之间",
+        "login": "请设置用户名和密码，或指定公钥文件",
+        "rootDirRequired": "SFTP 需要共享目录"
+      }
+    },
+    "telnet": {
+      "title": "Telnet 服务器",
+      "shortName": "Telnet",
+      "description": "通过明文 Telnet 连接提供一个交互式 shell",
+      "section": {
+        "login": "登录",
+        "shell": "Shell"
+      },
+      "field": {
+        "username": "用户名",
+        "password": "密码",
+        "allowAnonymous": "允许匿名访问",
+        "shellProgram": "Shell 程序",
+        "term": "终端类型",
+        "idleTimeout": "空闲超时（秒）",
+        "connections": "最大连接数",
+        "keepalive": "Keepalive 间隔（秒）",
+        "authAttempts": "登录尝试次数"
+      },
+      "hint": {
+        "plaintext": "Telnet 以明文传输，请仅在回环地址或可信网络中使用。",
+        "username": "客户端唯一可以登录的账号",
+        "password": "留空表示保留已保存的密码",
+        "passwordUnset": "未设置密码",
+        "passwordStored": "已保存密码",
+        "allowAnonymous": "跳过登录提示，仅限回环地址使用",
+        "workingDir": "Shell 工作目录，留空则使用用户主目录",
+        "shell": "会话会在本机运行一个本地 shell",
+        "term": "客户端未上报终端类型时使用",
+        "port": "23 端口通常需要管理员权限，也可能已被占用"
+      },
+      "error": {
+        "idleTimeout": "空闲超时至少为 1 秒",
+        "maxConnections": "请使用 1 到 %{max} 个连接",
+        "keepalive": "Keepalive 必须为 0-3600 秒",
+        "authAttempts": "请使用 1 到 10 次登录尝试",
+        "login": "启动前请设置用户名和密码",
+        "anonymousLoopback": "匿名访问仅允许绑定回环地址"
+      }
+    },
+    "ntp":   {
+    "title": "NTP 服务器",
+    "shortName": "NTP",
+    "description": "用本地时钟或经校验的上游服务器应答 SNTP 时间请求",
+    "section": {
+      "sync": "时间来源",
+      "advertisement": "对外声明",
+      "validation": "上游校验"
+    },
+    "field": {
+      "syncMode": "同步来源",
+      "upstreams": "上游服务器",
+      "upstreamMinPoll": "最小轮询（秒）",
+      "upstreamMaxPoll": "最大轮询（秒）",
+      "upstreamTimeout": "超时（毫秒）",
+      "stratum": "层级（Stratum）",
+      "referenceId": "参考标识",
+      "precision": "精度（log2 秒）",
+      "rateLimit": "每秒请求数",
+      "burst": "突发额度",
+      "rootDistance": "最大根距离（毫秒）",
+      "maxOffset": "最大偏移（毫秒）",
+      "dispersion": "最大离散度（毫秒）",
+      "unsynchronized": "未同步时"
+    },
+    "hint": {
+      "port": "123 端口通常需要管理员权限，也可能已被占用",
+      "syncMode": "本地时钟不需要网络；上游模式会采样下方服务器",
+      "upstreams": "用空格或逗号分隔；省略端口时使用 123",
+      "upstreamPoll": "同一服务器的两次轮询间隔（秒）",
+      "stratum": "1 到 %{max}；上游模式下对外声明比被采样服务器低一级",
+      "referenceId": "最多四个可打印字符",
+      "precision": "%{min} 到 %{max}；越小越精细",
+      "localClock": "把本机声明为时间来源",
+      "noNts": "采样上游并逐项校验应答；不会修改系统时钟",
+      "rateLimit": "单个客户端地址每秒 1 到 %{max} 个请求",
+      "burst": "一次最多放行 1 到 %{max} 个请求",
+      "rootDistance": "根距离超过此值的应答会被拒绝",
+      "rootDistanceLimit": "1 到 %{max} 毫秒",
+      "maxOffset": "1 到 %{max} 毫秒；超出即视为假时钟",
+      "dispersion": "1 到 %{max} 毫秒；分歧更大的上游会被丢弃",
+      "unsynchronized": "没有有效样本时，服务器或回答“未同步”，或直接静默"
+    },
+    "error": {
+      "stratum": "层级必须为 1-%{max}",
+      "precision": "精度必须为 %{min} 到 %{max}",
+      "referenceId": "最多四个可打印字符",
+      "rateLimit": "每秒请求数必须为 1 到 %{max}",
+      "burst": "突发额度必须为 1 到 %{max}",
+      "rootDistance": "必须为 1 到 %{max} 毫秒",
+      "maxOffset": "必须为 1 到 %{max} 毫秒",
+      "dispersion": "必须为 1 到 %{max} 毫秒",
+      "upstreams": "至少添加一个上游服务器",
+      "upstreamCount": "上游服务器最多 %{max} 个",
+      "upstreamEntry": "每项须为 host 或 host:port",
+      "upstreamPoll": "轮询间隔须在 %{min}-%{max} 秒之间，且最大值不小于最小值",
+      "upstreamTimeout": "超时须在 %{min}-%{max} 毫秒之间"
+    },
+    "option": {
+      "local": "本地时钟",
+      "upstream": "上游服务器",
+      "answer": "以未同步状态应答",
+      "drop": "丢弃请求"
+    }
+  },
     "hostScan": {
       "title": "网络扫描",
       "panel": {

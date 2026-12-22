@@ -10089,6 +10089,71 @@ fn default_session_settings_round_trip_per_kind_and_reject_non_objects() {
 }
 
 #[test]
+fn default_session_settings_accept_every_catalog_kind_and_keep_local_distinct() {
+    let root = TestTempDir::new("nyaterm-default-session-every-kind");
+    let store = ConnectionStore::open(root.path()).unwrap();
+    // The catalog key is the connection-kind id, which for a local terminal is
+    // `local` while its serde discriminator is `local_terminal`.
+    let payloads = [
+        ("et", r#"{"name":"","type":"et","host":"localhost"}"#),
+        ("mosh", r#"{"name":"","type":"mosh","host":"localhost"}"#),
+        ("ssh", r#"{"name":"","type":"ssh","host":"localhost"}"#),
+        (
+            "local",
+            r#"{"name":"","type":"local_terminal","shell_path":"default","encoding":"UTF-8"}"#,
+        ),
+        (
+            "telnet",
+            r#"{"name":"","type":"telnet","host":"localhost"}"#,
+        ),
+        (
+            "serial",
+            r#"{"name":"","type":"serial","port_name":"COM1"}"#,
+        ),
+        ("rdp", r#"{"name":"","type":"rdp","host":"localhost"}"#),
+        ("vnc", r#"{"name":"","type":"vnc","host":"localhost"}"#),
+        (
+            "spice",
+            r#"{"name":"","type":"spice","endpoint":{"host":"localhost","port":5900,"tls_port":null}}"#,
+        ),
+        (
+            "adb",
+            r#"{"name":"","type":"adb","device":{"kind":"usb","serial":"dev"}}"#,
+        ),
+        ("ftp", r#"{"name":"","type":"ftp","host":"localhost"}"#),
+        ("sftp", r#"{"name":"","type":"sftp","host":"localhost"}"#),
+        (
+            "browser",
+            r#"{"name":"","type":"browser","url":"https://example.test/"}"#,
+        ),
+    ];
+    for (kind, raw) in payloads {
+        let settings: serde_json::Value = serde_json::from_str(raw).unwrap();
+        store
+            .save_default_session_settings(kind, &settings)
+            .unwrap_or_else(|error| panic!("{kind} defaults should save: {error}"));
+    }
+    let stored = store.load_default_session_settings().unwrap().unwrap();
+    assert_eq!(stored["local"]["type"], "local_terminal");
+    assert_eq!(stored["local"]["encoding"], "UTF-8");
+    for (kind, _) in payloads {
+        assert!(stored.get(kind).is_some(), "{kind} defaults missing");
+    }
+
+    // A payload for a different protocol can never claim this key.
+    let before = store.load_default_session_settings().unwrap();
+    assert!(
+        store
+            .save_default_session_settings(
+                "local",
+                &serde_json::json!({"name":"","type":"ssh","host":"localhost"}),
+            )
+            .is_err()
+    );
+    assert_eq!(store.load_default_session_settings().unwrap(), before);
+}
+
+#[test]
 fn default_session_settings_survive_backup_restore_with_unknown_protocols() {
     let root = unique_temp_dir("defaults-backup");
     let store = ConnectionStore::open(&root).unwrap();

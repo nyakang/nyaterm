@@ -974,6 +974,11 @@ fn saving_default_sessions_persists_all_modified_protocols_before_closing() {
         app.set_connection_editor_kind(ConnectionKindTab::Telnet, cx);
         app.connection_state
             .set_editor_select_value(ConnectionEditorSelect::Encoding, Some("GBK".into()));
+        // Local terminals persist their payload as `local_terminal` while the
+        // catalog key stays `local`; saving them must not be rejected.
+        app.set_connection_editor_kind(ConnectionKindTab::Local, cx);
+        app.connection_state
+            .set_editor_select_value(ConnectionEditorSelect::Encoding, Some("ISO-8859-1".into()));
         app.store_blocking_client()
     });
     let host = gpui::AppContext::new(&mut cx, |_| gpui::EmptyView);
@@ -988,6 +993,8 @@ fn saving_default_sessions_persists_all_modified_protocols_before_closing() {
         .unwrap();
     assert_eq!(saved["ssh"]["encoding"], "UTF-8");
     assert_eq!(saved["telnet"]["encoding"], "GBK");
+    assert_eq!(saved["local"]["type"], "local_terminal");
+    assert_eq!(saved["local"]["encoding"], "ISO-8859-1");
     cx.run_until_parked();
     assert!(app.read_with(cx, |app, _| {
         app.connection_state.active_editor_draft().is_none()

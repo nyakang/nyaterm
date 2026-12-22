@@ -1412,6 +1412,7 @@
     "testConnectionSshOk": "Autenticação SSH bem-sucedida.",
     "testConnectionTcpOk": "Conexão TCP bem-sucedida. A autenticação não foi testada.",
     "testConnectionFtpOk": "Autenticação FTP bem-sucedida.",
+    "testConnectionSftpOk": "Acesso a arquivos SFTP bem-sucedido.",
     "testConnectionTelnetOk": "Autenticação Telnet bem-sucedida.",
     "testConnectionSshAuthenticationFailed": "Falha na autenticação SSH.",
     "testConnectionTelnetAuthenticationFailed": "Falha na autenticação Telnet.",
@@ -1754,6 +1755,8 @@
     "shellPathSelectionCancelled": "Seleção do caminho do shell cancelada.",
     "sftpAdvanced": "Arquivos remotos",
     "sftpAdvancedDesc": "Controla o navegador de arquivos SSH e como os diretórios do terminal são rastreados.",
+    "sftpInitialDirectory": "Pasta inicial remota",
+    "sftpLocalInitialDirectory": "Pasta inicial local",
     "sftpCompatibilityMode": "Modo de compatibilidade",
     "sftpCwdFollowMode": "Rastreamento de diretório",
     "sftpCwdFollowOff": "Desligado",
@@ -2518,6 +2521,154 @@
     "ungroupedConnections": "Desagrupado"
   },
   "networktools": {
+    "ssh": {
+      "title": "Servidor SSH / SFTP",
+      "shortName": "SSH",
+      "description": "Oferece uma sessão de terminal e uma pasta SFTP restrita via SSH",
+      "section": {
+        "login": "Login",
+        "capabilities": "Recursos"
+      },
+      "field": {
+        "username": "Usuário",
+        "password": "Senha",
+        "authorizedKeys": "Arquivo de chaves públicas",
+        "shellProgram": "Programa de shell",
+        "allowShell": "Permitir terminal interativo",
+        "allowSftp": "Permitir SFTP",
+        "idleTimeout": "Tempo ocioso (segundos)",
+        "connections": "Conexões máximas",
+        "keepalive": "Intervalo de keepalive (segundos)",
+        "authAttempts": "Tentativas de autenticação",
+        "hostKey": "Chave do host"
+      },
+      "hint": {
+        "username": "A única conta com a qual um cliente pode entrar",
+        "password": "Deixe vazio para manter a senha salva",
+        "passwordUnset": "Nenhuma senha definida",
+        "passwordStored": "Senha salva",
+        "authorizedKeys": "Opcional: arquivo authorized_keys do OpenSSH para login por chave",
+        "shell": "Uma sessão de shell inicia um terminal local neste dispositivo",
+        "sftp": "O acesso a arquivos fica dentro da pasta compartilhada",
+        "hostKey": "Impressão digital que os clientes devem verificar",
+        "firewall": "A porta 22 geralmente exige direitos de administrador e pode já pertencer ao servidor SSH do sistema"
+      },
+      "error": {
+        "capability": "Ative o terminal interativo ou o SFTP, caso contrário o serviço não serve para nada",
+        "timeout": "O tempo de E/S deve ficar entre 1 e 255 segundos",
+        "idleTimeout": "O tempo ocioso deve ser de pelo menos 1 segundo",
+        "maxConnections": "Use de 1 a %{max} conexões",
+        "keepalive": "O keepalive deve ficar entre 0 e 3600 segundos",
+        "authAttempts": "Use de 1 a 10 tentativas de autenticação",
+        "login": "Defina usuário e senha, ou um arquivo de chaves públicas",
+        "rootDirRequired": "SFTP precisa de uma pasta compartilhada"
+      }
+    },
+    "telnet": {
+      "title": "Servidor Telnet",
+      "shortName": "Telnet",
+      "description": "Serve um shell interativo por uma conexão Telnet sem criptografia",
+      "section": {
+        "login": "Login",
+        "shell": "Shell"
+      },
+      "field": {
+        "username": "Usuário",
+        "password": "Senha",
+        "allowAnonymous": "Permitir acesso anônimo",
+        "shellProgram": "Programa do shell",
+        "term": "Tipo de terminal",
+        "idleTimeout": "Tempo limite ocioso (segundos)",
+        "connections": "Conexões máximas",
+        "keepalive": "Intervalo de keepalive (segundos)",
+        "authAttempts": "Tentativas de login"
+      },
+      "hint": {
+        "plaintext": "O Telnet trafega sem criptografia. Use apenas em loopback ou em uma rede confiável.",
+        "username": "A única conta com a qual um cliente pode entrar",
+        "password": "Deixe vazio para manter a senha salva",
+        "passwordUnset": "Nenhuma senha definida",
+        "passwordStored": "Senha salva",
+        "allowAnonymous": "Pula a solicitação de login. Apenas em loopback.",
+        "workingDir": "Diretório do shell; vazio usa sua pasta pessoal",
+        "shell": "Uma sessão executa um shell local neste dispositivo",
+        "term": "Usado quando o cliente não informa o tipo de terminal",
+        "port": "A porta 23 normalmente exige direitos de administrador e pode já estar em uso"
+      },
+      "error": {
+        "idleTimeout": "O tempo limite ocioso deve ser de pelo menos 1 segundo",
+        "maxConnections": "Use de 1 a %{max} conexões",
+        "keepalive": "O keepalive deve ficar entre 0 e 3600 segundos",
+        "authAttempts": "Use de 1 a 10 tentativas de login",
+        "login": "Defina um usuário e uma senha antes de iniciar",
+        "anonymousLoopback": "O acesso anônimo só é permitido em um endereço de loopback"
+      }
+    },
+    "ntp":   {
+    "title": "Servidor NTP",
+    "shortName": "NTP",
+    "description": "Responde a requisições SNTP com o relógio local ou upstreams validados",
+    "section": {
+      "sync": "Fonte de hora",
+      "advertisement": "Referência anunciada",
+      "validation": "Checagens do upstream"
+    },
+    "field": {
+      "syncMode": "Fonte de sincronização",
+      "upstreams": "Servidores upstream",
+      "upstreamMinPoll": "Consulta mín. (s)",
+      "upstreamMaxPoll": "Consulta máx. (s)",
+      "upstreamTimeout": "Tempo limite (ms)",
+      "stratum": "Estrato",
+      "referenceId": "ID de referência",
+      "precision": "Precisão (log2 s)",
+      "rateLimit": "Requisições por segundo",
+      "burst": "Rajada",
+      "rootDistance": "Distância raiz máx. (ms)",
+      "maxOffset": "Deslocamento máx. (ms)",
+      "dispersion": "Dispersão máx. (ms)",
+      "unsynchronized": "Quando não sincronizado"
+    },
+    "hint": {
+      "port": "A porta 123 costuma exigir direitos de administrador e pode já estar em uso",
+      "syncMode": "Relógio local não usa rede; o modo upstream amostra os servidores abaixo",
+      "upstreams": "Separe com espaços ou vírgulas; porta 123 quando omitida",
+      "upstreamPoll": "Segundos entre consultas ao mesmo servidor",
+      "stratum": "1 a %{max}; no modo upstream anuncia um nível abaixo do servidor amostrado",
+      "referenceId": "Até quatro caracteres imprimíveis",
+      "precision": "%{min} a %{max}; menor é mais fino",
+      "localClock": "Declarar este dispositivo como fonte de hora",
+      "noNts": "Amostra os upstreams e valida cada resposta; o relógio do sistema nunca é alterado",
+      "rateLimit": "1 a %{max} requisições por segundo por endereço de cliente",
+      "burst": "1 a %{max} requisições admitidas de uma vez",
+      "rootDistance": "Respostas com distância raiz acima disso são recusadas",
+      "rootDistanceLimit": "1 a %{max} ms",
+      "maxOffset": "1 a %{max} ms; acima disso o upstream é falso",
+      "dispersion": "1 a %{max} ms; upstreams mais divergentes são descartados",
+      "unsynchronized": "Sem amostra validada, o servidor responde \"não sincronizado\" ou fica em silêncio"
+    },
+    "error": {
+      "stratum": "O estrato deve ser 1-%{max}",
+      "precision": "A precisão deve ser %{min} a %{max}",
+      "referenceId": "Use no máximo quatro caracteres imprimíveis",
+      "rateLimit": "Use 1 a %{max} requisições por segundo",
+      "burst": "Use uma rajada de 1 a %{max}",
+      "rootDistance": "Use 1 a %{max} ms",
+      "maxOffset": "Use 1 a %{max} ms",
+      "dispersion": "Use 1 a %{max} ms",
+      "upstreams": "Adicione ao menos um servidor upstream",
+      "upstreamCount": "Use no máximo %{max} servidores upstream",
+      "upstreamEntry": "Cada upstream deve ser host ou host:porta",
+      "upstreamPoll": "Os intervalos devem ser %{min}-%{max} s, máx. pelo menos o mín.",
+      "upstreamTimeout": "O tempo limite deve ser %{min}-%{max} ms"
+    },
+    "option": {
+      "local": "Relógio local",
+      "upstream": "Servidores upstream",
+      "answer": "Responder como não sincronizado",
+      "drop": "Descartar a requisição"
+    }
+  },
     "hostScan": {
       "title": "Varredura de rede",
       "panel": {

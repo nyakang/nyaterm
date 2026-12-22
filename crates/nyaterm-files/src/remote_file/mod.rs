@@ -387,6 +387,14 @@ impl RemoteFileService {
         if let Some(backend) = *selected {
             return Ok(backend);
         }
+        // A file-only SSH session has no shell at all: probing a shell backend
+        // would surface the restricted account's rejection in place of the file
+        // manager, so the SFTP subsystem is the only candidate.
+        if self.config.runtime_mode == nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp {
+            self.probe(RemoteFileBackendKind::Sftp)?;
+            *selected = Some(RemoteFileBackendKind::Sftp);
+            return Ok(RemoteFileBackendKind::Sftp);
+        }
 
         let endpoint_key = self.endpoint_key();
         let cached = self.preference_store.as_ref().and_then(|store| {
@@ -624,8 +632,26 @@ impl RemoteFileService {
 
     pub fn home_dir(&self) -> anyhow::Result<String> {
         let backend = self.backend()?;
-        let output = self.shell(backend).exec_ok("printf '%s' \"$HOME\"", None)?;
-        Ok(String::from_utf8(output)?.trim().to_string())
+        if backend == RemoteFileBackendKind::Sftp {
+            // SFTP-only accounts frequently run a restricted shell that fails
+            // every command with its own message, so the login directory comes
+            // from the server's REALPATH instead of `$HOME`.
+            return match self.sftp()?.canonicalize_path(".") {
+                Ok(dir) if !dir.trim().is_empty() => Ok(dir),
+                Ok(_) => Ok("/".to_string()),
+                Err(error) => {
+                    tracing::warn!(%error, "SFTP home directory is unknown; starting at /");
+                    Ok("/".to_string())
+                }
+            };
+        }
+        match self.shell(backend).exec_ok("printf '%s' \"$HOME\"", None) {
+            Ok(output) => Ok(String::from_utf8(output)?.trim().to_string()),
+            // A server without a command channel (file-only SSH server) still
+            // has a root, and its SFTP root is the only start we can know.
+            Err(error) if error.is::<shell::CommandChannelRefused>() => Ok("/".to_string()),
+            Err(error) => Err(error),
+        }
     }
 
     pub fn list_dir(&self, path: impl AsRef<str>) -> anyhow::Result<Vec<SftpFileEntry>> {

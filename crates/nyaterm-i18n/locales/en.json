@@ -1412,6 +1412,7 @@
     "testConnectionSshOk": "SSH authentication succeeded.",
     "testConnectionTcpOk": "TCP connection succeeded. Authentication was not tested.",
     "testConnectionFtpOk": "FTP authentication succeeded.",
+    "testConnectionSftpOk": "SFTP file access succeeded.",
     "testConnectionTelnetOk": "Telnet authentication succeeded.",
     "testConnectionSshAuthenticationFailed": "SSH authentication failed.",
     "testConnectionTelnetAuthenticationFailed": "Telnet authentication failed.",
@@ -1754,6 +1755,8 @@
     "shellPathSelectionCancelled": "Shell path selection cancelled.",
     "sftpAdvanced": "Remote files",
     "sftpAdvancedDesc": "Controls the SSH file browser and how terminal directories are tracked.",
+    "sftpInitialDirectory": "Remote startup folder",
+    "sftpLocalInitialDirectory": "Local startup folder",
     "sftpCompatibilityMode": "Compatibility mode",
     "sftpCwdFollowMode": "Directory tracking",
     "sftpCwdFollowOff": "Off",
@@ -2518,6 +2521,154 @@
     "ungroupedConnections": "Ungrouped"
   },
   "networktools": {
+    "ssh": {
+      "title": "SSH / SFTP Server",
+      "shortName": "SSH",
+      "description": "Serve a shell session and a jailed SFTP folder over SSH",
+      "section": {
+        "login": "Login",
+        "capabilities": "Capabilities"
+      },
+      "field": {
+        "username": "Username",
+        "password": "Password",
+        "authorizedKeys": "Authorized keys file",
+        "shellProgram": "Shell program",
+        "allowShell": "Allow interactive shell",
+        "allowSftp": "Allow SFTP",
+        "idleTimeout": "Idle timeout (seconds)",
+        "connections": "Max connections",
+        "keepalive": "Keepalive interval (seconds)",
+        "authAttempts": "Authentication attempts",
+        "hostKey": "Host key"
+      },
+      "hint": {
+        "username": "The only account a client may log in as",
+        "password": "Leave empty to keep the stored password",
+        "passwordUnset": "No password set",
+        "passwordStored": "Password stored",
+        "authorizedKeys": "Optional OpenSSH authorized_keys file for key login",
+        "shell": "A shell session runs a local terminal on this device",
+        "sftp": "File access stays inside the shared directory",
+        "hostKey": "Fingerprint clients are asked to verify",
+        "firewall": "Port 22 usually needs administrator rights and may already belong to the system SSH server"
+      },
+      "error": {
+        "capability": "Enable the interactive shell or SFTP, otherwise nobody can use the service",
+        "timeout": "I/O timeout must be 1-255 seconds",
+        "idleTimeout": "Idle timeout must be at least 1 second",
+        "maxConnections": "Use 1 to %{max} connections",
+        "keepalive": "Keepalive must be 0-3600 seconds",
+        "authAttempts": "Use 1 to 10 authentication attempts",
+        "login": "Set a username and password, or an authorized keys file",
+        "rootDirRequired": "SFTP needs a shared directory"
+      }
+    },
+    "telnet": {
+      "title": "Telnet Server",
+      "shortName": "Telnet",
+      "description": "Serve an interactive shell over a plain Telnet connection",
+      "section": {
+        "login": "Login",
+        "shell": "Shell"
+      },
+      "field": {
+        "username": "Username",
+        "password": "Password",
+        "allowAnonymous": "Allow anonymous access",
+        "shellProgram": "Shell program",
+        "term": "Terminal type",
+        "idleTimeout": "Idle timeout (seconds)",
+        "connections": "Max connections",
+        "keepalive": "Keepalive interval (seconds)",
+        "authAttempts": "Login attempts"
+      },
+      "hint": {
+        "plaintext": "Telnet is sent in the clear. Use it on loopback or a trusted network only.",
+        "username": "The only account a client may log in as",
+        "password": "Leave empty to keep the stored password",
+        "passwordUnset": "No password set",
+        "passwordStored": "Password stored",
+        "allowAnonymous": "Skip the login prompt. Only offered on loopback.",
+        "workingDir": "Shell directory; empty uses your home directory",
+        "shell": "A session runs a local shell on this device",
+        "term": "Used when the client does not report its own terminal type",
+        "port": "Port 23 usually needs administrator rights and may already be in use"
+      },
+      "error": {
+        "idleTimeout": "Idle timeout must be at least 1 second",
+        "maxConnections": "Use 1 to %{max} connections",
+        "keepalive": "Keepalive must be 0-3600 seconds",
+        "authAttempts": "Use 1 to 10 login attempts",
+        "login": "Set a username and password before starting",
+        "anonymousLoopback": "Anonymous access is only allowed on a loopback address"
+      }
+    },
+    "ntp":   {
+    "title": "NTP Server",
+    "shortName": "NTP",
+    "description": "Answer SNTP time requests from the local clock or from validated upstreams",
+    "section": {
+      "sync": "Time source",
+      "advertisement": "Advertised reference",
+      "validation": "Upstream checks"
+    },
+    "field": {
+      "syncMode": "Sync source",
+      "upstreams": "Upstream servers",
+      "upstreamMinPoll": "Min poll (s)",
+      "upstreamMaxPoll": "Max poll (s)",
+      "upstreamTimeout": "Timeout (ms)",
+      "stratum": "Stratum",
+      "referenceId": "Reference ID",
+      "precision": "Precision (log2 s)",
+      "rateLimit": "Requests per second",
+      "burst": "Burst",
+      "rootDistance": "Max root distance (ms)",
+      "maxOffset": "Max offset (ms)",
+      "dispersion": "Max dispersion (ms)",
+      "unsynchronized": "When not synchronized"
+    },
+    "hint": {
+      "port": "Port 123 usually needs administrator rights and may already be in use",
+      "syncMode": "A local clock needs no network; upstream mode samples the servers below",
+      "upstreams": "Separate with spaces or commas; port 123 when omitted",
+      "upstreamPoll": "Seconds between polls of the same server",
+      "stratum": "1 to %{max}; upstream answers advertise one level below the sampled server",
+      "referenceId": "Up to four printable characters",
+      "precision": "%{min} to %{max}; lower is finer",
+      "localClock": "Declare this device as the time source",
+      "noNts": "Sample servers and validate every reply; the system clock is never changed",
+      "rateLimit": "1 to %{max} requests per second from one client address",
+      "burst": "1 to %{max} requests admitted at once",
+      "rootDistance": "Answers whose root distance exceeds this are refused",
+      "rootDistanceLimit": "1 to %{max} ms",
+      "maxOffset": "1 to %{max} ms; larger offsets are treated as falsetickers",
+      "dispersion": "1 to %{max} ms; upstreams that disagree more are dropped",
+      "unsynchronized": "Without a validated sample the server either answers \"not synchronized\" or stays silent"
+    },
+    "error": {
+      "stratum": "Stratum must be 1-%{max}",
+      "precision": "Precision must be %{min} to %{max}",
+      "referenceId": "Use at most four printable characters",
+      "rateLimit": "Use 1 to %{max} requests per second",
+      "burst": "Use a burst of 1 to %{max}",
+      "rootDistance": "Use 1 to %{max} ms",
+      "maxOffset": "Use 1 to %{max} ms",
+      "dispersion": "Use 1 to %{max} ms",
+      "upstreams": "Add at least one upstream server",
+      "upstreamCount": "Use at most %{max} upstream servers",
+      "upstreamEntry": "Each upstream must be host or host:port",
+      "upstreamPoll": "Poll intervals must be %{min}-%{max} seconds, max at least min",
+      "upstreamTimeout": "Timeout must be %{min}-%{max} ms"
+    },
+    "option": {
+      "local": "Local clock",
+      "upstream": "Upstream servers",
+      "answer": "Answer as unsynchronized",
+      "drop": "Drop the request"
+    }
+  },
     "hostScan": {
       "title": "Network Scan",
       "panel": {

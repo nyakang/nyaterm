@@ -10,12 +10,20 @@ pub(super) fn build(editor: &ConnectionEditorState) -> Option<ConnectionAuth> {
         // shares this arm instead of dropping both on save. Its only modes are
         // `password` and `none`; the arms below filter the rest out by kind.
         ConnectionKindTab::Ssh
+        | ConnectionKindTab::Sftp
         | ConnectionKindTab::Telnet
         | ConnectionKindTab::Rdp
         | ConnectionKindTab::Vnc
         | ConnectionKindTab::Spice
         | ConnectionKindTab::Ftp
         | ConnectionKindTab::Browser => {
+            // The SFTP connection type authenticates through the SSH transport,
+            // so it keeps the same method choices and the same retained
+            // credentials as SSH; only its file-only session differs.
+            let ssh_credentials = matches!(
+                editor.kind,
+                ConnectionKindTab::Ssh | ConnectionKindTab::Sftp
+            );
             // Whitespace is part of the secret, including at either end.
             let entered_password = editor.password.clone();
             let existing = editor.existing_password.clone();
@@ -27,9 +35,9 @@ pub(super) fn build(editor: &ConnectionEditorState) -> Option<ConnectionAuth> {
                 };
             let mode = match active_mode {
                 "password" => "password".to_string(),
-                "agent" if editor.kind == ConnectionKindTab::Ssh => "agent".to_string(),
+                "agent" if ssh_credentials => "agent".to_string(),
                 "key"
-                    if editor.kind == ConnectionKindTab::Ssh
+                    if ssh_credentials
                         && editor
                             .key_id
                             .as_deref()
@@ -40,7 +48,7 @@ pub(super) fn build(editor: &ConnectionEditorState) -> Option<ConnectionAuth> {
                 _ => "none".to_string(),
             };
             // SSH authentication tabs choose what to use, not what to retain.
-            let retain_ssh_credentials = editor.kind == ConnectionKindTab::Ssh;
+            let retain_ssh_credentials = ssh_credentials;
             let (password, has_password) = if (mode == "password" || retain_ssh_credentials)
                 && editor.password_source == ConnectionEditorPasswordSource::Direct
             {
@@ -59,25 +67,12 @@ pub(super) fn build(editor: &ConnectionEditorState) -> Option<ConnectionAuth> {
                 (None, false)
             };
             Some(ConnectionAuth {
-                account_id: matches!(
-                    editor.kind,
-                    ConnectionKindTab::Et
-                        | ConnectionKindTab::Mosh
-                        | ConnectionKindTab::Ssh
-                        | ConnectionKindTab::Telnet
-                        | ConnectionKindTab::Ftp
-                )
-                .then(|| editor.account_id.clone())
-                .flatten(),
-                password_source: matches!(
-                    editor.kind,
-                    ConnectionKindTab::Et
-                        | ConnectionKindTab::Mosh
-                        | ConnectionKindTab::Ssh
-                        | ConnectionKindTab::Telnet
-                        | ConnectionKindTab::Ftp
-                )
-                .then_some(
+                account_id: editor
+                    .kind
+                    .uses_account_identity()
+                    .then(|| editor.account_id.clone())
+                    .flatten(),
+                password_source: editor.kind.uses_account_identity().then_some(
                     if (mode == "password" || retain_ssh_credentials)
                         && editor.password_source == ConnectionEditorPasswordSource::Saved
                     {
@@ -86,20 +81,17 @@ pub(super) fn build(editor: &ConnectionEditorState) -> Option<ConnectionAuth> {
                         nyaterm_core::models::credentials::ConnectionPasswordSource::Connection
                     },
                 ),
+                // An account-identity protocol keeps its reference in
+                // `account_id`; the legacy slot survives only for a record that
+                // had no explicit account, which restore preserves one-to-one.
                 password_id: (mode == "password" || retain_ssh_credentials)
                     .then(|| editor.password_id.clone())
                     .flatten(),
-                username_source: (matches!(
-                    editor.kind,
-                    ConnectionKindTab::Et
-                        | ConnectionKindTab::Mosh
-                        | ConnectionKindTab::Ssh
-                        | ConnectionKindTab::Telnet
-                        | ConnectionKindTab::Ftp
-                ) && editor
-                    .account_id
-                    .as_ref()
-                    .is_some_and(|id| !id.trim().is_empty())
+                username_source: (editor.kind.uses_account_identity()
+                    && editor
+                        .account_id
+                        .as_ref()
+                        .is_some_and(|id| !id.trim().is_empty())
                     && editor.username_source
                         == nyaterm_core::ConnectionUsernameSource::Connection)
                     .then_some(nyaterm_core::ConnectionUsernameSource::Connection),

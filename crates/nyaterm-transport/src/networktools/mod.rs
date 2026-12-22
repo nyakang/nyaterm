@@ -7,12 +7,16 @@
 //! snapshots; it never calls into a session thread.
 
 pub mod event;
-mod ftp;
+pub(crate) mod ftp;
 mod http;
+mod ntp;
 pub mod registry;
 pub mod runtime;
+mod shell_child;
 mod socket;
+mod ssh;
 pub mod status;
+mod telnet;
 mod tftp;
 
 pub use event::{NetworkToolEvent, TransferDirection, TransferOutcome};

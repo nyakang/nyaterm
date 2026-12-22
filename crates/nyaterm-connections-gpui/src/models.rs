@@ -12,15 +12,37 @@ pub enum ConnectionKindTab {
     Spice,
     Adb,
     Ftp,
+    Sftp,
     Browser,
 }
 
 impl ConnectionKindTab {
     pub fn is_ssh_backed(self) -> bool {
-        matches!(self, Self::Ssh | Self::Mosh | Self::Et)
+        matches!(self, Self::Ssh | Self::Mosh | Self::Et | Self::Sftp)
     }
-    pub const ALL: [Self; 12] = [
+
+    /// Protocols whose saved-account link supplies both the identity (username)
+    /// and the password, so their form draws the account picker and keeps every
+    /// account reference in `account_id`.
+    ///
+    /// The desktop editor must ask this instead of repeating a kind list: FTP
+    /// was added to the save and start paths but missed by several hand-written
+    /// `matches!` lists, which made a selected account unreadable in its form.
+    pub fn uses_account_identity(self) -> bool {
+        matches!(
+            self,
+            Self::Et | Self::Mosh | Self::Ssh | Self::Telnet | Self::Ftp | Self::Sftp
+        )
+    }
+
+    /// Protocols whose saved-password link supplies only the secret; the
+    /// identity stays on the connection and `password_id` holds the reference.
+    pub fn uses_saved_password_only(self) -> bool {
+        matches!(self, Self::Rdp | Self::Vnc | Self::Spice | Self::Browser)
+    }
+    pub const ALL: [Self; 13] = [
         Self::Ssh,
+        Self::Sftp,
         Self::Mosh,
         Self::Et,
         Self::Local,
@@ -47,6 +69,7 @@ impl ConnectionKindTab {
             Self::Spice => "spice",
             Self::Adb => "adb",
             Self::Ftp => "ftp",
+            Self::Sftp => "sftp",
             Self::Browser => "browser",
         }
     }
@@ -105,6 +128,7 @@ impl ConnectionKindTab {
             Self::Spice => "SPICE",
             Self::Adb => "ADB",
             Self::Ftp => "FTP",
+            Self::Sftp => "SFTP",
             Self::Browser => "Browser",
         }
     }
@@ -126,6 +150,7 @@ impl ConnectionKindTab {
             nyaterm_core::ConnectionType::Spice { .. } => Self::Spice,
             nyaterm_core::ConnectionType::Adb { .. } => Self::Adb,
             nyaterm_core::ConnectionType::Ftp { .. } => Self::Ftp,
+            nyaterm_core::ConnectionType::Sftp { .. } => Self::Sftp,
             nyaterm_core::ConnectionType::Browser { .. } => Self::Browser,
         }
     }
@@ -144,6 +169,7 @@ impl ConnectionKindTab {
             Self::Spice => ConnectionBatchKind::Spice,
             Self::Adb => ConnectionBatchKind::Adb,
             Self::Ftp => ConnectionBatchKind::Ftp,
+            Self::Sftp => ConnectionBatchKind::Sftp,
             Self::Browser => ConnectionBatchKind::Browser,
         }
     }
@@ -164,6 +190,7 @@ impl ConnectionKindTab {
             ConnectionBatchKind::Spice => Self::Spice,
             ConnectionBatchKind::Adb => Self::Adb,
             ConnectionBatchKind::Ftp => Self::Ftp,
+            ConnectionBatchKind::Sftp => Self::Sftp,
             ConnectionBatchKind::Browser => Self::Browser,
         }
     }
@@ -187,12 +214,13 @@ mod connection_type_layout_tests {
             [
                 ConnectionKindTab::Ftp,
                 ConnectionKindTab::Local,
+                // A type the stored layout never named keeps catalog order and
+                // lands after every named type.
+                ConnectionKindTab::Sftp,
                 ConnectionKindTab::Mosh,
                 ConnectionKindTab::Et,
                 ConnectionKindTab::Rdp,
                 ConnectionKindTab::Spice,
-                // Not named by the stored layout, so it keeps the catalog order
-                // and lands last.
                 ConnectionKindTab::Browser
             ]
         );
@@ -207,6 +235,7 @@ mod connection_type_layout_tests {
                 ConnectionKindTab::Vnc,
                 ConnectionKindTab::Ssh,
                 ConnectionKindTab::Local,
+                ConnectionKindTab::Sftp,
                 ConnectionKindTab::Mosh,
                 ConnectionKindTab::Et,
                 ConnectionKindTab::Rdp,
@@ -239,6 +268,43 @@ mod connection_type_layout_tests {
             ConnectionEditorSection::for_kind(ConnectionKindTab::Browser, true),
             &[ConnectionEditorSection::Basic]
         );
+    }
+}
+
+#[cfg(test)]
+mod account_identity_tests {
+    use super::ConnectionKindTab;
+
+    #[test]
+    fn account_identity_covers_every_protocol_whose_account_supplies_the_password() {
+        for kind in [
+            ConnectionKindTab::Et,
+            ConnectionKindTab::Mosh,
+            ConnectionKindTab::Ssh,
+            ConnectionKindTab::Telnet,
+            ConnectionKindTab::Ftp,
+        ] {
+            assert!(kind.uses_account_identity(), "{kind:?}");
+            assert!(!kind.uses_saved_password_only(), "{kind:?}");
+        }
+        for kind in [
+            ConnectionKindTab::Rdp,
+            ConnectionKindTab::Vnc,
+            ConnectionKindTab::Spice,
+            ConnectionKindTab::Browser,
+        ] {
+            assert!(kind.uses_saved_password_only(), "{kind:?}");
+            assert!(!kind.uses_account_identity(), "{kind:?}");
+        }
+        // Local, Serial and ADB have neither identity nor saved-password links.
+        for kind in [
+            ConnectionKindTab::Local,
+            ConnectionKindTab::Serial,
+            ConnectionKindTab::Adb,
+        ] {
+            assert!(!kind.uses_account_identity(), "{kind:?}");
+            assert!(!kind.uses_saved_password_only(), "{kind:?}");
+        }
     }
 }
 
@@ -321,6 +387,11 @@ impl ConnectionEditorSection {
             ConnectionKindTab::Serial => &[Self::Basic, Self::Terminal],
             ConnectionKindTab::Local => &[Self::Basic, Self::Terminal, Self::PostLogin],
             ConnectionKindTab::Ftp => &[Self::Basic, Self::Charset, Self::Advanced],
+            // An SFTP connection is an SSH file session: identity and routing
+            // on the basic/network pages, transfer tuning on its own page, and
+            // the shared algorithm policy. There is no terminal, forwarding or
+            // post-login surface because the start path never opens a shell.
+            ConnectionKindTab::Sftp => &[Self::Basic, Self::Network, Self::Sftp, Self::Algorithms],
             // A browser connection is an address, an optional account and the
             // choice of where it opens. The network page holds the one routing
             // decision it shares with the other connection types: which proxy

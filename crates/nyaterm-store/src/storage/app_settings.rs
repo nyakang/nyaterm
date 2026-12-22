@@ -2562,16 +2562,25 @@ impl ConnectionStore {
         };
         let mut seen = std::collections::HashSet::new();
         for (kind, settings) in settings {
-            if !seen.insert(kind)
-                || !settings.is_object()
-                || settings.get("type").and_then(serde_json::Value::as_str) != Some(kind.as_str())
-            {
+            if !seen.insert(kind) || !settings.is_object() {
                 return Err(StorageError::InvalidData(
                     "invalid or duplicate default session protocol".into(),
                 ));
             }
+            // The catalog key is the connection-kind id (`local`), not the
+            // serde discriminator (`local_terminal`), so the decoded protocol
+            // decides ownership instead of the raw `type` string.
             let mut updated: nyaterm_core::SavedConnection =
-                serde_json::from_value(settings.clone())?;
+                serde_json::from_value(settings.clone()).map_err(|_| {
+                    StorageError::InvalidData(
+                        "invalid or duplicate default session protocol".into(),
+                    )
+                })?;
+            if updated.protocol_id() != kind.as_str() {
+                return Err(StorageError::InvalidData(
+                    "invalid or duplicate default session protocol".into(),
+                ));
+            }
             if let Some(previous) = entry.get(kind) {
                 let previous: nyaterm_core::SavedConnection =
                     serde_json::from_value(previous.clone())?;

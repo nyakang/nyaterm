@@ -288,6 +288,7 @@ fn item_endpoint(item: &QuickSwitchItem) -> Option<(&str, u16)> {
             ConnectionType::Et { host, port, .. }
             | ConnectionType::Mosh { host, port, .. }
             | ConnectionType::Ssh { host, port, .. }
+            | ConnectionType::Sftp { host, port, .. }
             | ConnectionType::Telnet { host, port, .. }
             | ConnectionType::Rdp { host, port, .. }
             | ConnectionType::Vnc { host, port, .. }

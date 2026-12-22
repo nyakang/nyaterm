@@ -238,6 +238,7 @@ pub fn format_asset_address(connection: &SavedConnection, labels: &AssetDisplayL
         | ConnectionType::Telnet { host, .. }
         | ConnectionType::Rdp { host, .. }
         | ConnectionType::Ftp { host, .. }
+        | ConnectionType::Sftp { host, .. }
         | ConnectionType::Vnc { host, .. } => {
             let host = text(host);
             if host.is_empty() {
@@ -274,6 +275,7 @@ pub fn get_asset_port(connection: &SavedConnection) -> Option<u16> {
         | ConnectionType::Telnet { port, .. }
         | ConnectionType::Rdp { port, .. }
         | ConnectionType::Ftp { port, .. }
+        | ConnectionType::Sftp { port, .. }
         | ConnectionType::Vnc { port, .. } => (*port > 0).then_some(*port),
         ConnectionType::Browser { url, .. } => crate::browser::browser_url_port(&text(url)),
         ConnectionType::Adb { .. }
@@ -516,6 +518,12 @@ fn connection_address_fields(connection: &SavedConnection) -> Vec<String> {
             ..
         }
         | ConnectionType::Ftp {
+            host,
+            port,
+            username,
+            ..
+        }
+        | ConnectionType::Sftp {
             host,
             port,
             username,
