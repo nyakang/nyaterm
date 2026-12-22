@@ -18,6 +18,10 @@ inputs:
     description: Save the cache even when the job fails
     required: false
     default: 'false'
+  cache-targets:
+    description: Cache Cargo target artifacts as well as registry and git dependencies on hosted runners
+    required: false
+    default: 'true'
   sccache:
     description: Install sccache on GitHub-hosted runners and use the GitHub Actions cache
     required: false
@@ -56,6 +60,10 @@ runs:
         toolchain: ${{ steps.toolchain.outputs.version }}
         components: ${{ inputs.components }}
         targets: ${{ inputs.targets }}
+    - name: Record Rust toolchain for self-hosted verification
+      if: runner.environment == 'self-hosted' && runner.os == 'Linux'
+      shell: bash
+      run: echo "NYATERM_RUST_TOOLCHAIN_VERSION=${{ steps.toolchain.outputs.version }}" >> "$GITHUB_ENV"
 
     # GNU BFD can spend minutes on one core linking the desktop test binaries.
     # install-linux-deps supplies lld before any Linux build starts.
@@ -83,35 +91,50 @@ runs:
         CACHE_KEY: ${{ inputs.cache-key || github.job }}
         CACHE_TARGETS: ${{ inputs.targets }}
       run: |
-        set -euo pipefail
-        runner_key="runner-${RUNNER_NAME//[^a-zA-Z0-9._-]/_}"
-        cache_scope="${CACHE_KEY}-${CACHE_TARGETS:-host}"
-        cache_scope="build-${cache_scope//[^a-zA-Z0-9._-]/_}"
-        target_dir="$HOME/.cache/nyaterm-ci/$GITHUB_REPOSITORY/$runner_key/$RUNNER_OS-$RUNNER_ARCH/$cache_scope/target"
-        mkdir -p "$target_dir"
-        echo "CARGO_TARGET_DIR=$target_dir" >> "$GITHUB_ENV"
+        bash scripts/ci/cargo-cache.sh configure-local
 
-    - name: Install sccache
-      if: inputs.sccache == 'true' && runner.environment != 'self-hosted'
-      uses: mozilla-actions/sccache-action@v0.0.11
-
-    - name: Route rustc through sccache
-      if: inputs.sccache == 'true' && runner.environment != 'self-hosted'
-      shell: bash
-      run: |
-        echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
-        echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
-
-    # The workspace pins a dozen git dependencies, so ~/.cargo/git matters as much
-    # as the registry here.
+    # Let rust-cache hash the compiler flags and manifests itself. Configure the
+    # wrapper afterwards so its installation path does not fragment target caches.
     - name: Restore Cargo cache
+      id: cargo-cache
       if: runner.environment != 'self-hosted'
+      continue-on-error: true
       uses: Swatinem/rust-cache@v2
       with:
         key: ${{ steps.toolchain.outputs.version }}-${{ inputs.targets }}-${{ inputs.cache-key }}
+        cache-targets: ${{ inputs.cache-targets }}
         cache-on-failure: ${{ inputs.cache-on-failure }}
         save-if: >-
           ${{ inputs.save-cache == 'always'
           || (inputs.save-cache == 'auto'
           && (github.ref == 'refs/heads/main'
-          || github.ref == 'refs/heads/migration/gpui')) }}
+          || github.ref == 'refs/heads/migration/gpui'
+          || github.ref == 'refs/heads/migration/standalone-gpui')) }}
+
+    - name: Install sccache
+      id: sccache
+      if: inputs.sccache == 'true' && runner.environment != 'self-hosted'
+      continue-on-error: true
+      uses: mozilla-actions/sccache-action@v0.0.11
+
+    - name: Route rustc through sccache
+      if: inputs.sccache == 'true' && runner.environment != 'self-hosted' && steps.sccache.outcome == 'success'
+      shell: bash
+      run: |
+        echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+        echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+        echo "SCCACHE_BASEDIRS=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+        echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1" >> "$GITHUB_ENV"
+
+    - name: Report restored Cargo cache
+      continue-on-error: true
+      shell: bash
+      env:
+        NYATERM_CACHE_KEY: ${{ steps.toolchain.outputs.version }}-${{ inputs.targets }}-${{ inputs.cache-key }}
+        NYATERM_CACHE_HIT: ${{ steps.cargo-cache.outputs.cache-hit }}
+        NYATERM_CACHE_RESTORE: ${{ steps.cargo-cache.outcome }}
+        NYATERM_CACHE_TARGETS: ${{ inputs.cache-targets }}
+        NYATERM_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      run: |
+        echo "NYATERM_CACHE_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        bash scripts/ci/cargo-cache.sh report restored

@@ -213,11 +213,11 @@ fn a_validated_upstream_shifts_the_served_time() {
     let deadline = Instant::now() + WAIT;
     let mut synchronized = None;
     while Instant::now() < deadline {
-        if let Some(reply) = query(&socket, address) {
-            if reply.leap == 0 {
-                synchronized = Some(reply);
-                break;
-            }
+        if let Some(reply) = query(&socket, address)
+            && reply.leap == 0
+        {
+            synchronized = Some(reply);
+            break;
         }
     }
     let reply = synchronized.expect("the sampler synchronizes within the wait");

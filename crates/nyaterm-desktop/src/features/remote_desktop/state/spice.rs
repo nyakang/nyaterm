@@ -112,8 +112,10 @@ mod tests {
     #[test]
     fn first_capability_snapshot_marks_mouse_mode_ready_without_a_transition() {
         let mut state = SpiceViewState::default();
-        let mut capabilities = SpiceCapabilities::default();
-        capabilities.mouse_mode = SpiceMouseMode::Absolute;
+        let capabilities = SpiceCapabilities {
+            mouse_mode: SpiceMouseMode::Absolute,
+            ..Default::default()
+        };
 
         assert!(!state.apply_capabilities(capabilities.clone()));
         assert!(state.capabilities_ready);
@@ -125,8 +127,10 @@ mod tests {
         let mut state = SpiceViewState::default();
         assert!(!state.apply_capabilities(SpiceCapabilities::default()));
 
-        let mut capabilities = SpiceCapabilities::default();
-        capabilities.mouse_mode = SpiceMouseMode::Absolute;
+        let capabilities = SpiceCapabilities {
+            mouse_mode: SpiceMouseMode::Absolute,
+            ..Default::default()
+        };
         assert!(state.apply_capabilities(capabilities));
     }
 }

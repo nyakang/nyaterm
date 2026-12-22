@@ -135,9 +135,7 @@ where
                                 if !send(out, b"\r\nPassword: ").await {
                                     return Outcome::Closed;
                                 }
-                            } else if !send(out, INCORRECT).await {
-                                return Outcome::Closed;
-                            } else if !prompt_again(out).await {
+                            } else if !send(out, INCORRECT).await || !prompt_again(out).await {
                                 return Outcome::Closed;
                             }
                             continue;

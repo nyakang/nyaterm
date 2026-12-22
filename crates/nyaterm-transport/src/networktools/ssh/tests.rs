@@ -34,6 +34,10 @@ struct Listener {
 }
 
 fn start_listener(allow_shell: bool) -> Listener {
+    configured_listener(allow_shell, false, false)
+}
+
+fn configured_listener(allow_shell: bool, allow_upload: bool, allow_overwrite: bool) -> Listener {
     let directory = tempfile::tempdir().expect("temp dir");
     std::fs::write(directory.path().join("hello.txt"), b"hi").expect("seed file");
     std::fs::create_dir(directory.path().join("docs")).expect("seed directory");
@@ -44,6 +48,8 @@ fn start_listener(allow_shell: bool) -> Listener {
         root_dir: directory.path().display().to_string(),
         username: "nyaterm".into(),
         allow_shell,
+        allow_upload,
+        allow_overwrite,
         allow_sftp: true,
         host_key_path: directory
             .path()
@@ -288,4 +294,99 @@ async fn a_rejected_probe_does_not_stall_the_connection() {
         elapsed < Duration::from_millis(600),
         "rejected probe took {elapsed:?}"
     );
+}
+
+#[tokio::test]
+async fn sftp_respects_exclusive_creation_and_overwrite_policy() {
+    use russh_sftp::protocol::OpenFlags;
+    for overwrite in [false, true] {
+        let listener = configured_listener(false, true, overwrite);
+        let handle = connect(listener.port).await;
+        let (sftp, _) = open_sftp(&handle).await;
+        let flags = OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::EXCLUDE;
+        assert!(sftp.open_with_flags("hello.txt", flags).await.is_err());
+        sftp.write("new.txt", b"new").await.unwrap();
+        assert_eq!(sftp.rename("new.txt", "hello.txt").await.is_ok(), overwrite);
+        let expected = if overwrite {
+            b"new".as_slice()
+        } else {
+            b"hi".as_slice()
+        };
+        assert_eq!(sftp.read("hello.txt").await.unwrap(), expected);
+        // Send the extension directly even when it is not advertised.
+        let channel = handle.channel_open_session().await.unwrap();
+        channel.request_subsystem(true, "sftp").await.unwrap();
+        let raw = russh_sftp::client::RawSftpSession::new(channel.into_stream());
+        raw.init().await.unwrap();
+        sftp.write("another.txt", b"replacement").await.unwrap();
+        assert_eq!(
+            raw.posix_rename("another.txt", "hello.txt").await.is_ok(),
+            overwrite
+        );
+        assert_eq!(
+            sftp.read("hello.txt").await.unwrap(),
+            if overwrite { b"replacement" } else { expected }
+        );
+        assert_eq!(sftp.write("hello.txt", b"x").await.is_ok(), overwrite);
+        assert_eq!(
+            sftp.read("hello.txt").await.unwrap(),
+            if overwrite { b"x" } else { expected }
+        );
+    }
+}
+
+#[cfg(any(unix, windows))]
+#[tokio::test]
+async fn sftp_does_not_follow_external_links_for_data_or_attributes() {
+    use russh_sftp::protocol::FileAttributes;
+    let listener = configured_listener(false, true, true);
+    let outside = tempfile::tempdir().unwrap();
+    let file = outside.path().join("original");
+    std::fs::write(&file, b"unchanged").unwrap();
+    let link = listener._directory.path().join("link");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    #[cfg(windows)]
+    if let Err(e) = std::os::windows::fs::symlink_file(&file, &link) {
+        if e.raw_os_error() == Some(1314) {
+            return;
+        }
+        panic!("creating test link: {e}");
+    }
+    let handle = connect(listener.port).await;
+    let (sftp, _) = open_sftp(&handle).await;
+    assert!(sftp.metadata("link").await.is_err());
+    assert!(sftp.read("link").await.is_err());
+    assert!(sftp.write("link", b"replace").await.is_err());
+    assert!(
+        sftp.set_metadata(
+            "link",
+            FileAttributes {
+                size: Some(0),
+                ..FileAttributes::empty()
+            }
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(std::fs::read(file).unwrap(), b"unchanged");
+}
+
+#[tokio::test]
+async fn stopping_with_an_active_shell_releases_the_port() {
+    let listener = start_listener(true);
+    let handle = connect(listener.port).await;
+    let mut shell = open_shell(&handle).await;
+    assert_shell_alive(&mut shell).await;
+    let port = listener.port;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        drop(listener);
+        let _ = tx.send(());
+    });
+    tokio::time::timeout(Duration::from_secs(4), rx)
+        .await
+        .unwrap()
+        .unwrap();
+    let _rebound = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
 }

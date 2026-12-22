@@ -17,3 +17,7 @@ runs:
       # Invoked through `bash` rather than executed directly so the action does not
       # depend on the script's exec bit surviving checkout.
       run: bash "${{ github.action_path }}/../../../scripts/ci/install-linux-deps.sh"
+    - name: Verify self-hosted Linux runner
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: bash "${{ github.action_path }}/../../../scripts/ci/verify-linux-runner.sh"

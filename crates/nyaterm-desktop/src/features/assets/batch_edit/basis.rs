@@ -129,6 +129,12 @@ fn endpoint_values(config: &ConnectionType) -> Option<(&str, u16, &str)> {
             username,
             ..
         }
+        | ConnectionType::Sftp {
+            host,
+            port,
+            username,
+            ..
+        }
         | ConnectionType::Ssh {
             host,
             port,
@@ -196,6 +202,23 @@ pub(in crate::features) fn batch_field_in_kind(
     field: BatchFieldKey,
 ) -> bool {
     use ConnectionBatchKind::{LocalTerminal, Rdp, Serial, Ssh, Telnet, Vnc};
+    if kind == ConnectionBatchKind::Sftp {
+        use crate::models::ConnectionEditorSection;
+        return batch_field_in_kind(Ssh, field)
+            && matches!(
+                field.section(),
+                ConnectionEditorSection::Basic
+                    | ConnectionEditorSection::Network
+                    | ConnectionEditorSection::Algorithms
+                    | ConnectionEditorSection::Sftp
+            )
+            && !matches!(
+                field,
+                BatchFieldKey::SftpEnabled
+                    | BatchFieldKey::SftpCwdFollow
+                    | BatchFieldKey::SftpShellTimeout
+            );
+    }
     if kind == ConnectionBatchKind::Et {
         if matches!(
             field,
@@ -357,6 +380,10 @@ pub(in crate::features) fn batch_field_in_kind(
         BatchFieldKey::SshProfile
         | BatchFieldKey::TerminalType
         | BatchFieldKey::SshCompatibility => kind == Ssh,
+        BatchFieldKey::PostLoginEnabled
+        | BatchFieldKey::PostLoginInterpretEscapes
+        | BatchFieldKey::PostLoginCommand
+        | BatchFieldKey::PostLoginDelay => matches!(kind, Ssh | LocalTerminal),
         BatchFieldKey::SftpEnabled
         | BatchFieldKey::SftpCompatibility
         | BatchFieldKey::SftpCwdFollow
@@ -365,10 +392,6 @@ pub(in crate::features) fn batch_field_in_kind(
         | BatchFieldKey::SftpPipelineDepth
         | BatchFieldKey::X11
         | BatchFieldKey::AgentForwarding
-        | BatchFieldKey::PostLoginEnabled
-        | BatchFieldKey::PostLoginInterpretEscapes
-        | BatchFieldKey::PostLoginCommand
-        | BatchFieldKey::PostLoginDelay
         | BatchFieldKey::SshAlgorithmMode
         | BatchFieldKey::SshKex
         | BatchFieldKey::SshCiphers
@@ -417,6 +440,8 @@ pub(in crate::features) fn field_display_value(
     field: BatchFieldKey,
 ) -> Option<String> {
     let is_ssh = connection.config.is_ssh_backed();
+    let supports_post_login =
+        is_ssh || matches!(connection.config, ConnectionType::LocalTerminal { .. });
     match field {
         BatchFieldKey::EtServerPath => match &connection.config {
             ConnectionType::Et { et, .. } => Some(et.server_path.clone()),
@@ -639,6 +664,10 @@ pub(in crate::features) fn field_display_value(
                 auth_agent_endpoint,
                 ..
             }
+            | ConnectionType::Sftp {
+                auth_agent_endpoint,
+                ..
+            }
             | ConnectionType::Ssh {
                 auth_agent_endpoint,
                 ..
@@ -669,6 +698,10 @@ pub(in crate::features) fn field_display_value(
                 auth_agent_endpoint,
                 ..
             }
+            | ConnectionType::Sftp {
+                auth_agent_endpoint,
+                ..
+            }
             | ConnectionType::Ssh {
                 auth_agent_endpoint,
                 ..
@@ -684,6 +717,10 @@ pub(in crate::features) fn field_display_value(
                 ..
             }
             | ConnectionType::Mosh {
+                auth_agent_endpoint,
+                ..
+            }
+            | ConnectionType::Sftp {
                 auth_agent_endpoint,
                 ..
             }
@@ -1215,7 +1252,7 @@ pub(in crate::features) fn field_display_value(
             _ => None,
         },
         BatchFieldKey::PostLoginEnabled => {
-            if !is_ssh {
+            if !supports_post_login {
                 return None;
             }
             Some(bool_text(
@@ -1226,7 +1263,7 @@ pub(in crate::features) fn field_display_value(
             ))
         }
         BatchFieldKey::PostLoginInterpretEscapes => {
-            if !is_ssh {
+            if !supports_post_login {
                 return None;
             }
             Some(bool_text(
@@ -1237,7 +1274,7 @@ pub(in crate::features) fn field_display_value(
             ))
         }
         BatchFieldKey::PostLoginCommand => {
-            if !is_ssh {
+            if !supports_post_login {
                 return None;
             }
             Some(
@@ -1249,7 +1286,7 @@ pub(in crate::features) fn field_display_value(
             )
         }
         BatchFieldKey::PostLoginDelay => {
-            if !is_ssh {
+            if !supports_post_login {
                 return None;
             }
             Some(
@@ -1440,8 +1477,9 @@ pub(super) fn compute_batch_basis_indexed(
     (basis, values, bool_values)
 }
 
-pub(in crate::features) const BATCH_KINDS: [ConnectionBatchKind; 11] = [
+pub(in crate::features) const BATCH_KINDS: [ConnectionBatchKind; 12] = [
     ConnectionBatchKind::Ssh,
+    ConnectionBatchKind::Sftp,
     ConnectionBatchKind::Mosh,
     ConnectionBatchKind::Et,
     ConnectionBatchKind::Telnet,

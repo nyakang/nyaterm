@@ -563,7 +563,7 @@ impl ConnectionStore {
             interaction_allow_osc52_clipboard_write: json_bool(
                 &value,
                 &["interaction", "allow_osc52_clipboard_write"],
-                false,
+                true,
             ),
             interaction_right_click_paste: json_path(
                 &value,

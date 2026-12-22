@@ -1,18 +1,14 @@
 //! Shared state for one Telnet listener generation.
 //!
-//! Everything here is immutable after start up except the shutdown signal, so
-//! every accepted connection borrows the same settings, shell directory and
-//! event sink. Lifecycle events are queued and forwarded by one thread so an
-//! async worker never blocks on a busy UI channel.
+//! Events use nonblocking delivery. Registry snapshots remain authoritative.
 
-use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant};
 
 use nyaterm_core::models::networktools::TelnetSettings;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 use crate::networktools::event::NetworkToolEvent;
 use crate::networktools::registry::NetworkToolKind;
@@ -21,19 +17,19 @@ pub(super) struct TelnetContext {
     pub(super) settings: TelnetSettings,
     /// Working directory handed to every shell.
     pub(super) shell_dir: PathBuf,
-    pub(super) events: TelnetEventSink,
+    pub(super) events: SyncSender<NetworkToolEvent>,
     pub(super) generation: u64,
     /// Broadcasts listener shutdown to the accept loop and every session.
-    pub(super) shutdown: watch::Sender<bool>,
+    pub(super) shutdown: CancellationToken,
 }
 
 impl TelnetContext {
     pub(super) fn send(&self, event: NetworkToolEvent) {
-        self.events.send(event);
+        let _ = self.events.try_send(event);
     }
 
     pub(super) fn send_failed(&self, message: String) {
-        self.events.send(NetworkToolEvent::Failed {
+        let _ = self.events.try_send(NetworkToolEvent::Failed {
             kind: NetworkToolKind::Telnet,
             generation: self.generation,
             message,
@@ -42,35 +38,6 @@ impl TelnetContext {
 
     pub(super) fn idle_timeout(&self) -> Duration {
         Duration::from_secs(u64::from(self.settings.idle_timeout_secs))
-    }
-}
-
-/// A non-blocking publisher for lifecycle events; the forwarding thread owns
-/// the blocking send to the desktop.
-#[derive(Clone)]
-pub(super) struct TelnetEventSink {
-    sender: std::sync::mpsc::Sender<NetworkToolEvent>,
-}
-
-impl TelnetEventSink {
-    pub(super) fn new(target: SyncSender<NetworkToolEvent>) -> io::Result<Self> {
-        let (sender, receiver) = std::sync::mpsc::channel::<NetworkToolEvent>();
-        std::thread::Builder::new()
-            .name("nyaterm-networktools-telnet-events".to_string())
-            .spawn(move || {
-                for event in receiver {
-                    // A closed desktop channel ends forwarding; draining below
-                    // keeps producers from ever blocking.
-                    if target.send(event).is_err() {
-                        continue;
-                    }
-                }
-            })?;
-        Ok(Self { sender })
-    }
-
-    pub(super) fn send(&self, event: NetworkToolEvent) {
-        let _ = self.sender.send(event);
     }
 }
 

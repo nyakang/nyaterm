@@ -35,15 +35,21 @@ const BRAND_TITLE_END_MS: f32 = 1100.0;
 const BRAND_META_START_MS: f32 = 790.0;
 const BRAND_META_END_MS: f32 = 1170.0;
 
-const VIEWBOX_SIZE: f32 = 1024.0;
-const CAT_PIVOT_X: f32 = 512.0;
-const CAT_PIVOT_Y: f32 = 518.0;
-const LEFT_EYE_CX: f32 = 420.0;
-const RIGHT_EYE_CX: f32 = 604.0;
-const EYE_CY: f32 = 558.0;
-const EYE_RADIUS: f32 = 44.0;
+pub(in crate::icons::animated_logo) const VIEWBOX_SIZE: f32 = 1024.0;
+pub(in crate::icons::animated_logo) const CAT_PIVOT_X: f32 = 512.0;
+pub(in crate::icons::animated_logo) const CAT_PIVOT_Y: f32 = 518.0;
+pub(in crate::icons::animated_logo) const LEFT_EYE_CX: f32 = 420.0;
+pub(in crate::icons::animated_logo) const RIGHT_EYE_CX: f32 = 604.0;
+pub(in crate::icons::animated_logo) const EYE_CY: f32 = 558.0;
+pub(in crate::icons::animated_logo) const EYE_RADIUS: f32 = 44.0;
 const STROKE_WIDTH_VIEWBOX: f32 = 28.0;
-const ELLIPSE_KAPPA: f32 = 0.552_284_8;
+pub(in crate::icons::animated_logo) const ELLIPSE_KAPPA: f32 = 0.552_284_8;
+
+mod mascot;
+pub use mascot::{
+    CatEarPose, CatEyePose, CatMascotAnimation, CatMascotAnimationKind, CatMascotDeck,
+    CatMascotPlayback, CatMascotPose, NyaAnimatedLogoMark, build_mascot_fill_path,
+};
 
 /// Playback mode for [`NyaAnimatedAppIcon`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -495,7 +501,8 @@ fn paint_cat_mark(
     }
 }
 
-type LogoClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+pub(in crate::icons::animated_logo) type LogoClickHandler =
+    Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// Animated NyaTerm brand icon using the real `icons/logo.svg` silhouette and
 /// matching [`super::nyaterm_app_icon`]'s gradient tile and mark tint.
@@ -636,7 +643,7 @@ impl RenderOnce for NyaAnimatedAppIcon {
 }
 
 #[inline]
-fn window_progress(ms: f32, start_ms: f32, end_ms: f32) -> f32 {
+pub(in crate::icons::animated_logo) fn window_progress(ms: f32, start_ms: f32, end_ms: f32) -> f32 {
     if ms <= start_ms {
         0.0
     } else if ms >= end_ms {
@@ -647,23 +654,23 @@ fn window_progress(ms: f32, start_ms: f32, end_ms: f32) -> f32 {
 }
 
 #[inline]
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
+pub(in crate::icons::animated_logo) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
 #[inline]
-fn smoothstep_unit(t: f32) -> f32 {
+pub(in crate::icons::animated_logo) fn smoothstep_unit(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
 #[inline]
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+pub(in crate::icons::animated_logo) fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     smoothstep_unit(window_progress(x, edge0, edge1))
 }
 
 #[inline]
-fn ease_out_cubic(t: f32) -> f32 {
+pub(in crate::icons::animated_logo) fn ease_out_cubic(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     1.0 - (1.0 - t).powi(3)
 }
