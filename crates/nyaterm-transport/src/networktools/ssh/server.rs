@@ -71,6 +71,12 @@ impl SshServer {
         }
         let root = resolve_root(&settings)?;
         let shell_dir = resolve_shell_dir(&settings, root.as_deref());
+        let root = root
+            .map(|path| {
+                cap_std::fs::Dir::open_ambient_dir(path, cap_std::ambient_authority()).map(Arc::new)
+            })
+            .transpose()
+            .map_err(NetworkToolError::Io)?;
         let host_key_path = if settings.host_key_path.trim().is_empty() {
             default_host_key_path()
         } else {
