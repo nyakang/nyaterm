@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 
 use nyaterm_core::models::networktools::{DEFAULT_TELNET_COLS, DEFAULT_TELNET_ROWS};
 
@@ -27,7 +27,6 @@ pub(super) async fn serve(
     context: Arc<TelnetContext>,
     stream: tokio::net::TcpStream,
     peer: SocketAddr,
-    scope: watch::Receiver<bool>,
 ) {
     let _ = stream.set_nodelay(true);
     let (mut reader, writer) = tokio::io::split(stream);
@@ -114,15 +113,22 @@ pub(super) async fn serve(
     let (commands_tx, commands_rx) = mpsc::channel::<PtyCommand>(64);
     let input_activity = Arc::clone(&activity);
     let input_out = out.clone();
-    let input_task = tokio::spawn(input_loop(
-        reader,
-        decoder,
-        options,
-        commands_tx.clone(),
-        input_out,
-        input_activity,
-        pending,
-    ));
+    let input_commands = commands_tx.clone();
+    let scope = context.shutdown.child_token();
+    let on_disconnect = scope.clone().drop_guard();
+    let input_task = tokio::spawn(async move {
+        let _on_disconnect = on_disconnect;
+        input_loop(
+            reader,
+            decoder,
+            options,
+            input_commands,
+            input_out,
+            input_activity,
+            pending,
+        )
+        .await;
+    });
 
     pty::serve(
         Arc::clone(&context),
