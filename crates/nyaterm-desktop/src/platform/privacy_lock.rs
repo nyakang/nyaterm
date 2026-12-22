@@ -14,9 +14,10 @@ use gpui::Window;
 pub(crate) enum WindowConcealment {
     /// The window is off screen and [`reveal`] can put it back.
     Hidden(NativeWindowState),
-    /// This display server has no withdrawal request, so the window was
-    /// minimized instead. A compositor that ignores `set_minimized` leaves it
-    /// where it was; nothing else is available on that surface protocol.
+    /// The window is in the Dock, or this display server has no withdrawal
+    /// request and the window was minimized instead. Nothing needs restoring:
+    /// an unminiaturize is the user's, and a compositor that ignores
+    /// `set_minimized` left the window where it was.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Minimized,
     /// The window could not be taken off screen.
@@ -37,6 +38,31 @@ pub(crate) struct NativeWindowState {
 #[cfg(not(windows))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NativeWindowState;
+
+/// Whether the platform is still presenting this window, whatever covers it.
+///
+/// This is deliberately not [`Window::is_visible`]. On macOS gpui answers that
+/// from `NSWindow.occlusionState`, so a window a sibling covers reports hidden
+/// while it is still on screen: filtering concealment by it skips exactly the
+/// windows sitting behind the front one, they stay on screen, and taking the
+/// front window away uncovers them while the lock is up. What concealment needs
+/// is the window's own shown state, which is what each platform branch reads.
+pub(crate) fn is_on_screen(window: &Window) -> bool {
+    #[cfg(windows)]
+    {
+        return windows::is_on_screen(window);
+    }
+
+    #[cfg(all(target_os = "macos", not(test)))]
+    {
+        return macos::is_on_screen(window);
+    }
+
+    #[cfg(not(any(windows, all(target_os = "macos", not(test)))))]
+    {
+        window.is_visible()
+    }
+}
 
 /// Take one window off screen. Only visible windows are worth concealing, and
 /// the caller keeps the window it wants to stay on screen out of this call.
@@ -177,6 +203,14 @@ mod windows {
         }
     }
 
+    pub(super) fn is_on_screen(window: &Window) -> bool {
+        // WS_VISIBLE. A window another window covers still has it.
+        win32_hwnd(window).is_some_and(|hwnd| {
+            // SAFETY: `hwnd` is a live window of this process.
+            (unsafe { IsWindowVisible(hwnd) }) != 0
+        })
+    }
+
     pub(super) fn conceal(window: &mut Window) -> WindowConcealment {
         let Some(hwnd) = win32_hwnd(window) else {
             return WindowConcealment::Unsupported;
@@ -250,11 +284,16 @@ mod macos {
 
     use gpui::Window;
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSView, NSWindow};
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSApplication, NSView, NSWindow};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-    fn ns_window(window: &Window) -> Option<objc2::rc::Retained<NSWindow>> {
-        let handle = window.window_handle().ok()?;
+    use super::{NativeWindowState, WindowConcealment};
+
+    fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
+        // `Window::window_handle` is the inherent gpui method returning
+        // `AnyWindowHandle`, so the raw handle has to be requested explicitly.
+        let handle = HasWindowHandle::window_handle(window).ok()?;
         let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
             return None;
         };
@@ -264,22 +303,88 @@ mod macos {
         unsafe { view.as_ref().window() }
     }
 
-    pub(super) fn conceal(window: &mut Window) -> super::WindowConcealment {
+    /// End the modal session any concealed window is still holding.
+    ///
+    /// A `WindowKind::Dialog` window runs `beginModalSessionForWindow:` (gpui's
+    /// macOS platform), which disables every other window of the application
+    /// until that session ends. Ordering such a window out hides it but leaves
+    /// the session live, so AppKit would keep filtering input and the lock
+    /// screen would ignore every click and keystroke. `stopModal` ends one
+    /// session — the frontmost — and the app delegate's pump performs the
+    /// matching `endModalSession:` on its next tick, which is when AppKit
+    /// re-enables the rest of the application.
+    ///
+    /// `NSApp.modalWindow` still reports the stopped window until the pump runs,
+    /// so a second `stopModal` would only re-stop the same session; the caller
+    /// sweeps again for every window it conceals, which covers a dialog ordered
+    /// out under another one. NyaTerm's own modal editors cannot be stacked on
+    /// top of each other, so the common case is one window and one sweep.
+    ///
+    /// The dialog keeps its open state. NyaTerm's child-window chrome owns
+    /// modality itself on macOS (`nyaterm_ui::child_window::shell::modal_scrim_owns_input`),
+    /// and the window is ordered back in on unlock as an ordinary window.
+    fn end_stale_modal_sessions() {
         let Some(marker) = MainThreadMarker::new() else {
-            return super::WindowConcealment::Unsupported;
+            return;
         };
-        let _ = marker;
-        let Some(ns_window) = ns_window(window) else {
-            return super::WindowConcealment::Unsupported;
-        };
-        // orderOut: takes the window off screen and lets AppKit hand key status
-        // to the next visible window, which is the lock screen.
-        // SAFETY: the main thread owns this window, and the sender is unused.
-        unsafe { ns_window.orderOut(None) };
-        if unsafe { ns_window.isVisible() } {
-            return super::WindowConcealment::Unsupported;
+        let app = NSApplication::sharedApplication(marker);
+        let mut stopped: Option<Retained<NSWindow>> = None;
+        for _ in 0..8 {
+            let Some(modal) = app.modalWindow() else {
+                return;
+            };
+            // A session whose window is on screen belongs to the user's next
+            // dialog, not to the lock.
+            if modal.isVisible() {
+                return;
+            }
+            if stopped
+                .as_ref()
+                .is_some_and(|previous| std::ptr::eq(&**previous, &*modal))
+            {
+                return;
+            }
+            app.stopModal();
+            stopped = Some(modal);
         }
-        super::WindowConcealment::Hidden(super::NativeWindowState)
+    }
+
+    /// The window's own shown state, not AppKit's occlusion report. A window
+    /// covered by a sibling is still presented and still has to be hidden.
+    pub(super) fn is_on_screen(window: &Window) -> bool {
+        match ns_window(window) {
+            Some(ns_window) => ns_window.isVisible(),
+            // No native window to ask: fall back to gpui's answer rather than
+            // claiming the window is gone.
+            None => window.is_visible(),
+        }
+    }
+
+    pub(super) fn conceal(window: &mut Window) -> WindowConcealment {
+        if MainThreadMarker::new().is_none() {
+            return WindowConcealment::Unsupported;
+        }
+        let Some(ns_window) = ns_window(window) else {
+            return WindowConcealment::Unsupported;
+        };
+        if ns_window.isMiniaturized() {
+            // Already in the Dock and already out of the way. `reveal` leaves it
+            // there: unminiaturizing would undo a choice the lock did not make.
+            return WindowConcealment::Minimized;
+        }
+        if !ns_window.isVisible() {
+            // Off screen for a reason of its own; restoring it would be the lock
+            // revealing a window it never hid.
+            return WindowConcealment::Unsupported;
+        }
+        // orderOut takes the window off screen and lets AppKit hand key status
+        // to the next visible window, which is the lock screen.
+        ns_window.orderOut(None);
+        if ns_window.isVisible() {
+            return WindowConcealment::Unsupported;
+        }
+        end_stale_modal_sessions();
+        WindowConcealment::Hidden(NativeWindowState)
     }
 
     pub(super) fn reveal(window: &mut Window) -> bool {
@@ -289,11 +394,10 @@ mod macos {
         let Some(ns_window) = ns_window(window) else {
             return false;
         };
-        // orderFront rather than makeKeyAndOrderFront: the lock screen keeps
-        // key status so the user can finish unlocking the same window.
-        // SAFETY: the main thread owns this window, and the sender is unused.
-        unsafe { ns_window.orderFront(None) };
-        // SAFETY: read-only state query on the main thread.
-        unsafe { ns_window.isVisible() }
+        // orderFront rather than makeKeyAndOrderFront: the window comes back
+        // where it was without taking key status from the lock screen or from
+        // whichever window the user is working in by then.
+        ns_window.orderFront(None);
+        ns_window.isVisible()
     }
 }

@@ -3,8 +3,8 @@
 //! The lock is a privacy lock, not a dimming layer: every window except the one
 //! that shows the lock screen is taken off the screen, so nothing it contains —
 //! gpui-kit popups, native dialogs, file pickers, terminal output — can be
-//! uncovered, captured or clicked. `CONCEALING.md` in `platform::privacy_lock`
-//! documents the per-platform primitive each step uses.
+//! uncovered, captured or clicked. `platform::privacy_lock` documents the
+//! per-platform primitive each step uses.
 //!
 //! Ownership: this struct is the single authority over which windows the lock
 //! has hidden and what has to be restored, so an unlock can never reveal a
@@ -61,10 +61,14 @@ impl PrivacyShield {
         // Only what is on screen needs hiding, and the lock screen must end up in
         // a window that can be seen. A window the user already sent to the tray
         // stays there and must not be revealed by the unlock either.
+        // `privacy_lock::is_on_screen` asks the platform's own shown bit: on
+        // macOS gpui's `Window::is_visible` is an occlusion test, so using it
+        // here would skip every window behind the front one and leave it on
+        // screen, only to be uncovered as the front window is hidden.
         let mut on_screen = Vec::new();
         for handle in &windows {
             if handle
-                .update(cx, |_, window, _| window.is_visible())
+                .update(cx, |_, window, _| privacy_lock::is_on_screen(window))
                 .unwrap_or(false)
             {
                 on_screen.push(*handle);

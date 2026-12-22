@@ -102,7 +102,10 @@ impl DesktopController {
             return;
         };
         let _ = handle.update(cx, |_, window, cx| {
-            if window.is_visible() {
+            // Not `window.is_visible`: on macOS that is an occlusion test, so a
+            // lock screen whose window another window covered would never be
+            // brought forward.
+            if crate::platform::privacy_lock::is_on_screen(window) {
                 window.activate_window();
                 cx.activate(true);
             }
