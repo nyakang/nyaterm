@@ -214,7 +214,9 @@ pub(in crate::features) fn batch_field_in_kind(
             )
             && !matches!(
                 field,
-                BatchFieldKey::SftpEnabled | BatchFieldKey::SftpCwdFollow
+                BatchFieldKey::SftpEnabled
+                    | BatchFieldKey::SftpCwdFollow
+                    | BatchFieldKey::SftpShellTimeout
             );
     }
     if kind == ConnectionBatchKind::Et {
