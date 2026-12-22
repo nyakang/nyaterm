@@ -8,6 +8,7 @@ use crate::app_shell::GlobalStateMutation;
 use crate::app_shell::window_state::MainWindowPlacement;
 use crate::features::shell::tray::show_window;
 use crate::models::{NavItem, SettingsTab};
+use gpui::AnyWindowHandle;
 use gpui::AppContext as _;
 use gpui::Context;
 use gpui::TitlebarOptions;
@@ -77,6 +78,41 @@ impl DesktopController {
                 });
             }
         }
+        // The lock is process-wide: every other top-level window — connection
+        // editors, quick commands, settings, native file dialogs — comes off the
+        // screen, so nothing the lock covers can be uncovered or captured. This
+        // runs after the broadcast because applying the lock may close windows.
+        let lock_window = source
+            .or(self.most_recent_workspace_id)
+            .and_then(|id| self.windows.get(&id))
+            .map(|entry| entry.handle);
+        if locked {
+            self.privacy_lock.engage(lock_window, cx);
+            self.focus_lock_window(cx);
+        } else {
+            self.privacy_lock.release(cx);
+        }
+    }
+
+    /// Bring the window that shows the lock screen to the front, so a screen
+    /// lock triggered in the background does not stay behind the windows that
+    /// are being hidden.
+    fn focus_lock_window(&self, cx: &mut Context<Self>) {
+        let Some(handle) = self.privacy_lock.lock_window() else {
+            return;
+        };
+        let _ = handle.update(cx, |_, window, cx| {
+            if window.is_visible() {
+                window.activate_window();
+                cx.activate(true);
+            }
+        });
+    }
+
+    /// Whether a window is being kept off screen by the privacy lock. Callers
+    /// that would otherwise reveal or activate it must not.
+    pub(crate) fn window_is_concealed_by_lock(&self, handle: AnyWindowHandle) -> bool {
+        self.privacy_lock.engaged() && !self.privacy_lock.keeps_window(handle)
     }
 
     pub fn open_workspace(
@@ -228,7 +264,25 @@ impl DesktopController {
             self.most_recent_workspace_id = Some(workspace_id);
             self.request_tray_refresh(cx);
         }
-        if activate {
+        // A window that opens while the lock is up carries the lock itself and
+        // never reaches the screen: the lock screen is the only thing the process
+        // may show until the user unlocks.
+        if self.screen_locked {
+            let reason = self.idle_lock.reason;
+            let app = self
+                .windows
+                .get(&workspace_id)
+                .and_then(|entry| entry.shell.update(cx, |shell, _| shell.app.clone()).ok())
+                .flatten();
+            if let Some(app) = app {
+                let _ = handle.update(cx, |_, window, cx| {
+                    app.update(cx, |app, cx| {
+                        app.apply_shared_screen_lock_for_reason(true, reason, window, cx)
+                    });
+                });
+            }
+            self.privacy_lock.conceal_new_window(handle.into(), cx);
+        } else if activate {
             let _ = handle.update(cx, |_, window, cx| {
                 window.activate_window();
                 cx.activate(true);
@@ -319,8 +373,13 @@ impl DesktopController {
         {
             return false;
         }
+        // Routing an activation into a locked process must not reveal the window
+        // the privacy lock took off screen.
+        let concealed = self.window_is_concealed_by_lock(entry.handle);
         let _ = entry.handle.update(cx, |_, window, cx| {
-            show_window(window, cx);
+            if !concealed {
+                show_window(window, cx);
+            }
         });
         self.most_recent_workspace_id = Some(workspace_id);
         self.request_tray_refresh(cx);
