@@ -282,6 +282,7 @@ fn password_source_rows(
         ConnectionKindTab::Et
             | ConnectionKindTab::Mosh
             | ConnectionKindTab::Ssh
+            | ConnectionKindTab::Sftp
             | ConnectionKindTab::Telnet
             | ConnectionKindTab::Ftp
     );

@@ -1457,6 +1457,7 @@ pub(in crate::features) const BATCH_KINDS: [ConnectionBatchKind; 11] = [
 pub(in crate::features) fn batch_kind_value(kind: ConnectionBatchKind) -> &'static str {
     match kind {
         ConnectionBatchKind::Ssh => "ssh",
+        ConnectionBatchKind::Sftp => "sftp",
         ConnectionBatchKind::Et => "et",
         ConnectionBatchKind::Mosh => "mosh",
         ConnectionBatchKind::Telnet => "telnet",

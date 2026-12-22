@@ -648,6 +648,18 @@ impl NyaTermApp {
                     crate::models::SessionLaunchConfig::Ftp(config) => Some(config.clone()),
                     _ => None,
                 });
+        // A dedicated SFTP connection always opens both panes, starting from the
+        // directories it was saved with (empty means the login/default one).
+        let sftp_dirs =
+            self.session
+                .metadata(id)
+                .and_then(|metadata| match &metadata.launch_config {
+                    crate::models::SessionLaunchConfig::Sftp(config) => Some((
+                        config.initial_directory.clone(),
+                        config.local_initial_directory.clone(),
+                    )),
+                    _ => None,
+                });
         if let Some(metadata) = self.session.metadata_mut(id) {
             metadata.ai_execution_profile = nyaterm_core::AiExecutionProfile::Disabled;
         }
@@ -668,6 +680,16 @@ impl NyaTermApp {
                     left_path,
                     right: PaneEndpoint::Local,
                     right_path,
+                },
+                false,
+            )
+        } else if let Some((remote, local)) = sftp_dirs {
+            (
+                FileManagerSeed {
+                    left: PaneEndpoint::Session(id.to_string()),
+                    left_path: (!remote.trim().is_empty()).then(|| RemoteFilePath::new(remote)),
+                    right: PaneEndpoint::Local,
+                    right_path: (!local.trim().is_empty()).then(|| RemoteFilePath::new(local)),
                 },
                 false,
             )

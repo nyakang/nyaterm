@@ -67,6 +67,7 @@ fn new_session_connection_protocol(connection: &SavedConnection) -> &'static str
         ConnectionType::Serial { .. } => "serial",
         ConnectionType::Rdp { .. } => "rdp",
         ConnectionType::Ssh { .. } => "ssh",
+        ConnectionType::Sftp { .. } => "sftp",
         ConnectionType::Et { .. } => "et",
         ConnectionType::Mosh { .. } => "mosh",
         ConnectionType::Vnc { .. } => "vnc",

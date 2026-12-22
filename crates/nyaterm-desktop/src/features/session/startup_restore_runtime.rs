@@ -252,6 +252,9 @@ impl NyaTermApp {
         let connection_id = metadata.and_then(|meta| meta.source_connection_id.clone());
         let session_type = match metadata.map(|meta| &meta.launch_config) {
             Some(SessionLaunchConfig::Ssh(_)) => "SSH",
+            // The saved connection is an SFTP type; its runtime mode carries
+            // the file-only shape across restart like an SSH session does.
+            Some(SessionLaunchConfig::Sftp(_)) => "SSH",
             Some(SessionLaunchConfig::Et(_)) => "Et",
             Some(SessionLaunchConfig::Mosh(_)) => "Mosh",
             Some(SessionLaunchConfig::Telnet(_)) => "Telnet",

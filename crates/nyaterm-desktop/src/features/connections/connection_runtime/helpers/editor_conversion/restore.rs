@@ -142,6 +142,8 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         ftp_security_mode: "none".to_string(),
         ftp_tls_version: "auto".to_string(),
         ftp_connect_timeout_ms: "15000".to_string(),
+        sftp_initial_directory: String::new(),
+        sftp_local_initial_directory: String::new(),
         rdp_backend: "builtin".to_string(),
         rdp_security: RdpSecuritySettings::default(),
         rdp_display: RdpDisplaySettings::default(),
@@ -280,7 +282,8 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
     match connection.config {
         config @ (ConnectionType::Et { .. }
         | ConnectionType::Mosh { .. }
-        | ConnectionType::Ssh { .. }) => ssh::restore(&mut editor, config),
+        | ConnectionType::Ssh { .. }
+        | ConnectionType::Sftp { .. }) => ssh::restore(&mut editor, config),
         config @ (ConnectionType::LocalTerminal { .. }
         | ConnectionType::Telnet { .. }
         | ConnectionType::Serial { .. }) => terminal::restore(&mut editor, config),
