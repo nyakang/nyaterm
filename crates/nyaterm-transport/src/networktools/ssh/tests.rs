@@ -313,6 +313,20 @@ async fn sftp_respects_exclusive_creation_and_overwrite_policy() {
             b"hi".as_slice()
         };
         assert_eq!(sftp.read("hello.txt").await.unwrap(), expected);
+        // Send the extension directly even when it is not advertised.
+        let channel = handle.channel_open_session().await.unwrap();
+        channel.request_subsystem(true, "sftp").await.unwrap();
+        let raw = russh_sftp::client::RawSftpSession::new(channel.into_stream());
+        raw.init().await.unwrap();
+        sftp.write("another.txt", b"replacement").await.unwrap();
+        assert_eq!(
+            raw.posix_rename("another.txt", "hello.txt").await.is_ok(),
+            overwrite
+        );
+        assert_eq!(
+            sftp.read("hello.txt").await.unwrap(),
+            if overwrite { b"replacement" } else { expected }
+        );
         assert_eq!(sftp.write("hello.txt", b"x").await.is_ok(), overwrite);
         assert_eq!(
             sftp.read("hello.txt").await.unwrap(),
