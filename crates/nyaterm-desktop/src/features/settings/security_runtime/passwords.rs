@@ -262,15 +262,15 @@ impl NyaTermApp {
                             && origin.is_some()
                             && this.connection_state.editor_token() == origin
                         {
-                            let select = if this.connection_state.active_editor_draft().is_some_and(
-                                |draft| {
-                                    matches!(
-                                        draft.kind,
-                                        crate::models::ConnectionKindTab::Ssh
-                                            | crate::models::ConnectionKindTab::Telnet
-                                    )
-                                },
-                            ) {
+                            // An account-identity protocol keeps its reference in
+                            // `account_id`, so the new account must go to the
+                            // account picker; the legacy slot would leave a
+                            // second, unrelated reference behind.
+                            let select = if this
+                                .connection_state
+                                .active_editor_draft()
+                                .is_some_and(|draft| draft.kind.uses_account_identity())
+                            {
                                 crate::models::ConnectionEditorSelect::Account
                             } else {
                                 crate::models::ConnectionEditorSelect::SavedPassword
@@ -295,15 +295,11 @@ impl NyaTermApp {
                     window.close_nya_dialog(cx);
                     let _ = this.update(cx, |this, cx| {
                         if origin.is_some() && this.connection_state.editor_token() == origin {
-                            let select = if this.connection_state.active_editor_draft().is_some_and(
-                                |draft| {
-                                    matches!(
-                                        draft.kind,
-                                        crate::models::ConnectionKindTab::Ssh
-                                            | crate::models::ConnectionKindTab::Telnet
-                                    )
-                                },
-                            ) {
+                            let select = if this
+                                .connection_state
+                                .active_editor_draft()
+                                .is_some_and(|draft| draft.kind.uses_account_identity())
+                            {
                                 crate::models::ConnectionEditorSelect::Account
                             } else {
                                 crate::models::ConnectionEditorSelect::SavedPassword

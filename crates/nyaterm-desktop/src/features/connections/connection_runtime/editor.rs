@@ -931,15 +931,7 @@ impl NyaTermApp {
                 && self
                     .connection_state
                     .active_editor_draft()
-                    .is_some_and(|editor| {
-                        matches!(
-                            editor.kind,
-                            ConnectionKindTab::Et
-                                | ConnectionKindTab::Mosh
-                                | ConnectionKindTab::Ssh
-                                | ConnectionKindTab::Telnet
-                        )
-                    }));
+                    .is_some_and(|editor| editor.kind.uses_account_identity()));
         let previous_account = account_selection.then(|| {
             let id = self
                 .connection_state
@@ -1023,13 +1015,7 @@ impl NyaTermApp {
         id: &str,
     ) -> Option<String> {
         let editor = self.connection_state.active_editor_draft()?;
-        if !matches!(
-            editor.kind,
-            ConnectionKindTab::Et
-                | ConnectionKindTab::Mosh
-                | ConnectionKindTab::Ssh
-                | ConnectionKindTab::Telnet
-        ) {
+        if !editor.kind.uses_account_identity() {
             return None;
         }
         if editor.account_id.as_deref() != Some(id)
@@ -1064,12 +1050,10 @@ impl NyaTermApp {
         if editor.password_source != ConnectionEditorPasswordSource::Saved {
             return;
         }
-        let id = match editor.kind {
-            ConnectionKindTab::Et
-            | ConnectionKindTab::Mosh
-            | ConnectionKindTab::Ssh
-            | ConnectionKindTab::Telnet => editor.account_id.clone(),
-            _ => editor.password_id.clone(),
+        let id = if editor.kind.uses_account_identity() {
+            editor.account_id.clone()
+        } else {
+            editor.password_id.clone()
         };
         let account = id.as_ref().and_then(|id| {
             self.security
@@ -1872,22 +1856,14 @@ impl NyaTermApp {
                                     {
                                         return;
                                     }
-                                    let select = if this
-                                        .connection_state
-                                        .active_editor_draft()
-                                        .is_some_and(|editor| {
-                                            matches!(
-                                                editor.kind,
-                                                ConnectionKindTab::Et
-                                                    | ConnectionKindTab::Mosh
-                                                    | ConnectionKindTab::Ssh
-                                                    | ConnectionKindTab::Telnet
-                                            )
-                                        }) {
-                                        ConnectionEditorSelect::Account
-                                    } else {
-                                        ConnectionEditorSelect::SavedPassword
-                                    };
+                                    let select =
+                                        if this.connection_state.active_editor_draft().is_some_and(
+                                            |editor| editor.kind.uses_account_identity(),
+                                        ) {
+                                            ConnectionEditorSelect::Account
+                                        } else {
+                                            ConnectionEditorSelect::SavedPassword
+                                        };
                                     this.reveal_connection_editor_validation(
                                         super::validation::ConnectionEditorValidationLocation {
                                             section: crate::models::ConnectionEditorSection::Basic,

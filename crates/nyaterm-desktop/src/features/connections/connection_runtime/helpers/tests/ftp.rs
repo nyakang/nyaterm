@@ -1,8 +1,24 @@
 use super::super::ConnectionEditorValidationError;
 use super::super::build_saved_connection_from_editor;
 use super::super::connection_editor_from_saved;
+use crate::models::ConnectionEditorPasswordSource;
+use crate::models::ConnectionKindTab;
+use nyaterm_core::ConnectionPasswordSource;
 use nyaterm_core::ConnectionType;
+use nyaterm_core::ConnectionUsernameSource;
 use nyaterm_core::SavedConnection;
+
+use super::super::validate_editor_account;
+use nyaterm_core::SavedPassword;
+
+fn ftp_with_auth(auth: serde_json::Value) -> SavedConnection {
+    serde_json::from_value(serde_json::json!({
+        "id":"ftp", "name":"FTP", "type":"ftp",
+        "host":"ftp.example.test", "port":21, "username":"deploy",
+        "auth":auth
+    }))
+    .unwrap()
+}
 
 #[test]
 fn ftp_editor_round_trips_protocol_and_charset_settings() {
@@ -144,4 +160,122 @@ fn ftp_editor_rejects_unsupported_auth_and_invalid_advanced_values() {
         build_saved_connection_from_editor(&editor).unwrap_err(),
         ConnectionEditorValidationError::FtpConnectTimeoutInvalid
     );
+}
+
+#[test]
+fn ftp_account_validation_reads_the_account_slot() {
+    let mut editor =
+        connection_editor_from_saved(ftp_with_auth(serde_json::json!({"mode":"password"})), false);
+    editor.account_id = Some("account".to_string());
+    editor.username_source = ConnectionUsernameSource::Account;
+    editor.password_source = ConnectionEditorPasswordSource::Saved;
+
+    assert_eq!(
+        validate_editor_account(&editor, &[]).unwrap_err(),
+        ConnectionEditorValidationError::MissingAccount
+    );
+    let account = SavedPassword {
+        id: "account".to_string(),
+        name: "Deploy".to_string(),
+        username: "deploy".to_string(),
+        password: Some("secret".into()),
+        has_password: false,
+        sort_order: 0,
+    };
+    assert!(validate_editor_account(&editor, &[account]).is_ok());
+}
+
+#[test]
+fn ftp_editor_keeps_a_selected_account_in_the_account_slot() {
+    let mut editor =
+        connection_editor_from_saved(ftp_with_auth(serde_json::json!({"mode":"password"})), false);
+    assert_eq!(editor.kind, ConnectionKindTab::Ftp);
+    assert_eq!(editor.account_id, None);
+    assert_eq!(editor.password_id, None);
+
+    editor.account_id = Some("account".to_string());
+    editor.username_source = ConnectionUsernameSource::Account;
+    editor.password_source = ConnectionEditorPasswordSource::Saved;
+    assert_eq!(editor.password_account_id(), Some("account"));
+
+    let saved = build_saved_connection_from_editor(&editor).expect("valid connection");
+    let auth = saved.auth.clone().expect("auth");
+    assert_eq!(auth.account_id.as_deref(), Some("account"));
+    assert_eq!(auth.password_id, None);
+    assert_eq!(
+        auth.password_source,
+        Some(ConnectionPasswordSource::Account)
+    );
+    assert!(auth.password.is_none());
+
+    let reopened = connection_editor_from_saved(saved, false);
+    assert_eq!(reopened.account_id.as_deref(), Some("account"));
+    assert_eq!(reopened.password_id, None);
+    assert_eq!(
+        reopened.password_source,
+        ConnectionEditorPasswordSource::Saved
+    );
+    assert_eq!(reopened.username_source, ConnectionUsernameSource::Account);
+}
+
+#[test]
+fn ftp_legacy_account_reference_folds_into_one_slot() {
+    // A record the older editor wrote while an account was selected and a new
+    // account was added: two references, a stale connection password source,
+    // and no connection secret.
+    let reopened = connection_editor_from_saved(
+        ftp_with_auth(serde_json::json!({
+            "mode":"password",
+            "account_id":"first",
+            "password_id":"second",
+            "password_source":"connection"
+        })),
+        false,
+    );
+    assert_eq!(reopened.account_id.as_deref(), Some("first"));
+    assert_eq!(reopened.password_id, None);
+    assert_eq!(
+        reopened.password_source,
+        ConnectionEditorPasswordSource::Saved
+    );
+
+    let saved = build_saved_connection_from_editor(&reopened).expect("valid connection");
+    let auth = saved.auth.clone().expect("auth");
+    assert_eq!(auth.account_id.as_deref(), Some("first"));
+    assert_eq!(auth.password_id, None);
+    assert_eq!(
+        auth.password_source,
+        Some(ConnectionPasswordSource::Account)
+    );
+}
+
+#[test]
+fn ftp_inline_password_still_wins_over_a_legacy_reference() {
+    let reopened = connection_editor_from_saved(
+        ftp_with_auth(serde_json::json!({
+            "mode":"password",
+            "password_id":"second",
+            "password":" inline-secret "
+        })),
+        false,
+    );
+    // The legacy slot is the only reference, so it also becomes the account;
+    // the inline secret still supplies the password at start.
+    assert_eq!(reopened.account_id.as_deref(), Some("second"));
+    assert_eq!(reopened.password_id.as_deref(), Some("second"));
+    assert_eq!(
+        reopened.password_source,
+        ConnectionEditorPasswordSource::Direct
+    );
+    assert_eq!(reopened.password.expose_secret(), " inline-secret ");
+
+    let saved = build_saved_connection_from_editor(&reopened).expect("valid connection");
+    let auth = saved.auth.clone().expect("auth");
+    assert_eq!(auth.account_id.as_deref(), Some("second"));
+    assert_eq!(auth.password_id.as_deref(), Some("second"));
+    assert_eq!(
+        auth.password_source,
+        Some(ConnectionPasswordSource::Connection)
+    );
+    assert_eq!(auth.password.as_deref(), Some(" inline-secret "));
 }

@@ -1399,13 +1399,7 @@ impl ConnectionFeatureState {
             let Some(editor) = self.editor.draft.as_mut() else {
                 return;
             };
-            if !matches!(
-                editor.kind,
-                ConnectionKindTab::Et
-                    | ConnectionKindTab::Mosh
-                    | ConnectionKindTab::Ssh
-                    | ConnectionKindTab::Telnet
-            ) {
+            if !editor.kind.uses_account_identity() {
                 return;
             }
             let cleared = editor.account_id.is_none();
