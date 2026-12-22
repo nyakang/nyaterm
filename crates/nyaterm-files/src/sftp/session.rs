@@ -188,15 +188,8 @@ impl SftpSessionFactory {
                             .await?,
                     ),
                 };
-                let opens =
-                    match open_sftp_channel(&owner, self.config.sftp.compatibility_mode).await {
-                        Ok(channel) => Ok(channel),
-                        Err(error) => Err(error),
-                    };
-                let channel = match opens {
-                    Ok(channel) => channel,
-                    Err(error) => {
-                        let Some(owner) = &shared else {
+                let opens = open_sftp_channel(&owner, self.config.sftp.compatibility_mode).await;
+                let opens = open_sftp_channel(&owner, self.config.sftp.compatibility_mode).await;
                             return Err(error);
                         };
                         self.discard_dedicated_owner(owner);
