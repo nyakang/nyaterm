@@ -174,14 +174,12 @@ pub(super) async fn serve(
         // Drain what the shell wrote before exiting without letting a wedged
         // reader hold the connection open.
         let deadline = tokio::time::Instant::now() + DRAIN;
-        loop {
-            match tokio::time::timeout_at(deadline, output_rx.recv()).await {
-                Ok(Some(chunk)) => {
-                    if out.send(chunk).await.is_err() {
-                        break;
-                    }
-                }
-                _ => break,
+        while let Ok(Some(chunk)) = tokio::time::timeout_at(deadline, output_rx.recv()).await {
+            if !matches!(
+                tokio::time::timeout_at(deadline, out.send(chunk)).await,
+                Ok(Ok(()))
+            ) {
+                break;
             }
         }
     }
