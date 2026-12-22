@@ -21,18 +21,10 @@ use tokio_util::sync::CancellationToken;
 use super::context::SshContext;
 
 /// Everything the client asked for before requesting a shell.
+#[derive(Default)]
 pub(super) struct PtyRequest {
     pub(super) term: String,
     pub(super) size: PtySize,
-}
-
-impl Default for PtyRequest {
-    fn default() -> Self {
-        Self {
-            term: String::new(),
-            size: PtySize::default(),
-        }
-    }
 }
 
 /// Commands the handler and the channel reader send to the PTY writer thread.
@@ -185,14 +177,12 @@ pub(super) async fn serve(
         // Drain what the shell wrote before it exited, without letting a wedged
         // reader hold the channel open.
         let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
-        loop {
-            match tokio::time::timeout_at(deadline, output_rx.recv()).await {
-                Ok(Some(chunk)) => {
-                    if channel_writer.write_all(&chunk).await.is_err() {
-                        break;
-                    }
-                }
-                _ => break,
+        while let Ok(Some(chunk)) = tokio::time::timeout_at(deadline, output_rx.recv()).await {
+            if !matches!(
+                tokio::time::timeout_at(deadline, channel_writer.write_all(&chunk)).await,
+                Ok(Ok(()))
+            ) {
+                break;
             }
         }
         let _ = channel_writer.flush().await;

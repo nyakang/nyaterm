@@ -214,10 +214,10 @@ fn answer(shared: &Shared, request: &Request, now: SystemTime) -> Option<[u8; pa
         return Some(packet::build_response(&response));
     }
 
-    if let Some(sample) = shared.current_sample() {
-        if let Some(response) = upstream_response(settings, &sample, local, version, request) {
-            return Some(packet::build_response(&response));
-        }
+    if let Some(sample) = shared.current_sample()
+        && let Some(response) = upstream_response(settings, &sample, local, version, request)
+    {
+        return Some(packet::build_response(&response));
     }
 
     match settings.unsynchronized {
