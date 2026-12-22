@@ -129,6 +129,12 @@ fn endpoint_values(config: &ConnectionType) -> Option<(&str, u16, &str)> {
             username,
             ..
         }
+        | ConnectionType::Sftp {
+            host,
+            port,
+            username,
+            ..
+        }
         | ConnectionType::Ssh {
             host,
             port,
@@ -196,6 +202,21 @@ pub(in crate::features) fn batch_field_in_kind(
     field: BatchFieldKey,
 ) -> bool {
     use ConnectionBatchKind::{LocalTerminal, Rdp, Serial, Ssh, Telnet, Vnc};
+    if kind == ConnectionBatchKind::Sftp {
+        use crate::models::ConnectionEditorSection;
+        return batch_field_in_kind(Ssh, field)
+            && matches!(
+                field.section(),
+                ConnectionEditorSection::Basic
+                    | ConnectionEditorSection::Network
+                    | ConnectionEditorSection::Algorithms
+                    | ConnectionEditorSection::Sftp
+            )
+            && !matches!(
+                field,
+                BatchFieldKey::SftpEnabled | BatchFieldKey::SftpCwdFollow
+            );
+    }
     if kind == ConnectionBatchKind::Et {
         if matches!(
             field,
@@ -641,6 +662,10 @@ pub(in crate::features) fn field_display_value(
                 auth_agent_endpoint,
                 ..
             }
+            | ConnectionType::Sftp {
+                auth_agent_endpoint,
+                ..
+            }
             | ConnectionType::Ssh {
                 auth_agent_endpoint,
                 ..
@@ -671,6 +696,10 @@ pub(in crate::features) fn field_display_value(
                 auth_agent_endpoint,
                 ..
             }
+            | ConnectionType::Sftp {
+                auth_agent_endpoint,
+                ..
+            }
             | ConnectionType::Ssh {
                 auth_agent_endpoint,
                 ..
@@ -686,6 +715,10 @@ pub(in crate::features) fn field_display_value(
                 ..
             }
             | ConnectionType::Mosh {
+                auth_agent_endpoint,
+                ..
+            }
+            | ConnectionType::Sftp {
                 auth_agent_endpoint,
                 ..
             }
@@ -1442,8 +1475,9 @@ pub(super) fn compute_batch_basis_indexed(
     (basis, values, bool_values)
 }
 
-pub(in crate::features) const BATCH_KINDS: [ConnectionBatchKind; 11] = [
+pub(in crate::features) const BATCH_KINDS: [ConnectionBatchKind; 12] = [
     ConnectionBatchKind::Ssh,
+    ConnectionBatchKind::Sftp,
     ConnectionBatchKind::Mosh,
     ConnectionBatchKind::Et,
     ConnectionBatchKind::Telnet,

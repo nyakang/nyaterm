@@ -47,6 +47,7 @@ pub fn connection_kind_counts(
     }
     [
         ConnectionBatchKind::Ssh,
+        ConnectionBatchKind::Sftp,
         ConnectionBatchKind::Mosh,
         ConnectionBatchKind::Et,
         ConnectionBatchKind::LocalTerminal,
