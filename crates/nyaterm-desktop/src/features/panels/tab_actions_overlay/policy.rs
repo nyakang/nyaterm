@@ -31,7 +31,7 @@ impl TabSessionCapability {
             SessionLaunchConfig::AdbShell(_) => Self::AdbShell,
             SessionLaunchConfig::AdbFiles(config) if config.is_mtp() => Self::MtpFiles,
             SessionLaunchConfig::AdbFiles(_) | SessionLaunchConfig::AdbScreen(_) => Self::AdbView,
-            SessionLaunchConfig::Ftp(_) => Self::AdbView,
+            SessionLaunchConfig::Ftp(_) | SessionLaunchConfig::Sftp(_) => Self::AdbView,
         }
     }
 

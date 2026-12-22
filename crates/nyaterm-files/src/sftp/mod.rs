@@ -107,6 +107,10 @@ pub struct SftpService {
     multiplex: Option<SshMultiplexHandle>,
     sudo: Option<SftpSudoLease>,
     compatibility: Option<Arc<SftpCompatibilityState>>,
+    /// One authenticated connection shared by the service's SFTP channels when
+    /// the session offers no multiplex handle. `None` when a connection is
+    /// already supplied by the caller.
+    dedicated: Option<session::DedicatedConnectionCache>,
     session_id: u64,
     export_budget: Arc<tokio::sync::Semaphore>,
     browse: Arc<browse::BrowseResources>,
@@ -119,6 +123,7 @@ tokio::task_local! {
 static NEXT_SFTP_COMPATIBILITY_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 static SFTP_COMPATIBILITY_RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> =
     OnceLock::new();
+static SFTP_OPERATION_RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
 
 fn compatibility_runtime() -> anyhow::Result<&'static tokio::runtime::Runtime> {
     SFTP_COMPATIBILITY_RUNTIME
@@ -258,19 +263,33 @@ impl Drop for SftpCompatibilityState {
     }
 }
 
+/// Process-wide I/O pool for operations without a multiplex handle.
+///
+/// An operation-local runtime would also own the SSH session task of the
+/// connection it dials, so a connection cached for reuse would die with the
+/// first operation that opened it. One long-lived pool keeps that connection
+/// alive across directories.
+fn sftp_operation_runtime() -> anyhow::Result<&'static tokio::runtime::Runtime> {
+    SFTP_OPERATION_RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .thread_name("nyaterm-sftp")
+                .build()
+                .map_err(|error| format!("failed to start SFTP runtime: {error}"))
+        })
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!(error.clone()))
+}
+
 fn run_sftp_operation<T, F>(operation: F) -> anyhow::Result<T>
 where
     T: Send + 'static,
     F: Future<Output = anyhow::Result<T>> + Send + 'static,
 {
     // Match the compatibility runtime's I/O pool instead of scaling per operation.
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .thread_name("nyaterm-sftp")
-        .build()
-        .map_err(|error| anyhow::anyhow!("failed to start SFTP runtime: {error}"))?;
-    runtime.block_on(operation)
+    sftp_operation_runtime()?.block_on(operation)
 }
 
 #[derive(Clone)]
@@ -281,7 +300,11 @@ struct OpenSftpSession {
 }
 
 enum OpenSftpConnection {
-    Dedicated(SshChannelConnection),
+    /// The operation owns this connection and closes it when it ends.
+    Dedicated(Arc<SshChannelConnection>),
+    /// The connection is owned by another operation or by the service cache and
+    /// outlives this session.
+    Shared(Arc<SshChannelConnection>),
     Multiplex,
 }
 
@@ -304,7 +327,7 @@ async fn open_sftp_session(
     config: &SshSessionConfig,
     multiplex: Option<&SshMultiplexHandle>,
 ) -> anyhow::Result<OpenSftpSession> {
-    SftpSessionFactory::new(config.clone(), multiplex.cloned(), None)
+    SftpSessionFactory::new(config.clone(), multiplex.cloned(), None, None)
         .open()
         .await
 }
@@ -424,14 +447,20 @@ async fn force_close_sftp_session(session: OpenSftpSession) {
 }
 
 async fn close_sftp_connection(connection: OpenSftpConnection) {
-    if let OpenSftpConnection::Dedicated(owner) = connection
-        && owner.close("sftp session closed").await.is_err()
-    {
-        tracing::warn!(
-            stage = "connection_close",
-            category = "close_failed",
-            "SFTP disconnect failed"
-        );
+    match connection {
+        OpenSftpConnection::Dedicated(owner) => {
+            if owner.close("sftp session closed").await.is_err() {
+                tracing::warn!(
+                    stage = "connection_close",
+                    category = "close_failed",
+                    "SFTP disconnect failed"
+                );
+            }
+        }
+        // The cache still owns this connection; release only this reference so
+        // the next operation can open a channel on the same authenticated peer.
+        OpenSftpConnection::Shared(owner) => drop(owner),
+        OpenSftpConnection::Multiplex => {}
     }
 }
 
@@ -592,6 +621,7 @@ impl SftpService {
             self.config.clone(),
             self.multiplex.clone(),
             self.sudo.clone(),
+            self.dedicated.clone(),
         )
     }
 
@@ -640,6 +670,7 @@ impl SftpService {
             multiplex: None,
             sudo: None,
             compatibility,
+            dedicated: Some(session::DedicatedConnectionCache::default()),
             session_id: NEXT_SFTP_COMPATIBILITY_SESSION_ID.fetch_add(1, Ordering::Relaxed),
             export_budget,
             browse: Arc::new(browse::BrowseResources::default()),
@@ -663,6 +694,7 @@ impl SftpService {
             multiplex: Some(multiplex),
             sudo: None,
             compatibility,
+            dedicated: None,
             session_id: NEXT_SFTP_COMPATIBILITY_SESSION_ID.fetch_add(1, Ordering::Relaxed),
             export_budget,
             browse: Arc::new(browse::BrowseResources::default()),
@@ -909,6 +941,26 @@ impl SftpService {
 
     pub fn list_dir(&self, remote_path: impl AsRef<str>) -> anyhow::Result<Vec<SftpFileEntry>> {
         self.list_dir_path(&RemoteFilePath::new(remote_path.as_ref()))
+    }
+
+    /// The server's own absolute form of `remote_path` (SFTP REALPATH).
+    ///
+    /// The file manager resolves the login directory through this instead of
+    /// reading `$HOME` over a shell: SFTP-only accounts are routinely locked to
+    /// a restricted shell that rejects every exec request.
+    pub fn canonicalize_path(&self, remote_path: impl AsRef<str>) -> anyhow::Result<String> {
+        let remote_path = RemoteFilePath::new(remote_path.as_ref());
+        let config = self.config.clone();
+        let factory = self.session_factory();
+        self.run_operation("canonicalize_path", async move {
+            let codec = SftpPathCodec::from_ssh_config(&config)?;
+            let remote_path_bytes = remote_file_path_bytes(&codec, &remote_path)?;
+            let session = factory.open().await?;
+            let resolved = session.sftp.canonicalize_bytes(remote_path_bytes).await?;
+            let resolved = codec.decode_path_lossy(&resolved);
+            close_sftp_session(session).await;
+            Ok(resolved)
+        })
     }
 
     pub fn list_dir_path(

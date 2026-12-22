@@ -6,7 +6,7 @@ use crate::features::session::session_runtime::start::config::credentials::Store
 use crate::features::session::session_runtime::start::config::ssh::{
     build_ssh_session_config_with_context, map_agent_forwarding_config, map_login_agent_endpoint,
 };
-use crate::models::SessionLaunchConfig;
+use crate::models::{SessionLaunchConfig, SftpLaunchConfig};
 use futures::channel::oneshot;
 use gpui::Context;
 use nyaterm_core::{AiExecutionProfile, ConnectionType, SavedConnection, uuid};
@@ -19,6 +19,43 @@ impl NyaTermApp {
         connection: SavedConnection,
         ai_execution_profile: AiExecutionProfile,
         options: SavedConnectionStartOptions,
+        cx: &mut Context<Self>,
+    ) {
+        self.begin_background_saved_ssh_or_sftp_start(
+            connection,
+            ai_execution_profile,
+            options,
+            None,
+            cx,
+        );
+    }
+
+    /// Start the file-only variant of an SSH connection.
+    ///
+    /// `initial_directories` is `(remote, local)`; empty entries keep the login
+    /// and default local directory.
+    pub(in crate::features) fn begin_background_saved_sftp_start(
+        &mut self,
+        connection: SavedConnection,
+        options: SavedConnectionStartOptions,
+        initial_directories: (String, String),
+        cx: &mut Context<Self>,
+    ) {
+        self.begin_background_saved_ssh_or_sftp_start(
+            connection,
+            AiExecutionProfile::Disabled,
+            options,
+            Some(initial_directories),
+            cx,
+        );
+    }
+
+    fn begin_background_saved_ssh_or_sftp_start(
+        &mut self,
+        connection: SavedConnection,
+        ai_execution_profile: AiExecutionProfile,
+        options: SavedConnectionStartOptions,
+        sftp_initial_directories: Option<(String, String)>,
         cx: &mut Context<Self>,
     ) {
         if self.remote_start_blocked_by_configuration_replacement(cx) {
@@ -152,7 +189,15 @@ impl NyaTermApp {
                     &mut Vec::new(),
                     &build_context,
                 )?;
-                if let Some(mode) = ssh_runtime_mode.filter(|_| !is_mosh && !is_et) {
+                if sftp_initial_directories.is_some() {
+                    // The SFTP connection type is file-only: never let a stale
+                    // option or a restored tab ask the server for a shell.
+                    config.runtime_mode = nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp;
+                    // The file subsystem is the session itself, so a record that
+                    // somehow carries it disabled must not fail the start policy.
+                    config.sftp.enabled = true;
+                    config.sftp.cwd_follow_mode = nyaterm_transport::SftpCwdFollowMode::Off;
+                } else if let Some(mode) = ssh_runtime_mode.filter(|_| !is_mosh && !is_et) {
                     config.runtime_mode = mode;
                 }
                 if is_mosh || is_et {
@@ -214,11 +259,21 @@ impl NyaTermApp {
                     .map_err(|error| error.to_string())?;
                 config.x11_connection = None;
                 config.x11_provider = None;
+                let launch_config = match sftp_initial_directories {
+                    Some((initial_directory, local_initial_directory)) => {
+                        SessionLaunchConfig::Sftp(Box::new(SftpLaunchConfig {
+                            ssh: Box::new(config),
+                            initial_directory,
+                            local_initial_directory,
+                        }))
+                    }
+                    None => SessionLaunchConfig::Ssh(Box::new(config)),
+                };
                 Ok(SessionStartSuccess::ssh(
                     Arc::clone(&session_manager),
                     session_info,
                     connection,
-                    Some(SessionLaunchConfig::Ssh(Box::new(config))),
+                    Some(launch_config),
                 ))
             },
         );

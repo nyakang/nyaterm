@@ -1412,6 +1412,7 @@
     "testConnectionSshOk": "SSH 認証に成功しました。",
     "testConnectionTcpOk": "TCP 接続に成功しました。認証はテストしていません。",
     "testConnectionFtpOk": "FTP 認証に成功しました。",
+    "testConnectionSftpOk": "SFTP のファイルアクセスに成功しました。",
     "testConnectionTelnetOk": "Telnet 認証に成功しました。",
     "testConnectionSshAuthenticationFailed": "SSH 認証に失敗しました。",
     "testConnectionTelnetAuthenticationFailed": "Telnet 認証に失敗しました。",
@@ -1754,6 +1755,8 @@
     "shellPathSelectionCancelled": "シェルパスの選択をキャンセルしました。",
     "sftpAdvanced": "リモートファイル",
     "sftpAdvancedDesc": "SSH ファイルブラウザと、ターミナルのディレクトリ追跡方法を制御します。",
+    "sftpInitialDirectory": "リモート初期フォルダー",
+    "sftpLocalInitialDirectory": "ローカル初期フォルダー",
     "sftpCompatibilityMode": "互換モード",
     "sftpCwdFollowMode": "ディレクトリ追跡",
     "sftpCwdFollowOff": "オフ",
@@ -2518,6 +2521,154 @@
     "ungroupedConnections": "グループなし"
   },
   "networktools": {
+    "ssh": {
+      "title": "SSH / SFTP サーバー",
+      "shortName": "SSH",
+      "description": "SSH でターミナルセッションと制限付きフォルダーの SFTP を提供します",
+      "section": {
+        "login": "ログイン",
+        "capabilities": "機能"
+      },
+      "field": {
+        "username": "ユーザー名",
+        "password": "パスワード",
+        "authorizedKeys": "公開鍵ファイル",
+        "shellProgram": "シェルプログラム",
+        "allowShell": "対話シェルを許可",
+        "allowSftp": "SFTP を許可",
+        "idleTimeout": "アイドルタイムアウト（秒）",
+        "connections": "最大接続数",
+        "keepalive": "キープアライブ間隔（秒）",
+        "authAttempts": "認証試行回数",
+        "hostKey": "ホスト鍵"
+      },
+      "hint": {
+        "username": "クライアントがログインできる唯一のアカウントです",
+        "password": "空欄のままにすると保存済みのパスワードを使います",
+        "passwordUnset": "パスワード未設定",
+        "passwordStored": "パスワード保存済み",
+        "authorizedKeys": "任意：公開鍵ログイン用の OpenSSH authorized_keys ファイル",
+        "shell": "シェルセッションはこの端末でローカルターミナルを起動します",
+        "sftp": "ファイルアクセスは共有ディレクトリ内に限定されます",
+        "hostKey": "クライアントが確認するフィンガープリント",
+        "firewall": "22 番ポートは管理者権限が必要で、システムの SSH サーバーが使用中の場合があります"
+      },
+      "error": {
+        "capability": "対話シェルか SFTP のどちらかを有効にしてください",
+        "timeout": "I/O タイムアウトは 1〜255 秒で指定してください",
+        "idleTimeout": "アイドルタイムアウトは 1 秒以上にしてください",
+        "maxConnections": "接続数は 1〜%{max} で指定してください",
+        "keepalive": "キープアライブは 0〜3600 秒で指定してください",
+        "authAttempts": "認証試行回数は 1〜10 で指定してください",
+        "login": "ユーザー名とパスワード、または公開鍵ファイルを設定してください",
+        "rootDirRequired": "SFTP には共有ディレクトリが必要です"
+      }
+    },
+    "telnet": {
+      "title": "Telnet サーバー",
+      "shortName": "Telnet",
+      "description": "平文の Telnet 接続で対話シェルを提供します",
+      "section": {
+        "login": "ログイン",
+        "shell": "シェル"
+      },
+      "field": {
+        "username": "ユーザー名",
+        "password": "パスワード",
+        "allowAnonymous": "匿名アクセスを許可",
+        "shellProgram": "シェルプログラム",
+        "term": "端末の種類",
+        "idleTimeout": "アイドルタイムアウト（秒）",
+        "connections": "最大接続数",
+        "keepalive": "Keepalive 間隔（秒）",
+        "authAttempts": "ログイン試行回数"
+      },
+      "hint": {
+        "plaintext": "Telnet は平文で送信されます。ループバックか信頼できるネットワークでのみ使用してください。",
+        "username": "クライアントがログインできる唯一のアカウント",
+        "password": "空欄のままにすると保存済みのパスワードを保持します",
+        "passwordUnset": "パスワード未設定",
+        "passwordStored": "パスワード保存済み",
+        "allowAnonymous": "ログイン入力を省略します。ループバックでのみ使用できます。",
+        "workingDir": "シェルの作業ディレクトリ。空欄ならホームディレクトリ",
+        "shell": "セッションはこの端末上のローカルシェルを実行します",
+        "term": "クライアントが端末種別を通知しない場合に使用します",
+        "port": "ポート 23 は通常管理者権限が必要で、既に使用中のことがあります"
+      },
+      "error": {
+        "idleTimeout": "アイドルタイムアウトは 1 秒以上にしてください",
+        "maxConnections": "接続数は 1〜%{max} で指定してください",
+        "keepalive": "Keepalive は 0〜3600 秒で指定してください",
+        "authAttempts": "ログイン試行回数は 1〜10 で指定してください",
+        "login": "開始する前にユーザー名とパスワードを設定してください",
+        "anonymousLoopback": "匿名アクセスはループバックアドレスでのみ許可されます"
+      }
+    },
+    "ntp":   {
+    "title": "NTP サーバー",
+    "shortName": "NTP",
+    "description": "ローカル時計または検証済み上流サーバーで SNTP 時刻要求に応答します",
+    "section": {
+      "sync": "時刻ソース",
+      "advertisement": "広告する参照",
+      "validation": "上流の検証"
+    },
+    "field": {
+      "syncMode": "同期ソース",
+      "upstreams": "上流サーバー",
+      "upstreamMinPoll": "最小ポーリング（秒）",
+      "upstreamMaxPoll": "最大ポーリング（秒）",
+      "upstreamTimeout": "タイムアウト（ms）",
+      "stratum": "ストラタム",
+      "referenceId": "参照 ID",
+      "precision": "精度（log2 秒）",
+      "rateLimit": "毎秒要求数",
+      "burst": "バースト",
+      "rootDistance": "最大ルート距離（ms）",
+      "maxOffset": "最大オフセット（ms）",
+      "dispersion": "最大分散（ms）",
+      "unsynchronized": "未同期のとき"
+    },
+    "hint": {
+      "port": "ポート 123 は通常管理者権限が必要で、既に使用中のこともあります",
+      "syncMode": "ローカル時計はネットワーク不要。上流モードは下のサーバーを採取します",
+      "upstreams": "空白かカンマで区切ります。ポート省略時は 123",
+      "upstreamPoll": "同じサーバーを問い合わせる間隔（秒）",
+      "stratum": "1〜%{max}。上流モードでは採取元より 1 段下を広告します",
+      "referenceId": "印刷可能文字を最大 4 文字",
+      "precision": "%{min}〜%{max}。小さいほど高精度",
+      "localClock": "この端末を時刻ソースとして宣言します",
+      "noNts": "上流を採取し各応答を検証します。システム時計は変更しません",
+      "rateLimit": "1 クライアントあたり毎秒 1〜%{max} 要求",
+      "burst": "一度に許可する要求は 1〜%{max}",
+      "rootDistance": "ルート距離がこれを超える応答は拒否します",
+      "rootDistanceLimit": "1〜%{max} ms",
+      "maxOffset": "1〜%{max} ms。超えると偽時計とみなします",
+      "dispersion": "1〜%{max} ms。それ以上食い違う上流は破棄します",
+      "unsynchronized": "有効なサンプルが無いとき、未同期として応答するか黙って破棄します"
+    },
+    "error": {
+      "stratum": "ストラタムは 1〜%{max} です",
+      "precision": "精度は %{min}〜%{max} です",
+      "referenceId": "印刷可能文字を最大 4 文字にしてください",
+      "rateLimit": "毎秒 1〜%{max} 要求にしてください",
+      "burst": "バーストは 1〜%{max} にしてください",
+      "rootDistance": "1〜%{max} ms にしてください",
+      "maxOffset": "1〜%{max} ms にしてください",
+      "dispersion": "1〜%{max} ms にしてください",
+      "upstreams": "上流サーバーを 1 つ以上追加してください",
+      "upstreamCount": "上流サーバーは最大 %{max} 個です",
+      "upstreamEntry": "各項目は host または host:port です",
+      "upstreamPoll": "ポーリング間隔は %{min}〜%{max} 秒、最大は最小以上にしてください",
+      "upstreamTimeout": "タイムアウトは %{min}〜%{max} ms です"
+    },
+    "option": {
+      "local": "ローカル時計",
+      "upstream": "上流サーバー",
+      "answer": "未同期として応答",
+      "drop": "要求を破棄"
+    }
+  },
     "hostScan": {
       "title": "ネットワークスキャン",
       "panel": {

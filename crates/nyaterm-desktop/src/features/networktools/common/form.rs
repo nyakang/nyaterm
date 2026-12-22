@@ -214,6 +214,12 @@ mod bind_option_tests {
 
     use super::{BindOption, bind_options};
 
+    /// Translation lookups recurse until the catalog is loaded, so every test
+    /// that reaches a translated subtitle initializes it first.
+    fn preload() {
+        nyaterm_i18n::preload().expect("catalog");
+    }
+
     fn interface_address(interface: &str, address: &str, up: bool) -> LocalInterfaceAddress {
         LocalInterfaceAddress {
             interface: interface.to_string(),
@@ -229,6 +235,7 @@ mod bind_option_tests {
 
     #[test]
     fn fixed_entries_come_first_and_unusable_addresses_are_skipped() {
+        preload();
         let interfaces = vec![
             interface_address("lo", "127.0.0.1", true),
             interface_address("lo", "::1", true),
@@ -246,6 +253,7 @@ mod bind_option_tests {
 
     #[test]
     fn every_address_on_a_multi_address_interface_is_listed_once() {
+        preload();
         let interfaces = vec![
             interface_address("eth0", "192.168.1.10", true),
             interface_address("eth0", "10.0.0.10", true),
@@ -269,6 +277,7 @@ mod bind_option_tests {
 
     #[test]
     fn global_ipv6_addresses_are_offered_without_unscoped_link_local_addresses() {
+        preload();
         let interfaces = vec![
             interface_address("lo", "::1", true),
             interface_address("any", "::", true),
@@ -292,6 +301,7 @@ mod bind_option_tests {
 
     #[test]
     fn a_saved_address_missing_from_this_machine_is_kept_selectable() {
+        preload();
         let interfaces = vec![interface_address("eth0", "192.168.1.10", true)];
 
         let missing = bind_options(&interfaces, " 192.168.50.7 ");

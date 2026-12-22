@@ -1412,6 +1412,7 @@
     "testConnectionSshOk": "SSH 인증에 성공했습니다.",
     "testConnectionTcpOk": "TCP 연결에 성공했습니다. 인증은 테스트하지 않았습니다.",
     "testConnectionFtpOk": "FTP 인증에 성공했습니다.",
+    "testConnectionSftpOk": "SFTP 파일 액세스에 성공했습니다.",
     "testConnectionTelnetOk": "Telnet 인증에 성공했습니다.",
     "testConnectionSshAuthenticationFailed": "SSH 인증에 실패했습니다.",
     "testConnectionTelnetAuthenticationFailed": "Telnet 인증에 실패했습니다.",
@@ -1754,6 +1755,8 @@
     "shellPathSelectionCancelled": "셸 경로 선택이 취소되었습니다.",
     "sftpAdvanced": "원격 파일",
     "sftpAdvancedDesc": "SSH 파일 탐색기 및 터미널 디렉터리 추적 방식을 제어합니다.",
+    "sftpInitialDirectory": "원격 시작 폴더",
+    "sftpLocalInitialDirectory": "로컬 시작 폴더",
     "sftpCompatibilityMode": "호환 모드",
     "sftpCwdFollowMode": "디렉터리 추적",
     "sftpCwdFollowOff": "끄기",
@@ -2518,6 +2521,154 @@
     "ungroupedConnections": "그룹 없음"
   },
   "networktools": {
+    "ssh": {
+      "title": "SSH / SFTP 서버",
+      "shortName": "SSH",
+      "description": "SSH로 터미널 세션과 제한된 폴더의 SFTP를 제공합니다",
+      "section": {
+        "login": "로그인",
+        "capabilities": "기능"
+      },
+      "field": {
+        "username": "사용자 이름",
+        "password": "비밀번호",
+        "authorizedKeys": "공개 키 파일",
+        "shellProgram": "셸 프로그램",
+        "allowShell": "대화형 셸 허용",
+        "allowSftp": "SFTP 허용",
+        "idleTimeout": "유휴 시간 제한(초)",
+        "connections": "최대 연결 수",
+        "keepalive": "연결 유지 간격(초)",
+        "authAttempts": "인증 시도 횟수",
+        "hostKey": "호스트 키"
+      },
+      "hint": {
+        "username": "클라이언트가 로그인할 수 있는 유일한 계정입니다",
+        "password": "비워 두면 저장된 비밀번호를 사용합니다",
+        "passwordUnset": "비밀번호 없음",
+        "passwordStored": "비밀번호 저장됨",
+        "authorizedKeys": "선택 사항: 공개 키 로그인용 OpenSSH authorized_keys 파일",
+        "shell": "셸 세션은 이 기기에서 로컬 터미널을 실행합니다",
+        "sftp": "파일 접근은 공유 디렉터리 안으로 제한됩니다",
+        "hostKey": "클라이언트가 확인하는 지문",
+        "firewall": "22번 포트는 보통 관리자 권한이 필요하며 시스템 SSH 서버가 사용 중일 수 있습니다"
+      },
+      "error": {
+        "capability": "대화형 셸이나 SFTP 중 하나를 켜야 합니다",
+        "timeout": "I/O 시간 제한은 1-255초여야 합니다",
+        "idleTimeout": "유휴 시간 제한은 1초 이상이어야 합니다",
+        "maxConnections": "연결 수는 1-%{max} 사이여야 합니다",
+        "keepalive": "연결 유지 간격은 0-3600초여야 합니다",
+        "authAttempts": "인증 시도 횟수는 1-10 사이여야 합니다",
+        "login": "사용자 이름과 비밀번호 또는 공개 키 파일을 설정하세요",
+        "rootDirRequired": "SFTP에는 공유 디렉터리가 필요합니다"
+      }
+    },
+    "telnet": {
+      "title": "Telnet 서버",
+      "shortName": "Telnet",
+      "description": "평문 Telnet 연결로 대화형 셸을 제공합니다",
+      "section": {
+        "login": "로그인",
+        "shell": "셸"
+      },
+      "field": {
+        "username": "사용자 이름",
+        "password": "비밀번호",
+        "allowAnonymous": "익명 액세스 허용",
+        "shellProgram": "셸 프로그램",
+        "term": "터미널 유형",
+        "idleTimeout": "유휴 시간 제한(초)",
+        "connections": "최대 연결 수",
+        "keepalive": "Keepalive 간격(초)",
+        "authAttempts": "로그인 시도 횟수"
+      },
+      "hint": {
+        "plaintext": "Telnet은 평문으로 전송됩니다. 루프백 또는 신뢰할 수 있는 네트워크에서만 사용하세요.",
+        "username": "클라이언트가 로그인할 수 있는 유일한 계정",
+        "password": "비워 두면 저장된 비밀번호를 유지합니다",
+        "passwordUnset": "비밀번호 없음",
+        "passwordStored": "비밀번호 저장됨",
+        "allowAnonymous": "로그인 프롬프트를 건너뜁니다. 루프백에서만 사용할 수 있습니다.",
+        "workingDir": "셸 작업 디렉터리이며 비워 두면 홈 디렉터리를 사용합니다",
+        "shell": "세션은 이 기기에서 로컬 셸을 실행합니다",
+        "term": "클라이언트가 터미널 유형을 알리지 않을 때 사용합니다",
+        "port": "포트 23은 보통 관리자 권한이 필요하며 이미 사용 중일 수 있습니다"
+      },
+      "error": {
+        "idleTimeout": "유휴 시간 제한은 1초 이상이어야 합니다",
+        "maxConnections": "연결 수는 1~%{max}개를 사용하세요",
+        "keepalive": "Keepalive는 0~3600초여야 합니다",
+        "authAttempts": "로그인 시도 횟수는 1~10회를 사용하세요",
+        "login": "시작하기 전에 사용자 이름과 비밀번호를 설정하세요",
+        "anonymousLoopback": "익명 액세스는 루프백 주소에서만 허용됩니다"
+      }
+    },
+    "ntp":   {
+    "title": "NTP 서버",
+    "shortName": "NTP",
+    "description": "로컬 시계 또는 검증된 업스트림으로 SNTP 시간 요청에 응답합니다",
+    "section": {
+      "sync": "시간 원본",
+      "advertisement": "공개 참조",
+      "validation": "업스트림 검증"
+    },
+    "field": {
+      "syncMode": "동기화 원본",
+      "upstreams": "업스트림 서버",
+      "upstreamMinPoll": "최소 폴링(초)",
+      "upstreamMaxPoll": "최대 폴링(초)",
+      "upstreamTimeout": "시간 초과(ms)",
+      "stratum": "계층(Stratum)",
+      "referenceId": "참조 ID",
+      "precision": "정밀도(log2 초)",
+      "rateLimit": "초당 요청 수",
+      "burst": "버스트",
+      "rootDistance": "최대 루트 거리(ms)",
+      "maxOffset": "최대 오프셋(ms)",
+      "dispersion": "최대 분산(ms)",
+      "unsynchronized": "미동기화일 때"
+    },
+    "hint": {
+      "port": "123 포트는 보통 관리자 권한이 필요하며 이미 사용 중일 수 있습니다",
+      "syncMode": "로컬 시계는 네트워크가 필요 없습니다. 업스트림 모드는 아래 서버를 샘플링합니다",
+      "upstreams": "공백이나 쉼표로 구분합니다. 포트 생략 시 123",
+      "upstreamPoll": "같은 서버를 조회하는 간격(초)",
+      "stratum": "1~%{max}. 업스트림 모드에서는 샘플링한 서버보다 한 단계 낮게 알립니다",
+      "referenceId": "인쇄 가능 문자 최대 4자",
+      "precision": "%{min}~%{max}. 작을수록 정밀합니다",
+      "localClock": "이 장치를 시간 원본으로 선언합니다",
+      "noNts": "업스트림을 샘플링하고 모든 응답을 검증합니다. 시스템 시계는 바꾸지 않습니다",
+      "rateLimit": "클라이언트 주소당 초당 1~%{max} 요청",
+      "burst": "한 번에 허용할 요청 1~%{max}",
+      "rootDistance": "루트 거리가 이 값을 넘는 응답은 거부합니다",
+      "rootDistanceLimit": "1~%{max} ms",
+      "maxOffset": "1~%{max} ms. 초과하면 거짓 시계로 봅니다",
+      "dispersion": "1~%{max} ms. 더 벌어지는 업스트림은 버립니다",
+      "unsynchronized": "유효한 샘플이 없을 때 미동기화로 응답하거나 조용히 버립니다"
+    },
+    "error": {
+      "stratum": "계층은 1~%{max}입니다",
+      "precision": "정밀도는 %{min}~%{max}입니다",
+      "referenceId": "인쇄 가능 문자 최대 4자",
+      "rateLimit": "초당 1~%{max} 요청으로 설정하세요",
+      "burst": "버스트는 1~%{max}로 설정하세요",
+      "rootDistance": "1~%{max} ms로 설정하세요",
+      "maxOffset": "1~%{max} ms로 설정하세요",
+      "dispersion": "1~%{max} ms로 설정하세요",
+      "upstreams": "업스트림 서버를 하나 이상 추가하세요",
+      "upstreamCount": "업스트림 서버는 최대 %{max}개입니다",
+      "upstreamEntry": "각 항목은 host 또는 host:port여야 합니다",
+      "upstreamPoll": "폴링 간격은 %{min}~%{max}초이며 최대값이 최소값 이상이어야 합니다",
+      "upstreamTimeout": "시간 초과는 %{min}~%{max} ms입니다"
+    },
+    "option": {
+      "local": "로컬 시계",
+      "upstream": "업스트림 서버",
+      "answer": "미동기화로 응답",
+      "drop": "요청 버리기"
+    }
+  },
     "hostScan": {
       "title": "네트워크 스캔",
       "panel": {

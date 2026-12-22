@@ -168,7 +168,34 @@ impl SavedConnection {
             ConnectionType::Vnc { .. } => "VNC",
             ConnectionType::Spice { .. } => "SPICE",
             ConnectionType::Ftp { .. } => "FTP",
+            ConnectionType::Sftp { .. } => "SFTP",
             ConnectionType::Browser { .. } => "Browser",
+        }
+    }
+
+    /// Stable catalog id of the persisted protocol.
+    ///
+    /// This is the key a connection kind uses in the default-session settings
+    /// catalog, and it is deliberately not the serde discriminator: local
+    /// terminals serialize as `local_terminal` while their catalog id is
+    /// `local`. Comparing the two spellings directly is a bug, so callers that
+    /// validate "the payload belongs to this catalog key" must go through this
+    /// mapping instead.
+    pub fn protocol_id(&self) -> &'static str {
+        match self.config {
+            ConnectionType::Et { .. } => "et",
+            ConnectionType::Mosh { .. } => "mosh",
+            ConnectionType::Ssh { .. } => "ssh",
+            ConnectionType::LocalTerminal { .. } => "local",
+            ConnectionType::Telnet { .. } => "telnet",
+            ConnectionType::Serial { .. } => "serial",
+            ConnectionType::Rdp { .. } => "rdp",
+            ConnectionType::Vnc { .. } => "vnc",
+            ConnectionType::Spice { .. } => "spice",
+            ConnectionType::Adb { .. } => "adb",
+            ConnectionType::Ftp { .. } => "ftp",
+            ConnectionType::Sftp { .. } => "sftp",
+            ConnectionType::Browser { .. } => "browser",
         }
     }
 
@@ -188,6 +215,12 @@ impl SavedConnection {
                 ..
             }
             | ConnectionType::Ssh {
+                host,
+                port,
+                username,
+                ..
+            }
+            | ConnectionType::Sftp {
                 host,
                 port,
                 username,

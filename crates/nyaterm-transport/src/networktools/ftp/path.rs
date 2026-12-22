@@ -121,7 +121,7 @@ fn candidate(root: &Path, virtual_path: &str) -> Result<PathBuf, FtpPathError> {
     Ok(root.join(relative))
 }
 
-fn ensure_inside(root: &Path, resolved: &Path) -> Result<(), FtpPathError> {
+pub(crate) fn ensure_inside(root: &Path, resolved: &Path) -> Result<(), FtpPathError> {
     if resolved.starts_with(root) {
         Ok(())
     } else {
@@ -151,7 +151,7 @@ pub(crate) fn file(root: &Path, virtual_path: &str) -> Result<PathBuf, FtpPathEr
 
 /// Resolve only the parent for a mutation. The shared root itself has no
 /// mutable leaf, and a link at the leaf must never redirect the operation.
-pub(super) fn entry_path(root: &Path, virtual_path: &str) -> Result<PathBuf, FtpPathError> {
+pub(crate) fn entry_path(root: &Path, virtual_path: &str) -> Result<PathBuf, FtpPathError> {
     if virtual_path == ROOT {
         return Err(FtpPathError::InvalidName);
     }

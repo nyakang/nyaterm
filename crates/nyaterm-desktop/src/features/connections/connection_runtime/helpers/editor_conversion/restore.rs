@@ -52,15 +52,36 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         ConnectionType::Telnet { auto_login, .. } => auto_login.clone(),
         _ => TelnetAutoLoginConfig::default(),
     };
-    let uses_accounts = matches!(
-        connection.config,
-        ConnectionType::Et { .. }
-            | ConnectionType::Mosh { .. }
-            | ConnectionType::Ssh { .. }
-            | ConnectionType::Telnet { .. }
-            | ConnectionType::Ftp { .. }
-    );
-    let password_source = if uses_accounts && !auth.uses_account_password()
+    let kind = ConnectionKindTab::from_connection_type(&connection.config);
+    let uses_accounts = kind.uses_account_identity();
+    let has_connection_secret = auth.password.is_some() || auth.has_password;
+    // An account-identity protocol keeps a single account reference. An
+    // explicit `account_id` wins; a legacy `password_id` that names the same
+    // account is kept as-is for older records, while one naming a *different*
+    // account is the leftover that made a connection reference two accounts at
+    // once and is dropped here.
+    let account_id = if uses_accounts {
+        auth.account_id.clone().or_else(|| auth.password_id.clone())
+    } else {
+        auth.account_id.clone()
+    };
+    let password_id = if uses_accounts {
+        auth.password_id
+            .clone()
+            .filter(|id| account_id.as_deref() == Some(id.as_str()))
+    } else {
+        auth.password_id.clone()
+    };
+    // An explicit connection-password source with no connection secret and an
+    // account reference can only be the account, whatever an older record
+    // stored. A whitespace password still counts as a connection secret.
+    let stale_connection_password_source = uses_accounts
+        && !auth.uses_account_password()
+        && !has_connection_secret
+        && account_id.is_some();
+    let password_source = if stale_connection_password_source {
+        ConnectionEditorPasswordSource::Saved
+    } else if uses_accounts && !auth.uses_account_password()
         || !uses_accounts && (auth.password.is_some() || auth.has_password)
     {
         if auth.password.is_some() || auth.has_password {
@@ -68,7 +89,7 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         } else {
             ConnectionEditorPasswordSource::Ask
         }
-    } else if (uses_accounts && auth.account_id.is_some()) || auth.password_id.is_some() {
+    } else if (uses_accounts && account_id.is_some()) || password_id.is_some() {
         ConnectionEditorPasswordSource::Saved
     } else if auth.password.is_some() || auth.has_password {
         ConnectionEditorPasswordSource::Direct
@@ -92,7 +113,7 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         android_unsupported: false,
         android_screen: Default::default(),
         id: Some(connection.id),
-        kind: ConnectionKindTab::from_connection_type(&connection.config),
+        kind,
         name: connection.name,
         description: connection.description.unwrap_or_default(),
         tags: connection.tags,
@@ -121,6 +142,8 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         ftp_security_mode: "none".to_string(),
         ftp_tls_version: "auto".to_string(),
         ftp_connect_timeout_ms: "15000".to_string(),
+        sftp_initial_directory: String::new(),
+        sftp_local_initial_directory: String::new(),
         rdp_backend: "builtin".to_string(),
         rdp_security: RdpSecuritySettings::default(),
         rdp_display: RdpDisplaySettings::default(),
@@ -157,12 +180,10 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         password_source_demoted: false,
         field_errors: Default::default(),
         password_edit: crate::models::ConnectionPasswordEdit::Keep,
-        account_id: if uses_accounts {
-            auth.account_id.clone().or_else(|| auth.password_id.clone())
-        } else {
-            auth.account_id.clone()
-        },
-        password_id: auth.password_id,
+        account_id,
+        // At most one reference survives: an explicit account, or the legacy
+        // slot when it is the only one.
+        password_id,
         password: if (auth.mode == "password" || connection.config.is_ssh_backed())
             && password_source == ConnectionEditorPasswordSource::Direct
             && !auth.has_password
@@ -261,7 +282,8 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
     match connection.config {
         config @ (ConnectionType::Et { .. }
         | ConnectionType::Mosh { .. }
-        | ConnectionType::Ssh { .. }) => ssh::restore(&mut editor, config),
+        | ConnectionType::Ssh { .. }
+        | ConnectionType::Sftp { .. }) => ssh::restore(&mut editor, config),
         config @ (ConnectionType::LocalTerminal { .. }
         | ConnectionType::Telnet { .. }
         | ConnectionType::Serial { .. }) => terminal::restore(&mut editor, config),

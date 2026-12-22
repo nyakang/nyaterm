@@ -503,6 +503,15 @@ fn recording_launch_context(
             Some(config.port),
             Some(config.username.clone()),
         ),
+        // An SFTP session rides the SSH transport, so its recording context is
+        // the SSH endpoint; the file-only mode has no shell to capture.
+        SessionLaunchConfig::Sftp(config) => (
+            config.ssh.name.clone(),
+            "sftp".to_string(),
+            Some(config.ssh.host.clone()),
+            Some(config.ssh.port),
+            Some(config.ssh.username.clone()),
+        ),
         SessionLaunchConfig::Telnet(config) => (
             config.name.clone(),
             "telnet".to_string(),

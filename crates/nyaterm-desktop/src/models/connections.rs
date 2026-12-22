@@ -189,6 +189,8 @@ pub(crate) enum ConnectionEditorField {
     FtpInitialDirectory,
     FtpLocalInitialDirectory,
     FtpConnectTimeout,
+    SftpInitialDirectory,
+    SftpLocalInitialDirectory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -236,7 +238,9 @@ impl ConnectionEditorField {
                 ConnectionEditorSection::Forwarding
             }
             Self::PostLoginCommand | Self::PostLoginDelay => ConnectionEditorSection::PostLogin,
-            Self::SftpShellDetectionTimeout => ConnectionEditorSection::Sftp,
+            Self::SftpShellDetectionTimeout
+            | Self::SftpInitialDirectory
+            | Self::SftpLocalInitialDirectory => ConnectionEditorSection::Sftp,
             Self::TelnetKeepAliveInterval => ConnectionEditorSection::Compatibility,
             Self::TelnetAutoLoginTimeout
             | Self::TelnetAutoLoginUsernamePrompt
@@ -446,6 +450,10 @@ pub(crate) struct ConnectionEditorState {
     pub(crate) terminal_type: Option<nyaterm_core::SshTerminalType>,
     pub(crate) sftp_enabled: bool,
     pub(crate) sftp_compatibility_mode: bool,
+    /// Directories the SFTP file session opens its two panes in. They only
+    /// exist for the SFTP connection type; SSH keeps its login directory.
+    pub(crate) sftp_initial_directory: String,
+    pub(crate) sftp_local_initial_directory: String,
     pub(crate) sftp_cwd_follow_mode: String,
     pub(crate) sftp_shell_detection_timeout_ms: String,
     pub(crate) sftp_filename_encoding: String,
@@ -617,14 +625,19 @@ impl std::fmt::Debug for ConnectionEditorState {
 }
 
 impl ConnectionEditorState {
+    /// The saved-account reference the password controls act on.
+    ///
+    /// An account-identity protocol keeps that reference in `account_id`, which
+    /// is also what its picker writes; a saved-password-only protocol keeps it
+    /// in `password_id`. Asking the kind instead of listing protocols keeps FTP
+    /// and ET/Mosh from falling through to the legacy slot.
     pub(crate) fn password_account_id(&self) -> Option<&str> {
-        match self.kind {
-            ConnectionKindTab::Ssh | ConnectionKindTab::Telnet => self.account_id.as_deref(),
-            ConnectionKindTab::Rdp
-            | ConnectionKindTab::Vnc
-            | ConnectionKindTab::Spice
-            | ConnectionKindTab::Browser => self.password_id.as_deref(),
-            _ => None,
+        if self.kind.uses_account_identity() {
+            self.account_id.as_deref()
+        } else if self.kind.uses_saved_password_only() {
+            self.password_id.as_deref()
+        } else {
+            None
         }
         .filter(|id| !id.is_empty())
     }

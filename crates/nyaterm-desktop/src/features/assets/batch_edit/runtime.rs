@@ -524,7 +524,7 @@ impl NyaTermApp {
         // Each protocol offers exactly the modes its editor offers; broad
         // options would let the batch write a mode the connection cannot use.
         let auth_options = match account_kind {
-            Some(ConnectionBatchKind::Ssh) => vec![
+            Some(ConnectionBatchKind::Ssh | ConnectionBatchKind::Sftp) => vec![
                 nyaterm_ui::NyaSelectOption::new("password", t!("dialog.password")),
                 nyaterm_ui::NyaSelectOption::new("key", t!("dialog.privateKey")),
                 nyaterm_ui::NyaSelectOption::new("agent", t!("dialog.sshAgent")),

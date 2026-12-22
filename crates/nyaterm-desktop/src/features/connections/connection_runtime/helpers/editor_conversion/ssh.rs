@@ -88,6 +88,27 @@ pub(super) fn restore(editor: &mut ConnectionEditorState, config: ConnectionType
             editor.agent_forwarding_endpoint_index = 0;
             editor.encoding = encoding_to_editor_value(&encoding);
         }
+        ConnectionType::Sftp {
+            host,
+            port,
+            username,
+            initial_directory,
+            local_initial_directory,
+            auth_agent_endpoint,
+            auth_agent_policy,
+            encoding,
+        } => {
+            editor.host = host;
+            editor.port = port.to_string();
+            editor.username = username;
+            editor.sftp_initial_directory = initial_directory;
+            editor.sftp_local_initial_directory = local_initial_directory;
+            editor.agent_endpoint = auth_agent_endpoint.unwrap_or_default();
+            editor.agent_auth_policy = auth_agent_policy;
+            editor.encoding = encoding_to_editor_value(&encoding);
+            // The type owns the file session; the shared switch is implied.
+            editor.sftp_enabled = true;
+        }
         _ => unreachable!("conversion dispatcher selects the protocol"),
     }
 }
@@ -132,6 +153,32 @@ pub(super) fn build(
                 dynamic_tab_title: editor.dynamic_tab_title,
             }
         }
+        ConnectionKindTab::Sftp => {
+            let host = editor.host.trim().to_string();
+            if host.is_empty() {
+                return Err(ConnectionEditorValidationError::HostRequired);
+            }
+            let port = parse_port(&editor.port)?;
+            let username = editor.username.trim().to_string();
+            if username.is_empty()
+                && !(editor.account_id.is_some()
+                    && editor.username_source == nyaterm_core::ConnectionUsernameSource::Account)
+            {
+                return Err(ConnectionEditorValidationError::UsernameRequired);
+            }
+            ConnectionType::Sftp {
+                host,
+                port,
+                username,
+                initial_directory: editor.sftp_initial_directory.trim().to_string(),
+                local_initial_directory: editor.sftp_local_initial_directory.trim().to_string(),
+                auth_agent_policy: editor.agent_auth_policy.clone(),
+                auth_agent_endpoint: (editor.auth_mode == "agent"
+                    || editor.agent_endpoint != nyaterm_core::SshAgentEndpoint::default())
+                .then(|| editor.agent_endpoint.clone()),
+                encoding: editor_encoding_to_saved(&editor.encoding),
+            }
+        }
         _ => unreachable!("conversion dispatcher selects the protocol"),
     })
 }
@@ -139,7 +186,7 @@ pub(super) fn build(
 pub(super) fn validate(
     editor: &ConnectionEditorState,
 ) -> Result<(), ConnectionEditorValidationError> {
-    if editor.kind == ConnectionKindTab::Ssh {
+    if editor.kind == ConnectionKindTab::Ssh || editor.kind == ConnectionKindTab::Sftp {
         // Endpoint drafts are used only by Agent authentication or forwarding.
         // Hidden values left after changing auth mode must not block saving.
         editor

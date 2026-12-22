@@ -1412,6 +1412,7 @@
     "testConnectionSshOk": "SSH 驗證成功。",
     "testConnectionTcpOk": "TCP 連線成功，未驗證身分驗證。",
     "testConnectionFtpOk": "FTP 驗證成功。",
+    "testConnectionSftpOk": "SFTP 檔案存取成功。",
     "testConnectionTelnetOk": "Telnet 驗證成功。",
     "testConnectionSshAuthenticationFailed": "SSH 驗證失敗。",
     "testConnectionTelnetAuthenticationFailed": "Telnet 驗證失敗。",
@@ -1754,6 +1755,8 @@
     "shellPathSelectionCancelled": "已取消選擇 Shell 路徑。",
     "sftpAdvanced": "遠端檔案",
     "sftpAdvancedDesc": "控制 SSH 檔案瀏覽器，以及終端目錄跟隨方式。",
+    "sftpInitialDirectory": "遠端初始目錄",
+    "sftpLocalInitialDirectory": "本機初始目錄",
     "sftpCompatibilityMode": "相容模式",
     "sftpCwdFollowMode": "目錄跟隨",
     "sftpCwdFollowOff": "關閉",
@@ -2518,6 +2521,154 @@
     "ungroupedConnections": "未分組"
   },
   "networktools": {
+    "ssh": {
+      "title": "SSH / SFTP 伺服器",
+      "shortName": "SSH",
+      "description": "透過 SSH 提供終端機工作階段與受限目錄的 SFTP 存取",
+      "section": {
+        "login": "登入",
+        "capabilities": "能力"
+      },
+      "field": {
+        "username": "使用者名稱",
+        "password": "密碼",
+        "authorizedKeys": "公鑰檔案",
+        "shellProgram": "Shell 程式",
+        "allowShell": "允許互動式終端機",
+        "allowSftp": "允許 SFTP",
+        "idleTimeout": "閒置逾時（秒）",
+        "connections": "最大連線數",
+        "keepalive": "保活間隔（秒）",
+        "authAttempts": "驗證嘗試次數",
+        "hostKey": "主機金鑰"
+      },
+      "hint": {
+        "username": "用戶端只能用這個帳號登入",
+        "password": "留空則保留已儲存的密碼",
+        "passwordUnset": "尚未設定密碼",
+        "passwordStored": "已儲存密碼",
+        "authorizedKeys": "選用：OpenSSH authorized_keys 檔案，用於公鑰登入",
+        "shell": "開啟終端機工作階段會在本機啟動一個本機終端機",
+        "sftp": "檔案存取不會超出共用目錄",
+        "hostKey": "用戶端會核對這個指紋",
+        "firewall": "22 埠通常需要管理員權限，也可能已被系統 SSH 服務佔用"
+      },
+      "error": {
+        "capability": "請開啟互動式終端機或 SFTP，否則服務無法使用",
+        "timeout": "I/O 逾時必須在 1-255 秒之間",
+        "idleTimeout": "閒置逾時至少 1 秒",
+        "maxConnections": "連線數必須在 1 到 %{max} 之間",
+        "keepalive": "保活間隔必須在 0-3600 秒之間",
+        "authAttempts": "驗證嘗試次數必須在 1 到 10 之間",
+        "login": "請設定使用者名稱與密碼，或指定公鑰檔案",
+        "rootDirRequired": "SFTP 需要共用目錄"
+      }
+    },
+    "telnet": {
+      "title": "Telnet 伺服器",
+      "shortName": "Telnet",
+      "description": "透過明文 Telnet 連線提供互動式 shell",
+      "section": {
+        "login": "登入",
+        "shell": "Shell"
+      },
+      "field": {
+        "username": "使用者名稱",
+        "password": "密碼",
+        "allowAnonymous": "允許匿名存取",
+        "shellProgram": "Shell 程式",
+        "term": "終端機類型",
+        "idleTimeout": "閒置逾時（秒）",
+        "connections": "最大連線數",
+        "keepalive": "Keepalive 間隔（秒）",
+        "authAttempts": "登入嘗試次數"
+      },
+      "hint": {
+        "plaintext": "Telnet 以明文傳輸，請僅在回環位址或可信網路中使用。",
+        "username": "用戶端唯一可以登入的帳號",
+        "password": "留空表示保留已儲存的密碼",
+        "passwordUnset": "未設定密碼",
+        "passwordStored": "已儲存密碼",
+        "allowAnonymous": "跳過登入提示，僅限回環位址使用",
+        "workingDir": "Shell 工作目錄，留空則使用使用者主目錄",
+        "shell": "工作階段會在本機執行一個本機 shell",
+        "term": "用戶端未回報終端機類型時使用",
+        "port": "23 連接埠通常需要系統管理員權限，也可能已被佔用"
+      },
+      "error": {
+        "idleTimeout": "閒置逾時至少為 1 秒",
+        "maxConnections": "請使用 1 到 %{max} 個連線",
+        "keepalive": "Keepalive 必須為 0-3600 秒",
+        "authAttempts": "請使用 1 到 10 次登入嘗試",
+        "login": "啟動前請設定使用者名稱和密碼",
+        "anonymousLoopback": "匿名存取僅允許綁定回環位址"
+      }
+    },
+    "ntp":   {
+    "title": "NTP 伺服器",
+    "shortName": "NTP",
+    "description": "用本機時鐘或經校驗的上游伺服器回應 SNTP 時間請求",
+    "section": {
+      "sync": "時間來源",
+      "advertisement": "對外宣告",
+      "validation": "上游校驗"
+    },
+    "field": {
+      "syncMode": "同步來源",
+      "upstreams": "上游伺服器",
+      "upstreamMinPoll": "最小輪詢（秒）",
+      "upstreamMaxPoll": "最大輪詢（秒）",
+      "upstreamTimeout": "逾時（毫秒）",
+      "stratum": "階層（Stratum）",
+      "referenceId": "參考標識",
+      "precision": "精度（log2 秒）",
+      "rateLimit": "每秒請求數",
+      "burst": "突發額度",
+      "rootDistance": "最大根距離（毫秒）",
+      "maxOffset": "最大偏移（毫秒）",
+      "dispersion": "最大離散度（毫秒）",
+      "unsynchronized": "未同步時"
+    },
+    "hint": {
+      "port": "123 埠通常需要管理員權限，也可能已被占用",
+      "syncMode": "本機時鐘不需要網路；上游模式會取樣下方伺服器",
+      "upstreams": "用空格或逗號分隔；省略埠時使用 123",
+      "upstreamPoll": "同一伺服器的兩次輪詢間隔（秒）",
+      "stratum": "1 到 %{max}；上游模式下對外宣告比被取樣伺服器低一級",
+      "referenceId": "最多四個可列印字元",
+      "precision": "%{min} 到 %{max}；越小越精細",
+      "localClock": "將本機宣告為時間來源",
+      "noNts": "取樣上游並逐項校驗回應；不會修改系統時鐘",
+      "rateLimit": "單一用戶端位址每秒 1 到 %{max} 個請求",
+      "burst": "一次最多放行 1 到 %{max} 個請求",
+      "rootDistance": "根距離超過此值的回應會被拒絕",
+      "rootDistanceLimit": "1 到 %{max} 毫秒",
+      "maxOffset": "1 到 %{max} 毫秒；超出即視為假時鐘",
+      "dispersion": "1 到 %{max} 毫秒；分歧更大的上游會被丟棄",
+      "unsynchronized": "沒有有效樣本時，伺服器或回答「未同步」，或直接靜默"
+    },
+    "error": {
+      "stratum": "階層必須為 1-%{max}",
+      "precision": "精度必須為 %{min} 到 %{max}",
+      "referenceId": "最多四個可列印字元",
+      "rateLimit": "每秒請求數必須為 1 到 %{max}",
+      "burst": "突發額度必須為 1 到 %{max}",
+      "rootDistance": "必須為 1 到 %{max} 毫秒",
+      "maxOffset": "必須為 1 到 %{max} 毫秒",
+      "dispersion": "必須為 1 到 %{max} 毫秒",
+      "upstreams": "至少新增一個上游伺服器",
+      "upstreamCount": "上游伺服器最多 %{max} 個",
+      "upstreamEntry": "每項須為 host 或 host:port",
+      "upstreamPoll": "輪詢間隔須在 %{min}-%{max} 秒之間，且最大值不小於最小值",
+      "upstreamTimeout": "逾時須在 %{min}-%{max} 毫秒之間"
+    },
+    "option": {
+      "local": "本機時鐘",
+      "upstream": "上游伺服器",
+      "answer": "以未同步狀態回應",
+      "drop": "丟棄請求"
+    }
+  },
     "hostScan": {
       "title": "網路掃描",
       "panel": {

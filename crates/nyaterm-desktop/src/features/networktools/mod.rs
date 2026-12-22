@@ -11,11 +11,14 @@ mod common;
 mod ftp;
 mod host_scan;
 mod http;
+mod ntp;
 mod panel;
 mod ping;
 mod port_scan;
 mod save;
+mod ssh;
 mod state;
+mod telnet;
 mod tftp;
 mod window;
 
@@ -70,6 +73,27 @@ macro_rules! networktools_log {
             NetworkToolKind::Http => {
                 tracing::event!(
                     target: "nyaterm::networktools::http",
+                    $level,
+                    $($fields)*
+                )
+            }
+            NetworkToolKind::Ssh => {
+                tracing::event!(
+                    target: "nyaterm::networktools::ssh",
+                    $level,
+                    $($fields)*
+                )
+            }
+            NetworkToolKind::Telnet => {
+                tracing::event!(
+                    target: "nyaterm::networktools::telnet",
+                    $level,
+                    $($fields)*
+                )
+            }
+            NetworkToolKind::Ntp => {
+                tracing::event!(
+                    target: "nyaterm::networktools::ntp",
                     $level,
                     $($fields)*
                 )
@@ -554,6 +578,23 @@ impl NyaTermApp {
                     "service failed"
                 );
             }
+            NetworkToolEvent::HostKey {
+                kind,
+                generation,
+                fingerprint,
+            } => {
+                if current {
+                    self.networktools
+                        .set_host_key_fingerprint(kind, fingerprint.clone());
+                }
+                networktools_log!(
+                    kind,
+                    tracing::Level::INFO,
+                    service = kind.log_name(),
+                    generation,
+                    "host key ready"
+                );
+            }
         }
         current
     }
@@ -568,6 +609,9 @@ impl NyaTermApp {
             NetworkToolKind::Tftp => self.tftp_config_window_view(cx),
             NetworkToolKind::Ftp => self.ftp_config_window_view(cx),
             NetworkToolKind::Http => self.http_config_window_view(cx),
+            NetworkToolKind::Ssh => self.ssh_config_window_view(cx),
+            NetworkToolKind::Telnet => self.telnet_config_window_view(cx),
+            NetworkToolKind::Ntp => self.ntp_config_window_view(cx),
         }
     }
 
@@ -581,6 +625,9 @@ impl NyaTermApp {
             NetworkToolKind::Tftp => self.save_tftp_config(cx),
             NetworkToolKind::Ftp => self.save_ftp_config(cx),
             NetworkToolKind::Http => self.save_http_config(cx),
+            NetworkToolKind::Ssh => self.save_ssh_config(cx),
+            NetworkToolKind::Telnet => self.save_telnet_config(cx),
+            NetworkToolKind::Ntp => self.save_ntp_config(cx),
         }
     }
 }
@@ -638,6 +685,19 @@ impl NyaTermApp {
         {
             settings.tftp.root_dir = directory.display().to_string();
         }
+        // The SSH listener keeps its host key on this device, under the
+        // application's configuration directory, unless the user named a path.
+        if settings.ssh.host_key_path.trim().is_empty() {
+            settings.ssh.host_key_path = self
+                .runtime
+                .config_dir()
+                .join("networktools")
+                .join("ssh_host_ed25519")
+                .display()
+                .to_string();
+        }
+        // A shell-only listener still needs a working directory; the transport
+        // falls back to the home directory when no shared directory is set.
         settings
     }
 

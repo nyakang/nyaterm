@@ -197,13 +197,7 @@ pub(super) fn set_connection_editor_select_value(
             editor.focused_field = ConnectionEditorField::Name;
         }
         ConnectionEditorSelect::SavedPassword => {
-            if matches!(
-                editor.kind,
-                ConnectionKindTab::Et
-                    | ConnectionKindTab::Mosh
-                    | ConnectionKindTab::Ssh
-                    | ConnectionKindTab::Telnet
-            ) {
+            if editor.kind.uses_account_identity() {
                 editor.account_id = value;
                 editor.password_id = None;
             } else {
@@ -684,6 +678,11 @@ pub(super) fn set_connection_editor_kind(
         return false;
     };
     editor.kind = kind;
+    if kind == ConnectionKindTab::Sftp {
+        // The SFTP connection type *is* the file session, so its shared
+        // `sftp.enabled` switch is implied and never user-editable.
+        editor.sftp_enabled = true;
+    }
     if editor.defaults_mode {
         // The basic tab does not exist in defaults mode; land on its first
         // replacement instead.
@@ -697,7 +696,10 @@ pub(super) fn set_connection_editor_kind(
         editor.focused_field = ConnectionEditorField::Name;
     }
     editor.port = match kind {
-        ConnectionKindTab::Et | ConnectionKindTab::Mosh | ConnectionKindTab::Ssh => {
+        ConnectionKindTab::Et
+        | ConnectionKindTab::Mosh
+        | ConnectionKindTab::Ssh
+        | ConnectionKindTab::Sftp => {
             if editor.port.trim().is_empty() || editor.port == "23" {
                 "22".to_string()
             } else {
@@ -1294,6 +1296,18 @@ pub(super) fn editor_field_seeds(
             Literal("15000"),
         ),
         (
+            ConnectionEditorField::SftpInitialDirectory,
+            draft.sftp_initial_directory.clone(),
+            false,
+            Literal("/var/www"),
+        ),
+        (
+            ConnectionEditorField::SftpLocalInitialDirectory,
+            draft.sftp_local_initial_directory.clone(),
+            false,
+            Empty,
+        ),
+        (
             ConnectionEditorField::Username,
             draft.username.clone(),
             false,
@@ -1632,17 +1646,7 @@ pub(super) fn set_connection_editor_field_text(
         ConnectionEditorField::Username => {
             let changed = draft.username != text;
             draft.username = text;
-            if changed
-                && draft.account_id.is_some()
-                && matches!(
-                    draft.kind,
-                    ConnectionKindTab::Et
-                        | ConnectionKindTab::Mosh
-                        | ConnectionKindTab::Ssh
-                        | ConnectionKindTab::Telnet
-                        | ConnectionKindTab::Ftp
-                )
-            {
+            if changed && draft.account_id.is_some() && draft.kind.uses_account_identity() {
                 draft.username_source = nyaterm_core::ConnectionUsernameSource::Connection;
             }
         }
@@ -1651,6 +1655,10 @@ pub(super) fn set_connection_editor_field_text(
             draft.ftp_local_initial_directory = text;
         }
         ConnectionEditorField::FtpConnectTimeout => draft.ftp_connect_timeout_ms = text,
+        ConnectionEditorField::SftpInitialDirectory => draft.sftp_initial_directory = text,
+        ConnectionEditorField::SftpLocalInitialDirectory => {
+            draft.sftp_local_initial_directory = text;
+        }
         ConnectionEditorField::AgentEnvironmentVariable => {
             draft.agent_endpoint = nyaterm_core::SshAgentEndpoint::Environment { variable: text };
         }

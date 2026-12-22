@@ -100,6 +100,12 @@ pub(in crate::features) fn field_errors(
 mod tests {
     use super::field_errors;
 
+    /// Translation lookups recurse until the catalog is loaded, so every test
+    /// that reaches an error message initializes it first.
+    fn preload() {
+        nyaterm_i18n::preload().expect("catalog");
+    }
+
     fn valid() -> super::FtpFieldErrors {
         field_errors(
             "127.0.0.1",
@@ -119,11 +125,13 @@ mod tests {
 
     #[test]
     fn anonymous_defaults_are_valid() {
+        preload();
         assert!(!valid().any());
     }
 
     #[test]
     fn named_login_needs_both_halves() {
+        preload();
         let errors = field_errors(
             "0.0.0.0", "21", "/srv/ftp", "nyaterm", false, false, "30", "300", "8", "0", "0", None,
         );
@@ -137,6 +145,7 @@ mod tests {
 
     #[test]
     fn numeric_fields_reject_impossible_values() {
+        preload();
         let errors = field_errors(
             "0.0.0.0", "0", "/srv", "", false, true, "0", "0", "0", "0", "0", None,
         );
@@ -153,6 +162,7 @@ mod tests {
 
     #[test]
     fn the_passive_range_must_be_ordered_but_may_stay_automatic() {
+        preload();
         let automatic = field_errors(
             "0.0.0.0", "21", "/srv", "", false, true, "30", "300", "8", "0", "0", None,
         );
@@ -189,6 +199,7 @@ mod tests {
 
     #[test]
     fn an_unreadable_directory_is_reported() {
+        preload();
         let errors = field_errors(
             "0.0.0.0",
             "21",

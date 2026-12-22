@@ -23,6 +23,9 @@ impl NyaTermApp {
             }
             let session_type = match &connection.config {
                 ConnectionType::Ssh { .. } => "SSH",
+                // Restoring an SFTP tab reopens the SSH transport in file-only
+                // mode, so it shares the SSH session type.
+                ConnectionType::Sftp { .. } => "SSH",
                 ConnectionType::Et { .. } => "ET",
                 ConnectionType::Mosh { .. } => "Mosh",
                 ConnectionType::LocalTerminal { .. } => "Local",

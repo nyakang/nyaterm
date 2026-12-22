@@ -92,13 +92,7 @@ pub(in crate::features::connections::connection_runtime) fn validate_editor_acco
     if editor.uses_mstsc_rdp() {
         return Ok(());
     }
-    let identity = matches!(
-        editor.kind,
-        ConnectionKindTab::Et
-            | ConnectionKindTab::Mosh
-            | ConnectionKindTab::Ssh
-            | ConnectionKindTab::Telnet
-    );
+    let identity = editor.kind.uses_account_identity();
     let password_active = editor.auth_mode == "password"
         && !(editor.kind == ConnectionKindTab::Vnc && editor.vnc_security.mode == "none");
     let id = if identity {

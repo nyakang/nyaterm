@@ -4,5 +4,6 @@ mod credentials;
 mod defaults;
 mod ftp;
 mod remote_desktop;
+mod sftp;
 mod ssh;
 mod terminal;

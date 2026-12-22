@@ -358,8 +358,13 @@ impl DirectoryBrowser {
 
 fn finish_error(flight: &Flight, message: &str) {
     let mut snapshot = flight.sender.borrow().clone();
-    snapshot.error = Some(message.to_string());
     snapshot.finished = true;
+    // Cancellation is this browser's own lifecycle signal — the pane moved on,
+    // the session changed, or the last subscriber left. Reporting it as an error
+    // only paints "cancelled" over whatever the pane already shows.
+    if !flight.control.is_cancelled() {
+        snapshot.error = Some(message.to_string());
+    }
     flight.sender.send_replace(snapshot);
 }
 
