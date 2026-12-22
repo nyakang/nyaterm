@@ -75,6 +75,8 @@ use workspaces::normalize_new_workspace_ui;
 pub struct DesktopControllerGlobal(pub gpui::Entity<DesktopController>);
 impl gpui::Global for DesktopControllerGlobal {}
 
+pub(crate) use privacy_shield::PrivacyLockWindowGlobal;
+
 struct WorkspaceWindow {
     handle: AnyWindowHandle,
     shell: WeakEntity<AppShell>,

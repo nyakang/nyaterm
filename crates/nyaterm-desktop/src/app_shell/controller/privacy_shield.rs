@@ -10,9 +10,40 @@
 //! has hidden and what has to be restored, so an unlock can never reveal a
 //! window the lock never touched.
 
+use std::cell::Cell;
+
 use gpui::{AnyWindowHandle, App};
 
 use crate::platform::privacy_lock::{self, WindowConcealment};
+
+/// The lock window published for reveal paths that cannot read `DesktopController`.
+///
+/// `show_window` is called from inside `DesktopController` updates (for example
+/// startup activation), where reading `DesktopControllerGlobal` would trip
+/// GPUI's double-lease panic. `PrivacyShield` publishes its lock window here on
+/// every state transition so those paths can still tell which window the lock
+/// keeps on screen.
+#[derive(Default)]
+pub(crate) struct PrivacyLockWindowGlobal(Cell<Option<AnyWindowHandle>>);
+
+impl gpui::Global for PrivacyLockWindowGlobal {}
+
+impl PrivacyLockWindowGlobal {
+    /// Whether the privacy lock is up and is not keeping `handle` on screen.
+    pub(crate) fn conceals(cx: &App, handle: AnyWindowHandle) -> bool {
+        cx.try_global::<Self>()
+            .and_then(|global| global.0.get())
+            .is_some_and(|lock| lock != handle)
+    }
+
+    fn publish(cx: &mut App, lock: Option<AnyWindowHandle>) {
+        if let Some(lock) = lock {
+            cx.set_global(Self(Cell::new(Some(lock))));
+        } else {
+            cx.remove_global::<Self>();
+        }
+    }
+}
 
 /// One window the lock took off screen, with the state to put back.
 struct ConcealedWindow {
@@ -107,6 +138,7 @@ impl PrivacyShield {
             handle: lock,
             was_disabled,
         });
+        PrivacyLockWindowGlobal::publish(cx, Some(lock));
     }
 
     /// Take a window that appeared while the lock was up straight off screen.
@@ -135,6 +167,7 @@ impl PrivacyShield {
         let Some(lock) = self.lock_window.take() else {
             return;
         };
+        PrivacyLockWindowGlobal::publish(cx, None);
         let mut revealed = 0usize;
         for window in std::mem::take(&mut self.concealed).into_iter().rev() {
             let concealment = window.concealment;
@@ -183,7 +216,7 @@ fn pick_lock_window(
 
 #[cfg(test)]
 mod tests {
-    use super::{PrivacyShield, pick_lock_window};
+    use super::{PrivacyLockWindowGlobal, PrivacyShield, pick_lock_window};
     use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, Window};
 
     fn window(cx: &mut TestAppContext) -> AnyWindowHandle {
@@ -221,6 +254,21 @@ mod tests {
             assert!(shield.keeps_window(locked));
             assert!(!shield.keeps_window(opened));
         });
+    }
+
+    #[gpui::test]
+    fn the_published_lock_window_is_visible_to_reveal_paths(cx: &mut TestAppContext) {
+        let locked = window(cx);
+        let other = window(cx);
+        let shield = cx.new(|_| PrivacyShield::default());
+        cx.update(|cx| assert!(!PrivacyLockWindowGlobal::conceals(cx, other)));
+        shield.update(cx, |shield, cx| shield.engage(Some(locked), cx));
+        cx.update(|cx| {
+            assert!(!PrivacyLockWindowGlobal::conceals(cx, locked));
+            assert!(PrivacyLockWindowGlobal::conceals(cx, other));
+        });
+        shield.update(cx, |shield, cx| shield.release(cx));
+        cx.update(|cx| assert!(!PrivacyLockWindowGlobal::conceals(cx, other)));
     }
 
     #[gpui::test]
