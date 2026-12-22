@@ -1,12 +1,8 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use nyaterm_core::session_import::SessionImportNotice;
-use nyaterm_core::session_import::mobaxterm::MobaXtermImportReport;
 use nyaterm_core::{
-    CatalogFingerprint, ImportAction, ImportPlan, PreparedSessionImport, SavedPassword,
-    SecretString, WindtermAccountAction, WindtermAccountDecision, WindtermImportReport,
-    WindtermPreview,
+    SavedPassword, SecretString, WindtermAccountAction, WindtermAccountDecision, WindtermPreview,
 };
 
 use crate::models::ConnectionImportSource;
@@ -22,28 +18,6 @@ enum ImportPhase {
     AwaitingWindtermPassword(PathBuf),
     AwaitingMobaxtermPassword(MobaXtermPasswordContext),
     AwaitingWindtermAccounts,
-    AwaitingDuplicateDecisions,
-}
-
-/// Source-specific diagnostics carried alongside a prepared import.
-pub(in crate::features) enum ConnectionImportSourceReport {
-    Windterm(WindtermImportReport),
-    Mobaxterm(MobaXtermImportReport),
-}
-
-/// A fully parsed import waiting for the user to resolve duplicate connections.
-///
-/// Holds the decrypted prepared import, so it is dropped as a whole when the
-/// dialog is cancelled and never survives into the next import.
-pub(in crate::features) struct DuplicateImportContext {
-    pub prepared: PreparedSessionImport,
-    pub plan: ImportPlan,
-    pub expected: CatalogFingerprint,
-    pub source: ConnectionImportSource,
-    pub auto_termius: bool,
-    pub incomplete: usize,
-    pub notices: Vec<SessionImportNotice>,
-    pub report: Option<ConnectionImportSourceReport>,
 }
 
 pub(in crate::features) struct MobaXtermPasswordContext {
@@ -173,7 +147,6 @@ pub(super) struct ConnectionImportState {
     windterm_path: Option<PathBuf>,
     windterm_master_password: Option<SecretString>,
     windterm_drafts: Vec<WindtermAccountDraft>,
-    duplicate: Option<DuplicateImportContext>,
     import_report: Option<ConnectionImportReportView>,
     mobaxterm: MobaImportSelection,
 }
@@ -217,46 +190,7 @@ impl ConnectionImportState {
         self.windterm_path = None;
         self.windterm_master_password = None;
         self.windterm_drafts.clear();
-        self.duplicate = None;
         self.mobaxterm = MobaImportSelection::default();
-    }
-
-    fn await_duplicate_decisions(&mut self, context: DuplicateImportContext) {
-        self.duplicate = Some(context);
-        self.phase = ImportPhase::AwaitingDuplicateDecisions;
-    }
-
-    fn awaiting_duplicate_decisions(&self) -> bool {
-        matches!(self.phase, ImportPhase::AwaitingDuplicateDecisions)
-    }
-
-    fn duplicate_context(&self) -> Option<&DuplicateImportContext> {
-        self.awaiting_duplicate_decisions()
-            .then_some(self.duplicate.as_ref())
-            .flatten()
-    }
-
-    fn take_duplicate_context(&mut self) -> Option<DuplicateImportContext> {
-        if !self.awaiting_duplicate_decisions() {
-            return None;
-        }
-        self.phase = ImportPhase::Running;
-        self.duplicate.take()
-    }
-
-    fn set_duplicate_cluster_action(&mut self, cluster_index: usize, action: ImportAction) -> bool {
-        let Some(context) = self.duplicate.as_mut() else {
-            return false;
-        };
-        context.plan.set_cluster(cluster_index, action)
-    }
-
-    fn set_duplicate_preset(&mut self, action: ImportAction) -> bool {
-        let Some(context) = self.duplicate.as_mut() else {
-            return false;
-        };
-        context.plan.set_all(action);
-        true
     }
 
     pub(super) fn mobaxterm_session_path(&self) -> Option<&Path> {
@@ -582,43 +516,6 @@ impl ConnectionFeatureState {
         self.import.set_import_report(report);
     }
 
-    pub(in crate::features) fn await_duplicate_import_decisions(
-        &mut self,
-        context: DuplicateImportContext,
-    ) {
-        self.import.await_duplicate_decisions(context);
-    }
-
-    pub(in crate::features) fn awaiting_duplicate_import_decisions(&self) -> bool {
-        self.import.awaiting_duplicate_decisions()
-    }
-
-    pub(in crate::features) fn duplicate_import_context(&self) -> Option<&DuplicateImportContext> {
-        self.import.duplicate_context()
-    }
-
-    pub(in crate::features) fn take_duplicate_import_context(
-        &mut self,
-    ) -> Option<DuplicateImportContext> {
-        self.import.take_duplicate_context()
-    }
-
-    pub(in crate::features) fn set_duplicate_import_action(
-        &mut self,
-        cluster_index: usize,
-        action: ImportAction,
-    ) -> bool {
-        self.import
-            .set_duplicate_cluster_action(cluster_index, action)
-    }
-
-    pub(in crate::features) fn apply_duplicate_import_preset(
-        &mut self,
-        action: ImportAction,
-    ) -> bool {
-        self.import.set_duplicate_preset(action)
-    }
-
     pub(in crate::features) fn import_report(&self) -> Option<&ConnectionImportReportView> {
         self.import.import_report.as_ref()
     }
@@ -685,12 +582,8 @@ mod tests {
     use crate::models::ConnectionImportSource;
 
     use super::{
-        ConnectionImportReportView, ConnectionImportState, DuplicateImportContext, ImportPhase,
-        MobaImportSlot, MobaXtermPasswordContext, build_drafts,
-    };
-    use nyaterm_core::{
-        CatalogFingerprint, DuplicateCandidate, DuplicateCluster, DuplicateConfidence,
-        ImportAction, ImportPlan, SessionIdentity,
+        ConnectionImportReportView, ConnectionImportState, ImportPhase, MobaImportSlot,
+        MobaXtermPasswordContext, build_drafts,
     };
 
     fn preview_with_accounts() -> WindtermPreview {
@@ -1091,79 +984,5 @@ mod tests {
         state.begin_path_prompt(ConnectionImportSource::MobaXterm);
         assert!(state.path_prompt_active(), "取消后再次打开应进入选择阶段");
         assert!(!state.mobaxterm_import_ready(), "重新打开时不得带上旧草稿");
-    }
-
-    fn duplicate_context() -> DuplicateImportContext {
-        let mut plan = ImportPlan::import_all(1);
-        plan.clusters.push(DuplicateCluster {
-            identity: SessionIdentity {
-                kind: "ssh",
-                endpoint: "host:22".into(),
-                key: "ssh|host|22".into(),
-            },
-            entry_indices: vec![0],
-            existing_ids: vec!["existing-1".into()],
-            confidence: DuplicateConfidence::ExactFingerprint,
-            default_action: ImportAction::Merge,
-        });
-        plan.entries[0].candidates.push(DuplicateCandidate {
-            existing_id: "existing-1".into(),
-            existing_name: "host".into(),
-            confidence: DuplicateConfidence::ExactFingerprint,
-            differing_fields: Vec::new(),
-        });
-        plan.entries[0].action = ImportAction::Merge;
-        DuplicateImportContext {
-            prepared: PreparedSessionImport {
-                warnings: Vec::new(),
-                custom_icons: Vec::new(),
-                groups: Vec::new(),
-                passwords: Vec::new(),
-                ssh_keys: Vec::new(),
-                connections: Vec::new(),
-                notices: Vec::new(),
-            },
-            plan,
-            expected: CatalogFingerprint::default(),
-            source: crate::models::ConnectionImportSource::WindTerm,
-            auto_termius: false,
-            incomplete: 0,
-            notices: Vec::new(),
-            report: None,
-        }
-    }
-
-    #[test]
-    fn duplicate_decisions_block_other_imports_and_apply_per_cluster() {
-        let mut state = ConnectionImportState::default();
-        state.await_duplicate_decisions(duplicate_context());
-        assert!(state.path_prompt_active());
-        assert!(state.awaiting_duplicate_decisions());
-        assert_eq!(
-            state.duplicate_context().unwrap().plan.cluster_action(0),
-            Some(ImportAction::Merge)
-        );
-
-        assert!(state.set_duplicate_cluster_action(0, ImportAction::Replace));
-        assert!(!state.set_duplicate_cluster_action(9, ImportAction::Replace));
-        assert_eq!(
-            state.duplicate_context().unwrap().plan.cluster_action(0),
-            Some(ImportAction::Replace)
-        );
-
-        assert!(state.set_duplicate_preset(ImportAction::Skip));
-        assert_eq!(
-            state.duplicate_context().unwrap().plan.cluster_action(0),
-            Some(ImportAction::Skip)
-        );
-
-        let context = state.take_duplicate_context().unwrap();
-        assert_eq!(context.plan.clusters.len(), 1);
-        assert!(matches!(state.phase, ImportPhase::Running));
-        assert!(state.take_duplicate_context().is_none());
-        state.finish_path_prompt();
-        assert!(!state.path_prompt_active());
-        assert!(!state.awaiting_duplicate_decisions());
-        assert!(state.duplicate_context().is_none());
     }
 }

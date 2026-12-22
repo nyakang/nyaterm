@@ -215,11 +215,6 @@ pub use remote_preview::{
 };
 pub use runtime::{AppRuntime, RELAUNCH_HANDOFF_ENV, RuntimeMode};
 pub use secret::{SecretBytes, SecretString};
-pub use session_import::dedupe::{
-    CatalogFingerprint, DuplicateCandidate, DuplicateCluster, DuplicateConfidence, ImportAction,
-    ImportCatalog, ImportPlan, PlannedEntry, SessionIdentity, identity_of, merge_connection,
-    plan_import, replace_connection,
-};
 pub use session_import::{
     PreparedSessionConnection, PreparedSessionImport, SessionImportError, WindtermAccountAction,
     WindtermAccountDecision, WindtermAccountPreview, WindtermImportOutcome, WindtermImportReport,

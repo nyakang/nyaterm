@@ -5,26 +5,22 @@ use std::path::PathBuf;
 
 use nyaterm_core::SecretString;
 use nyaterm_core::session_import::mobaxterm::{
-    MobaXtermCredentialDiagnosticKind, prepare_mobaxterm_import,
+    MobaXtermCredentialDiagnosticKind, MobaXtermImportReport, prepare_mobaxterm_import,
 };
 use nyaterm_core::session_import::{
     SessionImportError, SessionImportNotice, SessionImportNoticeKind, SessionImportOptions,
     prepare_session_import_with_options, prepare_windterm_import_with_decisions,
     prepare_windterm_preview,
 };
-use nyaterm_core::{
-    CatalogFingerprint, ImportAction, ImportPlan, PreparedSessionImport, WindtermPreview,
-    plan_import,
-};
+use nyaterm_core::{PreparedSessionImport, WindtermImportReport, WindtermPreview};
 
 use gpui::{Context, IntoElement, PathPromptOptions, SharedString, Window};
-use nyaterm_store::{ImportCommitSummary, StoreBlockingClient, StoreDomain};
+use nyaterm_store::StoreDomain;
 use nyaterm_ui::NyaDialogWindowExt as _;
 use zeroize::Zeroize as _;
 
 use crate::features::connections::state::import::{
-    ConnectionImportReportView, ConnectionImportSourceReport, DuplicateImportContext,
-    MobaImportSlot, MobaXtermPasswordContext,
+    ConnectionImportReportView, MobaImportSlot, MobaXtermPasswordContext,
 };
 use crate::features::text_inputs::TextInputSetup;
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job};
@@ -39,16 +35,18 @@ struct ConnectionImportRequest {
     auto_termius: bool,
 }
 
+enum ConnectionImportReport {
+    Windterm(WindtermImportReport),
+    Mobaxterm(MobaXtermImportReport),
+}
+
 enum ConnectionImportResult {
     Imported {
-        summary: ImportCommitSummary,
+        count: usize,
         incomplete: usize,
-        report: Option<ConnectionImportSourceReport>,
+        report: Option<ConnectionImportReport>,
         notices: Vec<SessionImportNotice>,
     },
-    /// Duplicate connections were found; nothing is written until the user
-    /// chooses how to resolve them.
-    NeedsDuplicateDecisions(Box<DuplicateImportContext>),
     NeedsWindtermPassword(PathBuf),
     NeedsMobaxtermPassword(MobaXtermPasswordContext),
     /// WindTerm files parsed with OneKey accounts; the import waits for the user
@@ -70,7 +68,7 @@ enum ConnectionImportResult {
 enum PreparedConnectionImport {
     Commit {
         prepared: PreparedSessionImport,
-        report: Option<ConnectionImportSourceReport>,
+        report: Option<ConnectionImportReport>,
     },
     WindtermAccounts(WindtermPreview),
 }
@@ -452,7 +450,7 @@ impl NyaTermApp {
                         })
                         .map(|outcome| PreparedConnectionImport::Commit {
                             prepared: outcome.prepared,
-                            report: Some(ConnectionImportSourceReport::Mobaxterm(outcome.report)),
+                            report: Some(ConnectionImportReport::Mobaxterm(outcome.report)),
                         })
                 } else {
                     prepare_connection_source(
@@ -471,15 +469,21 @@ impl NyaTermApp {
                     Ok(PreparedConnectionImport::Commit { prepared, report }) => {
                         let incomplete = prepared.incomplete_credentials_count();
                         let notices = prepared.notices.clone();
-                        plan_or_commit_connection_import(
-                            &store,
-                            prepared,
-                            report,
-                            source,
-                            auto_termius,
-                            incomplete,
-                            notices,
-                        )
+                        match store.request_mutation_fn(StoreDomain::Connections, move |database| {
+                            database.commit_session_import(prepared)
+                        }) {
+                            Ok(count) => ConnectionImportResult::Imported {
+                                count,
+                                incomplete,
+                                report,
+                                notices,
+                            },
+                            Err(error) => ConnectionImportResult::Failed {
+                                source,
+                                auto_termius,
+                                error: error.to_string(),
+                            },
+                        }
                     }
                     Ok(PreparedConnectionImport::WindtermAccounts(preview)) => {
                         ConnectionImportResult::NeedsWindtermAccounts {
@@ -711,16 +715,21 @@ impl NyaTermApp {
                 };
                 drop(master_password);
                 let nyaterm_core::WindtermImportOutcome { prepared, report } = outcome;
-                let incomplete = report.credential_warning_sessions;
-                plan_or_commit_connection_import(
-                    &store,
-                    prepared,
-                    Some(ConnectionImportSourceReport::Windterm(report)),
-                    ConnectionImportSource::WindTerm,
-                    false,
-                    incomplete,
-                    Vec::new(),
-                )
+                match store.request_mutation_fn(StoreDomain::Connections, move |database| {
+                    database.commit_session_import(prepared)
+                }) {
+                    Ok(count) => ConnectionImportResult::Imported {
+                        count,
+                        incomplete: report.credential_warning_sessions,
+                        report: Some(ConnectionImportReport::Windterm(report)),
+                        notices: Vec::new(),
+                    },
+                    Err(error) => ConnectionImportResult::Failed {
+                        source: ConnectionImportSource::WindTerm,
+                        auto_termius: false,
+                        error: error.to_string(),
+                    },
+                }
             });
             let result = match await_blocking_job(task).await {
                 Ok(result) => result,
@@ -750,103 +759,6 @@ impl NyaTermApp {
         self.shell
             .set_status(t!("savedConnections.importCancelled"));
         cx.notify();
-    }
-
-    /// Final step of an import that found duplicates: write the prepared
-    /// catalog using the plan the user confirmed.
-    pub(in crate::features) fn submit_duplicate_import(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !self.connection_state.awaiting_duplicate_import_decisions() {
-            return true;
-        }
-        let Some(context) = self.connection_state.take_duplicate_import_context() else {
-            return true;
-        };
-        let DuplicateImportContext {
-            prepared,
-            plan,
-            expected,
-            source,
-            auto_termius,
-            incomplete,
-            notices,
-            report,
-        } = context;
-        self.connection_state.begin_session_import_job();
-        self.shell
-            .set_status(t!("savedConnections.importInProgress"));
-        let store = self.store_blocking_client();
-        let scheduler = self.blocking_jobs.clone();
-        let window = window.window_handle();
-        cx.spawn(async move |this, cx| {
-            let task = scheduler.submit_task("connection-import", move |_| {
-                commit_connection_import(
-                    &store,
-                    prepared,
-                    plan,
-                    Some(expected),
-                    report,
-                    source,
-                    auto_termius,
-                    incomplete,
-                    notices,
-                )
-            });
-            let result = match await_blocking_job(task).await {
-                Ok(result) => result,
-                Err(error) => ConnectionImportResult::Failed {
-                    source,
-                    auto_termius,
-                    error,
-                },
-            };
-            let _ = window.update(cx, |_, window, cx| {
-                let _ = this.update(cx, |app, cx| {
-                    app.apply_connection_import_result(result, window, cx)
-                });
-            });
-        })
-        .detach();
-        cx.notify();
-        true
-    }
-
-    pub(in crate::features) fn cancel_duplicate_import(&mut self, cx: &mut Context<Self>) {
-        if !self.connection_state.awaiting_duplicate_import_decisions() {
-            return;
-        }
-        self.forget_text_inputs("duplicate-import.");
-        self.connection_state.finish_import_path_prompt();
-        self.shell
-            .set_status(t!("savedConnections.importCancelled"));
-        cx.notify();
-    }
-
-    pub(in crate::features) fn set_duplicate_import_action(
-        &mut self,
-        cluster_index: usize,
-        action: ImportAction,
-        cx: &mut Context<Self>,
-    ) {
-        if self
-            .connection_state
-            .set_duplicate_import_action(cluster_index, action)
-        {
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn apply_duplicate_import_preset(
-        &mut self,
-        action: ImportAction,
-        cx: &mut Context<Self>,
-    ) {
-        if self.connection_state.apply_duplicate_import_preset(action) {
-            cx.notify();
-        }
     }
 
     fn prepare_windterm_account_inputs(&mut self, cx: &mut Context<Self>) {
@@ -955,51 +867,27 @@ impl NyaTermApp {
                 self.prepare_windterm_account_inputs(cx);
                 self.open_windterm_accounts_dialog(window, cx);
             }
-            ConnectionImportResult::NeedsDuplicateDecisions(context) => {
-                self.connection_state
-                    .await_duplicate_import_decisions(*context);
-                self.open_duplicate_import_dialog(window, cx);
-            }
             ConnectionImportResult::Imported {
-                summary,
+                count,
                 incomplete,
                 report,
                 notices,
             } => {
-                let ImportCommitSummary {
-                    imported,
-                    merged,
-                    replaced,
-                    skipped: skipped_duplicates,
-                    proxy_downgraded,
-                    ..
-                } = summary;
                 self.refresh_store_from_runtime_and_sync_theme(cx);
                 self.connection_state.expand_all_catalog_groups();
-                let base = if merged == 0 && replaced == 0 {
-                    if incomplete == 0 {
-                        t!("savedConnections.importSuccess", count = imported)
-                    } else {
-                        t!(
-                            "savedConnections.importPartialCredentials",
-                            count = imported,
-                            incomplete = incomplete
-                        )
-                    }
+                let base = if incomplete == 0 {
+                    t!("savedConnections.importSuccess", count = count)
                 } else {
                     t!(
-                        "savedConnections.importDuplicateOutcome",
-                        imported = imported,
-                        merged = merged,
-                        replaced = replaced,
-                        skipped = skipped_duplicates
+                        "savedConnections.importPartialCredentials",
+                        count = count,
+                        incomplete = incomplete
                     )
                 };
                 let skipped = notices
                     .iter()
                     .filter(|notice| notice.kind.is_skipped())
-                    .count()
-                    + skipped_duplicates;
+                    .count();
                 let mut notice_messages = notices
                     .iter()
                     .map(|notice| {
@@ -1010,7 +898,7 @@ impl NyaTermApp {
                         )
                     })
                     .collect::<Vec<_>>();
-                if let Some(ConnectionImportSourceReport::Mobaxterm(report)) = &report {
+                if let Some(ConnectionImportReport::Mobaxterm(report)) = &report {
                     notice_messages.push(
                         t!(
                             "savedConnections.mobaxtermLinkedCredentials",
@@ -1042,34 +930,16 @@ impl NyaTermApp {
                         t!(key, count = diagnostic.count).to_string()
                     }));
                 }
-                if proxy_downgraded > 0 {
-                    notice_messages.push(
-                        t!(
-                            "savedConnections.importProxyDowngraded",
-                            count = proxy_downgraded
-                        )
-                        .to_string(),
-                    );
-                }
                 let report_view = match &report {
-                    Some(ConnectionImportSourceReport::Windterm(report)) => {
-                        let mut view = ConnectionImportReportView::from_windterm(report);
-                        view.merged = merged;
-                        view.replaced = replaced;
-                        view.skipped += skipped_duplicates;
-                        view.proxy_downgraded = proxy_downgraded;
-                        view
+                    Some(ConnectionImportReport::Windterm(report)) => {
+                        ConnectionImportReportView::from_windterm(report)
                     }
-                    _ => ConnectionImportReportView {
-                        imported,
-                        merged,
-                        replaced,
+                    _ => ConnectionImportReportView::from_basic(
+                        count,
+                        incomplete,
                         skipped,
-                        failed: incomplete,
-                        proxy_downgraded,
                         notice_messages,
-                        ..ConnectionImportReportView::default()
-                    },
+                    ),
                 };
                 let missing = report_view.missing_one_key.len();
                 let one_key_notice = report_view.one_key_state.map(|state| match state {
@@ -1134,93 +1004,6 @@ impl NyaTermApp {
     }
 }
 
-/// Build a plan against the current catalog and commit right away when the
-/// import has no duplicates, otherwise hand it back for the user's decision.
-fn plan_or_commit_connection_import(
-    store: &StoreBlockingClient,
-    prepared: PreparedSessionImport,
-    report: Option<ConnectionImportSourceReport>,
-    source: ConnectionImportSource,
-    auto_termius: bool,
-    incomplete: usize,
-    notices: Vec<SessionImportNotice>,
-) -> ConnectionImportResult {
-    let catalog = match store.request_fn(StoreDomain::Connections, |database| {
-        database.import_catalog()
-    }) {
-        Ok(catalog) => catalog,
-        Err(error) => {
-            return ConnectionImportResult::Failed {
-                source,
-                auto_termius,
-                error: error.to_string(),
-            };
-        }
-    };
-    let plan = plan_import(&prepared, &catalog);
-    let expected = catalog.fingerprint();
-    if plan.has_duplicates() {
-        return ConnectionImportResult::NeedsDuplicateDecisions(Box::new(DuplicateImportContext {
-            prepared,
-            plan,
-            expected,
-            source,
-            auto_termius,
-            incomplete,
-            notices,
-            report,
-        }));
-    }
-    commit_connection_import(
-        store,
-        prepared,
-        plan,
-        Some(expected),
-        report,
-        source,
-        auto_termius,
-        incomplete,
-        notices,
-    )
-}
-
-/// Write the prepared catalog in one transaction, refusing a plan built from a
-/// catalog that has changed since the decisions were made.
-fn commit_connection_import(
-    store: &StoreBlockingClient,
-    prepared: PreparedSessionImport,
-    plan: ImportPlan,
-    expected: Option<CatalogFingerprint>,
-    report: Option<ConnectionImportSourceReport>,
-    source: ConnectionImportSource,
-    auto_termius: bool,
-    incomplete: usize,
-    notices: Vec<SessionImportNotice>,
-) -> ConnectionImportResult {
-    match store.request_mutation_fn(StoreDomain::Connections, move |database| {
-        database.commit_session_import_with_plan(prepared, plan, expected)
-    }) {
-        Ok(summary) => ConnectionImportResult::Imported {
-            summary,
-            incomplete,
-            report,
-            notices,
-        },
-        Err(error) => {
-            let message = if error.category() == "stale_import_plan" {
-                t!("savedConnections.importStalePlan").to_string()
-            } else {
-                error.to_string()
-            };
-            ConnectionImportResult::Failed {
-                source,
-                auto_termius,
-                error: message,
-            }
-        }
-    }
-}
-
 fn connection_import_notice_reason(kind: SessionImportNoticeKind) -> String {
     match kind {
         SessionImportNoticeKind::SkippedUnsupportedType => {
@@ -1256,7 +1039,7 @@ fn prepare_windterm_source(
         // No referenced OneKey account (missing/unreadable config included):
         // keep the single-step import, but carry the diagnostics with it.
         Ok(PreparedConnectionImport::Commit {
-            report: Some(ConnectionImportSourceReport::Windterm(preview.report())),
+            report: Some(ConnectionImportReport::Windterm(preview.report())),
             prepared: preview.prepared,
         })
     } else {
