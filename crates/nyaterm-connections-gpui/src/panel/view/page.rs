@@ -265,7 +265,9 @@ pub(crate) fn connections_panel(
                 }),
             )
             .debug_selector(|| "connections-list-rows".to_string())
-            .when(!dragging, |list| list.with_decoration(row_actions))
+            .when(!dragging && snapshot.rename.is_none(), |list| {
+                list.with_decoration(row_actions)
+            })
             .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
             .with_width_from_item(if dragging { None } else { widest_row })
             .flex_1()
