@@ -231,6 +231,32 @@ fn connection_rename_from_asset_menu_edits_the_name_in_place() {
 }
 
 #[test]
+fn asset_selection_changes_only_when_clicking_the_checkbox() {
+    for (mode, selector) in [
+        (AssetViewMode::List, "asset-select-row-first"),
+        (AssetViewMode::Cards, "asset-select-card-first"),
+    ] {
+        let root = TestTempDir::new("nyaterm-assets-checkbox");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx, &root, mode);
+        let cx = host(&mut cx, &app);
+        for checked in [true, false] {
+            let checkbox = cx.debug_bounds(selector).unwrap();
+            click(cx, checkbox.center(), MouseButton::Left, 1);
+            for id in ["first", "second"] {
+                let position = item_position(cx, mode, id);
+                click(cx, position, MouseButton::Left, 1);
+                app.read_with(cx, |app, _| {
+                    assert_eq!(app.start_workspace.is_asset_selected("first"), checked);
+                    assert!(!app.start_workspace.is_asset_selected("second"));
+                });
+            }
+        }
+    }
+}
+
+#[test]
 fn assets_connect_only_on_left_double_click_and_keep_editor_buttons_separate() {
     for mode in [AssetViewMode::List, AssetViewMode::Cards] {
         let root = TestTempDir::new("nyaterm-assets-double-click");
