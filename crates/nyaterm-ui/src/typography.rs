@@ -7,6 +7,9 @@
 
 use gpui::{FontWeight, Pixels, Rems, Window, rems};
 
+/// `10px` at the `16px` baseline. Compact activity-rail icon captions.
+pub const UI_RAIL_LABEL_REMS: Rems = rems(0.625);
+
 /// `11px` at the `16px` baseline. Reserved for dense numeric badges, counters,
 /// and chart axis ticks; never use for primary readable copy.
 pub const UI_MICRO_REMS: Rems = rems(0.6875);
@@ -33,6 +36,7 @@ pub const UI_TITLE_REMS: Rems = rems(1.0);
 pub const UI_PAGE_TITLE_REMS: Rems = rems(1.25);
 
 /// Line heights at the 16px baseline, independent of platform DPI.
+pub const UI_RAIL_LABEL_LINE: Rems = rems(0.8125);
 pub const UI_MICRO_LINE: Rems = rems(1.);
 pub const UI_CAPTION_LINE: Rems = rems(1.125);
 pub const UI_COMPACT_LINE: Rems = rems(1.25);
@@ -61,7 +65,7 @@ mod tests {
     use crate::theme::theme_palette;
     use crate::typography::{
         UI_BODY_REMS, UI_CAPTION_REMS, UI_COMPACT_REMS, UI_MICRO_REMS, UI_PAGE_TITLE_REMS,
-        UI_TITLE_REMS,
+        UI_RAIL_LABEL_REMS, UI_TITLE_REMS,
     };
 
     #[test]
@@ -75,6 +79,7 @@ mod tests {
                 px(metrics.menu_font_size()),
                 "menu bar trigger and popup menu items must share one font size at {ui_font_size}px"
             );
+            assert!(UI_RAIL_LABEL_REMS.to_pixels(rem) < UI_MICRO_REMS.to_pixels(rem));
             assert!(UI_MICRO_REMS.to_pixels(rem) < UI_CAPTION_REMS.to_pixels(rem));
             assert!(UI_CAPTION_REMS.to_pixels(rem) < UI_COMPACT_REMS.to_pixels(rem));
             assert!(UI_COMPACT_REMS.to_pixels(rem) < UI_BODY_REMS.to_pixels(rem));
