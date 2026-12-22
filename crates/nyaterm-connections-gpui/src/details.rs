@@ -212,6 +212,29 @@ pub fn connection_detail_rows(
             }
             rows
         }
+        nyaterm_core::ConnectionType::Sftp {
+            host,
+            port,
+            username,
+            initial_directory,
+            ..
+        } => {
+            let mut rows = vec![
+                copyable_text_detail_row(t!("savedConnections.host").to_string(), host),
+                copyable_value_detail_row(
+                    t!("savedConnections.port").to_string(),
+                    port.to_string(),
+                ),
+                copyable_text_detail_row(t!("savedConnections.user").to_string(), username),
+            ];
+            if let Some(directory) = non_empty_detail_value(initial_directory) {
+                rows.push(copyable_text_detail_row(
+                    t!("savedConnections.workingDir").to_string(),
+                    &directory,
+                ));
+            }
+            rows
+        }
         // A browser target is a URL, not host/port. Only the whole address is
         // useful here, and it is copyable so it can be pasted elsewhere.
         nyaterm_core::ConnectionType::Browser { url, username, .. } => {

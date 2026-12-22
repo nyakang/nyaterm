@@ -10055,6 +10055,7 @@ fn default_session_settings_accept_every_catalog_kind_and_keep_local_distinct() 
             r#"{"name":"","type":"adb","device":{"kind":"usb","serial":"dev"}}"#,
         ),
         ("ftp", r#"{"name":"","type":"ftp","host":"localhost"}"#),
+        ("sftp", r#"{"name":"","type":"sftp","host":"localhost"}"#),
         (
             "browser",
             r#"{"name":"","type":"browser","url":"https://example.test/"}"#,

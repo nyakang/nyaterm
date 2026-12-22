@@ -235,6 +235,24 @@ impl NyaTermApp {
                     cx,
                 );
             }
+            // SFTP is file-only: a duplicate keeps the same transport mode and
+            // never carries an inherited startup command.
+            SessionLaunchConfig::Sftp(config) => {
+                self.begin_background_session_start(
+                    format!("{} duplicate", config.ssh.name),
+                    SessionLaunchConfig::Sftp(config),
+                    metadata.source_connection_id.clone(),
+                    metadata.ai_execution_profile,
+                    SavedConnectionStartOptions {
+                        custom_name,
+                        tab_color: custom_color,
+                        after_session_id: Some(source_session_id),
+                        workspace_split: workspace_split.clone(),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            }
         }
         self.shell.show_workspace();
         if self.session.start_has_active_pending() {
@@ -838,6 +856,23 @@ impl NyaTermApp {
                 self.begin_background_session_start(
                     format!("{} reconnect", config.name),
                     SessionLaunchConfig::Ftp(config),
+                    source_connection_id,
+                    ai_execution_profile,
+                    SavedConnectionStartOptions {
+                        custom_name,
+                        tab_color: custom_color,
+                        locked,
+                        insert_index: Some(source_index),
+                        reconnect_session_id: Some(old_id.clone()),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            }
+            SessionLaunchConfig::Sftp(config) => {
+                self.begin_background_session_start(
+                    format!("{} reconnect", config.ssh.name),
+                    SessionLaunchConfig::Sftp(config),
                     source_connection_id,
                     ai_execution_profile,
                     SavedConnectionStartOptions {

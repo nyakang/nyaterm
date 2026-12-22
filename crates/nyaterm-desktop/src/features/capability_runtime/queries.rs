@@ -222,6 +222,7 @@ pub(in crate::features) fn connection_type_name(
 ) -> Option<&'static str> {
     match connection {
         ConnectionType::Ssh { .. } => Some("ssh"),
+        ConnectionType::Sftp { .. } => Some("sftp"),
         ConnectionType::Et { .. } => Some("et"),
         ConnectionType::Mosh { .. } => Some("mosh"),
         ConnectionType::LocalTerminal { .. } => Some("local_terminal"),

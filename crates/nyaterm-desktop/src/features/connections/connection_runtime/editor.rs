@@ -343,6 +343,8 @@ impl NyaTermApp {
             terminal_type: None,
             sftp_enabled: true,
             sftp_compatibility_mode: false,
+            sftp_initial_directory: String::new(),
+            sftp_local_initial_directory: String::new(),
             sftp_cwd_follow_mode: "shell_integration".to_string(),
             sftp_shell_detection_timeout_ms: "3000".to_string(),
             sftp_pipeline_depth: None,
@@ -1328,6 +1330,7 @@ impl NyaTermApp {
                 ConnectionKindTab::Spice => "SPICE",
                 ConnectionKindTab::Adb => "Android",
                 ConnectionKindTab::Ftp => "FTP",
+                ConnectionKindTab::Sftp => "SFTP",
                 ConnectionKindTab::Browser => "Browser",
             };
             self.shell

@@ -329,7 +329,10 @@ fn protocol_selectors(kind: ConnectionKindTab) -> (&'static str, &'static str) {
             "connection-editor-adb-section",
             "connection-editor-adb-advanced",
         ),
-        ConnectionKindTab::Et | ConnectionKindTab::Mosh | ConnectionKindTab::Ssh => (
+        ConnectionKindTab::Et
+        | ConnectionKindTab::Mosh
+        | ConnectionKindTab::Sftp
+        | ConnectionKindTab::Ssh => (
             "connection-editor-ssh-section",
             "connection-editor-ssh-advanced",
         ),
@@ -419,6 +422,8 @@ fn editor(group_id: Option<&str>, pending_group_name: Option<&str>) -> Connectio
         ftp_security_mode: "none".to_string(),
         ftp_tls_version: "auto".to_string(),
         ftp_connect_timeout_ms: "15000".to_string(),
+        sftp_initial_directory: String::new(),
+        sftp_local_initial_directory: String::new(),
         rdp_backend: "builtin".to_string(),
         rdp_security: Default::default(),
         rdp_display: Default::default(),

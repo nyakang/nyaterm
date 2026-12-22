@@ -28,6 +28,7 @@ const CONNECTION_TEST_TIMEOUT: Duration = Duration::from_secs(15);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ConnectionTestSuccess {
     SshAuthenticated,
+    SftpAuthenticated,
     EtConnected,
     TcpReachable,
     FtpAuthenticated,
@@ -48,6 +49,7 @@ pub(in crate::features) fn connection_kind_supports_test(kind: ConnectionKindTab
     matches!(
         kind,
         ConnectionKindTab::Ssh
+            | ConnectionKindTab::Sftp
             | ConnectionKindTab::Et
             | ConnectionKindTab::Mosh
             | ConnectionKindTab::Telnet
@@ -220,6 +222,10 @@ impl NyaTermApp {
             ),
             Ok(Ok(ConnectionTestSuccess::SshAuthenticated)) => (
                 t!("dialog.testConnectionSshOk").to_string(),
+                nyaterm_ui::notification::NyaNotificationKind::Success,
+            ),
+            Ok(Ok(ConnectionTestSuccess::SftpAuthenticated)) => (
+                t!("dialog.testConnectionSftpOk").to_string(),
                 nyaterm_ui::notification::NyaNotificationKind::Success,
             ),
             Ok(Ok(ConnectionTestSuccess::TcpReachable)) => (

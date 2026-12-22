@@ -217,6 +217,7 @@ const PROTOCOL_ICONS: &[(&str, IconDef)] = &[
     ("vnc", IconDef::mono("icons/conn/vnc.svg", 0xfb7185)),
     ("spice", IconDef::mono("icons/conn/spice.svg", 0xf59e0b)),
     ("ftp", IconDef::mono("icons/conn/ftp.svg", 0xfeb50a)),
+    ("sftp", IconDef::mono("icons/conn/sftp.svg", 0x34d399)),
     ("browser", IconDef::mono("icons/conn/browser.svg", 0x38bdf8)),
 ];
 
@@ -300,6 +301,7 @@ pub fn default_connection_icon_for_kind(kind: &str) -> IconDef {
         "VNC" => "vnc",
         "SPICE" => "spice",
         "FTP" => "ftp",
+        "SFTP" => "sftp",
         "Browser" => "browser",
         "ADB" => "android",
         _ => DEFAULT_CONNECTION_ICON,
@@ -586,7 +588,7 @@ mod tests {
     #[test]
     fn every_protocol_default_has_one_matching_picker_option() {
         for kind in [
-            "SSH", "Local", "Telnet", "Serial", "RDP", "VNC", "FTP", "ADB", "Browser",
+            "SSH", "Local", "Telnet", "Serial", "RDP", "VNC", "FTP", "SFTP", "ADB", "Browser",
         ] {
             let default = resolve_connection_icon(None, kind);
             let matching_options = CONNECTION_ICON_OPTIONS
@@ -595,7 +597,7 @@ mod tests {
                 .count();
             assert_eq!(matching_options, 1, "{kind} default must be selectable");
         }
-        for key in ["rdp", "vnc", "ftp"] {
+        for key in ["rdp", "vnc", "ftp", "sftp"] {
             assert_eq!(
                 resolve_connection_icon(Some(key), "SSH"),
                 resolve_connection_icon(None, &key.to_uppercase()),

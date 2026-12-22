@@ -337,6 +337,9 @@ impl SessionStartFeatureState {
             ConnectionType::Vnc { .. } => (SessionKind::Vnc, AiExecutionProfile::Disabled),
             ConnectionType::Spice { .. } => (SessionKind::Spice, AiExecutionProfile::Disabled),
             ConnectionType::Ftp { .. } => (SessionKind::Ftp, AiExecutionProfile::Disabled),
+            // An SFTP connection is an SSH transport opened in file-only mode;
+            // the confirmed runtime mode drives the file-manager presentation.
+            ConnectionType::Sftp { .. } => (SessionKind::Ssh, AiExecutionProfile::Disabled),
             // A browser connection opens in another application and never
             // becomes a session. The launcher dispatch returns before this
             // function, so this arm only keeps the match total.

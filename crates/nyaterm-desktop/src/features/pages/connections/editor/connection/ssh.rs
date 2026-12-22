@@ -304,7 +304,11 @@ pub(super) fn connection_editor_ssh_section(
             super::mosh::terminal(section, cx)
         }
         ConnectionEditorSection::Terminal => ssh_terminal(section, cx),
-        ConnectionEditorSection::Sftp => ssh_sftp(section, cx),
+        ConnectionEditorSection::Sftp => ssh_sftp(
+            section,
+            section.editor.kind != crate::models::ConnectionKindTab::Sftp,
+            cx,
+        ),
         ConnectionEditorSection::Algorithms => ssh_algorithms(section, cx),
         _ => div(),
     };
@@ -1328,8 +1332,15 @@ fn ssh_terminal(
         ))
 }
 
+/// SFTP transfer settings.
+///
+/// `terminal_linked` is false for the SFTP connection type: that protocol has no
+/// shell, so the enable switch, working-directory following and shell detection
+/// do not apply, and the two initial directories the file session opens in take
+/// their place.
 fn ssh_sftp(
     section: ConnectionEditorSectionContext<'_>,
+    terminal_linked: bool,
     cx: &mut Context<NyaTermApp>,
 ) -> gpui::Div {
     let ConnectionEditorSectionContext {
@@ -1346,15 +1357,17 @@ fn ssh_sftp(
             .flex()
             .flex_col()
             .gap_2()
-            .child(editor_switch_row(
-                palette,
-                "connection-editor-sftp-enabled",
-                t!("dialog.enabled"),
-                editor.sftp_enabled,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_connection_editor_flag(ConnectionEditorToggle::SftpEnabled, cx);
-                }),
-            ))
+            .when(terminal_linked, |panel| {
+                panel.child(editor_switch_row(
+                    palette,
+                    "connection-editor-sftp-enabled",
+                    t!("dialog.enabled"),
+                    editor.sftp_enabled,
+                    cx.listener(|this, _, _, cx| {
+                        this.toggle_connection_editor_flag(ConnectionEditorToggle::SftpEnabled, cx);
+                    }),
+                ))
+            })
             .child(editor_switch_row(
                 palette,
                 "connection-editor-sftp-compatibility",
@@ -1368,10 +1381,12 @@ fn ssh_sftp(
                 }),
             ))
             .when(
-                !matches!(
-                    editor.kind,
-                    crate::models::ConnectionKindTab::Mosh | crate::models::ConnectionKindTab::Et
-                ),
+                terminal_linked
+                    && !matches!(
+                        editor.kind,
+                        crate::models::ConnectionKindTab::Mosh
+                            | crate::models::ConnectionKindTab::Et
+                    ),
                 |panel| {
                     panel.child(connection_editor_select(
                         ConnectionEditorRenderContext {
@@ -1385,13 +1400,32 @@ fn ssh_sftp(
                     ))
                 },
             )
-            .child(editor_stepper_field(
-                palette,
-                t!("dialog.sftpShellDetectionTimeout"),
-                ConnectionEditorField::SftpShellDetectionTimeout,
-                fields,
-                cx,
-            ))
+            .when(terminal_linked, |panel| {
+                panel.child(editor_stepper_field(
+                    palette,
+                    t!("dialog.sftpShellDetectionTimeout"),
+                    ConnectionEditorField::SftpShellDetectionTimeout,
+                    fields,
+                    cx,
+                ))
+            })
+            .when(!terminal_linked, |panel| {
+                panel
+                    .child(editor_field(
+                        palette,
+                        t!("dialog.sftpInitialDirectory"),
+                        ConnectionEditorField::SftpInitialDirectory,
+                        fields,
+                        cx,
+                    ))
+                    .child(editor_field(
+                        palette,
+                        t!("dialog.sftpLocalInitialDirectory"),
+                        ConnectionEditorField::SftpLocalInitialDirectory,
+                        fields,
+                        cx,
+                    ))
+            })
             .child(connection_editor_select(
                 ConnectionEditorRenderContext {
                     palette,

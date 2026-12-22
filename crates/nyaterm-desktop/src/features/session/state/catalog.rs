@@ -117,6 +117,14 @@ pub(super) fn session_info_from_metadata(
             cols: config.cols,
             rows: config.rows,
         },
+        SessionLaunchConfig::Sftp(config) => SessionInfo {
+            id: session_id.to_string(),
+            name: config.ssh.name.clone(),
+            kind: SessionKind::Ssh,
+            working_dir: None,
+            cols: config.ssh.cols,
+            rows: config.ssh.rows,
+        },
         SessionLaunchConfig::Telnet(config) => SessionInfo {
             id: session_id.to_string(),
             name: config.name.clone(),
@@ -949,6 +957,10 @@ impl SessionFeatureState {
                 "{}@{}:{}",
                 config.username, config.host, config.port
             )),
+            SessionLaunchConfig::Sftp(config) => Some(format!(
+                "{}@{}:{}",
+                config.ssh.username, config.ssh.host, config.ssh.port
+            )),
             SessionLaunchConfig::Telnet(config) => Some(format!("{}:{}", config.host, config.port)),
             SessionLaunchConfig::Serial(config) => Some(format!(
                 "{} @ {} {}{}{}",
@@ -974,6 +986,9 @@ impl SessionFeatureState {
             SessionLaunchConfig::Ssh(config) if !config.host.trim().is_empty() => {
                 Some(config.host.clone())
             }
+            SessionLaunchConfig::Sftp(config) if !config.ssh.host.trim().is_empty() => {
+                Some(config.ssh.host.clone())
+            }
             _ => None,
         }
     }
@@ -986,6 +1001,14 @@ impl SessionFeatureState {
                 Some(format!(
                     "ssh -p {} {}@{}",
                     config.port, config.username, config.host
+                ))
+            }
+            SessionLaunchConfig::Sftp(config)
+                if !config.ssh.username.trim().is_empty() && !config.ssh.host.trim().is_empty() =>
+            {
+                Some(format!(
+                    "sftp -P {} {}@{}",
+                    config.ssh.port, config.ssh.username, config.ssh.host
                 ))
             }
             _ => None,

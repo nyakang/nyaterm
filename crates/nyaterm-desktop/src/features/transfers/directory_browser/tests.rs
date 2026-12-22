@@ -1,5 +1,5 @@
 use super::cache::DirectoryCache;
-use super::{Builder, DirectoryBrowser, DirectoryKey, DirectorySnapshot, Flight};
+use super::{Builder, DirectoryBrowser, DirectoryKey, DirectorySnapshot, Flight, finish_error};
 use crate::blocking_jobs::BlockingJobScheduler;
 use crate::features::transfers::file_operations::FileOperationEndpoint;
 use nyaterm_files::file_browser::{FileBrowserService, browse::BrowseEvent};
@@ -140,6 +140,40 @@ fn invalidation_prevents_a_late_worker_from_refilling_cache() {
     browser.publish(&key("/"), &flight, snapshot("late"));
     assert!(flight.control.is_cancelled());
     assert!(browser.state.lock().unwrap().cache.get(&key("/")).is_none());
+}
+
+#[test]
+fn a_cancelled_flight_finishes_without_reporting_an_error() {
+    let (sender, receiver) = watch::channel(snapshot("kept"));
+    let flight = Flight {
+        job: std::sync::Mutex::new(None),
+        control: SftpTransferControl::new(),
+        sender,
+        subscribers: AtomicUsize::new(1),
+    };
+    // A queued load that is cancelled still resolves the flight; the pane must
+    // keep its rows instead of showing "Directory loading cancelled".
+    flight.control.cancel();
+    finish_error(&flight, "Directory loading cancelled");
+    let value = receiver.borrow().clone();
+    assert!(value.finished);
+    assert!(value.error.is_none());
+    assert_eq!(value.entries[0].name, "kept");
+}
+
+#[test]
+fn an_uncancelled_flight_still_reports_the_failure() {
+    let (sender, receiver) = watch::channel(DirectorySnapshot::default());
+    let flight = Flight {
+        job: std::sync::Mutex::new(None),
+        control: SftpTransferControl::new(),
+        sender,
+        subscribers: AtomicUsize::new(1),
+    };
+    finish_error(&flight, "Directory loader is busy");
+    let value = receiver.borrow().clone();
+    assert!(value.finished);
+    assert_eq!(value.error.as_deref(), Some("Directory loader is busy"));
 }
 
 #[test]
