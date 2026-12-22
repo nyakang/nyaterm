@@ -368,7 +368,7 @@ impl NetworkToolRegistry {
             Err(error) => {
                 self.statuses
                     .insert(kind, NetworkToolStatus::failed(error.to_string()));
-                let _ = self.events.send(NetworkToolEvent::Failed {
+                let _ = self.events.try_send(NetworkToolEvent::Failed {
                     kind,
                     generation,
                     message: error.to_string(),
