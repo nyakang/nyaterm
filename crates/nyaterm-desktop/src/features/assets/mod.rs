@@ -261,6 +261,7 @@ impl StartWorkspaceFeatureState {
         }
     }
 
+    #[cfg(test)]
     pub fn select_asset_only(&mut self, connection_id: &str) -> bool {
         if self.asset_selection.len() == 1
             && self.asset_selection.contains(connection_id)
