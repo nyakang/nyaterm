@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       self_hosted_linux:
-        description: Use the trusted Ubuntu 22.04 runners for tag or manual runs
+        description: Use the Ubuntu 22.04 runners when the caller has selected trusted source
         required: false
         default: false
         type: boolean
@@ -30,8 +30,8 @@ jobs:
   test:
     name: Test (${{ matrix.label }})
     runs-on: >-
-      ${{ inputs.self_hosted_linux && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && matrix.label == 'linux-x64' && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') ||
-          inputs.self_hosted_linux && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && matrix.label == 'linux-desktop' && fromJSON('["self-hosted", "Linux", "ARM64", "nyaterm-arm64"]') ||
+      ${{ inputs.self_hosted_linux && matrix.label == 'linux-x64' && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') ||
+          inputs.self_hosted_linux && matrix.label == 'linux-desktop' && fromJSON('["self-hosted", "Linux", "ARM64", "nyaterm-arm64"]') ||
           fromJSON('{"linux-x64":"ubuntu-22.04","linux-desktop":"ubuntu-22.04","macos-arm64":"macos-15","macos-desktop":"macos-15","windows-x64":"windows-2025","windows-desktop":"windows-2025"}')[matrix.label] }}
     timeout-minutes: 90
     env:

@@ -153,7 +153,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
         for name in ("preflight", "test", "package", "focal"):
             self.assertIn("inputs.self_hosted_linux", blocks[name])
         shared = WORKFLOW.with_name("rust-tests.yml").read_text()
-        self.assertIn("github.event_name == 'workflow_dispatch'", shared)
+        self.assertIn("inputs.self_hosted_linux && matrix.label == 'linux-x64'", shared)
+        self.assertIn("inputs.self_hosted_linux && matrix.label == 'linux-desktop'", shared)
         self.assertIn("ubuntu-22.04", shared)
         self.assertIn("if: always()", shared)
         self.assertIn("artifacts/rust-tests/", shared)

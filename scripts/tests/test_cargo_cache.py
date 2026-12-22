@@ -201,7 +201,7 @@ class CargoCacheWorkflowTests(unittest.TestCase):
                 self.assertIn("if: always() && env.NYATERM_CACHE_STARTED != ''", workflow)
                 self.assertIn("uses: ./.github/actions/report-rust-cache", workflow)
         rust = (ROOT / ".github/workflows/rust.yml").read_text()
-        for job in ("tmux-compatibility", "plugin-sdk", "python"):
+        for job in ("tmux-linux-compatibility", "tmux-macos-compatibility", "plugin-sdk", "python"):
             block = re.search(rf"^  {job}:\n(.*?)(?=^  [a-z]|\Z)", rust, re.M | re.S).group(1)
             self.assertNotIn("sccache:", block)
 
