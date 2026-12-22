@@ -1187,6 +1187,10 @@ pub fn apply_connection_batch_edit(
             auth_agent_endpoint,
             ..
         }
+        | ConnectionType::Sftp {
+            auth_agent_endpoint,
+            ..
+        }
         | ConnectionType::Ssh {
             auth_agent_endpoint,
             ..
