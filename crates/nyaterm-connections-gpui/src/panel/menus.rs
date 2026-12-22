@@ -5,17 +5,28 @@ use nyaterm_ui::NyaMenuItem;
 use rust_i18n::t;
 use std::rc::Rc;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionMenuSource {
+    Sidebar,
+    Assets,
+}
+
 #[derive(Clone)]
 pub enum ConnectionMenuAction {
     Connect(Vec<String>),
     FileManager(String),
     Edit(String),
+    Rename(String, ConnectionMenuSource),
     Copy {
         ids: Vec<String>,
         clear_selection: bool,
     },
     MoveToGroup {
         ids: Vec<String>,
+        parent: Option<String>,
+    },
+    MoveGroup {
+        id: String,
         parent: Option<String>,
     },
     Delete(Vec<String>),
@@ -83,7 +94,7 @@ impl ConnectionMenus {
         &mut self,
         connection: &SavedConnection,
         target_ids: Vec<String>,
-        clear_selection_after_copy: bool,
+        source: ConnectionMenuSource,
     ) -> Vec<NyaMenuItem> {
         let connection_id = connection.id.clone();
         let selected_count = target_ids.len();
@@ -137,12 +148,12 @@ impl ConnectionMenus {
             NyaMenuItem::separator(),
             NyaMenuItem::action(t!("savedConnections.rename"))
                 .icon("icons/session/rename.svg")
-                .on_click(self.listener(ConnectionMenuAction::Edit(rename_id.clone()))),
+                .on_click(self.listener(ConnectionMenuAction::Rename(rename_id, source))),
             NyaMenuItem::action(copy_label)
                 .icon("icons/copy.svg")
                 .on_click(self.listener(ConnectionMenuAction::Copy {
                     ids: copy_ids.clone(),
-                    clear_selection: clear_selection_after_copy,
+                    clear_selection: source == ConnectionMenuSource::Sidebar,
                 })),
             NyaMenuItem::submenu(t!("savedConnections.moveToGroup"), move_items)
                 .icon("icons/net/move.svg"),
@@ -188,6 +199,38 @@ impl ConnectionMenus {
                         self.listener(ConnectionMenuAction::OpenGroup(group_id_open.clone())),
                     ),
             ]);
+        }
+        let mut destinations = Vec::new();
+        let move_to = |parent| {
+            self.listener(ConnectionMenuAction::MoveGroup {
+                id: group_id.clone(),
+                parent,
+            })
+        };
+        if self
+            .groups
+            .iter()
+            .any(|(g, _)| g.id == group_id && g.parent_id.is_some())
+        {
+            destinations.push(
+                NyaMenuItem::action(t!("savedConnections.dropRoot"))
+                    .icon("icons/conn/folder.svg")
+                    .on_click(move_to(None)),
+            );
+        }
+        for (group, depth) in group_destinations(&self.groups, &group_id) {
+            let label = format!("{:indent$}{}", "", group.name, indent = depth * 2);
+            destinations.push(
+                NyaMenuItem::action(label)
+                    .icon("icons/conn/folder.svg")
+                    .on_click(move_to(Some(group.id.clone()))),
+            );
+        }
+        if !destinations.is_empty() {
+            items.push(
+                NyaMenuItem::submenu(t!("savedConnections.moveToGroup"), destinations)
+                    .icon("icons/net/move.svg"),
+            );
         }
         items.extend([
             NyaMenuItem::separator(),
@@ -330,9 +373,31 @@ impl ConnectionMenus {
     }
 }
 
+// The editor supplies a depth-first list. Skip the entire dragged subtree and
+// its current parent, since selecting the latter would silently reorder siblings.
+fn group_destinations<'a>(
+    groups: &'a [(Group, usize)],
+    source: &str,
+) -> impl Iterator<Item = &'a (Group, usize)> {
+    let mut skip_depth = None;
+    let parent = groups
+        .iter()
+        .find(|(g, _)| g.id == source)
+        .and_then(|(g, _)| g.parent_id.as_deref());
+    groups.iter().filter(move |(group, depth)| {
+        if skip_depth.is_some_and(|d| *depth > d) {
+            return false;
+        }
+        skip_depth = (group.id == source).then_some(*depth);
+        skip_depth.is_none() && Some(group.id.as_str()) != parent
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::panel::menus::{ConnectionMenuAction, ConnectionMenus};
+    use crate::panel::menus::{
+        ConnectionMenuAction, ConnectionMenuSource, ConnectionMenus, group_destinations,
+    };
     use gpui::{Context, IntoElement, Render, TestAppContext, Window, div};
     use nyaterm_core::SavedConnection;
     use std::{cell::RefCell, rc::Rc};
@@ -358,7 +423,7 @@ mod tests {
             let items = menus.build_connection_target_menu_items(
                 &connection(kind, enabled),
                 ids.into_iter().map(str::to_string).collect(),
-                true,
+                ConnectionMenuSource::Sidebar,
             );
             let item = items.iter().find(|item| {
                 item.test_label() == rust_i18n::t!("savedConnections.openFileManager")
@@ -390,13 +455,13 @@ mod tests {
         let original = menus.build_connection_target_menu_items(
             &connection("ssh", true),
             vec!["first".into()],
-            false,
+            ConnectionMenuSource::Assets,
         );
         // Opening another menu must not retarget a callback already handed to GPUI.
-        let _later = menus.build_connection_target_menu_items(
+        let later = menus.build_connection_target_menu_items(
             &connection("ssh", true),
             vec!["first".into(), "second".into()],
-            true,
+            ConnectionMenuSource::Sidebar,
         );
         let copy = original
             .iter()
@@ -406,11 +471,56 @@ mod tests {
         vcx.update(|window, cx| {
             original[0].test_on_click().unwrap()(&Default::default(), window, cx);
             copy.test_on_click().unwrap()(&Default::default(), window, cx);
+            for (items, label) in [
+                (&original, "savedConnections.edit"),
+                (&original, "savedConnections.rename"),
+                (&later, "savedConnections.rename"),
+            ] {
+                items
+                    .iter()
+                    .find(|item| item.test_label() == rust_i18n::t!(label))
+                    .unwrap()
+                    .test_on_click()
+                    .unwrap()(&Default::default(), window, cx);
+            }
         });
         let received = received.borrow();
+        assert!(matches!(&received[2], ConnectionMenuAction::Edit(id) if id=="first"));
+        assert!(
+            matches!(&received[3], ConnectionMenuAction::Rename(id, ConnectionMenuSource::Assets) if id=="first")
+        );
+        assert!(
+            matches!(&received[4], ConnectionMenuAction::Rename(id, ConnectionMenuSource::Sidebar) if id=="first")
+        );
         assert!(matches!(&received[0], ConnectionMenuAction::Connect(ids) if ids == &["first"]));
         assert!(
             matches!(&received[1], ConnectionMenuAction::Copy { ids, clear_selection: false } if ids == &["first"])
         );
+    }
+
+    #[test]
+    fn group_menu_excludes_current_parent_and_entire_source_subtree() {
+        let groups = [
+            ("a", 0, None),
+            ("b", 1, Some("a")),
+            ("c", 2, Some("b")),
+            ("d", 3, Some("c")),
+            ("e", 1, Some("a")),
+            ("f", 0, None),
+        ]
+        .map(|(id, depth, parent)| {
+            (
+                nyaterm_core::Group {
+                    id: id.into(),
+                    parent_id: parent.map(String::from),
+                    ..Default::default()
+                },
+                depth,
+            )
+        });
+        let ids: Vec<_> = group_destinations(&groups, "b")
+            .map(|(group, _)| group.id.as_str())
+            .collect();
+        assert_eq!(ids, ["e", "f"]);
     }
 }

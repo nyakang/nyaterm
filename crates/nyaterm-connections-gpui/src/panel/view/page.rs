@@ -51,7 +51,7 @@ pub(crate) fn connections_panel(
 
     let flat_rows = snapshot.rows.clone();
     let dragging = panel.tree_drag.has_preview();
-    let drag_rows = dragging.then(|| panel.drag_rows());
+
     let import_report = snapshot.import_report.clone();
     let store_is_empty = snapshot.store_is_empty;
     let nothing_matched = flat_rows.is_empty();
@@ -121,7 +121,7 @@ pub(crate) fn connections_panel(
                 .child(no_results_label),
         );
     } else {
-        let row_count = drag_rows.as_ref().map_or(flat_rows.len(), Vec::len);
+        let row_count = panel.pending_rows().map_or(flat_rows.len(), <[_]>::len);
         let row_actions =
             ConnectionRowActionsDecoration::new(flat_rows.clone(), cx.weak_entity(), palette);
         // `uniform_list` derives its scrollable width from one measured row, so
@@ -140,20 +140,11 @@ pub(crate) fn connections_panel(
                         return items;
                     };
                     for index in range {
-                        let Some(drag_row) = drag_rows
-                            .as_ref()
-                            .and_then(|rows| rows.get(index).cloned())
-                            .or_else(|| {
-                                (!dragging)
-                                    .then(|| {
-                                        snapshot
-                                            .rows
-                                            .get(index)
-                                            .cloned()
-                                            .map(super::super::drag::DragRow::Item)
-                                    })
-                                    .flatten()
-                            })
+                        let Some(row) = panel
+                            .pending_rows()
+                            .unwrap_or(&snapshot.rows)
+                            .get(index)
+                            .cloned()
                         else {
                             continue;
                         };
@@ -166,50 +157,23 @@ pub(crate) fn connections_panel(
                             .flex_none()
                             .flex()
                             .items_center();
-                        let row = match drag_row {
-                            super::super::drag::DragRow::Item(row) => row,
-                            super::super::drag::DragRow::Slot { depth, label } => {
-                                items.push(
-                                    item.child(
-                                        div()
-                                            .ml(px(8. + depth as f32 * 16.))
-                                            .mr_2()
-                                            .flex_1()
-                                            .h(px(snapshot.chrome.metrics.connection_row_height()
-                                                - 4.))
-                                            .rounded_sm()
-                                            .border_1()
-                                            .border_color(rgb(palette.link))
-                                            .bg(gpui::rgba((palette.primary << 8) | 0x18))
-                                            .px_2()
-                                            .text_xs()
-                                            .overflow_hidden()
-                                            .child(label),
-                                    ),
-                                );
-                                continue;
-                            }
-                            super::super::drag::DragRow::Root => {
-                                let item = item.when(panel.root_receives(), |item| {
-                                    item.bg(gpui::rgba((palette.primary << 8) | 0x18))
-                                });
-                                items.push(
-                                    item.child(
-                                        div()
-                                            .px_2()
-                                            .text_xs()
-                                            .child(t!("savedConnections.dropRoot")),
-                                    ),
-                                );
-                                continue;
-                            }
-                        };
-                        let shift = if cx.reduce_motion() {
-                            0.
-                        } else {
-                            panel.drag_row_shift(&row)
-                        };
-                        let item = item.relative().top(px(shift));
+                        let mut item = item
+                            .relative()
+                            .when(panel.drag_source(&row), |item| item.opacity(0.45));
+                        if let Some((at, depth)) = panel.insertion_line()
+                            && (index == at || (at == row_count && index + 1 == at))
+                        {
+                            item = item.child(
+                                div()
+                                    .absolute()
+                                    .left(px(8. + depth as f32 * 16.))
+                                    .right_1()
+                                    .when(index == at, |line| line.top_0())
+                                    .when(index != at, |line| line.bottom_0())
+                                    .h(px(2.))
+                                    .bg(rgb(palette.link)),
+                            );
+                        }
                         let item = item.when(panel.drag_receives(&row), |item| {
                             item.bg(gpui::rgba((palette.primary << 8) | 0x12))
                         });
@@ -265,14 +229,61 @@ pub(crate) fn connections_panel(
                 }),
             )
             .debug_selector(|| "connections-list-rows".to_string())
-            .when(!dragging, |list| list.with_decoration(row_actions))
+            .when(!dragging && snapshot.rename.is_none(), |list| {
+                list.with_decoration(row_actions)
+            })
             .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-            .with_width_from_item(if dragging { None } else { widest_row })
+            .with_width_from_item(if panel.tree_drag.busy {
+                None
+            } else {
+                widest_row
+            })
             .flex_1()
             .min_h_0()
             .track_scroll(&list_scroll),
         );
     }
+
+    // Keep the root destination outside the scroll surface. It remains
+    // reachable while a long list is being dragged through.
+    let header = if panel.tree_drag.active() {
+        div()
+            .id("connections-drop-root")
+            .debug_selector(|| "connections-drop-root".to_string())
+            .h(px(chrome.metrics.panel_header_height()))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+            .text_color(rgb(palette.link))
+            .border_b_1()
+            .border_color(rgb(palette.border))
+            .bg(chrome.transparent_section_header)
+            .when(panel.root_receives(), |zone| {
+                zone.bg(gpui::rgba((palette.primary << 8) | 0x28))
+                    .border_color(rgb(palette.link))
+            })
+            .on_drag_move(cx.listener(
+                |panel, event: &gpui::DragMoveEvent<ConnectionDragPayload>, _, _| {
+                    panel.set_root_bounds(event.bounds, event.event.position);
+                },
+            ))
+            .on_drop(cx.listener(|panel, _: &ConnectionDragPayload, window, cx| {
+                panel.release_tree_drag(window.mouse_position(), cx);
+                cx.stop_propagation();
+            }))
+            .child(
+                svg()
+                    .size(px(15.))
+                    .path("icons/conn/folder.svg")
+                    .text_color(rgb(palette.link)),
+            )
+            .child(t!("savedConnections.dropRoot"))
+            .into_any_element()
+    } else {
+        connections_search_bar(panel, cx).into_any_element()
+    };
 
     // Both axes ride this one handle: rows are `Unconstrained` and their names
     // are never clipped, so a long or deeply nested name overflows sideways.
@@ -311,7 +322,7 @@ pub(crate) fn connections_panel(
         .size_full()
         .overflow_hidden()
         .bg(chrome.transparent_surface)
-        .child(connections_search_bar(panel, cx))
+        .child(header)
         .children(import_report.map(|report| connection_import_report_banner(palette, report, cx)))
         .child(list)
         .into_any_element()

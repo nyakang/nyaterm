@@ -10,7 +10,6 @@ use gpui::{
     px, relative, rgb, rgba, svg,
 };
 use nyaterm_core::SavedConnection;
-use nyaterm_ui::NyaInput;
 
 use crate::details::{ConnectionDetailRow, connection_detail_rows, connection_share_text};
 use crate::forms::connection_tree_indent_px;
@@ -21,10 +20,6 @@ use crate::panel::interaction::{
 use crate::panel::{ConnectionListSnapshot, ConnectionPanel};
 use nyaterm_core::connection_list::ConnectionSectionHeader;
 use nyaterm_ui::icons::mono_icon;
-use nyaterm_ui::input_chrome::{
-    ORDINARY_INPUT_SHELL_PADDING_X_PX, ordinary_input_focus_ring, ordinary_input_shell_border_color,
-};
-
 fn connection_group_icon(expanded: bool) -> gpui::Svg {
     // Tauri GroupNodeItem uses Tailwind 4's text-amber-500/70.
     let path = if expanded {
@@ -62,7 +57,9 @@ pub(crate) fn connection_section(
                 .and_then(|editor| editor.error.clone())
         })
         .flatten();
+    let selector = group_id.clone().unwrap_or_default();
     let group_header = div()
+        .debug_selector(move || format!("connection-group-{selector}"))
         .id(SharedString::from(format!(
             "connection-section-{}",
             section.group_id.clone().unwrap_or_else(|| "root".into())
@@ -270,46 +267,11 @@ fn connection_group_editor_input_box(
     let Some(field) = snapshot.group_editor_field.clone() else {
         return div().min_w_0().flex_1().into_any_element();
     };
-    let handle = field.read(cx).focus_handle();
-    let focused = field.read(cx).has_focus();
     let has_error = snapshot
         .group_editor
         .as_ref()
         .is_some_and(|editor| editor.error.is_some());
-    div()
-        .h(px(snapshot.chrome.metrics.tree_input_height()))
-        .min_w_0()
-        .flex_1()
-        .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
-        .flex()
-        .items_center()
-        .rounded_sm()
-        .border_1()
-        .border_color(if has_error {
-            rgb(palette.danger)
-        } else {
-            ordinary_input_shell_border_color(palette, focused)
-        })
-        .when(focused, |this| {
-            this.shadow(ordinary_input_focus_ring(palette))
-        })
-        .bg(rgb(palette.input_surface()))
-        .cursor_text()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |_, _, window, cx| {
-                cx.stop_propagation();
-                window.focus(&handle, cx);
-            }),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .h_full()
-                .text_color(rgb(palette.text))
-                .child(NyaInput::new(&field).text_size(nyaterm_ui::typography::UI_COMPACT_REMS)),
-        )
+    crate::rows::inline_name_input(field, palette, snapshot.chrome.metrics, has_error, cx)
         .into_any_element()
 }
 
@@ -335,6 +297,43 @@ pub(crate) fn saved_connection_row(
         .as_ref()
         .and_then(|id| snapshot.custom_icons.get(id))
         .cloned();
+    if let Some(edit) = snapshot
+        .rename
+        .as_ref()
+        .filter(|edit| edit.id == connection.id)
+    {
+        let field = edit.field.entity_id();
+        return div()
+            .id(SharedString::from(format!("connection-rename-{}", edit.id)))
+            .h(px(snapshot.chrome.metrics.connection_row_height()))
+            .min_w(relative(1.))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .pl(px(connection_tree_indent_px(depth)))
+            .child(saved_connection_icon(
+                snapshot.chrome.palette,
+                icon_def,
+                custom_icon,
+                selected,
+                16.,
+            ))
+            .child(crate::rows::inline_name_input(
+                edit.field.clone(),
+                snapshot.chrome.palette,
+                snapshot.chrome.metrics,
+                edit.invalid,
+                cx,
+            ))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_key_down(cx.listener(move |panel, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    panel.dispatch(A::CancelRename(field), None, cx);
+                }
+            }));
+    }
     let details_rows: Arc<[ConnectionDetailRow]> =
         connection_detail_rows(&connection, &snapshot.connections_by_id).into();
     let share_text = connection_share_text(&connection, &details_rows);

@@ -54,6 +54,7 @@ pub struct ConnectionChrome {
 /// boundaries rather than trusting this.
 #[derive(Clone, Debug)]
 pub struct ConnectionListKey {
+    rename: Option<(gpui::EntityId, bool)>,
     toolbar_layout: nyaterm_core::models::settings::action_layout::ActionLayout,
     rows: ConnectionListRowsKey,
     selection: Arc<HashSet<String>>,
@@ -66,6 +67,11 @@ pub struct ConnectionListKey {
 }
 
 impl ConnectionListKey {
+    pub fn with_rename(mut self, rename: Option<&ConnectionRenameField>) -> Self {
+        self.rename = rename.map(|edit| (edit.field.entity_id(), edit.invalid));
+        self
+    }
+
     pub fn with_toolbar_layout(
         mut self,
         layout: nyaterm_core::models::settings::action_layout::ActionLayout,
@@ -89,6 +95,7 @@ impl ConnectionListKey {
         chrome: ConnectionChrome,
     ) -> Self {
         Self {
+            rename: None,
             toolbar_layout: Default::default(),
             rows,
             selection,
@@ -116,6 +123,7 @@ impl PartialEq for ConnectionListKey {
         // contents changing costs one redundant rebuild, which is the safe direction
         // to be wrong in.
         Arc::ptr_eq(&self.selection, &other.selection)
+            && self.rename == other.rename
             && self.toolbar_layout == other.toolbar_layout
             && self.rows == other.rows
             && self.keyboard_active == other.keyboard_active
@@ -125,6 +133,13 @@ impl PartialEq for ConnectionListKey {
             && self.import_report == other.import_report
             && self.chrome == other.chrome
     }
+}
+
+#[derive(Clone)]
+pub struct ConnectionRenameField {
+    pub id: String,
+    pub field: Entity<NyaInputState>,
+    pub invalid: bool,
 }
 
 /// Everything the panel draws from: data, never elements.
@@ -146,6 +161,7 @@ pub struct ConnectionListSnapshot {
     pub keyboard_active: Option<String>,
     pub hovered_group: Option<String>,
     pub drop_target: Option<ConnectionDropTarget>,
+    pub rename: Option<ConnectionRenameField>,
     pub group_editor: Option<ConnectionGroupEditorState>,
     pub group_editor_field: Option<Entity<NyaInputState>>,
     pub search_field: Entity<NyaInputState>,
@@ -317,10 +333,7 @@ pub const SAVED_CONNECTIONS_KEY_CONTEXT: &str = "SavedConnections";
 #[cfg(any(test, feature = "test-support"))]
 impl ConnectionPanel {
     pub fn test_drag_row_key(&self, index: usize) -> Option<nyaterm_core::connection_tree::NodeId> {
-        match self.drag_rows().get(index)? {
-            drag::DragRow::Item(row) => row.tree_key(),
-            _ => None,
-        }
+        self.pending_rows()?.get(index)?.tree_key()
     }
     pub fn test_drag_busy(&self) -> bool {
         self.tree_drag.busy

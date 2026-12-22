@@ -85,6 +85,7 @@ impl NyaTermApp {
             self.connection_state.import_report().cloned(),
             self.connection_chrome(),
         )
+        .with_rename(self.connection_state.sidebar_rename())
         .with_toolbar_layout(
             self.settings
                 .summary()
@@ -142,6 +143,7 @@ impl NyaTermApp {
                 .map(str::to_string),
             hovered_group: self.connection_state.list_hovered_group_id(),
             drop_target: self.connection_state.list_drop_target(),
+            rename: self.connection_state.sidebar_rename().cloned(),
             group_editor: self.connection_state.active_group_editor_draft(),
             group_editor_field: self.connection_state.group_editor_field(),
             search_field: self.connection_state.list_search_field(),

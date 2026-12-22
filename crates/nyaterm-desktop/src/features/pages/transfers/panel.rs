@@ -2994,6 +2994,67 @@ mod tests {
     }
 
     #[test]
+    fn clipboard_upload_is_visible_and_updates_before_completion() {
+        use crate::models::{TransferJobEvent, TransferJobResult, TransferJobStatus};
+        use nyaterm_files::sftp::SftpTransferControl;
+        use nyaterm_files::sftp_transfer_types::SftpTransferProgress;
+
+        let dir = TestConfigDir::new("nyaterm-clipboard-progress");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let (app, vcx) = hosted_file_browser(&mut cx, dir.path());
+        let local = dir.path().join("archive.bin");
+        let remote = "/remote/archive.bin";
+        let (id, sender) = vcx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                let id = app.enqueue_clipboard_upload(
+                    "path-test",
+                    &local,
+                    remote,
+                    "archive.bin".into(),
+                    &SftpTransferControl::new(),
+                    cx,
+                );
+                (id, app.transfer.transfer_event_sender())
+            })
+        });
+        vcx.run_until_parked();
+        vcx.update(|_, cx| {
+            let panel = app.read(cx).transfer_panel.read(cx);
+            let row = panel.queue_row(0).unwrap();
+            assert_eq!(row.id, id);
+            assert_eq!(row.status, TransferJobStatus::Running);
+        });
+
+        sender
+            .unbounded_send(TransferJobResult {
+                id: id.clone(),
+                event: TransferJobEvent::Progress(SftpTransferProgress {
+                    phase: None,
+                    remote_path: remote.into(),
+                    local_path: local,
+                    bytes_transferred: 350 << 20,
+                    total_bytes: Some(700 << 20),
+                    item_count_completed: None,
+                    item_count_total: None,
+                }),
+            })
+            .unwrap();
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        vcx.run_until_parked();
+        vcx.update(|_, cx| {
+            let panel = app.read(cx).transfer_panel.read(cx);
+            let row = panel.queue_row(0).unwrap();
+            assert_eq!(row.id, id);
+            assert_eq!(row.status, TransferJobStatus::Running);
+            assert_eq!(row.progress.as_ref().unwrap().bytes_transferred, 350 << 20);
+            assert!(row.detail.contains("50%"));
+        });
+    }
+
+    #[test]
     fn ten_thousand_queue_rows_only_build_the_viewport_and_patch_progress_in_place() {
         use crate::models::{TransferJobKind, TransferJobRowSnapshot, TransferJobStatus};
         let dir = TestConfigDir::new("nyaterm-queue-virtualization");
