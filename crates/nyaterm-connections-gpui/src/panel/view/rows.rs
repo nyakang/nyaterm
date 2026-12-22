@@ -57,7 +57,9 @@ pub(crate) fn connection_section(
                 .and_then(|editor| editor.error.clone())
         })
         .flatten();
+    let selector = group_id.clone().unwrap_or_default();
     let group_header = div()
+        .debug_selector(move || format!("connection-group-{selector}"))
         .id(SharedString::from(format!(
             "connection-section-{}",
             section.group_id.clone().unwrap_or_else(|| "root".into())

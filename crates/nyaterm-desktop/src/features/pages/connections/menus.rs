@@ -6,6 +6,7 @@ use nyaterm_connections_gpui::panel::menus::{
     ConnectionMenuAction as A, ConnectionMenuSource, ConnectionMenus,
 };
 use nyaterm_core::SavedConnection;
+use nyaterm_core::connection_tree::NodeKind;
 use nyaterm_ui::{NyaDialogWindowExt as _, NyaMenuItem};
 use std::rc::Rc;
 
@@ -39,8 +40,11 @@ impl NyaTermApp {
             } => self.copy_connections_by_ids(&ids, clear_selection, cx),
             A::MoveToGroup { ids, parent } => {
                 if self.resolve_saved_connection_targets(&ids, cx).is_some() {
-                    self.move_connections_into_group(ids, parent, cx);
+                    self.move_tree_nodes_into_group(NodeKind::Connection, ids, parent, cx);
                 }
+            }
+            A::MoveGroup { id, parent } => {
+                self.move_tree_nodes_into_group(NodeKind::Group, vec![id], parent, cx);
             }
             A::Delete(ids) => self.delete_connections_by_ids(&ids, window, cx),
             A::NewConnection(parent) => {

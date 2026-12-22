@@ -1,6 +1,7 @@
 //! The panel owns one drag session. Immutable snapshots remain the catalog authority.
 use crate::panel::actions::ConnectionPanelAction as A;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{Bounds, Context, Pixels, Point, ScrollHandle, px};
@@ -25,8 +26,6 @@ pub(super) struct TreeDragState {
     pending_opened: HashSet<String>,
     pending_parent: Option<String>,
     pending_rows: Option<Vec<ConnectionListRow>>,
-    shifts: HashMap<NodeId, f32>,
-    shifted_at: Option<Instant>,
 }
 
 struct Session {
@@ -42,13 +41,22 @@ struct Session {
     hover: Option<(String, Instant)>,
     opened: HashSet<String>,
     reorder: bool,
+    root_bounds: Option<Bounds<Pixels>>,
+    offset: Pixels,
+    rows: Arc<[ConnectionListRow]>,
+    line: Option<(usize, usize)>,
+    visible: Vec<VisibleNode>,
+    indices: Vec<usize>,
 }
 
-#[derive(Clone)]
-pub(super) enum DragRow {
-    Item(ConnectionListRow),
-    Slot { depth: usize, label: String },
-    Root,
+fn edge_speed(y: f32, height: f32) -> f32 {
+    let edge = 56_f32.min(height * 0.4);
+    let distance = y.min(height - y);
+    if distance >= edge || distance < 0. {
+        return 0.;
+    }
+    let speed = 1800. * (1. - distance / edge).powi(2);
+    if y < height / 2. { speed } else { -speed }
 }
 
 impl TreeDragState {
@@ -93,16 +101,19 @@ impl ConnectionPanel {
             .map(|drag| drag.scroll.offset())
     }
 
-    pub(super) fn drag_row_shift(&self, row: &ConnectionListRow) -> f32 {
-        let t = self
-            .tree_drag
-            .shifted_at
-            .map_or(1., |at| (at.elapsed().as_secs_f32() / 0.12).min(1.));
-        row.tree_key()
-            .and_then(|key| self.tree_drag.shifts.get(&key))
-            .copied()
-            .unwrap_or(0.)
-            * (1. - t).powi(3)
+    pub(super) fn insertion_line(&self) -> Option<(usize, usize)> {
+        self.tree_drag.active.as_ref()?.line
+    }
+
+    pub(super) fn drag_source(&self, row: &ConnectionListRow) -> bool {
+        self.tree_drag.active.as_ref().is_some_and(|drag| {
+            row.tree_key()
+                .is_some_and(|key| drag.excluded.contains(&key))
+        })
+    }
+
+    pub(super) fn pending_rows(&self) -> Option<&[ConnectionListRow]> {
+        self.tree_drag.pending_rows.as_deref()
     }
 
     pub fn finish_tree_move(&mut self, success: bool, cx: &mut Context<Self>) {
@@ -129,46 +140,6 @@ impl ConnectionPanel {
         }
         cx.notify();
     }
-    fn drag_items(&self) -> Vec<ConnectionListRow> {
-        let Some(snapshot) = self.snapshot() else {
-            return Vec::new();
-        };
-        let Some(drag) = &self.tree_drag.active else {
-            return snapshot.rows.to_vec();
-        };
-        snapshot
-            .rows
-            .iter()
-            .filter(|row| {
-                row.tree_key()
-                    .is_some_and(|key| !drag.excluded.contains(&key))
-            })
-            .cloned()
-            .collect()
-    }
-
-    pub(super) fn drag_rows(&self) -> Vec<DragRow> {
-        if let Some(rows) = &self.tree_drag.pending_rows {
-            return rows.iter().cloned().map(DragRow::Item).collect();
-        }
-        let mut rows: Vec<_> = self.drag_items().into_iter().map(DragRow::Item).collect();
-        if let Some(drag) = &self.tree_drag.active {
-            if drag.reorder
-                && let Some(projection) = &drag.projection
-            {
-                rows.insert(
-                    projection.index.min(rows.len()),
-                    DragRow::Slot {
-                        depth: projection.depth,
-                        label: self.drop_label(),
-                    },
-                );
-            }
-            rows.push(DragRow::Root);
-        }
-        rows
-    }
-
     pub(super) fn drop_label(&self) -> String {
         let Some(drag) = &self.tree_drag.active else {
             return String::new();
@@ -205,36 +176,12 @@ impl ConnectionPanel {
         let Some(drag) = &self.tree_drag.active else {
             return false;
         };
-        let Some(parent) = drag
-            .projection
-            .as_ref()
-            .and_then(|p| p.destination.parent.as_deref())
-        else {
-            return false;
-        };
-        let Some(key) = row.tree_key() else {
-            return false;
-        };
-        let mut key = Some(key);
-        let mut seen = HashSet::new();
-        while let Some(current) = key {
-            if !seen.insert(current.clone()) {
-                break;
-            }
-            if current.kind == NodeKind::Group && current.id == parent {
-                return true;
-            }
-            key = drag
-                .expected
-                .iter()
-                .find(|n| n.key == current)
-                .and_then(|n| n.parent.as_ref())
-                .map(|id| NodeId {
-                    kind: NodeKind::Group,
-                    id: id.clone(),
-                });
-        }
-        false
+        drag.projection.as_ref().is_some_and(|p| {
+            p.inside
+                && row.tree_key().is_some_and(|key| {
+                    key.kind == NodeKind::Group && Some(&key.id) == p.destination.parent.as_ref()
+                })
+        })
     }
 
     pub(super) fn arm_tree_drag(
@@ -272,32 +219,9 @@ impl ConnectionPanel {
             else {
                 return;
             };
-            let Some(source_node) = snapshot.tree_nodes.iter().find(|n| n.key == source) else {
+            if !snapshot.tree_nodes.iter().any(|n| n.key == source) {
                 return;
-            };
-            let siblings = nyaterm_core::connection_tree::children(
-                &snapshot.tree_nodes,
-                source_node.parent.as_deref(),
-            );
-            let next = siblings
-                .iter()
-                .position(|n| n.key == source)
-                .and_then(|i| siblings.get(i + 1))
-                .map(|n| n.key.clone());
-            let initial = DropProjection {
-                destination: Destination {
-                    parent: source_node.parent.clone(),
-                    before: next,
-                },
-                index: snapshot
-                    .rows
-                    .iter()
-                    .filter_map(ConnectionListRow::tree_key)
-                    .take_while(|key| key != &source)
-                    .count(),
-                depth: source_row.depth(),
-                inside: false,
-            };
+            }
             let mut excluded = HashSet::from([source.clone()]);
             loop {
                 let before = excluded.len();
@@ -324,13 +248,17 @@ impl ConnectionPanel {
                 pointer,
                 bounds,
                 scroll: scroll.clone(),
-                projection: (snapshot.search_is_empty
-                    && snapshot.sort_mode == ConnectionSortMode::Default)
-                    .then_some(initial),
+                projection: None,
                 hover: None,
                 opened: HashSet::new(),
                 reorder: snapshot.search_is_empty
                     && snapshot.sort_mode == ConnectionSortMode::Default,
+                root_bounds: None,
+                offset: scroll.offset().y,
+                rows: Arc::default(),
+                visible: Vec::new(),
+                indices: Vec::new(),
+                line: None,
             });
         }
         self.start_tree_drag_clock(cx);
@@ -361,77 +289,88 @@ impl ConnectionPanel {
         cx.notify();
     }
 
+    pub(super) fn set_root_bounds(&mut self, bounds: Bounds<Pixels>, pointer: Point<Pixels>) {
+        if let Some(drag) = &mut self.tree_drag.active {
+            drag.root_bounds = Some(bounds);
+            if bounds.contains(&pointer) {
+                drag.pointer = pointer;
+                self.project_tree_drag();
+            }
+        }
+    }
+
     fn project_tree_drag(&mut self) {
-        let row_height = self.snapshot().map_or(34., |snapshot| {
-            snapshot.chrome.metrics.connection_row_height()
-        });
-        let old_positions: HashMap<_, _> = self
-            .drag_rows()
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| match row {
-                DragRow::Item(row) => row
-                    .tree_key()
-                    .map(|key| (key, index as f32 * row_height + self.drag_row_shift(row))),
-                _ => None,
-            })
-            .collect();
-        let rows = self.drag_items();
-        let Some(snapshot) = self.snapshot() else {
+        let Some(snapshot) = &self.snapshot else {
             return;
         };
-        let current = snapshot.tree_nodes.clone();
-        let reorder = snapshot.search_is_empty && snapshot.sort_mode == ConnectionSortMode::Default;
-        let editing = snapshot.group_editor.is_some();
         let Some(drag) = &mut self.tree_drag.active else {
             return;
         };
-        if current != drag.expected
+        drag.offset = drag.scroll.offset().y;
+
+        drag.line = None;
+        let root = drag.root_bounds.is_some_and(|b| b.contains(&drag.pointer));
+        let reorder = snapshot.search_is_empty && snapshot.sort_mode == ConnectionSortMode::Default;
+        if snapshot.tree_nodes != drag.expected
             || reorder != drag.reorder
-            || editing
-            || !drag.bounds.contains(&drag.pointer)
+            || snapshot.group_editor.is_some()
+            || (!root && !drag.bounds.contains(&drag.pointer))
         {
             drag.projection = None;
             drag.hover = None;
             return;
         }
-        let visible: Vec<_> = rows
-            .iter()
-            .filter_map(|r| {
-                r.tree_key().map(|key| VisibleNode {
-                    key,
-                    depth: r.depth(),
-                })
-            })
-            .collect();
-        let y = f32::from(drag.pointer.y - drag.bounds.top() - drag.scroll.offset().y) / row_height;
+        // The source subtree stays in the layout. Only eligible rows participate
+        // in placement, so moving the insertion line never moves the hit boxes.
+        let y = f32::from(drag.pointer.y - drag.bounds.top() - drag.offset)
+            / snapshot.chrome.metrics.connection_row_height();
         let desired = (drag.initial_depth as i32
             + (f32::from(drag.pointer.x - drag.start_x) / 16.).round() as i32)
             .max(0) as usize;
-        let root_index = visible.len() + usize::from(drag.reorder && drag.projection.is_some());
-        let projection = if y >= root_index as f32 {
+        if !Arc::ptr_eq(&drag.rows, &snapshot.rows) {
+            drag.rows = snapshot.rows.clone();
+            drag.visible.clear();
+            drag.indices.clear();
+            for (i, row) in drag.rows.iter().enumerate() {
+                let Some(key) = row.tree_key() else { continue };
+                if !drag.excluded.contains(&key) {
+                    drag.indices.push(i);
+                    drag.visible.push(VisibleNode {
+                        key,
+                        depth: row.depth(),
+                    });
+                }
+            }
+        }
+        let hit = drag
+            .indices
+            .binary_search(&(y.floor() as usize))
+            .ok()
+            .map(|i| i as f32 + y.fract());
+        let projection = if root || y >= drag.rows.len() as f32 {
             Some(DropProjection {
                 destination: Destination {
                     parent: None,
                     before: None,
                 },
-                index: visible.len(),
+                index: drag.visible.len(),
                 depth: 0,
                 inside: true,
             })
         } else {
-            project_drop(
-                &drag.expected,
-                &visible,
-                y,
-                desired,
-                drag.projection.as_ref(),
-                drag.reorder,
-            )
+            hit.and_then(|y| {
+                project_drop(
+                    &drag.expected,
+                    &drag.visible,
+                    y,
+                    desired,
+                    None,
+                    drag.reorder,
+                )
+            })
         };
-        let previous = drag.projection.clone();
         drag.projection = projection.filter(|p| {
-            if previous.as_ref() == Some(p) {
+            if drag.projection.as_ref() == Some(p) {
                 return true;
             }
             let request = MoveRequest {
@@ -441,6 +380,17 @@ impl ConnectionPanel {
             };
             plan_move(&drag.expected, &request).is_ok()
         });
+        if let Some(p) = &drag.projection
+            && !p.inside
+        {
+            drag.line = Some((
+                drag.indices
+                    .get(p.index)
+                    .copied()
+                    .unwrap_or(drag.rows.len()),
+                p.depth,
+            ));
+        }
         let hover = drag
             .projection
             .as_ref()
@@ -448,22 +398,6 @@ impl ConnectionPanel {
             .and_then(|p| p.destination.parent.clone());
         if drag.hover.as_ref().map(|h| &h.0) != hover.as_ref() {
             drag.hover = hover.map(|id| (id, Instant::now()));
-        }
-        if previous != drag.projection {
-            self.tree_drag.shifts = self
-                .drag_rows()
-                .iter()
-                .enumerate()
-                .filter_map(|(index, row)| match row {
-                    DragRow::Item(row) => row.tree_key().and_then(|key| {
-                        old_positions
-                            .get(&key)
-                            .map(|old| (key, old - index as f32 * row_height))
-                    }),
-                    _ => None,
-                })
-                .collect();
-            self.tree_drag.shifted_at = Some(Instant::now());
         }
     }
 
@@ -506,40 +440,38 @@ impl ConnectionPanel {
         let Some(drag) = &mut self.tree_drag.active else {
             return;
         };
-        let mut open = None;
-        if let Some((id, started)) = &drag.hover
-            && started.elapsed() >= Duration::from_millis(450)
-            && !expanded.contains(id)
-        {
-            drag.opened.insert(id.clone());
-            open = Some(id.clone());
-        }
+        let mut offset = drag.scroll.offset();
         if drag.bounds.contains(&drag.pointer) {
-            let from_top = f32::from(drag.pointer.y - drag.bounds.top());
-            let from_bottom = f32::from(drag.bounds.bottom() - drag.pointer.y);
-            let speed = if from_top < 24. {
-                (24. - from_top) / 24.
-            } else if from_bottom < 24. {
-                -(24. - from_bottom) / 24.
-            } else {
-                0.
-            };
-            if speed != 0. {
-                let mut offset = drag.scroll.offset();
-                offset.y = (offset.y + px(speed * 400. * 0.016))
-                    .clamp(-drag.scroll.max_offset().y, px(0.));
+            let speed = edge_speed(
+                f32::from(drag.pointer.y - drag.bounds.top()),
+                f32::from(drag.bounds.size.height),
+            );
+            let next = (offset.y + px(speed * 0.016)).clamp(-drag.scroll.max_offset().y, px(0.));
+            if next != offset.y {
+                offset.y = next;
                 drag.scroll.set_offset(offset);
             }
         }
-        if let Some(id) = open {
+        if offset.y != drag.offset
+            || self
+                .snapshot
+                .as_ref()
+                .is_some_and(|s| !Arc::ptr_eq(&s.rows, &drag.rows))
+        {
+            drag.hover = None;
+            self.project_tree_drag();
+            cx.notify();
+        } else if let Some((id, started)) = &drag.hover
+            && started.elapsed() >= Duration::from_millis(450)
+            && !expanded.contains(id)
+            && drag.opened.insert(id.clone())
+        {
+            let id = id.clone();
             self.dispatch(A::ExpandGroup(id), None, cx);
         }
-        self.project_tree_drag();
-        cx.notify();
     }
 
     pub(super) fn cancel_tree_drag(&mut self, cx: &mut Context<Self>) {
-        self.tree_drag.shifts.clear();
         if let Some(drag) = self.tree_drag.active.take() {
             self.dispatch(
                 A::RestoreExpandedGroups {
@@ -554,6 +486,13 @@ impl ConnectionPanel {
     }
 
     pub(super) fn release_tree_drag(&mut self, pointer: Point<Pixels>, cx: &mut Context<Self>) {
+        // Never commit a different destination if scrolling or a snapshot
+        // changed between the last preview and mouse-up.
+        let preview = self
+            .tree_drag
+            .active
+            .as_ref()
+            .and_then(|drag| drag.projection.clone());
         if let Some(drag) = &mut self.tree_drag.active {
             drag.pointer = pointer;
         }
@@ -561,7 +500,11 @@ impl ConnectionPanel {
         let Some(drag) = &self.tree_drag.active else {
             return;
         };
-        let Some(projection) = &drag.projection else {
+        let Some(projection) = drag
+            .projection
+            .as_ref()
+            .filter(|p| Some(*p) == preview.as_ref())
+        else {
             self.cancel_tree_drag(cx);
             return;
         };
@@ -623,7 +566,6 @@ impl ConnectionPanel {
             rows
         });
         self.tree_drag.pending_parent = request.destination.parent.clone();
-        self.tree_drag.shifts.clear();
         if let Some(drag) = self.tree_drag.active.take() {
             self.tree_drag.pending_opened = drag.opened;
         }
@@ -631,5 +573,20 @@ impl ConnectionPanel {
         let panel = cx.weak_entity();
         self.dispatch(A::MoveTree { request, panel }, None, cx);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edge_speed;
+
+    #[test]
+    fn edge_scroll_accelerates_symmetrically_and_leaves_a_safe_center() {
+        assert_eq!(edge_speed(0., 400.), 1800.);
+        assert_eq!(edge_speed(28., 400.), 450.);
+        assert_eq!(edge_speed(372., 400.), -450.);
+        assert_eq!(edge_speed(60., 400.), 0.);
+        assert_eq!(edge_speed(30., 60.), 0.);
+        assert_eq!(edge_speed(-1., 400.), 0.);
     }
 }

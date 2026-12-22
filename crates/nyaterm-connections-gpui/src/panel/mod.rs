@@ -333,10 +333,7 @@ pub const SAVED_CONNECTIONS_KEY_CONTEXT: &str = "SavedConnections";
 #[cfg(any(test, feature = "test-support"))]
 impl ConnectionPanel {
     pub fn test_drag_row_key(&self, index: usize) -> Option<nyaterm_core::connection_tree::NodeId> {
-        match self.drag_rows().get(index)? {
-            drag::DragRow::Item(row) => row.tree_key(),
-            _ => None,
-        }
+        self.pending_rows()?.get(index)?.tree_key()
     }
     pub fn test_drag_busy(&self) -> bool {
         self.tree_drag.busy
