@@ -146,7 +146,7 @@ jobs:
       - name: Install Linux system dependencies
         uses: ./.github/actions/install-linux-deps
         with:
-          extra_packages: libevent-dev libncurses-dev
+          extra_packages: libevent-dev libncurses-dev bison
       - name: Test real Control Mode over Linux tmux versions
         shell: bash
         run: bash scripts/ci/test-tmux-linux.sh
