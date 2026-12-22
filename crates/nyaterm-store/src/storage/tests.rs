@@ -4300,7 +4300,7 @@ fn header_status_settings_roundtrip_and_preserve_unknown_ui_fields() {
 }
 
 #[test]
-fn free_type_legacy_default_and_round_trip_preserve_unknown_settings() {
+fn free_type_and_osc52_write_default_on_and_preserve_unknown_settings() {
     let dir = unique_temp_dir("free-type-settings");
     let store = ConnectionStore::open(&dir).unwrap();
     store
@@ -4311,19 +4311,19 @@ fn free_type_legacy_default_and_round_trip_preserve_unknown_settings() {
         .unwrap();
     let mut settings = store.load_app_settings_summary().unwrap();
     assert!(settings.interaction_free_type_enabled);
-    for enabled in [false, true] {
-        settings.interaction_free_type_enabled = enabled;
+    assert!(settings.interaction_allow_osc52_clipboard_write);
+    for (free_type, osc52) in [(true, false), (false, true)] {
+        settings.interaction_free_type_enabled = free_type;
+        settings.interaction_allow_osc52_clipboard_write = osc52;
         let saved = store.save_interaction_settings(&settings).unwrap();
-        assert_eq!(saved.interaction_free_type_enabled, enabled);
-        assert_eq!(
-            store
-                .load_app_settings_summary()
-                .unwrap()
-                .interaction_free_type_enabled,
-            enabled
-        );
+        let loaded = store.load_app_settings_summary().unwrap();
+        for summary in [saved, loaded] {
+            assert_eq!(summary.interaction_free_type_enabled, free_type);
+            assert_eq!(summary.interaction_allow_osc52_clipboard_write, osc52);
+        }
         let raw = store.load_settings_value().unwrap();
-        assert_eq!(raw["interaction"]["free_type_enabled"], enabled);
+        assert_eq!(raw["interaction"]["free_type_enabled"], free_type);
+        assert_eq!(raw["interaction"]["allow_osc52_clipboard_write"], osc52);
         assert_eq!(raw["interaction"]["future_option"]["enabled"], true);
         assert_eq!(raw["future_section"]["value"], 42);
     }
