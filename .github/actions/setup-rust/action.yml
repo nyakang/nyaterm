@@ -60,6 +60,10 @@ runs:
         toolchain: ${{ steps.toolchain.outputs.version }}
         components: ${{ inputs.components }}
         targets: ${{ inputs.targets }}
+    - name: Record Rust toolchain for self-hosted verification
+      if: runner.environment == 'self-hosted' && runner.os == 'Linux'
+      shell: bash
+      run: echo "NYATERM_RUST_TOOLCHAIN_VERSION=${{ steps.toolchain.outputs.version }}" >> "$GITHUB_ENV"
 
     # GNU BFD can spend minutes on one core linking the desktop test binaries.
     # install-linux-deps supplies lld before any Linux build starts.

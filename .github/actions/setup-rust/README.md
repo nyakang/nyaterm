@@ -20,8 +20,28 @@ changing which runners execute a workflow.
   This setting does not control sccache's per-compilation entries, which follow
   GitHub Actions cache branch access rules.
 
-Self-hosted release/manual jobs skip hosted cache restore/upload and sccache.
-Their target path remains:
+Self-hosted jobs skip hosted cache restore/upload and sccache. The Rust workflow
+selects these runners for pushes, schedules and manual dispatches on `main`,
+`migration/gpui` and `migration/standalone-gpui`. PRs and merge queue runs retain
+hosted runners. Release tag/manual routing remains controlled by its existing
+caller inputs. The reusable test workflow trusts the caller's explicit
+`self_hosted_linux` input; it does not infer trust from the event itself.
+
+Linux tests use x64 for the non-desktop suite and ARM64 for the desktop suite.
+Lint and the combined Linux tmux job use x64. Three tmux versions run sequentially
+in one checkout, preserving all-version testing after a test failure while
+reusing Cargo output. The macOS tmux job remains on `macos-15`. SDK, Python,
+workflow syntax and gate jobs keep their hosted runners.
+
+After installing Linux dependencies, self-hosted jobs verify Ubuntu 22.04, the
+pinned Rust version and host architecture, executable build tools (including
+their versions), passwordless sudo and at least 40 GiB free on the home
+filesystem. A failed check stops the job before compilation. No automatic
+hosted fallback is attempted if a selected self-hosted runner is offline; the
+job waits for that runner's labels. Watch queue time, free space and cache sizes
+on the first trusted-branch runs.
+
+The persistent target path remains:
 
 ```text
 ~/.cache/nyaterm-ci/<repository>/runner-<runner>/<OS>-<arch>/build-<scope>-<targets>/target

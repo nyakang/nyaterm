@@ -396,7 +396,8 @@ class WorkflowWiringTests(unittest.TestCase):
     def test_each_optional_job_uses_the_corresponding_output(self):
         jobs = workflow_jobs("rust.yml")
         mapping = {
-            "lint": "run_rust", "test": "run_rust", "tmux-compatibility": "run_tmux",
+            "lint": "run_rust", "test": "run_rust", "tmux-linux-compatibility": "run_tmux",
+            "tmux-macos-compatibility": "run_tmux",
             "plugin-sdk": "run_plugin_sdk", "python": "run_python", "workflows": "run_workflows",
         }
         for job, output in mapping.items():
@@ -479,8 +480,9 @@ class WorkflowWiringTests(unittest.TestCase):
                      "repeated_detached_close_releases_shared_and_independent_ssh_owners"):
             self.assertIn(case, shared)
         self.assertIn("--suite windows-resources", shared)
-        self.assertIn("cargo test -p nyaterm-transport --lib real_tmux --locked -- --ignored", jobs["tmux-compatibility"])
-        self.assertEqual(re.findall(r"^            tmux: (.+)$", jobs["tmux-compatibility"], flags=re.M), ["3.2a", "'3.4'", "'3.8'", "system"])
+        self.assertIn("bash scripts/ci/test-tmux-linux.sh", jobs["tmux-linux-compatibility"])
+        self.assertIn("cargo test -p nyaterm-transport --lib real_tmux --locked -- --ignored", jobs["tmux-macos-compatibility"])
+        self.assertIn("runs-on: macos-15", jobs["tmux-macos-compatibility"])
 
 
 if __name__ == "__main__":
