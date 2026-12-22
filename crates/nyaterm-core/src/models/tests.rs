@@ -526,6 +526,83 @@ fn local_terminal_endpoint_uses_shell_and_working_dir() {
 }
 
 #[test]
+fn persisted_protocol_id_matches_the_serde_discriminator_for_every_connection_kind() {
+    // `type` is the serde discriminator; `protocol_id` is the default-session
+    // catalog key. Only local terminals differ, and that difference has to
+    // stay explicit: a catalog save compares the decoded protocol against its
+    // key, so a silent rename here would reject `local` again.
+    let cases = [
+        (r#"{"id":"c","name":"","type":"et","host":"h"}"#, "et", "et"),
+        (
+            r#"{"id":"c","name":"","type":"mosh","host":"h"}"#,
+            "mosh",
+            "mosh",
+        ),
+        (
+            r#"{"id":"c","name":"","type":"ssh","host":"h"}"#,
+            "ssh",
+            "ssh",
+        ),
+        (
+            r#"{"id":"c","name":"","type":"local_terminal","shell_path":"zsh"}"#,
+            "local_terminal",
+            "local",
+        ),
+        (
+            r#"{"id":"c","name":"","type":"telnet","host":"h"}"#,
+            "telnet",
+            "telnet",
+        ),
+        (
+            r#"{"id":"c","name":"","type":"serial","port_name":"COM1"}"#,
+            "serial",
+            "serial",
+        ),
+        (
+            r#"{"id":"c","name":"","type":"rdp","host":"h"}"#,
+            "rdp",
+            "rdp",
+        ),
+        (
+            r#"{"id":"c","name":"","type":"vnc","host":"h"}"#,
+            "vnc",
+            "vnc",
+        ),
+        (
+            r#"{"id":"c","name":"","type":"spice","endpoint":{"host":"h","port":5900,"tls_port":null}}"#,
+            "spice",
+            "spice",
+        ),
+        (
+            r#"{"id":"c","name":"","type":"adb","device":{"kind":"usb","serial":"dev"}}"#,
+            "adb",
+            "adb",
+        ),
+        (
+            r#"{"id":"c","name":"","type":"ftp","host":"h"}"#,
+            "ftp",
+            "ftp",
+        ),
+        (
+            r#"{"id":"c","name":"","type":"browser","url":"https://example.test/"}"#,
+            "browser",
+            "browser",
+        ),
+    ];
+
+    for (raw, type_tag, protocol_id) in cases {
+        let connection: SavedConnection = serde_json::from_str(raw).unwrap();
+        assert_eq!(connection.protocol_id(), protocol_id, "{raw}");
+        let serialized = serde_json::to_value(&connection).unwrap();
+        assert_eq!(
+            serialized.get("type").and_then(|value| value.as_str()),
+            Some(type_tag),
+            "{raw}"
+        );
+    }
+}
+
+#[test]
 fn icon_auto_detect_defaults_to_filling_in_a_blank_only() {
     let mut connection: SavedConnection = serde_json::from_str(
         r#"{"id":"c1","name":"Box","type":"ssh","host":"h","port":22,"username":"root"}"#,
