@@ -19,6 +19,26 @@ impl ConnectionKindTab {
     pub fn is_ssh_backed(self) -> bool {
         matches!(self, Self::Ssh | Self::Mosh | Self::Et)
     }
+
+    /// Protocols whose saved-account link supplies both the identity (username)
+    /// and the password, so their form draws the account picker and keeps every
+    /// account reference in `account_id`.
+    ///
+    /// The desktop editor must ask this instead of repeating a kind list: FTP
+    /// was added to the save and start paths but missed by several hand-written
+    /// `matches!` lists, which made a selected account unreadable in its form.
+    pub fn uses_account_identity(self) -> bool {
+        matches!(
+            self,
+            Self::Et | Self::Mosh | Self::Ssh | Self::Telnet | Self::Ftp
+        )
+    }
+
+    /// Protocols whose saved-password link supplies only the secret; the
+    /// identity stays on the connection and `password_id` holds the reference.
+    pub fn uses_saved_password_only(self) -> bool {
+        matches!(self, Self::Rdp | Self::Vnc | Self::Spice | Self::Browser)
+    }
     pub const ALL: [Self; 12] = [
         Self::Ssh,
         Self::Mosh,
@@ -239,6 +259,43 @@ mod connection_type_layout_tests {
             ConnectionEditorSection::for_kind(ConnectionKindTab::Browser, true),
             &[ConnectionEditorSection::Basic]
         );
+    }
+}
+
+#[cfg(test)]
+mod account_identity_tests {
+    use super::ConnectionKindTab;
+
+    #[test]
+    fn account_identity_covers_every_protocol_whose_account_supplies_the_password() {
+        for kind in [
+            ConnectionKindTab::Et,
+            ConnectionKindTab::Mosh,
+            ConnectionKindTab::Ssh,
+            ConnectionKindTab::Telnet,
+            ConnectionKindTab::Ftp,
+        ] {
+            assert!(kind.uses_account_identity(), "{kind:?}");
+            assert!(!kind.uses_saved_password_only(), "{kind:?}");
+        }
+        for kind in [
+            ConnectionKindTab::Rdp,
+            ConnectionKindTab::Vnc,
+            ConnectionKindTab::Spice,
+            ConnectionKindTab::Browser,
+        ] {
+            assert!(kind.uses_saved_password_only(), "{kind:?}");
+            assert!(!kind.uses_account_identity(), "{kind:?}");
+        }
+        // Local, Serial and ADB have neither identity nor saved-password links.
+        for kind in [
+            ConnectionKindTab::Local,
+            ConnectionKindTab::Serial,
+            ConnectionKindTab::Adb,
+        ] {
+            assert!(!kind.uses_account_identity(), "{kind:?}");
+            assert!(!kind.uses_saved_password_only(), "{kind:?}");
+        }
     }
 }
 

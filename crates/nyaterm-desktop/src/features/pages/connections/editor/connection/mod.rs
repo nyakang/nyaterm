@@ -263,15 +263,7 @@ impl NyaTermApp {
         let password_label = editor
             .account_id
             .as_ref()
-            .filter(|_| {
-                matches!(
-                    editor.kind,
-                    ConnectionKindTab::Et
-                        | ConnectionKindTab::Mosh
-                        | ConnectionKindTab::Ssh
-                        | ConnectionKindTab::Telnet
-                )
-            })
+            .filter(|_| editor.kind.uses_account_identity())
             .or(editor.password_id.as_ref())
             .and_then(|id| {
                 self.security
@@ -347,27 +339,13 @@ impl NyaTermApp {
         let auth_options = options::ssh_auth_choices(&editor.auth_mode);
         let key_options =
             options::ssh_key_choices(self.security.ssh_keys(), editor.key_id.as_deref());
-        let password_selected = if matches!(
-            editor.kind,
-            ConnectionKindTab::Et
-                | ConnectionKindTab::Mosh
-                | ConnectionKindTab::Ssh
-                | ConnectionKindTab::Telnet
-        ) {
-            editor.account_id.as_deref()
+        // The account picker and the legacy name-only picker must both read the
+        // slot the current protocol's reference lives in, or a chosen account
+        // never shows as selected.
+        let (password_selected, password_reference) = if editor.kind.uses_account_identity() {
+            (editor.account_id.as_deref(), editor.account_id.as_ref())
         } else {
-            editor.password_id.as_deref()
-        };
-        let password_reference = if matches!(
-            editor.kind,
-            ConnectionKindTab::Et
-                | ConnectionKindTab::Mosh
-                | ConnectionKindTab::Ssh
-                | ConnectionKindTab::Telnet
-        ) {
-            editor.account_id.as_ref()
-        } else {
-            editor.password_id.as_ref()
+            (editor.password_id.as_deref(), editor.password_id.as_ref())
         };
         let password_none_selected = editor.account_id.is_none() && editor.password_id.is_none();
         let password_options = options::password_choices(
@@ -726,13 +704,10 @@ impl NyaTermApp {
         let heading_anchor = self
             .connection_state
             .editor_anchor(ConnectionEditorFocusTarget::Heading);
-        let account_id = if matches!(
-            editor.kind,
-            ConnectionKindTab::Et
-                | ConnectionKindTab::Mosh
-                | ConnectionKindTab::Ssh
-                | ConnectionKindTab::Telnet
-        ) {
+        // Resolve from the same slot the picker writes. Reading the legacy
+        // slot here made a selected FTP account look missing and rendered the
+        // "saved account was not found" error under the picker.
+        let account_id = if editor.kind.uses_account_identity() {
             editor.account_id.as_deref()
         } else {
             editor.password_id.as_deref()
