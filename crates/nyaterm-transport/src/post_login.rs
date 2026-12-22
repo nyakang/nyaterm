@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use nyaterm_core::{
     models::sessions::ConnectionPostLogin,
-    quick_command_script::{QuickCommandChunk, plan_quick_command},
+    quick_command_script::{QuickCommandChunk, plan_post_login},
 };
 
 /// Workers own the clock. Each delay starts when the preceding write succeeds.
@@ -12,28 +12,12 @@ pub(crate) struct PostLogin {
 
 impl PostLogin {
     pub(crate) fn new(config: Option<ConnectionPostLogin>) -> Self {
-        let Some(config) = config.filter(|c| c.enabled && !c.command.trim().is_empty()) else {
-            return Self {
-                chunks: Vec::new().into_iter(),
-            };
-        };
-        let mut chunks = if config.interpret_escapes {
-            plan_quick_command(&config.command, true)
-        } else {
-            let mut text = config.command.replace("\r\n", "\r").replace('\n', "\r");
-            if !text.ends_with('\r') {
-                text.push('\r');
-            }
-            vec![QuickCommandChunk {
-                bytes: text.into_bytes(),
-                delay: Duration::ZERO,
-            }]
-        };
-        if let Some(first) = chunks.first_mut() {
-            first.delay += Duration::from_millis(config.delay_ms.min(60_000));
-        }
         Self {
-            chunks: chunks.into_iter(),
+            chunks: config
+                .as_ref()
+                .map(plan_post_login)
+                .unwrap_or_default()
+                .into_iter(),
         }
     }
 

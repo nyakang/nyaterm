@@ -319,7 +319,7 @@ impl ConnectionEditorSection {
                 Self::Session,
             ],
             ConnectionKindTab::Serial => &[Self::Basic, Self::Terminal],
-            ConnectionKindTab::Local => &[Self::Basic, Self::Terminal],
+            ConnectionKindTab::Local => &[Self::Basic, Self::Terminal, Self::PostLogin],
             ConnectionKindTab::Ftp => &[Self::Basic, Self::Charset, Self::Advanced],
             // A browser connection is an address, an optional account and the
             // choice of where it opens. The network page holds the one routing

@@ -1657,6 +1657,7 @@
     "postLoginCommandContent": "명령",
     "interpretEscapes": "이스케이프 해석",
     "escapeHint": "\\r 캐리지 리턴, \\n 줄 바꿈, \\t 탭, \\p 추가로 1초 대기, \\\\ 백슬래시",
+    "localPostLoginCommandDesc": "로컬 셸 시작 후 자동으로 명령을 전송합니다",
     "postLoginCommandDesc": "SSH 로그인 및 셸 시작 후 자동으로 명령을 전송합니다",
     "postLoginCommandRequired": "로그인 후 명령을 입력하세요",
     "postLoginDelay": "지연 시간",

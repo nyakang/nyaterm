@@ -612,6 +612,7 @@ pub fn apply_connection_batch_edit(
         );
     };
 
+    let is_local = matches!(connection.config, ConnectionType::LocalTerminal { .. });
     let is_ssh = connection.config.is_ssh_backed();
     let is_ssh_terminal = matches!(connection.config, ConnectionType::Ssh { .. });
     let is_rdp = matches!(connection.config, ConnectionType::Rdp { .. });
@@ -908,10 +909,11 @@ pub fn apply_connection_batch_edit(
             !edit.post_login_interpret_escapes.is_unchanged(),
             !edit.post_login_delay_ms.is_unchanged(),
         ];
+        let supported = is_ssh || is_local;
         for touched in touched {
-            apply(is_ssh, touched, &mut report);
+            apply(supported, touched, &mut report);
         }
-        if is_ssh {
+        if supported {
             apply_post_login(&mut connection.post_login, edit);
         }
     }
@@ -989,7 +991,6 @@ pub fn apply_connection_batch_edit(
     }
 
     let is_telnet = matches!(connection.config, ConnectionType::Telnet { .. });
-    let is_local = matches!(connection.config, ConnectionType::LocalTerminal { .. });
     let is_serial = matches!(connection.config, ConnectionType::Serial { .. });
 
     if !edit.tags.is_unchanged() {
