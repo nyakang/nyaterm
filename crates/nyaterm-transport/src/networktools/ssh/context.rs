@@ -28,7 +28,7 @@ pub(super) struct SshContext {
     pub(super) config: Arc<russh::server::Config>,
     pub(super) settings: SshSettings,
     /// Canonical SFTP jail. `None` when SFTP is disabled.
-    pub(super) root: Option<PathBuf>,
+    pub(super) root: Option<Arc<cap_std::fs::Dir>>,
     /// Working directory for shell sessions when the jail is not configured.
     pub(super) shell_dir: PathBuf,
     /// Parsed `authorized_keys` entries. Empty when public key login is off.
