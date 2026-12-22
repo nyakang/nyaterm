@@ -4,10 +4,62 @@ use crate::{
     hover_card::ConnectionDetailsHoverCard,
 };
 use gpui::{
-    AnyElement, Div, FontWeight, SharedString, Stateful, div, prelude::*, px, relative, rgb, rgba,
+    AnyElement, App, Div, Entity, FontWeight, MouseButton, SharedString, Stateful, div, prelude::*,
+    px, relative, rgb, rgba,
 };
 use nyaterm_ui::{NyaHoverCard, NyaPopoverAlign, NyaPopoverPlacement, ThemePalette};
 use std::{sync::Arc, time::Duration};
+
+use nyaterm_ui::input_chrome::{
+    ORDINARY_INPUT_SHELL_PADDING_X_PX, ordinary_input_focus_ring, ordinary_input_shell_border_color,
+};
+
+use nyaterm_ui::sizing::UiMetrics;
+use nyaterm_ui::{NyaInput, NyaInputState};
+
+pub fn inline_name_input(
+    field: Entity<NyaInputState>,
+    palette: ThemePalette,
+    metrics: UiMetrics,
+    has_error: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let handle = field.read(cx).component_focus_handle(cx);
+    let focused = field.read(cx).has_focus();
+    div()
+        .h(px(metrics.tree_input_height()))
+        .min_w_0()
+        .flex_1()
+        .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
+        .flex()
+        .items_center()
+        .rounded_sm()
+        .border_1()
+        .border_color(if has_error {
+            rgb(palette.danger)
+        } else {
+            ordinary_input_shell_border_color(palette, focused)
+        })
+        .when(focused, |this| {
+            this.shadow(ordinary_input_focus_ring(palette))
+        })
+        .bg(rgb(palette.input_surface()))
+        .cursor_text()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            window.focus(&handle, cx);
+        })
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .h_full()
+                .text_color(rgb(palette.text))
+                .child(NyaInput::new(&field).text_size(nyaterm_ui::typography::UI_COMPACT_REMS)),
+        )
+        .id(("inline-connection-name", field.entity_id()))
+        .on_click(|_, _, cx| cx.stop_propagation())
+}
 
 pub const CONNECTION_LIST_ROW_HEIGHT_PX: f32 = 34.;
 pub const CONNECTION_ACTION_CLEARANCE_PX: f32 = 56.;

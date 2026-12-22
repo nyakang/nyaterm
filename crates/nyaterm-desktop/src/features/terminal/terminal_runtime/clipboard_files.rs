@@ -256,27 +256,7 @@ impl NyaTermApp {
                     if !valid(app) {
                         return None;
                     }
-                    let job = app.transfer.next_transfer_job_id("clipboard-file");
-                    app.transfer.enqueue_transfer_job(TransferJobState {
-                        source_type: None,
-                        id: job.clone(),
-                        session_id: Some(id.clone()),
-                        kind: TransferJobKind::Upload {
-                            local_path: path.clone(),
-                            remote_path: target.clone(),
-                        },
-                        status: TransferJobStatus::Running,
-                        detail: t!("terminal.uploadingClipboardImage").to_string(),
-                        created_at_ms: TransferJobState::now_ms(),
-                        display_name: name.clone(),
-                        entries: Vec::new(),
-                        summary: None,
-                        progress: None,
-                        control: Some(control.clone()),
-                        speed: Default::default(),
-                    });
-                    cx.notify();
-                    Some(job)
+                    Some(app.enqueue_clipboard_upload(&id, &path, &target, name, &control, cx))
                 }) else {
                     return;
                 };
@@ -341,6 +321,39 @@ impl NyaTermApp {
             });
         })
         .detach();
+    }
+
+    pub(in crate::features) fn enqueue_clipboard_upload(
+        &mut self,
+        session_id: &str,
+        path: &std::path::Path,
+        target: &str,
+        name: String,
+        control: &SftpTransferControl,
+        cx: &mut Context<Self>,
+    ) -> String {
+        let job = self.transfer.next_transfer_job_id("clipboard-file");
+        self.transfer.enqueue_transfer_job(TransferJobState {
+            source_type: None,
+            id: job.clone(),
+            session_id: Some(session_id.to_owned()),
+            kind: TransferJobKind::Upload {
+                local_path: path.to_owned(),
+                remote_path: target.to_owned(),
+            },
+            status: TransferJobStatus::Running,
+            detail: t!("terminal.uploadingClipboardImage").to_string(),
+            created_at_ms: TransferJobState::now_ms(),
+            display_name: name,
+            entries: Vec::new(),
+            summary: None,
+            progress: None,
+            control: Some(control.clone()),
+            speed: Default::default(),
+        });
+        // Progress batches only patch rows already present in the panel snapshot.
+        self.defer_transfer_panel_snapshot_flush(cx);
+        job
     }
 
     fn clipboard_failure(&self, message: String, cx: &mut Context<Self>) {

@@ -189,6 +189,82 @@ mod tests {
     }
 
     #[test]
+    fn connection_rename_is_scoped_to_its_source_and_submits_once() {
+        use nyaterm_connections_gpui::panel::menus::ConnectionMenuSource;
+        use std::time::{Duration, Instant};
+        let root = TestConfigDir::new("nyaterm-connection-rename");
+        let store = nyaterm_store::ConnectionStore::open(root.path().join("config")).unwrap();
+        store
+            .save_connection(&connection("a", "Alpha", None))
+            .unwrap();
+        let saved = store.load_sessions().unwrap();
+        drop(store);
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let (app, cx) = hosted(&mut cx, root.path(), saved.connections, saved.groups);
+        let open = |source, cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                app.update(cx, |app, cx| {
+                    app.begin_connection_rename("a".into(), source, window, cx)
+                })
+            });
+            draw(&app, cx);
+            cx.update(|window, cx| {
+                let app = app.read(cx);
+                let snapshot = app.connection_panel.read(cx).snapshot().unwrap();
+                let asset = app.connection_state.asset_rename("a");
+                assert_eq!(asset.is_some(), source == ConnectionMenuSource::Assets);
+                assert_eq!(
+                    snapshot.rename.is_some(),
+                    source == ConnectionMenuSource::Sidebar
+                );
+                let input = asset.or(snapshot.rename.as_ref()).unwrap().field.clone();
+                assert_eq!(input.read(cx).value(cx), "Alpha");
+                assert!(input.read(cx).component_focus_handle(cx).is_focused(window));
+                input
+            })
+        };
+        let first = open(ConnectionMenuSource::Sidebar, cx);
+        first.update(cx, |_, cx| cx.emit(NyaInputEvent::Submitted("  ".into())));
+        draw(&app, cx);
+        cx.read(|cx| {
+            assert!(
+                app.read(cx)
+                    .connection_state
+                    .sidebar_rename()
+                    .unwrap()
+                    .invalid
+            )
+        });
+        cx.simulate_keystrokes("escape");
+        draw(&app, cx);
+        cx.read(|cx| assert!(app.read(cx).connection_state.sidebar_rename().is_none()));
+        let second = open(ConnectionMenuSource::Assets, cx);
+        first.update(cx, |_, cx| cx.emit(NyaInputEvent::Blurred("stale".into())));
+        second.update(cx, |_, cx| {
+            cx.emit(NyaInputEvent::Submitted(" Beta ".into()));
+            cx.emit(NyaInputEvent::Blurred("duplicate".into()));
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            cx.run_until_parked();
+            if cx.read(|cx| {
+                app.read(cx)
+                    .connection_state
+                    .connection_by_id("a")
+                    .unwrap()
+                    .name
+                    == "Beta"
+            }) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "rename timed out");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        cx.read(|cx| assert!(app.read(cx).connection_state.asset_rename("a").is_none()));
+    }
+
+    #[test]
     fn tree_drag_preview_and_persisted_mixed_order_agree() {
         tree_drag_pending_preview(true);
     }
@@ -459,6 +535,89 @@ mod tests {
     }
 
     #[test]
+    fn tree_drag_keeps_expanded_group_target_stable_and_root_accessible() {
+        use gpui::MouseButton;
+        let directory = TestConfigDir::new("nyaterm-tree-drag-root");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let mut nested = group("nested", "Nested");
+        nested.parent_id = Some("a".into());
+        let connections: Vec<_> = (0..100)
+            .map(|i| connection(&format!("c{i}"), &format!("C{i}"), Some("b")))
+            .collect();
+        let store = nyaterm_store::ConnectionStore::open(directory.path().join("config")).unwrap();
+        for folder in [group("a", "A"), nested, group("b", "B")] {
+            store.save_group(&folder).unwrap();
+        }
+        store.save_connections_atomic(&connections).unwrap();
+        let saved = store.load_sessions().unwrap();
+        drop(store);
+        let (app, cx) = hosted(&mut cx, directory.path(), saved.connections, saved.groups);
+        app.update(cx, |app, cx| {
+            app.connection_state.set_all_catalog_groups_expanded(true);
+            app.flush_connection_panel_snapshot(cx);
+        });
+        draw(&app, cx);
+        let source = cx.debug_bounds("connection-group-nested").unwrap().center();
+        let target = cx.debug_bounds("connection-group-b").unwrap().center();
+        cx.simulate_mouse_down(source, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(
+            source + point(px(8.), px(0.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        draw(&app, cx);
+        let root = cx.debug_bounds("connections-drop-root").unwrap().center();
+        for _ in 0..3 {
+            cx.simulate_mouse_move(target, MouseButton::Left, Modifiers::none());
+            draw(&app, cx);
+            assert_eq!(
+                cx.debug_bounds("connection-group-b").unwrap().center(),
+                target
+            );
+            cx.read(|cx| {
+                let panel = app.read(cx).connection_panel.read(cx);
+                assert_eq!(
+                    panel
+                        .tree_projection()
+                        .unwrap()
+                        .destination
+                        .parent
+                        .as_deref(),
+                    Some("b")
+                );
+            });
+        }
+        cx.simulate_mouse_move(root, MouseButton::Left, Modifiers::none());
+        draw(&app, cx);
+        cx.read(|cx| {
+            let panel = app.read(cx).connection_panel.read(cx);
+            let p = panel.tree_projection().unwrap();
+            assert!(p.inside && p.destination.parent.is_none() && p.destination.before.is_none());
+            assert_eq!(panel.tree_scroll_offset().unwrap().y, px(0.));
+        });
+        cx.simulate_mouse_up(root, MouseButton::Left, Modifiers::none());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            cx.run_until_parked();
+            if cx.read(|cx| {
+                app.read(cx)
+                    .connection_state
+                    .groups()
+                    .iter()
+                    .any(|g| g.id == "nested" && g.parent_id.is_none())
+            }) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "root drop did not persist"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
     fn tree_drag_scrolls_at_viewport_edge_with_reduced_motion() {
         use gpui::MouseButton;
         use std::time::Duration;
@@ -490,6 +649,24 @@ mod tests {
             let panel = app.read(cx).connection_panel.read(cx);
             assert!(panel.tree_scroll_offset().unwrap().y < px(0.));
             assert!(panel.tree_projection().is_some());
+        });
+        let center = bounds.center();
+        cx.simulate_mouse_move(center, MouseButton::Left, Modifiers::none());
+        let before = cx.read(|cx| {
+            let panel = app.read(cx).connection_panel.read(cx);
+            panel.tree_projection().unwrap().index
+        });
+        cx.simulate_event(ScrollEvent {
+            position: center,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-180.))),
+            ..Default::default()
+        });
+        draw(&app, cx);
+        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let panel = app.read(cx).connection_panel.read(cx);
+            assert!(panel.tree_projection().unwrap().index > before);
         });
         let outside = point(px(500.), source.y);
         cx.simulate_mouse_move(outside, MouseButton::Left, Modifiers::none());

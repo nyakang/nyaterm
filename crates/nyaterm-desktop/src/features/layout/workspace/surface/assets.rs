@@ -345,6 +345,34 @@ fn responsive_asset_card_columns(viewport_width: f32) -> usize {
 }
 
 impl NyaTermApp {
+    fn asset_name(
+        &self,
+        connection: &SavedConnection,
+        label: gpui::Div,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(edit) = self.connection_state.asset_rename(&connection.id) else {
+            return label.child(connection.name.clone()).into_any_element();
+        };
+        let field = edit.field.entity_id();
+        nyaterm_connections_gpui::rows::inline_name_input(
+            edit.field.clone(),
+            self.theme_palette(),
+            self.effective_ui_metrics(),
+            edit.invalid,
+            cx,
+        )
+        .flex_none()
+        .w_full()
+        .on_key_down(cx.listener(move |app, event: &gpui::KeyDownEvent, _, cx| {
+            if event.keystroke.key == "escape" {
+                cx.stop_propagation();
+                app.cancel_connection_rename(field, cx);
+            }
+        }))
+        .into_any_element()
+    }
+
     fn asset_item(
         &self,
         connection_id: &str,
@@ -353,7 +381,6 @@ impl NyaTermApp {
     ) -> gpui::Stateful<gpui::Div> {
         let menu_id = connection_id.to_string();
         let connect_id = connection_id.to_string();
-        let select_id = connection_id.to_string();
         let hover_id = connection_id.to_string();
         let selector = format!("asset-{view}-{connection_id}");
         div()
@@ -378,25 +405,19 @@ impl NyaTermApp {
                         }
                         _ => return,
                     };
+                    cx.stop_propagation();
                     if clicks == 2 {
-                        cx.stop_propagation();
                         this.start_saved_connections_by_ids(
                             std::slice::from_ref(&connect_id),
                             window,
                             cx,
                         );
-                        return;
                     }
-                    cx.stop_propagation();
-                    let modifiers = event.modifiers();
-                    let additive = modifiers.control || modifiers.platform;
-                    this.apply_asset_selection_click(&select_id, additive, modifiers.shift, cx);
                 }),
             )
     }
 
-    /// A row/card leading checkbox. Its own mouse-down is swallowed so the
-    /// surrounding row click handler cannot turn the toggle into a selection.
+    /// Keep checkbox clicks isolated from the item’s double-click action.
     fn asset_select_checkbox(
         &self,
         connection_id: &str,
@@ -417,9 +438,21 @@ impl NyaTermApp {
             .justify_center()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(NyaCheckbox::new(id).checked(checked).on_click(cx.listener(
-                move |this, _: &bool, _, cx| {
+                move |this, _: &bool, window, cx| {
                     cx.stop_propagation();
-                    this.toggle_asset_selection(&target, cx);
+                    let modifiers = window.modifiers();
+                    if modifiers.shift {
+                        let additive = modifiers.control || modifiers.platform;
+                        let records = this.start_workspace.visible_records().to_vec();
+                        if this
+                            .start_workspace
+                            .select_asset_range(&records, &target, additive)
+                        {
+                            cx.notify();
+                        }
+                    } else {
+                        this.toggle_asset_selection(&target, cx);
+                    }
                 },
             )))
             .into_any_element()
@@ -470,27 +503,6 @@ impl NyaTermApp {
                 })),
             )
             .into_any_element()
-    }
-
-    pub(in crate::features) fn apply_asset_selection_click(
-        &mut self,
-        connection_id: &str,
-        additive: bool,
-        range: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let records = self.start_workspace.visible_records().to_vec();
-        let changed = if range {
-            self.start_workspace
-                .select_asset_range(&records, connection_id, additive)
-        } else if additive {
-            self.start_workspace.toggle_asset_selection(connection_id)
-        } else {
-            self.start_workspace.select_asset_only(connection_id)
-        };
-        if changed {
-            cx.notify();
-        }
     }
 
     pub(in crate::features) fn toggle_asset_selection(
@@ -1317,13 +1329,16 @@ impl NyaTermApp {
                             .flex()
                             .flex_col()
                             .child(
-                                div()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                    .text_color(rgb(palette.text))
-                                    .child(connection.name.clone()),
+                                self.asset_name(
+                                    &connection,
+                                    div()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                                        .text_color(rgb(palette.text)),
+                                    cx,
+                                ),
                             )
                             .child(
                                 div()
@@ -1553,13 +1568,16 @@ impl NyaTermApp {
                                 .flex_1()
                                 .overflow_hidden()
                                 .child(
-                                    div()
-                                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                                        .font_weight(FontWeight(600.))
-                                        .whitespace_nowrap()
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .child(connection.name.clone()),
+                                    self.asset_name(
+                                        &connection,
+                                        div()
+                                            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                                            .font_weight(FontWeight(600.))
+                                            .whitespace_nowrap()
+                                            .overflow_hidden()
+                                            .text_ellipsis(),
+                                        cx,
+                                    ),
                                 )
                                 .child(
                                     div()

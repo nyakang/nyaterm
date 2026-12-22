@@ -185,6 +185,78 @@ fn wait_for(
 }
 
 #[test]
+fn connection_rename_from_asset_menu_edits_the_name_in_place() {
+    for mode in [AssetViewMode::List, AssetViewMode::Cards] {
+        let root = TestTempDir::new("nyaterm-assets-rename");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx, &root, mode);
+        let cx = host(&mut cx, &app);
+        // GPUI only emits input focus transitions in an active window.
+        cx.update(|window, _| window.activate_window());
+        draw(cx);
+        let position = item_position(cx, mode, "first");
+        click(cx, position, MouseButton::Right, 1);
+        cx.simulate_keystrokes("down down down enter");
+        draw(cx);
+        draw(cx);
+        cx.update(|window, cx| {
+            let state = &app.read(cx).connection_state;
+            let field = &state.asset_rename("first").unwrap().field;
+            assert!(field.read(cx).component_focus_handle(cx).is_focused(window));
+            assert!(state.sidebar_rename().is_none());
+        });
+        cx.simulate_input("新名称");
+        draw(cx);
+        cx.update(|window, cx| {
+            let state = &app.read(cx).connection_state;
+            let field = &state.asset_rename("first").unwrap().field;
+            assert_eq!(field.read(cx).value(cx), "新名称", "input in {mode:?}");
+            window.blur(cx);
+        });
+        wait_for(cx, &app, |app| {
+            app.connection_state.connection_by_id("first").unwrap().name == "新名称"
+        });
+        app.read_with(cx, |app, _| {
+            assert!(app.connection_state.asset_rename("first").is_none());
+            assert_eq!(
+                app.connection_state
+                    .connection_by_id("second")
+                    .unwrap()
+                    .name,
+                "second"
+            );
+        });
+    }
+}
+
+#[test]
+fn asset_selection_changes_only_when_clicking_the_checkbox() {
+    for (mode, selector) in [
+        (AssetViewMode::List, "asset-select-row-first"),
+        (AssetViewMode::Cards, "asset-select-card-first"),
+    ] {
+        let root = TestTempDir::new("nyaterm-assets-checkbox");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx, &root, mode);
+        let cx = host(&mut cx, &app);
+        for checked in [true, false] {
+            let checkbox = cx.debug_bounds(selector).unwrap();
+            click(cx, checkbox.center(), MouseButton::Left, 1);
+            for id in ["first", "second"] {
+                let position = item_position(cx, mode, id);
+                click(cx, position, MouseButton::Left, 1);
+                app.read_with(cx, |app, _| {
+                    assert_eq!(app.start_workspace.is_asset_selected("first"), checked);
+                    assert!(!app.start_workspace.is_asset_selected("second"));
+                });
+            }
+        }
+    }
+}
+
+#[test]
 fn assets_connect_only_on_left_double_click_and_keep_editor_buttons_separate() {
     for mode in [AssetViewMode::List, AssetViewMode::Cards] {
         let root = TestTempDir::new("nyaterm-assets-double-click");

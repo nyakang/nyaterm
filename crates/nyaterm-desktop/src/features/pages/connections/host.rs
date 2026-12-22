@@ -34,6 +34,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         match action {
+            A::CancelRename(field) => self.cancel_connection_rename(field, cx),
             A::ClearSelection => {
                 if self.connection_state.list_has_selection() {
                     self.clear_selected_connections(cx);
