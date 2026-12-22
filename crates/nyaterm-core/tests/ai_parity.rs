@@ -43,8 +43,10 @@ fn terminal_error_detection_setting_defaults_and_round_trips() {
     .expect("legacy settings should deserialize");
     assert!(legacy.terminal_error_detection_enabled);
 
-    let mut settings = AiSettings::default();
-    settings.terminal_error_detection_enabled = false;
+    let settings = AiSettings {
+        terminal_error_detection_enabled: false,
+        ..Default::default()
+    };
     let serialized = serde_json::to_value(&settings).expect("serialize settings");
     assert_eq!(serialized["terminal_error_detection_enabled"], false);
     let restored: AiSettings = serde_json::from_value(serialized).expect("restore settings");
