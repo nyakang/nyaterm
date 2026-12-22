@@ -194,7 +194,12 @@ mod tests {
     }
 }
 
+mod animated_logo;
 mod render;
+pub use animated_logo::{
+    ABOUT_BLINK_DURATION, ABOUT_ENTRANCE_DURATION, ABOUT_LOGO_SETTLE_DURATION, AboutBrandReveal,
+    AboutLogoPlayback, AboutLogoPose, NyaAnimatedAppIcon,
+};
 pub use render::{
     activity_icon, color_icon, connection_spinner, connection_type_icon, mono_icon,
     nyaterm_app_icon, nyaterm_logo_mark, saved_connection_icon, themed_icon, transfer_entry_icon,
