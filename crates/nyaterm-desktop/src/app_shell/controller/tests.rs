@@ -212,9 +212,7 @@ fn startup_screen_lock_engages_the_privacy_shield() {
     use crate::app_shell::AppShellStartup;
     use crate::test_support::TestAppCleanup;
     use gpui::{AppContext as _, TestAppContext};
-    use nyaterm_core::{
-        ActivationRequest, AppRuntime, RuntimeMode, test_support::TestTempDir,
-    };
+    use nyaterm_core::{ActivationRequest, AppRuntime, RuntimeMode, test_support::TestTempDir};
 
     // Engaging the lock synchronously drives the full bootstrap and window
     // update chain, which needs more stack than a default test thread has.

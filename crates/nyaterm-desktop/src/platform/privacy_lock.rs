@@ -10,7 +10,7 @@
 use gpui::Window;
 
 /// What the platform did with a window the privacy lock took off screen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum WindowConcealment {
     /// The window is off screen and [`reveal`] can put it back.
     Hidden(NativeWindowState),
@@ -18,6 +18,7 @@ pub(crate) enum WindowConcealment {
     /// no withdrawal request and the window was minimized instead. Nothing
     /// needs restoring: an unminiaturize is the user's, and a compositor that
     /// ignores `set_minimized` left the window where it was.
+    #[cfg(all(target_os = "macos", not(test)))]
     Minimized,
     /// The window could not be taken off screen.
     Unsupported,
@@ -130,6 +131,7 @@ pub(crate) fn reveal(window: &mut Window, concealment: WindowConcealment) -> boo
         // A minimized window is already back in the task switcher; restoring
         // focus is the caller's decision, not a visibility change. The user
         // brings such a window back through the compositor or the Dock.
+        #[cfg(all(target_os = "macos", not(test)))]
         WindowConcealment::Minimized => false,
         WindowConcealment::Unsupported => false,
     }
@@ -269,7 +271,7 @@ mod windows {
         // child was closed while the lock was up.
         // SAFETY: `hwnd` is a live window of this process.
         let popup = unsafe { GetWindow(hwnd, GW_ENABLEDPOPUP) };
-        !popup.is_null() && popup != hwnd
+        !popup.is_null() && popup != hwnd && unsafe { IsWindowVisible(popup) != 0 }
     }
 }
 
