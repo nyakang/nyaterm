@@ -1343,11 +1343,14 @@ mod tests {
             .expect("UI font keeps fallback families")
             .fallback_list();
         assert!(fallbacks.iter().any(|family| family == "Noto Sans CJK SC"));
-        assert!(fallbacks.iter().any(|family| family == "Source Han Sans SC"));
+        assert!(
+            fallbacks
+                .iter()
+                .any(|family| family == "Source Han Sans SC")
+        );
 
         // Terminal descriptors keep their configured fallback stack.
-        let terminal =
-            gpui_platform_font_for_target("DejaVu Sans Mono", "monospace", true, false);
+        let terminal = gpui_platform_font_for_target("DejaVu Sans Mono", "monospace", true, false);
         assert!(
             !terminal
                 .fallback_families
