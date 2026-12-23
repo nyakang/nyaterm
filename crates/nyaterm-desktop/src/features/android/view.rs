@@ -203,7 +203,8 @@ impl NyaTermApp {
         let mut failures = Vec::new();
         let mut wake = Vec::new();
         for (id, screen) in &mut self.android.screens {
-            let next = window.is_visible()
+            let next = !self.security.screen_locked()
+                && window.is_visible()
                 && visible.contains(id)
                 && self.shell.selected_nav() == crate::models::NavItem::Workspace;
             if screen.visible != next {
