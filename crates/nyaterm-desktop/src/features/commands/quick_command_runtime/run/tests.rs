@@ -869,6 +869,10 @@ fn excluding_a_staged_receiver_cancels_future_chunks_even_after_rechecking() {
         app.sync_input.toggle_broadcast_to_all();
     });
     fixture.send(r"first\psecond");
+    // The staged sender may yield between broadcast targets when the test
+    // runner is busy. Ensure both receivers have the first chunk before
+    // changing their eligibility; only the paused future chunk should cancel.
+    fixture.wait_for_staged_progress(Some(2));
     fixture.cx.update_entity(&fixture.app, |app, cx| {
         app.set_sessions_receive_sync_input(&fixture.ids, false, cx);
         app.set_sessions_receive_sync_input(&fixture.ids, true, cx);
