@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes are grouped by release tag. Unreleased entries, when present,
-cover changes after the latest tag, v2.1.6. Dates follow tagged commits;
+cover changes after the latest tag, v2.1.7. Dates follow tagged commits;
 a tag may exist before its GitHub Release is published.
 
 Version 2.x is the native GPUI desktop application. Version 1.x entries describe
@@ -15,9 +15,47 @@ preparing a release and keep their releases and sections in step.
 
 ## [Unreleased]
 
-### Changed
+## [2.1.8] - 2026-12-23
 
-- **Command send panel** With escape parsing enabled, line mode now waits only between editor lines. Replace escaped `\r` or `\n` with an actual line break wherever you need the configured delay.
+### Added
+
+- **Standalone SFTP connections:** Create file-transfer-only connections without starting a remote shell, with local and remote startup directories, default-session settings and batch editing.
+- **Network tools:** Add SSH, interactive Telnet shell and SNTP services. SSH shell and SFTP can be enabled independently; SNTP can use the local clock or validated upstream time without changing the system clock (PR #1607).
+- **Local terminal:** Configure post-login commands to run once the session is ready.
+
+### Fixed
+
+- **Privacy lock:** Hide other application windows while locked, protect newly opened windows and embedded native content, and improve startup locking, lock-window handoff, dialog interaction and window-state restoration (#1389, PR #1614).
+- **Terminal:** Fix keyword highlighting hangs or crashes when scrolling very long wrapped lines.
+- **File transfers:** Improve retries after SFTP channel-open and upload failures, reusing upload state only when the remote target is verified safe; show clipboard file-upload progress in the transfer panel.
+- **Connection settings:** Fix saving local-terminal default-session settings (#1597) and handling saved-account references while editing connections (#1601).
+- **Assets:** Prevent checkbox clicks from also triggering row-selection actions.
+
+### Performance and stability
+
+- **SFTP:** Reuse authenticated SSH connections and dedicated channels, bound and cache optional user/group-name lookups, and fall back promptly when the server refuses command execution to reduce directory-browsing delays.
+- **Terminal:** Update layout-cache eviction order and bound prefetch time to reduce repeated shaping while scrolling.
+- **Network tools:** Improve task cleanup on cancellation, stopping and repeated starts, bound final PTY writes, and enforce the built-in SFTP server's shared-root and overwrite policies.
+
+### UI and interaction
+
+- **Connections:** Rename connections inline; improve group drag insertion hints, edge scrolling and move actions, including moving groups through their menus (#1608).
+- **Appearance:** Add a Black Gold app-icon color and animated logo interactions on the start page and empty workspace.
+- **Activity bar:** Use shorter labels to improve compact-layout presentation.
+
+### Documentation and localization
+
+- **Localization:** Add translations for new connection, network-tool and appearance options, and standardize terminology for temporary SSH connections.
+- **Guides:** Update keyboard-shortcut, quick-command and SSH connection documentation.
+
+### Contributors
+
+- @fonaix: Contributed network services, SFTP improvements and privacy-lock fixes, among other changes (PR #1607, PR #1614).
+
+### Upgrade notes
+
+- **OSC 52 clipboard writes:** New configurations and older configurations without this option now allow terminal programs to write to the system clipboard through OSC 52 by default. Explicitly disabled settings are preserved; the option remains configurable in interaction settings.
+- **Command send panel:** With escape parsing enabled, line mode now waits only between actual editor lines. Replace escaped `\r` or `\n` with an actual line break wherever you need the configured delay.
 
 ## [2.1.7] - 2026-12-21
 
