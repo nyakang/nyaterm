@@ -12,6 +12,7 @@ use alacritty_terminal::term::search::{RegexIter, RegexSearch};
 use alacritty_terminal::term::{Config, Term, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi;
 use alacritty_terminal::vte::ansi::{Color, Handler as _, NamedColor, NamedPrivateMode, Rgb};
+use alacritty_terminal::vte::{Params, Parser, Perform};
 
 pub mod action_links;
 pub mod agent_capture;
@@ -1639,6 +1640,8 @@ impl TerminalCore {
         self.graphics_ingress = GraphicsIngress::new();
         self.session_encoding.reset_decoder();
         self.sidecar.osc = None;
+        self.sidecar.escaped = false;
+        self.sidecar.clear_scrollback_parser = Parser::new();
     }
 
     /// Reset connection-local input protocols without clearing either screen or history.
@@ -1941,7 +1944,7 @@ impl TerminalCore {
                 StreamBoundaryKind::ScrollbackCleared => {
                     // VTE may still buffer the erase inside a synchronized frame.
                     self.flush_synchronized_parser();
-                    self.restart_line_numbers();
+                    self.rebase_after_scrollback_clear();
                 }
             }
             start = end;
@@ -1988,12 +1991,14 @@ impl TerminalCore {
         self.parser.advance(&mut self.term, CLEAR_SAVED_LINES);
         self.drain_alacritty_events();
         self.sync_presentation_state();
-        self.restart_line_numbers();
-        self.retain_active_presentation_range();
+        self.rebase_after_scrollback_clear();
     }
 
-    /// Number the first line left after the scrollback was cleared as one.
-    fn restart_line_numbers(&mut self) {
+    /// Number the first retained line as one, after pruning erased history.
+    fn rebase_after_scrollback_clear(&mut self) {
+        // Old wraps have already contributed to the discarded-wrap counter.
+        // Counting them again here would shift the origin on the next scroll.
+        self.retain_active_presentation_range();
         if self.alternate_screen() {
             return;
         }
@@ -3930,7 +3935,7 @@ enum ShellBoundaryKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StreamBoundaryKind {
     Shell(ShellBoundaryKind),
-    /// `CSI 3 J` erased the scrollback.
+    /// A VTE clear-saved-lines request erased the scrollback.
     ScrollbackCleared,
 }
 
@@ -3941,11 +3946,30 @@ struct StreamBoundary {
 }
 
 #[derive(Default)]
+struct ScrollbackClearBoundary {
+    cleared: bool,
+}
+
+impl Perform for ScrollbackClearBoundary {
+    fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
+        // Match VTE's ClearMode::Saved dispatch, including leading zeroes,
+        // extra parameters and executable control bytes within the CSI.
+        self.cleared = !ignore
+            && intermediates.is_empty()
+            && action == 'J'
+            && params.iter().next().is_some_and(|param| param[0] == 3);
+    }
+
+    fn terminated(&self) -> bool {
+        self.cleared
+    }
+}
+
+#[derive(Default)]
 struct NyaTermSidecar {
     osc: Option<Vec<u8>>,
     escaped: bool,
-    /// Bytes of `CSI 3 J` matched so far; the sequence may span output chunks.
-    clear_scrollback_matched: u8,
+    clear_scrollback_parser: Parser,
     file_context: Option<Arc<nyaterm_core::terminal::file_context::ShellFileContext>>,
     window_title: Option<String>,
     cwd: Option<String>,
@@ -3967,6 +3991,19 @@ impl NyaTermSidecar {
     }
     fn advance(&mut self, bytes: &[u8]) -> Vec<StreamBoundary> {
         let mut boundaries = Vec::new();
+        let mut consumed = 0;
+        while consumed < bytes.len() {
+            let mut boundary = ScrollbackClearBoundary::default();
+            consumed += self
+                .clear_scrollback_parser
+                .advance_until_terminated(&mut boundary, &bytes[consumed..]);
+            if boundary.cleared {
+                boundaries.push(StreamBoundary {
+                    offset: consumed,
+                    kind: StreamBoundaryKind::ScrollbackCleared,
+                });
+            }
+        }
         for (offset, &byte) in bytes.iter().enumerate() {
             if self.osc.is_some() {
                 if byte == 0x07 || (self.escaped && byte == b'\\') {
@@ -4004,22 +4041,11 @@ impl NyaTermSidecar {
                 if self.escaped && byte == b'c' {
                     self.file_context = None;
                 }
-                self.clear_scrollback_matched = match (self.clear_scrollback_matched, byte) {
-                    (_, 0x1b) => 1,
-                    (1, b'[') => 2,
-                    (2, b'3') => 3,
-                    (3, b'J') => {
-                        boundaries.push(StreamBoundary {
-                            offset: offset + 1,
-                            kind: StreamBoundaryKind::ScrollbackCleared,
-                        });
-                        0
-                    }
-                    _ => 0,
-                };
                 self.escaped = byte == 0x1b;
             }
         }
+        // Shell and erase boundaries must reach the terminal in wire order.
+        boundaries.sort_unstable_by_key(|boundary| boundary.offset);
         boundaries
     }
 

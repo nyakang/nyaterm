@@ -2884,6 +2884,111 @@ fn clearing_scrollback_on_the_alternate_screen_keeps_primary_line_numbers() {
 }
 
 #[test]
+fn clearing_scrollback_rebases_after_wrapped_history_for_every_chunk_size() {
+    for clear in [
+        "\x1b[H\x1b[2J\x1b[3J",
+        "\x1b[H\x1b[2J\x1b]1337;ClearScrollback\x07",
+        "\x1b[?2026h\x1b[H\x1b[2J\x1b[3J\x1b[?2026l",
+    ] {
+        for chunk_size in [1, 3, 128] {
+            let mut screen = TerminalScreen::new(4, 3);
+            screen.advance(b"aaaaBBBB\r\nccccDDDD\r\neeee\r\nffff\r\ngggg");
+            let output = format!("{clear}x\r\ny\r\nz\r\nw");
+            for chunk in output.as_bytes().chunks(chunk_size) {
+                screen.advance(chunk);
+            }
+
+            let snapshot = screen.viewport_snapshot_with_window(0, screen.scrollback_len(), 0);
+            let rows = snapshot.rows();
+            assert_eq!(
+                rows.iter().map(|row| row.text.as_str()).collect::<Vec<_>>(),
+                ["x", "y", "z", "w"],
+                "clear {clear:?}, chunk size {chunk_size}"
+            );
+            assert_eq!(
+                rows.iter()
+                    .map(|row| row.display_line_number)
+                    .collect::<Vec<_>>(),
+                [Some(1), Some(2), Some(3), Some(4)],
+                "clear {clear:?}, chunk size {chunk_size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn clearing_wrapped_scrollback_keeps_retained_numbers_stable_after_scrolling() {
+    for clear in ["\x1b[3J", "\x1b]1337;ClearScrollback\x07"] {
+        let mut screen = TerminalScreen::new(4, 3);
+        screen.advance(b"aaaaBBBB\r\nccccDDDD\r\neeee\r\nffff\r\ngggg");
+        screen.advance(clear.as_bytes());
+        assert_eq!(screen.scrollback_len(), 0);
+        let before = screen.snapshot();
+        for (index, row) in before.rows().iter().enumerate() {
+            assert_eq!(row.display_line_number, Some(index + 1), "{clear:?}");
+        }
+
+        screen.advance(b"\r\nhhhh");
+        let after = screen.viewport_snapshot_with_window(0, screen.scrollback_len(), 0);
+        for old in before.rows() {
+            let retained = after
+                .rows()
+                .iter()
+                .find(|row| row.line_id == old.line_id)
+                .expect("clearing history must preserve live row identities");
+            assert_eq!(retained.text, old.text);
+            assert_eq!(retained.display_line_number, old.display_line_number);
+        }
+        assert_eq!(after.rows()[3].display_line_number, Some(4));
+    }
+}
+
+#[test]
+fn equivalent_scrollback_erase_sequences_restart_line_numbers() {
+    for clear in ["\x1b[03J", "\x1b[3;0J", "\x1b[3\x00J", "\x1b[3\x07J"] {
+        for chunk_size in 1..=clear.len() {
+            let mut screen = TerminalScreen::new(20, 3);
+            screen.advance(b"one\r\ntwo\r\nthree\r\nfour\r\nfive");
+            for chunk in clear.as_bytes().chunks(chunk_size) {
+                screen.advance(chunk);
+            }
+            assert_eq!(screen.scrollback_len(), 0, "{clear:?}");
+            assert_eq!(screen.snapshot().rows()[0].text, "three");
+            assert_eq!(screen.snapshot().rows()[0].display_line_number, Some(1));
+        }
+    }
+}
+
+#[test]
+fn cancelled_or_private_scrollback_erases_keep_history_and_line_numbers() {
+    for sequence in ["\x1b[?3J", "\x1b[3\x18J", "\x1b[3\x1aJ", "\x1b[3 J"] {
+        for chunk_size in 1..=sequence.len() {
+            let mut screen = TerminalScreen::new(20, 3);
+            screen.advance(b"one\r\ntwo\r\nthree\r\nfour\r\nfive");
+            let history = screen.scrollback_len();
+            let number = screen.snapshot().rows()[0].display_line_number;
+            for chunk in sequence.as_bytes().chunks(chunk_size) {
+                screen.advance(chunk);
+            }
+            assert_eq!(screen.scrollback_len(), history, "{sequence:?}");
+            assert_eq!(screen.snapshot().rows()[0].display_line_number, number);
+        }
+    }
+}
+
+#[test]
+fn resetting_stream_state_discards_a_partial_scrollback_erase() {
+    let mut screen = TerminalScreen::new(20, 3);
+    screen.advance(b"one\r\ntwo\r\nthree\r\nfour\r\nfive\x1b[3");
+    let history = screen.scrollback_len();
+    let number = screen.snapshot().rows()[0].display_line_number;
+    screen.reset_stream_state();
+    screen.advance(b"J");
+    assert_eq!(screen.scrollback_len(), history);
+    assert_eq!(screen.snapshot().rows()[0].display_line_number, number);
+}
+
+#[test]
 fn clear_except_input_retains_wrapped_edit_rows() {
     let mut screen = TerminalScreen::new(8, 4);
     screen.advance(b"obsolete\r\ninput> \x1b]133;B\x07abcdefghij");
