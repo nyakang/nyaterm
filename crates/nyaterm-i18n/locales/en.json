@@ -3691,7 +3691,7 @@
     "baudRate": "Baud rate",
     "empty": "No saved connections",
     "emptyGroup": "Empty folder",
-    "emptyHint": "Create a connection or open a temporary SSH link.",
+    "emptyHint": "Create a connection or open a temporary SSH connection.",
     "clearAll": "Clear All",
     "clearAllConfirm": "Clear all connections and folders? This can't be undone.",
     "clearAllSuccess": "Connections cleared",
@@ -4970,7 +4970,7 @@
       "resetZoom": "Reset Zoom",
       "showAllCommands": "Show/Hide Quick Commands Panel",
       "switchTab": "Switch to Tab 1-9",
-      "temporarySshLink": "Temporary Link",
+      "temporarySshLink": "Temporary Connection",
       "toggleLeftSidebar": "Toggle Left Sidebar",
       "toggleRightSidebar": "Right Sidebar",
       "zoomIn": "Zoom In",
@@ -5584,8 +5584,8 @@
     "serialPortPlaceholder": "COM1 or /dev/ttyS0",
     "serialPortRequired": "Serial port required.",
     "telnetPlaceholder": "telnet 192.168.142.100 23",
-    "title": "Temporary Link",
-    "unsupportedOption": "Temporary links only support direct connections."
+    "title": "Temporary Connection",
+    "unsupportedOption": "Temporary connections only support direct connections."
   },
   "terminal": {
     "savedConnectionDeleted": "The saved connection was deleted. Open a connection from the connection list.",
