@@ -147,7 +147,7 @@ impl PrivacyShield {
                 .iter()
                 .position(|w| w.handle == host.handle)
                 .map(|i| self.concealed.remove(i));
-            host.was_disabled = host
+            host.was_disabled |= host
                 .handle
                 .update(cx, |_, window, _| {
                     if let Some(saved) = saved {
@@ -195,10 +195,14 @@ impl PrivacyShield {
         // A native dialog can disable its owner before the opening callback
         // reaches the shield. The lock host must remain interactive while the
         // dialog is concealed. Modal state is re-evaluated during release.
-        if let Some(lock) = self.lock_window.as_ref() {
-            let _ = lock
+        #[cfg(windows)]
+        if let Some(lock) = self.lock_window.as_mut() {
+            lock.was_disabled |= lock
                 .handle
-                .update(cx, |_, window, _| privacy_lock::enable_window(window));
+                .update(cx, |_, window, _| {
+                    privacy_lock::enable_window(window).is_some_and(|enabled| !enabled)
+                })
+                .unwrap_or(false);
         }
     }
 
