@@ -405,6 +405,13 @@ pub(in crate::features) fn minimize_window_if_supported(window: &mut Window) -> 
 }
 
 pub(crate) fn show_window(window: &mut Window, cx: &mut gpui::App) {
+    // The privacy lock takes every other top-level window off screen. On Linux
+    // `restore_from_tray` maps the X11 window back, so a reveal path that missed
+    // the controller's lock guard would re-expose a concealed window while the
+    // lock is up. Enforce it centrally; the lock window itself is never concealed.
+    if crate::app_shell::PrivacyLockWindowGlobal::conceals(cx, window.window_handle()) {
+        return;
+    }
     #[cfg(target_os = "linux")]
     crate::platform::linux::restore_from_tray(window);
 
