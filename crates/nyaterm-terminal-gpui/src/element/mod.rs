@@ -219,6 +219,7 @@ const TERMINAL_LAYOUT_CACHE_CURSOR_GLYPH_CAP: usize = 256;
 const TERMINAL_LAYOUT_CACHE_ROW_ORDER_MIN_COMPACT: usize = 256;
 const TERMINAL_ELEMENT_PREPAINT_SLOW_MS: u128 = 12;
 const TERMINAL_ELEMENT_PAINT_SLOW_MS: u128 = 12;
+const TERMINAL_ELEMENT_PREFETCH_BUDGET_MS: u128 = 2;
 
 impl NyaTerminalLayoutCache {
     pub fn stats(&self) -> NyaTerminalLayoutCacheStats {
@@ -314,9 +315,10 @@ impl NyaTerminalLayoutCache {
             Vec<CellGlyph>,
         ),
     ) -> (Arc<CachedTerminalPaintRow>, bool, std::time::Duration) {
-        if let Some(cached) = self.rows.get(&key) {
+        if let Some(cached) = self.rows.get(&key).map(Arc::clone) {
             self.hits = self.hits.saturating_add(1);
-            return (Arc::clone(cached), false, std::time::Duration::ZERO);
+            self.touch_row(key);
+            return (cached, false, std::time::Duration::ZERO);
         }
         if let Some(reuse_key) = reuse_key.filter(|reuse_key| *reuse_key != key)
             && let Some(cached) = self.rows.remove(&reuse_key)
@@ -356,14 +358,25 @@ impl NyaTerminalLayoutCache {
                 .is_some_and(|reuse_key| self.rows.contains_key(&reuse_key))
     }
 
+    /// Marks a row as recently used. `row_order` is an LRU order rather than
+    /// an insertion-only queue so a hot viewport survives scrollback churn.
+    fn touch_row(&mut self, key: u64) {
+        self.row_order.retain(|candidate| *candidate != key);
+        self.row_order.push_back(key);
+        self.compact_row_order_if_needed();
+    }
+
     fn cursor_glyph(
         &mut self,
         key: u64,
         shape: impl FnOnce() -> (Arc<ShapedLine>, std::time::Duration),
     ) -> (Arc<ShapedLine>, bool, std::time::Duration) {
-        if let Some(cached) = self.cursor_glyphs.get(&key) {
+        if let Some(cached) = self.cursor_glyphs.get(&key).map(Arc::clone) {
             self.hits = self.hits.saturating_add(1);
-            return (Arc::clone(cached), false, std::time::Duration::ZERO);
+            self.cursor_glyph_order
+                .retain(|candidate| *candidate != key);
+            self.cursor_glyph_order.push_back(key);
+            return (cached, false, std::time::Duration::ZERO);
         }
         self.misses = self.misses.saturating_add(1);
         if self.cursor_glyphs.len() >= TERMINAL_LAYOUT_CACHE_CURSOR_GLYPH_CAP
@@ -1958,6 +1971,11 @@ impl Element for NyaTerminalElement {
         // avoids a second pass hashing every visible row on a hot viewport.
         for prepared_index in 0..=visible_row_count {
             let row_is_visible = prepared_index < visible_row_count;
+            if !row_is_visible
+                && started_at.elapsed().as_millis() >= TERMINAL_ELEMENT_PREFETCH_BUDGET_MS
+            {
+                break;
+            }
             let (row, segment, keyword_reuse_key) = if let Some(layout) = &self.unwrapped {
                 let Some(segment) = layout.segments.get(prepared_index) else {
                     break;

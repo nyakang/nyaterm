@@ -464,6 +464,38 @@ fn row_cache_evicts_incrementally_when_full() {
 }
 
 #[test]
+fn row_cache_hit_promotes_entry_before_eviction() {
+    let mut cache = NyaTerminalLayoutCache::default();
+    for key in 0..TERMINAL_LAYOUT_CACHE_ROW_CAP as u64 {
+        let _ = cache.paint_row(0, key, || {
+            (
+                Arc::new(ShapedLine::default()),
+                std::time::Duration::ZERO,
+                1,
+                Vec::new(),
+                TerminalRowTextDecorations::default(),
+                Vec::new(),
+            )
+        });
+    }
+
+    let _ = cache.paint_row(0, 0, || panic!("hot row should be cached"));
+    let _ = cache.paint_row(0, TERMINAL_LAYOUT_CACHE_ROW_CAP as u64, || {
+        (
+            Arc::new(ShapedLine::default()),
+            std::time::Duration::ZERO,
+            1,
+            Vec::new(),
+            TerminalRowTextDecorations::default(),
+            Vec::new(),
+        )
+    });
+
+    assert!(cache.rows.contains_key(&0));
+    assert!(!cache.rows.contains_key(&1));
+}
+
+#[test]
 fn styled_span_hash_tracks_style_changes() {
     let plain = vec![nyaterm_terminal::StyledSpan {
         text: "same".to_string(),
