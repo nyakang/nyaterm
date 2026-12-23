@@ -286,7 +286,14 @@ fn create_failure_requires_confirmed_existence_and_preserves_other_errors() -> a
             .unwrap_err();
         assert!(!error.is::<SftpUploadDestinationExists>());
         let peer = files.lock().unwrap();
-        assert_eq!(peer.open_flags.len(), 1);
+        assert_eq!(
+            peer.open_flags.len(),
+            if occupied || probe_error.is_some() || disconnect {
+                1
+            } else {
+                4
+            },
+        );
         assert!(peer.writes.is_empty());
         if occupied {
             assert_eq!(peer.contents[b"/target".as_slice()], b"other writer");

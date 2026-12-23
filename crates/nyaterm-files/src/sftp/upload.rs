@@ -123,10 +123,16 @@ where
     .await
     {
         Ok(remote) => remote,
-        Err(error) if before.is_none() => {
-            return Err(classify_create_failure(sftp, &raw_path, control, error).await);
+        Err(error) => {
+            if confirmed_failure(&error) {
+                runtime.rejected_open(&raw_path, before.as_ref());
+            }
+            return Err(if before.is_none() {
+                classify_create_failure(sftp, &raw_path, control, error).await
+            } else {
+                error
+            });
         }
-        Err(error) => return Err(error),
     };
     let (opened, original) = runtime
         .verify_handle(sftp, &remote, &raw_path, before.as_ref(), control)
@@ -263,9 +269,9 @@ where
     let closed = await_sftp_request(control, remote.shutdown()).await;
     match (checkpoint, closed) {
         (Ok(checkpoint), Ok(())) => runtime.finish_file(&raw_path, checkpoint),
-        _ => {
+        (Err(error), _) | (_, Err(error)) => {
             runtime.block();
-            return result.and_then(|_| Err(UploadRetryUnsafe.into()));
+            return result.and_then(|_| Err(error.context(UploadRetryUnsafe)));
         }
     }
     result

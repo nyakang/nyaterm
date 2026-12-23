@@ -183,10 +183,8 @@ impl UploadRuntime {
         let result = async {
             for (path, entry) in entries {
                 if entry.planned && entry.checkpoint.is_none() {
-                    anyhow::ensure!(
-                        read_snapshot(session, &path, control).await?.is_none(),
-                        UploadRetryUnsafe
-                    );
+                    let current = read_snapshot(session, &path, control).await?;
+                    anyhow::ensure!(current.is_none(), UploadRetryUnsafe);
                     continue;
                 }
                 let expected = entry.checkpoint.ok_or(UploadRetryUnsafe)?;
@@ -200,8 +198,13 @@ impl UploadRuntime {
         }
         .await;
         if let Err(error) = result {
-            self.block();
-            return Err(error.context(UploadRetryUnsafe));
+            // A failed read is retryable: no mutation happened during this
+            // validation pass. Only a verified mismatch or incomplete
+            // checkpoint proves that ownership is no longer safe.
+            if error.is::<UploadRetryUnsafe>() {
+                self.block();
+            }
+            return Err(error);
         }
         Ok(())
     }
@@ -297,6 +300,15 @@ impl UploadRuntime {
         entry.checkpoint = None;
         entry.planned = false;
         Ok(current)
+    }
+
+    /// Only a definite OPEN rejection can restore the pre-request checkpoint.
+    /// The next attempt must still revalidate it before opening the same target.
+    pub(super) fn rejected_open(&self, path: &[u8], before: Option<&RemoteSnapshot>) {
+        let mut state = self.state.lock().expect("upload state lock");
+        let entry = state.entries.get_mut(path).expect("planned upload entry");
+        entry.checkpoint = before.cloned();
+        entry.planned = before.is_none();
     }
 
     pub(super) async fn verify_handle(
