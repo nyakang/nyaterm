@@ -2832,6 +2832,58 @@ fn host_redraw_after_clear_all_rebases_line_numbers_without_creating_history() {
 }
 
 #[test]
+fn host_clear_restarts_line_numbers_once_scrollback_is_erased() {
+    // What ncurses `clear` sends, and the order used by older versions.
+    for erase in ["\x1b[H\x1b[2J\x1b[3J", "\x1b[3J\x1b[H\x1b[2J\x1b[3J"] {
+        for chunk_size in [1, 3, 128] {
+            let mut screen = TerminalScreen::new(20, 3);
+            screen.advance(b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n");
+            let output = format!("{erase}$ ls\r\na\r\nb\r\nc\r\n$ ");
+            for chunk in output.as_bytes().chunks(chunk_size) {
+                screen.advance(chunk);
+            }
+            let rows = screen.viewport_snapshot(screen.scrollback_len());
+            assert_eq!(rows.rows()[0].text, "$ ls", "chunk size {chunk_size}");
+            assert_eq!(rows.rows()[0].display_line_number, Some(1));
+            assert_eq!(
+                screen.snapshot().rows()[2].display_line_number,
+                Some(5),
+                "chunk size {chunk_size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn synchronized_scrollback_erase_restarts_line_numbers() {
+    let mut screen = TerminalScreen::new(20, 3);
+    screen.advance(b"one\r\ntwo\r\nthree\r\nfour\r\nfive");
+    screen.advance(b"\x1b[?2026h\x1b[2J\x1b[3J\x1b[Ha\r\nb\x1b[?2026l");
+    let snapshot = screen.snapshot();
+    assert_eq!(snapshot.rows()[0].text, "a");
+    assert_eq!(snapshot.rows()[0].display_line_number, Some(1));
+    assert_eq!(snapshot.rows()[1].display_line_number, Some(2));
+}
+
+#[test]
+fn erasing_only_the_screen_keeps_line_numbers() {
+    let mut screen = TerminalScreen::new(20, 3);
+    screen.advance(b"one\r\ntwo\r\nthree\r\nfour\x1b[H\x1b[2J$ ");
+    let snapshot = screen.viewport_snapshot(screen.scrollback_len());
+    assert_eq!(snapshot.rows()[0].text, "one");
+    assert_eq!(snapshot.rows()[0].display_line_number, Some(1));
+    assert!(screen.snapshot().rows()[0].display_line_number > Some(4));
+}
+
+#[test]
+fn clearing_scrollback_on_the_alternate_screen_keeps_primary_line_numbers() {
+    let mut screen = TerminalScreen::new(20, 3);
+    screen.advance(b"one\r\ntwo\r\nthree\r\nfour");
+    screen.advance(b"\x1b[?1049h\x1b[H\x1b[2J\x1b[3J\x1b[?1049l");
+    assert_eq!(screen.snapshot().rows()[2].display_line_number, Some(4));
+}
+
+#[test]
 fn clear_except_input_retains_wrapped_edit_rows() {
     let mut screen = TerminalScreen::new(8, 4);
     screen.advance(b"obsolete\r\ninput> \x1b]133;B\x07abcdefghij");
