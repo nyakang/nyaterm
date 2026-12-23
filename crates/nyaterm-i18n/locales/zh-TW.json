@@ -4970,7 +4970,7 @@
       "resetZoom": "重置縮放",
       "showAllCommands": "顯示／隱藏快捷命令面板",
       "switchTab": "切換到標籤 1-9",
-      "temporarySshLink": "臨時連結",
+      "temporarySshLink": "臨時連線",
       "toggleLeftSidebar": "切換左側邊欄",
       "toggleRightSidebar": "切換右側邊欄",
       "zoomIn": "放大",
@@ -5584,8 +5584,8 @@
     "serialPortPlaceholder": "選擇序列埠裝置",
     "serialPortRequired": "請選擇序列埠裝置。",
     "telnetPlaceholder": "telnet 192.168.1.10 2323",
-    "title": "臨時連結",
-    "unsupportedOption": "該 SSH 輸入使用了臨時連結暫不支援的選項。"
+    "title": "臨時連線",
+    "unsupportedOption": "該 SSH 輸入使用了臨時連線暫不支援的選項。"
   },
   "terminal": {
     "savedConnectionDeleted": "已儲存的連線已被刪除，請從連線清單開啟連線。",

@@ -4970,7 +4970,7 @@
       "resetZoom": "重置缩放",
       "showAllCommands": "显示／隐藏快捷命令面板",
       "switchTab": "切换到标签 1-9",
-      "temporarySshLink": "临时链接",
+      "temporarySshLink": "临时连接",
       "toggleLeftSidebar": "切换左侧边栏",
       "toggleRightSidebar": "切换右侧边栏",
       "zoomIn": "放大",
@@ -5584,8 +5584,8 @@
     "serialPortPlaceholder": "COM1 或 /dev/ttyS0",
     "serialPortRequired": "串口名不能为空。",
     "telnetPlaceholder": "telnet 192.168.142.100 23",
-    "title": "临时链接",
-    "unsupportedOption": "临时链接仅支持直连。"
+    "title": "临时连接",
+    "unsupportedOption": "临时连接仅支持直连。"
   },
   "terminal": {
     "savedConnectionDeleted": "已保存的连接已被删除，请从连接列表打开连接。",

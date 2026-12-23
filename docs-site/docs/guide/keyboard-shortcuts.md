@@ -35,7 +35,7 @@ NyaTerm 的快捷键分成两类理解最不容易混淆：
 | 快捷键 | 功能 |
 |--------|------|
 | `Ctrl / Cmd + Shift + N` | 新建 SSH 会话（打开已保存连接页） |
-| `Ctrl / Cmd + Alt + N` | 打开临时 SSH 链接对话框 |
+| `Ctrl / Cmd + Alt + N` | 打开临时 SSH 连接对话框 |
 | `Ctrl / Cmd + Shift + S` | 打开命令面板 |
 | ``Ctrl / Cmd + ` `` | 新建本地终端 |
 | `Ctrl / Cmd + Shift + W` | 关闭当前标签 |

@@ -35,7 +35,7 @@ You can also paste from the terminal context menu.
 | Shortcut | Action |
 |----------|--------|
 | `Ctrl / Cmd + Shift + N` | New SSH session (opens the saved connections page) |
-| `Ctrl / Cmd + Alt + N` | Open the temporary SSH link dialog |
+| `Ctrl / Cmd + Alt + N` | Open the temporary SSH connection dialog |
 | `Ctrl / Cmd + Shift + S` | Open Command Palette |
 | ``Ctrl / Cmd + ` `` | New local terminal |
 | `Ctrl / Cmd + Shift + W` | Close current tab |

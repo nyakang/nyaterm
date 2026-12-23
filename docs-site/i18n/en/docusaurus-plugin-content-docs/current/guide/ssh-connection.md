@@ -202,9 +202,9 @@ By default a new connection is only saved. With **Settings → General → Open 
 
 If you manage many hosts, using groups, icons, and descriptions helps separate environments, projects, and roles.
 
-## Temporary SSH links
+## Temporary SSH connections
 
-If you just want a one-off connection without saving it, use a **temporary SSH link**. Open the dialog from the Saved Connections panel (also reachable via a global keyboard shortcut) and paste an address to start a throwaway session.
+If you just want a one-off connection without saving it, use a **temporary SSH connection**. Open the dialog from the Saved Connections panel (also reachable via a global keyboard shortcut) and paste an address to start a throwaway session.
 
 Two input forms are supported:
 

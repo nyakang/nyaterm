@@ -478,7 +478,7 @@ pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 49] = [
         "ctrl+alt+n",
         "meta+alt+n",
         Supported,
-        "Opens a temporary SSH link dialog."
+        "Opens a temporary connection dialog."
     ),
     shortcut!(
         QuickSwitch,
