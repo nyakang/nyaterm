@@ -272,6 +272,13 @@ impl DesktopController {
     }
 
     pub(super) fn show_recent_tray_window(&mut self, cx: &mut Context<Self>) {
+        // While the privacy lock is up the lock screen is the only window the
+        // process may show, so a tray click brings that one forward instead of
+        // revealing a window the lock took off screen.
+        if let Some(handle) = self.privacy_lock.lock_window() {
+            let _ = handle.update(cx, |_, window, cx| show_tray_window(window, cx));
+            return;
+        }
         let id = self
             .most_recent_workspace_id
             .filter(|id| self.windows.contains_key(id))
@@ -330,7 +337,8 @@ impl DesktopController {
                             || apps
                                 .iter()
                                 .any(|(_, app)| app.read(cx).tray_screen_locked());
-                        let action = if locked && action.requires_unlock() {
+                        let needs_lock_screen = locked && action.requires_unlock();
+                        let action = if needs_lock_screen {
                             TrayAction::Show
                         } else {
                             action
@@ -342,8 +350,25 @@ impl DesktopController {
                         {
                             return;
                         }
-                        let id = state.tray_action_workspace(&action, cx);
-                        let target = id.and_then(|id| {
+                        // While the privacy lock is up, a tray action that
+                        // requires unlocking must bring the lock window forward
+                        // rather than addressing a concealed workspace window.
+                        let lock_target = needs_lock_screen
+                            .then(|| state.privacy_lock.lock_window())
+                            .flatten()
+                            .and_then(|handle| {
+                                state.windows.iter().find_map(|(id, entry)| {
+                                    (entry.handle == handle)
+                                        .then(|| {
+                                            apps.iter()
+                                                .find(|(candidate, _)| *candidate == *id)
+                                                .map(|(_, app)| (handle, app.clone()))
+                                        })
+                                        .flatten()
+                                })
+                            });
+                        let target = lock_target.or_else(|| {
+                            let id = state.tray_action_workspace(&action, cx)?;
                             let entry = state.windows.get(&id)?;
                             let app = apps
                                 .iter()

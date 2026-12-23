@@ -250,6 +250,9 @@ impl DesktopController {
         })
         .detach();
         self.most_recent_workspace_id = next_recent;
+        if self.screen_locked && !self.process_quitting {
+            self.reconcile_lock_host(next_recent, cx);
+        }
         self.request_native_menu_refresh(cx);
         self.device_windows = device_windows;
     }

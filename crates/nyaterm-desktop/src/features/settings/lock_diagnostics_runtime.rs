@@ -60,6 +60,13 @@ impl NyaTermApp {
         } else {
             self.security.activate_screen_lock(String::new());
         }
+        // Non-host workspaces stop rendering during the lock. Suspend their
+        // native surfaces and demand clocks before replacing the root.
+        self.request_browser_surface_sync(window, true, cx);
+        self.sync_android_visibility(window, cx);
+        self.sync_remote_panel_demand(cx);
+        #[cfg(windows)]
+        self.hide_native_rdp_for_lock();
         self.sync_terminal_attention(window.is_window_active(), cx);
         self.shell.sync_window_attention(window, false, false);
         if self.commands.automation.window.is_open_or_pending() {

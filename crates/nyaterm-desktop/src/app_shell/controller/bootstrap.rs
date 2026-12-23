@@ -52,9 +52,15 @@ impl DesktopController {
             self.process_state.is_some(),
             snapshot.settings.enable_startup_lock,
         ) {
-            self.screen_locked = true;
-            self.idle_lock.reason = super::idle_lock::ScreenLockReason::Startup;
-            self.idle_lock.suspend();
+            // Engage through the regular lock path so the process-wide privacy
+            // shield hides every other window and covers windows opened while
+            // the lock is up, not just the lock-screen UI.
+            self.set_screen_locked_for_reason(
+                true,
+                None,
+                super::idle_lock::ScreenLockReason::Startup,
+                cx,
+            );
         }
 
         if let Some(process_state) = self.process_state.clone() {
