@@ -171,6 +171,9 @@ impl PrivacyShield {
         if let Ok(Some(id)) = handle.update(cx, |_, window, _| {
             crate::platform::linux::x11_window_id(window)
         }) {
+            if self.pending.iter().any(|(queued, _)| *queued == handle) {
+                return;
+            }
             if self.pending.is_empty() {
                 cx.defer(Self::prepare_x11);
             }
@@ -307,6 +310,32 @@ fn pick_lock_window(
         .or_else(|| windows.first().copied())
 }
 
+impl super::DesktopController {
+    pub(super) fn reconcile_lock_host(
+        &mut self,
+        source: Option<nyaterm_core::WorkspaceId>,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let workspaces: Vec<_> = self
+            .device_windows
+            .window_order
+            .iter()
+            .filter_map(|id| self.windows.get(id).map(|entry| entry.handle))
+            .collect();
+        let preferred = source
+            .or(self.most_recent_workspace_id)
+            .and_then(|id| self.windows.get(&id))
+            .map(|entry| entry.handle);
+        self.privacy_lock.engage(preferred, &workspaces, cx);
+        let host = self.privacy_lock.lock_window();
+        cx.global_mut::<PrivacyLockWindowGlobal>().shell = self
+            .windows
+            .values()
+            .find(|entry| Some(entry.handle) == host)
+            .map(|entry| entry.shell.clone());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{PrivacyLockWindowGlobal, PrivacyShield, pick_lock_window};
@@ -394,6 +423,47 @@ mod tests {
         });
     }
 
+    #[gpui::test]
+    fn losing_the_host_keeps_children_protected_until_a_workspace_returns(cx: &mut TestAppContext) {
+        let first = window(cx);
+        let child = window(cx);
+        let mut shield = PrivacyShield::default();
+        cx.update(|cx| {
+            shield.engage(Some(first), &[first], cx);
+            shield.engage(None, &[], cx);
+            assert_eq!(shield.lock_window(), None);
+            assert!(PrivacyLockWindowGlobal::conceals(cx, child));
+            assert!(cx.has_global::<gpui::WindowContentOverride>());
+        });
+        let next = window(cx);
+        cx.update(|cx| {
+            shield.engage(Some(next), &[next], cx);
+            assert_eq!(shield.lock_window(), Some(next));
+            assert!(PrivacyLockWindowGlobal::conceals(cx, child));
+            assert!(!PrivacyLockWindowGlobal::conceals(cx, next));
+            shield.release(cx);
+            assert!(!cx.has_global::<gpui::WindowContentOverride>());
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[gpui::test]
+    fn unlocking_invalidates_pending_x11_withdrawals_before_relocking(cx: &mut TestAppContext) {
+        let first = window(cx);
+        let child = window(cx);
+        cx.update(|cx| {
+            let mut shield = PrivacyShield::default();
+            shield.engage(Some(first), &[first], cx);
+            let generation = shield.generation;
+            shield.pending.push((child, 10));
+            shield.release(cx);
+            shield.engage(Some(first), &[first], cx);
+            assert!(shield.pending.is_empty());
+            assert_ne!(shield.generation, generation);
+            shield.release(cx);
+        });
+    }
+
     struct Empty;
 
     impl gpui::Render for Empty {
@@ -404,31 +474,5 @@ mod tests {
         ) -> impl gpui::IntoElement {
             gpui::div()
         }
-    }
-}
-
-impl super::DesktopController {
-    pub(super) fn reconcile_lock_host(
-        &mut self,
-        source: Option<nyaterm_core::WorkspaceId>,
-        cx: &mut gpui::Context<Self>,
-    ) {
-        let workspaces: Vec<_> = self
-            .device_windows
-            .window_order
-            .iter()
-            .filter_map(|id| self.windows.get(id).map(|entry| entry.handle))
-            .collect();
-        let preferred = source
-            .or(self.most_recent_workspace_id)
-            .and_then(|id| self.windows.get(&id))
-            .map(|entry| entry.handle);
-        self.privacy_lock.engage(preferred, &workspaces, cx);
-        let host = self.privacy_lock.lock_window();
-        cx.global_mut::<PrivacyLockWindowGlobal>().shell = self
-            .windows
-            .values()
-            .find(|entry| Some(entry.handle) == host)
-            .map(|entry| entry.shell.clone());
     }
 }

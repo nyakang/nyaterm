@@ -1304,11 +1304,6 @@ impl NyaTermApp {
                     this.child(passive_overlay_layer(self.modal_owner_scrim()))
                 }
             })
-            .when(overlay.locked, |this| {
-                // The lock screen owns its input boundary so Windows caption
-                // presses can reach the native window procedure and start a drag.
-                this.child(modal_overlay_layer(self.lock_screen_overlay(window, cx)))
-            })
             // Background SSH operations can request credentials while another
             // overlay is open, so authentication must be the topmost overlay.
             // A native connection editor is a separate OS window and paints the

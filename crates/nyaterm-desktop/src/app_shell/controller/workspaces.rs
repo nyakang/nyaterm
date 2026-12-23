@@ -8,7 +8,6 @@ use crate::app_shell::GlobalStateMutation;
 use crate::app_shell::window_state::MainWindowPlacement;
 use crate::features::shell::tray::show_window;
 use crate::models::{NavItem, SettingsTab};
-use gpui::AnyWindowHandle;
 use gpui::AppContext as _;
 use gpui::Context;
 use gpui::TitlebarOptions;
@@ -47,7 +46,7 @@ impl DesktopController {
         reason: super::idle_lock::ScreenLockReason,
         cx: &mut Context<Self>,
     ) {
-        if self.screen_locked == locked && !locked {
+        if self.screen_locked == locked {
             return;
         }
         self.screen_locked = locked;
@@ -103,12 +102,6 @@ impl DesktopController {
                 window.activate_window();
             }
         });
-    }
-
-    /// Whether a window is being kept off screen by the privacy lock. Callers
-    /// that would otherwise reveal or activate it must not.
-    pub(crate) fn window_is_concealed_by_lock(&self, handle: AnyWindowHandle) -> bool {
-        self.privacy_lock.engaged() && !self.privacy_lock.keeps_window(handle)
     }
 
     pub fn open_workspace(
@@ -304,6 +297,12 @@ impl DesktopController {
         {
             return;
         }
+        if self.screen_locked
+            && request.open_behavior == ActivationOpenBehavior::NewWindow
+            && let Some(host) = self.privacy_lock.lock_window()
+        {
+            let _ = host.update(cx, |_, window, cx| show_window(window, cx));
+        }
         if request.open_behavior == ActivationOpenBehavior::ReuseMostRecent {
             let target = self
                 .most_recent_workspace_id
@@ -374,12 +373,8 @@ impl DesktopController {
         }
         // Routing an activation into a locked process must not reveal the window
         // the privacy lock took off screen.
-        let concealed = self.window_is_concealed_by_lock(entry.handle);
-        let _ = entry.handle.update(cx, |_, window, cx| {
-            if !concealed {
-                show_window(window, cx);
-            }
-        });
+        let target = self.privacy_lock.lock_window().unwrap_or(entry.handle);
+        let _ = target.update(cx, |_, window, cx| show_window(window, cx));
         self.most_recent_workspace_id = Some(workspace_id);
         self.request_tray_refresh(cx);
         true
