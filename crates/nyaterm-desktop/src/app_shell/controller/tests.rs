@@ -216,8 +216,7 @@ fn startup_screen_lock_engages_the_privacy_shield() {
 
     // Engaging the lock synchronously drives the full bootstrap and window
     // update chain, which needs more stack than a default test thread has.
-    std::thread::Builder::new()
-        .name("startup-privacy-lock".into())
+    crate::thread_owner::named_thread("startup-privacy-lock")
         .stack_size(32 * 1024 * 1024)
         .spawn(|| {
             let root = TestTempDir::new("nyaterm-startup-privacy-lock");
