@@ -548,7 +548,7 @@ impl NyaTermApp {
     /// also reconcile immediately, so no session or completed probe leaves a clock.
     /// This only updates task ownership; blocking work runs from the clock's jobs.
     pub(in crate::features) fn sync_remote_panel_demand(&mut self, cx: &mut Context<Self>) {
-        let session_active = self.remote_monitor_session_active();
+        let session_active = !self.security.screen_locked() && self.remote_monitor_session_active();
         for kind in RemoteMonitorKind::ALL {
             let demand = session_active && self.remote_monitor_demand(kind);
             let panel = self.remote_panels.entity(kind).clone();

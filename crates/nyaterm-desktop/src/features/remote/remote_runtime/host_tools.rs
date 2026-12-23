@@ -202,8 +202,9 @@ impl NyaTermApp {
                 });
             }
             panel.update(cx, |panel, cx| panel.set_chrome(chrome, cx));
-            let demand =
-                self.panel_is_rendered(host_tool_nav_item(kind)) && panel.read(cx).host_ready();
+            let demand = !self.security.screen_locked()
+                && self.panel_is_rendered(host_tool_nav_item(kind))
+                && panel.read(cx).host_ready();
             panel.update(cx, |panel, cx| panel.set_demand(demand, cx));
         }
     }

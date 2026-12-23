@@ -207,6 +207,57 @@ fn shared_state_refresh_does_not_retrigger_startup_screen_lock() {
 }
 
 #[test]
+fn startup_screen_lock_engages_the_privacy_shield() {
+    use super::DesktopController;
+    use crate::app_shell::AppShellStartup;
+    use crate::test_support::TestAppCleanup;
+    use gpui::{AppContext as _, TestAppContext};
+    use nyaterm_core::{ActivationRequest, AppRuntime, RuntimeMode, test_support::TestTempDir};
+
+    // Engaging the lock synchronously drives the full bootstrap and window
+    // update chain, which needs more stack than a default test thread has.
+    crate::thread_owner::named_thread("startup-privacy-lock")
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let root = TestTempDir::new("nyaterm-startup-privacy-lock");
+            let mut cx = TestAppContext::single();
+            let _cleanup = TestAppCleanup::new(&cx);
+            cx.update(nyaterm_ui::init_components);
+            let runtime = AppRuntime::from_parts_for_test(
+                RuntimeMode::Portable,
+                root.path().to_path_buf(),
+                root.join("config"),
+                root.join("logs"),
+                root.join("cache"),
+                None,
+            );
+            let mut startup = AppShellStartup::prepare(&runtime);
+            let mut snapshot =
+                futures::executor::block_on(startup.take_pending_bootstrap().unwrap())
+                    .outcome
+                    .unwrap();
+            snapshot.settings.enable_startup_lock = true;
+            let controller = cx.new(|cx| DesktopController::new(runtime, startup, cx));
+            let request =
+                ActivationRequest::from_os_args([1; 16], std::iter::empty::<std::ffi::OsString>());
+            controller.update(&mut cx, |controller, cx| {
+                controller
+                    .open_startup_workspaces(request.parse(), cx)
+                    .unwrap();
+                assert!(!controller.screen_locked());
+                controller.install_process_snapshot(snapshot, cx);
+                assert!(controller.screen_locked());
+                assert!(controller.privacy_lock.engaged());
+                let lock_window = controller.windows.values().next().map(|entry| entry.handle);
+                assert_eq!(controller.privacy_lock.lock_window(), lock_window);
+            });
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn external_routing_reuses_plain_launches_and_opens_only_explicit_new_windows() {
     use super::{DesktopController, WorkspaceWindow};
     use crate::app_shell::{AppShell, AppShellStartup};
