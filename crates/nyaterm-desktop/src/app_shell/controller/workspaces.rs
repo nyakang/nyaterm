@@ -78,17 +78,11 @@ impl DesktopController {
                 });
             }
         }
-        // The lock is process-wide: every other top-level window — connection
-        // editors, quick commands, settings, native file dialogs — comes off the
-        // screen, so nothing the lock covers can be uncovered or captured. This
-        // runs after the broadcast because applying the lock may close windows.
-        let lock_window = source
-            .or(self.most_recent_workspace_id)
-            .and_then(|id| self.windows.get(&id))
-            .map(|entry| entry.handle);
         if locked {
-            self.privacy_lock.engage(lock_window, cx);
-            self.focus_lock_window(cx);
+            self.reconcile_lock_host(source, cx);
+            if cx.active_window().is_some() {
+                self.focus_lock_window(cx);
+            }
         } else {
             self.privacy_lock.release(cx);
         }
@@ -107,7 +101,6 @@ impl DesktopController {
             // brought forward.
             if crate::platform::privacy_lock::is_on_screen(window) {
                 window.activate_window();
-                cx.activate(true);
             }
         });
     }
@@ -283,6 +276,9 @@ impl DesktopController {
                         app.apply_shared_screen_lock_for_reason(true, reason, window, cx)
                     });
                 });
+            }
+            if !self.privacy_lock.engaged() {
+                self.reconcile_lock_host(Some(workspace_id), cx);
             }
             self.privacy_lock.conceal_new_window(handle.into(), cx);
         } else if activate {
