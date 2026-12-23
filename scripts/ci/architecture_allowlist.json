@@ -8,7 +8,6 @@
     {"path": "crates/nyaterm-terminal-runtime/src/frame/frame_pipeline.rs", "max_count": 1, "reason": "TerminalFramePipeline owns, closes, and joins its frame worker."}
   ],
   "desktop_thread_builder": [
-    {"path": "crates/nyaterm-desktop/src/app_shell/controller/tests.rs", "max_count": 1, "reason": "The startup privacy-lock integration test drives the full bootstrap on a joined 32-MiB stack thread."},
     {"path": "crates/nyaterm-desktop/src/features/remote_desktop/runtime/clipboard/worker.rs", "max_count": 1, "reason": "The application-owned ClipboardWorker keeps OS clipboard access and cache I/O on one persistent thread across RDP helper lifetimes; dropping the owner invalidates pending publications, signals stop, and disconnects its bounded channels."},
     {"path": "crates/nyaterm-desktop/src/features/assets/batch_edit/tests.rs", "max_count": 1, "reason": "The batch-edit fixture runs its large debug patch-builder frame on an eight-MiB test thread and joins it before returning."},
     {"path": "crates/nyaterm-desktop/src/thread_owner.rs", "max_count": 1, "reason": "The central named-thread factory returns join handles to explicit lifecycle owners."},

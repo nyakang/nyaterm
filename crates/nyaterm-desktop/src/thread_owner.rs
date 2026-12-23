@@ -10,7 +10,11 @@ pub(crate) fn spawn_joinable<T: Send + 'static>(
     name: impl Into<String>,
     run: impl FnOnce() -> T + Send + 'static,
 ) -> io::Result<JoinHandle<T>> {
-    thread::Builder::new().name(name.into()).spawn(run)
+    named_thread(name).spawn(run)
+}
+
+pub(crate) fn named_thread(name: impl Into<String>) -> thread::Builder {
+    thread::Builder::new().name(name.into())
 }
 
 /// Tracks cleanup on the existing executor so dropping a worker never needs to
