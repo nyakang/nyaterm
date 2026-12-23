@@ -57,6 +57,10 @@ preparing a release and keep their releases and sections in step.
 - **OSC 52 clipboard writes:** New configurations and older configurations without this option now allow terminal programs to write to the system clipboard through OSC 52 by default. Explicitly disabled settings are preserved; the option remains configurable in interaction settings.
 - **Command send panel:** With escape parsing enabled, line mode now waits only between actual editor lines. Replace escaped `\r` or `\n` with an actual line break wherever you need the configured delay.
 
+### Fixed
+
+- **Terminal** Line numbers restart at 1 when `clear` erases the scrollback.
+
 ## [2.1.7] - 2026-12-21
 
 ### Added
