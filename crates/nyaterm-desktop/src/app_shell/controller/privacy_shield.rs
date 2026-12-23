@@ -192,6 +192,14 @@ impl PrivacyShield {
             handle,
             concealment,
         });
+        // A native dialog can disable its owner before the opening callback
+        // reaches the shield. The lock host must remain interactive while the
+        // dialog is concealed. Modal state is re-evaluated during release.
+        if let Some(lock) = self.lock_window.as_ref() {
+            let _ = lock
+                .handle
+                .update(cx, |_, window, _| privacy_lock::enable_window(window));
+        }
     }
 
     #[cfg(target_os = "linux")]
