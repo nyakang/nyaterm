@@ -95,7 +95,7 @@ impl DesktopController {
         let Some(handle) = self.privacy_lock.lock_window() else {
             return;
         };
-        let _ = handle.update(cx, |_, window, cx| {
+        let _ = handle.update(cx, |_, window, _| {
             // Not `window.is_visible`: on macOS that is an occlusion test, so a
             // lock screen whose window another window covered would never be
             // brought forward.
