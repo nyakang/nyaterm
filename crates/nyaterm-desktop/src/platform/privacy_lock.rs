@@ -64,7 +64,7 @@ pub(crate) fn is_on_screen(window: &Window) -> bool {
 
     #[cfg(target_os = "linux")]
     {
-        return crate::platform::linux::is_on_screen(window);
+        crate::platform::linux::is_on_screen(window)
     }
 
     #[cfg(not(any(windows, all(target_os = "macos", not(test)), target_os = "linux")))]
@@ -88,7 +88,7 @@ pub(crate) fn conceal(window: &mut Window) -> WindowConcealment {
 
     #[cfg(target_os = "linux")]
     {
-        return crate::platform::linux::conceal(window);
+        crate::platform::linux::conceal(window)
     }
 
     #[cfg(not(any(windows, all(target_os = "macos", not(test)), target_os = "linux")))]
@@ -119,7 +119,7 @@ pub(crate) fn reveal(window: &mut Window, concealment: WindowConcealment) -> boo
                 // Mapping without activation: the lock window keeps the
                 // keyboard until the user hands it back. EWMH state and desktop
                 // are restored along with the map request.
-                return crate::platform::linux::reveal(window, state);
+                crate::platform::linux::reveal(window, state)
             }
 
             #[cfg(not(any(windows, all(target_os = "macos", not(test)), target_os = "linux")))]
