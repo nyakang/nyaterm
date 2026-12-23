@@ -20,6 +20,7 @@ mod window_state;
 use self::window_state::{
     MAIN_WINDOW_STATE_SAVE_DEBOUNCE, MainWindowStateController, capture_main_window_state,
 };
+pub(crate) use controller::PrivacyLockWindowGlobal;
 pub use controller::{DesktopController, DesktopControllerGlobal};
 pub(crate) use process_state::{
     GlobalStateMutation, ProcessStateStore, SettingsDraftRevisions, SharedStateDomain,
@@ -486,6 +487,9 @@ impl AppShell {
             });
         }
         self.app = Some(app);
+        if screen_locked {
+            window.refresh();
+        }
         let update_subscription = cx.observe(&update_store, move |this, _, cx| {
             if let Some(app) = this.app.clone() {
                 app.update(cx, |_, cx| cx.notify());

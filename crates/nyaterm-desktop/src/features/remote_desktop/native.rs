@@ -17,6 +17,15 @@ use super::runtime::fit_window_display_metrics;
 use super::state::{RemoteDesktopSessionState, native_rdp_state_is_displayable};
 
 impl NyaTermApp {
+    pub(in crate::features) fn hide_native_rdp_for_lock(&mut self) {
+        for session in self.remote_desktop.sessions.values_mut() {
+            if let Some(native) = session.native_rdp.as_mut() {
+                native.set_local_input(true, false);
+                native.set_visible(false);
+            }
+        }
+    }
+
     pub(super) fn native_rdp_view(
         &mut self,
         session_id: String,
@@ -75,7 +84,7 @@ impl NyaTermApp {
         overlay: NativeRdpOverlayState,
         cx: &mut Context<Self>,
     ) {
-        if self.remote_desktop.native_shutting_down {
+        if self.security.screen_locked() || self.remote_desktop.native_shutting_down {
             return;
         }
         let Some(session) = self.remote_desktop.sessions.get_mut(session_id) else {
@@ -138,6 +147,9 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn native_rdp_visible_tab_roots(&self) -> HashSet<String> {
+        if self.security.screen_locked() {
+            return HashSet::new();
+        }
         if self.shell.pane_focus_mode() {
             return self
                 .active_workspace_tab()

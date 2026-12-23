@@ -1073,6 +1073,27 @@ impl NyaTermApp {
         cx.notify();
     }
 
+    /// Everything this window draws while the application lock is up.
+    ///
+    /// Deliberately minimal: the workspace surface, its chrome and every overlay
+    /// layer are absent, so nothing the lock covers is painted under or over the
+    /// lock screen. Native surfaces are handled by the pre-render sync calls,
+    /// which read the locked flag rather than this tree.
+    fn locked_root(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.ensure_paint_theme_caches();
+        let palette = self.theme_palette();
+        div()
+            .id("nyaterm-locked-root")
+            .debug_selector(|| "nyaterm-locked-root".to_string())
+            .size_full()
+            .relative()
+            .bg(self.shell_background().root_color(palette.bg))
+            .text_color(rgb(palette.text))
+            .font(self.gpui_ui_font().font())
+            .text_size(px(self.settings.summary().ui_font_size.clamp(12, 24) as f32))
+            .child(modal_overlay_layer(self.lock_screen_overlay(window, cx)))
+    }
+
     fn overlay_host(
         &mut self,
         content: Stateful<Div>,
@@ -1282,11 +1303,6 @@ impl NyaTermApp {
                 } else {
                     this.child(passive_overlay_layer(self.modal_owner_scrim()))
                 }
-            })
-            .when(overlay.locked, |this| {
-                // The lock screen owns its input boundary so Windows caption
-                // presses can reach the native window procedure and start a drag.
-                this.child(modal_overlay_layer(self.lock_screen_overlay(window, cx)))
             })
             // Background SSH operations can request credentials while another
             // overlay is open, so authentication must be the topmost overlay.
@@ -1603,12 +1619,29 @@ impl Render for NyaTermApp {
         FULL_SHELL_PAINT_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let full_shell_paint_count = self.shell.note_full_shell_paint();
         let root_started_at = Instant::now();
-        let content = self.root_chrome(window, cx);
-        let root_duration = root_started_at.elapsed();
-        let overlay_started_at = Instant::now();
-        let output = self.overlay_host(content, window, cx);
-        self.ensure_startup_restore_focus_handoff(window, cx);
-        let overlay_duration = overlay_started_at.elapsed();
+        // While the application lock is up the workspace must not render at all.
+        // gpui-kit paints popups (priority 100), notifications (101), dialogs
+        // (>=1010) and toasts (TOP_PRIORITY) into deferred layers a workspace
+        // layer at `APP_OVERLAY_PRIORITY` cannot outrank, and the SSH credential
+        // prompt shares that priority while being mounted after the lock. A
+        // native child surface or browser page is composited by the OS above
+        // every GPUI layer, so no layer can cover it either. Replacing the root
+        // leaves the lock screen as the only thing this window draws.
+        let locked = self.security.screen_locked();
+        let (output, root_duration, overlay_duration): (AnyElement, Duration, Duration) = if locked
+        {
+            let content = self.locked_root(window, cx);
+            let root_duration = root_started_at.elapsed();
+            (content.into_any_element(), root_duration, Duration::ZERO)
+        } else {
+            let content = self.root_chrome(window, cx);
+            let root_duration = root_started_at.elapsed();
+            let overlay_started_at = Instant::now();
+            self.ensure_startup_restore_focus_handoff(window, cx);
+            let output = self.overlay_host(content, window, cx).into_any_element();
+            let overlay_duration = overlay_started_at.elapsed();
+            (output, root_duration, overlay_duration)
+        };
         let render_duration = render_started_at.elapsed();
         record_gpui_perf_sample(
             "root_chrome",
