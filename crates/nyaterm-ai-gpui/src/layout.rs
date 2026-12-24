@@ -6,24 +6,28 @@ pub const COMPOSER_HEIGHT_MAX: Pixels = px(480.);
 pub const COMPOSER_PADDING: Pixels = px(8.);
 pub const COMPOSER_GAP: Pixels = px(8.);
 pub const ACTION_GAP: Pixels = px(4.);
+pub const SESSION_GAP: Pixels = px(6.);
+pub const SESSION_TRAY_PADDING_Y: Pixels = px(5.);
+pub const SESSION_CONTROL_HEIGHT: f32 = 24.;
 pub const SEND_SIZE: Pixels = px(28.);
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct ComposerToolbar {
+    pub container: gpui::Bounds<Pixels>,
     pub actions: gpui::Bounds<Pixels>,
     pub modes: gpui::Bounds<Pixels>,
 }
 
 impl ComposerToolbar {
     pub fn bounds(self) -> gpui::Bounds<Pixels> {
-        self.actions.union(&self.modes)
+        self.container
     }
 
     /// Both model pages share the right edge just before Send. Permissions
-    /// occupy the trailing edge of the second row.
+    /// occupy the trailing edge of the session tray row.
     pub fn menu_position(self, execution: bool) -> (Pixels, Pixels, Pixels) {
-        let bounds = self.bounds();
-        let width = bounds.size.width.min(px(260.));
+        let inner_width = self.modes.size.width.max(self.actions.size.width);
+        let width = inner_width.min(px(260.));
         let (right, top) = if execution {
             (self.modes.right(), self.modes.top())
         } else {
@@ -32,9 +36,10 @@ impl ComposerToolbar {
                 self.actions.top(),
             )
         };
+        let min_left = (self.modes.left() - self.container.left()).max(px(0.));
         (
-            (right - bounds.left() - width).max(px(0.)),
-            bounds.bottom() - top + ACTION_GAP,
+            (right - self.container.left() - width).max(min_left),
+            self.container.bottom() - top + ACTION_GAP,
             width,
         )
     }
@@ -43,22 +48,28 @@ impl ComposerToolbar {
 /// The permission label has priority over the runtime name. Leave room for
 /// the icon, button padding and both gaps even with the narrowest trigger.
 pub struct ModeControls {
-    pub tabs: Pixels,
     pub runtime: Option<Pixels>,
     pub short_permission: bool,
 }
 
 impl ModeControls {
     pub fn fit(available: Pixels, metrics: nyaterm_ui::sizing::UiMetrics, label: Pixels) -> Self {
-        // Reserve room for both compact labels. The mode group alone can
-        // shrink further if a scaled or translated permission needs it.
-        let tabs = px(metrics.scale_px(112.));
-        let permission_room = available - tabs - ACTION_GAP * 2. - px(36.);
-        let runtime_room = permission_room - label;
+        Self::fit_with_mode(available, metrics, px(metrics.scale_px(94.)), label)
+    }
+
+    pub fn fit_with_mode(
+        available: Pixels,
+        metrics: nyaterm_ui::sizing::UiMetrics,
+        mode_width: Pixels,
+        label: Pixels,
+    ) -> Self {
+        let icon_trigger = px(metrics.text_height(SESSION_CONTROL_HEIGHT, 1));
+        // Leading 13px icon + trailing 11px chevron + gaps and compact pill padding.
+        let chip_chrome = px(40.);
+        let full_runtime_room = available - mode_width - SESSION_GAP * 2. - (label + chip_chrome);
         Self {
-            tabs,
-            runtime: (runtime_room >= px(96.)).then_some(runtime_room.min(px(140.))),
-            short_permission: runtime_room < px(28.),
+            runtime: (full_runtime_room >= px(82.)).then_some(full_runtime_room.min(px(160.))),
+            short_permission: full_runtime_room < icon_trigger,
         }
     }
 }
@@ -83,7 +94,7 @@ pub struct AiComposerLimits {
 impl AiComposerLayout {
     pub fn footer_height(self) -> Pixels {
         self.toolbar.map_or(px(0.), |toolbar| {
-            toolbar.bounds().size.height + COMPOSER_PADDING * 2. + COMPOSER_GAP + px(2.)
+            toolbar.bounds().size.height + COMPOSER_PADDING + COMPOSER_GAP + px(2.)
         })
     }
 
@@ -163,8 +174,11 @@ mod tests {
         let long_translation = ModeControls::fit(px(275.), metrics, px(170.));
         assert!(long_translation.runtime.is_none());
         assert!(long_translation.short_permission);
+        let standard = ModeControls::fit(px(326.), metrics, px(60.));
+        assert!(standard.runtime.is_some());
+        assert!(!standard.short_permission);
         let wide = ModeControls::fit(px(450.), metrics, px(60.));
-        assert_eq!(wide.runtime, Some(px(140.)));
+        assert_eq!(wide.runtime, Some(px(160.)));
         assert!(!wide.short_permission);
     }
 
