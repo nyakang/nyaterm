@@ -261,20 +261,29 @@ impl NyaTermApp {
                 }
 
                 if needs_passwords_slot {
-                    detail = detail.child(slot_row(
-                        palette,
-                        t!("savedConnections.importWizardSlotPasswords").to_string(),
-                        passwords_path,
-                        false,
-                        WizardSlot::Passwords,
-                        cx.listener(|app, _, window, cx| {
-                            app.import_wizard_browse(WizardSlot::Passwords, window, cx);
-                        }),
-                        cx.listener(|app, _, _, cx| {
-                            app.import_wizard_clear_slot(WizardSlot::Passwords, cx);
-                        }),
-                        cx,
-                    ));
+                    // The companion file is picked up automatically, so leaving
+                    // this empty is the normal case and must read that way.
+                    detail = detail
+                        .child(slot_row(
+                            palette,
+                            t!("savedConnections.importWizardSlotPasswords").to_string(),
+                            passwords_path,
+                            false,
+                            WizardSlot::Passwords,
+                            cx.listener(|app, _, window, cx| {
+                                app.import_wizard_browse(WizardSlot::Passwords, window, cx);
+                            }),
+                            cx.listener(|app, _, _, cx| {
+                                app.import_wizard_clear_slot(WizardSlot::Passwords, cx);
+                            }),
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                                .text_color(rgb(palette.text_muted))
+                                .child(t!("savedConnections.importWizardSlotPasswordsHint")),
+                        );
                 }
 
                 if needs_master {
