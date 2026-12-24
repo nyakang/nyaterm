@@ -1125,27 +1125,35 @@ impl ImportWizard {
         self.invalidate();
     }
 
-    fn matches_query(name: &str, detail: &str, group: &str, needle: &str) -> bool {
+    /// Free-text filter over the visible cells of a row. Every field is
+    /// lowercased and compared by substring, so one query can reach a name, an
+    /// address, a group and a protocol ("ssh", "telnet", ...) at once.
+    fn matches_query(fields: &[&str], needle: &str) -> bool {
         let needle = needle.trim().to_lowercase();
         if needle.is_empty() {
             return true;
         }
-        name.to_lowercase().contains(&needle)
-            || detail.to_lowercase().contains(&needle)
-            || group.to_lowercase().contains(&needle)
+        fields
+            .iter()
+            .any(|field| field.to_lowercase().contains(&needle))
     }
 
     fn session_visible(&self, row: &WizardSessionRow) -> bool {
         session_row_matches_filter(row, self.filter)
-            && Self::matches_query(&row.name, &row.endpoint, &row.group, self.query.as_str())
+            && Self::matches_query(
+                &[&row.name, &row.endpoint, &row.group, &row.kind],
+                self.query.as_str(),
+            )
     }
 
     fn credential_visible(&self, row: &WizardCredentialRow) -> bool {
         credential_row_matches_filter(row, self.filter)
             && Self::matches_query(
-                &row.name,
-                row.username.as_deref().unwrap_or_default(),
-                row.kind.label(),
+                &[
+                    &row.name,
+                    row.username.as_deref().unwrap_or_default(),
+                    row.kind.label().as_ref(),
+                ],
                 self.query.as_str(),
             )
     }
@@ -1156,7 +1164,7 @@ impl ImportWizard {
     /// "重复" and "新建" ask.
     pub(in crate::features) fn autofill_visible(&self, row: &WizardAutofillRow) -> bool {
         autofill_row_matches_filter(row, self.filter)
-            && Self::matches_query(&row.name, &row.account_name, "", self.query.as_str())
+            && Self::matches_query(&[&row.name, &row.account_name], self.query.as_str())
     }
 
     /// The session side of the same question.
@@ -2608,6 +2616,28 @@ mod tests {
         assert!(wizard.back());
         assert_eq!(wizard.step, WizardStep::Source);
         assert!(!wizard.back(), "the source step has no previous step");
+    }
+
+    #[test]
+    fn a_query_can_match_a_connection_type() {
+        // Step 2 shows the protocol as a badge, so typing it has to narrow the
+        // table the same way a name, an address or a group does.
+        let fields = ["3.11-3F-AS1", "dyq@10.11.3.11:22", "机房", "telnet"];
+        assert!(ImportWizard::matches_query(&fields, "telnet"));
+        assert!(
+            ImportWizard::matches_query(&fields, "TEL"),
+            "the query is case insensitive"
+        );
+        assert!(
+            ImportWizard::matches_query(&fields, " 10.11.3 "),
+            "a padded query is trimmed"
+        );
+        assert!(ImportWizard::matches_query(&fields, "机房"));
+        assert!(!ImportWizard::matches_query(&fields, "ssh"));
+        assert!(
+            ImportWizard::matches_query(&fields, "   "),
+            "a blank query keeps every row"
+        );
     }
 
     #[test]
