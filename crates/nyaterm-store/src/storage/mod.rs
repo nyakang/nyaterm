@@ -44,6 +44,10 @@ mod portable;
 pub use portable::PreparedPortableImport;
 mod remote_file_backend;
 mod session_import;
+pub use session_import::{
+    ImportCommitReport, ImportCommitSummary, ImportOutcome, ImportOutcomeResult,
+    ImportOutcomeTarget, ImportProgress, ImportProgressPhase,
+};
 mod terminal_macros;
 mod themes;
 pub use themes::ThemeCommitOutcome;
@@ -190,6 +194,8 @@ pub enum StorageError {
     Crypto(#[from] CredentialCryptoError),
     #[error("encrypted credential material exists but master key is missing")]
     MissingMasterKey,
+    #[error("the connection catalog changed while the import was being confirmed")]
+    StaleImportPlan,
     #[error("portable encryption key is missing: {path}")]
     MissingPortableKey { path: PathBuf },
     #[error("failed to create portable encryption key {path}: {source}")]
