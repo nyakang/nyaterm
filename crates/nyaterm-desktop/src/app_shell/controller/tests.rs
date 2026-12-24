@@ -247,6 +247,10 @@ fn startup_screen_lock_engages_the_privacy_shield() {
                 assert!(!controller.screen_locked());
                 controller.install_process_snapshot(snapshot, cx);
                 assert!(controller.screen_locked());
+                assert!(
+                    controller.process_state.is_some(),
+                    "startup lock must engage after process state delivery"
+                );
                 assert!(controller.privacy_lock.engaged());
                 let lock_window = controller.windows.values().next().map(|entry| entry.handle);
                 assert_eq!(controller.privacy_lock.lock_window(), lock_window);

@@ -345,6 +345,12 @@ impl super::DesktopController {
             .values()
             .find(|entry| Some(entry.handle) == host)
             .map(|entry| entry.shell.clone());
+        // `engage` refreshes windows as soon as it installs the override. At
+        // that point the host shell has not been attached yet, so the first
+        // protected paint can legitimately fall back to the solid safety
+        // background. Refresh again after attaching the shell so the lock
+        // screen replaces that bootstrap frame immediately.
+        cx.refresh_windows();
     }
 }
 
