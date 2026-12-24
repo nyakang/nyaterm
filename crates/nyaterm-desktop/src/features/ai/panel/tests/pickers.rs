@@ -250,12 +250,19 @@ fn composer_menus_follow_their_controls_and_fit_all_width_tiers() {
         let chip = vcx.debug_bounds("ai-execution-mode-chip").unwrap();
         assert!(mode.top() >= model.bottom());
         assert!(mode.right() <= runtime.left() && runtime.right() <= chip.left());
+        assert!((mode.center().y - runtime.center().y).abs() <= px(0.5));
+        assert!((mode.center().y - chip.center().y).abs() <= px(0.5));
+        assert_eq!(mode.size.height, runtime.size.height);
+        assert_eq!(mode.size.height, chip.size.height);
         assert!(model.size.width <= px(280.));
-        assert!(chip.size.width > px(28.));
+        assert!(chip.size.width > px(24.));
         if width <= 309. {
-            assert_eq!(runtime.size.width, px(28.));
+            assert_eq!(runtime.size.width, px(24.));
         } else if width >= 480. {
-            assert!(runtime.size.width >= px(96.));
+            assert!(
+                runtime.size.width > px(48.) && runtime.size.width <= px(160.),
+                "runtime pill hugs content without stretching: {runtime:?}"
+            );
         }
         for (control, id) in [(chip, "ai-execution-mode-menu"), (model, "ai-model-menu")] {
             vcx.simulate_click(control.center(), Modifiers::default());

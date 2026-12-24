@@ -451,33 +451,6 @@ fn run_menu(
     items
 }
 
-fn run_tooltip(view: &RunbookView, language: &str) -> String {
-    if let Some(error) = &view.selected_error {
-        return error.clone();
-    }
-    let Some(target) = view
-        .selected_details
-        .as_ref()
-        .or(view.selected_label.as_ref())
-    else {
-        return t!("notes.runChooseTarget").to_string();
-    };
-    let interpreter = ScriptLanguage::parse(language)
-        .map(|language| match view.selected_environment {
-            Some(environment) => language.interpreter(environment).to_string(),
-            None if language == ScriptLanguage::Python => t!("notes.runPythonUnknown").to_string(),
-            None => language.interpreter(ScriptEnvironment::Posix).to_string(),
-        })
-        .unwrap_or_else(|| language.to_string());
-    format!(
-        "{}: {target}\n{}: {interpreter}\n{}\n{}",
-        t!("notes.runTarget"),
-        t!("notes.runInterpreter"),
-        t!("notes.runChildShell"),
-        t!("notes.runSendHint"),
-    )
-}
-
 fn code_actions(
     view: RunbookView,
     handler: RunbookHandler,
@@ -535,7 +508,6 @@ fn code_actions(
                                     .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .text_color(rgb(palette.text_muted))
                                     .disabled(!view.selected_available || view.pending.is_some())
-                                    .tooltip(run_tooltip(&view, &language))
                                     .on_click(move |_, w, cx| {
                                         run(
                                             RunbookAction::Run {
@@ -616,7 +588,6 @@ pub fn code_presentation(
                 let run = handler.clone();
                 let language = language.to_string();
                 let target = view.selected_key.clone();
-                let tooltip = run_tooltip(&view, &language);
                 NyaCodeBlockDecoration::new(
                     range.clone(),
                     div()
@@ -662,7 +633,6 @@ pub fn code_presentation(
                                             }),
                                     )
                                     .disabled(!enabled)
-                                    .tooltip(tooltip)
                                     .on_click(
                                         move |_, w, cx| {
                                             run(

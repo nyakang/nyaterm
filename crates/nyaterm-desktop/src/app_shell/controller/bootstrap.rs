@@ -48,20 +48,10 @@ impl DesktopController {
         self.x11_service
             .manager
             .set_clipboard(snapshot.settings.x11_clipboard);
-        if should_enable_startup_screen_lock(
+        let enable_startup_lock = should_enable_startup_screen_lock(
             self.process_state.is_some(),
             snapshot.settings.enable_startup_lock,
-        ) {
-            // Engage through the regular lock path so the process-wide privacy
-            // shield hides every other window and covers windows opened while
-            // the lock is up, not just the lock-screen UI.
-            self.set_screen_locked_for_reason(
-                true,
-                None,
-                super::idle_lock::ScreenLockReason::Startup,
-                cx,
-            );
-        }
+        );
 
         if let Some(process_state) = self.process_state.clone() {
             let event = process_state.update(cx, |state, cx| {
@@ -74,6 +64,9 @@ impl DesktopController {
                 )
             });
             self.broadcast_shared_state(event, cx);
+            if enable_startup_lock {
+                self.engage_startup_screen_lock(cx);
+            }
             return;
         }
         let process_state = cx.new(|_| ProcessStateStore::new(snapshot));
@@ -89,6 +82,9 @@ impl DesktopController {
         let workspace_ids = self.windows.keys().copied().collect::<Vec<_>>();
         for workspace_id in workspace_ids {
             self.deliver_process_state(workspace_id, process_state.clone(), cx);
+        }
+        if enable_startup_lock {
+            self.engage_startup_screen_lock(cx);
         }
         if let Some(store) = self.startup.shared_store_runtime() {
             cx.spawn(async move |_, cx| {
@@ -121,6 +117,19 @@ impl DesktopController {
             })
             .detach();
         }
+    }
+
+    /// Engage the startup lock only after the process state has been delivered
+    /// to every workspace. The privacy shield uses the workspace shell as its
+    /// lock-screen host, so locking before this handoff can leave the first
+    /// protected frame as an empty background.
+    fn engage_startup_screen_lock(&mut self, cx: &mut Context<Self>) {
+        self.set_screen_locked_for_reason(
+            true,
+            None,
+            super::idle_lock::ScreenLockReason::Startup,
+            cx,
+        );
     }
 
     pub(super) fn broadcast_shared_state(&self, event: SharedStateEvent, cx: &mut Context<Self>) {
