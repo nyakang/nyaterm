@@ -62,5 +62,5 @@ mod serial_prompt_tests;
 mod serial_reconnect_tests;
 
 pub(in crate::features) use start::{
-    SshSessionConfigBuildContext, load_proxy_jump_config_with_context,
+    SshSessionConfigBuildContext, load_proxy_jump_config_with_context, telnet_account_reference_id,
 };

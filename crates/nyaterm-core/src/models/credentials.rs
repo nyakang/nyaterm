@@ -96,7 +96,7 @@ impl ConnectionAuth {
             None => self
                 .password
                 .as_deref()
-                .is_none_or(|password| password.trim().is_empty()),
+                .is_none_or(|password| password.is_empty()),
         }
     }
 
@@ -668,6 +668,32 @@ mod connection_password_tests {
             let (_, resolved) = auth.resolve_account_auth("user", None).unwrap();
             assert_eq!(resolved.as_deref(), Some(password));
         }
+    }
+
+    #[test]
+    fn whitespace_inline_password_is_an_independent_secret_when_source_is_unset() {
+        for password in [" secret ", "   "] {
+            let auth = ConnectionAuth {
+                mode: "password".into(),
+                password: Some(password.into()),
+                password_id: Some("account".into()),
+                ..ConnectionAuth::default()
+            };
+            assert!(
+                !auth.uses_account_password(),
+                "{password:?} must win over an inferred account password"
+            );
+        }
+    }
+
+    #[test]
+    fn saved_account_id_trims_and_falls_back_to_password_id() {
+        let auth = ConnectionAuth {
+            account_id: Some("   ".into()),
+            password_id: Some(" direct ".into()),
+            ..ConnectionAuth::default()
+        };
+        assert_eq!(auth.saved_account_id(), Some("direct"));
     }
 
     #[test]

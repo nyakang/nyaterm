@@ -1,7 +1,7 @@
 use crate::features::session::session_runtime::start::config::SshSessionConfigBuildContext;
 use crate::features::session::session_runtime::start::config::credentials::{
     ftp_login_from_auth, inline_connection_password, load_ssh_connection_password_with_context,
-    saved_connection_password_id, stored_connection_password_id,
+    saved_connection_password_id, stored_connection_password_id, telnet_account_reference_id,
 };
 use crate::features::session::session_runtime::start::config::ssh::build_ssh_session_config_with_context;
 use crate::features::session::{
@@ -503,6 +503,203 @@ fn ftp_saved_password_ids_load_connection_and_account_credentials() {
         saved_connection_password_id(&connection_source_with_both_ids).as_deref(),
         Some("direct-password"),
         "connection-scoped auth must prefer password_id over a stale account_id"
+    );
+}
+
+#[test]
+fn non_ftp_saved_password_ids_use_account_ids_and_preserve_whitespace() {
+    use nyaterm_core::models::credentials::ConnectionPasswordSource;
+
+    let saved = |protocol: &str, auth: ConnectionAuth| -> SavedConnection {
+        serde_json::from_value(serde_json::json!({
+            "id": format!("{protocol}-1"),
+            "name": protocol,
+            "type": protocol,
+            "host": "example.com",
+            "port": 1,
+            "auth": auth,
+        }))
+        .expect("saved connection fixture")
+    };
+
+    for protocol in ["telnet", "rdp", "vnc"] {
+        let account_only = saved(
+            protocol,
+            ConnectionAuth {
+                mode: "password".to_string(),
+                account_id: Some("account-only".to_string()),
+                password_source: Some(ConnectionPasswordSource::Account),
+                ..ConnectionAuth::default()
+            },
+        );
+        assert_eq!(
+            saved_connection_password_id(&account_only).as_deref(),
+            Some("account-only"),
+            "{protocol}: account_id-only auth must load its saved account"
+        );
+    }
+    let spice_account_only: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "spice-1",
+        "name": "spice",
+        "type": "spice",
+        "endpoint": {"host": "example.com", "port": 5930},
+        "settings": {"security": {"require_tls": false}},
+        "auth": {
+            "mode": "password",
+            "account_id": "account-only",
+            "password_source": "account"
+        }
+    }))
+    .expect("SPICE saved connection fixture");
+    assert_eq!(
+        saved_connection_password_id(&spice_account_only).as_deref(),
+        Some("account-only")
+    );
+
+    let whitespace = saved(
+        "rdp",
+        ConnectionAuth {
+            mode: "password".to_string(),
+            account_id: Some("stale-account".to_string()),
+            password: Some("   ".to_string().into()),
+            password_source: Some(ConnectionPasswordSource::Connection),
+            ..ConnectionAuth::default()
+        },
+    );
+    assert_eq!(
+        saved_connection_password_id(&whitespace),
+        None,
+        "a whitespace inline password must win over a stale account reference"
+    );
+    assert_eq!(
+        inline_connection_password(whitespace.auth.as_ref()).as_deref(),
+        Some("   "),
+        "whitespace is part of a secret"
+    );
+}
+
+#[test]
+fn telnet_mode_none_still_loads_its_account_username_reference() {
+    let saved = |auth: serde_json::Value| -> SavedConnection {
+        serde_json::from_value(serde_json::json!({
+            "id": "telnet-mode-none",
+            "name": "telnet",
+            "type": "telnet",
+            "host": "example.com",
+            "port": 23,
+            "username": "connection-user",
+            "auth": auth,
+        }))
+        .expect("saved connection fixture")
+    };
+
+    let explicit = saved(serde_json::json!({
+        "mode": "none",
+        "account_id": " account "
+    }));
+    assert_eq!(
+        saved_connection_password_id(&explicit).as_deref(),
+        Some("account")
+    );
+    assert_eq!(
+        telnet_account_reference_id(explicit.auth.as_ref().unwrap()),
+        Some("account")
+    );
+
+    let legacy = saved(serde_json::json!({
+        "mode": "none",
+        "password_id": "legacy-account"
+    }));
+    assert_eq!(
+        saved_connection_password_id(&legacy).as_deref(),
+        Some("legacy-account")
+    );
+}
+
+#[test]
+fn telnet_connection_scoped_password_record_without_account_loads_direct_vault_id() {
+    let connection: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "telnet-vault-only",
+        "name": "telnet",
+        "type": "telnet",
+        "host": "example.com",
+        "port": 23,
+        "username": "connection-user",
+        "auth": {
+            "mode": "password",
+            "password_source": "connection",
+            "password_id": " direct-vault "
+        },
+    }))
+    .expect("saved connection fixture");
+    assert_eq!(
+        telnet_account_reference_id(connection.auth.as_ref().unwrap()),
+        None,
+        "a password-only connection source is a vault record, not a username link"
+    );
+    assert_eq!(
+        saved_connection_password_id(&connection).as_deref(),
+        Some("direct-vault")
+    );
+}
+
+#[test]
+fn account_sourced_auth_ignores_retained_inline_password() {
+    let auth = ConnectionAuth {
+        mode: "password".into(),
+        password_source: Some(nyaterm_core::models::credentials::ConnectionPasswordSource::Account),
+        account_id: Some("account".into()),
+        password: Some("stale-inline".into()),
+        ..ConnectionAuth::default()
+    };
+    assert_eq!(inline_connection_password(Some(&auth)), None);
+}
+
+#[test]
+fn telnet_connection_scoped_password_never_falls_back_to_account_password() {
+    use nyaterm_core::models::credentials::DecryptedSavedPassword;
+
+    let connection: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id": "telnet-1",
+        "name": "telnet",
+        "type": "telnet",
+        "host": "example.com",
+        "port": 23,
+        "username": "connection-user",
+        "auth": {
+            "mode": "password",
+            "account_id": "account",
+            "password_id": "stale-vault",
+            "password_source": "connection",
+        },
+    }))
+    .expect("saved connection fixture");
+    assert_eq!(
+        saved_connection_password_id(&connection).as_deref(),
+        Some("account"),
+        "Telnet still loads its account for the username"
+    );
+    assert_eq!(
+        inline_connection_password(connection.auth.as_ref()),
+        None,
+        "a connection-scoped Telnet session has no inline password"
+    );
+
+    let account = DecryptedSavedPassword {
+        id: "account".into(),
+        name: "Fixture account".into(),
+        username: "account-user".into(),
+        password: Some("account-secret".into()),
+    };
+    let (username, password) = connection
+        .auth
+        .unwrap()
+        .resolve_account_auth("connection-user", Some(&account))
+        .unwrap();
+    assert_eq!(username, "account-user");
+    assert_eq!(
+        password, None,
+        "connection-scoped auth must not use the account password"
     );
 }
 

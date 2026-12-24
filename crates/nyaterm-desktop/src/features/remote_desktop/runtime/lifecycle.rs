@@ -779,9 +779,7 @@ impl NyaTermApp {
                     return;
                 }
                 let password = match event.outcome {
-                    Ok(Some(entry)) => entry
-                        .password
-                        .filter(|password| !password.trim().is_empty()),
+                    Ok(Some(entry)) => entry.password.filter(|password| !password.is_empty()),
                     Ok(None) => None,
                     Err(error) => {
                         this.shell
@@ -1262,7 +1260,7 @@ pub(super) fn inline_remote_desktop_password(
     auth: Option<&nyaterm_core::ConnectionAuth>,
 ) -> Option<nyaterm_core::SecretString> {
     let auth = auth?;
-    if auth.mode == "none" {
+    if auth.mode == "none" || auth.uses_account_password() {
         return None;
     }
     if let Some(password) = auth
@@ -1279,11 +1277,18 @@ pub(super) fn remote_desktop_password_id(
     auth: Option<&nyaterm_core::ConnectionAuth>,
 ) -> Option<String> {
     let auth = auth?;
-    if auth.mode == "none"
-        || auth
-            .password
-            .as_deref()
-            .is_some_and(|password| !password.is_empty() && !auth.has_password)
+    if auth.mode == "none" {
+        return None;
+    }
+    if auth.uses_account_password()
+        && let Some(id) = auth.saved_account_id()
+    {
+        return Some(id.to_string());
+    }
+    if auth
+        .password
+        .as_deref()
+        .is_some_and(|password| !password.is_empty() && !auth.has_password)
     {
         return None;
     }
