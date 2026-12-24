@@ -321,6 +321,12 @@ impl BrowserPaneState {
         self.select_after_load = None;
     }
 
+    /// A pane whose first listing never completed, and that is idle and not
+    /// being edited. Recovery and retry paths only touch panes in this state.
+    pub(in crate::features) fn needs_initial_listing(&self) -> bool {
+        !self.loading && !self.path_editing && self.last_successful_path.is_none()
+    }
+
     pub(in crate::features) fn begin_load(&mut self, path: RemoteFilePath) -> u64 {
         if let Some(cancel) = self.directory_cancellation.take() {
             cancel.cancel();

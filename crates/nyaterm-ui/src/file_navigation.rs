@@ -2,8 +2,7 @@
 
 use crate::{NyaTooltip, ThemePalette};
 use gpui::{
-    ClickEvent, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, div, prelude::*,
-    px, rgb, svg,
+    Context, IntoElement, MouseButton, MouseDownEvent, SharedString, div, prelude::*, px, rgb, svg,
 };
 use nyaterm_core::truncate_preview;
 use std::rc::Rc;
@@ -100,7 +99,7 @@ pub enum BreadcrumbMenu<K> {
 
 pub fn breadcrumb_row<V: 'static, K: Clone + PartialEq + 'static>(
     model: BreadcrumbRow<K>,
-    edit: impl Fn(&mut V, &ClickEvent, &mut gpui::Window, &mut Context<V>) + 'static,
+    edit: impl Fn(&mut V, &mut gpui::Window, &mut Context<V>) + 'static,
     navigate: impl Fn(&mut V, K, &mut gpui::Window, &mut Context<V>) + 'static,
     menu: impl Fn(&mut V, BreadcrumbMenu<K>, &MouseDownEvent, &mut gpui::Window, &mut Context<V>)
     + 'static,
@@ -131,10 +130,21 @@ pub fn breadcrumb_row<V: 'static, K: Clone + PartialEq + 'static>(
         .text_size(px(metrics.font_size))
         .line_height(px(metrics.line_height))
         .cursor_text()
-        .on_click(cx.listener({
-            let edit = edit.clone();
-            move |v, e, w, cx| edit(v, e, w, cx)
-        }))
+        // Enter the editor on press, like the sibling edit button. Waiting for a
+        // full click loses the gesture whenever the press re-renders the row
+        // (switching the pane source, settling a first listing, a focus restore
+        // from the surrounding session surface).
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener({
+                let edit = edit.clone();
+                move |v, _, w, cx| {
+                    cx.stop_propagation();
+                    edit(v, w, cx);
+                }
+            }),
+        )
+        .on_click(|_, _, cx| cx.stop_propagation())
         .tooltip(move |w, cx| NyaTooltip::new(display_path.clone()).build(w, cx));
     let labels = segments
         .iter()
@@ -233,10 +243,14 @@ pub fn breadcrumb_row<V: 'static, K: Clone + PartialEq + 'static>(
                             s.bg(rgb(palette.surface_elevated))
                                 .text_color(rgb(palette.text))
                         })
-                        .on_click(cx.listener(move |v, e, w, cx| {
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|_, _, _, cx| cx.stop_propagation()),
+                        )
+                        .on_click(cx.listener(move |v, _, w, cx| {
                             cx.stop_propagation();
                             if current {
-                                edit(v, e, w, cx);
+                                edit(v, w, cx);
                             } else {
                                 navigate(v, key.clone(), w, cx);
                             }

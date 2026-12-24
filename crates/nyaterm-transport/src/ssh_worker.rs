@@ -213,6 +213,16 @@ pub(crate) fn run_ssh_worker(
                     {
                         return;
                     }
+                    // A file-only session never opens a shell, so nothing else
+                    // would report that the file subsystem is up. The desktop
+                    // uses this event to open the file manager against a ready
+                    // backend instead of racing it.
+                    event_queue
+                        .push_async(SessionEvent::SshRuntimeModeConfirmed {
+                            session_id: session_id.clone(),
+                            mode: SshRuntimeMode::Sftp,
+                        })
+                        .await;
                     run_sftp_only_session(
                         &session_id,
                         command_rx,
@@ -290,6 +300,12 @@ pub(crate) fn run_ssh_worker(
                     {
                         return;
                     }
+                    event_queue
+                        .push_async(SessionEvent::SshRuntimeModeConfirmed {
+                            session_id: session_id.clone(),
+                            mode: SshRuntimeMode::Sftp,
+                        })
+                        .await;
                     run_sftp_only_session(
                         &session_id,
                         command_rx,
