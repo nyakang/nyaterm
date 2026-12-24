@@ -268,16 +268,8 @@ impl NyaTermApp {
                             failed = failed
                         )),
                 );
-                right = right.child(
-                    NyaButton::new(
-                        "import-wizard.review-done",
-                        t!("savedConnections.importWizardReview").to_string(),
-                    )
-                    .variant(NyaButtonVariant::Secondary)
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.import_wizard_back(cx);
-                    })),
-                );
+                // The import is over: the table below already holds the result,
+                // so the footer only offers to leave.
                 right = right.child(
                     NyaButton::new(
                         "import-wizard.close-done",
