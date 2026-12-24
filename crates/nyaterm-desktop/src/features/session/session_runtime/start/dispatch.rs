@@ -4,7 +4,7 @@ use crate::features::session::SavedConnectionStartOptions;
 use crate::features::session::session_runtime::SessionStartFocusTarget;
 use crate::features::session::session_runtime::start::config::credentials::{
     account_auth_error_message, ftp_login_from_auth, inline_connection_password,
-    saved_connection_password_id,
+    saved_connection_password_id, telnet_account_reference_id,
 };
 use crate::models::{FtpSessionConfig, SessionLaunchConfig};
 use gpui::{Context, Window};
@@ -308,7 +308,11 @@ impl NyaTermApp {
         }
         if matches!(
             connection.config,
-            ConnectionType::Telnet { .. } | ConnectionType::Ftp { .. }
+            ConnectionType::Telnet { .. }
+                | ConnectionType::Ftp { .. }
+                | ConnectionType::Rdp { .. }
+                | ConnectionType::Vnc { .. }
+                | ConnectionType::Spice { .. }
         ) && connection.auth.as_ref().is_some_and(|auth| {
             auth.mode == "password"
                 && auth.password_source
@@ -328,89 +332,59 @@ impl NyaTermApp {
             return;
         }
         if let Some(password_id) = saved_connection_password_id(&connection) {
-            let telnet_auth = matches!(
-                connection.config,
-                ConnectionType::Telnet { .. } | ConnectionType::Ftp { .. }
-            )
-            .then(|| connection.auth.clone().unwrap_or_default());
-            // FTP connection-scoped passwords are encrypted password records,
-            // not saved accounts, so they must be loaded by their own id.
-            let ftp_direct_password = matches!(connection.config, ConnectionType::Ftp { .. })
-                && connection
-                    .auth
-                    .as_ref()
-                    .is_some_and(|auth| !auth.uses_account_password());
+            let auth = connection.auth.clone().unwrap_or_default();
+            let load_account = auth.uses_account_password()
+                || (matches!(connection.config, ConnectionType::Telnet { .. })
+                    && telnet_account_reference_id(&auth).is_some());
             let connection_name = connection.name.clone();
             self.shell
                 .set_status(format!("loading saved credentials for {connection_name}"));
             self.submit_store_request(
                 0,
                 store_request(StoreDomain::Security, move |store| {
-                    if ftp_direct_password {
-                        store.load_decrypted_password_by_id(&password_id)
-                    } else if let Some(auth) = telnet_auth {
+                    if load_account {
                         store.load_account_for_auth(&auth)
                     } else {
+                        // Connection-scoped passwords are encrypted records,
+                        // not saved accounts, so load them by their own id.
                         store.load_decrypted_password_by_id(&password_id)
                     }
                 }),
                 move |this, event, cx| {
                     if !this.session.start.request_can_start(&options) { return; }
                     let mut connection = connection;
-                    let password = match event.outcome {
-                        Ok(Some(entry)) => {
-                            if ftp_direct_password {
-                                // Vault passwords are entry-scoped; FTP keeps its
-                                // configured username and only takes the secret.
-                                if let Some(auth) = connection.auth.as_mut() {
-                                    auth.password = entry.password.clone();
-                                    auth.has_password = false;
-                                }
-                                // Whitespace is part of an FTP secret; only a
-                                // truly empty vault entry is treated as missing.
-                                entry.password.filter(|password| !password.is_empty())
-                            } else if let ConnectionType::Telnet { username, .. }
-                            | ConnectionType::Ftp { username, .. } = &mut connection.config
-                            {
-                                let auth = connection.auth.clone().unwrap_or_default();
-                                match auth.resolve_account_auth(username, Some(&entry)) {
-                                    Ok((account_username, password)) => {
-                                        *username = account_username;
-                                        if let Some(auth) = connection.auth.as_mut() {
-                                            auth.password = password;
-                                            auth.has_password = false;
-                                        }
-                                        this.start_saved_connection_ready(connection, options, None, cx);
-                                    }
-                                    Err(error) => {
-                                        let error = account_auth_error_message(error);
-                                        this.fail_start_preparation(&options, error.clone(), cx);
-                                        this.complete_mcp_session_open_failure(options.mcp_open_operation_id.as_deref().unwrap_or(""), &error);
-                                        this.shell.set_status(
-                                            t!(
-                                                "savedConnections.startFailed",
-                                                name = connection_name.as_str(),
-                                                error = error.as_str()
-                                            )
-                                            .to_string(),
-                                        );
-                                        cx.notify();
-                                    }
-                                }
-                                return;
-                            } else {
-                                entry.password.filter(|password| !password.trim().is_empty())
-                            }
-                        },
+                    let entry = match event.outcome {
+                        Ok(Some(entry)) => entry,
                         Ok(None) => {
-                            this.fail_start_preparation(&options, "saved password was not found".to_string(), cx);
+                            let message = if load_account {
+                                let auth = connection.auth.clone().unwrap_or_default();
+                                let username = saved_connection_username(&connection.config);
+                                match auth.resolve_account_auth(&username, None) {
+                                    Err(error) => account_auth_error_message(error),
+                                    Ok(_) => "saved password was not found".to_string(),
+                                }
+                            } else {
+                                "saved password was not found".to_string()
+                            };
+                            this.fail_start_preparation(&options, message.clone(), cx);
                             this.complete_mcp_session_open_failure(
                                 options.mcp_open_operation_id.as_deref().unwrap_or(""),
-                                "saved password was not found",
+                                &message,
                             );
-                            this.shell.set_status(format!(
-                                "failed to start {connection_name}: saved password was not found"
-                            ));
+                            if load_account {
+                                this.shell.set_status(
+                                    t!(
+                                        "savedConnections.startFailed",
+                                        name = connection_name.as_str(),
+                                        error = message.as_str()
+                                    )
+                                    .to_string(),
+                                );
+                            } else {
+                                this.shell.set_status(format!(
+                                    "failed to start {connection_name}: saved password was not found"
+                                ));
+                            }
                             cx.notify();
                             return;
                         }
@@ -427,7 +401,47 @@ impl NyaTermApp {
                             return;
                         }
                     };
-                    let Some(password) = password else {
+                    if load_account {
+                        let auth = connection.auth.clone().unwrap_or_default();
+                        let username = saved_connection_username(&connection.config);
+                        match auth.resolve_account_auth(&username, Some(&entry)) {
+                            Ok((account_username, password)) => {
+                                set_saved_connection_username(
+                                    &mut connection.config,
+                                    account_username,
+                                );
+                                if let Some(auth) = connection.auth.as_mut() {
+                                    if password.is_some() {
+                                        auth.password_source = Some(
+                                            nyaterm_core::models::credentials::ConnectionPasswordSource::Connection,
+                                        );
+                                    }
+                                    auth.password = password;
+                                    auth.has_password = false;
+                                }
+                                this.start_saved_connection_ready(connection, options, None, cx);
+                            }
+                            Err(error) => {
+                                let error = account_auth_error_message(error);
+                                this.fail_start_preparation(&options, error.clone(), cx);
+                                this.complete_mcp_session_open_failure(options.mcp_open_operation_id.as_deref().unwrap_or(""), &error);
+                                this.shell.set_status(
+                                    t!(
+                                        "savedConnections.startFailed",
+                                        name = connection_name.as_str(),
+                                        error = error.as_str()
+                                    )
+                                    .to_string(),
+                                );
+                                cx.notify();
+                            }
+                        }
+                        return;
+                    }
+                    // A direct password record belongs to the connection's
+                    // configured username. Whitespace is part of a secret;
+                    // only a truly empty record is treated as missing.
+                    let Some(password) = entry.password.filter(|password| !password.is_empty()) else {
                         this.fail_start_preparation(&options, "saved password is empty or locked".to_string(), cx);
                         this.complete_mcp_session_open_failure(
                             options.mcp_open_operation_id.as_deref().unwrap_or(""),
@@ -440,6 +454,9 @@ impl NyaTermApp {
                         return;
                     };
                     if let Some(auth) = connection.auth.as_mut() {
+                        auth.password_source = Some(
+                            nyaterm_core::models::credentials::ConnectionPasswordSource::Connection,
+                        );
                         auth.password = Some(password);
                         auth.has_password = false;
                     }
@@ -1003,6 +1020,29 @@ pub(in crate::features::session::session_runtime::start) fn map_telnet_auto_logi
         success_prompt_regex: config.success_prompt_regex.clone(),
         failure_prompt_regex: config.failure_prompt_regex.clone(),
         max_retries: config.max_retries,
+    }
+}
+
+fn saved_connection_username(config: &ConnectionType) -> String {
+    match config {
+        ConnectionType::Telnet { username, .. }
+        | ConnectionType::Ftp { username, .. }
+        | ConnectionType::Rdp { username, .. }
+        | ConnectionType::Spice { username, .. }
+        | ConnectionType::Vnc { username, .. } => username.clone(),
+        _ => String::new(),
+    }
+}
+
+fn set_saved_connection_username(config: &mut ConnectionType, account_username: String) {
+    // Only protocols whose editor exposes "follow the saved account username"
+    // may replace the configured login identity. RDP, VNC and SPICE keep their
+    // own username and take just the saved password.
+    match config {
+        ConnectionType::Telnet { username, .. } | ConnectionType::Ftp { username, .. } => {
+            *username = account_username
+        }
+        _ => {}
     }
 }
 

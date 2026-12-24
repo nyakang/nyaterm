@@ -6,6 +6,7 @@ use super::errors::{self, ConnectionTestError};
 use crate::models::{ConnectionEditorPasswordSource, ConnectionKindTab, ConnectionPasswordEdit};
 
 mod ftp_credentials;
+mod non_ftp_credentials;
 
 #[test]
 fn only_kinds_with_a_network_or_device_target_offer_a_test() {
