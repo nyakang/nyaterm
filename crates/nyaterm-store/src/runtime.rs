@@ -128,6 +128,7 @@ impl From<StorageError> for StoreOperationError {
                 nyaterm_core::PortableSnapshotError::LocalReplicaPayloadTooLarge { .. },
             ) => "replica_payload_too_large",
             StorageError::CloudSyncLocalChanged => "sync_local_changed",
+            StorageError::StaleImportPlan => "stale_import_plan",
             StorageError::CreateDir { .. } => "create_dir",
             StorageError::Open { .. } => "open",
             StorageError::Crypto(_)

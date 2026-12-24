@@ -148,7 +148,7 @@ impl NyaTermApp {
             }
             TitleMenuCommand::ImportConfig => {
                 window.close_nya_dialog(cx);
-                self.open_connection_import_dialog(window, cx);
+                self.open_session_import_wizard(window, cx);
             }
             TitleMenuCommand::ExportConfig => {
                 window.close_nya_dialog(cx);

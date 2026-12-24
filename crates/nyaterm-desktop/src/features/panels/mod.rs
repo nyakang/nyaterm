@@ -1,7 +1,7 @@
 mod about_dialog;
-mod connection_import_accounts;
 mod connection_import_overlay;
 mod helpers;
+pub(in crate::features) mod import_wizard;
 mod lock_screen_overlay;
 mod multi_line_paste_overlay;
 mod quick_command_category_overlays;
