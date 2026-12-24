@@ -71,6 +71,36 @@ pub(super) fn accepts_drop(
 }
 
 impl FileManagerWorkspace {
+    /// Hand a keystroke back to an open path editor whose field lost focus.
+    ///
+    /// Without this the key would fall through to the list shortcuts and a
+    /// printable character would open the search instead of typing.
+    fn route_key_to_path_editor(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.active_pane().path_editing {
+            return false;
+        }
+        let key = event.keystroke.key.as_str();
+        if key == "escape" {
+            self.escape_path_completion(self.active, window, cx);
+        } else if !event.keystroke.modifiers.modified() && key == "f2" {
+            self.open_name_dialog(self.active, FileManagerNameKind::Rename, window, cx);
+        } else {
+            let handle = self
+                .inputs(self.active)
+                .path
+                .read(cx)
+                .component_focus_handle(cx);
+            window.focus(&handle, cx);
+        }
+        cx.stop_propagation();
+        true
+    }
+
     pub(super) fn handle_key(
         &mut self,
         event: &KeyDownEvent,
@@ -80,6 +110,9 @@ impl FileManagerWorkspace {
         let focused_input = self.focused_input_pane(window, cx);
         if let Some(pane) = focused_input {
             self.active = pane;
+        }
+        if focused_input.is_none() && self.route_key_to_path_editor(event, window, cx) {
+            return;
         }
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
