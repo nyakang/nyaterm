@@ -645,18 +645,6 @@ impl PluginPanel {
                     })),
             );
         }
-        if let Some((succeeded, failed)) = process.batch_summary {
-            list = list.child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!(
-                        "plugins.batchSummary",
-                        succeeded = succeeded.to_string(),
-                        failed = failed.to_string()
-                    )),
-            );
-        }
         let matching: Vec<_> = entries
             .iter()
             .filter(|entry| {

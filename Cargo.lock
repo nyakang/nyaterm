@@ -4209,7 +4209,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "accesskit 0.25.2",
  "anyhow",
@@ -4280,7 +4280,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=5f0699d0cb600cb3cb82e693a5fb6b1589a12e36#5f0699d0cb600cb3cb82e693a5fb6b1589a12e36"
+source = "git+https://github.com/nyakang/gpui-kit?rev=86021512#8602151214ec03a9c5e3962d3d2ce831207a834a"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -4322,7 +4322,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=5f0699d0cb600cb3cb82e693a5fb6b1589a12e36#5f0699d0cb600cb3cb82e693a5fb6b1589a12e36"
+source = "git+https://github.com/nyakang/gpui-kit?rev=86021512#8602151214ec03a9c5e3962d3d2ce831207a834a"
 dependencies = [
  "anyhow",
  "core-text",
@@ -4399,7 +4399,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=5f0699d0cb600cb3cb82e693a5fb6b1589a12e36#5f0699d0cb600cb3cb82e693a5fb6b1589a12e36"
+source = "git+https://github.com/nyakang/gpui-kit?rev=86021512#8602151214ec03a9c5e3962d3d2ce831207a834a"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -4750,7 +4750,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=5f0699d0cb600cb3cb82e693a5fb6b1589a12e36#5f0699d0cb600cb3cb82e693a5fb6b1589a12e36"
+source = "git+https://github.com/nyakang/gpui-kit?rev=86021512#8602151214ec03a9c5e3962d3d2ce831207a834a"
 dependencies = [
  "gpui",
  "gpui-base",
@@ -4766,7 +4766,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=5f0699d0cb600cb3cb82e693a5fb6b1589a12e36#5f0699d0cb600cb3cb82e693a5fb6b1589a12e36"
+source = "git+https://github.com/nyakang/gpui-kit?rev=86021512#8602151214ec03a9c5e3962d3d2ce831207a834a"
 dependencies = [
  "anyhow",
  "gpui",
@@ -4780,7 +4780,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -5015,7 +5015,7 @@ dependencies = [
 [[package]]
 name = "gpui_bench_metrics"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "anyhow",
  "criterion",
@@ -5027,7 +5027,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5037,7 +5037,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5054,7 +5054,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -5070,7 +5070,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "anyhow",
  "async-task",
@@ -5102,7 +5102,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -5124,7 +5124,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_unix 0.24.2",
@@ -5167,7 +5167,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_macos 0.27.3",
@@ -5207,7 +5207,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -5237,7 +5237,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_windows 0.35.3",
@@ -5267,7 +5267,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -5275,7 +5275,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "anyhow",
  "etagere 0.3.1",
@@ -5290,7 +5290,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_metal"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -5312,7 +5312,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -5339,7 +5339,7 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "async-task",
  "backtrace",
@@ -5354,7 +5354,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "schemars 1.2.2",
  "serde",
@@ -5364,7 +5364,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "heapless",
  "rayon",
@@ -5373,7 +5373,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/gpui?rev=e6ae148fc2ba4afce7212a03b5aa45751678cf8d#e6ae148fc2ba4afce7212a03b5aa45751678cf8d"
+source = "git+https://github.com/nyakang/gpui?rev=9e41e589#9e41e58953411798b3efaeecb1700923fb3b3029"
 dependencies = [
  "anyhow",
  "log",
@@ -13010,7 +13010,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

@@ -7,7 +7,7 @@ use gpui::{
 use nyaterm_core::{AgentCommandExecutionMode, AiAgentKind, AiMode};
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaInputShell, NyaMenuAnchor, NyaMenuItem,
-    NyaScrollable, NyaSearchInput, NyaTabItem, NyaTabs,
+    NyaScrollable, NyaSearchInput,
 };
 use rust_i18n::t;
 
@@ -112,6 +112,10 @@ impl AiPanel {
         };
         let attachment = NyaDropdownMenu::new("ai-add-attachment")
             .icon("icons/plus.svg")
+            .compact()
+            .height(px(control_height))
+            .width(px(control_height))
+            .radius(px(6.))
             .tooltip(t!("ai.attachFile"))
             .disabled(composer_disabled || snapshot.running)
             .anchor(NyaMenuAnchor::BottomLeft)
@@ -140,6 +144,9 @@ impl AiPanel {
             .compact()
             .height(px(control_height))
             .width(px(control_height))
+            .radius(px(6.))
+            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+            .font_weight(gpui::FontWeight::MEDIUM)
             .variant(NyaButtonVariant::Ghost)
             .tooltip(t!("ai.context.addTarget"))
             .disabled(composer_disabled || snapshot.running)
@@ -457,40 +464,111 @@ impl AiPanel {
         window: &gpui::Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let palette = snapshot.chrome.palette;
         let metrics = snapshot.chrome.metrics;
-        let restore = snapshot.last_agent_kind.clone();
-        let tabs = NyaTabs::new("ai-work-mode-selector")
-            .metrics(metrics)
-            .item(NyaTabItem::new(t!("ai.modeAsk")))
-            .item(NyaTabItem::new(t!("ai.modeAgent")))
-            .selected_index(usize::from(snapshot.agent_mode))
-            .on_select(cx.listener(move |panel, index: &usize, window, cx| {
-                panel.with_app(cx, |app, cx| {
-                    app.ai.close_transient_menus();
-                    let (mode, kind) = if *index == 0 {
-                        (AiMode::Ask, AiAgentKind::Nyaterm)
-                    } else {
-                        (AiMode::Agent, restore.clone())
-                    };
-                    if app.ai.chat_run_mode() != mode {
-                        app.set_ai_run_mode(mode, kind, cx);
-                    }
-                    app.focus_text_input_if_present("ai.chat.prompt", window, cx);
-                });
-            }));
+        let session_height =
+            metrics.text_height(nyaterm_ai_gpui::layout::SESSION_CONTROL_HEIGHT, 1);
+        let inner_height = (session_height - 4.).max(18.);
+        let ask_label = t!("ai.modeAsk").to_string();
+        let agent_label = t!("ai.modeAgent").to_string();
         let label = execution_mode_label(&snapshot.command_execution_mode);
         let font_size = nyaterm_ui::typography::UI_CAPTION_REMS.to_pixels(window.rem_size());
-        let run = window.text_style().to_run(label.len());
-        let label_width = window
-            .text_system()
-            .shape_line(label.clone().into(), font_size, &[run], None)
-            .width;
-        let layout = nyaterm_ai_gpui::layout::ModeControls::fit(available, metrics, label_width);
+        let shape_width = |text: &str| {
+            let run = window.text_style().to_run(text.len());
+            window
+                .text_system()
+                .shape_line(text.to_owned().into(), font_size, &[run], None)
+                .width
+        };
+        let min_segment = px(metrics.scale_px(38.));
+        let ask_width = (shape_width(&ask_label) + px(16.)).max(min_segment);
+        let agent_width = (shape_width(&agent_label) + px(16.)).max(min_segment);
+        let mode_width = ask_width + agent_width + px(6.);
+        let label_width = shape_width(&label);
+        let layout = nyaterm_ai_gpui::layout::ModeControls::fit_with_mode(
+            available,
+            metrics,
+            mode_width,
+            label_width,
+        );
+
+        let track_bg = nyaterm_ai_gpui::composer::mode_pill_track_surface(palette);
+        let active_bg = if palette.is_dark() {
+            palette.surface_elevated
+        } else {
+            palette.input_surface()
+        };
+        let inactive_fg = palette.muted_text_on(track_bg);
+        let restore = snapshot.last_agent_kind.clone();
+        let mode_segment = |id: &'static str,
+                            text: String,
+                            active: bool,
+                            width: gpui::Pixels,
+                            target_agent: bool,
+                            restore: AiAgentKind,
+                            cx: &mut Context<Self>| {
+            NyaButton::new(id, text)
+                .metrics(metrics)
+                .small()
+                .compact()
+                .height(px(inner_height))
+                .width(width)
+                .radius(px(5.))
+                .cursor_pointer()
+                .variant(NyaButtonVariant::Ghost)
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .font_weight(if active {
+                    gpui::FontWeight(600.)
+                } else {
+                    gpui::FontWeight::MEDIUM
+                })
+                .text_color(rgb(if active { palette.text } else { inactive_fg }))
+                .selected(active)
+                .selected_colors(rgb(active_bg), rgba(palette.card_border_rgba()))
+                .on_click(cx.listener(move |panel, _, window, cx| {
+                    let restore = restore.clone();
+                    panel.with_app(cx, move |app, cx| {
+                        app.ai.close_transient_menus();
+                        let (mode, kind) = if target_agent {
+                            (AiMode::Agent, restore)
+                        } else {
+                            (AiMode::Ask, AiAgentKind::Nyaterm)
+                        };
+                        if app.ai.chat_run_mode() != mode {
+                            app.set_ai_run_mode(mode, kind, cx);
+                        }
+                        app.focus_text_input_if_present("ai.chat.prompt", window, cx);
+                    });
+                }))
+        };
         let mode = div()
             .debug_selector(|| "ai-work-mode-toggle".to_string())
-            .w(layout.tabs)
-            .min_w_0()
-            .child(tabs.compact())
+            .h(px(session_height))
+            .p(px(2.))
+            .rounded(px(7.))
+            .bg(rgb(track_bg))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(mode_segment(
+                "ai-work-mode-ask",
+                ask_label,
+                !snapshot.agent_mode,
+                ask_width,
+                false,
+                restore.clone(),
+                cx,
+            ))
+            .child(mode_segment(
+                "ai-work-mode-agent",
+                agent_label,
+                snapshot.agent_mode,
+                agent_width,
+                true,
+                restore,
+                cx,
+            ))
             .into_any_element();
         nyaterm_ai_gpui::composer::session_controls(
             mode,
@@ -507,10 +585,16 @@ impl AiPanel {
     fn ai_agent_kind_selector(
         &self,
         snapshot: &AiPanelSnapshot,
-        width: Option<gpui::Pixels>,
+        max_width: Option<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let control_height = snapshot.chrome.metrics.text_height(CONTROL_HEIGHT, 1);
+        let palette = snapshot.chrome.palette;
+        let session_height = snapshot
+            .chrome
+            .metrics
+            .text_height(nyaterm_ai_gpui::layout::SESSION_CONTROL_HEIGHT, 1);
+        let tray_bg = nyaterm_ai_gpui::composer::session_tray_surface(palette);
+        let muted = palette.muted_text_on(tray_bg);
         let items = snapshot
             .agent_choices
             .clone()
@@ -536,19 +620,58 @@ impl AiPanel {
                     }))
             })
             .collect::<Vec<_>>();
-        let menu = NyaDropdownMenu::new("ai-agent-kind-selector");
-        let menu = if width.is_some() {
-            menu.select_trigger().label(snapshot.agent_label.clone())
+        let menu = NyaDropdownMenu::new("ai-agent-kind-selector")
+            .variant(NyaButtonVariant::Ghost)
+            .compact()
+            .height(px(session_height))
+            .radius(px(6.));
+        let menu = if max_width.is_some() {
+            let content = div()
+                .min_w_0()
+                .max_w_full()
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .child(
+                    gpui::svg()
+                        .size(px(13.))
+                        .flex_none()
+                        .path("icons/settings/agent.svg")
+                        .text_color(rgb(muted)),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(rgb(palette.text))
+                        .child(snapshot.agent_label.clone()),
+                )
+                .child(
+                    gpui::svg()
+                        .size(px(11.))
+                        .flex_none()
+                        .path("icons/chevron-down.svg")
+                        .text_color(rgb(muted)),
+                );
+            menu.fit_content().content(content)
         } else {
-            menu.variant(NyaButtonVariant::Ghost)
-                .icon("icons/chevron-down.svg")
+            menu.width(px(session_height))
+                .icon("icons/settings/agent.svg")
+                .icon_size(px(14.))
         };
         div()
             .debug_selector(|| "ai-agent-kind-control".to_string())
-            .h(px(control_height))
+            .h(px(session_height))
             .min_w_0()
-            .w(width.unwrap_or(px(control_height)))
-            .flex_none()
+            .flex()
+            .items_center()
+            .map(|this| match max_width {
+                Some(limit) => this.max_w(limit),
+                None => this.w(px(session_height)).flex_none(),
+            })
             .child(
                 menu.anchor(NyaMenuAnchor::BottomLeft)
                     .on_trigger(cx.listener(|panel, _, _, cx| {
@@ -572,12 +695,16 @@ impl AiPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = snapshot.chrome.palette;
-        let control_height = snapshot.chrome.metrics.text_height(CONTROL_HEIGHT, 1);
+        let session_height = snapshot
+            .chrome
+            .metrics
+            .text_height(nyaterm_ai_gpui::layout::SESSION_CONTROL_HEIGHT, 1);
+        let tray_bg = nyaterm_ai_gpui::composer::session_tray_surface(palette);
         let mode = &snapshot.command_execution_mode;
         let icon = match mode {
             AgentCommandExecutionMode::Auto => "icons/ai/exec-auto.svg",
             AgentCommandExecutionMode::Smart => "icons/ai/exec-smart.svg",
-            AgentCommandExecutionMode::ConfirmEach => "icons/ai/exec-confirm.svg",
+            AgentCommandExecutionMode::ConfirmEach => "icons/shield-check.svg",
         };
         let label = if short {
             t!(match mode {
@@ -589,13 +716,52 @@ impl AiPanel {
         } else {
             full_label.clone()
         };
-        let mut button = NyaButton::new("ai-execution-mode-chip", label)
+        let (fg, pill_bg) = match mode {
+            AgentCommandExecutionMode::ConfirmEach => (
+                if snapshot.execution_menu_open {
+                    palette.text
+                } else {
+                    palette.muted_text_on(tray_bg)
+                },
+                None,
+            ),
+            AgentCommandExecutionMode::Smart => (
+                palette.link,
+                Some((palette.link << 8) | if palette.is_dark() { 0x1e } else { 0x14 }),
+            ),
+            AgentCommandExecutionMode::Auto => (
+                palette.warning,
+                Some((palette.warning << 8) | if palette.is_dark() { 0x24 } else { 0x18 }),
+            ),
+        };
+        let rich = div()
+            .min_w_0()
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .gap(px(3.))
+            .child(div().min_w_0().truncate().child(label.clone()))
+            .when(!short, |this| {
+                this.child(
+                    gpui::svg()
+                        .size(px(11.))
+                        .flex_none()
+                        .path("icons/chevron-down.svg")
+                        .text_color(rgb(fg)),
+                )
+            });
+        let button = NyaButton::new("ai-execution-mode-chip", label)
             .metrics(snapshot.chrome.metrics)
             .small()
             .compact()
-            .height(px(control_height))
+            .height(px(session_height))
+            .radius(px(6.))
+            .cursor_pointer()
             .icon(icon)
+            .rich_label(rich)
             .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(rgb(fg))
             .variant(NyaButtonVariant::Ghost)
             .selected(snapshot.execution_menu_open)
             .disabled(snapshot.running)
@@ -612,19 +778,13 @@ impl AiPanel {
                     app.defer_ai_panel_snapshot_flush(cx);
                 });
             }));
-        button = match mode {
-            AgentCommandExecutionMode::ConfirmEach => button,
-            AgentCommandExecutionMode::Smart => button.text_color(rgb(palette.link)),
-            AgentCommandExecutionMode::Auto => button.text_color(rgb(palette.warning)),
-        };
         div()
             .debug_selector(|| "ai-execution-mode-chip".to_string())
             .ml_auto()
             .flex_none()
-            .rounded_md()
-            .when(*mode == AgentCommandExecutionMode::Auto, |chip| {
-                chip.bg(rgba((palette.warning << 8) | 0x20))
-            })
+            .h(px(session_height))
+            .rounded(px(6.))
+            .when_some(pill_bg, |chip, fill| chip.bg(rgba(fill)))
             // The chip is part of its popover: keep its mouse-down away from
             // the outside-click handler so a second click closes the menu.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

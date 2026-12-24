@@ -1,6 +1,6 @@
 use super::{
     RunbookAction, RunbookHandler, RunbookView, Target, code_presentation, has_executable_code,
-    run_menu, run_tooltip, target_items,
+    run_menu, target_items,
 };
 use gpui::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -106,26 +106,6 @@ fn disconnected_target_can_be_cleared_without_any_available_sessions() {
     assert_eq!(items.len(), 1);
     assert!(!items[0].test_presentation().3);
     assert!(items[0].test_on_click().is_some());
-}
-
-#[test]
-fn python_tooltip_uses_the_selected_shell_and_preserves_target_details() {
-    use nyaterm_core::terminal::script::ScriptEnvironment;
-    let mut view = RunbookView {
-        selected_label: Some("Target".into()),
-        selected_details: Some("Target at localhost".into()),
-        selected_environment: Some(ScriptEnvironment::Posix),
-        ..Default::default()
-    };
-    let posix = run_tooltip(&view, "python");
-    assert!(posix.contains("python3"));
-    assert!(posix.contains("Target at localhost"));
-    view.selected_environment = Some(ScriptEnvironment::PowerShell);
-    let powershell = run_tooltip(&view, "python");
-    assert!(powershell.contains("python"));
-    assert!(!powershell.contains("python3"));
-    view.selected_environment = None;
-    assert!(!run_tooltip(&view, "python").contains("python3"));
 }
 
 struct CodeFixture {
