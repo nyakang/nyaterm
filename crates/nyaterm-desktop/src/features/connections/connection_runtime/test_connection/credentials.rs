@@ -1,5 +1,6 @@
 use crate::features::formatting::parse_telnet_enter_mode;
 use crate::features::session::SshSessionConfigBuildContext;
+use crate::features::session::telnet_account_reference_id;
 use nyaterm_core::models::credentials::{AccountAuthError, ConnectionPasswordSource};
 use nyaterm_core::{ConnectionType, SavedConnection, SecretString};
 use nyaterm_files::ftp::FtpLogin;
@@ -71,10 +72,25 @@ pub(super) fn connection_credentials_from_draft(
     context: &SshSessionConfigBuildContext,
 ) -> Result<(String, Option<SecretString>), String> {
     let auth = connection.auth.clone().unwrap_or_default();
-    if auth.mode == "none" {
+    let is_telnet = matches!(connection.config, ConnectionType::Telnet { .. });
+    let telnet_account_id = is_telnet
+        .then(|| telnet_account_reference_id(&auth))
+        .flatten();
+    if auth.mode == "none" && (!is_telnet || telnet_account_id.is_none()) {
         return Ok((connection_username.to_string(), None));
     }
-    if auth.uses_account_password() && auth.saved_account_id().is_some() {
+    if auth.mode != "none"
+        && auth.password_source == Some(ConnectionPasswordSource::Account)
+        && auth.saved_account_id().is_none()
+    {
+        return Err(ftp_account_error(AccountAuthError::MissingAccount));
+    }
+    let load_account = if is_telnet {
+        telnet_account_id.is_some()
+    } else {
+        auth.saved_account_id().is_some() && auth.uses_account_password()
+    };
+    if load_account {
         let auth_for_store = auth.clone();
         let account = context
             .store
@@ -85,22 +101,27 @@ pub(super) fn connection_credentials_from_draft(
         let (resolved, password) = auth
             .resolve_account_auth(connection_username, account.as_ref())
             .map_err(ftp_account_error)?;
-        return Ok((resolved, password.filter(|value| !value.trim().is_empty())));
+        // Only protocols whose editor exposes account username following may
+        // replace the configured login identity. RDP, VNC and SPICE test with
+        // the same username the real session will use.
+        let resolved = if matches!(connection.config, ConnectionType::Telnet { .. }) {
+            resolved
+        } else {
+            connection_username.to_string()
+        };
+        return Ok((resolved, password.filter(|value| !value.is_empty())));
     }
-    if let Some(password) = auth
-        .password
-        .clone()
-        .filter(|value| !value.trim().is_empty())
+    if !auth.has_password
+        && let Some(password) = auth.password.clone().filter(|value| !value.is_empty())
     {
-        if auth.has_password {
-            return Err(t!("passwordManager.lockedConnectionPassword").to_string());
-        }
         return Ok((connection_username.to_string(), Some(password)));
     }
     if let Some(password_id) = auth
         .password_id
-        .clone()
-        .filter(|value| !value.trim().is_empty())
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
     {
         let entry = context
             .store
@@ -108,12 +129,14 @@ pub(super) fn connection_credentials_from_draft(
                 store.load_decrypted_password_by_id(&password_id)
             })
             .map_err(|error| error.to_string())?;
-        return Ok((
-            connection_username.to_string(),
-            entry
-                .and_then(|entry| entry.password)
-                .filter(|value| !value.trim().is_empty()),
-        ));
+        let password = entry
+            .and_then(|entry| entry.password)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| t!("passwordManager.lockedConnectionPassword").to_string())?;
+        return Ok((connection_username.to_string(), Some(password)));
+    }
+    if auth.has_password {
+        return Err(t!("passwordManager.lockedConnectionPassword").to_string());
     }
     Ok((connection_username.to_string(), None))
 }
