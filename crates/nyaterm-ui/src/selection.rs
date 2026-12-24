@@ -1,3 +1,6 @@
+mod grouped;
+pub use grouped::NyaSelectGroup;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -431,6 +434,8 @@ impl RenderOnce for NyaRadioGroup {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NyaSelectOption {
+    group_id: Option<String>,
+    pinned: bool,
     value: String,
     label: SharedString,
     search_text: Option<SharedString>,
@@ -442,6 +447,8 @@ pub struct NyaSelectOption {
 impl NyaSelectOption {
     pub fn new(value: impl Into<String>, label: impl Into<SharedString>) -> Self {
         Self {
+            group_id: None,
+            pinned: false,
             value: value.into(),
             label: label.into(),
             search_text: None,
@@ -449,6 +456,17 @@ impl NyaSelectOption {
             font_family: None,
             disabled: false,
         }
+    }
+
+    pub fn group_id(mut self, group_id: Option<String>) -> Self {
+        self.group_id = group_id;
+        self
+    }
+
+    /// Place an action such as clearing the selection above all folders.
+    pub fn pinned(mut self, pinned: bool) -> Self {
+        self.pinned = pinned;
+        self
     }
 
     /// Disable new selection while retaining an existing saved value for display.
@@ -595,6 +613,7 @@ pub enum NyaSelectEvent {
 }
 
 pub struct NyaSelectState {
+    grouped: Option<Box<grouped::GroupedSelect>>,
     state: Option<Entity<SelectState<SearchableVec<NyaSelectItem>>>>,
     options: Arc<[NyaSelectOption]>,
     selected_value: Option<String>,
@@ -625,6 +644,7 @@ impl NyaSelectState {
         selected_value: Option<String>,
     ) -> Self {
         Self {
+            grouped: None,
             state: None,
             options,
             selected_value,
@@ -672,6 +692,7 @@ impl NyaSelectState {
         let options = options.into();
         if self.options.as_ref() != options.as_slice() {
             self.options = options.into();
+            self.refresh_groups(cx);
             self.options_dirty = self.state.is_some();
             self.selected_dirty = self.state.is_some();
             cx.notify();
@@ -685,6 +706,7 @@ impl NyaSelectState {
     pub fn set_options_shared(&mut self, options: Arc<[NyaSelectOption]>, cx: &mut Context<Self>) {
         if !Arc::ptr_eq(&self.options, &options) && self.options.as_ref() != options.as_ref() {
             self.options = options;
+            self.refresh_groups(cx);
             self.options_dirty = self.state.is_some();
             self.selected_dirty = self.state.is_some();
             cx.notify();
@@ -714,6 +736,9 @@ impl NyaSelectState {
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         if self.disabled != disabled {
             self.disabled = disabled;
+            if disabled {
+                self.close_groups();
+            }
             cx.notify();
         }
     }
@@ -751,6 +776,7 @@ impl NyaSelectState {
 
     /// Discards a hidden popup while retaining the select entity and selected value.
     pub fn dismiss_menu(&mut self, cx: &mut Context<Self>) {
+        self.close_groups();
         self.state = None;
         self.trigger_focus = None;
         self.subscription = None;
@@ -759,9 +785,16 @@ impl NyaSelectState {
 
     pub fn is_focused(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle(cx).is_focused(window)
+            || self
+                .grouped
+                .as_ref()
+                .is_some_and(|picker| picker.has_focus(window, cx))
     }
 
     pub fn is_menu_focused(&self, window: &Window, cx: &App) -> bool {
+        if let Some(menu) = self.grouped.as_deref() {
+            return menu.has_focus(window, cx);
+        }
         let Some(trigger_focus) = self.trigger_focus.as_ref() else {
             return false;
         };
@@ -816,11 +849,7 @@ impl NyaSelectState {
         self.sync_selected_value(window, cx);
     }
 
-    fn ensure_component(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<SelectState<SearchableVec<NyaSelectItem>>> {
+    fn register(&self, window: &Window, cx: &mut Context<Self>) {
         let weak = cx.entity().downgrade();
         let entries = cx
             .default_global::<SelectPopupRegistry>()
@@ -831,6 +860,13 @@ impl NyaSelectState {
         if !entries.contains(&weak) {
             entries.push(weak);
         }
+    }
+
+    fn ensure_component(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SelectState<SearchableVec<NyaSelectItem>>> {
         if let Some(state) = self.state.clone() {
             return state;
         }
@@ -867,23 +903,53 @@ impl Focusable for NyaSelectState {
     }
 }
 
-impl Render for NyaSelectState {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = self.ensure_component(window, cx);
+impl NyaSelectState {
+    fn render_control(
+        &mut self,
+        metrics: UiMetrics,
+        appearance: bool,
+        custom_placeholder: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.register(window, cx);
+        if let Some(picker) = self.grouped.as_deref() {
+            return self.render_grouped(
+                picker,
+                metrics,
+                appearance,
+                custom_placeholder,
+                window,
+                cx,
+            );
+        }
+        let component = self.ensure_component(window, cx);
         self.sync_component(window, cx);
-        Select::new(&state)
+        let input_surface = input_surface_color(cx);
+        Select::new(&component)
             .with_size(form_control_size())
             .text_size(crate::typography::UI_BODY_REMS)
             .line_height(gpui::relative(1.5))
-            .h(px(
-                crate::sizing::window_ui_metrics(window, cx).form_control_height()
-            ))
-            .bg(input_surface_color(cx))
-            .placeholder(self.placeholder.clone())
+            .h(px(metrics.form_control_height()))
+            .appearance(appearance)
+            .when(appearance, |this| this.bg(input_surface))
+            .placeholder(if custom_placeholder {
+                SharedString::default()
+            } else {
+                self.placeholder.clone()
+            })
             .when_some(self.search_placeholder.clone(), |this, placeholder| {
                 this.search_placeholder(placeholder)
             })
             .disabled(self.disabled)
+            .into_any_element()
+    }
+}
+
+impl Render for NyaSelectState {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let metrics = crate::sizing::window_ui_metrics(window, cx);
+        self.render_control(metrics, true, false, window, cx)
     }
 }
 
@@ -939,33 +1005,15 @@ impl RenderOnce for NyaSelect {
             on_open,
         } = self;
         let metrics = metrics.unwrap_or_else(|| crate::sizing::window_ui_metrics(window, cx));
-        let (state, placeholder, search_placeholder, disabled) = state.update(cx, |state, cx| {
-            let component = state.ensure_component(window, cx);
-            state.sync_component(window, cx);
-            (
-                component,
-                state.placeholder.clone(),
-                state.search_placeholder.clone(),
-                state.disabled,
+        let select = state.update(cx, |state, cx| {
+            state.render_control(
+                metrics,
+                appearance,
+                placeholder_content.is_some(),
+                window,
+                cx,
             )
         });
-        let input_surface = input_surface_color(cx);
-        let select = Select::new(&state)
-            .with_size(form_control_size())
-            .text_size(crate::typography::UI_BODY_REMS)
-            .line_height(gpui::relative(1.5))
-            .h(px(metrics.form_control_height()))
-            .appearance(appearance)
-            .when(appearance, |this| this.bg(input_surface))
-            .placeholder(if placeholder_content.is_some() {
-                SharedString::default()
-            } else {
-                placeholder.clone()
-            })
-            .when_some(search_placeholder, |this, placeholder| {
-                this.search_placeholder(placeholder)
-            })
-            .disabled(disabled);
         // GPUI's select fixes placeholder text to the muted theme color. Overlay only the
         // opt-in placeholder content so saved values can use distinct status styling without
         // changing menu data.
@@ -991,7 +1039,7 @@ impl RenderOnce for NyaSelect {
                 )
                 .into_any_element()
         } else {
-            select.into_any_element()
+            select
         };
         div()
             .relative()
