@@ -22,6 +22,7 @@ mod session_order;
 mod session_runtime;
 pub(in crate::features) use session_runtime::{
     SessionStartFocusTarget, SshSessionConfigBuildContext, load_proxy_jump_config_with_context,
+    telnet_account_reference_id,
 };
 pub(in crate::features) mod serial_connect_prompt;
 mod session_state;

@@ -897,6 +897,21 @@ fn reconnect_password_selection_resolves_locked_values_by_id() {
 }
 
 #[test]
+fn reconnect_password_selection_loads_account_id_without_password_id() {
+    let auth = ConnectionAuth {
+        mode: "password".to_string(),
+        account_id: Some("account-rdp".to_string()),
+        password_source: Some(nyaterm_core::models::credentials::ConnectionPasswordSource::Account),
+        ..ConnectionAuth::default()
+    };
+
+    assert_eq!(
+        remote_desktop_password_id(Some(&auth)).as_deref(),
+        Some("account-rdp")
+    );
+}
+
+#[test]
 fn independent_remote_desktop_password_keeps_spaces_and_takes_precedence_over_account() {
     for password in [" secret ", "   "] {
         let auth = ConnectionAuth {
@@ -911,6 +926,18 @@ fn independent_remote_desktop_password_keeps_spaces_and_takes_precedence_over_ac
         );
         assert_eq!(remote_desktop_password_id(Some(&auth)), None);
     }
+}
+
+#[test]
+fn account_sourced_auth_ignores_retained_inline_remote_desktop_password() {
+    let auth = ConnectionAuth {
+        mode: "password".into(),
+        password_source: Some(nyaterm_core::models::credentials::ConnectionPasswordSource::Account),
+        account_id: Some("account".into()),
+        password: Some(" stale ".into()),
+        ..ConnectionAuth::default()
+    };
+    assert_eq!(inline_remote_desktop_password(Some(&auth)), None);
 }
 
 #[test]
