@@ -851,8 +851,13 @@ pub struct NyaDropdownMenu {
     label: Option<SharedString>,
     content: Option<AnyElement>,
     select_trigger: bool,
+    fit_content: bool,
     variant: NyaButtonVariant,
     regular_size: bool,
+    compact: bool,
+    height: Option<Pixels>,
+    width: Option<Pixels>,
+    radius: Option<Pixels>,
     icon_path: Option<SharedString>,
     icon_size: Option<Pixels>,
     tooltip: Option<SharedString>,
@@ -883,8 +888,13 @@ impl NyaDropdownMenu {
             label: None,
             content: None,
             select_trigger: false,
+            fit_content: false,
             variant: NyaButtonVariant::Ghost,
             regular_size: false,
+            compact: false,
+            height: None,
+            width: None,
+            radius: None,
             icon_path: None,
             icon_size: None,
             tooltip: None,
@@ -929,6 +939,33 @@ impl NyaDropdownMenu {
     /// Match the default `NyaButton` height instead of the compact menu size.
     pub fn regular_size(mut self) -> Self {
         self.regular_size = true;
+        self
+    }
+
+    /// Tighten horizontal padding on compact toolbar pill triggers.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
+    /// Let custom `content` hug its natural width instead of stretching to `w_full`.
+    pub fn fit_content(mut self) -> Self {
+        self.fit_content = true;
+        self
+    }
+
+    pub fn height(mut self, height: Pixels) -> Self {
+        self.height = Some(height);
+        self
+    }
+
+    pub fn width(mut self, width: Pixels) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    pub fn radius(mut self, radius: Pixels) -> Self {
+        self.radius = Some(radius);
         self
     }
 
@@ -1031,6 +1068,9 @@ impl RenderOnce for NyaDropdownMenu {
         if !self.regular_size {
             trigger = trigger.small();
         }
+        if self.compact {
+            trigger = trigger.compact();
+        }
         // Icon-only and composed triggers still need a name in the focus tree.
         if self.label.is_none()
             && let Some(tooltip) = &self.tooltip
@@ -1063,7 +1103,11 @@ impl RenderOnce for NyaDropdownMenu {
                 trigger = trigger.label(label);
             }
             if let Some(content) = self.content {
-                trigger = trigger.w_full().child(content);
+                trigger = if self.fit_content {
+                    trigger.min_w_0().child(content)
+                } else {
+                    trigger.w_full().child(content)
+                };
             }
         }
         if let Some(icon_path) = self.icon_path {
@@ -1078,7 +1122,11 @@ impl RenderOnce for NyaDropdownMenu {
         if let Some(on_trigger) = self.on_trigger {
             trigger = trigger.on_click(move |event, window, cx| on_trigger(event, window, cx));
         }
-        trigger = trigger.selected(self.selected);
+        trigger = trigger
+            .selected(self.selected)
+            .when_some(self.height, |trigger, height| trigger.h(height))
+            .when_some(self.width, |trigger, width| trigger.w(width))
+            .when_some(self.radius, |trigger, radius| trigger.rounded(radius));
 
         let items_builder = self.items;
         let min_width = self.min_width;

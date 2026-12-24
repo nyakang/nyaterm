@@ -1,9 +1,35 @@
 //! Stateless surfaces for the prompt, actions and session configuration.
 
-use gpui::{AnyElement, Div, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Div, div, prelude::*, px, rgb, rgba};
 use nyaterm_ui::ThemePalette;
 
-use crate::layout::{ACTION_GAP, COMPOSER_GAP, COMPOSER_PADDING, ComposerToolbar};
+use crate::layout::{
+    ACTION_GAP, COMPOSER_GAP, COMPOSER_PADDING, ComposerToolbar, SESSION_GAP,
+    SESSION_TRAY_PADDING_Y,
+};
+
+/// Subtle recessed fill for the bottom session tray inside the composer card.
+pub fn session_tray_surface(palette: ThemePalette) -> u32 {
+    ThemePalette::blend_color(
+        palette.input_surface(),
+        palette.surface,
+        if palette.is_dark() { 0.55 } else { 0.65 },
+    )
+}
+
+/// Recessed track surface for the Ask / Agent micro-segmented pill.
+pub fn mode_pill_track_surface(palette: ThemePalette) -> u32 {
+    let tray = session_tray_surface(palette);
+    ThemePalette::blend_color(
+        tray,
+        if palette.is_dark() {
+            palette.bg
+        } else {
+            palette.border
+        },
+        if palette.is_dark() { 0.55 } else { 0.30 },
+    )
+}
 
 pub fn controls(
     attachment: AnyElement,
@@ -31,21 +57,59 @@ pub fn footer(
     modes: AnyElement,
     on_layout: impl Fn(ComposerToolbar, &mut gpui::App) + 'static,
 ) -> Div {
+    let tray_bg = session_tray_surface(palette);
     div()
         .w_full()
         .min_w_0()
         .flex_none()
         .flex()
         .flex_col()
-        .gap(ACTION_GAP)
-        .child(actions)
-        .child(div().w_full().h(px(1.)).flex_none().bg(rgb(palette.border)))
-        .child(modes)
+        .child(
+            div()
+                .w_full()
+                .min_w_0()
+                .px(COMPOSER_PADDING)
+                .pb(COMPOSER_PADDING)
+                .child(actions),
+        )
+        .child(
+            div()
+                .w_full()
+                .min_w_0()
+                .px(COMPOSER_PADDING)
+                .py(SESSION_TRAY_PADDING_Y)
+                .rounded_b(px(11.))
+                .border_t_1()
+                .border_color(rgba(palette.divider_border_rgba()))
+                .bg(rgb(tray_bg))
+                .child(modes),
+        )
         .on_children_prepainted(move |bounds, _, cx| {
+            let upper = bounds[0];
+            let lower = bounds[1];
+            let container = upper.union(&lower);
+            let actions = gpui::Bounds::new(
+                gpui::point(upper.origin.x + COMPOSER_PADDING, upper.origin.y),
+                gpui::size(
+                    (upper.size.width - COMPOSER_PADDING * 2.).max(px(0.)),
+                    (upper.size.height - COMPOSER_PADDING).max(px(0.)),
+                ),
+            );
+            let modes = gpui::Bounds::new(
+                gpui::point(
+                    lower.origin.x + COMPOSER_PADDING,
+                    lower.origin.y + SESSION_TRAY_PADDING_Y + px(1.),
+                ),
+                gpui::size(
+                    (lower.size.width - COMPOSER_PADDING * 2.).max(px(0.)),
+                    (lower.size.height - SESSION_TRAY_PADDING_Y * 2. - px(1.)).max(px(0.)),
+                ),
+            );
             on_layout(
                 ComposerToolbar {
-                    actions: bounds[0],
-                    modes: bounds[2],
+                    container,
+                    actions,
+                    modes,
                 },
                 cx,
             );
@@ -60,17 +124,26 @@ pub fn card(palette: ThemePalette, focused: bool, body: AnyElement, controls: An
         .min_h_0()
         .flex()
         .flex_col()
-        .p(COMPOSER_PADDING)
-        .gap(COMPOSER_GAP)
         .rounded(px(12.))
         .border_1()
         .border_color(rgb(if focused {
             palette.focus_ring
         } else {
-            palette.border
+            palette.control_border_rgb()
         }))
         .bg(rgb(palette.input_surface()))
-        .child(body)
+        .child(
+            div()
+                .w_full()
+                .min_w_0()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .px(COMPOSER_PADDING)
+                .pt(COMPOSER_PADDING)
+                .pb(COMPOSER_GAP)
+                .child(body),
+        )
         .child(controls)
 }
 
@@ -86,7 +159,7 @@ pub fn session_controls(
         .flex_none()
         .flex()
         .items_center()
-        .gap(ACTION_GAP)
+        .gap(SESSION_GAP)
         .child(mode)
         .children(runtime)
         .children(execution)

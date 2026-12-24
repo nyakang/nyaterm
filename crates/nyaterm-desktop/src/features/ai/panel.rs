@@ -822,38 +822,49 @@ impl AiPanel {
         snapshot: &AiPanelSnapshot,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let palette = snapshot.chrome.palette;
+        let control_height = snapshot.chrome.metrics.text_height(28., 1);
+        let muted = palette.muted_text_on(palette.input_surface());
         let content = div()
             .min_w_0()
+            .max_w_full()
+            .overflow_hidden()
             .flex()
             .items_center()
             .gap_1()
             .child(
                 div()
                     .min_w_0()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_ellipsis()
+                    .truncate()
                     .child(snapshot.model_label.clone()),
             )
             .child(
                 svg()
-                    .size(px(12.))
+                    .size(px(11.))
                     .flex_none()
-                    .path("icons/chevron-down.svg"),
+                    .path("icons/chevron-down.svg")
+                    .text_color(rgb(muted)),
             );
-        div().ml_auto().min_w_0().max_w(px(280.)).child(
+        div().ml_auto().min_w_0().max_w(px(240.)).child(
             div()
                 .debug_selector(|| "ai-model-control".to_string())
-                .h(px(28.))
+                .h(px(control_height))
                 .min_w_0()
-                .rounded_md()
+                .rounded(px(6.))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
-                    nyaterm_ui::NyaButton::new("ai-model-selector", "")
+                    nyaterm_ui::NyaButton::new("ai-model-selector", snapshot.model_label.clone())
+                        .metrics(snapshot.chrome.metrics)
                         .variant(nyaterm_ui::NyaButtonVariant::Ghost)
                         .small()
-                        .height(px(28.))
+                        .height(px(control_height))
+                        .radius(px(6.))
                         .compact()
-                        .content(content)
+                        .cursor_pointer()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(palette.text))
+                        .rich_label(content)
                         .tooltip(snapshot.model_label.clone())
                         .on_click(cx.listener(|panel, _, window, cx| {
                             panel.with_app(cx, |app, cx| {
