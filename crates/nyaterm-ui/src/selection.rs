@@ -439,6 +439,7 @@ pub struct NyaSelectOption {
     value: String,
     label: SharedString,
     search_text: Option<SharedString>,
+    normalized_search: String,
     subtitle: Option<SharedString>,
     font_family: Option<SharedString>,
     disabled: bool,
@@ -446,11 +447,13 @@ pub struct NyaSelectOption {
 
 impl NyaSelectOption {
     pub fn new(value: impl Into<String>, label: impl Into<SharedString>) -> Self {
+        let label = label.into();
         Self {
             group_id: None,
             pinned: false,
             value: value.into(),
-            label: label.into(),
+            normalized_search: label.to_lowercase(),
+            label,
             search_text: None,
             subtitle: None,
             font_family: None,
@@ -477,12 +480,31 @@ impl NyaSelectOption {
 
     pub fn search_text(mut self, search_text: impl Into<SharedString>) -> Self {
         self.search_text = Some(search_text.into());
+        self.rebuild_normalized_search();
         self
+    }
+
+    pub(crate) fn matches_query(&self, query: &str) -> bool {
+        self.normalized_search.contains(query)
     }
 
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
         self.subtitle = Some(subtitle.into());
+        self.rebuild_normalized_search();
         self
+    }
+
+    fn rebuild_normalized_search(&mut self) {
+        self.normalized_search.clear();
+        self.normalized_search.push_str(&self.label.to_lowercase());
+        if let Some(subtitle) = &self.subtitle {
+            self.normalized_search.push('\u{1f}');
+            self.normalized_search.push_str(&subtitle.to_lowercase());
+        }
+        if let Some(search_text) = &self.search_text {
+            self.normalized_search.push('\u{1f}');
+            self.normalized_search.push_str(&search_text.to_lowercase());
+        }
     }
 
     /// Font used to preview the option name in the dropdown.
