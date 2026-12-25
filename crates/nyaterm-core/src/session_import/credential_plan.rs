@@ -463,7 +463,10 @@ fn credential_key(name: &str, username: &str) -> Option<(String, String)> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        CredentialAction, CredentialConfidence, CredentialKind, ExistingCredential, SecretString,
+        merge_password, plan_credentials, replace_password,
+    };
     use crate::ImportCatalog;
     use crate::models::{SavedPassword, SshKey};
     use crate::session_import::PreparedSessionImport;
