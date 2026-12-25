@@ -60,6 +60,7 @@ async fn execute(service: &Arc<PluginService>, action: ManagementAction) -> Plug
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn record_batch_result(
     this: &WeakEntity<PluginProcess>,
     cx: &mut AsyncApp,
