@@ -1,4 +1,4 @@
-use nyaterm_mcp_protocol::{MCP_TOOL_REGISTRY, tool};
+use nyaterm_mcp_protocol::{MCP_TOOL_REGISTRY, tool, validate_tool_arguments};
 use serde_json::{Value, json};
 
 use crate::terminal_start::input_schema;
@@ -9,6 +9,14 @@ fn all_advertised_tool_inputs_are_valid_json_schemas() {
         for targets in [false, true] {
             let schema = input_schema(definition.tool, targets).unwrap();
             jsonschema::validator_for(&schema).unwrap();
+            assert_eq!(schema["type"], "object", "{}", definition.tool);
+            for key in ["allOf", "anyOf", "oneOf", "not"] {
+                assert!(
+                    schema.get(key).is_none(),
+                    "{} must advertise a plain object root without {key}",
+                    definition.tool
+                );
+            }
         }
     }
 }
@@ -40,24 +48,28 @@ fn download_schema_requires_source_and_destination_without_inline_payloads() {
 }
 
 #[test]
-fn inline_targets_preserve_required_fields_variants_and_exclusivity() {
+fn inline_targets_preserve_field_contracts_and_runtime_enforces_exclusivity() {
     for targets in [false, true] {
         let schema = input_schema(tool::SFTP_LIST, targets).unwrap();
         let validator = jsonschema::validator_for(&schema).unwrap();
-        assert!(validator.is_valid(&json!({"sessionId":"s", "path":"/tmp"})));
-        assert!(!validator.is_valid(&json!({"path":"/tmp"})));
+        let legacy = json!({"sessionId":"s", "path":"/tmp"});
+        assert!(validator.is_valid(&legacy));
+        assert!(validate_tool_arguments(tool::SFTP_LIST, &legacy).is_ok());
+        assert_eq!(validator.is_valid(&json!({"path":"/tmp"})), targets);
         assert!(!validator.is_valid(&json!({"sessionId":"s"})));
+        assert!(validate_tool_arguments(tool::SFTP_LIST, &json!({"path":"/tmp"})).is_err());
         for target in [
             json!({"type":"connection", "connectionId":"c"}),
             json!({"type":"session", "sessionId":"s"}),
         ] {
-            assert_eq!(
-                validator.is_valid(&json!({"target":target, "path":"/tmp"})),
-                targets
-            );
-            assert!(!validator.is_valid(&json!({
+            let targeted = json!({"target":target, "path":"/tmp"});
+            assert_eq!(validator.is_valid(&targeted), targets);
+            assert!(validate_tool_arguments(tool::SFTP_LIST, &targeted).is_ok());
+            let ambiguous = json!({
                 "target":target, "sessionId":"s", "path":"/tmp"
-            })));
+            });
+            assert!(validate_tool_arguments(tool::SFTP_LIST, &ambiguous).is_err());
+            assert_eq!(validator.is_valid(&ambiguous), targets);
         }
         for target in [
             json!({"type":"connection"}),
