@@ -537,7 +537,11 @@ impl NyaTermApp {
             }
             self.persist_open_tabs();
             cx.notify();
-            return PaneCloseOutcome::Closed;
+            // The pane leaves the visible workspace while its session remains
+            // alive for an editor, file manager, or transfer reference. Keep
+            // this distinct from a fully closed pane so batch accounting does
+            // not report it as a failed close after the existence re-check.
+            return PaneCloseOutcome::Hidden;
         }
         let was_active = self.session.active_id() == Some(pane_id.as_str());
         let disconnected = self.session.is_disconnected(&pane_id)
@@ -870,8 +874,11 @@ impl NyaTermApp {
     /// still interrupted: metadata `disconnected` or an RDP/VNC
     /// Failed/Disconnected view state, the same OR the close paths use.
     fn interrupted_target_visible(&self, session_id: &str) -> bool {
+        let reconnect_pending = self.session.start_reconnect_is_pending(session_id)
+            || self.remote_desktop.start_is_pending(session_id);
         (self.session.metadata(session_id).is_some() || self.remote_desktop.is_session(session_id))
             && !self.shell.session_tab_is_hidden(session_id)
+            && !reconnect_pending
             && (self.session.is_disconnected(session_id)
                 || self.remote_desktop.is_interrupted_view(session_id))
     }

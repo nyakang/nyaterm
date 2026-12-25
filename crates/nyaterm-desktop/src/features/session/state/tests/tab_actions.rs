@@ -1261,6 +1261,95 @@ fn close_all_interrupted_excludes_pending_attempts() {
 }
 
 #[test]
+fn close_all_interrupted_preserves_pending_reconnects_before_and_after_dialog_open() {
+    use nyaterm_remote_desktop::RemoteDesktopViewState;
+    use nyaterm_ui::NyaDialogWindowExt as _;
+
+    struct DialogHost;
+    impl gpui::Render for DialogHost {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            use gpui::Styled as _;
+            gpui::div().size_full()
+        }
+    }
+
+    for remote in [false, true] {
+        for reconnect_before_dialog in [false, true] {
+            let root = TestConfigDir::new("nyaterm-1622-interrupted-reconnect-pending");
+            let mut cx = TestAppContext::single();
+            let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+            let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
+            app.update(&mut cx, |app, cx| {
+                app.sync_component_theme(cx);
+                app.session.metadata_mut("alpha").unwrap().disconnected = true;
+                if remote {
+                    app.remote_desktop.insert_disconnected("alpha".into());
+                }
+            });
+            let fixture = cx.new(|_| DialogHost);
+            let (_, wcx) = cx.add_window_view(move |window, cx| {
+                nyaterm_ui::nya_root(fixture.clone(), window, cx)
+            });
+            wcx.update(|window, cx| {
+                let _ = window.draw(cx);
+            });
+            let begin_reconnect = |app: &mut crate::features::NyaTermApp| {
+                if remote {
+                    app.remote_desktop
+                        .set_view_state_for_test("alpha", RemoteDesktopViewState::Reconnecting);
+                    assert!(app.remote_desktop.start_is_pending("alpha"));
+                } else {
+                    let mut request = pending("reconnect");
+                    request.reconnect_session_id = Some("alpha".into());
+                    app.session
+                        .start
+                        .register_pending("reconnect".into(), request);
+                    assert!(app.session.start_reconnect_is_pending("alpha"));
+                }
+                assert!(app.session.is_disconnected("alpha"));
+                assert!(!app.has_interrupted_sessions());
+            };
+            if reconnect_before_dialog {
+                app.update(wcx, |app, _| begin_reconnect(app));
+            }
+            wcx.update(|window, cx| {
+                app.update(cx, |app, cx| app.close_all_interrupted_sessions(window, cx));
+            });
+            wcx.run_until_parked();
+            wcx.update(|window, cx| {
+                assert_eq!(window.has_active_nya_dialog(cx), !reconnect_before_dialog);
+                let _ = window.draw(cx);
+            });
+            if !reconnect_before_dialog {
+                app.update(wcx, |app, _| begin_reconnect(app));
+                let action = wcx
+                    .debug_bounds("nya-dialog-action-button")
+                    .expect("confirm dialog action button");
+                wcx.simulate_click(action.center(), Default::default());
+                wcx.run_until_parked();
+            }
+            wcx.update(|window, cx| {
+                app.update(cx, |app, _| {
+                    assert!(app.session.has_session("alpha"));
+                    assert!(!app.shell.session_tab_is_hidden("alpha"));
+                    assert_eq!(&*app.shell.status(), "no interrupted sessions to close");
+                    if remote {
+                        assert!(app.remote_desktop.start_is_pending("alpha"));
+                    } else {
+                        assert!(app.session.start_reconnect_is_pending("alpha"));
+                    }
+                });
+                assert!(!window.has_active_nya_dialog(cx));
+            });
+        }
+    }
+}
+
+#[test]
 fn close_all_interrupted_keeps_connected_sibling_pane_of_split_tab() {
     // #1622 P1 regression: confirming the interrupted close for a
     // disconnected pane that shares its tab with a connected sibling pane
@@ -1332,6 +1421,84 @@ fn close_all_interrupted_keeps_connected_sibling_pane_of_split_tab() {
                     .iter()
                     .any(|session| session.id == "beta")
             );
+        });
+        assert!(!window.has_active_nya_dialog(cx));
+    });
+}
+
+#[test]
+fn close_all_interrupted_counts_referenced_split_pane_as_hidden() {
+    // A referenced pane leaves the workspace but its session remains alive for
+    // the editor. Batch accounting must treat that as a successful hide and
+    // keep the connected sibling pane in the split tab.
+    use crate::features::test_support::editor_document;
+    use crate::models::{WorkspacePaneNode, WorkspaceSplitDirection};
+    use nyaterm_core::InternalEditorDisplay;
+    use nyaterm_ui::NyaDialogWindowExt as _;
+    struct DialogHost;
+    impl gpui::Render for DialogHost {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            use gpui::Styled as _;
+            gpui::div().size_full()
+        }
+    }
+    let root = TestConfigDir::new("nyaterm-1622-interrupted-split-hidden");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
+    cx.update(|cx| {
+        app.update(cx, |app, cx| {
+            app.sync_component_theme(cx);
+            let metadata = app.session.metadata("alpha").unwrap().clone();
+            app.register_session("beta", metadata);
+            app.shell.insert_workspace_pane_root(
+                "alpha".into(),
+                WorkspacePaneNode::Split {
+                    id: "split".into(),
+                    direction: WorkspaceSplitDirection::Horizontal,
+                    ratio_percent: 50,
+                    first: Box::new(WorkspacePaneNode::leaf("alpha")),
+                    second: Box::new(WorkspacePaneNode::leaf("beta")),
+                },
+            );
+            app.session.metadata_mut("alpha").unwrap().disconnected = true;
+            app.transfer.open_editor_tab(editor_document(
+                "alpha",
+                "/open.txt",
+                InternalEditorDisplay::Window,
+            ));
+        });
+    });
+    let fixture = cx.new(|_| DialogHost);
+    let (_, wcx) =
+        cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
+    wcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    wcx.update(|window, cx| {
+        app.update(cx, |app, cx| app.close_all_interrupted_sessions(window, cx));
+    });
+    wcx.run_until_parked();
+    wcx.update(|window, cx| {
+        assert!(window.has_active_nya_dialog(cx));
+        let _ = window.draw(cx);
+    });
+    let action = wcx
+        .debug_bounds("nya-dialog-action-button")
+        .expect("confirm dialog action button");
+    wcx.simulate_click(action.center(), Default::default());
+    wcx.run_until_parked();
+    wcx.update(|window, cx| {
+        let _ = window.draw(cx);
+        app.update(cx, |app, _| {
+            assert!(app.session.has_session("alpha"));
+            assert!(app.shell.session_tab_is_hidden("alpha"));
+            assert!(app.session.has_session("beta"));
+            assert_eq!(&*app.shell.status(), "closed all interrupted sessions");
         });
         assert!(!window.has_active_nya_dialog(cx));
     });
