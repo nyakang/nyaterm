@@ -773,10 +773,10 @@ fn resolve_credentials(
                 // Nothing to point at: fill the login in from the imported
                 // account so the credential stands on its own.
                 let account = source_id.as_deref().and_then(|id| source_accounts.get(id));
-                if entry.username.trim().is_empty() {
-                    if let Some(account) = account {
-                        entry.username.clone_from(&account.username);
-                    }
+                if entry.username.trim().is_empty()
+                    && let Some(account) = account
+                {
+                    entry.username.clone_from(&account.username);
                 }
                 if entry.password.is_none() {
                     entry.password = account.and_then(|account| account.password.clone());
