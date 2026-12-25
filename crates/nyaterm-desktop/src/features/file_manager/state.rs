@@ -19,6 +19,9 @@ pub(in crate::features) struct FileManagerSidebarRestore {
 pub(in crate::features) struct FileManagerFeatureState {
     workspaces: HashMap<String, Entity<FileManagerWorkspace>>,
     pub(super) sftp_workspaces: HashMap<String, Entity<FileManagerWorkspace>>,
+    /// Reload attempts spent on a pane whose first listing never completed.
+    /// Keyed by `"{manager_id}/{pane}"`.
+    pub(super) initial_reloads: HashMap<String, u8>,
     next_id: u64,
     sidebar_restore: Option<FileManagerSidebarRestore>,
     sidebar_restore_suppressed: bool,

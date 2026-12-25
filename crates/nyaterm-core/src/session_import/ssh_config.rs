@@ -58,6 +58,7 @@ pub(super) fn prepare_ssh_config_import(path: &Path) -> AppResult<PreparedSessio
         groups: Vec::new(),
         passwords: Vec::new(),
         ssh_keys: builder.keys,
+        credentials: Vec::new(),
         connections: builder.connections,
         notices: Vec::new(),
     })

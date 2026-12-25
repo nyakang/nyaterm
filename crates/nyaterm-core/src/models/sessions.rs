@@ -360,6 +360,16 @@ impl Default for ConnectionExtensions {
     }
 }
 
+impl ConnectionExtensions {
+    /// Fold unknown fields from an imported record into this one.
+    ///
+    /// Values already present win, so merging never rewrites a property this
+    /// build cannot interpret.
+    pub fn merge_missing_from(&mut self, other: &Self) {
+        merge_extensions(&mut self.0, &other.0);
+    }
+}
+
 impl std::fmt::Debug for ConnectionExtensions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("[CONNECTION EXTENSIONS]")
