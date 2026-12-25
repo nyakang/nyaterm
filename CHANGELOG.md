@@ -15,6 +15,11 @@ preparing a release and keep their releases and sections in step.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Desktop:** Failed or pending SSH connection-attempt tabs now count toward tab strip actions, so "Close All Inactive Sessions" and "Close Right" enable according to real strip positions, and batch close actions also close those attempt tabs without leaving orphaned tabs (#1622).
+- **Desktop:** Right-clicking the connection failure page now opens the same tab menu the strip shows for that attempt (the standard tab actions: rename, copy, duplicate, reconnect, disconnect, close), plus a unified "Close All Interrupted Sessions" entry that closes failed connection-attempt tabs right away, then closes disconnected sessions and failed or disconnected remote-desktop views after a confirmation that reports how many targets are affected (#1622).
+
 ## [2.1.8] - 2026-12-23
 
 ### Added
