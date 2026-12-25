@@ -14,6 +14,7 @@ pub(super) enum CredentialSource {
     Unsupported,
 }
 
+#[derive(Clone)]
 pub(super) struct PasswordEndpoint {
     protocol: MobaProtocol,
     host: String,
@@ -22,7 +23,7 @@ pub(super) struct PasswordEndpoint {
 }
 
 impl PasswordEndpoint {
-    fn parse(key: &str) -> Option<Self> {
+    pub(super) fn parse(key: &str) -> Option<Self> {
         let (identity, host) = key.rsplit_once('@')?;
         if host.is_empty() || identity.is_empty() {
             return None;
@@ -64,12 +65,33 @@ impl PasswordEndpoint {
         })
     }
 
+    pub(super) fn username(&self) -> &str {
+        self.username.as_str()
+    }
+
+    pub(super) fn host(&self) -> &str {
+        self.host.as_str()
+    }
+
+    pub(super) fn protocol(&self) -> MobaProtocol {
+        self.protocol
+    }
+
+    pub(super) fn port(&self) -> Option<u16> {
+        self.port
+    }
+
+    /// IPv6 hosts arrive bracketed in MobaXterm's own files, so the brackets are
+    /// noise on both sides of the comparison.
+    pub(super) fn host_matches(&self, session: &MobaSession) -> bool {
+        self.host
+            .trim_matches(['[', ']'])
+            .eq_ignore_ascii_case(session.host.trim_matches(['[', ']']))
+    }
+
     fn matches(&self, session: &MobaSession) -> bool {
         self.protocol == session.protocol
-            && self
-                .host
-                .trim_matches(['[', ']'])
-                .eq_ignore_ascii_case(session.host.trim_matches(['[', ']']))
+            && self.host_matches(session)
             && session.login_reference.as_deref() == Some(self.username.as_str())
             && session.credential_reference.is_none()
             && self.port.is_none_or(|port| port == session.port)
@@ -183,6 +205,7 @@ impl EncryptedCredentials {
                         login: login.into(),
                         username,
                         password,
+                        endpoint: endpoint.cloned(),
                     },
                     source,
                 });

@@ -103,6 +103,7 @@ fn prepare_electerm_import(file: ElectermBookmarksFile) -> AppResult<PreparedJso
         groups,
         passwords: Vec::new(),
         ssh_keys: Vec::new(),
+        credentials: Vec::new(),
         connections,
         notices: Vec::new(),
     })

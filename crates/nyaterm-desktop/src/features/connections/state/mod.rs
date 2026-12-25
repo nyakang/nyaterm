@@ -2,7 +2,6 @@ use rust_i18n::t;
 use std::borrow::Cow;
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -31,9 +30,9 @@ use crate::models::{
     ConnectionEditorCredentialOverlay, ConnectionEditorField, ConnectionEditorForwardingTab,
     ConnectionEditorPasswordSource, ConnectionEditorSelect, ConnectionEditorSshAlgorithmTab,
     ConnectionEditorState, ConnectionGroupEditorMode, ConnectionGroupEditorState,
-    ConnectionImportSource, ConnectionKindTab, ConnectionListContextTarget, ConnectionSortMode,
-    NetworkGroupEditorState, NetworkProxyEditorField, NetworkProxyEditorState, NetworkTab,
-    NetworkTunnelEditorField, NetworkTunnelEditorState,
+    ConnectionKindTab, ConnectionListContextTarget, ConnectionSortMode, NetworkGroupEditorState,
+    NetworkProxyEditorField, NetworkProxyEditorState, NetworkTab, NetworkTunnelEditorField,
+    NetworkTunnelEditorState,
 };
 use nyaterm_ui::{
     NyaInputEvent, NyaInputState, NyaNumberInputEvent, NyaNumberInputOptions, NyaNumberInputState,
@@ -44,6 +43,7 @@ mod editor_logic;
 // Re-exported for the editor runtime, which switches kinds on the app side.
 pub(super) use self::editor_logic::{adopt_serial_device_name, drop_device_name};
 pub(in crate::features) mod import;
+pub(in crate::features) mod import_wizard;
 mod list_logic;
 pub(in crate::features) mod list_model;
 mod network_logic;
@@ -69,7 +69,7 @@ use self::editor_logic::{
     set_connection_editor_ssh_algorithm_tab, set_connection_group_editor_error,
     toggle_connection_editor_agent_allowlist_fingerprint, toggle_connection_editor_flag,
 };
-use self::import::{ConnectionImportState, MobaImportSlot};
+use self::import::ConnectionImportState;
 use self::list_logic::{
     AppliedSearchExpansion, clear_connection_list_runtime_state, clear_selected_connection_ids,
     cycle_connection_sort_mode, remove_connection_list_references, remove_group_list_references,
@@ -2036,77 +2036,6 @@ impl ConnectionFeatureState {
         if self.list.expanded_group_ids != expanded_before {
             self.list.bump_expanded_groups_revision();
         }
-    }
-
-    pub fn import_path_prompt_active(&self) -> bool {
-        self.import.path_prompt_active()
-    }
-
-    pub fn begin_import_path_prompt(&mut self, source: ConnectionImportSource) {
-        self.import.begin_path_prompt(source);
-    }
-
-    pub fn finish_import_path_prompt(&mut self) {
-        self.import.finish_path_prompt();
-    }
-
-    pub(in crate::features) fn mobaxterm_session_path(&self) -> Option<&Path> {
-        self.import.mobaxterm_session_path()
-    }
-
-    pub(in crate::features) fn mobaxterm_passwords_path(&self) -> Option<&Path> {
-        self.import.mobaxterm_passwords_path()
-    }
-
-    pub(in crate::features) fn mobaxterm_import_ready(&self) -> bool {
-        self.import.mobaxterm_import_ready()
-    }
-
-    pub(in crate::features) fn mobaxterm_passwords_missing(&self) -> bool {
-        self.import.mobaxterm_passwords_missing()
-    }
-
-    pub(in crate::features) fn mobaxterm_session_extension_warning(&self) -> bool {
-        self.import.mobaxterm_session_extension_warning()
-    }
-
-    pub(in crate::features) fn mobaxterm_passwords_extension_warning(&self) -> bool {
-        self.import.mobaxterm_passwords_extension_warning()
-    }
-
-    pub(in crate::features) fn mobaxterm_drop_hover(&self) -> Option<MobaImportSlot> {
-        self.import.mobaxterm_drop_hover()
-    }
-
-    pub(in crate::features) fn set_mobaxterm_drop_hover(
-        &mut self,
-        slot: Option<MobaImportSlot>,
-    ) -> bool {
-        self.import.set_mobaxterm_drop_hover(slot)
-    }
-
-    pub(in crate::features) fn set_mobaxterm_file(
-        &mut self,
-        slot: MobaImportSlot,
-        path: PathBuf,
-    ) -> bool {
-        self.import.set_mobaxterm_file(slot, path)
-    }
-
-    pub(in crate::features) fn clear_mobaxterm_slot(&mut self, slot: MobaImportSlot) -> bool {
-        self.import.clear_mobaxterm_slot(slot)
-    }
-
-    pub(in crate::features) fn apply_mobaxterm_drop(
-        &mut self,
-        slot: MobaImportSlot,
-        paths: &[PathBuf],
-    ) -> bool {
-        self.import.apply_mobaxterm_drop(slot, paths)
-    }
-
-    pub(in crate::features) fn cancel_mobaxterm_prompt(&mut self) -> bool {
-        self.import.cancel_mobaxterm_prompt()
     }
 }
 

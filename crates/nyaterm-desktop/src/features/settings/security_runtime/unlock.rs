@@ -35,6 +35,7 @@ fn unlock_title_key(action: Option<&SecurityUnlockAction>) -> &'static str {
         Action::OpenCredentialEditor(Some(_)) => "credentialManager.editorEditTitle",
         Action::ToggleCredentialEnabled(_) => "secretUnlock.toggleCredential",
         Action::RevealCredential(_) => "secretUnlock.viewCredential",
+        Action::CopyCredentialPassword(_) => "secretUnlock.copyPassword",
         Action::DeleteCredential(_) => "secretUnlock.deleteCredential",
     }
 }
@@ -374,6 +375,9 @@ impl NyaTermApp {
             }
             SecurityUnlockAction::RevealCredential(id) => {
                 self.reveal_security_credential_password(id, window, cx);
+            }
+            SecurityUnlockAction::CopyCredentialPassword(id) => {
+                self.copy_security_credential_password(id, window, cx);
             }
             SecurityUnlockAction::DeleteCredential(id) => {
                 self.request_delete_security_credential(id, window, cx);
