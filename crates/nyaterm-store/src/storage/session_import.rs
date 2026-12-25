@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 
 use redb::ReadableDatabase;
 
@@ -118,15 +119,64 @@ pub struct ImportCommitReport {
     pub outcomes: Vec<ImportOutcome>,
 }
 
+/// Build a deterministic, secret-free token for the autofill credential
+/// catalog. Import plans only need to detect visible identity and routing
+/// changes, so encrypted password material is intentionally excluded.
+fn credential_catalog_fingerprint(credentials: &[SavedCredential]) -> u64 {
+    let mut identities = credentials
+        .iter()
+        .map(|credential| {
+            let auth_source = match &credential.auth_source {
+                CredentialAuthSource::Direct => "direct",
+                CredentialAuthSource::Account => "account",
+                CredentialAuthSource::AccountGroup => "account-group",
+                CredentialAuthSource::Unsupported(value) => value.as_str(),
+            };
+            (
+                credential.id.as_str(),
+                credential.name.as_str(),
+                credential.username.as_str(),
+                auth_source,
+                credential.account_id.as_deref().unwrap_or_default(),
+                credential.account_ids.join("\u{1f}"),
+                credential
+                    .username_prompt_regex
+                    .as_deref()
+                    .unwrap_or_default(),
+                credential
+                    .password_prompt_regex
+                    .as_deref()
+                    .unwrap_or_default(),
+                credential.enabled,
+                credential.has_password,
+            )
+        })
+        .collect::<Vec<_>>();
+    identities.sort_by(|left, right| left.0.cmp(right.0));
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    identities.hash(&mut hasher);
+    hasher.finish()
+}
+
 impl ConnectionStore {
     /// Read-only catalog view shared by the duplicate planner and the commit.
     pub fn import_catalog(&self) -> Result<ImportCatalog, StorageError> {
-        Ok(ImportCatalog {
+        Ok(self.load_import_catalog()?.0)
+    }
+
+    /// Load the catalog and the already-redacted credential rows together.
+    /// The commit path needs both, and sharing this read avoids querying the
+    /// credentials table twice before the transaction starts.
+    fn load_import_catalog(&self) -> Result<(ImportCatalog, Vec<SavedCredential>), StorageError> {
+        let credentials = self.list_credentials()?;
+        let catalog = ImportCatalog {
             connections: self.list_connections()?,
             groups: self.list_groups()?,
             passwords: self.list_passwords()?,
             ssh_keys: self.list_ssh_keys()?,
-        })
+            credential_fingerprint: credential_catalog_fingerprint(&credentials),
+        };
+        Ok((catalog, credentials))
     }
 
     pub fn commit_session_import(
@@ -187,7 +237,7 @@ impl ConnectionStore {
             total: count,
         });
 
-        let catalog = self.import_catalog()?;
+        let (catalog, stored_credentials) = self.load_import_catalog()?;
         if let Some(expected) = expected_catalog
             && catalog.fingerprint() != expected
         {
@@ -265,7 +315,7 @@ impl ConnectionStore {
             std::mem::take(&mut prepared.credentials),
             &password_remap,
             &unlinked_ids,
-            &self.list_credentials()?,
+            &stored_credentials,
             &source_accounts,
             &linked_accounts,
         );
@@ -1190,8 +1240,9 @@ mod tests {
     use nyaterm_core::session_import::{SessionImportError, prepare_session_import};
     use nyaterm_core::{
         AiExecutionProfile, ConnectionAuth, ConnectionNetwork, ConnectionPasswordSource,
-        ConnectionType, ConnectionUsernameSource, ImportAction, PreparedSessionConnection,
-        PreparedSessionImport, SavedConnection, SavedPassword,
+        ConnectionType, ConnectionUsernameSource, CredentialAuthSource, ImportAction,
+        PreparedSessionConnection, PreparedSessionImport, SavedConnection, SavedCredential,
+        SavedPassword,
     };
 
     use super::{
@@ -1890,6 +1941,59 @@ mod tests {
             store.commit_session_import_with_plan(prepared, plan, Some(catalog.fingerprint()));
         assert!(matches!(result, Err(StorageError::StaleImportPlan)));
         assert_eq!(store.list_connections().expect("connections").len(), 1);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn credential_catalog_change_rejects_a_stale_import_plan() {
+        let dir = crate::storage::tests::unique_temp_dir("session-import-stale-credential");
+        let store = ConnectionStore::open(&dir).expect("open store");
+        let mut prepared = single_connection(prepared_saved_ssh("source", "Imported", None));
+        prepared.credentials.push(SavedCredential {
+            id: uuid::Uuid::new_v4().to_string(),
+            sort_order: 0,
+            name: "prod-login".to_string(),
+            username: "deploy".to_string(),
+            auth_source: CredentialAuthSource::Direct,
+            account_id: None,
+            account_ids: Vec::new(),
+            password: Some("secret".to_string().into()),
+            username_prompt_regex: None,
+            password_prompt_regex: None,
+            enabled: true,
+            has_password: true,
+        });
+        let catalog = store.import_catalog().expect("catalog");
+        let plan = nyaterm_core::plan_import(&prepared, &catalog);
+        let credential_plan = nyaterm_core::plan_credentials(&prepared, &catalog);
+        let expected = catalog.fingerprint();
+
+        store
+            .save_credential(SavedCredential {
+                id: String::new(),
+                sort_order: 0,
+                name: "created-while-wizard-open".to_string(),
+                username: "deploy".to_string(),
+                auth_source: CredentialAuthSource::Direct,
+                account_id: None,
+                account_ids: Vec::new(),
+                password: Some("other-secret".to_string().into()),
+                username_prompt_regex: None,
+                password_prompt_regex: None,
+                enabled: true,
+                has_password: true,
+            })
+            .expect("save concurrent credential");
+
+        let result = store.commit_import_plan(
+            prepared,
+            plan,
+            Some(credential_plan),
+            Some(expected),
+            &mut |_| {},
+        );
+        assert!(matches!(result, Err(StorageError::StaleImportPlan)));
+        assert_eq!(store.list_connections().expect("connections").len(), 0);
         std::fs::remove_dir_all(dir).ok();
     }
 

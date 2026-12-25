@@ -500,6 +500,7 @@ mod tests {
             groups: Vec::new(),
             passwords,
             ssh_keys,
+            credential_fingerprint: 0,
         }
     }
 
