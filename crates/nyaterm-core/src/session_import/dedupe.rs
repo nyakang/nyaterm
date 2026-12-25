@@ -21,6 +21,9 @@ pub struct ImportCatalog {
     pub groups: Vec<Group>,
     pub passwords: Vec<SavedPassword>,
     pub ssh_keys: Vec<SshKey>,
+    /// A store-provided, secret-free identity hash of saved autofill
+    /// credentials. The core planner does not retain credential secrets.
+    pub credential_fingerprint: u64,
 }
 
 impl ImportCatalog {
@@ -30,6 +33,7 @@ impl ImportCatalog {
             groups: Vec::new(),
             passwords: Vec::new(),
             ssh_keys: Vec::new(),
+            credential_fingerprint: 0,
         }
     }
 
@@ -45,6 +49,7 @@ impl ImportCatalog {
                 .unwrap_or(0),
             password_count: self.passwords.len(),
             ssh_key_count: self.ssh_keys.len(),
+            credential_fingerprint: self.credential_fingerprint,
         }
     }
 }
@@ -55,6 +60,7 @@ pub struct CatalogFingerprint {
     pub latest_connection_update: u64,
     pub password_count: usize,
     pub ssh_key_count: usize,
+    pub credential_fingerprint: u64,
 }
 
 /// Normalized identity of one importable endpoint.
