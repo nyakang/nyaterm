@@ -569,7 +569,7 @@ impl ImportWizard {
         }
     }
 
-    /// A parsed wizard, used by tests and by callers that already have plans.
+    // A parsed wizard, used by tests and by callers that already have plans.
     // ---- step 1: draft -------------------------------------------------
 
     pub(in crate::features) fn select_source(&mut self, source: ConnectionImportSource) {
@@ -633,6 +633,7 @@ impl ImportWizard {
     }
 
     /// Attach a finished parse and move to the session table.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::features) fn attach_parsed(
         &mut self,
         prepared: PreparedSessionImport,
@@ -1152,7 +1153,7 @@ impl ImportWizard {
                 &[
                     &row.name,
                     row.username.as_deref().unwrap_or_default(),
-                    row.kind.label().as_ref(),
+                    row.kind.label(),
                 ],
                 self.query.as_str(),
             )
@@ -1652,14 +1653,11 @@ impl ImportWizard {
         let rows = self.autofill_rows().to_vec();
         match scope {
             BulkScope::All => rows.iter().map(|row| row.index).collect(),
-            BulkScope::Filtered => {
-                let visible = rows
-                    .iter()
-                    .filter(|row| self.autofill_visible(row))
-                    .map(|row| row.index)
-                    .collect::<Vec<_>>();
-                visible
-            }
+            BulkScope::Filtered => rows
+                .iter()
+                .filter(|row| self.autofill_visible(row))
+                .map(|row| row.index)
+                .collect::<Vec<_>>(),
             // "Selected" means the rows the import will write, which for these
             // credentials is exactly the ones not switched off.
             BulkScope::Selected => rows
@@ -2155,7 +2153,7 @@ impl ImportWizard {
             prepared,
             self.plan.clone()?,
             self.credentials.clone()?,
-            self.expected.clone()?,
+            self.expected?,
         ))
     }
 
