@@ -20,8 +20,7 @@ use crate::theme::ThemePalette;
 
 use super::rows::toolbar_button;
 
-/// Height of every virtualized table line so rows align across steps.
-
+// Height of every virtualized table line so rows align across steps.
 const SEARCH_ID: &str = "import-wizard.search";
 
 /// Values the bulk toolbars need, taken in one mutable pass over the wizard so
