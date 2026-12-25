@@ -74,6 +74,7 @@ pub(in crate::features) struct TabActionAvailability {
     pub close_tab: bool,
     pub close_inactive: bool,
     pub close_right: bool,
+    pub close_interrupted: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +95,7 @@ pub(in crate::features) struct TabActionPolicyInput {
     pub locked: bool,
     pub tab_count: usize,
     pub tab_index: Option<usize>,
+    pub has_interrupted_sessions: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,6 +159,7 @@ impl TabActionPolicy {
             close_right: input
                 .tab_index
                 .is_some_and(|index| index + 1 < input.tab_count),
+            close_interrupted: input.has_interrupted_sessions,
         };
         Self {
             support,
@@ -210,6 +213,7 @@ mod tests {
             locked: false,
             tab_count: 1,
             tab_index: Some(0),
+            has_interrupted_sessions: false,
         }
     }
 
@@ -421,5 +425,29 @@ mod tests {
                 assert!(!policy.availability.android_screen);
             }
         }
+    }
+
+    #[test]
+    fn close_interrupted_follows_interrupted_state() {
+        // #1622 B2: the unified entry enables exactly when interrupted state
+        // exists, independent of the anchored tab's strip position.
+        let mut base = input(TabSessionCapability::Ssh);
+        assert!(
+            !TabActionPolicy::from_input(base)
+                .availability
+                .close_interrupted
+        );
+        base.has_interrupted_sessions = true;
+        assert!(
+            TabActionPolicy::from_input(base)
+                .availability
+                .close_interrupted
+        );
+        base.locked = true;
+        assert!(
+            TabActionPolicy::from_input(base)
+                .availability
+                .close_interrupted
+        );
     }
 }
