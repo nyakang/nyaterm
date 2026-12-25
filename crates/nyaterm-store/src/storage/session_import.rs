@@ -223,9 +223,6 @@ impl ConnectionStore {
         let mut summary = ImportCommitSummary::default();
         let mut outcomes = Vec::new();
         let count = prepared.connections.len();
-        if count == 0 {
-            return Ok(ImportCommitReport { summary, outcomes });
-        }
         if plan.entries.len() != count {
             return Err(StorageError::InvalidData(
                 "import plan does not match the prepared connections".to_string(),

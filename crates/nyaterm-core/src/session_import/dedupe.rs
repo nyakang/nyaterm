@@ -6,6 +6,7 @@
 //! duplicate resolution inside a single transaction.
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 use crate::{
     ConnectionAuth, ConnectionType, Group, PreparedSessionConnection, PreparedSessionImport,
@@ -39,6 +40,25 @@ impl ImportCatalog {
 
     /// Cheap optimistic-concurrency token: counts plus the newest update stamp.
     pub fn fingerprint(&self) -> CatalogFingerprint {
+        // Counts and timestamps are useful fast paths, but they are not
+        // sufficient when two edits happen within one millisecond. Include a
+        // deterministic digest of the non-secret catalog records so a plan
+        // cannot silently survive a same-timestamp edit or a group change.
+        let mut connections = self
+            .connections
+            .iter()
+            .filter_map(|connection| serde_json::to_string(connection).ok())
+            .collect::<Vec<_>>();
+        connections.sort();
+        let mut groups = self
+            .groups
+            .iter()
+            .filter_map(|group| serde_json::to_string(group).ok())
+            .collect::<Vec<_>>();
+        groups.sort();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        connections.hash(&mut hasher);
+        groups.hash(&mut hasher);
         CatalogFingerprint {
             connection_count: self.connections.len(),
             latest_connection_update: self
@@ -50,6 +70,14 @@ impl ImportCatalog {
             password_count: self.passwords.len(),
             ssh_key_count: self.ssh_keys.len(),
             credential_fingerprint: self.credential_fingerprint,
+            group_count: self.groups.len(),
+            latest_group_update: self
+                .groups
+                .iter()
+                .filter_map(|group| group.updated_at_ms)
+                .max()
+                .unwrap_or(0),
+            catalog_digest: hasher.finish(),
         }
     }
 }
@@ -61,6 +89,9 @@ pub struct CatalogFingerprint {
     pub password_count: usize,
     pub ssh_key_count: usize,
     pub credential_fingerprint: u64,
+    pub group_count: usize,
+    pub latest_group_update: u64,
+    pub catalog_digest: u64,
 }
 
 /// Normalized identity of one importable endpoint.
