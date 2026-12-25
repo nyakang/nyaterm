@@ -101,8 +101,8 @@ pub use popover::{NyaPopover, NyaPopoverAlign, NyaPopoverGroup, NyaPopoverPlacem
 pub use root::{NyaRoot, NyaWindowHandle, init_components, nya_root, set_nya_root_transparent};
 pub use selectable_text::NyaSelectableText;
 pub use selection::{
-    NyaCheckbox, NyaRadioGroup, NyaSelect, NyaSelectEvent, NyaSelectOption, NyaSelectState,
-    NyaSwitch,
+    NyaCheckbox, NyaRadioGroup, NyaSelect, NyaSelectEvent, NyaSelectGroup, NyaSelectOption,
+    NyaSelectState, NyaSwitch,
 };
 pub use settings::{NyaSettingsLayout, NyaSettingsNavGroup, NyaSettingsNavItem};
 pub use sizing::NYA_FORM_CONTROL_HEIGHT_PX;

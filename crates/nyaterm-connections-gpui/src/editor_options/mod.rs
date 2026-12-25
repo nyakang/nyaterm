@@ -9,6 +9,7 @@ pub struct ConnectionEditorChoice {
     pub label: String,
     pub search_text: Option<String>,
     pub subtitle: Option<String>,
+    pub group_id: Option<String>,
     pub selected: bool,
     pub disabled: bool,
 }
@@ -20,9 +21,15 @@ impl ConnectionEditorChoice {
             label: label.into(),
             search_text: None,
             subtitle: None,
+            group_id: None,
             selected,
             disabled: false,
         }
+    }
+
+    pub fn group_id(mut self, group_id: Option<String>) -> Self {
+        self.group_id = group_id;
+        self
     }
 
     pub fn search_text(mut self, search_text: impl Into<String>) -> Self {
