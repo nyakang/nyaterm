@@ -859,6 +859,7 @@ pub(crate) fn apply(host_pointer: usize, command: BrowserCommand) {
                         crate::protocol::capability::CERTIFICATE_EXCEPTION.into(),
                         crate::protocol::capability::FOCUS_RELEASE.into(),
                         crate::protocol::capability::ACCELERATOR_POLICY.into(),
+                        crate::protocol::capability::LOGIN_FILL.into(),
                     ],
                     scale_milli,
                 });
@@ -897,14 +898,16 @@ pub(crate) fn apply(host_pointer: usize, command: BrowserCommand) {
                 *shared.credentials.lock().unwrap() = Some((zeroize::Zeroizing::new(username), zeroize::Zeroizing::new(password)))
                     .filter(|(user, secret)| !user.is_empty() || !secret.is_empty());
             }
-            BrowserCommand::FillLogin { token, .. } => {
-                // This host does not advertise `capability::LOGIN_FILL` yet, so
-                // the application keeps its control disabled and never sends
-                // this. Answering keeps a mismatched pairing harmless.
-                shared.events.push(BrowserEvent::LoginFillFailed {
-                    token,
-                    code: "script_error".to_string(),
-                });
+            BrowserCommand::FillLogin {
+                token,
+                username,
+                password,
+                submit,
+            } => {
+                // The secret lives in the script string and is wiped with it.
+                let username = zeroize::Zeroizing::new(username);
+                let password = zeroize::Zeroizing::new(password);
+                unsafe { perform_fill_login(host, token, &username, &password, submit) }
             }
             BrowserCommand::Find {
                 query,
@@ -975,6 +978,49 @@ unsafe fn perform_find(host: &MainHost, query: &str, forward: bool, match_case: 
     unsafe {
         host.webview
             .findString_withConfiguration_completionHandler(&query, Some(&config), &block);
+    }
+}
+
+/// Runs the one-shot login script in the page's main frame.
+///
+/// `evaluateJavaScript` runs in the main frame only, which is the frame the
+/// application shows, and the completion handler is the only channel back: the
+/// page never learns that a helper exists, so it cannot ask for the secret.
+unsafe fn perform_fill_login(
+    host: &MainHost,
+    token: u64,
+    username: &str,
+    password: &str,
+    submit: bool,
+) {
+    let script =
+        nyaterm_native_protocol::browser::fill::fill_login_script(username, password, submit);
+    // The secret lives in this string until WebKit has copied it.
+    let script = zeroize::Zeroizing::new(script);
+    let events = host.shared.events.clone();
+    let block = block2::RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
+        let report = if error.is_null() && !result.is_null() {
+            // A script that returns a string hands back an NSString; anything
+            // else reads as text that `parse` will refuse.
+            let text = unsafe { &*(result as *const NSString) }.to_string();
+            nyaterm_native_protocol::browser::fill::FillReport::parse(&text)
+        } else {
+            nyaterm_native_protocol::browser::fill::FillReport::failed("script_error")
+        };
+        match report.error {
+            Some(code) => events.push(BrowserEvent::LoginFillFailed { token, code }),
+            None => events.push(BrowserEvent::LoginFilled {
+                token,
+                filled_username: report.filled_username,
+                filled_password: report.filled_password,
+                submitted: report.submitted,
+            }),
+        }
+    });
+    let source = NSString::from_str(script.as_str());
+    unsafe {
+        host.webview
+            .evaluateJavaScript_completionHandler(&source, Some(&block));
     }
 }
 
