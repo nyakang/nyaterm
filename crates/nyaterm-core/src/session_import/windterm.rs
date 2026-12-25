@@ -30,6 +30,14 @@ const PBKDF2_ITERATIONS: u32 = 100_000;
 const ONE_KEYS_CONFIG_FILE: &str = "onekeys.config";
 struct WindtermCrypto(Zeroizing<[u8; 48]>);
 
+struct InlineSessionLoginContext<'a> {
+    crypto: &'a ProfileCrypto,
+    source_path: Option<&'a Path>,
+    session_index: usize,
+    key_ids: &'a mut HashMap<PathBuf, Vec<usize>>,
+    prepared: &'a mut PreparedSessionImport,
+}
+
 enum ProfileCrypto {
     Ready {
         primary: WindtermCrypto,
@@ -507,22 +515,18 @@ fn inline_session_login(
     entry: &WindtermSession,
     host: &str,
     target_username: &str,
-    crypto: &ProfileCrypto,
-    source_path: Option<&Path>,
-    session_index: usize,
-    key_ids: &mut HashMap<PathBuf, Vec<usize>>,
-    prepared: &mut PreparedSessionImport,
+    context: InlineSessionLoginContext<'_>,
 ) -> (String, ConnectionAuth) {
     let parsed_auto_login = match &entry.auto_login {
         AutoLoginSource::Missing => Ok(AutoLogin::default()),
-        AutoLoginSource::Text(raw) => parse_auto_login(Some(raw), crypto),
+        AutoLoginSource::Text(raw) => parse_auto_login(Some(raw), context.crypto),
         AutoLoginSource::Unreadable => Err(SessionImportWarningKind::UnreadableAutoLogin),
     };
     let auto_login = match parsed_auto_login {
         Ok(payload) => payload,
         Err(kind) => {
-            prepared.warnings.push(SessionImportWarning {
-                session_index,
+            context.prepared.warnings.push(SessionImportWarning {
+                session_index: context.session_index,
                 kind,
             });
             AutoLogin::default()
@@ -542,10 +546,10 @@ fn inline_session_login(
         let key_id = import_key(
             auto_login.public_key,
             entry.identity_path.as_deref(),
-            source_path,
+            context.source_path,
             normalized(entry.label.as_deref()).unwrap_or(host),
-            &mut prepared.ssh_keys,
-            key_ids,
+            &mut context.prepared.ssh_keys,
+            context.key_ids,
         );
         match key_id {
             Ok(Some(key_id)) => ConnectionAuth {
@@ -555,8 +559,8 @@ fn inline_session_login(
             },
             result => {
                 if result.is_err() {
-                    prepared.warnings.push(SessionImportWarning {
-                        session_index,
+                    context.prepared.warnings.push(SessionImportWarning {
+                        session_index: context.session_index,
                         kind: SessionImportWarningKind::UnreadablePrivateKey,
                     });
                 }
@@ -762,11 +766,13 @@ fn parse_content_full(
                         &entry,
                         &host,
                         &target_username,
-                        crypto,
-                        source_path,
-                        session_index,
-                        &mut key_ids,
-                        &mut prepared,
+                        InlineSessionLoginContext {
+                            crypto,
+                            source_path,
+                            session_index,
+                            key_ids: &mut key_ids,
+                            prepared: &mut prepared,
+                        },
                     ),
                 }
             }
@@ -791,11 +797,13 @@ fn parse_content_full(
                 &entry,
                 &host,
                 &target_username,
-                crypto,
-                source_path,
-                session_index,
-                &mut key_ids,
-                &mut prepared,
+                InlineSessionLoginContext {
+                    crypto,
+                    source_path,
+                    session_index,
+                    key_ids: &mut key_ids,
+                    prepared: &mut prepared,
+                },
             ),
         };
         let group_path = windterm_group_path(entry.group.as_deref());

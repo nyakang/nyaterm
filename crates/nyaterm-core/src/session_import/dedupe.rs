@@ -823,7 +823,7 @@ pub fn merge_connection(existing: &SavedConnection, imported: &SavedConnection) 
         merged.ssh_algorithms = imported.ssh_algorithms.clone();
     }
     if merged.terminal_type.is_none() {
-        merged.terminal_type = imported.terminal_type.clone();
+        merged.terminal_type = imported.terminal_type;
     }
     if merged.asset.is_none() {
         merged.asset = imported.asset.clone();
