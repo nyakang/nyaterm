@@ -67,6 +67,7 @@ impl GroupedSelect {
 struct GroupTree {
     groups: Vec<NyaSelectGroup>,
     paths: Vec<String>,
+    normalized_paths: Vec<String>,
     parents: Vec<Option<usize>>,
     by_id: HashMap<String, usize>,
     collapsed: HashSet<String>,
@@ -91,6 +92,7 @@ impl GroupTree {
             ancestors.push(index);
         }
         Self {
+            normalized_paths: paths.iter().map(|path| path.to_lowercase()).collect(),
             groups,
             paths,
             parents,
@@ -108,22 +110,15 @@ impl GroupTree {
         let mut root = Vec::new();
         let mut children = vec![Vec::new(); self.groups.len()];
         let matched_groups: Vec<_> = self
-            .paths
+            .normalized_paths
             .iter()
-            .map(|path| !query.is_empty() && path.to_lowercase().contains(query))
+            .map(|path| !query.is_empty() && path.contains(query))
             .collect();
         for (index, option) in options.iter().enumerate() {
             let group = self.group(option);
             if !query.is_empty()
                 && !group.is_some_and(|i| matched_groups[i])
-                && ![
-                    Some(option.label.as_ref()),
-                    option.subtitle.as_deref(),
-                    option.search_text.as_deref(),
-                ]
-                .into_iter()
-                .flatten()
-                .any(|text| text.to_lowercase().contains(query))
+                && !option.matches_query(query)
             {
                 continue;
             }
@@ -587,7 +582,6 @@ impl Menu {
             }
         };
         let target = picker.row_target(self.rows[index], &select.options);
-        let active = index == self.cursor;
         let state = state.clone();
         div()
             .id(target.clone())
@@ -597,7 +591,10 @@ impl Menu {
             // not separate accessibility nodes. Keep the complete path and
             // endpoint in one announcement for both folders and candidates.
             .aria_label(detail.clone())
-            .aria_selected(active)
+            // `aria-selected` describes the value currently chosen in the
+            // control. Keyboard focus is represented by the highlighted row
+            // and must not be announced as a selection change.
+            .aria_selected(selected)
             .aria_disabled(disabled)
             .aria_level(depth + 1)
             .w_full()
@@ -926,7 +923,9 @@ mod tests {
         visual.update(|window, cx| {
             let tree = window.last_a11y_tree_update().unwrap();
             let row = tree.nodes.iter().find(|(id, _)| *id == second).unwrap();
-            assert_eq!(row.1.is_selected(), Some(true));
+            // Keyboard navigation highlights the row but does not change the
+            // selected value exposed to assistive technology.
+            assert_eq!(row.1.is_selected(), Some(false));
             assert_eq!(select.read(cx).selected_value(), Some("none"));
             assert!(
                 tree.nodes
