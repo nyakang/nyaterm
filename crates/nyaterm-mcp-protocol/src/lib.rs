@@ -1213,10 +1213,21 @@ pub fn tool_input_schema(name: &str) -> Result<Value, ToolContractError> {
         _ => return contract_error(name, "unknown NyaTerm MCP tool"),
     };
     if supports_connection_target(name) {
-        result["not"] = serde_json::json!({"required": ["target", "sessionId"]});
-        if name != tool::TERMINAL_START {
-            result["anyOf"] =
-                serde_json::json!([{"required":["target"]},{"required":["sessionId"]}]);
+        // Cross-field target/sessionId rules stay in validate_tool_arguments.
+        // Strict providers such as xAI/Grok reject root-level anyOf/oneOf/not
+        // combinators on tool parameters, so the advertised root remains a
+        // plain object and the field descriptions carry the usage guidance.
+        if let Some(properties) = result.get_mut("properties").and_then(Value::as_object_mut) {
+            if let Some(target) = properties.get_mut("target") {
+                target["description"] = serde_json::json!(
+                    "Saved connection or session target. Provide either target or sessionId, not both."
+                );
+            }
+            if let Some(session_id) = properties.get_mut("sessionId") {
+                session_id["description"] = serde_json::json!(
+                    "Existing NyaTerm session id. Provide either target or sessionId, not both."
+                );
+            }
         }
     }
     Ok(result)
@@ -1239,8 +1250,6 @@ pub fn tool_input_schema_for_features(
             .as_object_mut()
             .unwrap()
             .remove("target");
-        result.as_object_mut().unwrap().remove("not");
-        result.as_object_mut().unwrap().remove("anyOf");
         if name != tool::TERMINAL_START {
             let required = result
                 .as_object_mut()
@@ -1613,6 +1622,8 @@ mod connection_target_tests {
         );
         let new = tool_input_schema_for_features(tool::SFTP_LIST, true).unwrap();
         assert!(new["properties"].get("target").is_some());
+        assert!(new.get("anyOf").is_none());
+        assert!(new.get("not").is_none());
         let old = terminal_job_result_schema_for_features(tool::TERMINAL_START, false).unwrap();
         assert!(old.get("anyOf").is_none());
         let new = terminal_job_result_schema_for_features(tool::TERMINAL_START, true).unwrap();
