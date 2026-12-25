@@ -1127,8 +1127,14 @@ pub fn replace_connection(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{AiExecutionProfile, ConnectionType, SavedConnection};
+    use super::{
+        DuplicateConfidence, ImportAction, ImportCatalog, identity_of, merge_connection,
+        normalize_url, plan_import, replace_connection,
+    };
+    use crate::{
+        AiExecutionProfile, ConnectionType, PreparedSessionConnection, PreparedSessionImport,
+        SavedConnection,
+    };
 
     fn ssh(host: &str, port: u16, username: &str) -> ConnectionType {
         ConnectionType::Ssh {
