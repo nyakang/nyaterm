@@ -7,7 +7,7 @@ mod registry;
 mod resolution;
 
 pub(crate) use actions::{
-    CloseTab, CopySelectedConnections, DownloadFiles, DuplicateSession,
+    BrowserFillCredentials, CloseTab, CopySelectedConnections, DownloadFiles, DuplicateSession,
     DuplicateSessionWithCommand, LockScreen, ManageSyncGroups, MultiplexSsh,
     MultiplexSshWithCommand, NewLocalTerminal, NewSession, NextTab, NextTerminalGroup, OpenChat,
     OpenLayoutMenu, OpenNewSessionMenu, OpenSettings, PreviousTab, PreviousTerminalGroup,
