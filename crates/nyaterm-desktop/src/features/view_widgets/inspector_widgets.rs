@@ -25,6 +25,7 @@ pub(in crate::features) fn tab_menu_icon(id: &str) -> Option<&'static str> {
         "tab-ctx-window-flat" => Some("icons/menu/fit.svg"),
         "tab-ctx-close" => Some("icons/window/close.svg"),
         "tab-ctx-close-all" => Some("icons/menu/close-fullscreen.svg"),
+        "tab-ctx-close-interrupted" => Some("icons/session/unplug.svg"),
         "tab-ctx-close-others" => Some("icons/menu/circle-dot-filled.svg"),
         "tab-ctx-close-right" => Some("icons/menu/arrow-bar-to-right.svg"),
         "tab-ctx-info" => Some("icons/menu/info.svg"),

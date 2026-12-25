@@ -39,8 +39,19 @@ impl NyaTermApp {
         let session = self.tab_action_session_capability(session_id)?;
         let is_busy = self.session.session_is_busy(session_id);
         let is_disconnected = self.session.is_disconnected(session_id);
-        let tab_sessions = self.ordered_tab_sessions();
-        let tab_index = tab_sessions.iter().position(|tab| tab.id == tab_root_id);
+        // A failed or pending connection attempt occupies a real slot in the tab
+        // strip, so batch-close enablement must follow strip positions rather
+        // than the real-session list alone (#1622). The strip the user sees is
+        // the tab's own terminal group, so resolve that group first (R1).
+        let group = self.shell.terminal_group_for_tab(tab_root_id);
+        let strip = self.session_strip_tabs(&group);
+        let tab_index = strip.iter().position(|tab| {
+            matches!(
+                &tab.id,
+                crate::features::shell::session_tabs::SessionStripTabId::Workspace(id)
+                    if id.layout_key() == tab_root_id
+            )
+        });
         let terminal_available = session.supports_terminal_actions()
             && self.terminal.session_output(session_id).is_some();
 
@@ -57,8 +68,11 @@ impl NyaTermApp {
             // the AI submenu visible while its actions remain disabled.
             terminal_available,
             locked: self.tab_tree_is_locked(tab_root_id),
-            tab_count: tab_sessions.len(),
+            tab_count: strip.len(),
             tab_index,
+            // The unified interrupted-sessions entry is a global condition,
+            // independent of the anchored tab's strip position (#1622 B2).
+            has_interrupted_sessions: self.has_interrupted_sessions(),
         });
         policy.availability.android_screen &= self
             .android_config_for_session(session_id)
