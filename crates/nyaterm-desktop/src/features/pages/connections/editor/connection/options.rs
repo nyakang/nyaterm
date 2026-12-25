@@ -4,9 +4,7 @@ use crate::features::pages::connections::list::ConnectionEditorChoice;
 use nyaterm_connections_gpui::editor_options::catalog::{
     self, AccountOption, JumpHostOption, OtpOption, ProxyOption, SerialPortOption, SshKeyOption,
 };
-use nyaterm_core::{
-    ConnectionType, Group, OtpEntry, ProxyConfig, SavedConnection, SavedPassword, SshKey,
-};
+use nyaterm_core::{ConnectionType, OtpEntry, ProxyConfig, SavedConnection, SavedPassword, SshKey};
 
 pub(in crate::features) use nyaterm_connections_gpui::editor_options::protocol::{
     backspace_choices, baud_rate_choices, browser_open_mode_choices, data_bits_choices,
@@ -127,6 +125,7 @@ pub(in crate::features) fn proxy_choices(
             .collect::<Vec<_>>()
             .join(" ");
             ProxyOption {
+                group_id: proxy.group_id.clone(),
                 id: proxy.id.clone(),
                 name: proxy.name.clone(),
                 subtitle,
@@ -138,7 +137,6 @@ pub(in crate::features) fn proxy_choices(
 }
 pub(in crate::features) fn proxy_jump_choices(
     connections: &[SavedConnection],
-    groups: &[Group],
     current_id: Option<&str>,
     selected: Option<&str>,
 ) -> Vec<ConnectionEditorChoice> {
@@ -165,11 +163,7 @@ pub(in crate::features) fn proxy_jump_choices(
                 host: host.clone(),
                 port: *port,
                 username: username.clone(),
-                group_path: connection
-                    .group_id
-                    .as_deref()
-                    .and_then(|id| super::connection_group_path_label(groups, id))
-                    .unwrap_or_default(),
+                group_id: connection.group_id.clone(),
             }
         })
         .collect::<Vec<_>>();
@@ -212,8 +206,42 @@ mod tests {
 
     use nyaterm_transport::SerialPortInfo;
 
-    use super::{editor_serial_port_choices, serial_port_choices};
+    use super::{
+        editor_serial_port_choices, proxy_choices, proxy_jump_choices, serial_port_choices,
+    };
     use crate::models::SERIAL_PORT_ASK_AT_CONNECT;
+    use nyaterm_core::{ProxyConfig, SavedConnection};
+
+    #[test]
+    fn network_choices_preserve_group_ids_and_exclude_cyclic_jump_hosts() {
+        let proxy: ProxyConfig = serde_json::from_value(serde_json::json!({
+            "id": "proxy", "name": "Office", "group_id": "network",
+            "protocol": "socks5", "host": "office.example", "port": 1080
+        }))
+        .unwrap();
+        let choices = proxy_choices(&[proxy], Some("proxy"));
+        assert!(choices[1].selected);
+        assert_eq!(choices[1].group_id.as_deref(), Some("network"));
+        assert_eq!(
+            choices[1].subtitle.as_deref(),
+            Some("SOCKS5 office.example:1080")
+        );
+
+        let connections: Vec<SavedConnection> = serde_json::from_value(serde_json::json!([
+            {"id":"target", "name":"Target", "type":"ssh", "host":"target.example"},
+            {"id":"cycle", "name":"Loop", "type":"ssh", "host":"loop.example", "network":{"proxy_jump_id":"target"}},
+            {"id":"jump", "name":"Gateway", "type":"ssh", "host":"jump.example", "port":2222, "username":"ops", "group_id":"servers"}
+        ])).unwrap();
+        let choices = proxy_jump_choices(&connections, Some("target"), Some("jump"));
+        assert_eq!(choices.len(), 2);
+        assert!(choices[0].value.is_none());
+        assert!(choices[1].selected);
+        assert_eq!(choices[1].group_id.as_deref(), Some("servers"));
+        assert_eq!(
+            choices[1].subtitle.as_deref(),
+            Some("ops@jump.example:2222")
+        );
+    }
 
     fn port(name: &str) -> SerialPortInfo {
         SerialPortInfo {
