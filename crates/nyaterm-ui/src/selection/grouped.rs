@@ -327,6 +327,35 @@ impl NyaSelectState {
         cx.notify();
     }
 
+    fn set_folder_expanded(
+        &mut self,
+        index: usize,
+        target: &str,
+        expanded: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(picker) = self.grouped.as_ref() else {
+            return;
+        };
+        let Some(menu) = picker.menu.as_ref() else {
+            return;
+        };
+        let Some(Row::Folder(folder)) = menu.rows.get(index) else {
+            return;
+        };
+        // Expand/Collapse requests are idempotent; Click and Enter toggle.
+        if !menu.searching
+            && picker
+                .tree
+                .collapsed
+                .contains(&picker.tree.groups[*folder].id)
+                == expanded
+        {
+            self.activate(index, Some(target), window, cx);
+        }
+    }
+
     pub(super) fn render_grouped(
         &self,
         picker: &GroupedSelect,
@@ -506,7 +535,14 @@ impl Menu {
                         )
                     })
                     .when(!self.rows.is_empty(), |el| {
-                        el.child(list).vertical_scrollbar(&self.scroll)
+                        el.child(
+                            div()
+                                .id("grouped-tree")
+                                .role(gpui::Role::Tree)
+                                .size_full()
+                                .child(list),
+                        )
+                        .vertical_scrollbar(&self.scroll)
                     }),
             )
             .into_any_element()
@@ -551,10 +587,19 @@ impl Menu {
             }
         };
         let target = picker.row_target(self.rows[index], &select.options);
+        let active = index == self.cursor;
         let state = state.clone();
         div()
             .id(target.clone())
             .debug_selector(move || format!("grouped-row-{index}"))
+            .role(gpui::Role::TreeItem)
+            // The row text is rendered by descendants that are intentionally
+            // not separate accessibility nodes. Keep the complete path and
+            // endpoint in one announcement for both folders and candidates.
+            .aria_label(detail.clone())
+            .aria_selected(active)
+            .aria_disabled(disabled)
+            .aria_level(depth + 1)
             .w_full()
             .h(height)
             .flex()
@@ -566,8 +611,36 @@ impl Menu {
             .text_size(UI_BODY_REMS)
             .when(index == self.cursor, |el| el.bg(theme.list_active))
             .when(!disabled, |el| {
+                let mut el = el;
+                if matches!(self.rows[index], Row::Folder(_)) {
+                    for (action, expanded) in [
+                        (gpui::AccessibleAction::Expand, true),
+                        (gpui::AccessibleAction::Collapse, false),
+                    ] {
+                        let owner = state.clone();
+                        let action_target = target.clone();
+                        el = el.on_a11y_action(action, move |_, window, cx| {
+                            owner.update(cx, |this, cx| {
+                                this.set_folder_expanded(
+                                    index,
+                                    &action_target,
+                                    expanded,
+                                    window,
+                                    cx,
+                                )
+                            })
+                        });
+                    }
+                }
+                let owner = state.clone();
+                let action_target = target.clone();
                 el.cursor_pointer()
                     .hover(|el| el.bg(theme.list_hover))
+                    .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                        owner.update(cx, |this, cx| {
+                            this.activate(index, Some(&action_target), window, cx)
+                        })
+                    })
                     .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
                         cx.stop_propagation();
@@ -582,23 +655,24 @@ impl Menu {
             .map(|el| match self.rows[index] {
                 Row::Folder(i) => {
                     let closed = !self.searching && picker.collapsed.contains(&picker.groups[i].id);
-                    el.child(
-                        svg()
-                            .path(if closed {
-                                "icons/menu/chevron-right.svg"
-                            } else {
-                                "icons/chevron-down.svg"
-                            })
-                            .size(px(13.))
-                            .text_color(muted),
-                    )
-                    .child(
-                        svg()
-                            .path("icons/conn/folder.svg")
-                            .size(px(16.))
-                            .text_color(muted),
-                    )
-                    .font_weight(gpui::FontWeight::MEDIUM)
+                    el.aria_expanded(!closed)
+                        .child(
+                            svg()
+                                .path(if closed {
+                                    "icons/menu/chevron-right.svg"
+                                } else {
+                                    "icons/chevron-down.svg"
+                                })
+                                .size(px(13.))
+                                .text_color(muted),
+                        )
+                        .child(
+                            svg()
+                                .path("icons/conn/folder.svg")
+                                .size(px(16.))
+                                .text_color(muted),
+                        )
+                        .font_weight(gpui::FontWeight::MEDIUM)
                 }
                 Row::Item(_) => el.when(disabled, |el| el.opacity(0.5)),
             })
@@ -654,7 +728,30 @@ impl GroupTree {
 #[cfg(test)]
 mod tests {
     use super::{GroupTree, NyaSelectGroup, NyaSelectOption, NyaSelectState, Row};
-    use gpui::{TestAppContext, point, px};
+    use gpui::accesskit::{ActionRequest, NodeId, TreeId};
+    use gpui::{AccessibleAction, Role, TestAppContext, VisualTestContext, point, px};
+
+    fn accessible_row(visual: &mut VisualTestContext, label: &str) -> NodeId {
+        visual.update(|window, _| {
+            window
+                .last_a11y_tree_update()
+                .expect("accessibility tree")
+                .nodes
+                .iter()
+                .find(|(_, node)| node.role() == Role::TreeItem && node.label() == Some(label))
+                .map(|(id, _)| *id)
+                .expect("accessible row")
+        })
+    }
+
+    fn accessible_action(visual: &mut VisualTestContext, target: NodeId, action: AccessibleAction) {
+        visual.simulate_accessibility_action(ActionRequest {
+            action,
+            target_tree: TreeId::ROOT,
+            target_node: target,
+            data: None,
+        });
+    }
 
     fn groups() -> Vec<NyaSelectGroup> {
         vec![
@@ -773,6 +870,80 @@ mod tests {
         visual.update(|window, cx| {
             assert!(select.read(cx).is_focused(window, cx));
             assert!(select.read(cx).grouped.as_ref().unwrap().menu.is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn grouped_select_exposes_candidates_to_accessibility(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (select, visual) = cx.add_window_view(|_, cx| {
+            let mut select = NyaSelectState::new(cx, options(), Some("none".into()));
+            select.set_groups(groups(), cx);
+            select
+        });
+        assert!(visual.activate_accessibility());
+        visual.run_until_parked();
+        visual.simulate_click(point(px(12.), px(12.)), Default::default());
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            let tree = window.last_a11y_tree_update().expect("accessibility tree");
+            let options = tree
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.role() == gpui::Role::TreeItem)
+                .map(|(_, node)| (node.label(), node.is_selected()))
+                .collect::<Vec<_>>();
+            assert!(options.iter().any(|(label, _)| {
+                *label == Some("Gateway\nProduction / Tokyo\nadmin@one:2222")
+            }));
+            assert!(
+                options
+                    .iter()
+                    .any(|(label, selected)| *label == Some("None") && *selected == Some(true))
+            );
+            assert!(select.read(cx).is_menu_focused(window, cx));
+        });
+        let production = accessible_row(visual, "Production");
+        for _ in 0..2 {
+            accessible_action(visual, production, AccessibleAction::Collapse);
+            visual.update(|window, cx| {
+                let tree = window.last_a11y_tree_update().unwrap();
+                let folder = tree.nodes.iter().find(|(id, _)| *id == production).unwrap();
+                assert_eq!(folder.1.is_expanded(), Some(false));
+                assert!(!tree.nodes.iter().any(|(_, node)| {
+                    node.label() == Some("Gateway\nProduction / Tokyo\nadmin@one:2222")
+                }));
+                assert!(select.read(cx).is_menu_focused(window, cx));
+            });
+        }
+        accessible_action(visual, production, AccessibleAction::Expand);
+        accessible_action(visual, production, AccessibleAction::Expand);
+        accessible_row(visual, "Gateway\nProduction / Tokyo\nadmin@one:2222");
+
+        visual.simulate_keystrokes("g a t e down");
+        visual.run_until_parked();
+        let second = accessible_row(visual, "Gateway\nTokyo\nroot@two:22");
+        visual.update(|window, cx| {
+            let tree = window.last_a11y_tree_update().unwrap();
+            let row = tree.nodes.iter().find(|(id, _)| *id == second).unwrap();
+            assert_eq!(row.1.is_selected(), Some(true));
+            assert_eq!(select.read(cx).selected_value(), Some("none"));
+            assert!(
+                tree.nodes
+                    .iter()
+                    .filter(|(_, node)| {
+                        node.role() == Role::TreeItem && node.is_expanded().is_some()
+                    })
+                    .all(|(_, node)| {
+                        node.is_disabled() && !node.supports_action(AccessibleAction::Click)
+                    })
+            );
+        });
+        accessible_action(visual, second, AccessibleAction::Click);
+        visual.update(|window, cx| {
+            assert_eq!(select.read(cx).selected_value(), Some("second"));
+            assert!(select.read(cx).is_focused(window, cx));
+            assert!(!select.read(cx).is_menu_focused(window, cx));
         });
     }
 }
