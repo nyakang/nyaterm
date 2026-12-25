@@ -8027,6 +8027,7 @@ dependencies = [
  "dirs 6.0.0",
  "futures",
  "gpui",
+ "gpui-kit",
  "gpui-kit-assets",
  "gpui_platform",
  "gtk",
