@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 
 #[test]
 fn registry_is_complete_unique_and_has_valid_platform_defaults() {
-    assert_eq!(SHORTCUT_REGISTRY.len(), 49);
+    assert_eq!(SHORTCUT_REGISTRY.len(), 50);
     let mut ids = HashSet::new();
     for definition in SHORTCUT_REGISTRY {
         assert!(ids.insert(definition.id));

@@ -5131,6 +5131,7 @@
       "duplicateSession": "セッションを複製",
       "duplicateSessionWithCommand": "セッションを複製してコマンドを実行",
       "lockScreen": "スクリーンをロック",
+      "browserFillCredentials": "ブラウザーのログインフォームを入力",
       "manageSyncGroups": "同期グループ",
       "multiplexSsh": "SSH 接続を再利用",
       "multiplexSshWithCommand": "SSH 接続を再利用してコマンドを実行",
@@ -6641,6 +6642,15 @@
     "failureHint": "テストに失敗しました。認証情報、ネットワーク、サービスの稼働状況を確認して再試行してください。"
   },
   "browser": {
+    "fillCredentials": "ログイン情報を入力",
+    "fillPending": "入力中…",
+    "fillNoForm": "このページにログインフォームがありません",
+    "fillFailed": "入力に失敗しました。もう一度お試しください。",
+    "fillDisabledNoPage": "ページがまだ開いていません",
+    "fillDisabledPageFailed": "ページの読み込みに失敗しました",
+    "fillDisabledUnsupported": "このブラウザーコンポーネントは入力に対応していません",
+    "fillDisabledNoCredentials": "接続にユーザー名とパスワードが設定されていません",
+    "fillDisabledForeignOrigin": "このページは接続に保存されたアドレスではありません",
     "back": "戻る",
     "forward": "進む",
     "reload": "再読み込み",

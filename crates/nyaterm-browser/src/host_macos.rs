@@ -897,6 +897,15 @@ pub(crate) fn apply(host_pointer: usize, command: BrowserCommand) {
                 *shared.credentials.lock().unwrap() = Some((zeroize::Zeroizing::new(username), zeroize::Zeroizing::new(password)))
                     .filter(|(user, secret)| !user.is_empty() || !secret.is_empty());
             }
+            BrowserCommand::FillLogin { token, .. } => {
+                // This host does not advertise `capability::LOGIN_FILL` yet, so
+                // the application keeps its control disabled and never sends
+                // this. Answering keeps a mismatched pairing harmless.
+                shared.events.push(BrowserEvent::LoginFillFailed {
+                    token,
+                    code: "script_error".to_string(),
+                });
+            }
             BrowserCommand::Find {
                 query,
                 forward,

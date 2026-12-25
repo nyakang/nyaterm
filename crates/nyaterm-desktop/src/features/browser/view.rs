@@ -5,6 +5,8 @@
 //! the page and it reports where the page belongs. Everything that looks like a
 //! control here sends a command; nothing paints page pixels.
 
+use std::time::Instant;
+
 use gpui::{
     Bounds, Context, InteractiveElement as _, IntoElement, ParentElement as _, Point,
     StatefulInteractiveElement as _, Styled as _, canvas, div, prelude::FluentBuilder as _, px,
@@ -15,7 +17,9 @@ use nyaterm_ui::{NyaButton, NyaContextMenu, NyaIconButton, NyaInput, NyaMenuItem
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
-use crate::features::browser::{MAX_ZOOM_MILLI, MIN_ZOOM_MILLI};
+use crate::features::browser::{
+    FillGate, FillOutcome, FillState, MAX_ZOOM_MILLI, MIN_ZOOM_MILLI, fill,
+};
 use crate::features::runtime_jobs::await_blocking_job;
 use crate::models::WorkspaceTabId;
 
@@ -398,6 +402,52 @@ impl NyaTermApp {
         );
 
         toolbar = toolbar.child(self.browser_usage_button(id, cx));
+
+        // The page's own login form is the one thing the embedded tab can fill
+        // without becoming a password channel: one script, one answer. The
+        // tooltip carries the reason whenever the control is unavailable, so a
+        // disabled button never reads as a broken one.
+        let (fill_gate, fill_pending, fill_settled) = self
+            .browser
+            .get(id)
+            .map(|tab| {
+                (
+                    fill::gate(tab, tab.has_page(), Instant::now()),
+                    matches!(tab.fill, FillState::Pending { .. }),
+                    match tab.fill {
+                        FillState::Settled { outcome, .. } => Some(outcome),
+                        _ => None,
+                    },
+                )
+            })
+            .unwrap_or((FillGate::NoPage, false, None));
+        let fill_tooltip = match fill_gate {
+            FillGate::Ready => match fill_settled {
+                Some(FillOutcome::NoForm) => t!("browser.fillNoForm").to_string(),
+                Some(FillOutcome::Failed) => t!("browser.fillFailed").to_string(),
+                _ => t!("browser.fillCredentials").to_string(),
+            },
+            FillGate::Busy => t!("browser.fillPending").to_string(),
+            FillGate::PageFailed => t!("browser.fillDisabledPageFailed").to_string(),
+            FillGate::Unsupported => t!("browser.fillDisabledUnsupported").to_string(),
+            FillGate::NoCredentials => t!("browser.fillDisabledNoCredentials").to_string(),
+            FillGate::ForeignOrigin => t!("browser.fillDisabledForeignOrigin").to_string(),
+            FillGate::NoPage => t!("browser.fillDisabledNoPage").to_string(),
+        };
+        let fill_ready = fill_gate.is_ready();
+        let fill_id = id.to_string();
+        toolbar = toolbar.child(
+            NyaIconButton::new(format!("browser-fill-{id}"), "icons/fe/key.svg")
+                .size(px(26.))
+                .icon_size(px(15.))
+                .tooltip(fill_tooltip)
+                .toggled(fill_pending)
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    if fill_ready {
+                        app.fill_browser_credentials(&fill_id, cx);
+                    }
+                })),
+        );
 
         let id_owned = id.to_string();
         toolbar = toolbar.child(
@@ -791,6 +841,46 @@ impl NyaTermApp {
             let _ = helper.send(command);
         }
         cx.notify();
+    }
+
+    /// Writes the connection's identity and secret into the page's own form.
+    ///
+    /// The command carries the secret once, the host splices it into a script it
+    /// runs and drops, and the only thing that comes back is which fields were
+    /// filled. Nothing about the page is submitted: these consoles usually want a
+    /// captcha or a second factor, and an automatic submit would turn "filled"
+    /// into "login failed" without the user seeing why.
+    pub(in crate::features) fn fill_browser_credentials(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let command = {
+            let Some(tab) = self.browser.get_mut(id) else {
+                return;
+            };
+            if !fill::gate(tab, tab.has_page(), Instant::now()).is_ready() {
+                cx.notify();
+                return;
+            }
+            let Some(credentials) = tab.credentials.clone() else {
+                return;
+            };
+            tab.fill_token = tab.fill_token.wrapping_add(1);
+            let token = tab.fill_token;
+            tab.fill = FillState::Pending {
+                token,
+                generation: tab.generation,
+                since: Instant::now(),
+            };
+            BrowserCommand::FillLogin {
+                token,
+                username: credentials.username.clone(),
+                password: credentials.password.clone(),
+                submit: false,
+            }
+        };
+        self.send_browser_command(id, command, cx);
     }
 
     /// Replaces a failed helper: clears the error so the next drive restarts it.

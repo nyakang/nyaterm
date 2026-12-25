@@ -12,12 +12,14 @@
 
 mod credentials;
 mod drive;
+mod fill;
 mod open;
 mod relay;
 mod view;
 
 pub(in crate::features) use credentials::BrowserCredentials;
 pub(in crate::features) use drive::focus_browser_chrome;
+pub(in crate::features) use fill::{FillGate, FillOutcome, FillState};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -195,6 +197,15 @@ pub(crate) struct BrowserTab {
     /// treats an unknown command as fatal, so the policy is only sent when the
     /// capability is advertised in `Ready`.
     pub accelerator_policy_supported: bool,
+    /// Whether the running helper can write credentials into the page's own
+    /// login form (`FillLogin`). Advertised by `Ready`; an older host has no way
+    /// to run the script and would exit on the command, so the control stays
+    /// disabled instead.
+    pub login_fill_supported: bool,
+    /// The last form fill this tab ran, and whether one is running now.
+    pub fill: FillState,
+    /// Identity of the fill a result must name before it may change state.
+    pub fill_token: u64,
     /// The keymap revision last sent to the running helper. Keymap rebuilds
     /// bump the revision so a rebound shortcut reaches an already-open tab.
     pub accelerators_revision: u64,
@@ -280,6 +291,9 @@ impl BrowserTab {
             certificate_exception_supported: false,
             focus_release_supported: false,
             accelerator_policy_supported: false,
+            login_fill_supported: false,
+            fill: FillState::Idle,
+            fill_token: 0,
             accelerators_revision: u64::MAX,
             credentials: None,
             credentials_sent: false,
@@ -321,6 +335,14 @@ impl BrowserTab {
             self.credentials_sent = false;
         }
         self.credentials = credentials;
+    }
+
+    /// Whether a page is running right now, as opposed to merely configured.
+    ///
+    /// The fill decision asks this instead of reaching for `helper` itself, so
+    /// the rule can be tested without a helper process to point at.
+    pub fn has_page(&self) -> bool {
+        self.helper.is_some() && !self.evicted
     }
 
     /// Zoom as the factor the helper wants, `1.0` being 100%.
@@ -577,6 +599,13 @@ impl BrowserFeature {
                 tab.accelerator_policy_supported = capabilities.iter().any(|capability| {
                     capability == nyaterm_browser::protocol::capability::ACCELERATOR_POLICY
                 });
+                tab.login_fill_supported = capabilities.iter().any(|capability| {
+                    capability == nyaterm_browser::protocol::capability::LOGIN_FILL
+                });
+                // A restarted helper starts with no fill in flight; an answer
+                // from the previous one would name a token this tab no longer
+                // waits for.
+                tab.fill = FillState::Idle;
                 tab.error = None;
                 true
             }
@@ -623,6 +652,9 @@ impl BrowserFeature {
                 tab.loading = true;
                 tab.error = None;
                 tab.progress = 0.15;
+                // A new document has no fill: any answer still owed belongs to
+                // the page that is going away.
+                tab.fill = FillState::Idle;
                 if !url.is_empty() {
                     tab.url = url;
                 }
@@ -692,6 +724,38 @@ impl BrowserFeature {
             }
             BrowserEvent::FindResult { found } => {
                 tab.find_found = Some(found);
+                true
+            }
+            BrowserEvent::LoginFilled {
+                token,
+                filled_password,
+                ..
+            } => {
+                if !fill::accepts(tab, token) {
+                    return false;
+                }
+                tab.fill = FillState::Settled {
+                    outcome: if filled_password {
+                        FillOutcome::Filled
+                    } else {
+                        FillOutcome::Failed
+                    },
+                    at: Instant::now(),
+                };
+                true
+            }
+            BrowserEvent::LoginFillFailed { token, code } => {
+                if !fill::accepts(tab, token) {
+                    return false;
+                }
+                tab.fill = FillState::Settled {
+                    outcome: if code == "no_login_form" {
+                        FillOutcome::NoForm
+                    } else {
+                        FillOutcome::Failed
+                    },
+                    at: Instant::now(),
+                };
                 true
             }
             BrowserEvent::AuthScheme { scheme } => {
