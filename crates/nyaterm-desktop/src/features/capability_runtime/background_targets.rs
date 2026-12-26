@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
-pub(super) struct BackgroundTarget {
+pub(in crate::features) struct BackgroundTarget {
     connection: SavedConnection,
     context: SshSessionConfigBuildContext,
     pool: SshConnectionPool,
@@ -24,7 +24,7 @@ pub(super) struct BackgroundTarget {
 }
 
 impl BackgroundTarget {
-    pub(super) fn acquire(
+    pub(in crate::features) fn acquire(
         self,
         cancellation: &CancellationToken,
         deadline: Instant,
@@ -180,7 +180,7 @@ impl NyaTermApp {
             .map_err(|error| rpc_failure("permission_denied", &error.to_string()))
     }
 
-    pub(super) fn prepare_background_target(
+    pub(in crate::features) fn prepare_background_target(
         &self,
         id: &str,
         command: bool,

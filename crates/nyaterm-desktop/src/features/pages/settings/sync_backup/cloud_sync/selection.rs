@@ -21,6 +21,7 @@ fn label_key(category: CloudSyncCategory) -> &'static str {
         CloudSyncCategory::AiConfiguration => "settings.syncCategoryAiConfiguration",
         CloudSyncCategory::AiSecrets => "settings.syncCategoryAiSecrets",
         CloudSyncCategory::Keybindings => "settings.syncCategoryKeybindings",
+        CloudSyncCategory::Monitoring => "settings.syncCategoryMonitoring",
     }
 }
 

@@ -22,9 +22,9 @@ use super::{
     LEGACY_TEXT_MASTER_KEY, META_MASTER_KEY, META_PORTABLE_SOURCE_PAYLOAD_HASH,
     META_PORTABLE_SOURCE_SCHEMA_VERSION, META_TABLE, OTP_ACCOUNTS_TABLE, OTP_PREFIX,
     PASSWORD_PREFIX, PORTABLE_OPAQUE_ENTITIES_TABLE, PROXIES_TABLE, PROXY_PREFIX,
-    SETTINGS_CLOUD_SYNC, SETTINGS_DEFAULT, SETTINGS_PROXY_GROUPS, SETTINGS_QUICK_COMMANDS,
-    SETTINGS_TABLE, SETTINGS_TUNNEL_GROUPS, SSH_KEY_PREFIX, StorageError, TEXT_DOCS_TABLE,
-    TUNNEL_PREFIX, TUNNELS_TABLE, VNC_KNOWN_HOSTS_TABLE, clear_prefix_in_txn,
+    SETTINGS_CLOUD_SYNC, SETTINGS_DEFAULT, SETTINGS_MONITORING_DASHBOARDS, SETTINGS_PROXY_GROUPS,
+    SETTINGS_QUICK_COMMANDS, SETTINGS_TABLE, SETTINGS_TUNNEL_GROUPS, SSH_KEY_PREFIX, StorageError,
+    TEXT_DOCS_TABLE, TUNNEL_PREFIX, TUNNELS_TABLE, VNC_KNOWN_HOSTS_TABLE, clear_prefix_in_txn,
     connection_inline_password_requires_encryption, copy_config_database, current_time_ms,
     encrypt_ai_settings_secrets, encrypt_string_secret, ensure_not_same_existing_file,
     ensure_parent_dir, entity_key, merge_unknown_json, prepare_connections_for_storage,
@@ -581,6 +581,12 @@ impl ConnectionStore {
         );
         if snapshot_kind == PortableSnapshotKind::Backup {
             snapshot.entities.insert(
+                "monitoring_dashboards".to_string(),
+                serde_json::to_string(&self.load_monitoring_dashboards()?)?,
+            );
+        }
+        if snapshot_kind == PortableSnapshotKind::Backup {
+            snapshot.entities.insert(
                 "terminal_macros".into(),
                 serde_json::to_string(&self.load_terminal_macros()?)?,
             );
@@ -953,6 +959,25 @@ impl ConnectionStore {
             "quick_commands",
             std::convert::identity,
         )?;
+        if let Some(raw) = snapshot.entities.get("monitoring_dashboards") {
+            let document: nyaterm_core::MonitoringDashboardsDocument = serde_json::from_str(raw)
+                .map_err(|error| StorageError::PortableSnapshotEntity {
+                    entity: "monitoring_dashboards".to_string(),
+                    message: error.to_string(),
+                })?;
+            document
+                .validate()
+                .map_err(|error| StorageError::PortableSnapshotEntity {
+                    entity: "monitoring_dashboards".to_string(),
+                    message: error.to_string(),
+                })?;
+            write_json_in_txn(
+                &txn,
+                SETTINGS_TABLE,
+                SETTINGS_MONITORING_DASHBOARDS,
+                &document,
+            )?;
+        }
         if snapshot.meta.snapshot_kind == PortableSnapshotKind::Backup {
             write_json_in_txn(
                 &txn,
@@ -1105,6 +1130,7 @@ fn is_known_portable_entity(entity: &str) -> bool {
             | "tunnels"
             | "tunnel_groups"
             | "quick_commands"
+            | "monitoring_dashboards"
             | "terminal_macros"
             | "history"
             | "master_key_token"

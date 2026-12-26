@@ -31,6 +31,7 @@ pub mod keyword_highlight_matching;
 pub mod keyword_highlight_presets;
 pub mod mac_address;
 pub mod models;
+pub mod monitoring_dashboard;
 pub mod mosh;
 pub mod natural_order;
 pub mod network_cli_prompt;
@@ -204,6 +205,13 @@ pub use keyword_highlight_presets::{
     merge_keyword_highlight_rules_for_paint_with_ansi, overlay_resolved_keyword_highlight_rules,
 };
 pub use models::*;
+pub use monitoring_dashboard::{
+    MONITORING_DASHBOARD_DEFAULT_INTERVAL_SECS, MONITORING_DASHBOARD_MAX_INTERVAL_SECS,
+    MONITORING_DASHBOARD_MIN_INTERVAL_SECS, MONITORING_DASHBOARD_NAME_MAX_CHARS,
+    MONITORING_DASHBOARD_SCHEMA_VERSION, MonitoringDashboard, MonitoringDashboardLayout,
+    MonitoringDashboardMetrics, MonitoringDashboardTarget, MonitoringDashboardValidationError,
+    MonitoringDashboardsDocument,
+};
 pub use natural_order::natural_compare;
 pub use portable_snapshot::{
     PortableSnapshotError, PortableSnapshotKind, PortableSnapshotMeta, RawPortableSnapshot,

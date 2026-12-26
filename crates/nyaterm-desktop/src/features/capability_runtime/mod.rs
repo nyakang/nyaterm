@@ -3,6 +3,7 @@ pub(in crate::features) mod approvals;
 mod audit;
 mod authorization;
 mod background_targets;
+pub(in crate::features) use background_targets::BackgroundTarget;
 mod dispatch;
 mod file_transfers;
 mod idempotency;

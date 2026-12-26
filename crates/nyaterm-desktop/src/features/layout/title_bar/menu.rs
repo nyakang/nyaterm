@@ -135,6 +135,9 @@ impl NyaTermApp {
             TitleMenuCommand::OpenAssets => {
                 self.open_assets_workspace_tab(cx);
             }
+            TitleMenuCommand::OpenMonitoring => {
+                self.open_monitoring_workspace_tab(cx);
+            }
             TitleMenuCommand::NewWindow => {
                 cx.emit(crate::features::AppLifecycleEvent::NewWindowRequested)
             }
@@ -342,6 +345,9 @@ impl NyaTermApp {
             TitleMenuDefinition::action(t!("menu.assets"))
                 .icon("icons/resources.svg")
                 .command(TitleMenuCommand::OpenAssets),
+            TitleMenuDefinition::action(t!("monitoring.title"))
+                .icon("icons/resources.svg")
+                .command(TitleMenuCommand::OpenMonitoring),
             TitleMenuDefinition::separator(),
             TitleMenuDefinition::action(t!("settings.importConfig"))
                 .icon("icons/import.svg")

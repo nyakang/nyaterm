@@ -260,6 +260,7 @@ const USER_CONTENT_ENTITIES: &[&str] = &[
     "tunnels",
     "tunnel_groups",
     "quick_commands",
+    "monitoring_dashboards",
     "known_hosts",
 ];
 

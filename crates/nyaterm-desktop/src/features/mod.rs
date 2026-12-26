@@ -15,6 +15,7 @@ mod ftp;
 mod inspector;
 pub(crate) mod layout;
 mod mcp;
+mod monitoring;
 mod native_surface;
 mod networktools;
 mod notes;

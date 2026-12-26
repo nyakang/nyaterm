@@ -23,6 +23,8 @@ pub(crate) enum WorkspaceTabId {
     /// The asset monitoring surface. It is a transient tab and is never
     /// persisted in a restored workspace layout.
     Assets,
+    /// The explicit resource monitoring dashboard. It is transient like Assets.
+    Monitoring,
     Plugin(nyaterm_core::plugins::management::PluginKey),
 }
 
@@ -34,6 +36,7 @@ impl WorkspaceTabId {
     const PLUGIN_PREFIX: &str = "\0plugin:";
     const SETTINGS_KEY: &str = "\0settings:";
     const ASSETS_KEY: &str = "\0assets:";
+    const MONITORING_KEY: &str = "\0monitoring:";
 
     pub(crate) fn browser_id(key: &str) -> Option<&str> {
         key.strip_prefix(Self::BROWSER_PREFIX)
@@ -61,6 +64,9 @@ impl WorkspaceTabId {
         if key == Self::ASSETS_KEY {
             return Self::Assets;
         }
+        if key == Self::MONITORING_KEY {
+            return Self::Monitoring;
+        }
         Self::Session(key.to_string())
     }
 
@@ -72,6 +78,10 @@ impl WorkspaceTabId {
         Self::ASSETS_KEY.to_string()
     }
 
+    pub(crate) fn monitoring_key() -> String {
+        Self::MONITORING_KEY.to_string()
+    }
+
     pub(crate) fn layout_key(&self) -> String {
         match self {
             Self::Session(id) => id.clone(),
@@ -81,6 +91,7 @@ impl WorkspaceTabId {
             Self::Browser(id) => format!("{}{id}", Self::BROWSER_PREFIX),
             Self::Settings => Self::SETTINGS_KEY.to_string(),
             Self::Assets => Self::ASSETS_KEY.to_string(),
+            Self::Monitoring => Self::MONITORING_KEY.to_string(),
             Self::Plugin(key) => format!("{}{}", Self::PLUGIN_PREFIX, key.id()),
         }
     }
@@ -95,6 +106,10 @@ impl WorkspaceTabId {
 
     pub(crate) fn is_assets(&self) -> bool {
         matches!(self, Self::Assets)
+    }
+
+    pub(crate) fn is_monitoring(&self) -> bool {
+        matches!(self, Self::Monitoring)
     }
 
     pub(crate) fn is_terminal_session(&self) -> bool {

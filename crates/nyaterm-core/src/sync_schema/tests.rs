@@ -847,3 +847,53 @@ fn quake_mode_stays_local_even_with_preference_and_keybinding_sync() {
     };
     assert_eq!(project(""), project("ctrl+alt+backquote"));
 }
+
+#[test]
+fn monitoring_dashboards_project_as_sync_resources_without_runtime_state() {
+    let entities = BTreeMap::from([(
+        "monitoring_dashboards".into(),
+        json!({
+            "version": 1,
+            "dashboards": [{
+                "id": "dashboard-1",
+                "name": "Servers",
+                "targets": [{"connection_id": "ssh-1", "name_hint": "prod", "secret": "drop"}],
+                "layout": "cards",
+                "metrics": {"gpu": true, "npu": false, "runtime": "drop"},
+                "interval_secs": 3,
+                "runtime_only": "must not sync"
+            }]
+        })
+        .to_string(),
+    )]);
+    let projection = project_entities(&entities, &SyncScope::default()).unwrap();
+    let resource = SyncResourceId::new("monitoring_dashboard", "dashboard-1");
+    let value = projection
+        .values
+        .get(&SyncFieldId::new(resource, "targets").key())
+        .unwrap()
+        .decode()
+        .unwrap();
+    assert_eq!(value[0]["connection_id"], "ssh-1");
+    assert!(value[0].get("secret").is_none());
+    let metrics = projection
+        .values
+        .get(
+            &SyncFieldId::new(
+                SyncResourceId::new("monitoring_dashboard", "dashboard-1"),
+                "metrics",
+            )
+            .key(),
+        )
+        .unwrap()
+        .decode()
+        .unwrap();
+    assert_eq!(metrics, json!({"gpu": true, "npu": false}));
+    assert!(
+        !projection.values.values().any(|value| value
+            .decode()
+            .unwrap()
+            .to_string()
+            .contains("runtime_only"))
+    );
+}

@@ -19,10 +19,11 @@ pub enum CloudSyncCategory {
     AiConfiguration,
     AiSecrets,
     Keybindings,
+    Monitoring,
 }
 
 impl CloudSyncCategory {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Connections,
         Self::Proxies,
         Self::Tunnels,
@@ -35,6 +36,7 @@ impl CloudSyncCategory {
         Self::AiConfiguration,
         Self::AiSecrets,
         Self::Keybindings,
+        Self::Monitoring,
     ];
 
     pub const fn key(self) -> &'static str {
@@ -51,6 +53,7 @@ impl CloudSyncCategory {
             Self::AiConfiguration => "ai_configuration",
             Self::AiSecrets => "ai_secrets",
             Self::Keybindings => "keybindings",
+            Self::Monitoring => "monitoring",
         }
     }
 
@@ -63,6 +66,7 @@ impl CloudSyncCategory {
                 | Self::Commands
                 | Self::Notes
                 | Self::Themes
+                | Self::Monitoring
         )
     }
 
@@ -82,6 +86,7 @@ impl CloudSyncCategory {
             }
             "ai_secret" => Self::AiSecrets,
             "keybinding" => Self::Keybindings,
+            "monitoring_dashboard" => Self::Monitoring,
             _ => return None,
         })
     }
