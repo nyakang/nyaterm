@@ -142,17 +142,16 @@ async fn posix_shell_upload_preserves_metadata_through_public_entry_points() {
     let directory = Arc::new(Mutex::new(String::new()));
     let prefix = Arc::new(Mutex::new(String::new()));
     let commands = Arc::new(Mutex::new(Vec::new()));
-    let config = Arc::new(russh::server::Config {
-        keys: vec![
-            russh::keys::PrivateKey::new(
-                KeypairData::Ed25519(Ed25519Keypair::from_seed(&[11; 32])),
-                "posix-upload-test",
-            )
-            .unwrap(),
-        ],
-        auth_rejection_time: Duration::ZERO,
-        ..Default::default()
-    });
+    let mut config = russh::server::Config::default();
+    config.keys = vec![
+        russh::keys::PrivateKey::new(
+            KeypairData::Ed25519(Ed25519Keypair::from_seed(&[11; 32])),
+            "posix-upload-test",
+        )
+        .unwrap(),
+    ];
+    config.auth_rejection_time = Duration::ZERO;
+    let config = Arc::new(config);
     let (peer_directory, peer_prefix, peer_commands) =
         (directory.clone(), prefix.clone(), commands.clone());
     let server = tokio::spawn(async move {

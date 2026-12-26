@@ -88,11 +88,10 @@ async fn start_server() -> (SshSessionConfig, tokio::task::JoinHandle<()>) {
     .unwrap();
     let server = tokio::spawn(async move {
         let (socket, _) = listener.accept().await.unwrap();
-        let config = Arc::new(server::Config {
-            keys: vec![key],
-            auth_rejection_time: Duration::ZERO,
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key];
+        config.auth_rejection_time = Duration::ZERO;
+        let config = Arc::new(config);
         let session = server::run_stream(config, socket, Peer::default())
             .await
             .unwrap();

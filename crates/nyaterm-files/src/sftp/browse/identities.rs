@@ -325,17 +325,16 @@ mod tests {
             let peer_commands = commands.clone();
             let server = tokio::spawn(async move {
                 let (socket, _) = listener.accept().await.unwrap();
-                let config = Arc::new(russh::server::Config {
-                    keys: vec![
-                        russh::keys::PrivateKey::new(
-                            KeypairData::Ed25519(Ed25519Keypair::from_seed(&[24; 32])),
-                            "browse-test",
-                        )
-                        .unwrap(),
-                    ],
-                    auth_rejection_time: Duration::ZERO,
-                    ..Default::default()
-                });
+                let mut config = russh::server::Config::default();
+                config.keys = vec![
+                    russh::keys::PrivateKey::new(
+                        KeypairData::Ed25519(Ed25519Keypair::from_seed(&[24; 32])),
+                        "browse-test",
+                    )
+                    .unwrap(),
+                ];
+                config.auth_rejection_time = Duration::ZERO;
+                let config = Arc::new(config);
                 let _ = russh::server::run_stream(
                     config,
                     socket,
@@ -473,17 +472,16 @@ mod tests {
             let peer_commands = commands.clone();
             let server = tokio::spawn(async move {
                 let (socket, _) = listener.accept().await.unwrap();
-                let config = Arc::new(russh::server::Config {
-                    keys: vec![
-                        russh::keys::PrivateKey::new(
-                            KeypairData::Ed25519(Ed25519Keypair::from_seed(&[25; 32])),
-                            "browse-refuse-test",
-                        )
-                        .unwrap(),
-                    ],
-                    auth_rejection_time: Duration::ZERO,
-                    ..Default::default()
-                });
+                let mut config = russh::server::Config::default();
+                config.keys = vec![
+                    russh::keys::PrivateKey::new(
+                        KeypairData::Ed25519(Ed25519Keypair::from_seed(&[25; 32])),
+                        "browse-refuse-test",
+                    )
+                    .unwrap(),
+                ];
+                config.auth_rejection_time = Duration::ZERO;
+                let config = Arc::new(config);
                 let _ = russh::server::run_stream(
                     config,
                     socket,

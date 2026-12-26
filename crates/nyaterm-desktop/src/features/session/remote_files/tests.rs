@@ -58,11 +58,10 @@ pub(in crate::features) fn connection() -> Connection {
                 "desktop-sudo-fixture",
             )
             .unwrap();
-            let config = Arc::new(server::Config {
-                keys: vec![key],
-                auth_rejection_time: std::time::Duration::ZERO,
-                ..Default::default()
-            });
+            let mut config = server::Config::default();
+            config.keys = vec![key];
+            config.auth_rejection_time = std::time::Duration::ZERO;
+            let config = Arc::new(config);
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
             let (socket, _) = listener.accept().await.unwrap();
             let session = server::run_stream(config, socket, Peer).await.unwrap();

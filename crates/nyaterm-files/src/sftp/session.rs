@@ -338,17 +338,16 @@ mod tests {
             while let Ok((socket, _)) = listener.accept().await {
                 counter.fetch_add(1, Ordering::SeqCst);
                 tokio::spawn(async move {
-                    let config = Arc::new(russh::server::Config {
-                        keys: vec![
-                            PrivateKey::new(
-                                KeypairData::Ed25519(Ed25519Keypair::from_seed(&[7; 32])),
-                                "session-reuse-test",
-                            )
-                            .unwrap(),
-                        ],
-                        auth_rejection_time: Duration::ZERO,
-                        ..Default::default()
-                    });
+                    let mut config = russh::server::Config::default();
+                    config.keys = vec![
+                        PrivateKey::new(
+                            KeypairData::Ed25519(Ed25519Keypair::from_seed(&[7; 32])),
+                            "session-reuse-test",
+                        )
+                        .unwrap(),
+                    ];
+                    config.auth_rejection_time = Duration::ZERO;
+                    let config = Arc::new(config);
                     let _ = run_stream(config, socket, Peer).await.unwrap().await;
                 });
             }

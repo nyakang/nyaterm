@@ -291,11 +291,10 @@ async fn peer_with_shell(
             "lifecycle-test",
         )
         .unwrap();
-        let config = Arc::new(server::Config {
-            keys: vec![key],
-            auth_rejection_time: Duration::ZERO,
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key];
+        config.auth_rejection_time = Duration::ZERO;
+        let config = Arc::new(config);
         let (socket, _) = listener.accept().await.unwrap();
         let session = server::run_stream(
             config,

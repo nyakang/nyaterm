@@ -467,23 +467,22 @@ pub(crate) fn ssh_client_config(
         )))
     };
     let preferred = resolve_preferred_algorithms(config.ssh_algorithms.as_ref())?;
-    Ok(Arc::new(russh::client::Config {
-        window_size: 32 * 1024 * 1024,
-        maximum_packet_size: 32 * 1024,
-        nodelay: true,
-        inactivity_timeout: None,
-        keepalive_interval,
-        keepalive_max: 3,
-        keepalive_mode: match config.keep_alive_mode {
-            nyaterm_core::terminal::connection_input::KeepaliveMode::Strict => {
-                russh::client::KeepaliveMode::Strict
-            }
-            _ => russh::client::KeepaliveMode::Compatible,
-        },
-        preferred,
-        allow_short_rsa_host_keys: config.allow_short_rsa_host_keys,
-        ..Default::default()
-    }))
+    let mut ssh_config = russh::client::Config::default();
+    ssh_config.window_size = 32 * 1024 * 1024;
+    ssh_config.maximum_packet_size = 32 * 1024;
+    ssh_config.nodelay = true;
+    ssh_config.inactivity_timeout = None;
+    ssh_config.keepalive_interval = keepalive_interval;
+    ssh_config.keepalive_max = 3;
+    ssh_config.keepalive_mode = match config.keep_alive_mode {
+        nyaterm_core::terminal::connection_input::KeepaliveMode::Strict => {
+            russh::client::KeepaliveMode::Strict
+        }
+        _ => russh::client::KeepaliveMode::Compatible,
+    };
+    ssh_config.preferred = preferred;
+    ssh_config.allow_short_rsa_host_keys = config.allow_short_rsa_host_keys;
+    Ok(Arc::new(ssh_config))
 }
 
 pub(crate) fn open_authenticated_ssh_handle(
