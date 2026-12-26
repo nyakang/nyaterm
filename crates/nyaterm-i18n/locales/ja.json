@@ -5058,7 +5058,7 @@
     "rightClickPaste": "右クリックで貼り付け",
     "rightClickPasteDesc": "ターミナルの右クリックでクリップボードのテキストを貼り付けます。",
     "terminalRightClickAction": "ターミナルの右クリック",
-    "terminalRightClickActionDesc": "ターミナルでの右クリック動作を選択します。",
+    "terminalRightClickActionDesc": "「貼り付け」を選択した場合、Alt キーを押しながら右クリックすると、マウス追跡を有効にしたアプリにクリックが送信されます。",
     "terminalRightClickNone": "何もしない",
     "terminalRightClickMenu": "メニュー",
     "terminalRightClickPaste": "貼り付け",

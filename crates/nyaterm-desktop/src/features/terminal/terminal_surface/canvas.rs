@@ -37,6 +37,8 @@ use nyaterm_terminal_gpui::decorations::{
 
 #[cfg(test)]
 mod character_input_tests;
+#[cfg(test)]
+mod right_click_tests;
 
 fn terminal_capslock(window: &gpui::Window) -> gpui::Capslock {
     if cfg!(target_os = "macos") {
@@ -977,22 +979,17 @@ impl NyaTermApp {
                                             this.activate_workspace_pane(session_id.clone(), cx);
                                             this.clear_terminal_context_word();
                                             window.focus(&this.terminal.input.focus, cx);
-                                            let settings = this.settings.summary();
-                                            // Paste is an explicit user choice, so it wins over a
-                                            // TUI's mouse capture. With Alt-gated reporting,
-                                            // Alt+right-click still reaches the application.
-                                            if settings.interaction_terminal_right_click_action
+                                            let action = this
+                                                .settings
+                                                .summary()
+                                                .interaction_terminal_right_click_action;
+                                            // Alt gives the application first chance at the click.
+                                            // If it isn't tracking the mouse, fall back to Paste.
+                                            let prefer_paste = action
                                                 == nyaterm_core::TerminalRightClickAction::Paste
-                                                && !(settings.interaction_mouse_events_require_alt
-                                                    && event.modifiers.alt)
-                                            {
-                                                this.paste_from_clipboard(window, cx);
-                                                this.clear_terminal_selection(cx);
-                                                cx.stop_propagation();
-                                                return;
-                                            }
-                                            if let Some(cell) = this
-                                                .point_to_terminal_cell_for_session(
+                                                && !event.modifiers.alt;
+                                            if !prefer_paste
+                                                && let Some(cell) = this.point_to_terminal_cell_for_session(
                                                     Some(session_id.as_str()),
                                                     event.position,
                                                     cx,
@@ -1013,11 +1010,7 @@ impl NyaTermApp {
                                                 cx.stop_propagation();
                                                 return;
                                             }
-                                            match this
-                                                .settings
-                                                .summary()
-                                                .interaction_terminal_right_click_action
-                                            {
+                                            match action {
                                                 nyaterm_core::TerminalRightClickAction::Paste => {
                                                     this.paste_from_clipboard(window, cx);
                                                     this.clear_terminal_selection(cx);
@@ -1836,150 +1829,6 @@ mod tests {
                 }),
             );
         }
-    }
-
-    #[test]
-    fn right_click_paste_is_not_captured_by_terminal_mouse_reporting() {
-        use nyaterm_core::TerminalRightClickAction;
-
-        let alt = gpui::Modifiers::alt();
-        let none = gpui::Modifiers::default();
-        assert_eq!(
-            terminal_right_click_session_bytes(TerminalRightClickAction::Paste, false, none),
-            b"paste payload"
-        );
-        assert!(
-            terminal_right_click_session_bytes(TerminalRightClickAction::Paste, true, alt)
-                .starts_with(b"\x1b[<10;")
-        );
-        assert!(
-            terminal_right_click_session_bytes(TerminalRightClickAction::Menu, false, none)
-                .starts_with(b"\x1b[<2;")
-        );
-    }
-
-    /// Right-clicks a session whose application enabled SGR mouse reporting and
-    /// returns the bytes written to the session.
-    fn terminal_right_click_session_bytes(
-        action: nyaterm_core::TerminalRightClickAction,
-        require_alt: bool,
-        modifiers: gpui::Modifiers,
-    ) -> Vec<u8> {
-        use std::io::Read;
-        use std::net::TcpListener;
-        use std::time::Duration;
-
-        use gpui::{
-            AppContext as _, Bounds, ClipboardItem, Entity, IntoElement as _, MouseButton,
-            ParentElement as _, Point, Render, Size, Styled as _, TestAppContext, Window, px,
-        };
-        use nyaterm_transport::TelnetSessionConfig;
-
-        use crate::features::NyaTermApp;
-        use crate::features::test_support::app_with_visible_local_session;
-        use crate::test_support::{TestAppCleanup, TestConfigDir};
-
-        struct RightClickHost {
-            app: Entity<NyaTermApp>,
-            session_id: String,
-        }
-
-        impl Render for RightClickHost {
-            fn render(
-                &mut self,
-                _window: &mut Window,
-                cx: &mut gpui::Context<Self>,
-            ) -> impl gpui::IntoElement {
-                let session_id = self.session_id.clone();
-                let canvas = self.app.update(cx, |app, cx| {
-                    app.terminal_canvas_for(session_id, cx).into_any_element()
-                });
-                gpui::div().size_full().flex().child(canvas)
-            }
-        }
-
-        let dir = TestConfigDir::new("nyaterm-terminal-right-click-paste");
-        let mut cx = TestAppContext::single();
-        let _cleanup = TestAppCleanup::new(&cx);
-        cx.update(nyaterm_ui::init_components);
-        let app = app_with_visible_local_session(&mut cx, dir.path(), "s1");
-        let manager = cx.update_entity(&app, |app, _| app.session.manager_handle());
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let info = manager
-            .create_telnet_session(TelnetSessionConfig {
-                host: "127.0.0.1".into(),
-                port: listener.local_addr().unwrap().port(),
-                raw_tcp: true,
-                ..TelnetSessionConfig::default()
-            })
-            .unwrap();
-        let (mut peer, _) = listener.accept().unwrap();
-        peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-        cx.update_entity(&app, |app, _| {
-            let metadata = app.session.metadata("s1").unwrap().clone();
-            app.session.register_session_metadata(&info.id, metadata);
-            app.session.select_active_session(&info.id);
-            app.terminal.layout.surface_bounds = Some(Bounds {
-                origin: Point::default(),
-                size: Size {
-                    width: px(800.0),
-                    height: px(600.0),
-                },
-            });
-            app.terminal.seed_session_view(
-                info.id.clone(),
-                "\x1b[?1000;1006hopencode".into(),
-                "UTF-8",
-            );
-            assert!(
-                app.terminal_protocol_state_for_session(&info.id)
-                    .mouse_reporting
-            );
-            let mut settings = app.settings.summary().clone();
-            settings.interaction_terminal_right_click_action = action;
-            settings.interaction_mouse_events_require_alt = require_alt;
-            app.settings.replace_summary(settings);
-        });
-        let (_, vcx) = cx.add_window_view({
-            let app = app.clone();
-            let session_id = info.id.clone();
-            move |window, cx| {
-                let host = cx.new(|_| RightClickHost { app, session_id });
-                nyaterm_ui::nya_root(host, window, cx)
-            }
-        });
-        let position = vcx.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            cx.write_to_clipboard(ClipboardItem::new_string("paste payload".into()));
-            let geometry = app
-                .read(cx)
-                .terminal_hit_test_geometry_for_session(Some(&info.id), cx)
-                .unwrap();
-            Point {
-                x: geometry.bounds.origin.x
-                    + px(geometry.padding_left + geometry.gutter + 2.5 * geometry.cell_w),
-                y: geometry.bounds.origin.y
-                    + px(geometry.padding_top + geometry.visual_y_offset + 0.5 * geometry.cell_h),
-            }
-        });
-        vcx.simulate_mouse_down(position, MouseButton::Right, modifiers);
-        vcx.run_until_parked();
-        vcx.update(|_, cx| {
-            app.update(cx, |app, _| {
-                app.write_session_protocol_response(&info.id, b"CLICK")
-                    .unwrap();
-            });
-        });
-        let mut received = Vec::new();
-        let mut byte = [0u8; 1];
-        while !received.ends_with(b"CLICK") {
-            peer.read_exact(&mut byte)
-                .unwrap_or_else(|error| panic!("session received no sentinel bytes: {error}"));
-            received.push(byte[0]);
-        }
-        manager.close(&info.id).unwrap();
-        received.truncate(received.len() - b"CLICK".len());
-        received
     }
 
     #[derive(Clone, Copy)]

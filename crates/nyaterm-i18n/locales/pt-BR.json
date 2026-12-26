@@ -5058,7 +5058,7 @@
     "rightClickPaste": "Clique com o botão direito em Colar",
     "rightClickPasteDesc": "Cole o texto da área de transferência no terminal, clique com o botão direito.",
     "terminalRightClickAction": "Terminal clique com o botão direito",
-    "terminalRightClickActionDesc": "Escolha o que o botão direito faz em um terminal.",
+    "terminalRightClickActionDesc": "No modo Colar, mantenha Alt pressionado e clique com o botão direito para enviar o clique a aplicativos que rastreiam o mouse.",
     "terminalRightClickNone": "Nenhum",
     "terminalRightClickMenu": "Cardápio",
     "terminalRightClickPaste": "Colar",

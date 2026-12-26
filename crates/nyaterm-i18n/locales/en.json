@@ -5058,7 +5058,7 @@
     "rightClickPaste": "Right-click Paste",
     "rightClickPasteDesc": "Paste clipboard text on terminal right-click.",
     "terminalRightClickAction": "Terminal right-click",
-    "terminalRightClickActionDesc": "Choose what right-click does in a terminal.",
+    "terminalRightClickActionDesc": "In Paste mode, hold Alt and right-click to send the click to apps that track the mouse.",
     "terminalRightClickNone": "None",
     "terminalRightClickMenu": "Menu",
     "terminalRightClickPaste": "Paste",

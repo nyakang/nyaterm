@@ -5058,7 +5058,7 @@
     "rightClickPaste": "Coller par clic droit",
     "rightClickPasteDesc": "Coller le texte du presse-papiers par un clic droit dans le terminal.",
     "terminalRightClickAction": "Clic droit du terminal",
-    "terminalRightClickActionDesc": "Choisir l'action du clic droit dans le terminal.",
+    "terminalRightClickActionDesc": "En mode Coller, faites Alt + clic droit pour transmettre le clic aux applications qui suivent la souris.",
     "terminalRightClickNone": "Aucune action",
     "terminalRightClickMenu": "Menu",
     "terminalRightClickPaste": "Coller",

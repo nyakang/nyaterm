@@ -17,7 +17,7 @@ preparing a release and keep their releases and sections in step.
 
 ### Fixed
 
-- With the terminal right-click action set to Paste, right-click now pastes in terminal apps that capture the mouse, such as OpenCode. With **Require Alt for mouse reporting** on, Alt+right-click still goes to the app (#1649).
+- With the terminal right-click action set to Paste, right-click now pastes in terminal apps that capture the mouse, such as OpenCode. Hold Alt to send that right-click to the app instead (#1649).
 
 ## [2.1.9] - 2026-12-25
 
