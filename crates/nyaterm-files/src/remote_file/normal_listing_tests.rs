@@ -105,17 +105,16 @@ async fn assert_numeric_ownership(operation: ListingOperation, ssh_compatibility
     let peer_commands = commands.clone();
     let server = tokio::spawn(async move {
         let (socket, _) = listener.accept().await.unwrap();
-        let config = Arc::new(russh::server::Config {
-            keys: vec![
-                russh::keys::PrivateKey::new(
-                    KeypairData::Ed25519(Ed25519Keypair::from_seed(&[12; 32])),
-                    "normal-listing-test",
-                )
-                .unwrap(),
-            ],
-            auth_rejection_time: Duration::ZERO,
-            ..Default::default()
-        });
+        let mut config = russh::server::Config::default();
+        config.keys = vec![
+            russh::keys::PrivateKey::new(
+                KeypairData::Ed25519(Ed25519Keypair::from_seed(&[12; 32])),
+                "normal-listing-test",
+            )
+            .unwrap(),
+        ];
+        config.auth_rejection_time = Duration::ZERO;
+        let config = Arc::new(config);
         let peer = ListingPeer {
             channels: HashMap::new(),
             pending: HashMap::new(),
