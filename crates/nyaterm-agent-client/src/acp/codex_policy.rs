@@ -139,6 +139,14 @@ fn shim_source(engine: &Path) -> Result<String, AgentError> {
     let engine = engine
         .to_str()
         .ok_or(AgentError::Configuration("Invalid Codex executable path"))?;
+    // `std::fs::canonicalize` returns an extended-length path on Windows. The
+    // ACP adapter launches this shim through `cmd.exe`, which does not accept
+    // the `\\?\\` namespace in a batch command. Keep the verified target,
+    // while presenting it in the path syntax that cmd.exe understands.
+    #[cfg(windows)]
+    let engine = strip_windows_extended_prefix(engine);
+    #[cfg(not(windows))]
+    let engine = engine.to_owned();
     if engine.contains(['\r', '\n', '\0']) {
         return Err(AgentError::Configuration("Invalid Codex executable path"));
     }
@@ -165,8 +173,35 @@ fn shim_source(engine: &Path) -> Result<String, AgentError> {
             .iter()
             .map(|flag| format!(" -c {}", quote(flag)))
             .collect::<String>();
-        Ok(format!("#!/bin/sh\nexec {} \"$@\"{flags}\n", quote(engine)))
+        Ok(format!(
+            "#!/bin/sh\nexec {} \"$@\"{flags}\n",
+            quote(&engine)
+        ))
     }
+}
+
+/// Convert a Windows extended-length DOS or UNC path to the equivalent path
+/// accepted by `cmd.exe`. Other device namespaces remain unchanged because
+/// removing their marker would change the target rather than its spelling.
+#[cfg(any(windows, test))]
+fn strip_windows_extended_prefix(path: &str) -> String {
+    const UNC_PREFIX: &str = "\\\\?\\UNC\\";
+    const EXTENDED_PREFIX: &str = "\\\\?\\";
+
+    if path.len() >= UNC_PREFIX.len() && path[..UNC_PREFIX.len()].eq_ignore_ascii_case(UNC_PREFIX) {
+        return format!("\\\\{}", &path[UNC_PREFIX.len()..]);
+    }
+    if path.len() >= EXTENDED_PREFIX.len()
+        && path[..EXTENDED_PREFIX.len()].eq_ignore_ascii_case(EXTENDED_PREFIX)
+    {
+        let rest = &path[EXTENDED_PREFIX.len()..];
+        if rest.as_bytes().get(1) == Some(&b':')
+            && matches!(rest.as_bytes().get(2).copied(), Some(b'\\' | b'/'))
+        {
+            return rest.to_owned();
+        }
+    }
+    path.to_owned()
 }
 
 fn read_config(
@@ -258,7 +293,7 @@ fn read_config(
 
 #[cfg(test)]
 mod tests {
-    use super::{SERVER_NAME, session_config, shim_source};
+    use super::{SERVER_NAME, session_config, shim_source, strip_windows_extended_prefix};
     use serde_json::json;
     use std::path::Path;
 
@@ -288,5 +323,46 @@ mod tests {
         let source = shim_source(Path::new("/fixture/some path/codex")).unwrap();
         assert!(source.contains("features.plugins=false"));
         assert!(!source.contains("TOKEN"));
+    }
+
+    #[test]
+    fn windows_extended_local_paths_are_made_cmd_compatible() {
+        assert_eq!(
+            strip_windows_extended_prefix(r"\\?\C:\Program Files\Codex\codex.exe"),
+            r"C:\Program Files\Codex\codex.exe"
+        );
+    }
+
+    #[test]
+    fn windows_extended_unc_paths_are_made_cmd_compatible() {
+        assert_eq!(
+            strip_windows_extended_prefix(r"\\?\UNC\server\share\codex.exe"),
+            r"\\server\share\codex.exe"
+        );
+    }
+
+    #[test]
+    fn ordinary_windows_paths_are_left_unchanged() {
+        assert_eq!(
+            strip_windows_extended_prefix(r"C:\Program Files\Codex\codex.exe"),
+            r"C:\Program Files\Codex\codex.exe"
+        );
+    }
+
+    #[test]
+    fn unsupported_windows_device_namespaces_are_left_unchanged() {
+        assert_eq!(
+            strip_windows_extended_prefix(r"\\?\GLOBALROOT\Device\HarddiskVolume1\codex.exe"),
+            r"\\?\GLOBALROOT\Device\HarddiskVolume1\codex.exe"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_shim_does_not_emit_an_extended_path_for_cmd() {
+        let source = shim_source(Path::new(r"\\?\C:\Program Files\Codex\codex.exe"))
+            .expect("valid Windows Codex path");
+        assert!(source.contains(r#""C:\Program Files\Codex\codex.exe""#));
+        assert!(!source.contains(r"\\?\"));
     }
 }
