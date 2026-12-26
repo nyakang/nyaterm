@@ -4371,6 +4371,39 @@ fn retired_ime_setting_survives_loading_and_saving_interaction_settings() {
 }
 
 #[test]
+fn interaction_default_encoding_roundtrips_all_supported_charsets() {
+    let dir = unique_temp_dir("interaction-default-encoding");
+    let store = ConnectionStore::open(&dir).expect("store");
+    let mut settings = store.load_app_settings_summary().expect("load");
+
+    for encoding in nyaterm_core::character_encoding::CharacterEncoding::ALL {
+        settings.interaction_default_encoding = encoding.label().to_string();
+        let saved = store
+            .save_interaction_settings(&settings)
+            .expect("save interaction settings");
+        assert_eq!(saved.interaction_default_encoding, encoding.label());
+
+        let raw = store.load_settings_value().expect("raw settings");
+        assert_eq!(raw["interaction"]["default_encoding"], encoding.label());
+
+        let loaded = store.load_app_settings_summary().expect("reload");
+        assert_eq!(loaded.interaction_default_encoding, encoding.label());
+    }
+
+    settings.interaction_default_encoding = "shift-jis".to_string();
+    let saved = store
+        .save_interaction_settings(&settings)
+        .expect("save alias");
+    assert_eq!(saved.interaction_default_encoding, "Shift_JIS");
+
+    settings.interaction_default_encoding = "unsupported-encoding".to_string();
+    let saved = store
+        .save_interaction_settings(&settings)
+        .expect("save unsupported encoding");
+    assert_eq!(saved.interaction_default_encoding, "UTF-8");
+}
+
+#[test]
 fn app_settings_summary_reads_and_updates_host_key_policy() {
     let dir = unique_temp_dir("settings-summary");
     let store = ConnectionStore::open(&dir).expect("store");
