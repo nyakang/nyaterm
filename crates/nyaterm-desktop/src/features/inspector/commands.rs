@@ -2,12 +2,26 @@ use rust_i18n::t;
 
 use gpui::{ClickEvent, Context, IntoElement, SharedString, div, prelude::*, px, rgb, svg};
 use nyaterm_core::truncate_preview;
-use nyaterm_ui::{NyaIconButton, NyaScrollable, NyaTabItem, NyaTabs, NyaTooltip};
+use nyaterm_ui::{NyaIconButton, NyaScrollable, NyaSearchInput, NyaTabItem, NyaTabs, NyaTooltip};
 
 use crate::features::NyaTermApp;
 use crate::features::session::state::command_history::{
     CommandHistoryFilter, CommandHistorySource,
 };
+use crate::features::text_inputs::TextInputSetup;
+
+const COMMAND_HISTORY_SEARCH_ID: &str = "command-history.search";
+
+impl NyaTermApp {
+    pub(in crate::features) fn apply_command_history_search(
+        &mut self,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.session.set_command_history_search_draft(text);
+        cx.notify();
+    }
+}
 
 impl NyaTermApp {
     pub(in crate::features) fn command_history_panel(
@@ -17,7 +31,19 @@ impl NyaTermApp {
         let palette = self.theme_palette();
         let session_id = self.session.active_id_owned().unwrap_or_default();
         let filter = self.session.command_history_filter(&session_id);
-        let history = self.session.session_history_snapshot(&session_id);
+        let search_draft = self.session.command_history_search_draft().to_string();
+        self.ensure_text_input(
+            COMMAND_HISTORY_SEARCH_ID,
+            &search_draft,
+            TextInputSetup::placeholder(t!("ai.historySearchPlaceholder")),
+            cx,
+        );
+        let search_field = self
+            .existing_text_input(COMMAND_HISTORY_SEARCH_ID)
+            .expect("command history search input was just ensured");
+        let history = self
+            .session
+            .session_history_search_snapshot(&session_id, &search_draft);
         let filters = [
             (
                 CommandHistoryFilter::All,
@@ -46,17 +72,60 @@ impl NyaTermApp {
                     cx.notify();
                 }
             }));
+        let mut search_input = NyaSearchInput::new("command-history-search", &search_field)
+            .metrics(self.effective_ui_metrics());
+        if !search_draft.trim().is_empty() {
+            search_input = search_input.trailing(
+                div()
+                    .id("command-history-search-clear")
+                    .size(px(18.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_sm()
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                    .text_color(rgb(palette.text_muted))
+                    .cursor_pointer()
+                    .hover(|this| {
+                        this.bg(rgb(palette.surface_elevated))
+                            .text_color(rgb(palette.text))
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.session.set_command_history_search_draft(String::new());
+                        this.reset_text_input(COMMAND_HISTORY_SEARCH_ID, "", cx);
+                        cx.notify();
+                    }))
+                    .child(
+                        svg()
+                            .size(px(13.))
+                            .path("icons/window/close.svg")
+                            .text_color(rgb(palette.text_muted)),
+                    ),
+            );
+        }
         let panel = div()
             .size_full()
             .flex()
             .flex_col()
             .overflow_hidden()
             .bg(rgb(palette.surface))
-            .child(div().flex_none().px_3().pt_3().child(tabs));
+            .child(
+                div()
+                    .flex_none()
+                    .px_3()
+                    .pt_3()
+                    .child(tabs)
+                    .child(div().mt_2().h(px(28.)).child(search_input)),
+            );
         let body = div().flex_1().min_h_0();
         if history.is_empty() {
+            let empty_message = if search_draft.trim().is_empty() {
+                t!("panel.noCommandsYet")
+            } else {
+                t!("ai.noHistoryMatches")
+            };
             return panel.child(body.child(crate::widgets::empty_panel_with_icon(
-                t!("panel.noCommandsYet"),
+                empty_message,
                 palette,
                 "icons/history.svg",
             )));

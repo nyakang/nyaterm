@@ -53,6 +53,7 @@ pub(in crate::features) struct SessionFeatureState {
     pub(super) prompts: SessionPromptState,
     pub(super) dialogs: SessionDialogState,
     command_history: HashMap<String, SessionCommandHistory>,
+    command_history_search_draft: String,
     active_search_draft: String,
     /// Shared by the active-sessions list and its scrollbar so both read one
     /// scroll position across re-renders. Rows are variable height: a narrow
@@ -189,6 +190,7 @@ impl SessionFeatureState {
                 serial_connect_prompt: None,
             },
             command_history: HashMap::new(),
+            command_history_search_draft: String::new(),
             active_search_draft: String::new(),
             active_list_scroll: ListState::new(0, ListAlignment::Top, px(48.)).measure_all(),
             active_list_ids: Vec::new(),
