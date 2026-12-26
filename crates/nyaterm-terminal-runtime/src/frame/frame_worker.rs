@@ -1068,6 +1068,10 @@ pub(super) fn run_terminal_frame_processor(
                 if frame.sequence <= session.mosh_sequence {
                     continue;
                 }
+                // Capture only frames that survive the sequence and retired-session
+                // checks. Capturing in submit_mosh_frame recorded stale retransmits
+                // in Raw logs even though the terminal discarded them.
+                recording_writer.write_raw_output(&session_id, &frame.data);
                 if let Some(stale) = cancel_selected_occurrence_search_job_for_session(
                     &mut selected_occurrence_search_jobs,
                     &session_id,
