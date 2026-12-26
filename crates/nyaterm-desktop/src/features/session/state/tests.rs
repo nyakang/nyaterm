@@ -2014,6 +2014,60 @@ fn session_catalog_owns_presentation_and_active_history_queries() {
 }
 
 #[test]
+fn command_history_search_is_case_insensitive_and_respects_source_filter() {
+    let test_dir = TestConfigDir::new("nyaterm-command-history-search-test");
+    let cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut sessions = session_state(&cx, test_dir.path());
+    sessions.register_session_metadata("session-a", session_metadata("search", None));
+
+    sessions.record_command_history("session-a", "git status");
+    sessions.record_automatic_command_history(
+        "session-a",
+        "automatic-search",
+        "Git log --oneline",
+        "Git log --oneline",
+        super::command_history::CommandHistorySource::Ai,
+        false,
+    );
+    sessions.set_command_history_filter(
+        "session-a",
+        super::command_history::CommandHistoryFilter::Automatic,
+    );
+
+    let matches = sessions.session_history_search_snapshot("session-a", "  GIT ");
+    assert_eq!(
+        matches
+            .iter()
+            .map(|entry| entry.command.as_str())
+            .collect::<Vec<_>>(),
+        ["Git log --oneline"]
+    );
+    assert_eq!(
+        sessions
+            .session_history_search_snapshot("session-a", "")
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn command_history_search_draft_survives_session_selection_changes() {
+    let test_dir = TestConfigDir::new("nyaterm-command-history-search-draft-test");
+    let cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut sessions = session_state(&cx, test_dir.path());
+    sessions.register_session_metadata("first", session_metadata("first", None));
+    sessions.register_session_metadata("second", session_metadata("second", None));
+
+    sessions.set_command_history_search_draft("docker".to_string());
+    sessions.select_active_session("first");
+    sessions.select_active_session("second");
+
+    assert_eq!(sessions.command_history_search_draft(), "docker");
+}
+
+#[test]
 fn active_session_selection_derives_configuration_from_the_catalog() {
     let test_dir = TestConfigDir::new("nyaterm-session-state-test");
     let cx = TestAppContext::single();

@@ -216,7 +216,7 @@ impl Parser {
                     }
                     Expr {
                         location,
-                        kind: ExprKind::Call(name, arguments),
+                        kind: ExprKind::Call(name, arguments, None),
                     }
                 } else {
                     Expr {
@@ -328,7 +328,7 @@ fn expression_depth(expression: &Expr) -> Result<(), Diagnostic> {
                 pending.push((left, depth + 1));
                 pending.push((right, depth + 1));
             }
-            ExprKind::Call(_, arguments) | ExprKind::List(arguments) => {
+            ExprKind::Call(_, arguments, _) | ExprKind::List(arguments) => {
                 pending.extend(arguments.iter().map(|argument| (argument, depth + 1)))
             }
             _ => {}

@@ -90,83 +90,6 @@ impl super::TerminalExecutionState {
 }
 
 impl NyaTermApp {
-    pub(in crate::features) fn toggle_background_tasks(&mut self, cx: &mut Context<Self>) {
-        self.mcp.background_tasks.open = !self.mcp.background_tasks.open;
-        self.request_settings_panel_refresh(cx);
-        cx.notify();
-    }
-
-    pub(in crate::features) fn select_background_task(
-        &mut self,
-        id: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.mcp.background_tasks.selected = Some(id);
-        self.request_settings_panel_refresh(cx);
-        cx.notify();
-    }
-
-    pub(in crate::features) fn background_tasks_view(
-        &self,
-    ) -> crate::features::mcp::tasks::BackgroundTasksView {
-        use crate::features::mcp::tasks::{
-            BackgroundJobDetails, BackgroundJobView, BackgroundTasksView,
-        };
-        let presentation = &self.mcp.background_tasks;
-        if !presentation.open {
-            return BackgroundTasksView::default();
-        }
-        let registry = &self.mcp.capabilities.terminal_executions.jobs;
-        let visible = |job: &&TerminalJob| {
-            job.target.connection_id().is_some() && job.window_label == self.mcp.owner_window_label
-        };
-        let mut jobs = registry
-            .iter()
-            .filter(|(_, job)| visible(job))
-            .map(|(id, job)| BackgroundJobView {
-                id: id.clone(),
-                host: job.target_name.clone(),
-                command: job.command.clone(),
-                client: job.client.clone(),
-                started_at_ms: job.started_at_ms,
-                status: job.status,
-            })
-            .collect::<Vec<_>>();
-        jobs.sort_by(|a, b| {
-            b.started_at_ms
-                .cmp(&a.started_at_ms)
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        let selected = presentation.selected.as_ref().and_then(|id| {
-            registry.get(id).filter(visible).map(|job| {
-                let first = job.output.read(0, 4).ok();
-                let offset = first.as_ref().map_or(0, |page| {
-                    page.base_offset
-                        .max(page.total_bytes.saturating_sub(64 * 1024))
-                });
-                let tail = (offset..=offset.saturating_add(3))
-                    .find_map(|offset| job.output.read(offset, 64 * 1024).ok());
-                BackgroundJobDetails {
-                    id: id.clone(),
-                    connection_id: job.target.connection_id().unwrap().into(),
-                    truncated: tail
-                        .as_ref()
-                        .is_some_and(|page| page.source_truncated || !page.eof || page.offset != 0),
-                    output: tail.map_or_else(String::new, |page| page.data),
-                    exit_code: job.exit_code,
-                    process_state: job.process_state,
-                    stop_state: job.stop_state.clone(),
-                    can_stop: job.finished.is_none() && job.stop_started.is_none(),
-                }
-            })
-        });
-        BackgroundTasksView {
-            open: true,
-            jobs,
-            selected,
-        }
-    }
-
     pub(in crate::features) fn stop_mcp_background_operations(&mut self, cx: &mut Context<Self>) {
         self.mcp.capabilities.file_transfers.cancel_all();
         self.mcp
@@ -205,11 +128,6 @@ impl NyaTermApp {
         }
         let connection_id = target.connection_id().expect("connection target");
         let prepared = self.prepare_background_target(connection_id, true)?;
-        let name = self
-            .connection_state
-            .connection_by_id(connection_id)
-            .map(|connection| connection.name.clone())
-            .unwrap_or_else(|| connection_id.into());
         let runtime = cx
             .try_global::<crate::app_shell::DesktopControllerGlobal>()
             .and_then(|global| global.0.read(cx).ai_runtime.clone().ok())
@@ -222,7 +140,6 @@ impl NyaTermApp {
             Some(id.clone()),
             args.command.clone(),
             request.client.clone(),
-            name,
         );
         job.window_label = self.mcp.owner_window_label.clone();
         let interrupt = job.interrupt.clone();
@@ -400,7 +317,6 @@ mod tests {
                 None,
                 "pwd".into(),
                 "client".into(),
-                "host".into(),
             );
             job.window_label = app.mcp.owner_window_label.clone();
             let (sender, receiver) = tokio::sync::mpsc::channel(8);
@@ -459,12 +375,6 @@ mod tests {
                 .unwrap();
             assert_eq!(page["output"], "猫\n");
             assert!(page.get("sessionId").is_none() && page.get("terminalState").is_none());
-            app.mcp.background_tasks.open = true;
-            app.mcp.background_tasks.selected = Some("background".into());
-            let view = app.background_tasks_view();
-            assert_eq!(view.jobs.len(), 1);
-            assert_eq!(view.jobs[0].host, "host");
-            assert_eq!(view.selected.unwrap().output, "猫\n");
             let stopped = app.stop_connection_job("background", cx).unwrap();
             assert_eq!(stopped["stopState"], "accepted");
             assert_ne!(stopped["processState"], "exit_confirmed");
@@ -502,7 +412,6 @@ mod tests {
                 None,
                 "sleep".into(),
                 "client".into(),
-                "host".into(),
             );
             let (sender, receiver) = tokio::sync::mpsc::channel(1);
             job.receiver = Some(receiver);
