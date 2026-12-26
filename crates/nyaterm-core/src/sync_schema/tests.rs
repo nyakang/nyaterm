@@ -829,3 +829,21 @@ fn post_login_escape_preference_syncs_and_clears_without_losing_local_fields() {
     let cleared = apply_record("connection", &enabled, &legacy).unwrap();
     assert_eq!(cleared["post_login"], original["post_login"]);
 }
+
+#[test]
+fn quake_mode_stays_local_even_with_preference_and_keybinding_sync() {
+    let scope = SyncScope {
+        preferences: true,
+        keybindings: true,
+        ..Default::default()
+    };
+    let project = |keys: &str| {
+        let settings = json!({"general": {"quake_mode_hotkey": keys}});
+        project_entities(
+            &BTreeMap::from([("settings".into(), settings.to_string())]),
+            &scope,
+        )
+        .unwrap()
+    };
+    assert_eq!(project(""), project("ctrl+alt+backquote"));
+}

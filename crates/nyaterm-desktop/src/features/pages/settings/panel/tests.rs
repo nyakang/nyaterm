@@ -141,7 +141,7 @@ impl Render for SettingsBodyHost {
             // Exercise provider cards without opening the credential editor.
             panel.ai.providers.selected_id = None;
             let snapshot = panel.snapshot.clone().unwrap();
-            panel.settings_tab_content(&snapshot, cx)
+            panel.settings_tab_content(&snapshot, false, cx)
         });
         div().w(px(self.width)).child(body)
     }
