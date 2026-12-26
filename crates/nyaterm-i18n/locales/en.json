@@ -4951,7 +4951,7 @@
     "maxTransferRetries": "Max Retries",
     "maxTransferRetriesDesc": "Retry attempts after transfer failure (0-10).",
     "minimizeToTray": "Minimize to tray on close",
-    "minimizeToTrayDesc": "Keep the workspace running in the background when the last window closes.",
+    "minimizeToTrayDesc": "Keep the workspace running in the background when the last window closes, where the desktop supports it.",
     "launchAtLogin": "Launch NyaTerm at Windows sign-in",
     "launchAtLoginDesc": "Start NyaTerm automatically after the current Windows user signs in.",
     "launchAtLoginFailed": "Could not update Windows startup: %{error}",
