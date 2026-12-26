@@ -449,13 +449,25 @@ fn read_events(stdout: std::process::ChildStdout, queue: Arc<EventQueue>) {
     queue.close();
 }
 
+fn clear_credentials(command: &mut BrowserCommand) {
+    use zeroize::Zeroize;
+    match command {
+        BrowserCommand::SetCredentials { username, password }
+        | BrowserCommand::FillLogin {
+            username, password, ..
+        } => {
+            username.zeroize();
+            password.zeroize();
+        }
+        _ => {}
+    }
+}
+
 fn write_commands(mut stdin: ChildStdin, receiver: Arc<CommandMailbox>, queue: Arc<EventQueue>) {
     'write: while let Some(batch) = receiver.recv() {
         for mut command in batch.into_commands() {
             let result = write_frame(&mut stdin, &command);
-            if let BrowserCommand::SetCredentials { password, .. } = &mut command {
-                zeroize::Zeroize::zeroize(password);
-            }
+            clear_credentials(&mut command);
             if let Err(error) = result {
                 queue.push(BrowserEvent::Fatal {
                     code: "ipc_write".to_string(),
@@ -542,10 +554,25 @@ fn adopt_process_tree(child: &Child) -> Option<std::os::windows::io::OwnedHandle
 
 #[cfg(test)]
 mod tests {
-    use super::EventQueue;
-    use crate::protocol::BrowserEvent;
+    use super::{EventQueue, clear_credentials};
+    use crate::protocol::{BrowserCommand, BrowserEvent};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn writer_clears_both_fields_after_a_fill_attempt() {
+        let mut command = BrowserCommand::FillLogin {
+            token: 1,
+            username: "user".into(),
+            password: "fixture".into(),
+            submit: false,
+        };
+        clear_credentials(&mut command);
+        assert!(
+            matches!(command, BrowserCommand::FillLogin { username, password, .. }
+            if username.is_empty() && password.is_empty())
+        );
+    }
 
     #[test]
     fn events_wake_the_application_once_per_push() {

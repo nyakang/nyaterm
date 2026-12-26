@@ -855,32 +855,51 @@ impl NyaTermApp {
         id: &str,
         cx: &mut Context<Self>,
     ) {
-        let command = {
-            let Some(tab) = self.browser.get_mut(id) else {
-                return;
-            };
-            if !fill::gate(tab, tab.has_page(), Instant::now()).is_ready() {
-                cx.notify();
-                return;
-            }
-            let Some(credentials) = tab.credentials.clone() else {
-                return;
-            };
-            tab.fill_token = tab.fill_token.wrapping_add(1);
-            let token = tab.fill_token;
-            tab.fill = FillState::Pending {
-                token,
-                generation: tab.generation,
-                since: Instant::now(),
-            };
-            BrowserCommand::FillLogin {
+        let Some(tab) = self.browser.get_mut(id) else {
+            return;
+        };
+        let now = Instant::now();
+        if !fill::gate(tab, tab.has_page(), now).is_ready() {
+            cx.notify();
+            return;
+        }
+        let (Some(credentials), Some(helper)) = (&tab.credentials, &tab.helper) else {
+            return;
+        };
+        tab.fill_token = tab.fill_token.wrapping_add(1);
+        let token = tab.fill_token;
+        let instance = tab.instance;
+        tab.fill = FillState::Pending {
+            token,
+            generation: tab.generation,
+            since: now,
+        };
+        if helper
+            .send(BrowserCommand::FillLogin {
                 token,
                 username: credentials.username.clone(),
                 password: credentials.password.clone(),
                 submit: false,
-            }
-        };
-        self.send_browser_command(id, command, cx);
+            })
+            .is_err()
+        {
+            tab.fail_pending_fill(instance, token);
+        } else {
+            let id = id.to_owned();
+            let timer = cx.background_executor().timer(fill::FILL_TIMEOUT);
+            cx.spawn(async move |this, cx| {
+                timer.await;
+                let _ = this.update(cx, |app, cx| {
+                    if let Some(tab) = app.browser.get_mut(&id)
+                        && tab.fail_pending_fill(instance, token)
+                    {
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        cx.notify();
     }
 
     /// Replaces a failed helper: clears the error so the next drive restarts it.

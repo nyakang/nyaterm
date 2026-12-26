@@ -81,7 +81,7 @@ impl FillGate {
 /// argument rather than a field read so the decision stays testable without a
 /// helper process to point at.
 pub(crate) fn gate(tab: &BrowserTab, has_page: bool, now: Instant) -> FillGate {
-    if !has_page {
+    if !has_page || !tab.initialized || tab.loading {
         return FillGate::NoPage;
     }
     if tab.error.is_some() {
@@ -95,7 +95,7 @@ pub(crate) fn gate(tab: &BrowserTab, has_page: bool, now: Instant) -> FillGate {
     {
         return FillGate::Busy;
     }
-    if tab.credentials.is_none() {
+    if tab.credentials_pending || tab.credentials.is_none() {
         return FillGate::NoCredentials;
     }
     // The saved origin is what the credentials belong to. A page that navigated
@@ -125,6 +125,24 @@ pub(crate) fn accepts(tab: &BrowserTab, token: u64) -> bool {
     )
 }
 
+impl BrowserTab {
+    pub(crate) fn reset_login_fill(&mut self) {
+        self.login_fill_supported = false;
+        self.fill = FillState::Idle;
+    }
+
+    pub(crate) fn fail_pending_fill(&mut self, instance: uuid::Uuid, token: u64) -> bool {
+        if self.instance != instance || !accepts(self, token) {
+            return false;
+        }
+        self.fill = FillState::Settled {
+            outcome: FillOutcome::Failed,
+            at: Instant::now(),
+        };
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
@@ -138,6 +156,7 @@ mod tests {
     }
 
     fn live(tab: &mut BrowserTab) {
+        tab.initialized = true;
         tab.login_fill_supported = true;
         tab.credentials = Some(BrowserCredentials {
             username: "admin".into(),
@@ -149,11 +168,7 @@ mod tests {
     fn a_page_without_a_form_still_needs_a_page_and_a_capable_host() {
         let mut tab = tab();
         assert_eq!(gate(&tab, false, Instant::now()), FillGate::NoPage);
-        tab.login_fill_supported = true;
-        tab.credentials = Some(BrowserCredentials {
-            username: "admin".into(),
-            password: "s3cret".into(),
-        });
+        live(&mut tab);
         // A capable host with no page is still no page.
         assert_eq!(gate(&tab, false, Instant::now()), FillGate::NoPage);
         assert_eq!(gate(&tab, true, Instant::now()), FillGate::Ready);
@@ -176,6 +191,7 @@ mod tests {
     #[test]
     fn a_capability_less_host_and_a_page_without_secrets_are_both_refused() {
         let mut tab = tab();
+        tab.initialized = true;
         assert_eq!(gate(&tab, true, Instant::now()), FillGate::Unsupported);
         live(&mut tab);
         tab.credentials = None;
@@ -220,5 +236,46 @@ mod tests {
             at: Instant::now(),
         };
         assert!(!accepts(&tab, 7));
+    }
+
+    #[test]
+    fn restart_waits_for_initialization_and_a_fresh_capability() {
+        let mut tab = tab();
+        live(&mut tab);
+        tab.fill = FillState::Pending {
+            token: 3,
+            generation: tab.generation,
+            since: Instant::now(),
+        };
+        tab.reset_login_fill();
+        assert_eq!(tab.fill, FillState::Idle);
+        assert!(!tab.login_fill_supported);
+        tab.initialized = false;
+        assert_eq!(gate(&tab, true, Instant::now()), FillGate::NoPage);
+        tab.initialized = true;
+        assert_eq!(gate(&tab, true, Instant::now()), FillGate::Unsupported);
+        tab.login_fill_supported = true;
+        tab.loading = true;
+        assert_eq!(gate(&tab, true, Instant::now()), FillGate::NoPage);
+    }
+
+    #[test]
+    fn timeout_failure_only_settles_the_matching_pending_request() {
+        let mut tab = tab();
+        live(&mut tab);
+        tab.fill = FillState::Pending {
+            token: 1,
+            generation: tab.generation,
+            since: Instant::now(),
+        };
+        assert!(tab.fail_pending_fill(tab.instance, 1));
+        assert!(!accepts(&tab, 1));
+        tab.fill = FillState::Pending {
+            token: 2,
+            generation: tab.generation,
+            since: Instant::now(),
+        };
+        assert!(!tab.fail_pending_fill(tab.instance, 1));
+        assert!(accepts(&tab, 2));
     }
 }
