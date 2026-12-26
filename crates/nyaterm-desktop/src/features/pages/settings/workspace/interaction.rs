@@ -135,7 +135,9 @@ impl SettingsPanel {
                                 palette,
                                 self.content_width,
                                 t!("settings.terminalRightClickAction"),
-                                None,
+                                Some(SharedString::from(t!(
+                                    "settings.terminalRightClickActionDesc"
+                                ))),
                                 self.settings_choice_control(
                                     "settings.interaction.terminal-right-click-action",
                                     vec![
