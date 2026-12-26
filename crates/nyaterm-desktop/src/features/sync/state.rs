@@ -65,6 +65,8 @@ pub(in crate::features) struct CloudSyncFeatureState {
     focused_field: CloudSyncInputField,
     github: GithubGistAuthFeatureState,
     v4_preview: Option<super::coordinator::Preview>,
+    compatibility_repair_candidates:
+        Option<Vec<nyaterm_core::cloud_sync::CompatibilityPointerCandidate>>,
 }
 
 struct GithubGistAuthFeatureState {
@@ -125,6 +127,7 @@ impl CloudSyncFeatureState {
             live_state: CloudSyncLiveState::Idle,
             focused_field: CloudSyncInputField::RemoteRoot,
             v4_preview: None,
+            compatibility_repair_candidates: None,
             github: GithubGistAuthFeatureState {
                 auth: GithubGistAuthState::default(),
                 tx,
@@ -227,6 +230,23 @@ impl CloudSyncFeatureState {
         &self.status
     }
 
+    pub(in crate::features) fn compatibility_repair_candidates(
+        &self,
+    ) -> Option<&[nyaterm_core::cloud_sync::CompatibilityPointerCandidate]> {
+        self.compatibility_repair_candidates.as_deref()
+    }
+
+    pub(in crate::features) fn set_compatibility_repair_candidates(
+        &mut self,
+        candidates: Vec<nyaterm_core::cloud_sync::CompatibilityPointerCandidate>,
+    ) {
+        self.compatibility_repair_candidates = Some(candidates);
+    }
+
+    pub(in crate::features) fn clear_compatibility_repair_candidates(&mut self) {
+        self.compatibility_repair_candidates = None;
+    }
+
     pub(in crate::features) fn job_running(&self) -> bool {
         self.live_state == CloudSyncLiveState::Running
     }
@@ -282,6 +302,7 @@ impl CloudSyncFeatureState {
         settings: CloudSyncSettings,
         secret_draft: CloudSyncSecretDraft,
     ) {
+        self.compatibility_repair_candidates = None;
         if self.settings.provider != settings.provider {
             self.v4_preview = None;
             self.conflict = None;
@@ -374,6 +395,7 @@ impl CloudSyncFeatureState {
             self.v4_preview = None;
             self.conflict = None;
             self.pending_resolution = None;
+            self.compatibility_repair_candidates = None;
         }
         self.settings.provider = provider.to_string();
         self.status = t!("settings.syncProviderSetTo", provider = provider).to_string();
