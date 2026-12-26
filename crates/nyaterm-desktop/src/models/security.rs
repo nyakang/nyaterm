@@ -30,6 +30,7 @@ pub(crate) enum SecurityUnlockAction {
     CreateAccountCredential(String),
     ToggleCredentialEnabled(String),
     RevealCredential(nyaterm_core::models::credentials::CredentialCandidateKey),
+    CopyCredentialPassword(nyaterm_core::models::credentials::CredentialCandidateKey),
     DeleteCredential(String),
 }
 

@@ -586,21 +586,29 @@ pub struct ConnectionListRowsKey {
 }
 
 use crate::{WindtermImportReport, WindtermOneKeyConfigState, WindtermUnlinkedReason};
-/// Presentation-neutral summary shown in the connections panel after any
-/// import. WindTerm fills the OneKey specific fields; other sources leave them
-/// empty so the same banner can present success/failure without fabricating
-/// OneKey information.
+/// Presentation-neutral summary of one import. WindTerm fills the OneKey
+/// specific fields; other sources leave them empty so no consumer has to
+/// fabricate OneKey information.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectionImportReportView {
+    /// Headline that already carries the wizard's own wording. When present a
+    /// consumer shows it verbatim so the import wizard and any other surface
+    /// never report the same import with two different sets of numbers.
+    pub summary_line: Option<String>,
     pub imported: usize,
+    /// Stored connections updated in place by filling empty fields.
+    pub merged: usize,
+    /// Stored connections overwritten by the imported record.
+    pub replaced: usize,
     pub skipped: usize,
     pub failed: usize,
+    /// Proxy chains dropped because their jump host was skipped.
+    pub proxy_downgraded: usize,
     pub missing_one_key: Vec<String>,
     pub skipped_account_sessions: Vec<String>,
     pub unsupported_one_key_sessions: Vec<String>,
     pub notice_messages: Vec<String>,
     pub one_key_state: Option<WindtermOneKeyConfigState>,
-    pub expanded: bool,
 }
 
 impl ConnectionImportReportView {
@@ -619,9 +627,13 @@ impl ConnectionImportReportView {
             }
         }
         Self {
+            summary_line: None,
             imported: report.imported_sessions,
+            merged: 0,
+            replaced: 0,
             skipped: report.skipped_sessions,
             failed: report.credential_warning_sessions,
+            proxy_downgraded: 0,
             missing_one_key: report
                 .missing_one_keys
                 .iter()
@@ -631,7 +643,6 @@ impl ConnectionImportReportView {
             unsupported_one_key_sessions,
             notice_messages: Vec::new(),
             one_key_state: Some(report.one_key_state),
-            expanded: false,
         }
     }
 
@@ -650,15 +661,8 @@ impl ConnectionImportReportView {
         }
     }
 
-    pub fn has_details(&self) -> bool {
-        !self.missing_one_key.is_empty()
-            || !self.skipped_account_sessions.is_empty()
-            || !self.unsupported_one_key_sessions.is_empty()
-            || !self.notice_messages.is_empty()
-    }
-
     pub fn result_count(&self) -> usize {
-        self.imported + self.skipped + self.failed
+        self.imported + self.merged + self.replaced + self.skipped + self.failed
     }
 }
 

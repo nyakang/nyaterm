@@ -115,6 +115,31 @@ impl FileManagerWorkspace {
         window.focus(&focus, cx);
     }
 
+    /// Keep an open path editor on the keyboard.
+    ///
+    /// A session surface or a tab activation can move focus to the workspace or
+    /// the pane right after the press that opened the editor. The editor would
+    /// stay visible while typing fell through to the list, which turns any
+    /// printable character into a search. Focus parked anywhere else (dialogs,
+    /// other views) is left alone.
+    pub(super) fn hold_path_editor_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.active_pane().path_editing {
+            return;
+        }
+        let field = self
+            .inputs(self.active)
+            .path
+            .read(cx)
+            .component_focus_handle(cx);
+        let workspace = self.focus.clone();
+        let pane = self.active_pane().focus.clone();
+        if !field.contains_focused(window, cx)
+            && (workspace.contains_focused(window, cx) || pane.contains_focused(window, cx))
+        {
+            window.focus(&field, cx);
+        }
+    }
+
     pub(super) fn begin_path_edit(
         &mut self,
         pane: PaneId,
@@ -127,6 +152,14 @@ impl FileManagerWorkspace {
         let anchor = self.pane(pane).path.clone();
         self.pane_mut(pane).completion.begin(anchor);
         let path = self.pane(pane).path.display_path.clone();
+        // A pane that has not listed its directory yet has no path to edit.
+        // Start the editor on the login directory instead of a blank field,
+        // which would look like the click did nothing.
+        let path = if path.is_empty() {
+            self.pane(pane).home_dir.clone()
+        } else {
+            path
+        };
         self.pane_mut(pane).path_menu = None;
         self.pane_mut(pane).path_editing = true;
         if self.pane(pane).home_dir.is_empty() {
@@ -145,6 +178,10 @@ impl FileManagerWorkspace {
             state.set_content_silent(&path, cx);
             state.select_all_with_cursor_at_end(window, cx);
         });
+        // Keep the editor focused even if the surrounding session surface or a
+        // tab activation applies a focus request after this press: the editor
+        // is what `restore_focus` restores while it stays open.
+        self.focus_pending = true;
         cx.notify();
     }
 
@@ -195,6 +232,9 @@ impl FileManagerWorkspace {
 
     pub(super) fn focus_pane(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.active = pane;
+        // Moving focus into the pane leaves the path editor behind. Keeping it
+        // open would render a field that no longer receives what the user types.
+        self.pane_mut(pane).path_editing = false;
         window.focus(&self.pane(pane).focus, cx);
         cx.notify();
     }

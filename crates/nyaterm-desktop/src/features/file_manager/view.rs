@@ -240,6 +240,7 @@ impl Render for FileManagerWorkspace {
             self.focus_pending = false;
             self.restore_focus(window, cx);
         }
+        self.hold_path_editor_focus(window, cx);
         let Some(app) = self.app.upgrade() else {
             return div().into_any_element();
         };

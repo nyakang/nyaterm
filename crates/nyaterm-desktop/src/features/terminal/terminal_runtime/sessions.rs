@@ -5,12 +5,108 @@ use std::time::Duration;
 use gpui::{Context, Window};
 
 use crate::features::formatting::{normalize_startup_command, short_id};
+use crate::features::shell::ReferencedTabHide;
+use crate::features::shell::session_tabs::SessionStripTabId;
 use crate::features::shell::tray::minimize_window_if_supported;
 use crate::features::{AppLifecycleEvent, NyaTermApp};
 use crate::models::StartupCommandRequest;
 use crate::models::session::StartupCommandOrigin;
 use crate::terminal::INITIAL_TERMINAL_BANNER;
 use crate::terminal::initial_terminal_screen;
+
+/// What the close primitives actually did for one target (#1622 P2).
+/// `close_session`/`close_tab_pane` used to return `()`, so batch callers had
+/// no way to tell a finished close from a tmux submission or a refused/failed
+/// attempt and over-accounted failures as closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::features) enum PaneCloseOutcome {
+    /// The local session/pane state was removed (or its tab was taken down).
+    Closed,
+    /// A tmux pane close was submitted to the remote; the local projection
+    /// stays until the confirmed layout event removes it.
+    Submitted,
+    /// The close was blocked by a locked tab tree.
+    Blocked,
+    /// A close attempt reported an error without removing the target.
+    Failed,
+    /// The tab was hidden because the session is still referenced by an open
+    /// editor / file manager / transfer (#1622 P2). The tab is gone from the
+    /// strip but the session intentionally stays alive until the reference is
+    /// released, so batch callers must not read this as a failure.
+    Hidden,
+}
+
+/// What actually happened to the targets of one interrupted-batch close
+/// (#1622 P2). The batch never assumes success: each target is classified by
+/// the close primitive's reported `PaneCloseOutcome` plus a post-attempt
+/// existence re-check, so pending, failed and locked targets stay visible.
+#[derive(Default)]
+pub(in crate::features) struct InterruptedCloseReport {
+    /// Targets verified gone after the close attempt.
+    closed: usize,
+    /// tmux panes whose close was submitted but whose local projection is
+    /// still waiting for the confirmed layout event.
+    submitted: usize,
+    /// Targets still present after a close attempt that reported an error or
+    /// otherwise did not remove them.
+    failed: usize,
+    /// Tab roots skipped because their tree is locked (deduped per tab).
+    locked_tab_roots: Vec<String>,
+    /// A primitive reported a `close failed: …` status for a target that was
+    /// nevertheless gone afterwards; the individual error must stay visible
+    /// instead of being replaced by a batch all-clear.
+    reported_error: bool,
+}
+
+impl InterruptedCloseReport {
+    /// Targets that are not closed yet (pending submissions, failures and
+    /// locked tabs) — anything that forbids an all-clear status.
+    pub(in crate::features) fn outstanding(&self) -> usize {
+        self.submitted + self.failed + self.locked_tab_roots.len()
+    }
+
+    /// Status text for the batch, always reflecting what actually happened:
+    /// an all-clear only when every target closed, otherwise a
+    /// semicolon-joined breakdown (closed / pending / failed / locked). When
+    /// nothing closed and the primitives already surfaced a `close failed:`
+    /// error, that error stays visible instead of being overwritten
+    /// (#1622 P2).
+    pub(in crate::features) fn status_text(&self) -> Option<String> {
+        if self.closed == 0
+            && self.submitted == 0
+            && self.failed > 0
+            && self.locked_tab_roots.is_empty()
+        {
+            return None;
+        }
+        // Every target is gone but one close reported an error on the way:
+        // keep the primitive's `close failed: …` status visible instead of
+        // promising a clean sweep (#1622 P2).
+        if self.reported_error && self.outstanding() == 0 {
+            return None;
+        }
+        if self.outstanding() == 0 {
+            return Some("closed all interrupted sessions".to_string());
+        }
+        let mut parts = Vec::new();
+        if self.closed > 0 {
+            parts.push(format!("closed {} interrupted session(s)", self.closed));
+        }
+        if self.submitted > 0 {
+            parts.push(format!("{} close(s) pending", self.submitted));
+        }
+        if self.failed > 0 {
+            parts.push(format!("{} failed to close", self.failed));
+        }
+        if !self.locked_tab_roots.is_empty() {
+            parts.push(format!(
+                "{} locked tab(s) left open",
+                self.locked_tab_roots.len()
+            ));
+        }
+        Some(parts.join("; "))
+    }
+}
 
 impl NyaTermApp {
     pub(in crate::features) fn schedule_startup_command(
@@ -189,14 +285,19 @@ impl NyaTermApp {
         &mut self,
         session_id: String,
         cx: &mut Context<Self>,
-    ) {
+    ) -> PaneCloseOutcome {
         self.terminal.cancel_pending_automatic_input(&session_id);
-        if self.hide_referenced_session_tab(&session_id, cx) {
-            return;
+        // A session still referenced by an open editor / file manager /
+        // transfer keeps its session alive; the tab is only hidden, which is
+        // a distinct outcome from a real close (#1622 P2 hidden-retained).
+        match self.hide_referenced_session_tab(&session_id, cx) {
+            ReferencedTabHide::NotReferenced => {}
+            ReferencedTabHide::Hidden => return PaneCloseOutcome::Hidden,
+            ReferencedTabHide::Locked => return PaneCloseOutcome::Blocked,
         }
         if self.tab_tree_is_locked(&session_id) {
             self.notify_locked_tab_close_blocked(cx);
-            return;
+            return PaneCloseOutcome::Blocked;
         }
         self.extension_session_event(&session_id, false, cx);
         let preferred_next = self.shell.terminal_window_tree().and_then(|mut root| {
@@ -299,7 +400,7 @@ impl NyaTermApp {
         if !closed_any && let Some(error) = close_error.take() {
             self.shell.set_status(format!("close failed: {error}"));
             cx.notify();
-            return;
+            return PaneCloseOutcome::Failed;
         }
         self.prune_workspace_split();
         if was_active {
@@ -359,32 +460,51 @@ impl NyaTermApp {
         }
         if let Some(error) = close_error {
             self.shell.set_status(format!("close failed: {error}"));
+            cx.notify();
+            return PaneCloseOutcome::Failed;
         }
         cx.notify();
+        PaneCloseOutcome::Closed
     }
 
     pub(in crate::features) fn close_tab_active_pane(
         &mut self,
         tab_root_id: &str,
         cx: &mut Context<Self>,
-    ) {
+    ) -> PaneCloseOutcome {
+        let pane_id = self.active_pane_for_tab_root(tab_root_id);
+        self.close_tab_pane(tab_root_id, &pane_id, cx)
+    }
+
+    /// Close one leaf of a tab's pane tree without taking connected siblings
+    /// down with it (#1622 P1): when the leaf is the tab root itself, the tree
+    /// is re-keyed onto a survivor pane first so the tab stays alive with its
+    /// remaining panes. `close_tab_active_pane` keeps the active-pane entry
+    /// point; batch paths pass the exact pane id to close.
+    pub(in crate::features) fn close_tab_pane(
+        &mut self,
+        tab_root_id: &str,
+        pane_id: &str,
+        cx: &mut Context<Self>,
+    ) -> PaneCloseOutcome {
         if self.tab_tree_is_locked(tab_root_id) {
             self.notify_locked_tab_close_blocked(cx);
-            return;
+            return PaneCloseOutcome::Blocked;
         }
-        let pane_id = self.active_pane_for_tab_root(tab_root_id);
+        let pane_id = pane_id.to_string();
         if self.tmux.pane_for_session(&pane_id).is_some() {
             // Pane-close is destructive; tab-close, detach and teardown are not.
             // Let the confirmed remote layout remove the local terminal state.
             if let Err(error) = self.session.manager().tmux_close_pane(&pane_id) {
                 self.shell.set_status(format!("close failed: {error}"));
+                cx.notify();
+                return PaneCloseOutcome::Failed;
             }
             cx.notify();
-            return;
+            return PaneCloseOutcome::Submitted;
         }
         if self.tab_tree_session_ids(tab_root_id).len() <= 1 {
-            self.close_session(tab_root_id.to_string(), cx);
-            return;
+            return self.close_session(tab_root_id.to_string(), cx);
         }
 
         if pane_id == tab_root_id
@@ -417,7 +537,11 @@ impl NyaTermApp {
             }
             self.persist_open_tabs();
             cx.notify();
-            return;
+            // The pane leaves the visible workspace while its session remains
+            // alive for an editor, file manager, or transfer reference. Keep
+            // this distinct from a fully closed pane so batch accounting does
+            // not report it as a failed close after the existence re-check.
+            return PaneCloseOutcome::Hidden;
         }
         let was_active = self.session.active_id() == Some(pane_id.as_str());
         let disconnected = self.session.is_disconnected(&pane_id)
@@ -445,7 +569,7 @@ impl NyaTermApp {
             Err(error) if !disconnected && !self.session.has_session(&pane_id) => {
                 self.shell.set_status(format!("close failed: {error}"));
                 cx.notify();
-                return;
+                return PaneCloseOutcome::Failed;
             }
             Err(_) => {}
         }
@@ -470,6 +594,7 @@ impl NyaTermApp {
         self.shell
             .set_status(format!("closed {}", short_id(&pane_id)));
         cx.notify();
+        PaneCloseOutcome::Closed
     }
 
     pub(in crate::features) fn handle_window_minimize(
@@ -588,10 +713,24 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if self.session.ordered_sessions().is_empty() {
-            self.shell.set_status("no sessions to close".to_string());
+            // Attempt-only state (#1622 R3): failed/pending connection tabs
+            // hold no session data, so Close All clears them right away
+            // without a confirmation dialog instead of doing nothing.
+            let starts = self.session_start_close_targets(&None, None);
+            if starts.is_empty() {
+                self.shell.set_status("no sessions to close".to_string());
+                cx.notify();
+                return;
+            }
+            let count = starts.len();
+            self.close_session_start_targets(starts, cx);
+            self.shell
+                .set_status(format!("closed {count} connection attempts"));
             cx.notify();
             return;
         }
+        // Closing all sessions also closes visible connection-attempt tabs
+        // through `close_all_sessions` once the user confirms (#1622).
         self.session.dialog_open_close_all_sessions_confirm();
         self.shell
             .set_status("close all sessions confirmation opened".to_string());
@@ -656,8 +795,294 @@ impl NyaTermApp {
         true
     }
 
+    /// Visible connection-attempt (start) strip tabs that a batch-close action
+    /// should remove through the existing single-close path (#1622). Entries
+    /// carry their request id and whether they are failed (`error`) rather
+    /// than pending. When `after_anchor` is set, only start tabs positioned to
+    /// the right of that workspace tab in the same strip are returned.
+    fn session_start_close_targets(
+        &self,
+        group: &Option<String>,
+        after_anchor: Option<&str>,
+    ) -> Vec<(String, bool)> {
+        let strip = self.session_strip_tabs(group);
+        let start_index = match after_anchor {
+            None => 0,
+            Some(anchor) => match strip.iter().position(|tab| {
+                matches!(&tab.id, SessionStripTabId::Workspace(id) if id.layout_key() == anchor)
+            }) {
+                Some(index) => index + 1,
+                None => return Vec::new(),
+            },
+        };
+        strip[start_index..]
+            .iter()
+            .filter_map(|tab| {
+                tab.id
+                    .is_start()
+                    .then(|| tab.request_id.clone())
+                    .flatten()
+                    .map(|request_id| (request_id, tab.error.is_some()))
+            })
+            .collect()
+    }
+
+    fn close_session_start_targets(
+        &mut self,
+        targets: Vec<(String, bool)>,
+        cx: &mut Context<Self>,
+    ) {
+        for (request_id, failed) in targets {
+            if failed {
+                self.close_failed_session_start(request_id, cx);
+            } else {
+                self.close_pending_session_start(request_id, cx);
+            }
+        }
+    }
+
     pub(in crate::features) fn close_all_sessions(&mut self, cx: &mut Context<Self>) {
+        let starts = self.session_start_close_targets(&None, None);
+        self.close_session_start_targets(starts, cx);
         self.request_workspace_tabs_close(self.workspace_tab_ids(), None, cx);
+    }
+
+    /// Whether any "interrupted" state exists: visible failed attempt tabs or
+    /// disconnected real sessions (#1622 B2 enablement). Still-connecting
+    /// (pending) attempts are not interrupted and must not enable the entry.
+    pub(in crate::features) fn has_interrupted_sessions(&self) -> bool {
+        self.session_start_close_targets(&None, None)
+            .iter()
+            .any(|(_, failed)| *failed)
+            || self
+                .session
+                .ordered_sessions()
+                .iter()
+                .any(|session| self.interrupted_target_visible(&session.id))
+            || self
+                .remote_desktop
+                .interrupted_session_ids()
+                .iter()
+                .any(|id| self.interrupted_target_visible(id))
+    }
+
+    /// The single visibility-aware interrupted-target predicate (#1622 P2
+    /// hidden target set): the session still exists (transport metadata or a
+    /// remote-desktop session), its tab is not hidden — a referenced session
+    /// hidden by an earlier batch close was already a successful user-visible
+    /// close and must not re-enable the entry or be counted again — and it is
+    /// still interrupted: metadata `disconnected` or an RDP/VNC
+    /// Failed/Disconnected view state, the same OR the close paths use.
+    fn interrupted_target_visible(&self, session_id: &str) -> bool {
+        let reconnect_pending = self.session.start_reconnect_is_pending(session_id)
+            || self.remote_desktop.start_is_pending(session_id);
+        (self.session.metadata(session_id).is_some() || self.remote_desktop.is_session(session_id))
+            && !self.shell.session_tab_is_hidden(session_id)
+            && !reconnect_pending
+            && (self.session.is_disconnected(session_id)
+                || self.remote_desktop.is_interrupted_view(session_id))
+    }
+
+    /// Whether this pane session is currently an interrupted close target:
+    /// it still exists (not closed or dropped while a dialog was open), its
+    /// tab is not hidden by an earlier batch close, and it is still
+    /// disconnected — metadata `disconnected` or an RDP/VNC
+    /// Failed/Disconnected view state, the same OR the close paths use
+    /// (#1622 P1 stale-confirm guard, #1622 P3 remote view states,
+    /// #1622 P2 hidden target set).
+    fn interrupted_pane_still_open(&self, session_id: &str) -> bool {
+        self.interrupted_target_visible(session_id)
+    }
+
+    /// Close interrupted panes one leaf at a time (#1622 P1): a disconnected
+    /// pane that shares a tab with connected siblings must not drag those
+    /// siblings (or the tab) down with it, so multi-pane tabs go through the
+    /// pane-granular `close_tab_pane` re-root path instead of the whole-tree
+    /// `close_session` tab close. Locked tab trees are skipped rather than
+    /// closed and reported back, so the caller can state what actually
+    /// happened instead of promising a full close (#1622 P3 locked tabs).
+    /// Outcomes are never assumed: both primitives report a `PaneCloseOutcome`
+    /// and the tmux branch only submits the remote close, so each target is
+    /// re-checked after the attempt and bucketed by what really happened
+    /// (#1622 P2 close-result accounting).
+    fn close_interrupted_panes(
+        &mut self,
+        pane_ids: Vec<String>,
+        cx: &mut Context<Self>,
+    ) -> InterruptedCloseReport {
+        let mut report = InterruptedCloseReport::default();
+        for pane_id in pane_ids {
+            if !self.interrupted_pane_still_open(&pane_id) {
+                continue;
+            }
+            let tab_root = self.tab_root_for_session(&pane_id);
+            if self.tab_tree_is_locked(&tab_root) {
+                // Parity with the single-tab close: locked tabs stay open; the
+                // batch neither excludes them from the count nor silently
+                // reports success past them. Count per tab (dedup by tab root)
+                // so the "locked tab(s)" unit matches.
+                if !report.locked_tab_roots.contains(&tab_root) {
+                    report.locked_tab_roots.push(tab_root);
+                }
+                continue;
+            }
+            // A projected tmux pane must go through `close_tab_pane` even for
+            // single-leaf tabs: that is the only primitive that submits the
+            // remote pane close (`Submitted`) instead of tearing local state
+            // down under a still-live remote pane (#1622 P2).
+            let outcome = if self.tmux.pane_for_session(&pane_id).is_some() {
+                self.close_tab_pane(&tab_root, &pane_id, cx)
+            } else if self.tab_tree_session_ids(&tab_root).len() <= 1 {
+                self.close_session(pane_id.clone(), cx)
+            } else {
+                self.close_tab_pane(&tab_root, &pane_id, cx)
+            };
+            let gone = self.interrupted_close_target_gone(&pane_id);
+            match outcome {
+                // A locked tree refuses the close outright: skip and keep it
+                // visible in the status, counted per tab root.
+                PaneCloseOutcome::Blocked => {
+                    if !report.locked_tab_roots.contains(&tab_root) {
+                        report.locked_tab_roots.push(tab_root);
+                    }
+                }
+                // tmux pane close was submitted to the remote; the local
+                // projection may still be present until the confirmed layout
+                // event. Never account a pending target as closed.
+                PaneCloseOutcome::Submitted if !gone => report.submitted += 1,
+                PaneCloseOutcome::Submitted => report.closed += 1,
+                // The primitive reported an error. If the target is somehow
+                // gone anyway, count it closed but keep the error visible in
+                // the batch status; otherwise it failed and stays open.
+                PaneCloseOutcome::Failed if gone => {
+                    report.closed += 1;
+                    report.reported_error = true;
+                }
+                PaneCloseOutcome::Failed => report.failed += 1,
+                // A referenced session is only hidden, never destroyed: the
+                // interrupted tab left the strip (the user-visible close
+                // succeeded) while the session survives for its editor/file
+                // references. Count it closed — the existence re-check would
+                // otherwise misread retention as failure (#1622 P2).
+                PaneCloseOutcome::Hidden => report.closed += 1,
+                // The primitive claims success; trust it only when the target
+                // is actually gone, else the pane is still open: failed.
+                PaneCloseOutcome::Closed if gone => report.closed += 1,
+                PaneCloseOutcome::Closed => report.failed += 1,
+            }
+        }
+        self.reconcile_terminal_windows();
+        self.persist_open_tabs();
+        cx.notify();
+        report
+    }
+
+    /// True when a batch-close target no longer exists anywhere: neither as a
+    /// transport session nor as a remote-desktop view (its pane tree is gone
+    /// with it). This — not the primitives' `()` return — is the success
+    /// signal for close accounting (#1622 P2).
+    fn interrupted_close_target_gone(&self, session_id: &str) -> bool {
+        !self.session.has_session(session_id) && !self.remote_desktop.is_session(session_id)
+    }
+
+    /// Unified entry closing every interrupted session: failed connection-attempt
+    /// tabs close right away (they hold no state), while disconnected real
+    /// sessions keep scrollback/unsent input and are gated behind a
+    /// confirmation dialog showing their count (#1622 B2). Pending
+    /// (still-connecting) attempt tabs are deliberately left untouched here;
+    /// Close All / Close All Inactive / Close Right still cover them.
+    pub(in crate::features) fn close_all_interrupted_sessions(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Only failed attempt tabs are "interrupted"; pending (still-connecting)
+        // tabs are deliberately left open by this entry (#1622 B2 refinement).
+        let starts: Vec<(String, bool)> = self
+            .session_start_close_targets(&None, None)
+            .into_iter()
+            .filter(|(_, failed)| *failed)
+            .collect();
+        // Disconnected real sessions and interrupted RDP/VNC views are
+        // collected through the one visibility-aware target predicate, so a
+        // referenced session hidden by an earlier batch close is neither
+        // counted again nor keeps the dialog reachable (#1622 P2 hidden target
+        // set).
+        let mut disconnected: Vec<String> = self
+            .session
+            .ordered_sessions()
+            .iter()
+            .filter(|session| self.interrupted_target_visible(&session.id))
+            .map(|session| session.id.clone())
+            .collect();
+        // RDP/VNC panes whose helper failed or dropped are interrupted even
+        // when no metadata `disconnected` flag was set (#1622 P3), so they are
+        // counted and closed alongside the metadata-disconnected panes.
+        for id in self.remote_desktop.interrupted_session_ids() {
+            if !disconnected.contains(&id) && self.interrupted_target_visible(&id) {
+                disconnected.push(id);
+            }
+        }
+        if starts.is_empty() && disconnected.is_empty() {
+            self.shell
+                .set_status("no interrupted sessions to close".to_string());
+            cx.notify();
+            return;
+        }
+        self.close_session_start_targets(starts, cx);
+        if disconnected.is_empty() {
+            self.shell
+                .set_status("closed all interrupted connections".to_string());
+            cx.notify();
+            return;
+        }
+        let sessions = disconnected.clone();
+        self.open_confirm_dialog_with_cancel(
+            (
+                t!("tabCtx.closeAllInterrupted").to_string(),
+                t!(
+                    "dialog.confirmCloseInterrupted",
+                    sessions = disconnected.len()
+                )
+                .to_string(),
+                t!("tabCtx.closeAllInterrupted").to_string(),
+                true,
+                move |app, _window, cx| {
+                    // Re-check the captured targets against the current state:
+                    // a session that reconnected or was closed while the
+                    // dialog stayed open must not be closed blind (#1622 P1).
+                    let still: Vec<String> = sessions
+                        .iter()
+                        .filter(|id| app.interrupted_pane_still_open(id))
+                        .cloned()
+                        .collect();
+                    if still.is_empty() {
+                        app.shell
+                            .set_status("no interrupted sessions to close".to_string());
+                        cx.notify();
+                        return true;
+                    }
+                    let report = app.close_interrupted_panes(still, cx);
+                    // Only ever overwrite the primitives' statuses with a
+                    // breakdown of what actually happened; an all-clear is
+                    // reserved for a batch where every target really closed
+                    // (#1622 P2).
+                    if let Some(status) = report.status_text() {
+                        app.shell.set_status(status);
+                    }
+                    cx.notify();
+                    true
+                },
+                |app, cx| {
+                    app.shell
+                        .set_status("close interrupted sessions cancelled".to_string());
+                    cx.notify();
+                },
+            ),
+            window,
+            cx,
+        );
+        cx.notify();
     }
 
     pub(in crate::features) fn close_inactive_sessions(
@@ -665,8 +1090,21 @@ impl NyaTermApp {
         keep_session_id: String,
         cx: &mut Context<Self>,
     ) {
-        let targets = self
-            .workspace_tab_ids()
+        // "Close All Inactive Sessions" operates on the anchored tab's terminal
+        // group: the menu enablement and the start-tab entry are both scoped to
+        // that group, so the official-tab close must follow the same scope
+        // instead of taking other groups' tabs and attempts down with it
+        // (#1622 P2). A group-less anchor (no window tree) keeps the legacy
+        // whole-workspace fallback, matching `close_sessions_to_right`.
+        let group = self.shell.terminal_group_for_tab(&keep_session_id);
+        let tabs = group
+            .as_deref()
+            .and_then(|group| self.shell.terminal_group_tabs(group))
+            .map(|(tabs, _)| tabs)
+            .unwrap_or_else(|| self.workspace_tab_ids());
+        let starts = self.session_start_close_targets(&group, None);
+        self.close_session_start_targets(starts, cx);
+        let targets = tabs
             .into_iter()
             .filter(|key| key != &keep_session_id)
             .collect();
@@ -679,16 +1117,19 @@ impl NyaTermApp {
         anchor_session_id: String,
         cx: &mut Context<Self>,
     ) {
-        let tabs = self
-            .shell
-            .terminal_group_for_tab(&anchor_session_id)
+        let group = self.shell.terminal_group_for_tab(&anchor_session_id);
+        let tabs = group
             .as_deref()
             .and_then(|group| self.shell.terminal_group_tabs(group))
             .map(|(tabs, _)| tabs)
             .unwrap_or_else(|| self.workspace_tab_ids());
+        // Resolve the anchor before touching anything: a stale anchor must not
+        // close connection-attempt tabs either (#1622 R2).
         let Some(index) = tabs.iter().position(|key| key == &anchor_session_id) else {
             return;
         };
+        let starts = self.session_start_close_targets(&group, Some(&anchor_session_id));
+        self.close_session_start_targets(starts, cx);
         self.request_workspace_tabs_close(tabs.into_iter().skip(index + 1).collect(), None, cx);
     }
 
@@ -907,5 +1348,75 @@ mod tests {
                 (1, false)
             );
         }
+    }
+
+    #[test]
+    fn interrupted_close_report_status_text_reflects_actual_results() {
+        use super::InterruptedCloseReport;
+
+        // All-clear only when every target verified closed (#1622 P2).
+        let all_closed = InterruptedCloseReport {
+            closed: 2,
+            ..Default::default()
+        };
+        assert_eq!(
+            all_closed.status_text().as_deref(),
+            Some("closed all interrupted sessions")
+        );
+
+        // A tmux submission whose layout event has not landed is pending,
+        // never counted as closed.
+        let pending = InterruptedCloseReport {
+            closed: 1,
+            submitted: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            pending.status_text().as_deref(),
+            Some("closed 1 interrupted session(s); 1 close(s) pending")
+        );
+        let only_pending = InterruptedCloseReport {
+            submitted: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            only_pending.status_text().as_deref(),
+            Some("1 close(s) pending")
+        );
+
+        // Failures and locked tabs keep their own counts in the message.
+        let failed = InterruptedCloseReport {
+            closed: 1,
+            failed: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            failed.status_text().as_deref(),
+            Some("closed 1 interrupted session(s); 1 failed to close")
+        );
+        let locked = InterruptedCloseReport {
+            closed: 1,
+            locked_tab_roots: vec!["tab".to_string()],
+            ..Default::default()
+        };
+        assert_eq!(
+            locked.status_text().as_deref(),
+            Some("closed 1 interrupted session(s); 1 locked tab(s) left open")
+        );
+
+        // Nothing closed while the primitive surfaced `close failed: …`:
+        // no batch status is emitted so the error stays visible. Same when a
+        // target ended up gone but was reported as an error on the way out.
+        let all_failed = InterruptedCloseReport {
+            failed: 1,
+            ..Default::default()
+        };
+        assert_eq!(all_failed.status_text(), None);
+        let gone_with_error = InterruptedCloseReport {
+            closed: 1,
+            reported_error: true,
+            ..Default::default()
+        };
+        assert_eq!(gone_with_error.status_text(), None);
     }
 }

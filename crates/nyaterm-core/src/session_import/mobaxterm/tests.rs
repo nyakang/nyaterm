@@ -1,4 +1,5 @@
 use crate::ConnectionType;
+use crate::models::CredentialAuthSource;
 use crate::session_import::mobaxterm::{
     MobaXtermCredentialDiagnosticKind, parse_stored_passwords, prepare_content,
 };
@@ -312,4 +313,90 @@ fn imported_rdp_sessions_do_not_force_nla() {
         }
         other => panic!("expected RDP connection, got {other:?}"),
     }
+}
+
+#[test]
+fn plaintext_endpoint_passwords_link_their_session_and_need_no_master_password() {
+    // `MobaXterm Stored Passwords.txt` keeps the password as typed:
+    // `ssh22:dyq@10.11.1.12 = dyq@123`. The endpoint key names protocol, port
+    // and login, so it links to the matching SSH bookmark without a key.
+    let source = "[Bookmarks]\n10.11.1.12 (dyq)=#109#0%10.11.1.12%22%dyq%";
+    let stored = parse_stored_passwords("ssh22:dyq@10.11.1.12 = dyq@123\ndyq(dyq) = \n");
+    let outcome = prepare_content(source, &stored, &SessionImportOptions::default()).unwrap();
+    assert_eq!(outcome.prepared.passwords.len(), 1);
+    let account = &outcome.prepared.passwords[0];
+    assert_eq!(account.name, "dyq@10.11.1.12");
+    assert_eq!(account.username, "dyq");
+    assert_eq!(account.password.as_deref(), Some("dyq@123"));
+    assert_eq!(
+        outcome.prepared.connections[0]
+            .auth
+            .as_ref()
+            .unwrap()
+            .account_id
+            .as_ref(),
+        Some(&account.id)
+    );
+    assert!(outcome.prepared.credentials.is_empty());
+}
+
+#[test]
+fn endpoint_passwords_stay_on_their_own_protocol_and_port() {
+    // The same host and login on another port or protocol is another endpoint
+    // and must not inherit the password.
+    let source = "[Bookmarks]\nA=#109#0%10.11.1.12%22%dyq%\nB=#109#0%10.11.1.12%27020%dyq%\nC=#91#4%10.11.1.12%3389%dyq%\n";
+    let stored = parse_stored_passwords("ssh22:dyq@10.11.1.12 = dyq@123");
+    let outcome = prepare_content(source, &stored, &SessionImportOptions::default()).unwrap();
+    assert_eq!(outcome.prepared.passwords.len(), 1);
+    assert!(
+        outcome.prepared.connections[0]
+            .auth
+            .as_ref()
+            .unwrap()
+            .account_id
+            .is_some()
+    );
+    assert!(
+        outcome.prepared.connections[1..]
+            .iter()
+            .all(|connection| connection.auth.as_ref().unwrap().account_id.is_none())
+    );
+}
+
+#[test]
+fn a_plaintext_endpoint_without_a_bookmark_becomes_a_standalone_credential() {
+    let source = "[Bookmarks]\n10.11.1.12 (dyq)=#109#0%10.11.1.12%22%dyq%";
+    let stored =
+        parse_stored_passwords("ssh22:dyq@10.11.1.99 = other@123\nssh22:dyq@10.11.1.12 = dyq@123");
+    let outcome = prepare_content(source, &stored, &SessionImportOptions::default()).unwrap();
+    assert_eq!(outcome.prepared.passwords.len(), 1);
+    assert_eq!(outcome.prepared.credentials.len(), 1);
+    let credential = &outcome.prepared.credentials[0];
+    assert_eq!(credential.name, "dyq@10.11.1.99");
+    assert_eq!(credential.username, "dyq");
+    assert_eq!(credential.password.as_deref(), Some("other@123"));
+    assert_eq!(credential.auth_source, CredentialAuthSource::Direct);
+    assert!(credential.account_id.is_none());
+}
+
+#[test]
+fn the_stored_passwords_file_beside_the_session_file_is_read_automatically() {
+    let directory = TestTempDir::new("nyaterm-mobaxterm-companion");
+    std::fs::create_dir_all(directory.path()).unwrap();
+    let sessions = directory.path().join("MobaXterm Sessions.mxtsessions");
+    std::fs::write(&sessions, "[Bookmarks]\nA=#109#0%10.11.1.12%22%dyq%").unwrap();
+    std::fs::write(
+        directory.path().join("MobaXterm Stored Passwords.txt"),
+        "ssh22:dyq@10.11.1.12 = dyq@123\n",
+    )
+    .unwrap();
+
+    let outcome =
+        crate::session_import::mobaxterm::prepare_mobaxterm_import(&sessions, Default::default())
+            .unwrap();
+    assert_eq!(outcome.prepared.passwords.len(), 1);
+    assert_eq!(
+        outcome.prepared.passwords[0].password.as_deref(),
+        Some("dyq@123")
+    );
 }

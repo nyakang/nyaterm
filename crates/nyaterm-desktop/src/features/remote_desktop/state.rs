@@ -560,6 +560,25 @@ impl RemoteDesktopFeatureState {
         self.sessions.get(session_id).map(|session| session.state)
     }
 
+    /// Whether this session's remote-desktop view sits in a Failed or
+    /// Disconnected state: the helper died or dropped without the terminal
+    /// metadata `disconnected` flag necessarily being set, so the unified
+    /// interrupted entry treats it as interrupted (#1622 P3).
+    pub(in crate::features) fn is_interrupted_view(&self, session_id: &str) -> bool {
+        self.sessions
+            .get(session_id)
+            .is_some_and(|session| view_state_is_interrupted(session.state))
+    }
+
+    /// Ids of the Failed/Disconnected remote-desktop session views (#1622 P3).
+    pub(in crate::features) fn interrupted_session_ids(&self) -> Vec<String> {
+        self.sessions
+            .iter()
+            .filter(|(_, session)| view_state_is_interrupted(session.state))
+            .map(|(session_id, _)| session_id.clone())
+            .collect()
+    }
+
     pub(in crate::features) fn revoke_clipboard(&self, session_id: Option<&str>) {
         if let Some(worker) = &self.clipboard_worker
             && (session_id.is_none() || worker.owner().as_deref() == session_id)
@@ -717,6 +736,30 @@ impl RemoteDesktopFeatureState {
             session.set_state(RemoteDesktopViewState::Disconnected);
         }
     }
+
+    /// Test-only view-state override so cross-module tests can simulate a
+    /// remote-desktop view recovering (or failing) without touching the
+    /// private session map.
+    #[cfg(test)]
+    pub(in crate::features) fn set_view_state_for_test(
+        &mut self,
+        session_id: &str,
+        state: RemoteDesktopViewState,
+    ) {
+        if let Some(session) = self.sessions.get_mut(session_id) {
+            session.set_state(state);
+        }
+    }
+}
+
+/// Whether a remote-desktop view state marks the session interrupted: the
+/// helper failed or the connection dropped (#1622 P3), mirroring the OR rule
+/// the close paths already use for tolerating their close errors.
+pub(in crate::features) fn view_state_is_interrupted(state: RemoteDesktopViewState) -> bool {
+    matches!(
+        state,
+        RemoteDesktopViewState::Failed | RemoteDesktopViewState::Disconnected
+    )
 }
 
 /// Whether a native RDP surface is expected to be on screen.

@@ -13,6 +13,7 @@ pub(in crate::features) struct StartTabActionContext {
     pub connecting: bool,
     pub can_restart: bool,
     pub ssh_host: Option<String>,
+    pub has_interrupted: bool,
 }
 
 impl StartTabActionContext {
@@ -22,6 +23,9 @@ impl StartTabActionContext {
             "copy_server_ip" => self.ssh_host.is_some(),
             "duplicate_session" | "reconnect_session" => !self.connecting && self.can_restart,
             "disconnect_session" => self.connecting,
+            // Unified interrupted row on start tabs (#1622): availability
+            // mirrors has_interrupted_sessions for the normal tab menu.
+            "close_all_interrupted" => self.has_interrupted,
             _ => false,
         }
     }
@@ -55,6 +59,7 @@ impl NyaTermApp {
                     .as_ref()
                     .is_some_and(|config| config.encoding().is_some())),
             ssh_host,
+            has_interrupted: self.has_interrupted_sessions(),
         })
     }
 
@@ -86,6 +91,33 @@ impl NyaTermApp {
             .open_start_tab_actions(target, snapshot, anchor, restore_focus);
         window.focus(self.session.dialogs.tab_actions_focus(), cx);
         cx.notify();
+    }
+
+    /// Right-click on the connection-failure page opens the same tab menu the
+    /// strip shows for that entry: the standard tab actions plus the unified
+    /// Close All Interrupted Sessions row (#1622).
+    pub(in crate::features) fn open_connection_failure_page_actions(
+        &mut self,
+        target: crate::features::view_widgets::connection_failure::FailedConnectionTarget,
+        anchor: (f32, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            crate::features::view_widgets::connection_failure::FailedConnectionTarget::Start(
+                request_id,
+            ) => {
+                let Some(action_target) = self.session.start_request_target(&request_id) else {
+                    return;
+                };
+                self.open_start_tab_actions_at(action_target, anchor, window, cx);
+            }
+            crate::features::view_widgets::connection_failure::FailedConnectionTarget::Reconnect(
+                session_id,
+            ) => {
+                self.open_tab_actions_at(session_id, Some(anchor), window, cx);
+            }
+        }
     }
 
     pub(in crate::features) fn run_start_tab_mouse_action(
@@ -134,6 +166,8 @@ impl NyaTermApp {
             }
             "reconnect_session" => self.retry_failed_session_start(request_id, window, cx),
             "duplicate_session" => self.duplicate_start_tab(&target, window, cx),
+            // Unified interrupted row on the failure/start tab menu (#1622).
+            "close_all_interrupted" => self.close_all_interrupted_sessions(window, cx),
             _ => {}
         }
     }

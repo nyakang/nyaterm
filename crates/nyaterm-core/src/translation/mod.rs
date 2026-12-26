@@ -217,6 +217,22 @@ pub fn parse_google_translate_response(
         }
     }
 
+    // Chrome's built-in translator endpoint returns [[translation, source]]
+    // instead of the object returned by the legacy `gtx` endpoint.
+    if translated.trim().is_empty() {
+        if let Some(items) = value.as_array() {
+            for item in items {
+                if let Some(text) = item
+                    .as_array()
+                    .and_then(|parts| parts.first())
+                    .and_then(serde_json::Value::as_str)
+                {
+                    translated.push_str(text);
+                }
+            }
+        }
+    }
+
     if translated.trim().is_empty() {
         return Err(TranslationError::EmptyResult("Google".to_string()));
     }
@@ -224,6 +240,14 @@ pub fn parse_google_translate_response(
     let detected_language = value
         .get("src")
         .and_then(serde_json::Value::as_str)
+        .or_else(|| {
+            value
+                .as_array()
+                .and_then(|items| items.first())
+                .and_then(|item| item.as_array())
+                .and_then(|parts| parts.get(1))
+                .and_then(serde_json::Value::as_str)
+        })
         .unwrap_or("auto")
         .to_string();
 

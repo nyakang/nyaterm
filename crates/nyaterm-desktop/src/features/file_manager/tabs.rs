@@ -638,7 +638,15 @@ impl NyaTermApp {
         self.file_manager
             .sftp_workspaces
             .retain(|id, _| self.session.has_session(id));
-        if !self.session_is_sftp_only(id) || self.file_manager.sftp_workspaces.contains_key(id) {
+        if !self.session_is_sftp_only(id) {
+            return;
+        }
+        if self.file_manager.sftp_workspaces.contains_key(id) {
+            // The first listing can land before the file backend is usable, and
+            // a file-only session has no shell output that would retrigger it.
+            // Retry a pane that never listed anything instead of leaving it
+            // empty until the user presses refresh.
+            self.reload_unloaded_sftp_panes(id, cx);
             return;
         }
         let ftp_config =
@@ -714,6 +722,24 @@ impl NyaTermApp {
             .insert(id.to_string(), view);
         self.refresh_file_manager_pane(format!("sftp-{id}"), PaneId::Left, cx);
         self.refresh_file_manager_pane(format!("sftp-{id}"), PaneId::Right, cx);
+    }
+
+    /// Reload the panes of a file-only session that never produced a listing.
+    ///
+    /// Only panes with no successful load are touched, so a settled pane is
+    /// never re-listed just because the session view was ensured again.
+    fn reload_unloaded_sftp_panes(&mut self, id: &str, cx: &mut Context<Self>) {
+        let manager_id = format!("sftp-{id}");
+        let Some(workspace) = self.file_manager.sftp_workspaces.get(id).cloned() else {
+            return;
+        };
+        let panes: Vec<PaneId> = [PaneId::Left, PaneId::Right]
+            .into_iter()
+            .filter(|pane| workspace.read(cx).pane(*pane).needs_initial_listing())
+            .collect();
+        for pane in panes {
+            self.refresh_file_manager_pane(manager_id.clone(), pane, cx);
+        }
     }
 
     pub(in crate::features) fn sftp_session_content(&self, id: &str) -> gpui::AnyElement {

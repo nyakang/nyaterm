@@ -635,7 +635,6 @@ impl NyaTermApp {
                 BatchFieldKey::ProxyJump,
                 options::proxy_jump_select_options(
                     self.connection_state.connections(),
-                    groups,
                     &selected_value(BatchFieldKey::ProxyJump),
                     &selected_ids,
                 ),
@@ -789,6 +788,20 @@ impl NyaTermApp {
             cx,
         );
         select.update(cx, |state, cx| {
+            match field {
+                BatchFieldKey::Proxy => {
+                    state.set_groups(self.proxy_select_groups(), cx);
+                    state.set_search_placeholder(Some(t!("network.searchProxies").to_string()), cx);
+                }
+                BatchFieldKey::ProxyJump => {
+                    state.set_groups(self.jump_select_groups(), cx);
+                    state.set_search_placeholder(
+                        Some(t!("network.searchConnections").to_string()),
+                        cx,
+                    );
+                }
+                _ => {}
+            }
             state.set_placeholder(gpui::SharedString::from(placeholder), cx);
         });
     }

@@ -70,6 +70,11 @@ fn parses_google_translate_response() {
         parse_google_translate_response("x", r#"{"sentences":[]}"#).unwrap_err(),
         TranslationError::EmptyResult("Google".to_string())
     );
+
+    let chrome = parse_google_translate_response("hello", r#"[["你好", "en"]]"#)
+        .expect("Chrome translator response");
+    assert_eq!(chrome.translated, "你好");
+    assert_eq!(chrome.detected_language, "en");
 }
 
 #[test]

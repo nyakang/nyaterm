@@ -62,7 +62,7 @@ impl NyaTermApp {
             }
             A::Import => {
                 window.close_nya_dialog(cx);
-                self.open_connection_import_dialog(window, cx);
+                self.open_session_import_wizard(window, cx);
             }
             A::ClearAll => self.open_connections_clear_all_confirm(window, cx),
         }

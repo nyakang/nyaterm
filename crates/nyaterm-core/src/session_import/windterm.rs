@@ -14,7 +14,8 @@ use zeroize::Zeroizing;
 
 use crate::{
     AiExecutionProfile, ConnectionAuth, ConnectionPasswordSource, ConnectionType,
-    ConnectionUsernameSource, SavedPassword, SecretString, SshKey,
+    ConnectionUsernameSource, CredentialAuthSource, SavedCredential, SavedPassword, SecretString,
+    SshKey,
 };
 
 use super::{
@@ -28,6 +29,14 @@ const PBKDF2_ITERATIONS: u32 = 100_000;
 /// what diagnostics and the UI report.
 const ONE_KEYS_CONFIG_FILE: &str = "onekeys.config";
 struct WindtermCrypto(Zeroizing<[u8; 48]>);
+
+struct InlineSessionLoginContext<'a> {
+    crypto: &'a ProfileCrypto,
+    source_path: Option<&'a Path>,
+    session_index: usize,
+    key_ids: &'a mut HashMap<PathBuf, Vec<usize>>,
+    prepared: &'a mut PreparedSessionImport,
+}
 
 enum ProfileCrypto {
     Ready {
@@ -113,8 +122,9 @@ struct WindtermSession {
 ///
 /// `auth` holds the same AES-CBC payload as `session.autoLogin`, so it is
 /// decrypted with the profile fingerprint before username/password are read.
-/// `expect.username` / `expect.password` are login-prompt regexes, not
-/// credentials, so they are intentionally not deserialized.
+/// `expect.username` / `expect.password` are login-prompt matchers, not
+/// credentials; they are kept because an `AccountOneKey` becomes an autofill
+/// credential whose prompt regexes drive the terminal suggestions.
 #[derive(Default, Deserialize)]
 struct WindtermOneKeyEntry {
     #[serde(deserialize_with = "default_field", default)]
@@ -125,6 +135,18 @@ struct WindtermOneKeyEntry {
     uuid: Option<String>,
     #[serde(deserialize_with = "default_field", default)]
     auth: Option<SecretString>,
+    #[serde(
+        deserialize_with = "default_field",
+        rename = "expect.username",
+        default
+    )]
+    expect_username: Option<String>,
+    #[serde(
+        deserialize_with = "default_field",
+        rename = "expect.password",
+        default
+    )]
+    expect_password: Option<String>,
 }
 
 /// A resolved `onekeys.config` entry. `insert_password` is false when the user
@@ -140,6 +162,11 @@ struct OneKeyAccount {
     /// master-password challenge can unlock it.
     auth_encrypted: bool,
     insert_password: bool,
+    /// `AccountOneKey` is a generic login WindTerm offers in the terminal, so
+    /// it also becomes an autofill credential; `SshOneKey` stays an account.
+    is_account_one_key: bool,
+    username_prompt_regex: Option<String>,
+    password_prompt_regex: Option<String>,
 }
 
 /// Account metadata shown to the user before the import is committed.
@@ -334,11 +361,13 @@ pub(super) fn parse_windterm(
 /// Parse `user.sessions` together with the sibling `onekeys.config`.
 ///
 /// Sessions that carry a `session.oneKey` uuid are linked to a generated
-/// `SavedPassword` id, so `commit_session_import` persists accounts and
-/// connections atomically. Every account defined in `onekeys.config` is
-/// created, even when no session references it, because WindTerm treats those
-/// entries as reusable logins. The interactive flow must submit decisions
-/// instead.
+/// `SavedPassword` id when that entry is an `SshOneKey`, so
+/// `commit_session_import` persists accounts and connections atomically. An
+/// `AccountOneKey` entry is a reusable terminal login, not an account: it is
+/// prepared as a standalone credential, and the sessions that reference it keep
+/// that login on themselves. `preview.accounts` still lists every entry the
+/// source file defines, because that list describes the file, not what the
+/// import writes. The interactive flow must submit decisions instead.
 pub fn prepare_windterm_preview(
     path: &Path,
     master_password: Option<&str>,
@@ -359,6 +388,7 @@ pub fn prepare_windterm_preview(
 
     let accounts = config.accounts.iter().collect::<Vec<_>>();
     parsed.prepared.passwords = build_password_entries(&accounts);
+    parsed.prepared.credentials = build_credential_entries(&accounts);
 
     let accounts_preview = accounts
         .iter()
@@ -460,6 +490,7 @@ pub fn prepare_windterm_import_with_decisions(
     let insert_accounts = accounts.iter().collect::<Vec<_>>();
     let mut prepared = parsed.prepared;
     prepared.passwords = build_password_entries(&insert_accounts);
+    prepared.credentials = build_credential_entries(&insert_accounts);
 
     let report = WindtermImportReport {
         imported_sessions: prepared.connections.len(),
@@ -475,10 +506,80 @@ pub fn prepare_windterm_import_with_decisions(
     Ok(WindtermImportOutcome { prepared, report })
 }
 
+/// Login a session carries itself when no imported account will answer for it.
+///
+/// WindTerm keeps the login either in the session's own `autoLogin` block or in
+/// the private key it references; this reads both and reports what it could not
+/// use through `prepared.warnings`.
+fn inline_session_login(
+    entry: &WindtermSession,
+    host: &str,
+    target_username: &str,
+    context: InlineSessionLoginContext<'_>,
+) -> (String, ConnectionAuth) {
+    let parsed_auto_login = match &entry.auto_login {
+        AutoLoginSource::Missing => Ok(AutoLogin::default()),
+        AutoLoginSource::Text(raw) => parse_auto_login(Some(raw), context.crypto),
+        AutoLoginSource::Unreadable => Err(SessionImportWarningKind::UnreadableAutoLogin),
+    };
+    let auto_login = match parsed_auto_login {
+        Ok(payload) => payload,
+        Err(kind) => {
+            context.prepared.warnings.push(SessionImportWarning {
+                session_index: context.session_index,
+                kind,
+            });
+            AutoLogin::default()
+        }
+    };
+    let username = normalized(auto_login.user.as_deref())
+        .unwrap_or(target_username)
+        .to_owned();
+    let password = auto_login.password.filter(|value| !value.is_empty());
+    let auth = if auto_login.password_enabled && password.is_some() {
+        ConnectionAuth {
+            mode: "password".into(),
+            password,
+            ..ConnectionAuth::default()
+        }
+    } else {
+        let key_id = import_key(
+            auto_login.public_key,
+            entry.identity_path.as_deref(),
+            context.source_path,
+            normalized(entry.label.as_deref()).unwrap_or(host),
+            &mut context.prepared.ssh_keys,
+            context.key_ids,
+        );
+        match key_id {
+            Ok(Some(key_id)) => ConnectionAuth {
+                mode: "key".into(),
+                key_id: Some(key_id),
+                ..ConnectionAuth::default()
+            },
+            result => {
+                if result.is_err() {
+                    context.prepared.warnings.push(SessionImportWarning {
+                        session_index: context.session_index,
+                        kind: SessionImportWarningKind::UnreadablePrivateKey,
+                    });
+                }
+                ConnectionAuth {
+                    mode: "none".into(),
+                    ..ConnectionAuth::default()
+                }
+            }
+        }
+    };
+    (username, auth)
+}
+
 fn build_password_entries(accounts: &[&OneKeyAccount]) -> Vec<SavedPassword> {
     accounts
         .iter()
-        .filter(|account| account.insert_password)
+        // `AccountOneKey` is a terminal login, not an account: it is imported as
+        // a credential so the account list only holds real SSH identities.
+        .filter(|account| account.insert_password && !account.is_account_one_key)
         .enumerate()
         .map(|(index, account)| SavedPassword {
             id: account.id.clone(),
@@ -486,6 +587,33 @@ fn build_password_entries(accounts: &[&OneKeyAccount]) -> Vec<SavedPassword> {
             name: account.name.clone(),
             username: account.username.clone(),
             password: account.password.clone(),
+            has_password: false,
+        })
+        .collect()
+}
+
+/// Autofill credentials for the `AccountOneKey` entries.
+///
+/// Each one becomes a standalone credential that carries its own login and
+/// prompt patterns, so the terminal can answer a login prompt without an account
+/// behind it and without an account being invented for it.
+fn build_credential_entries(accounts: &[&OneKeyAccount]) -> Vec<SavedCredential> {
+    accounts
+        .iter()
+        .filter(|account| account.insert_password && account.is_account_one_key)
+        .enumerate()
+        .map(|(index, account)| SavedCredential {
+            id: uuid::Uuid::new_v4().to_string(),
+            sort_order: index as i32,
+            name: account.name.clone(),
+            username: account.username.clone(),
+            auth_source: CredentialAuthSource::Direct,
+            account_id: None,
+            account_ids: Vec::new(),
+            password: account.password.clone(),
+            username_prompt_regex: account.username_prompt_regex.clone(),
+            password_prompt_regex: account.password_prompt_regex.clone(),
+            enabled: true,
             has_password: false,
         })
         .collect()
@@ -530,6 +658,7 @@ fn parse_content_full(
         groups: Vec::new(),
         passwords: Vec::new(),
         ssh_keys: Vec::new(),
+        credentials: Vec::new(),
         connections: Vec::new(),
         notices: Vec::new(),
     };
@@ -608,6 +737,45 @@ fn parse_content_full(
             });
         }
         let (username, auth) = match linked_account {
+            // `AccountOneKey` is WindTerm's reusable terminal login, so the
+            // import writes it to the credential list and no account exists for
+            // the session to point at. Keep that login on the session itself,
+            // the same way WindTerm answers the prompt. Falling back to the
+            // session's own `autoLogin` keeps a credential whose secret did not
+            // decrypt from silently losing its authentication.
+            Some(account) if account.is_account_one_key => {
+                *session_counts
+                    .entry(account.one_key_uuid.clone())
+                    .or_insert(0) += 1;
+                let username = normalized(Some(account.username.as_str()))
+                    .unwrap_or(&target_username)
+                    .to_owned();
+                let password = account.password.clone().filter(|value| !value.is_empty());
+                match password {
+                    Some(password) => (
+                        username,
+                        ConnectionAuth {
+                            mode: "password".into(),
+                            password: Some(password),
+                            password_source: Some(ConnectionPasswordSource::Connection),
+                            username_source: Some(ConnectionUsernameSource::Connection),
+                            ..ConnectionAuth::default()
+                        },
+                    ),
+                    None => inline_session_login(
+                        &entry,
+                        &host,
+                        &target_username,
+                        InlineSessionLoginContext {
+                            crypto,
+                            source_path,
+                            session_index,
+                            key_ids: &mut key_ids,
+                            prepared: &mut prepared,
+                        },
+                    ),
+                }
+            }
             Some(account) => {
                 *session_counts
                     .entry(account.one_key_uuid.clone())
@@ -625,65 +793,18 @@ fn parse_content_full(
                     },
                 )
             }
-            None => {
-                let parsed_auto_login = match &entry.auto_login {
-                    AutoLoginSource::Missing => Ok(AutoLogin::default()),
-                    AutoLoginSource::Text(raw) => parse_auto_login(Some(raw), crypto),
-                    AutoLoginSource::Unreadable => {
-                        Err(SessionImportWarningKind::UnreadableAutoLogin)
-                    }
-                };
-                let auto_login = match parsed_auto_login {
-                    Ok(payload) => payload,
-                    Err(kind) => {
-                        prepared.warnings.push(SessionImportWarning {
-                            session_index,
-                            kind,
-                        });
-                        AutoLogin::default()
-                    }
-                };
-                let username = normalized(auto_login.user.as_deref())
-                    .unwrap_or(&target_username)
-                    .to_owned();
-                let password = auto_login.password.filter(|value| !value.is_empty());
-                let auth = if auto_login.password_enabled && password.is_some() {
-                    ConnectionAuth {
-                        mode: "password".into(),
-                        password,
-                        ..ConnectionAuth::default()
-                    }
-                } else {
-                    let key_id = import_key(
-                        auto_login.public_key,
-                        entry.identity_path.as_deref(),
-                        source_path,
-                        normalized(entry.label.as_deref()).unwrap_or(&host),
-                        &mut prepared.ssh_keys,
-                        &mut key_ids,
-                    );
-                    match key_id {
-                        Ok(Some(key_id)) => ConnectionAuth {
-                            mode: "key".into(),
-                            key_id: Some(key_id),
-                            ..ConnectionAuth::default()
-                        },
-                        result => {
-                            if result.is_err() {
-                                prepared.warnings.push(SessionImportWarning {
-                                    session_index,
-                                    kind: SessionImportWarningKind::UnreadablePrivateKey,
-                                });
-                            }
-                            ConnectionAuth {
-                                mode: "none".into(),
-                                ..ConnectionAuth::default()
-                            }
-                        }
-                    }
-                };
-                (username, auth)
-            }
+            None => inline_session_login(
+                &entry,
+                &host,
+                &target_username,
+                InlineSessionLoginContext {
+                    crypto,
+                    source_path,
+                    session_index,
+                    key_ids: &mut key_ids,
+                    prepared: &mut prepared,
+                },
+            ),
         };
         let group_path = windterm_group_path(entry.group.as_deref());
         if let Some(path) = &group_path
@@ -837,6 +958,29 @@ fn supported_one_key_kind(kind: Option<&str>) -> bool {
     })
 }
 
+/// Turn a WindTerm `expect.*` matcher into a prompt regex.
+///
+/// The field holds a JSON matcher (`{"text.matchRegex":true,"text.pattern":"…"}`).
+/// A literal matcher is escaped so it keeps matching the same text instead of
+/// being read as a pattern.
+fn prompt_regex(raw: Option<&str>) -> Option<String> {
+    let raw = normalized(raw)?;
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let pattern = value.get("text.pattern")?.as_str()?.trim();
+    if pattern.is_empty() {
+        return None;
+    }
+    if value
+        .get("text.matchRegex")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+    {
+        Some(pattern.to_string())
+    } else {
+        Some(regex::escape(pattern))
+    }
+}
+
 /// Read `onekeys.config` from the same directory as `user.sessions`.
 ///
 /// A missing, unreadable, or malformed file is reported through
@@ -865,7 +1009,13 @@ fn parse_one_key_config(path: &Path, crypto: &ProfileCrypto) -> AppResult<Parsed
     };
     let mut parsed = ParsedOneKeyConfig::absent(WindtermOneKeyConfigState::Readable);
     let mut seen_uuids = HashSet::new();
-    let mut used_names: HashMap<String, usize> = HashMap::new();
+    // Accounts and autofill credentials are stored in two different places, so
+    // the same name may exist once in each. Only a collision inside one
+    // destination gets a numeric suffix; an `AccountOneKey` counts towards the
+    // credential namespace because the account it creates only backs that
+    // credential.
+    let mut used_account_names: HashMap<String, usize> = HashMap::new();
+    let mut used_credential_names: HashMap<String, usize> = HashMap::new();
 
     for raw in entries {
         let Ok(entry) = serde_json::from_str::<WindtermOneKeyEntry>(raw.get()) else {
@@ -895,9 +1045,16 @@ fn parse_one_key_config(path: &Path, crypto: &ProfileCrypto) -> AppResult<Parsed
             entry.auth.as_deref().map(str::trim).is_some_and(|raw| {
                 !raw.is_empty() && !raw.starts_with('{') && !raw.starts_with('"')
             });
+        let is_account_one_key = normalized(entry.kind.as_deref())
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("AccountOneKey"));
         let requested_name = normalized(entry.name.as_deref())
             .unwrap_or(uuid.as_str())
             .to_owned();
+        let used_names = if is_account_one_key {
+            &mut used_credential_names
+        } else {
+            &mut used_account_names
+        };
         let occurrences = used_names.entry(requested_name.clone()).or_insert(0);
         *occurrences += 1;
         let name = if *occurrences > 1 {
@@ -915,6 +1072,9 @@ fn parse_one_key_config(path: &Path, crypto: &ProfileCrypto) -> AppResult<Parsed
             password_readable,
             auth_encrypted,
             insert_password: true,
+            is_account_one_key,
+            username_prompt_regex: prompt_regex(entry.expect_username.as_deref()),
+            password_prompt_regex: prompt_regex(entry.expect_password.as_deref()),
         });
     }
 

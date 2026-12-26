@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes are grouped by release tag. Unreleased entries, when present,
-cover changes after the latest tag, v2.1.7. Dates follow tagged commits;
+cover changes after the latest tag, v2.1.9. Dates follow tagged commits;
 a tag may exist before its GitHub Release is published.
 
 Version 2.x is the native GPUI desktop application. Version 1.x entries describe
@@ -13,7 +13,39 @@ The documentation site builds its changelog page from this file. The Simplified
 Chinese edition is `docs-site/i18n/CHANGELOG.zh-CN.md`; update both files when
 preparing a release and keep their releases and sections in step.
 
-## [Unreleased]
+## [2.1.9] - 2026-12-25
+
+### Added
+
+- The five-step import wizard lets you search by connection type, merge, skip or replace duplicate sessions, and review accounts and SSH keys. MobaXterm imports now match passwords by endpoint.
+- Select proxies and jump hosts by group when editing connections individually or in bulk (#1598).
+
+### Fixed
+
+- Batch tab actions now include pending and failed SSH attempts. Right-click a failed connection to close interrupted sessions, including disconnected remote desktops (#1622).
+- Standalone SFTP connections now list remote files on opening. The path field keeps focus while you select and edit text (#1633).
+- Non-FTP connections now use the selected saved account consistently for tests and connections. Remote desktop editors preserve account references.
+- Revealing a credential password no longer copies it to the clipboard.
+- Terminal line numbers restart at 1 when a command such as `clear` clears scrollback (#1582).
+- MCP tool input schemas now work with clients that reject root-level `anyOf` or `not` (#1625).
+
+### Performance and stability
+
+- Import stops before writing if the saved connections or credentials have changed since review.
+- Plugin management refreshes items in parallel and reports individual batch results.
+
+### UI and interaction
+
+- AI dropdown menus use a more compact layout that fits their contents.
+
+### Contributors
+
+- @fonaix contributed the import wizard, SFTP fixes and password display fix (PR #1636).
+- @symowl fixed batch closing of connection attempts (PR #1643).
+- @Zerek-Cheng added grouped proxy and jump host selectors (PR #1639).
+- @cpf23333 fixed saved account handling (PR #1629).
+- @vinilpolepalli fixed terminal line numbering (PR #1620).
+- @missall999 improved MCP schema compatibility (PR #1626).
 
 ## [2.1.8] - 2026-12-23
 
@@ -56,10 +88,6 @@ preparing a release and keep their releases and sections in step.
 
 - **OSC 52 clipboard writes:** New configurations and older configurations without this option now allow terminal programs to write to the system clipboard through OSC 52 by default. Explicitly disabled settings are preserved; the option remains configurable in interaction settings.
 - **Command send panel:** With escape parsing enabled, line mode now waits only between actual editor lines. Replace escaped `\r` or `\n` with an actual line break wherever you need the configured delay.
-
-### Fixed
-
-- **Terminal** Line numbers restart at 1 when `clear` erases the scrollback.
 
 ## [2.1.7] - 2026-12-21
 
