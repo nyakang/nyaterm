@@ -1188,6 +1188,7 @@ fn handle_accelerator_process_scroll(
     }
     let delta_rows = match event.delta {
         ScrollDelta::Lines(delta) => delta.y,
+        ScrollDelta::Pages(delta) => delta.y * ACCELERATOR_PROCESS_VIEWPORT_ROWS as f32,
         ScrollDelta::Pixels(delta) => {
             f32::from(delta.y)
                 / panel
