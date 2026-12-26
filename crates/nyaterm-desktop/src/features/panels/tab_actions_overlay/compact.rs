@@ -18,6 +18,7 @@ use nyaterm_ui::presentation::FittedMenuRows;
 use nyaterm_ui::{NyaPopover, NyaPopoverAlign, NyaPopoverPlacement, NyaScrollable};
 
 use super::super::TAB_PRESET_COLORS;
+use crate::features::layout::title_bar::session_toolbar::SessionToolbarAction;
 
 pub(super) struct CompactTabActionsMenuState {
     pub session_id: String,
@@ -25,6 +26,7 @@ pub(super) struct CompactTabActionsMenuState {
     pub active_color: Option<u32>,
     pub locked: bool,
     pub policy: TabActionPolicy,
+    pub rdp_fullscreen_active: bool,
     pub visible_for_ai: String,
     pub buffer_for_ai: String,
 }
@@ -65,6 +67,19 @@ impl SessionMenuRows<'_> {
     ) -> AnyElement {
         self.fitted
             .item(id, label, tab_menu_icon(id), enabled, on_click)
+            .into_any_element()
+    }
+
+    fn enabled_item_with_icon(
+        &mut self,
+        id: &'static str,
+        label: Cow<'static, str>,
+        icon_path: &'static str,
+        enabled: bool,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> AnyElement {
+        self.fitted
+            .item(id, label, Some(icon_path), enabled, on_click)
             .into_any_element()
     }
 }
@@ -128,6 +143,7 @@ impl NyaTermApp {
             active_color,
             locked,
             policy,
+            rdp_fullscreen_active,
             visible_for_ai,
             buffer_for_ai,
         } = state;
@@ -236,6 +252,8 @@ impl NyaTermApp {
         let split_vertical_session_id = session_id.clone();
         let reconnect_session_id = session_id.clone();
         let disconnect_session_id = session_id.clone();
+        let rdp_fullscreen_session_id = session_id.clone();
+        let rdp_refit_session_id = session_id.clone();
         let info_session_id = session_id.clone();
         let inactive_anchor = tab_root_id.clone();
         let right_anchor = tab_root_id.clone();
@@ -673,6 +691,52 @@ impl NyaTermApp {
                                             return;
                                         }
                                         this.disconnect_session(disconnect_session_id.clone(), cx);
+                                    }),
+                                ))
+                            })
+                            .when(support.rdp_fullscreen, |this| {
+                                let label = if rdp_fullscreen_active {
+                                    t!("remoteDesktop.exitFullscreen")
+                                } else {
+                                    t!("remoteDesktop.fullscreen")
+                                };
+                                let icon = if rdp_fullscreen_active {
+                                    "icons/session/exit-fullscreen.svg"
+                                } else {
+                                    "icons/session/fullscreen.svg"
+                                };
+                                this.child(rows.enabled_item_with_icon(
+                                    "tab-ctx-rdp-fullscreen",
+                                    label,
+                                    icon,
+                                    availability.rdp_fullscreen,
+                                    cx.listener(move |this, _, window, cx| {
+                                        this.select_session(rdp_fullscreen_session_id.clone(), cx);
+                                        this.close_tab_actions(cx);
+                                        this.execute_session_toolbar_action(
+                                            &rdp_fullscreen_session_id,
+                                            SessionToolbarAction::Fullscreen,
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                                ))
+                            })
+                            .when(support.rdp_refit, |this| {
+                                this.child(rows.enabled_item_with_icon(
+                                    "tab-ctx-rdp-refit",
+                                    t!("remoteDesktop.refitWindow"),
+                                    "icons/session/refit-window.svg",
+                                    availability.rdp_refit,
+                                    cx.listener(move |this, _, window, cx| {
+                                        this.select_session(rdp_refit_session_id.clone(), cx);
+                                        this.close_tab_actions(cx);
+                                        this.execute_session_toolbar_action(
+                                            &rdp_refit_session_id,
+                                            SessionToolbarAction::RefitWindow,
+                                            window,
+                                            cx,
+                                        );
                                     }),
                                 ))
                             })
