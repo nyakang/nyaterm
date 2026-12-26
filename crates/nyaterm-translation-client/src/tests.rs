@@ -131,48 +131,48 @@ fn fixture_waits_for_delayed_headers_and_fragmented_request_body() {
 }
 
 #[test]
-fn google_dispatch_preserves_text_query_and_legacy_language_mapping() {
-    let (endpoints, worker) = serve(vec![(
-        200,
-        r#"{"sentences":[{"trans":"译文"}],"src":"en"}"#,
-    )]);
+fn google_dispatch_uses_chrome_translator_endpoint() {
+    let (endpoints, worker) = serve(vec![(200, r#"[["译文","en"]]"#)]);
     let result =
         translate_using("google", " hello & world ", "zh", &settings(), &endpoints).unwrap();
     assert_eq!(result.original, "hello & world");
     assert_eq!(result.translated, "译文");
     let requests = worker.join().unwrap();
-    assert_eq!(requests[0].method, "GET");
+    assert_eq!(requests[0].method, "POST");
     let url = url::Url::parse(&format!("http://fixture{}", requests[0].path)).unwrap();
-    assert!(
-        url.query_pairs()
-            .any(|(key, value)| key == "q" && value == "hello & world")
-    );
+    assert!(url.query_pairs().all(|(key, _)| key != "q"));
     assert!(
         url.query_pairs()
             .any(|(key, value)| key == "tl" && value == "zh-CN")
     );
+    assert!(
+        url.query_pairs()
+            .any(|(key, value)| key == "client" && value == "dict-chrome-ex")
+    );
+    let form = url::form_urlencoded::parse(requests[0].body.as_bytes())
+        .into_owned()
+        .collect::<std::collections::HashMap<_, _>>();
+    assert_eq!(form.get("q").map(String::as_str), Some("hello & world"));
 }
 
 #[test]
-fn microsoft_auth_token_is_used_for_the_following_translation_request() {
-    let (endpoints, worker) = serve(vec![
-        (200, " fixture-token "),
-        (
-            200,
-            r#"[{"detectedLanguage":{"language":"en"},"translations":[{"text":"译文"}]}]"#,
-        ),
-    ]);
+fn microsoft_edge_translator_uses_batch_request() {
+    let (endpoints, worker) = serve(vec![(
+        200,
+        r#"[{"detectedLanguage":{"language":"en"},"translations":[{"text":"译文"}]}]"#,
+    )]);
     let result = translate_using("microsoft", "hello", "zh", &settings(), &endpoints).unwrap();
     assert_eq!(result.provider, "microsoft");
     let requests = worker.join().unwrap();
-    assert_eq!(requests[0].path, "/microsoft-auth");
-    assert_eq!(
-        requests[1].headers.get("authorization").unwrap(),
-        "Bearer fixture-token"
+    let url = url::Url::parse(&format!("http://fixture{}", requests[0].path)).unwrap();
+    assert_eq!(url.path(), "/microsoft");
+    assert!(
+        url.query_pairs()
+            .any(|(key, value)| key == "to" && value == "zh-Hans")
     );
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&requests[1].body).unwrap(),
-        serde_json::json!([{ "Text": "hello" }])
+        serde_json::from_str::<serde_json::Value>(&requests[0].body).unwrap(),
+        serde_json::json!(["hello"])
     );
 }
 

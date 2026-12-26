@@ -23,6 +23,8 @@ In **Settings → Interaction**, you can also adjust:
 - Word separators
 - Default character encoding
 
+Set **Terminal right-click** to **Paste** to paste even in apps such as OpenCode that track the mouse. Hold **Alt** and right-click to send the click to the app, regardless of the **Require Alt for mouse reporting** setting. If the app has mouse reporting off, Alt + right-click still pastes.
+
 ### Scrollback, fonts, and zoom
 
 - The default scrollback buffer keeps **5000 lines**, adjustable from **100 to 100000**

@@ -53,6 +53,7 @@ actions!(
         UploadFile,
         DownloadFiles,
         CopySelectedConnections,
+        BrowserFillCredentials,
         LockScreen
     ]
 );

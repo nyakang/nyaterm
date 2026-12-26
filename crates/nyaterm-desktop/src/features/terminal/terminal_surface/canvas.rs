@@ -37,6 +37,8 @@ use nyaterm_terminal_gpui::decorations::{
 
 #[cfg(test)]
 mod character_input_tests;
+#[cfg(test)]
+mod right_click_tests;
 
 fn terminal_capslock(window: &gpui::Window) -> gpui::Capslock {
     if cfg!(target_os = "macos") {
@@ -977,8 +979,17 @@ impl NyaTermApp {
                                             this.activate_workspace_pane(session_id.clone(), cx);
                                             this.clear_terminal_context_word();
                                             window.focus(&this.terminal.input.focus, cx);
-                                            if let Some(cell) = this
-                                                .point_to_terminal_cell_for_session(
+                                            let action = this
+                                                .settings
+                                                .summary()
+                                                .interaction_terminal_right_click_action;
+                                            // Alt gives the application first chance at the click.
+                                            // If it isn't tracking the mouse, fall back to Paste.
+                                            let prefer_paste = action
+                                                == nyaterm_core::TerminalRightClickAction::Paste
+                                                && !event.modifiers.alt;
+                                            if !prefer_paste
+                                                && let Some(cell) = this.point_to_terminal_cell_for_session(
                                                     Some(session_id.as_str()),
                                                     event.position,
                                                     cx,
@@ -999,11 +1010,7 @@ impl NyaTermApp {
                                                 cx.stop_propagation();
                                                 return;
                                             }
-                                            match this
-                                                .settings
-                                                .summary()
-                                                .interaction_terminal_right_click_action
-                                            {
+                                            match action {
                                                 nyaterm_core::TerminalRightClickAction::Paste => {
                                                     this.paste_from_clipboard(window, cx);
                                                     this.clear_terminal_selection(cx);
