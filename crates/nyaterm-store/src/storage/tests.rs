@@ -3803,7 +3803,7 @@ fn save_general_settings_preserves_every_shipped_ui_language() {
     let store = ConnectionStore::open(&dir).expect("store");
     let mut summary = store.load_app_settings_summary().expect("load");
 
-    for language in ["en", "zh-CN", "zh-TW", "ja", "ko", "fr", "pt-BR"] {
+    for language in ["en", "zh-CN", "zh-TW", "ja", "ko", "fr", "pt-BR", "ru"] {
         summary.language = language.to_string();
         let saved = store.save_general_settings(&summary).expect("save general");
         assert_eq!(saved.language, language, "saved summary for {language}");
@@ -3814,6 +3814,13 @@ fn save_general_settings_preserves_every_shipped_ui_language() {
             "persisted ui.language for {language}"
         );
     }
+
+    drop(store);
+    let store = ConnectionStore::open(&dir).expect("reopen settings");
+    assert_eq!(
+        store.load_app_settings_summary().expect("reload").language,
+        summary.language
+    );
 
     // Legacy aliases stay untouched in storage; the UI resolves them on read.
     summary.language = "pt_BR".to_string();
