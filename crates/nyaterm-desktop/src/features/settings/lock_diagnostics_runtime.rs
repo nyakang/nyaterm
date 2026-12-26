@@ -55,11 +55,8 @@ impl NyaTermApp {
         self.cancel_file_sudo_prompt(cx);
         self.hide_secret_inputs(cx);
         self.security.remember_screen_lock_focus(window.focused(cx));
-        if reason == ScreenLockReason::Idle {
-            self.security.activate_idle_screen_lock();
-        } else {
-            self.security.activate_screen_lock(String::new());
-        }
+        self.security
+            .activate_screen_lock_for_reason(reason, String::new());
         // Non-host workspaces stop rendering during the lock. Suspend their
         // native surfaces and demand clocks before replacing the root.
         self.request_browser_surface_sync(window, true, cx);
@@ -81,7 +78,7 @@ impl NyaTermApp {
         self.forget_text_inputs("lock-screen.password");
         self.shell.set_status("screen locked".to_string());
         if self.settings.summary().has_master_password {
-            let field = self.text_input("lock-screen.password", "", TextInputSetup::masked(), cx);
+            let field = self.lock_password_input("", cx);
             window.focus(&field.read(cx).focus_handle(), cx);
         } else {
             window.focus(self.security.screen_lock_focus(), cx);
@@ -112,11 +109,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn broadcast_screen_lock(&self, locked: bool, cx: &mut Context<Self>) {
-        let reason = if self.security.screen_lock_is_idle() {
-            ScreenLockReason::Idle
-        } else {
-            ScreenLockReason::Manual
-        };
+        let reason = self.security.screen_lock_reason();
         let Some(controller) = self.desktop_controller.clone() else {
             return;
         };
@@ -134,6 +127,9 @@ impl NyaTermApp {
         }
         if !self.settings.summary().has_master_password {
             self.unlock_app(cx);
+            return;
+        }
+        if self.security.screen_lock_password_draft().is_empty() {
             return;
         }
 
@@ -166,6 +162,7 @@ impl NyaTermApp {
                         let status = t!("lockScreen.wrongPassword").to_string();
                         this.security.clear_screen_lock_password_with_status(status);
                         this.clear_lock_password_input(cx);
+                        this.request_lock_password_focus(cx);
                         this.shell.set_status("screen unlock rejected".to_string());
                     }
                     Ok(false) => {}
@@ -176,6 +173,7 @@ impl NyaTermApp {
                         let status = format!("{}: {error}", t!("lockScreen.unlockFailed"));
                         this.security.clear_screen_lock_password_with_status(status);
                         this.clear_lock_password_input(cx);
+                        this.request_lock_password_focus(cx);
                         this.shell.set_status("screen unlock failed".to_string());
                     }
                     Err(_) => {}
@@ -189,6 +187,7 @@ impl NyaTermApp {
     pub(in crate::features) fn handle_lock_key_down(
         &mut self,
         event: &KeyDownEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         let keystroke = &event.keystroke;
@@ -204,6 +203,7 @@ impl NyaTermApp {
                 self.security
                     .clear_screen_lock_password_with_status(String::new());
                 self.clear_lock_password_input(cx);
+                self.focus_lock_password_input(window, cx);
                 cx.notify();
             }
             _ => return false,
@@ -211,11 +211,58 @@ impl NyaTermApp {
         true
     }
 
+    pub(in crate::features) fn lock_password_input(
+        &mut self,
+        draft: &str,
+        cx: &mut Context<Self>,
+    ) -> gpui::Entity<nyaterm_ui::NyaInputState> {
+        self.text_input(
+            "lock-screen.password",
+            draft,
+            TextInputSetup {
+                placeholder: t!("lockScreen.passwordPlaceholder").into(),
+                ..TextInputSetup::masked()
+            },
+            cx,
+        )
+    }
+
     pub(in crate::features) fn clear_lock_password_input(&mut self, cx: &mut Context<Self>) {
         // Programmatic clearing must preserve the rejection message until the
-        // user starts typing, rather than emitting a fresh password edit.
-        self.text_input("lock-screen.password", "", TextInputSetup::masked(), cx)
-            .update(cx, |input, cx| input.set_content_silent("", cx));
+        // user starts typing, rather than emitting a fresh password edit, and
+        // re-mask any revealed secret before the next attempt.
+        self.lock_password_input("", cx).update(cx, |input, cx| {
+            input.set_content_silent("", cx);
+            input.set_disabled(false, cx);
+            input.hide_secret(cx);
+        });
+    }
+
+    pub(in crate::features) fn focus_lock_password_input(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.security.screen_locked()
+            || self.security.screen_lock_unlock_busy()
+            || !self.settings.summary().has_master_password
+        {
+            return;
+        }
+        let draft = self.security.screen_lock_password_draft().to_string();
+        let field = self.lock_password_input(&draft, cx);
+        let focus = field.read(cx).component_focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub(in crate::features) fn request_lock_password_focus(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let _ = NyaTermApp::update_in_main_window(&this, cx, |this, window, cx| {
+                this.focus_lock_password_input(window, cx);
+            });
+        })
+        .detach();
     }
 
     pub(in crate::features) fn apply_lock_password_input(

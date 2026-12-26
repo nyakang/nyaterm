@@ -2348,8 +2348,10 @@
     "errorSend": "Send failed: %{error}"
   },
   "lockScreen": {
-    "message": "Locked due to inactivity",
-    "passwordPlaceholder": "Unlock password",
+    "manualMessage": "Workspace hidden and locked. Background sessions remain active.",
+    "message": "Locked due to inactivity. Background sessions remain active.",
+    "passwordPlaceholder": "Enter master password",
+    "startupMessage": "Locked on startup. Unlock to open your workspace.",
     "title": "Locked",
     "unlock": "Unlock",
     "unlocking": "Unlocking…",
