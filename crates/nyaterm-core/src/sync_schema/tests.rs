@@ -415,7 +415,7 @@ fn network_identity_and_associated_configuration_are_one_atomic_value() {
         ),
         (
             "tunnel",
-            json!({"tunnel_type":"local","connection_id":"ssh","listen_port":8080,"target_host":"old","target_port":80,"bind_localhost":true,"is_open":true,"name":"Tunnel"}),
+            json!({"tunnel_type":"local","connection_id":"ssh","listen_port":8080,"target_host":"old","target_port":80,"bind_localhost":true,"bind_address":"192.168.1.20","is_open":true,"name":"Tunnel"}),
         ),
     ] {
         let mut projected = project_record(kind, &original).unwrap();
@@ -434,6 +434,7 @@ fn network_identity_and_associated_configuration_are_one_atomic_value() {
             assert_eq!(result["command"], "local command");
         } else {
             assert_eq!(result["target_host"], "new");
+            assert_eq!(result["bind_address"], "192.168.1.20");
             assert_eq!(result["is_open"], true);
             assert!(result.get("password").is_none());
         }

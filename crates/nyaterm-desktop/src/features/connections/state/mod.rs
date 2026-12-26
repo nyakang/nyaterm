@@ -87,9 +87,9 @@ use self::network_logic::{
     clear_network_proxy_editor, clear_network_tunnel_editor, remove_network_group_references,
     remove_network_item_references, set_network_group_editor_error, set_network_group_editor_name,
     set_network_proxy_editor_error, set_network_proxy_editor_field, set_network_proxy_group,
-    set_network_proxy_protocol, set_network_tunnel_bind_localhost, set_network_tunnel_connection,
-    set_network_tunnel_editor_error, set_network_tunnel_editor_field, set_network_tunnel_group,
-    set_network_tunnel_type, toggle_network_tunnel_auto_open,
+    set_network_proxy_protocol, set_network_tunnel_connection, set_network_tunnel_editor_error,
+    set_network_tunnel_editor_field, set_network_tunnel_group, set_network_tunnel_type,
+    toggle_network_tunnel_auto_open,
 };
 
 pub(in crate::features) struct ConnectionFeatureState {
@@ -2050,10 +2050,6 @@ impl ConnectionFeatureState {
         self.network.set_tunnel_group(group_id)
     }
 
-    pub fn set_network_tunnel_bind_localhost(&mut self, bind_localhost: bool) -> bool {
-        self.network.set_tunnel_bind_localhost(bind_localhost)
-    }
-
     pub fn toggle_network_tunnel_auto_open(&mut self) -> Option<bool> {
         self.network.toggle_tunnel_auto_open()
     }
@@ -2981,10 +2977,6 @@ impl NetworkFeatureState {
 
     pub fn set_tunnel_group(&mut self, group_id: Option<String>) -> bool {
         set_network_tunnel_group(&mut self.tunnel_editor, group_id)
-    }
-
-    pub fn set_tunnel_bind_localhost(&mut self, bind_localhost: bool) -> bool {
-        set_network_tunnel_bind_localhost(&mut self.tunnel_editor, bind_localhost)
     }
 
     pub fn toggle_tunnel_auto_open(&mut self) -> Option<bool> {

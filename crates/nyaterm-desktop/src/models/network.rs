@@ -26,6 +26,7 @@ pub(crate) struct NetworkGroupEditorState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NetworkTunnelEditorField {
     Name,
+    BindAddress,
     ListenPort,
     TargetHost,
     TargetPort,
@@ -43,7 +44,7 @@ pub(crate) struct NetworkTunnelEditorState {
     pub(crate) target_host: String,
     pub(crate) target_port: String,
     pub(crate) auto_open: bool,
-    pub(crate) bind_localhost: bool,
+    pub(crate) bind_address: String,
     pub(crate) group_id: Option<String>,
     pub(crate) focused_field: NetworkTunnelEditorField,
     pub(crate) error: Option<String>,
@@ -51,6 +52,7 @@ pub(crate) struct NetworkTunnelEditorState {
 
 impl NetworkTunnelEditorState {
     pub(crate) fn from_tunnel(tunnel: TunnelConfig, id: Option<String>) -> Self {
+        let bind_address = tunnel.effective_bind_address();
         Self {
             is_copy: false,
             id,
@@ -77,7 +79,7 @@ impl NetworkTunnelEditorState {
                 tunnel.target_port.to_string()
             },
             auto_open: tunnel.auto_open,
-            bind_localhost: tunnel.bind_localhost,
+            bind_address,
             group_id: tunnel.group_id,
             focused_field: NetworkTunnelEditorField::Name,
             error: None,
@@ -173,6 +175,7 @@ mod tests {
                 is_open: true,
                 auto_open: true,
                 bind_localhost: false,
+                bind_address: Some("192.168.1.20".into()),
                 group_id: Some("development".into()),
             };
             let mut copy = NetworkTunnelEditorState::for_copy(source.clone());
@@ -189,7 +192,7 @@ mod tests {
                 copy.target_port,
                 if tunnel_type == "dynamic" { "" } else { "80" }
             );
-            assert_eq!(copy.bind_localhost, source.bind_localhost);
+            assert_eq!(copy.bind_address, source.effective_bind_address());
             assert_eq!(copy.group_id, source.group_id);
             copy.name = "Edited copy".into();
             copy.target_host = "10.0.0.6".into();

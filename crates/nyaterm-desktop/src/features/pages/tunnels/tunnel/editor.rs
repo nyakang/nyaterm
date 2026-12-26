@@ -78,6 +78,14 @@ pub(in crate::features::pages::tunnels) fn network_tunnel_editor_content(
         TextInputSetup::default(),
         cx,
     );
+    let bind_address_input = tunnel_editor_input(
+        app,
+        NetworkTunnelEditorField::BindAddress,
+        t!("network.bindAddress"),
+        editor.bind_address.clone(),
+        TextInputSetup::placeholder("127.0.0.1"),
+        cx,
+    );
     let dynamic = editor.is_dynamic();
     let target_port_input = (!dynamic).then(|| {
         tunnel_editor_input(
@@ -145,6 +153,7 @@ pub(in crate::features::pages::tunnels) fn network_tunnel_editor_content(
             Some(t!("network.searchConnections").into()),
             cx,
         ))
+        .child(bind_address_input)
         .child(
             div()
                 .grid()
@@ -166,32 +175,6 @@ pub(in crate::features::pages::tunnels) fn network_tunnel_editor_content(
         .when(!editor.is_dynamic(), |this| {
             this.children(target_host_input)
         })
-        .child(
-            div()
-                .grid()
-                .grid_cols(2)
-                .gap_2()
-                .child(tunnel_editor_option(
-                    palette,
-                    "network-tunnel-editor-bind-local",
-                    t!("network.bindLocalhostOnly"),
-                    t!("network.bindLocalhostOnlyHint"),
-                    editor.bind_localhost,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_network_tunnel_bind_localhost(true, cx);
-                    }),
-                ))
-                .child(tunnel_editor_option(
-                    palette,
-                    "network-tunnel-editor-bind-all",
-                    t!("network.bindAllInterfaces"),
-                    t!("network.bindAllInterfacesHint"),
-                    !editor.bind_localhost,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_network_tunnel_bind_localhost(false, cx);
-                    }),
-                )),
-        )
         .child(tunnel_editor_option(
             palette,
             "network-tunnel-editor-auto",
@@ -281,6 +264,7 @@ pub(in crate::features::pages::tunnels) fn tunnel_editor_field_key(
 ) -> &'static str {
     match field {
         NetworkTunnelEditorField::Name => "name",
+        NetworkTunnelEditorField::BindAddress => "bind-address",
         NetworkTunnelEditorField::ListenPort => "listen-port",
         NetworkTunnelEditorField::TargetHost => "target-host",
         NetworkTunnelEditorField::TargetPort => "target-port",
@@ -453,11 +437,7 @@ pub(in crate::features::pages::tunnels) fn tunnel_editor_option(
 }
 
 pub(super) fn tunnel_editor_preview(editor: &NetworkTunnelEditorState) -> String {
-    let bind_host = if editor.bind_localhost {
-        "127.0.0.1"
-    } else {
-        "0.0.0.0"
-    };
+    let bind_host = format_bind_host(&editor.bind_address);
     let listen_port = editor.listen_port.trim();
     let listen_port = if listen_port.is_empty() {
         "?"
@@ -487,12 +467,21 @@ pub(super) fn tunnel_editor_preview(editor: &NetworkTunnelEditorState) -> String
     }
 }
 
+fn format_bind_host(address: &str) -> String {
+    if address.contains(':') && !address.starts_with('[') {
+        format!("[{address}]")
+    } else {
+        address.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use nyaterm_core::{ConnectionType, Group, SavedConnection};
     use nyaterm_ui::NyaSelectOption;
 
-    use super::ssh_connection_select_options;
+    use super::{ssh_connection_select_options, tunnel_editor_preview};
+    use crate::models::NetworkTunnelEditorState;
 
     fn connection(id: &str, name: &str) -> SavedConnection {
         SavedConnection {
@@ -584,6 +573,21 @@ mod tests {
                     .search_text("Jump Gateway 10.0.1.10 devops Branch A / Prod")
                     .subtitle("Branch A / Prod · 10.0.1.10:2222 · devops"),
             ]
+        );
+    }
+
+    #[test]
+    fn tunnel_preview_brackets_ipv6_listener_addresses() {
+        let editor = NetworkTunnelEditorState {
+            bind_address: "2001:db8::20".to_string(),
+            listen_port: "8080".to_string(),
+            target_host: "127.0.0.1".to_string(),
+            target_port: "80".to_string(),
+            ..NetworkTunnelEditorState::from_tunnel(nyaterm_core::TunnelConfig::default(), None)
+        };
+        assert_eq!(
+            tunnel_editor_preview(&editor),
+            "local [2001:db8::20]:8080 -> 127.0.0.1:80"
         );
     }
 }

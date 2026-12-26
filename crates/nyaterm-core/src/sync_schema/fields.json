@@ -159,6 +159,7 @@
       "is_open": "local",
       "auto_open": "portable:auto_open",
       "bind_localhost": "portable:endpoint",
+      "bind_address": "portable:endpoint",
       "group_id": "portable:group_id"
     }
   },

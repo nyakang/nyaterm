@@ -101,6 +101,7 @@ pub(super) fn set_network_tunnel_editor_field(
 fn network_tunnel_editor_field_mut(editor: &mut NetworkTunnelEditorState) -> &mut String {
     match editor.focused_field {
         NetworkTunnelEditorField::Name => &mut editor.name,
+        NetworkTunnelEditorField::BindAddress => &mut editor.bind_address,
         NetworkTunnelEditorField::ListenPort => &mut editor.listen_port,
         NetworkTunnelEditorField::TargetHost => &mut editor.target_host,
         NetworkTunnelEditorField::TargetPort => &mut editor.target_port,
@@ -150,18 +151,6 @@ pub(super) fn set_network_tunnel_group(
         return false;
     };
     editor.group_id = group_id;
-    editor.error = None;
-    true
-}
-
-pub(super) fn set_network_tunnel_bind_localhost(
-    tunnel_editor: &mut Option<NetworkTunnelEditorState>,
-    bind_localhost: bool,
-) -> bool {
-    let Some(editor) = tunnel_editor.as_mut() else {
-        return false;
-    };
-    editor.bind_localhost = bind_localhost;
     editor.error = None;
     true
 }
