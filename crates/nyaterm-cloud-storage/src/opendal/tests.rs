@@ -95,6 +95,73 @@ fn webdav_native_and_opendal_share_paths_bytes_listings_and_safe_publication() {
 }
 
 #[test]
+fn webdav_replace_file_stages_then_moves_with_overwrite_and_preserves_old_on_failure() {
+    for fail_move in [false, true] {
+        let files = Arc::new(Mutex::new(
+            std::collections::BTreeMap::<String, Vec<u8>>::from([(
+                "/dav/apps/nyaterm/nyaterm/sync/latest.redb".into(),
+                b"old-pointer".to_vec(),
+            )]),
+        ));
+        let observed = files.clone();
+        let server = Server::new(move |request| {
+            let mut files = observed.lock().unwrap();
+            match request.method.as_str() {
+                "MKCOL" => Reply::new(201, ""),
+                "PUT" => {
+                    files.insert(request.target.clone(), request.body.clone());
+                    Reply::new(200, "")
+                }
+                "MOVE" => {
+                    assert_eq!(
+                        request.headers.get("overwrite").map(String::as_str),
+                        Some("T")
+                    );
+                    if fail_move {
+                        return Reply::new(503, "temporary failure");
+                    }
+                    let target = url::Url::parse(request.headers.get("destination").unwrap())
+                        .unwrap()
+                        .path()
+                        .to_owned();
+                    let body = files.remove(&request.target).expect("staging object");
+                    files.insert(target, body);
+                    Reply::new(201, "")
+                }
+                "GET" => files
+                    .get(&request.target)
+                    .map_or_else(|| Reply::new(404, ""), |body| Reply::new(200, body.clone())),
+                _ => Reply::new(404, ""),
+            }
+        });
+        let remote = OpenDalRemote::webdav(&server.webdav(), Default::default()).unwrap();
+        let result = remote.replace_file("nyaterm/sync/latest.redb", b"new-pointer");
+        assert_eq!(result.is_err(), fail_move);
+        let files = files.lock().unwrap();
+        let target = files
+            .iter()
+            .find(|(path, _)| path.ends_with("/sync/latest.redb"))
+            .map(|(_, body)| body)
+            .unwrap();
+        assert_eq!(
+            target,
+            if fail_move {
+                b"old-pointer"
+            } else {
+                b"new-pointer"
+            }
+        );
+        if fail_move {
+            assert!(
+                files
+                    .keys()
+                    .any(|path| path.contains(".sync-pointer-staging/"))
+            );
+        }
+    }
+}
+
+#[test]
 fn s3_native_and_opendal_preserve_root_pagination_metadata_and_session_credentials() {
     let server = Server::storage();
     let settings = server.s3();

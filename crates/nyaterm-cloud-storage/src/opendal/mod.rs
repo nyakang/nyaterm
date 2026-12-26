@@ -334,6 +334,56 @@ impl CloudSyncRemote for OpenDalRemote {
         })
     }
 
+    fn replace_file(&self, name: &str, bytes: &[u8]) -> Result<(), CloudSyncError> {
+        let name = path(name)?;
+        if self.provider != "webdav" {
+            return self.write(&name, bytes);
+        }
+        let stage = format!(
+            "{}/.sync-pointer-staging/{}",
+            name.rsplit_once('/').map_or("", |(parent, _)| parent),
+            uuid::Uuid::new_v4()
+        );
+        self.create_dir(stage.rsplit_once('/').map_or("", |(parent, _)| parent))?;
+        let (source, destination) = self.directory({
+            let source = stage.clone();
+            let destination = name.clone();
+            move |directories| match directories {
+                DirectoryAdapter::Webdav(remote) => {
+                    Ok((remote.url_for(&source), remote.url_for(&destination)))
+                }
+                DirectoryAdapter::S3(_) => unreachable!("WebDAV replacement adapter"),
+            }
+        })?;
+        let transport = self.transport.clone();
+        let op = self.operator.clone();
+        let payload = bytes.to_vec();
+        let provider = self.provider;
+        self.run("replace", async move {
+            op.write(&stage, payload)
+                .await
+                .map_err(|error| map_error(provider, "stage replacement", error))?;
+            let request = http::Request::builder()
+                .method("MOVE")
+                .uri(source)
+                .header("destination", destination)
+                .header("overwrite", "T")
+                .body(Buffer::new())
+                .map_err(|_| {
+                    storage_error(
+                        provider,
+                        "replace",
+                        CloudStorageErrorKind::InvalidConfiguration,
+                    )
+                })?;
+            transport
+                .fetch(request)
+                .await
+                .map(|_| ())
+                .map_err(|error| map_error(provider, "replace", error))
+        })
+    }
+
     fn write_sync_file(&self, name: &str, bytes: &[u8]) -> Result<(), CloudSyncError> {
         let name = path(name)?;
         if let Some(existing) = self.read_if_exists(&name)? {
