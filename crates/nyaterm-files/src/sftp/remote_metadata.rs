@@ -4,6 +4,10 @@ use nyaterm_transport::ssh_execution::SshExecService;
 use std::collections::HashMap;
 use std::time::Duration;
 
+const IDENTITY_CATALOG_TIMEOUT: Duration = Duration::from_secs(3);
+const IDENTITY_CATALOG_MAX_BYTES: usize = 1024 * 1024;
+const IDENTITY_CATALOG_MAX_ENTRIES: usize = 4096;
+
 const IDENTITY_LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) fn attrs_to_sftp_file_type(
@@ -226,17 +230,83 @@ pub(super) fn resolve_remote_identity_names(
         .collect()
 }
 
+pub(super) fn list_remote_identities(
+    config: &SshSessionConfig,
+    multiplex: Option<SshMultiplexHandle>,
+    database: &'static str,
+) -> anyhow::Result<Vec<super::SftpRemoteIdentity>> {
+    let output = run_remote_identity_command_with_timeout(
+        config,
+        multiplex,
+        format!(
+            "getent {database} | head -c {}",
+            IDENTITY_CATALOG_MAX_BYTES + 1
+        ),
+        "list remote identities",
+        IDENTITY_CATALOG_TIMEOUT,
+    )?;
+    if output.len() > IDENTITY_CATALOG_MAX_BYTES {
+        anyhow::bail!("remote identity catalog exceeded the size limit");
+    }
+    Ok(parse_remote_identity_catalog(
+        &output,
+        IDENTITY_CATALOG_MAX_ENTRIES,
+    ))
+}
+
+fn parse_remote_identity_catalog(
+    output: &str,
+    max_entries: usize,
+) -> Vec<super::SftpRemoteIdentity> {
+    let mut identities = output
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split(':');
+            let name = fields.next()?.trim();
+            let _password = fields.next()?;
+            let id = fields.next()?.trim().parse::<u32>().ok()?;
+            if name.is_empty() {
+                return None;
+            }
+            Some(super::SftpRemoteIdentity {
+                id,
+                name: name.to_string(),
+            })
+        })
+        .collect::<Vec<_>>();
+    identities.sort();
+    identities.dedup_by_key(|identity| identity.id);
+    identities.truncate(max_entries);
+    identities
+}
+
 fn run_remote_identity_command(
     config: &SshSessionConfig,
     multiplex: Option<SshMultiplexHandle>,
     command: String,
     context: &'static str,
 ) -> anyhow::Result<String> {
+    run_remote_identity_command_with_timeout(
+        config,
+        multiplex,
+        command,
+        context,
+        IDENTITY_LOOKUP_TIMEOUT,
+    )
+}
+
+fn run_remote_identity_command_with_timeout(
+    config: &SshSessionConfig,
+    multiplex: Option<SshMultiplexHandle>,
+    command: String,
+    context: &'static str,
+    timeout: Duration,
+) -> anyhow::Result<String> {
     let service = match multiplex {
         Some(multiplex) => SshExecService::with_multiplex(config.clone(), multiplex)?,
         None => SshExecService::new(config.clone()),
     };
-    let output = service.run_command(command, IDENTITY_LOOKUP_TIMEOUT)?;
+    let output = service.run_command(command, timeout)?;
     let status = output.exit_status.unwrap_or(1);
     if status != 0 {
         anyhow::bail!("{context} failed: {}", output.stderr.trim());
@@ -249,4 +319,36 @@ fn shell_quote(value: &str) -> String {
         return "''".to_string();
     }
     format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_remote_identity_catalog;
+
+    #[test]
+    fn parses_and_deduplicates_remote_identity_catalog() {
+        let identities = parse_remote_identity_catalog(
+            "www:x:1001:1001:Web:/srv/www:/bin/false\nroot:x:0:0:Root:/root:/bin/bash\nwww-old:x:1001:1001:Alias:/srv/www:/bin/false\ninvalid:x:nope:0:::/bin/false\n",
+            10,
+        );
+        assert_eq!(identities.len(), 2);
+        assert_eq!(identities[0].id, 0);
+        assert_eq!(identities[0].name, "root");
+        assert_eq!(identities[1].id, 1001);
+        assert_eq!(identities[1].name, "www");
+    }
+
+    #[test]
+    fn identity_catalog_is_bounded() {
+        let identities =
+            parse_remote_identity_catalog("a:x:1:1::::\nb:x:2:2::::\nc:x:3:3::::\n", 2);
+        assert_eq!(identities.len(), 2);
+        assert_eq!(
+            identities
+                .iter()
+                .map(|identity| identity.id)
+                .collect::<Vec<_>>(),
+            [1, 2]
+        );
+    }
 }

@@ -16,7 +16,7 @@ use crate::remote_file::{
 };
 use crate::sftp::{
     RemoteBinaryFile, RemoteFilePath, SftpAttributeUpdate, SftpFileEntry, SftpFileProperties,
-    SftpFileType, SftpRemoteTextFile, SftpTransferControl,
+    SftpFileType, SftpRemoteIdentity, SftpRemoteTextFile, SftpTransferControl,
 };
 use crate::sftp_transfer_types::{
     SftpPathTransferOptions, SftpTransferProgress, SftpTransferSummary,
@@ -761,6 +761,16 @@ impl FileBrowserService {
                 .stat(&path.display_path)
                 .map(|entry| properties_from_ftp_entry(&entry))
                 .map_err(|error| anyhow::anyhow!(error)),
+        }
+    }
+
+    pub fn list_sftp_identities(
+        &self,
+        database: &'static str,
+    ) -> anyhow::Result<Vec<SftpRemoteIdentity>> {
+        match self {
+            Self::Remote(service) => service.list_sftp_identities(database),
+            _ => bail!("remote identity catalogs require SFTP"),
         }
     }
 

@@ -76,6 +76,13 @@ pub struct SftpFileProperties {
     pub symlink_target_is_directory: bool,
 }
 
+/// A remote Unix account or group that can be used for file ownership.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SftpRemoteIdentity {
+    pub id: u32,
+    pub name: String,
+}
+
 impl SftpFileProperties {
     pub fn is_directory(&self) -> bool {
         self.file_type == SftpFileType::Directory || self.symlink_target_is_directory

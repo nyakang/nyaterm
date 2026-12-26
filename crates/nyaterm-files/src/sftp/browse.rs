@@ -31,6 +31,16 @@ impl std::fmt::Debug for BrowseResources {
     }
 }
 
+impl BrowseResources {
+    pub(super) fn list_identities(
+        &self,
+        service: &SftpService,
+        database: &'static str,
+    ) -> anyhow::Result<Vec<crate::sftp::SftpRemoteIdentity>> {
+        self.identities.catalog(service, database)
+    }
+}
+
 impl SftpService {
     pub(crate) fn browse_directory(
         &self,

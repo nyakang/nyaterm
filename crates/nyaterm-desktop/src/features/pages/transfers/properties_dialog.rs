@@ -3,12 +3,14 @@ use super::{
     property_section_heading, remote_parent_path,
 };
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup, transfers::format_file_size};
-use crate::models::{TransferPermissionTarget, TransferPropertiesState};
+use crate::models::{TransferPermissionTarget, TransferPropertiesField, TransferPropertiesState};
 use crate::theme::ThemePalette;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_core::truncate_preview;
 use nyaterm_files::sftp::{SftpFileProperties, SftpFileType};
-use nyaterm_ui::{NyaCheckbox, NyaScrollable};
+use nyaterm_ui::{
+    NyaButton, NyaCheckbox, NyaPopover, NyaPopoverAlign, NyaPopoverPlacement, NyaScrollable,
+};
 use rust_i18n::t;
 
 impl NyaTermApp {
@@ -62,6 +64,20 @@ impl NyaTermApp {
                 cx,
             )
             .into_any_element();
+        let owner_input = self.transfer_identity_picker(
+            TransferPropertiesField::Owner,
+            owner_input,
+            &state.owner_value,
+            palette,
+            cx,
+        );
+        let group_input = self.transfer_identity_picker(
+            TransferPropertiesField::Group,
+            group_input,
+            &state.group_value,
+            palette,
+            cx,
+        );
         let mode_input = self
             .text_input_box(
                 "transfer.properties.mode",
@@ -208,6 +224,148 @@ impl NyaTermApp {
                 )
             })
             .into_any_element()
+    }
+
+    fn transfer_identity_picker(
+        &mut self,
+        field: TransferPropertiesField,
+        input: AnyElement,
+        value: &str,
+        palette: ThemePalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(state) = self.transfer.properties_dialog() else {
+            return input;
+        };
+        let open = match field {
+            TransferPropertiesField::Owner => state.owner_picker_open,
+            TransferPropertiesField::Group => state.group_picker_open,
+            _ => return input,
+        };
+        let loading = match field {
+            TransferPropertiesField::Owner => state.owner_catalog_loading,
+            TransferPropertiesField::Group => state.group_catalog_loading,
+            _ => return input,
+        };
+        let candidates = match field {
+            TransferPropertiesField::Owner => &state.owner_candidates,
+            TransferPropertiesField::Group => &state.group_candidates,
+            _ => return input,
+        };
+        let query = value.trim().to_ascii_lowercase();
+        let mut visible = candidates
+            .iter()
+            .filter(|identity| {
+                query.is_empty()
+                    || identity.name.to_ascii_lowercase().contains(&query)
+                    || identity.id.to_string().contains(&query)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        visible.truncate(100);
+        let app = cx.weak_entity();
+        let rows = visible
+            .into_iter()
+            .map(|identity| {
+                let label = format!("{} [{}]", identity.name, identity.id);
+                let id = format!(
+                    "transfer-properties-identity-{}-{}",
+                    field_name(field),
+                    identity.id
+                );
+                let selected =
+                    value.trim() == identity.name || value.trim() == identity.id.to_string();
+                let row_app = app.clone();
+                NyaButton::new(id, label)
+                    .small()
+                    .full_width()
+                    .label_left()
+                    .selected(selected)
+                    .on_click(move |_, _, cx| {
+                        let identity = identity.clone();
+                        let _ = row_app.update(cx, |app, cx| {
+                            app.select_transfer_properties_identity(field, identity, cx);
+                        });
+                    })
+            })
+            .collect::<Vec<_>>();
+        let rows = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .when(loading, |this| {
+                this.child(
+                    div()
+                        .px_2()
+                        .py_2()
+                        .text_xs()
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("fileExplorer.loading")),
+                )
+            })
+            .when(!loading && rows.is_empty(), |this| {
+                this.child(
+                    div()
+                        .px_2()
+                        .py_2()
+                        .text_xs()
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("credentialManager.noMatchingAccounts")),
+                )
+            })
+            .children(rows);
+        let content = div()
+            .key_context("TransferPropertiesIdentityPicker")
+            .w(px(280.))
+            .p(px(4.))
+            .child(rows.max_h(px(260.)).overflow_y_scrollbar());
+        let picker_app = cx.weak_entity();
+        let trigger_app = cx.weak_entity();
+        let trigger = NyaButton::new(
+            format!("transfer-properties-{}-picker", field_name(field)),
+            "▼",
+        )
+        .small()
+        .input_surface()
+        .width(px(32.))
+        .on_click(move |_, _, cx| {
+            let _ = trigger_app.update(cx, |app, cx| {
+                app.toggle_transfer_properties_identity_picker(field, cx);
+            });
+        });
+        let popover = NyaPopover::new(
+            format!("transfer-properties-{}-popover", field_name(field)),
+            trigger,
+            content,
+        )
+        .placement(NyaPopoverPlacement::Bottom)
+        .align(NyaPopoverAlign::End)
+        .trigger_click(false)
+        .open(open)
+        .on_open_change(move |open, _, cx| {
+            if !*open {
+                let _ = picker_app.update(cx, |app, cx| {
+                    app.transfer.set_properties_picker_open(field, false);
+                    cx.notify();
+                });
+            }
+        });
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(div().flex_1().min_w_0().child(input))
+            .child(popover)
+            .into_any_element()
+    }
+}
+
+fn field_name(field: TransferPropertiesField) -> &'static str {
+    match field {
+        TransferPropertiesField::Owner => "owner",
+        TransferPropertiesField::Group => "group",
+        TransferPropertiesField::SymlinkTarget => "symlink-target",
+        TransferPropertiesField::Mode => "mode",
     }
 }
 

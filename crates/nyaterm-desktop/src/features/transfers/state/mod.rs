@@ -39,7 +39,9 @@ use crate::thread_owner::BackgroundCleanup;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{BackgroundExecutor, FocusHandle, Pixels, ScrollHandle, UniformListScrollHandle};
 use nyaterm_files::file_browser::listing::{FileBrowserSortColumn, FileBrowserSortDirection};
-use nyaterm_files::sftp::{SftpFileEntry, SftpFileProperties, SftpTransferControl};
+use nyaterm_files::sftp::{
+    SftpFileEntry, SftpFileProperties, SftpRemoteIdentity, SftpTransferControl,
+};
 use nyaterm_files::sftp_transfer_types::{SftpDuplicatePolicy, SftpPathTransferOptions};
 use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -1136,6 +1138,161 @@ impl TransferFeatureState {
     pub(in crate::features) fn close_properties_dialog(&mut self) {
         self.file_ops.properties = None;
         self.file_ops.properties_target = None;
+    }
+
+    pub(in crate::features) fn set_properties_picker_open(
+        &mut self,
+        field: crate::models::TransferPropertiesField,
+        open: bool,
+    ) -> bool {
+        let Some(state) = self.file_ops.properties.as_mut() else {
+            return false;
+        };
+        match field {
+            crate::models::TransferPropertiesField::Owner => state.owner_picker_open = open,
+            crate::models::TransferPropertiesField::Group => state.group_picker_open = open,
+            _ => return false,
+        }
+        true
+    }
+
+    pub(in crate::features) fn begin_properties_identity_catalog(
+        &mut self,
+        field: crate::models::TransferPropertiesField,
+    ) -> Option<u64> {
+        let state = self.file_ops.properties.as_mut()?;
+        let (loaded, loading, generation) = match field {
+            crate::models::TransferPropertiesField::Owner => (
+                state.owner_catalog_loaded,
+                &mut state.owner_catalog_loading,
+                &mut state.owner_catalog_generation,
+            ),
+            crate::models::TransferPropertiesField::Group => (
+                state.group_catalog_loaded,
+                &mut state.group_catalog_loading,
+                &mut state.group_catalog_generation,
+            ),
+            _ => return None,
+        };
+        if loaded || *loading {
+            return None;
+        }
+        *generation = generation.wrapping_add(1);
+        *loading = true;
+        Some(*generation)
+    }
+
+    pub(in crate::features) fn complete_properties_identity_catalog(
+        &mut self,
+        field: crate::models::TransferPropertiesField,
+        generation: u64,
+        candidates: Vec<SftpRemoteIdentity>,
+    ) -> bool {
+        let Some(state) = self.file_ops.properties.as_mut() else {
+            return false;
+        };
+        let (current_generation, loading) = match field {
+            crate::models::TransferPropertiesField::Owner => {
+                (state.owner_catalog_generation, state.owner_catalog_loading)
+            }
+            crate::models::TransferPropertiesField::Group => {
+                (state.group_catalog_generation, state.group_catalog_loading)
+            }
+            _ => return false,
+        };
+        if current_generation != generation || !loading {
+            return false;
+        }
+        let current = state
+            .properties
+            .as_ref()
+            .and_then(|properties| match field {
+                crate::models::TransferPropertiesField::Owner => {
+                    properties.uid.map(|id| (id, properties.owner.clone()))
+                }
+                crate::models::TransferPropertiesField::Group => {
+                    properties.gid.map(|id| (id, properties.group.clone()))
+                }
+                _ => None,
+            });
+        let mut candidates = candidates;
+        if let Some((id, name)) = current
+            && !candidates.iter().any(|identity| identity.id == id)
+        {
+            candidates.push(SftpRemoteIdentity {
+                id,
+                name: if name.trim().is_empty() {
+                    id.to_string()
+                } else {
+                    name
+                },
+            });
+            candidates.sort();
+        }
+        match field {
+            crate::models::TransferPropertiesField::Owner => {
+                state.owner_candidates = candidates;
+                state.owner_catalog_loaded = true;
+                state.owner_catalog_loading = false;
+            }
+            crate::models::TransferPropertiesField::Group => {
+                state.group_candidates = candidates;
+                state.group_catalog_loaded = true;
+                state.group_catalog_loading = false;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub(in crate::features) fn fail_properties_identity_catalog(
+        &mut self,
+        field: crate::models::TransferPropertiesField,
+        generation: u64,
+    ) -> bool {
+        let Some(state) = self.file_ops.properties.as_mut() else {
+            return false;
+        };
+        let (current_generation, loading) = match field {
+            crate::models::TransferPropertiesField::Owner => (
+                state.owner_catalog_generation,
+                &mut state.owner_catalog_loading,
+            ),
+            crate::models::TransferPropertiesField::Group => (
+                state.group_catalog_generation,
+                &mut state.group_catalog_loading,
+            ),
+            _ => return false,
+        };
+        if current_generation != generation || !*loading {
+            return false;
+        }
+        *loading = false;
+        true
+    }
+
+    pub(in crate::features) fn select_properties_identity(
+        &mut self,
+        field: crate::models::TransferPropertiesField,
+        identity: &SftpRemoteIdentity,
+    ) -> bool {
+        let Some(state) = self.file_ops.properties.as_mut() else {
+            return false;
+        };
+        let value = identity.name.clone();
+        match field {
+            crate::models::TransferPropertiesField::Owner => {
+                state.owner_value = value;
+                state.owner_picker_open = false;
+            }
+            crate::models::TransferPropertiesField::Group => {
+                state.group_value = value;
+                state.group_picker_open = false;
+            }
+            _ => return false,
+        }
+        state.error = None;
+        true
     }
 
     pub(in crate::features) fn close_properties_dialog_for_session(
