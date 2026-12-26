@@ -96,6 +96,20 @@ fn resolve_cell_bg(
         .or_else(|| style.bg.map(|index| palette.terminal_ansi_color(index)))
 }
 
+fn effective_cell_style(
+    mut style: nyaterm_terminal::CellStyle,
+    disable_remote_colors: bool,
+) -> nyaterm_terminal::CellStyle {
+    if disable_remote_colors {
+        style.fg = None;
+        style.bg = None;
+        style.fg_rgb = None;
+        style.bg_rgb = None;
+        style.reverse = false;
+    }
+    style
+}
+
 pub use element::{
     NyaTerminalElement, NyaTerminalLayoutCache, NyaTerminalLayoutCacheStats, TerminalBufferMatch,
     TerminalGridSelection, TerminalLineDecorations, TerminalSearchFlags,

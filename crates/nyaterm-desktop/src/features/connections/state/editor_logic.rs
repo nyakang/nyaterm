@@ -853,6 +853,9 @@ pub(super) fn toggle_connection_editor_flag(
             editor.sftp_compatibility_mode = !editor.sftp_compatibility_mode;
         }
         ConnectionEditorToggle::FtpAsciiMode => editor.ftp_ascii_mode = !editor.ftp_ascii_mode,
+        ConnectionEditorToggle::DisableSerialRawColors => {
+            editor.disable_raw_colors = !editor.disable_raw_colors;
+        }
         ConnectionEditorToggle::RawTcp => {
             editor.raw_tcp_cli = !editor.raw_tcp_cli;
         }

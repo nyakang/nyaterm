@@ -401,6 +401,7 @@ fn editor(group_id: Option<&str>, pending_group_name: Option<&str>) -> Connectio
         icon: None,
         icon_auto_detect: false,
         recording: None,
+        disable_raw_colors: false,
         group_id: group_id.map(ToOwned::to_owned),
         new_group_name: String::new(),
         pending_group_name: pending_group_name.map(ToOwned::to_owned),

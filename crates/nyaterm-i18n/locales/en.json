@@ -1304,6 +1304,7 @@
     "serialFlowControlNone": "None",
     "serialFlowControlSoftware": "Software (XON/XOFF)",
     "serialFlowControlHardware": "Hardware (RTS/CTS)",
+    "serialDisableRawColors": "Disable raw serial colors",
     "tags": "Tags",
     "newTag": "New tag",
     "tagsPlaceholder": "Type a tag and press Enter to add",

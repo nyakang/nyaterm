@@ -1304,6 +1304,7 @@
     "serialFlowControlNone": "無",
     "serialFlowControlSoftware": "軟體 (XON/XOFF)",
     "serialFlowControlHardware": "硬體 (RTS/CTS)",
+    "serialDisableRawColors": "停用串口原始色彩",
     "tags": "標籤",
     "newTag": "新標籤",
     "tagsPlaceholder": "輸入標籤後按 Enter 新增",

@@ -156,6 +156,8 @@ enum NyatermJsonSession {
         flow_control: crate::models::connection::SerialFlowControl,
         #[serde(default = "default_serial_stop_bits")]
         stop_bits: String,
+        #[serde(default)]
+        disable_raw_colors: bool,
         #[serde(default = "default_serial_backspace_mode")]
         backspace_mode: String,
         #[serde(default)]
@@ -450,6 +452,7 @@ fn prepare_nyaterm_json_session(
             parity,
             flow_control,
             stop_bits,
+            disable_raw_colors,
             backspace_mode,
             description,
             sort_order,
@@ -472,6 +475,7 @@ fn prepare_nyaterm_json_session(
                     parity,
                     flow_control,
                     stop_bits,
+                    disable_raw_colors,
                     ai_execution_profile: AiExecutionProfile::Auto,
                     backspace_mode,
                     encoding: String::new(),

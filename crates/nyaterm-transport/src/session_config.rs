@@ -280,6 +280,8 @@ pub struct SerialSessionConfig {
     pub stop_bits: String,
     pub backspace_mode: String,
     pub encoding: String,
+    /// Presentation policy copied through desktop launch/reconnect state.
+    pub disable_raw_colors: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -860,6 +862,7 @@ impl Default for SerialSessionConfig {
             stop_bits: "1".to_string(),
             backspace_mode: "ctrl_h".to_string(),
             encoding: "UTF-8".to_string(),
+            disable_raw_colors: false,
         }
     }
 }

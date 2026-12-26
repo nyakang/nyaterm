@@ -194,6 +194,7 @@ pub(in crate::features) struct TerminalSurfacePaintChrome {
     pub normal_weight: f32,
     pub bold_weight: f32,
     pub bold_default_foreground: bool,
+    pub disable_remote_colors: bool,
     pub minimum_contrast_ratio: f32,
     pub cell_width: f32,
     pub cell_height: f32,
@@ -316,6 +317,7 @@ pub(in crate::features) struct TerminalSurface {
     normal_weight: f32,
     bold_weight: f32,
     bold_default_foreground: bool,
+    disable_remote_colors: bool,
     minimum_contrast_ratio: f32,
     cell_width: f32,
     cell_height: f32,
@@ -467,6 +469,7 @@ impl TerminalSurface {
             normal_weight: 400.0,
             bold_weight: 700.0,
             bold_default_foreground: false,
+            disable_remote_colors: false,
             minimum_contrast_ratio: 1.0,
             cell_width: 8.0,
             cell_height: 16.0,
@@ -1231,6 +1234,7 @@ impl TerminalSurface {
             normal_weight,
             bold_weight,
             bold_default_foreground,
+            disable_remote_colors,
             minimum_contrast_ratio,
             cell_width,
             cell_height,
@@ -1252,6 +1256,7 @@ impl TerminalSurface {
             && (self.normal_weight - normal_weight).abs() < f32::EPSILON * 8.0
             && (self.bold_weight - bold_weight).abs() < f32::EPSILON * 8.0
             && self.bold_default_foreground == bold_default_foreground
+            && self.disable_remote_colors == disable_remote_colors
             && self.minimum_contrast_ratio == minimum_contrast_ratio
             && (self.cell_width - cell_width).abs() < f32::EPSILON * 8.0
             && (self.cell_height - cell_height).abs() < f32::EPSILON * 8.0
@@ -1269,6 +1274,11 @@ impl TerminalSurface {
         if self.palette.terminal_ansi != palette.terminal_ansi {
             self.invalidate_keyword_highlight_config();
         }
+        if self.disable_remote_colors != disable_remote_colors
+            && let Ok(mut cache) = self.layout_cache.lock()
+        {
+            cache.clear();
+        }
         self.palette = palette;
         self.font_family = font_family;
         self.font_fallbacks = font_fallbacks;
@@ -1276,6 +1286,7 @@ impl TerminalSurface {
         self.normal_weight = normal_weight;
         self.bold_weight = bold_weight;
         self.bold_default_foreground = bold_default_foreground;
+        self.disable_remote_colors = disable_remote_colors;
         self.minimum_contrast_ratio = minimum_contrast_ratio;
         self.cell_width = cell_width;
         self.cell_height = cell_height;
@@ -2771,6 +2782,7 @@ impl Render for TerminalSurface {
         grid = grid
             .with_paint_exclusion(std::rc::Rc::clone(&composition_exclusion))
             .with_bold_default_foreground(self.bold_default_foreground)
+            .with_disable_remote_colors(self.disable_remote_colors)
             .with_minimum_contrast_ratio(self.minimum_contrast_ratio)
             .with_selection(self.selection_visual.and_then(|mut selection| {
                 if let Some(change) = self

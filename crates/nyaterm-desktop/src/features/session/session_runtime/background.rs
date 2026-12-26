@@ -1623,6 +1623,7 @@ fn launch_config_for_session_info(info: &SessionInfo) -> SessionLaunchConfig {
             stop_bits: "1".to_string(),
             backspace_mode: "delete".to_string(),
             encoding: "UTF-8".to_string(),
+            disable_raw_colors: false,
         }),
         SessionKind::Rdp | SessionKind::Vnc | SessionKind::Spice => {
             unreachable!("remote desktop session metadata does not originate from SessionManager")

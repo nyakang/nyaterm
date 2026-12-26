@@ -273,6 +273,7 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         parity: "none".to_string(),
         flow_control: Default::default(),
         stop_bits: "1".to_string(),
+        disable_raw_colors: false,
         raw_tcp_cli: false,
         telnet_enter_mode: "cr".to_string(),
         local_echo: false,
