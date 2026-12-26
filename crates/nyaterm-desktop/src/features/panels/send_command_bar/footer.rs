@@ -88,7 +88,10 @@ impl NyaTermApp {
                         if this.send_command.active_id() != tab_id {
                             return;
                         }
-                        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                        if let Some(text) = cx
+                            .read_clipboard(gpui::ClipboardKind::Standard)
+                            .and_then(|item| item.text())
+                        {
                             hex.update(cx, |hex, cx| hex.insert_bytes(text.as_bytes(), cx));
                         }
                         window.focus(&hex.read(cx).focus_handle(cx), cx);

@@ -514,7 +514,10 @@ impl NyaTermApp {
                         .active_window()
                         .is_none_or(|active| active == window.window_handle())
                 {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        ClipboardItem::new_string(text),
+                    );
                 }
             }
             VncRuntimeEvent::Error { error, fatal, .. } => {

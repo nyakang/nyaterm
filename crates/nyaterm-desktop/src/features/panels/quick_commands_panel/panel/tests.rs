@@ -353,7 +353,7 @@ fn quick_command_context_menu_copies_each_row_and_resets_to_blank_in_every_view(
             draw(cx);
             cx.update(|_, cx| {
                 assert_eq!(
-                    cx.read_from_clipboard()
+                    cx.read_clipboard(gpui::ClipboardKind::Standard)
                         .and_then(|item| item.text())
                         .as_deref(),
                     Some(text),
@@ -1692,7 +1692,7 @@ fn tile_preview_copies_verbatim_and_blocks_pointer_input_to_lower_layers() {
     draw(cx);
     cx.update(|_, cx| {
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some(text)

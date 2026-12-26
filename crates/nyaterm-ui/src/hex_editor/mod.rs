@@ -110,10 +110,10 @@ impl NyaHexEditorState {
     }
 
     pub fn copy(&self, format: HexCopyFormat, cx: &mut App) {
-        cx.write_to_clipboard(ClipboardItem::new_string(format_hex(
-            self.document.selected_bytes(),
-            format,
-        )));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string(format_hex(self.document.selected_bytes(), format)),
+        );
     }
 
     pub fn select_all(&mut self, cx: &mut Context<Self>) {
@@ -186,7 +186,10 @@ impl NyaHexEditorState {
                     self.edit(HexEdit::Cut, cx);
                 }
                 "v" => {
-                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    if let Some(text) = cx
+                        .read_clipboard(gpui::ClipboardKind::Standard)
+                        .and_then(|item| item.text())
+                    {
                         self.paste(&text, cx);
                     }
                 }
@@ -361,7 +364,7 @@ mod tests {
         });
         cx.update(|_, cx| {
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("69")
@@ -386,7 +389,10 @@ mod tests {
         });
         state.read_with(cx, |state, _| assert_eq!(state.document().bytes(), b"H"));
         cx.update(|_, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string("0x65,0x79".to_string()))
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("0x65,0x79".to_string()),
+            )
         });
         cx.simulate_keystrokes(if cfg!(target_os = "macos") {
             "cmd-v"

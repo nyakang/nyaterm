@@ -858,7 +858,7 @@ mod tests {
         vcx.simulate_keystrokes(copy_shortcut);
         draw(vcx);
         let copied = vcx
-            .update(|_, cx| cx.read_from_clipboard())
+            .update(|_, cx| cx.read_clipboard(gpui::ClipboardKind::Standard))
             .and_then(|item| item.text());
         assert!(
             copied

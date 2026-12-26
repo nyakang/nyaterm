@@ -51,7 +51,10 @@ fn block_copy_reads_the_full_rectangle_on_the_worker_and_preserves_spaces() {
         let selection = app.terminal.selection.selection.as_mut().unwrap();
         selection.mode = nyaterm_terminal::selection::TerminalSelectionMode::Block;
         selection.head = TerminalBufferCellPos::new(499, 11).into();
-        cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string("unchanged".into()),
+        );
         app.copy_terminal_selection(cx);
         assert!(matches!(
             app.terminal.selection.text.status,
@@ -70,7 +73,7 @@ fn block_copy_reads_the_full_rectangle_on_the_worker_and_preserves_spaces() {
             Some(expected.as_str())
         );
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some(expected.as_str())
@@ -86,7 +89,10 @@ fn pending_menu_keeps_copy_enabled_and_copies_the_complete_selection_once() {
     let app = app_with_visible_local_session(&mut cx, dir.path(), "s1");
     let (key, generation) = cx.update_entity(&app, |app, cx| {
         seed_cross_screen_selection(app);
-        cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string("unchanged".into()),
+        );
         let items = app.terminal_context_menu_items_for_session("s1".into(), cx);
         let disabled = |label| {
             items
@@ -111,7 +117,7 @@ fn pending_menu_keeps_copy_enabled_and_copies_the_complete_selection_once() {
         app.copy_terminal_selection_request(&key, generation, cx);
         app.copy_terminal_selection_or_visible(cx);
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("unchanged")
@@ -130,7 +136,7 @@ fn pending_menu_keeps_copy_enabled_and_copies_the_complete_selection_once() {
             Some(expected.as_str())
         );
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some(expected.as_str())
@@ -146,10 +152,13 @@ fn pending_menu_keeps_copy_enabled_and_copies_the_complete_selection_once() {
         );
         let other = app.terminal_context_menu_items_for_session("other".into(), cx);
         assert!(!other.iter().any(|item| item.test_label() == "Copy"));
-        cx.write_to_clipboard(ClipboardItem::new_string("new clipboard".into()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string("new clipboard".into()),
+        );
         app.copy_terminal_selection_request(&key, generation, cx);
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("new clipboard")
@@ -166,7 +175,10 @@ fn clearing_or_switching_selection_discards_a_pending_copy() {
         let app = app_with_visible_local_session(&mut cx, dir.path(), "s1");
         cx.update_entity(&app, |app, cx| {
             seed_cross_screen_selection(app);
-            cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("unchanged".into()),
+            );
             app.copy_terminal_selection_or_visible(cx);
             app.terminal.view.frame_pipeline.flush_for_test();
             match action {
@@ -180,7 +192,7 @@ fn clearing_or_switching_selection_discards_a_pending_copy() {
         cx.run_until_parked();
         cx.update_entity(&app, |_, cx| {
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("unchanged")
@@ -199,7 +211,10 @@ fn window_transfer_cancels_the_source_copy_and_reextracts_in_the_destination() {
     let target = app_with_visible_local_session(&mut cx, target_dir.path(), "s1");
     let bundle = cx.update_entity(&source, |app, cx| {
         seed_cross_screen_selection(app);
-        cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string("unchanged".into()),
+        );
         app.copy_terminal_selection_or_visible(cx);
         app.terminal.view.frame_pipeline.flush_for_test();
         let frames = app
@@ -217,7 +232,7 @@ fn window_transfer_cancels_the_source_copy_and_reextracts_in_the_destination() {
     cx.update_entity(&source, |app, cx| {
         assert!(app.terminal.selection.selection.is_none());
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("unchanged")
@@ -248,7 +263,10 @@ fn stale_history_keeps_the_selection_menu_and_never_copies_visible_text() {
             .frame_pipeline
             .submit_decoded_output("s1".into(), "\x1bcnew screen".into());
         app.terminal.view.frame_pipeline.flush_for_test();
-        cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string("unchanged".into()),
+        );
         app.copy_terminal_selection_or_visible(cx);
         app.terminal.view.frame_pipeline.flush_for_test();
     });
@@ -270,7 +288,7 @@ fn stale_history_keeps_the_selection_menu_and_never_copies_visible_text() {
         );
         app.copy_terminal_selection_or_visible(cx);
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("unchanged")
@@ -325,7 +343,10 @@ fn history_rotation_copy_case(clipped: bool, menu_only: bool) {
         app.terminal.selection.session_id = Some("s1".into());
         app.terminal.selection.source_history = Some(snapshot.history);
         app.terminal.selection.selection = Some(selection);
-        cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string("unchanged".into()),
+        );
         if menu_only {
             app.ensure_terminal_selection_text(cx);
         } else {
@@ -375,7 +396,7 @@ fn history_rotation_copy_case(clipped: bool, menu_only: bool) {
             Some(expected.as_str())
         );
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some(expected.as_str())
@@ -435,7 +456,7 @@ fn changing_a_pending_selection_copies_the_new_range_and_rejects_the_old_reply()
             Some(expected.as_str())
         );
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some(expected.as_str())
@@ -473,7 +494,7 @@ fn copy_reply_ahead_of_ui_history_waits_for_frames_without_reissuing_text_reads(
             TerminalSelectionTextStatus::Ready(_)
         ));
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some(expected.as_str())

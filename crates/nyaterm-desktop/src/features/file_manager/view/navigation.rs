@@ -111,9 +111,10 @@ impl FileManagerWorkspace {
                 "icons/copy.svg",
                 t!("fileExplorer.copyDirPath"),
                 cx.listener(move |this, _, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                        this.pane(pane).path.display_path.clone(),
-                    ));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        gpui::ClipboardItem::new_string(this.pane(pane).path.display_path.clone()),
+                    );
                 }),
             ))
             .child(

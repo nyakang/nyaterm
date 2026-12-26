@@ -283,9 +283,10 @@ impl Render for AboutDialog {
                                         use nyaterm_ui::notification::{
                                             NyaNotificationKind, NyaNotificationWindowExt as _,
                                         };
-                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                            support_info.clone(),
-                                        ));
+                                        cx.write_clipboard(
+                                            gpui::ClipboardKind::Standard,
+                                            gpui::ClipboardItem::new_string(support_info.clone()),
+                                        );
                                         window.notify_operation(
                                             "support-info-copied",
                                             NyaNotificationKind::Success,

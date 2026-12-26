@@ -1816,7 +1816,7 @@ impl RenderOnce for NyaInputShell {
                 let enabled = [
                     editable && copyable,
                     copyable,
-                    editable && cx.read_from_clipboard().is_some(),
+                    editable && cx.read_clipboard(gpui::ClipboardKind::Standard).is_some(),
                     true,
                 ];
                 let mut items = Vec::with_capacity(5);
@@ -2637,7 +2637,8 @@ mod tests {
         cx.run_until_parked();
         cx.update(|window, cx| {
             assert_eq!(
-                cx.read_from_clipboard().and_then(|item| item.text()),
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
+                    .and_then(|item| item.text()),
                 Some("hello".into())
             );
             assert!(field.read(cx).component_focus_handle(cx).is_focused(window));
@@ -2659,7 +2660,10 @@ mod tests {
 
         cx.update(|window, cx| {
             field.update(cx, |field, cx| field.select_all(window, cx));
-            cx.write_to_clipboard(ClipboardItem::new_string("world".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("world".into()),
+            );
         });
         cx.run_until_parked();
         open_input_context_menu(cx);
@@ -2686,7 +2690,10 @@ mod tests {
         cx.update(|window, cx| {
             _ = window.draw(cx);
             field.update(cx, |field, cx| field.select_all(window, cx));
-            cx.write_to_clipboard(ClipboardItem::new_string("replacement".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("replacement".into()),
+            );
         });
         cx.run_until_parked();
         open_input_context_menu(cx);
@@ -2695,7 +2702,8 @@ mod tests {
         cx.run_until_parked();
         cx.update(|_, cx| {
             assert_eq!(
-                cx.read_from_clipboard().and_then(|item| item.text()),
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
+                    .and_then(|item| item.text()),
                 Some("replacement".into())
             );
         });
@@ -2709,7 +2717,8 @@ mod tests {
         );
         cx.update(|_, cx| {
             assert_eq!(
-                cx.read_from_clipboard().and_then(|item| item.text()),
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
+                    .and_then(|item| item.text()),
                 Some("read only".into())
             );
         });
@@ -3385,11 +3394,13 @@ mod tests {
                     NyaInputShell::new("paste-field", &self.field)
                         .multi_line()
                         .on_paste(move |_, cx| {
-                            let image = cx.read_from_clipboard().is_some_and(|item| {
-                                item.entries()
-                                    .iter()
-                                    .any(|entry| matches!(entry, gpui::ClipboardEntry::Image(_)))
-                            });
+                            let image = cx
+                                .read_clipboard(gpui::ClipboardKind::Standard)
+                                .is_some_and(|item| {
+                                    item.entries().iter().any(|entry| {
+                                        matches!(entry, gpui::ClipboardEntry::Image(_))
+                                    })
+                                });
                             if image {
                                 images.set(images.get() + 1);
                             }
@@ -3407,7 +3418,10 @@ mod tests {
         cx.update(|window, cx| {
             _ = window.draw(cx);
             field.update(cx, |field, cx| field.focus_with_cursor_at_end(window, cx));
-            cx.write_to_clipboard(ClipboardItem::new_string("plain text".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("plain text".into()),
+            );
         });
         cx.simulate_keystrokes(if cfg!(target_os = "macos") {
             "cmd-v"
@@ -3420,7 +3434,8 @@ mod tests {
             "plain text"
         );
         cx.update(|_, cx| {
-            cx.write_to_clipboard(
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
                 gpui::Image::from_bytes(gpui::ImageFormat::PNG, vec![1, 2, 3]).into(),
             )
         });

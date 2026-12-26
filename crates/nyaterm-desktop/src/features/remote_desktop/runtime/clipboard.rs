@@ -205,7 +205,10 @@ impl NyaTermApp {
         if !clipboard_has_unicode_text() {
             return false;
         }
-        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+        let Some(text) = cx
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text())
+        else {
             return false;
         };
         let Some(session) = self.remote_desktop.sessions.get_mut(&session_id) else {

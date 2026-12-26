@@ -7,7 +7,7 @@ pub use gpui_kit::component::shimmer::ShimmerText as NyaShimmerText;
 
 use gpui::{
     Animation, AnimationExt, App, ClickEvent, Hsla, IntoElement, RenderOnce, SharedString,
-    SpringAnimation, SpringConfig, Transformation, Window, div, percentage, prelude::*, px, svg,
+    SpringAnimation, SpringConfig, Transformation, Window, div, prelude::*, px, svg, turns,
 };
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
@@ -59,7 +59,7 @@ impl RenderOnce for NyaDisclosure {
                 SpringAnimation::new(SpringConfig::new(2500., 100., 1.))
                     .to(if self.open { 0.25_f32 } else { 0. })
                     .with_epsilon(0.01),
-                |icon, angle| icon.with_transformation(Transformation::rotate(percentage(angle))),
+                |icon, angle| icon.with_transformation(Transformation::rotate(turns(angle))),
             );
         let mut button = Button::new(self.id)
             .accessibility_label(self.label.clone())
@@ -97,7 +97,7 @@ pub fn running_indicator(id: impl Into<SharedString>, color: impl Into<Hsla>) ->
         .with_animation(
             id.into(),
             Animation::new(Duration::from_secs(2)).repeat(),
-            |icon, progress| icon.with_transformation(Transformation::rotate(percentage(progress))),
+            |icon, progress| icon.with_transformation(Transformation::rotate(turns(progress))),
         )
 }
 

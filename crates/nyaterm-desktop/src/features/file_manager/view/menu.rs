@@ -300,7 +300,10 @@ impl FileManagerWorkspace {
             NyaMenuItem::action(t!(key))
                 .icon("icons/copy.svg")
                 .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        ClipboardItem::new_string(value.clone()),
+                    );
                 })
         })
         .collect();

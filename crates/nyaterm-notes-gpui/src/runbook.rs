@@ -548,7 +548,10 @@ fn code_actions(
                 .color(rgb(palette.text_muted))
                 .tooltip(t!("menu.copy"))
                 .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.clone()))
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        gpui::ClipboardItem::new_string(code.clone()),
+                    )
                 }),
         )
         .into_any_element()

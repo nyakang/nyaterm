@@ -4,6 +4,7 @@ use crate::features::shell::tray::model::TrayAction;
 use crate::features::shell::tray::model::TraySnapshot;
 use crate::features::shell::tray::model::TraySyncState;
 use crate::features::shell::tray::show_window as show_tray_window;
+#[cfg(target_os = "linux")]
 use gpui::AnyWindowHandle;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -127,6 +128,7 @@ impl DesktopController {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn remember_tray_hidden(&mut self, handle: AnyWindowHandle) {
         if let Some((workspace_id, _)) = self
             .windows

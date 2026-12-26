@@ -87,7 +87,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn paste_ai_attachment(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(clipboard) = cx.read_from_clipboard() else {
+        let Some(clipboard) = cx.read_clipboard(gpui::ClipboardKind::Standard) else {
             return false;
         };
         for entry in clipboard.into_entries() {

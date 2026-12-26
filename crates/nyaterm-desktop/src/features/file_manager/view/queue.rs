@@ -358,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_or_zero_total_does_not_fabricate_a_percentage() {
+    fn unknown_or_zero_total_does_not_fabricate_a_turns() {
         let mut job = job();
         for total in [None, Some(0)] {
             job.progress.as_mut().unwrap().total_bytes = total;

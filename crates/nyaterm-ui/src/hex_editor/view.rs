@@ -230,7 +230,10 @@ impl RenderOnce for NyaHexEditor {
         let paste_state = state.clone();
         items.push(
             NyaMenuItem::action(self.labels[5].clone()).on_click(move |_, window, cx| {
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                if let Some(text) = cx
+                    .read_clipboard(gpui::ClipboardKind::Standard)
+                    .and_then(|item| item.text())
+                {
                     paste_state.update(cx, |state, cx| state.paste(&text, cx));
                 }
                 window.focus(&paste_state.read(cx).focus_handle(cx), cx);

@@ -300,9 +300,10 @@ impl NyaTermApp {
                         .accept(ClipboardOrigin::Remote, text.expose_secret())
                         .is_ok_and(|generation| generation.is_some())
                 {
-                    cx.write_to_clipboard(ClipboardItem::new_string(
-                        text.expose_secret().to_owned(),
-                    ));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        ClipboardItem::new_string(text.expose_secret().to_owned()),
+                    );
                 }
             }
             SpiceControl::Error { error, fatal } => {

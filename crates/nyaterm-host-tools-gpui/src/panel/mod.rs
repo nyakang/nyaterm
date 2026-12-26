@@ -910,7 +910,10 @@ impl HostToolsPanel {
     }
 
     fn copy(&mut self, text: String, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string(text),
+        );
         self.status = Some((t!("hostTools.copied").to_string().into(), false));
         cx.notify();
     }

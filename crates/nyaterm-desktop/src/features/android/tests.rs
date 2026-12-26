@@ -563,7 +563,10 @@ fn android_split_screens_have_distinct_focus_and_release_only_the_blurred_screen
             assert!(app.android.screens["second"].gesture.is_none());
             assert!(app.android.screens["second"].physical_keys.is_empty());
         });
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string("synthetic paste".into()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            gpui::ClipboardItem::new_string("synthetic paste".into()),
+        );
         app.update(cx, |app, _| {
             app.android
                 .screens

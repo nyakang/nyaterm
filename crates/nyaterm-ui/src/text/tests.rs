@@ -144,7 +144,10 @@ fn mouse_drag_selects_across_surfaces_and_keyboard_copy_keeps_literal_whitespace
     vcx.simulate_keystrokes("secondary-c");
     vcx.update(|_, cx| {
         assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
             "first\n  second  "
         )
     });
@@ -247,7 +250,15 @@ fn dragging_across_virtual_rows_preserves_endpoints_and_copies_unmounted_middle_
         )
     });
     vcx.simulate_keystrokes("secondary-c");
-    vcx.update(|_, cx| assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), expected));
+    vcx.update(|_, cx| {
+        assert_eq!(
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
+            expected
+        )
+    });
 }
 
 #[gpui::test]
@@ -382,7 +393,10 @@ fn transcript_copy_delegates_to_focused_inputs_and_select_all_reaches_text(
     vcx.simulate_keystrokes("secondary-a secondary-c");
     vcx.update(|_, cx| {
         assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
             "transcript"
         )
     });
@@ -396,7 +410,10 @@ fn transcript_copy_delegates_to_focused_inputs_and_select_all_reaches_text(
     vcx.simulate_keystrokes("secondary-c");
     vcx.update(|_, cx| {
         assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
             "question input"
         )
     });
@@ -436,7 +453,15 @@ fn streaming_tail_selection_copies_original_range_and_outside_click_clears_highl
         assert!(fixture.read(cx).first.applied_selection.borrow().is_some());
     });
     vcx.simulate_keystrokes("secondary-c");
-    vcx.update(|_, cx| assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), "first"));
+    vcx.update(|_, cx| {
+        assert_eq!(
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
+            "first"
+        )
+    });
     vcx.simulate_click(gpui::point(px(350.), px(180.)), Default::default());
     draw(vcx);
     vcx.update(|window, cx| {
@@ -491,7 +516,10 @@ fn streamed_literal_fence_growth_preserves_the_selected_payload(cx: &mut TestApp
     vcx.simulate_keystrokes("secondary-c");
     vcx.update(|_, cx| {
         assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
             "  output  "
         )
     });
@@ -521,9 +549,10 @@ impl Render for MenuTextFixture {
                         let text = scope.selected_text(window, cx);
                         vec![
                             crate::NyaMenuItem::action("Copy").on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                    text.clone(),
-                                ));
+                                cx.write_clipboard(
+                                    gpui::ClipboardKind::Standard,
+                                    gpui::ClipboardItem::new_string(text.clone()),
+                                );
                             }),
                         ]
                     },
@@ -563,7 +592,10 @@ fn clicking_context_copy_preserves_streamed_selection(cx: &mut TestAppContext) {
     vcx.update(|window, cx| {
         assert!(!crate::nya_popup_is_active(window, cx));
         assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
             "  selected  "
         );
         assert_eq!(

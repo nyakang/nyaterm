@@ -21,7 +21,7 @@ fn invalid_copy_destination(
 }
 
 fn external_file_paths(cx: &gpui::App) -> Vec<PathBuf> {
-    cx.read_from_clipboard()
+    cx.read_clipboard(gpui::ClipboardKind::Standard)
         .and_then(|item| {
             item.entries().iter().find_map(|entry| match entry {
                 gpui::ClipboardEntry::ExternalPaths(paths) => Some(paths.paths().to_vec()),
@@ -112,14 +112,14 @@ impl NyaTermApp {
                 return;
             }
         } else {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string_with_metadata(
-                String::new(),
-                nyaterm_core::uuid(),
-            ));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string_with_metadata(String::new(), nyaterm_core::uuid()),
+            );
         }
         let revision = cx.clipboard_revision();
         let item = if revision.is_none() {
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
         } else {
             None
         };

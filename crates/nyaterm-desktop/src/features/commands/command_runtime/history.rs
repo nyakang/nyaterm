@@ -75,7 +75,10 @@ impl NyaTermApp {
         if !self.security.screen_locked()
             && let Some(entry) = self.session.session_history_entry(session_id, entry_id)
         {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(entry.command.clone()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string(entry.command.clone()),
+            );
         }
     }
 
