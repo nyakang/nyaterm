@@ -3733,6 +3733,8 @@ fn save_general_and_diagnostics_settings_roundtrip() {
     summary.startup_restore_window_layout = false;
     summary.minimize_to_tray = true;
     summary.launch_at_login = true;
+    assert!(summary.quake_mode_hotkey.is_empty());
+    summary.quake_mode_hotkey = "ctrl+alt+backquote".into();
     summary.confirm_on_close = false;
     summary.open_new_connection_after_save = true;
     summary.language = "zh-CN".to_string();
@@ -3741,6 +3743,7 @@ fn save_general_and_diagnostics_settings_roundtrip() {
     assert!(!saved.startup_restore_window_layout);
     assert!(saved.minimize_to_tray);
     assert!(saved.launch_at_login);
+    assert_eq!(saved.quake_mode_hotkey, "ctrl+alt+backquote");
     assert!(!saved.confirm_on_close);
     assert!(saved.open_new_connection_after_save);
     assert_eq!(saved.language, "zh-CN");
@@ -4663,6 +4666,7 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
     );
     assert!(summary.startup_mode.restores_last_session());
     assert!(summary.minimize_to_tray);
+    assert!(summary.quake_mode_hotkey.is_empty());
     assert!(!summary.confirm_on_close);
     assert!(summary.enable_screen_lock);
     assert_eq!(summary.idle_lock_minutes, 12);

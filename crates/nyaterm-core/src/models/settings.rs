@@ -755,6 +755,10 @@ pub struct AppSettingsSummary {
     /// native per-user login registration mechanism.
     #[serde(default)]
     pub launch_at_login: bool,
+    /// Device-local global shortcut used to toggle the Quake Mode windows.
+    /// An empty value disables the shortcut.
+    #[serde(default)]
+    pub quake_mode_hotkey: String,
     pub confirm_on_close: bool,
     /// When true, saving a newly created connection starts it immediately.
     /// Editing an existing connection is unaffected. Defaults off so existing
@@ -1077,6 +1081,7 @@ impl Default for AppSettingsSummary {
             startup_restore_window_layout: true,
             minimize_to_tray: false,
             launch_at_login: false,
+            quake_mode_hotkey: String::new(),
             confirm_on_close: true,
             open_new_connection_after_save: false,
             connection_type_layout: Default::default(),

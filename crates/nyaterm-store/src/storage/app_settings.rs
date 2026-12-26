@@ -797,6 +797,7 @@ impl ConnectionStore {
             ),
             minimize_to_tray: json_bool(&value, &["general", "minimize_to_tray"], false),
             launch_at_login: json_bool(&value, &["general", "launch_at_login"], false),
+            quake_mode_hotkey: json_string(&value, &["general", "quake_mode_hotkey"], ""),
             confirm_on_close: json_bool(&value, &["general", "confirm_on_close"], true),
             action_layouts: json_path(&value, &["general", "action_layouts"])
                 .cloned()
@@ -2030,6 +2031,11 @@ impl ConnectionStore {
             &mut value,
             &["general", "launch_at_login"],
             serde_json::Value::Bool(settings.launch_at_login),
+        );
+        set_nested_json_string(
+            &mut value,
+            &["general", "quake_mode_hotkey"],
+            settings.quake_mode_hotkey.trim().to_string(),
         );
         set_nested_json_value(
             &mut value,
