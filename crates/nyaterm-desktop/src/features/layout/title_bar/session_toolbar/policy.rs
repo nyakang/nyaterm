@@ -19,6 +19,16 @@ pub(super) struct ToolbarCapabilities {
     pub refit: Option<bool>,
 }
 
+/// RDP-specific actions shared by the title-bar toolbar and compact tab menus.
+/// `None` means the action does not apply to this session. `Some(false)` keeps
+/// the action visible while the session is temporarily unavailable.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::features) struct RdpSessionActions {
+    pub fullscreen: Option<bool>,
+    pub fullscreen_active: bool,
+    pub refit: Option<bool>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::features) struct SessionToolbarContext {
     pub(super) session_id: Option<String>,
