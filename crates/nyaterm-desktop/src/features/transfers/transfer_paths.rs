@@ -900,8 +900,8 @@ mod tests {
             app.transfer.browser.path = "/other".into();
             app.transfer.set_remote_path("/other");
         });
-        assert!(cx.did_prompt_for_paths());
-        cx.simulate_path_prompt_response(|options| {
+        assert!(cx.platform().did_prompt_for_paths());
+        cx.platform().simulate_path_prompt_response(|options| {
             assert!(options.files && options.multiple);
             Some(vec![input.clone()])
         });
@@ -1112,7 +1112,7 @@ mod tests {
             "original",
             "/device",
         );
-        let vcx = crate::features::test_support::session_focus_test_window(&mut cx, &app);
+        let vcx = &mut crate::features::test_support::session_focus_test_window(&mut cx, &app);
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 let key = app
@@ -1232,8 +1232,8 @@ mod tests {
             (Some(second.clone()), &second),
         ] {
             cx.update_entity(&app, prompt);
-            assert!(cx.did_prompt_for_paths());
-            cx.simulate_path_prompt_response(|options| {
+            assert!(cx.platform().did_prompt_for_paths());
+            cx.platform().simulate_path_prompt_response(|options| {
                 assert_eq!(options.directories, directories);
                 assert_eq!(options.files, !directories);
                 assert!(!options.multiple);

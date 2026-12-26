@@ -1,9 +1,63 @@
 use super::browser_filter::transfer_browser_search_text_for_key;
 use gpui::{Context, KeyDownEvent, Window};
+use nyaterm_core::FileExplorerTypingMode;
+use std::time::Instant;
 
 use crate::features::NyaTermApp;
 
 impl NyaTermApp {
+    fn handle_transfer_browser_typeahead_text(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.settings.summary().ui_file_explorer_typing_mode != FileExplorerTypingMode::Select {
+            return false;
+        }
+        let visible = self.visible_transfer_browser_entries();
+        let now = Instant::now();
+        let restarted = self.transfer.push_browser_typeahead(text, now);
+        let query = self.transfer.browser_typeahead_query().to_string();
+        let current = self
+            .transfer
+            .browser_view()
+            .selected_remote_path
+            .as_deref()
+            .and_then(|key| visible.iter().position(|entry| entry.matches_identity(key)));
+        let start = if restarted {
+            0
+        } else {
+            current.map(|index| index + 1).unwrap_or(0)
+        };
+        let match_index = (0..visible.len()).find_map(|offset| {
+            let index = (start + offset) % visible.len().max(1);
+            visible
+                .get(index)
+                .filter(|entry| {
+                    crate::features::file_typeahead::name_matches_prefix(&entry.name, &query)
+                })
+                .map(|_| index)
+        });
+        if let Some(index) = match_index {
+            self.transfer
+                .select_browser_entry(visible[index].identity_key());
+            let parent_count = usize::from(
+                !nyaterm_files::file_browser::navigation::browser_path_is_root(
+                    &self.transfer.browser_view().path,
+                ),
+            );
+            self.transfer.scroll_browser_to_item(index + parent_count);
+            window.focus(self.transfer.browser_view().focus, cx);
+        } else if !restarted {
+            self.transfer.clear_browser_typeahead();
+            let _ = self.transfer.push_browser_typeahead(text, now);
+        }
+        cx.stop_propagation();
+        cx.notify();
+        true
+    }
+
     fn transfer_browser_file_shortcuts_available(&self) -> bool {
         let browser = self.transfer.browser_view();
         self.session
@@ -73,6 +127,18 @@ impl NyaTermApp {
         if self.settings.summary().ui_file_explorer_view_mode
             == nyaterm_core::TransferBrowserViewMode::Tree
         {
+            if let Some(text) = transfer_browser_search_text_for_key(event)
+                && self.settings.summary().ui_file_explorer_typing_mode
+                    == FileExplorerTypingMode::Select
+            {
+                if let Some(session) = self.session.active_id_owned() {
+                    self.transfer
+                        .typeahead_select_tree(&session, &text, Instant::now());
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+                return;
+            }
             self.handle_transfer_tree_key_down(event, window, cx);
             return;
         }
@@ -91,6 +157,9 @@ impl NyaTermApp {
         }
 
         if let Some(text) = transfer_browser_search_text_for_key(event) {
+            if self.handle_transfer_browser_typeahead_text(&text, window, cx) {
+                return;
+            }
             cx.stop_propagation();
             self.focus_transfer_browser_search(Some(text), window, cx);
             return;

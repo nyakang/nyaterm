@@ -26,7 +26,7 @@ fn confirmation_actions_fit_their_labels_and_keep_cancel_keyboard_activation(
         init_components(cx);
         cx.set_reduce_motion(true);
     });
-    let (_, cx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|window, cx| {
         let host = cx.new(|_| Host);
         nya_root(host, window, cx)
     });
@@ -143,7 +143,7 @@ fn form_enter_submits_from_input_but_cancels_from_cancel_button(cx: &mut TestApp
         init_components(cx);
         cx.set_reduce_motion(true);
     });
-    let (_, cx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|window, cx| {
         let host = cx.new(|_| Host);
         nya_root(host, window, cx)
     });
@@ -188,7 +188,7 @@ fn custom_buttons_own_activation_inside_dialogs_and_parent_enter_handlers(cx: &m
         init_components(cx);
         cx.set_reduce_motion(true);
     });
-    let (_, cx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|window, cx| {
         let host = cx.new(|_| Host);
         nya_root(host, window, cx)
     });
@@ -267,7 +267,7 @@ fn default_action_focus_is_once_per_mount_and_ignores_an_opening_key_release(
         init_components(cx);
         cx.set_reduce_motion(true);
     });
-    let (_, cx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|window, cx| {
         let host = cx.new(|_| Host);
         nya_root(host, window, cx)
     });

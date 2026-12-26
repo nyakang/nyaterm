@@ -56,19 +56,19 @@ fn action_layout_editor_switch_move_drag_and_reset_update_the_host(cx: &mut Test
             cx,
         );
     });
-    let (host, cx) = cx.add_window_view(|_, _| EditorFixture {
+    let (host, ref mut cx) = cx.add_window_view(|_, _| EditorFixture {
         layouts: ActionLayouts::default(),
     });
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     let toggle = cx.debug_bounds("connections_toolbar-visible-sort").unwrap();
     cx.simulate_click(toggle.center(), Modifiers::default());
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     host.read_with(cx, |host, _| {
         assert!(!host.layouts.connections_toolbar.is_visible("sort"))
     });
     let down = cx.debug_bounds("connections_toolbar-down-sort").unwrap();
     cx.simulate_click(down.center(), Modifiers::default());
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     host.read_with(cx, |host, _| {
         assert_eq!(
             host.layouts
@@ -94,7 +94,7 @@ fn action_layout_editor_switch_move_drag_and_reset_update_the_host(cx: &mut Test
     );
     cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::default());
     cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     host.read_with(cx, |host, _| {
         assert_eq!(
             host.layouts
@@ -105,7 +105,7 @@ fn action_layout_editor_switch_move_drag_and_reset_update_the_host(cx: &mut Test
     });
     let up = cx.debug_bounds("connections_toolbar-up-sort").unwrap();
     cx.simulate_click(up.center(), Modifiers::default());
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     host.read_with(cx, |host, _| {
         assert_eq!(
             host.layouts
@@ -122,7 +122,7 @@ fn action_layout_editor_switch_move_drag_and_reset_update_the_host(cx: &mut Test
     assert!(reset.bottom() <= first_row.top());
     assert!(reset.left() > first_row.center().x);
     cx.simulate_click(reset.center(), Modifiers::default());
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     host.read_with(cx, |host, _| {
         assert!(
             host.layouts

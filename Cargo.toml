@@ -103,17 +103,18 @@ encoding_rs = "0.8"
 flate2 = "1.1"
 fancy-regex = "0.21"
 futures = "0.3"
+global-hotkey = "0.11"
 mio = { version = "1", features = ["net", "os-poll"] }
 genai = { version = "=0.7.3", default-features = false, features = ["rustls-tls", "system-proxy"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "stream", "socks", "system-proxy"] }
 same-file = "1"
 tempfile = "3"
 glob = "0.3.4"
-gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "aaab2cfc" }
-gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "bcb125a016b37cb8b919e6ad2fe828feadd6b8e4" }
-gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "bcb125a016b37cb8b919e6ad2fe828feadd6b8e4" }
-gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "bcb125a016b37cb8b919e6ad2fe828feadd6b8e4" }
-gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "aaab2cfc" }
+gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "29c2a6fd" }
+gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "c29fbac7" }
+gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "c29fbac7" }
+gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "c29fbac7" }
+gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "29c2a6fd" }
 # Pure-Rust, `#![forbid(unsafe)]` PDF rasterizer (MIT OR Apache-2.0). Pinned
 # exactly: the crate is pre-1.0 and explicitly experimental, so a caret range
 # could pull in a breaking 0.8 without review. `embed-fonts` bundles the 14

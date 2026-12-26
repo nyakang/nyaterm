@@ -45,6 +45,9 @@ pub(super) fn copy_settings_shell_state(
         .ui_file_explorer_view_mode
         .clone_from(&live.ui_file_explorer_view_mode);
     settings
+        .ui_file_explorer_typing_mode
+        .clone_from(&live.ui_file_explorer_typing_mode);
+    settings
         .ui_file_explorer_auto_sync_cwd_connection_ids
         .clone_from(&live.ui_file_explorer_auto_sync_cwd_connection_ids);
     settings

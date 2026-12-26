@@ -471,10 +471,7 @@ fn pause_during_compile_survives_worker_start_and_completion_releases_an_attache
         app.pause_terminal_script(run, false, cx)
     });
     loop {
-        fixture
-            .cx
-            .executor()
-            .advance_clock(Duration::from_millis(25));
+        fixture.cx.advance_clock(Duration::from_millis(25));
         fixture.cx.run_until_parked();
         let finished = fixture.cx.update_entity(&fixture.app, |app, cx| {
             app.drain_session_events(cx);

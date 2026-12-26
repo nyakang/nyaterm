@@ -637,15 +637,14 @@ mod tests {
     ) {
         for placement in [None, Some(NyaPopoverPlacement::Bottom)] {
             for open_first in [false, true] {
-                let (view, cx) = cx.add_window_view(|_, _| CoordinatedHarness {
+                let (view, ref mut cx) = cx.add_window_view(|_, _| CoordinatedHarness {
                     suspended: false,
                     placement,
                 });
                 activate_and_draw(cx);
                 let trigger = cx.debug_bounds("coordinated-trigger").unwrap();
                 cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-                cx.executor()
-                    .advance_clock(Duration::from_millis(if open_first { 10 } else { 5 }));
+                cx.advance_clock(Duration::from_millis(if open_first { 10 } else { 5 }));
                 cx.run_until_parked();
                 cx.update(|window, cx| window.draw(cx).clear(cx));
                 assert_eq!(cx.debug_bounds("coordinated-content").is_some(), open_first);
@@ -654,7 +653,7 @@ mod tests {
                 cx.update(|window, cx| window.draw(cx).clear(cx));
                 assert!(cx.debug_bounds("coordinated-content").is_none());
                 cx.simulate_mouse_up(trigger.center(), MouseButton::Right, Modifiers::default());
-                cx.executor().advance_clock(Duration::from_millis(200));
+                cx.advance_clock(Duration::from_millis(200));
                 cx.run_until_parked();
                 cx.update(|window, cx| window.draw(cx).clear(cx));
                 assert!(cx.debug_bounds("coordinated-content").is_none());
@@ -664,14 +663,14 @@ mod tests {
                     cx.notify();
                 });
                 cx.update(|window, cx| window.draw(cx).clear(cx));
-                cx.executor().advance_clock(Duration::from_millis(200));
+                cx.advance_clock(Duration::from_millis(200));
                 cx.run_until_parked();
                 cx.update(|window, cx| window.draw(cx).clear(cx));
                 assert!(cx.debug_bounds("coordinated-content").is_none());
 
                 cx.simulate_mouse_move(point(px(300.), px(300.)), None, Modifiers::default());
                 cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-                cx.executor().advance_clock(Duration::from_millis(10));
+                cx.advance_clock(Duration::from_millis(10));
                 cx.run_until_parked();
                 cx.update(|window, cx| window.draw(cx).clear(cx));
                 assert!(cx.debug_bounds("coordinated-content").is_some());
@@ -681,14 +680,14 @@ mod tests {
 
     #[gpui::test]
     fn suspension_closes_a_card_opened_from_another_trigger(cx: &mut TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| CoordinatedHarness {
+        let (view, ref mut cx) = cx.add_window_view(|_, _| CoordinatedHarness {
             suspended: false,
             placement: None,
         });
         activate_and_draw(cx);
         let trigger = cx.debug_bounds("coordinated-trigger").unwrap();
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.advance_clock(Duration::from_millis(10));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("coordinated-content").is_some());
@@ -702,20 +701,20 @@ mod tests {
 
     #[gpui::test]
     fn escape_closes_card_without_waiting_for_leave_delay(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, _| Harness {
+        let (_, ref mut cx) = cx.add_window_view(|_, _| Harness {
             clicked: Rc::new(Cell::new(false)),
         });
         activate_and_draw(cx);
         let trigger = cx.debug_bounds("hover-card-trigger").unwrap();
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.advance_clock(Duration::from_millis(10));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("hover-card-content").is_some());
         cx.simulate_keystrokes("escape");
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("hover-card-content").is_none());
-        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.advance_clock(Duration::from_millis(200));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("hover-card-content").is_none());
@@ -723,7 +722,7 @@ mod tests {
 
     #[gpui::test]
     fn dragging_cancels_pending_open_and_requires_fresh_hover(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, _| Harness {
+        let (_, ref mut cx) = cx.add_window_view(|_, _| Harness {
             clicked: Rc::new(Cell::new(false)),
         });
         activate_and_draw(cx);
@@ -734,7 +733,7 @@ mod tests {
             Some(MouseButton::Left),
             Modifiers::default(),
         );
-        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.advance_clock(Duration::from_millis(200));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("hover-card-content").is_none());
@@ -743,19 +742,18 @@ mod tests {
     #[gpui::test]
     fn window_deactivation_closes_card_and_cancels_pending_open(cx: &mut TestAppContext) {
         for open_first in [false, true] {
-            let (_, cx) = cx.add_window_view(|_, _| Harness {
+            let (_, ref mut cx) = cx.add_window_view(|_, _| Harness {
                 clicked: Rc::new(Cell::new(false)),
             });
             activate_and_draw(cx);
             let trigger = cx.debug_bounds("hover-card-trigger").unwrap();
             cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-            cx.executor()
-                .advance_clock(Duration::from_millis(if open_first { 10 } else { 5 }));
+            cx.advance_clock(Duration::from_millis(if open_first { 10 } else { 5 }));
             cx.run_until_parked();
             cx.update(|window, cx| window.draw(cx).clear(cx));
             assert_eq!(cx.debug_bounds("hover-card-content").is_some(), open_first);
             cx.deactivate_window();
-            cx.executor().advance_clock(Duration::from_millis(200));
+            cx.advance_clock(Duration::from_millis(200));
             cx.run_until_parked();
             cx.update(|window, cx| window.draw(cx).clear(cx));
             assert!(cx.debug_bounds("hover-card-content").is_none());
@@ -797,7 +795,7 @@ mod tests {
 
     fn open_pointer_card(cx: &mut gpui::VisualTestContext, position: gpui::Point<gpui::Pixels>) {
         cx.simulate_mouse_move(position, None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.advance_clock(Duration::from_millis(10));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
     }
@@ -807,12 +805,12 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let clicked = Rc::new(Cell::new(false));
-        let (_, cx) = cx.add_window_view(|_, _| PointerHarness {
+        let (_, ref mut cx) = cx.add_window_view(|_, _| PointerHarness {
             clicked: clicked.clone(),
         });
         activate_and_draw(cx);
         cx.simulate_mouse_move(point(px(100.), px(100.)), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(5));
+        cx.advance_clock(Duration::from_millis(5));
         let pointer = point(px(150.), px(110.));
         open_pointer_card(cx, pointer);
         let card = cx
@@ -824,7 +822,7 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(cx.debug_bounds("pointer-content"), Some(card));
         cx.simulate_mouse_move(card.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(300));
+        cx.advance_clock(Duration::from_millis(300));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(cx.debug_bounds("pointer-content"), Some(card));
@@ -836,7 +834,7 @@ mod tests {
     fn pointer_card_flips_at_window_edges_on_its_first_frame(cx: &mut TestAppContext) {
         for right in [false, true] {
             for bottom in [false, true] {
-                let (_, cx) = cx.add_window_view(|_, _| PointerHarness {
+                let (_, ref mut cx) = cx.add_window_view(|_, _| PointerHarness {
                     clicked: Rc::default(),
                 });
                 activate_and_draw(cx);
@@ -873,7 +871,7 @@ mod tests {
 
     #[gpui::test]
     fn pointer_card_repositions_and_fits_after_window_resize(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, _| PointerHarness {
+        let (_, ref mut cx) = cx.add_window_view(|_, _| PointerHarness {
             clicked: Rc::default(),
         });
         activate_and_draw(cx);
@@ -898,14 +896,13 @@ mod tests {
     fn pointer_cards_cancel_on_click_drag_escape_and_window_deactivation(cx: &mut TestAppContext) {
         for action in ["click", "drag", "escape", "deactivate"] {
             for open_first in [false, true] {
-                let (_, cx) = cx.add_window_view(|_, _| PointerHarness {
+                let (_, ref mut cx) = cx.add_window_view(|_, _| PointerHarness {
                     clicked: Rc::default(),
                 });
                 activate_and_draw(cx);
                 let pointer = point(px(100.), px(100.));
                 cx.simulate_mouse_move(pointer, None, Modifiers::default());
-                cx.executor()
-                    .advance_clock(Duration::from_millis(if open_first { 10 } else { 5 }));
+                cx.advance_clock(Duration::from_millis(if open_first { 10 } else { 5 }));
                 cx.run_until_parked();
                 cx.update(|window, cx| window.draw(cx).clear(cx));
                 match action {
@@ -919,7 +916,7 @@ mod tests {
                     "deactivate" => cx.deactivate_window(),
                     _ => unreachable!(),
                 }
-                cx.executor().advance_clock(Duration::from_millis(300));
+                cx.advance_clock(Duration::from_millis(300));
                 cx.run_until_parked();
                 cx.update(|window, cx| window.draw(cx).clear(cx));
                 assert!(
@@ -933,14 +930,13 @@ mod tests {
     #[gpui::test]
     fn scrolling_cancels_pointer_cards_until_pointer_reentry(cx: &mut TestAppContext) {
         for open_first in [false, true] {
-            let (_, cx) = cx.add_window_view(|_, _| PointerHarness {
+            let (_, ref mut cx) = cx.add_window_view(|_, _| PointerHarness {
                 clicked: Rc::default(),
             });
             activate_and_draw(cx);
             let pointer = point(px(100.), px(100.));
             cx.simulate_mouse_move(pointer, None, Modifiers::default());
-            cx.executor()
-                .advance_clock(Duration::from_millis(if open_first { 10 } else { 5 }));
+            cx.advance_clock(Duration::from_millis(if open_first { 10 } else { 5 }));
             cx.run_until_parked();
             cx.update(|window, cx| window.draw(cx).clear(cx));
             assert_eq!(cx.debug_bounds("pointer-content").is_some(), open_first);
@@ -949,7 +945,7 @@ mod tests {
                 delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-20.))),
                 ..Default::default()
             });
-            cx.executor().advance_clock(Duration::from_millis(300));
+            cx.advance_clock(Duration::from_millis(300));
             cx.run_until_parked();
             cx.update(|window, cx| window.draw(cx).clear(cx));
             assert!(cx.debug_bounds("pointer-content").is_none());
@@ -1041,7 +1037,7 @@ mod tests {
     #[gpui::test]
     fn flexible_filename_trigger_is_constrained_to_remaining_column_width(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (_, cx) = cx.add_window_view(|_, _| FilenameHarness);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| FilenameHarness);
         activate_and_draw(cx);
         let trigger = cx.debug_bounds("filename-trigger").unwrap();
         assert_eq!(trigger.size.width, px(96.));
@@ -1133,7 +1129,7 @@ mod tests {
         for right in [false, true] {
             for width in [118., 500.] {
                 let scroll = gpui::ScrollHandle::new();
-                let (_, cx) = cx.add_window_view(|_, _| ViewportHarness {
+                let (_, ref mut cx) = cx.add_window_view(|_, _| ViewportHarness {
                     width,
                     right,
                     scroll: scroll.clone(),
@@ -1150,7 +1146,7 @@ mod tests {
                     None,
                     Modifiers::default(),
                 );
-                cx.executor().advance_clock(Duration::from_millis(10));
+                cx.advance_clock(Duration::from_millis(10));
                 cx.run_until_parked();
                 cx.update(|window, cx| {
                     window.draw(cx).clear(cx);
@@ -1169,17 +1165,17 @@ mod tests {
                     None,
                     Modifiers::default(),
                 );
-                cx.executor().advance_clock(Duration::from_millis(200));
+                cx.advance_clock(Duration::from_millis(200));
                 cx.run_until_parked();
                 cx.update(|window, cx| window.draw(cx).clear(cx));
                 assert!(cx.debug_bounds("viewport-content").is_some());
                 cx.simulate_mouse_move(card.center(), None, Modifiers::default());
-                cx.executor().advance_clock(Duration::from_millis(200));
+                cx.advance_clock(Duration::from_millis(200));
                 cx.run_until_parked();
                 cx.update(|window, cx| window.draw(cx).clear(cx));
                 assert!(cx.debug_bounds("viewport-content").is_some());
                 cx.simulate_mouse_move(point(px(4.), px(4.)), None, Modifiers::default());
-                cx.executor().advance_clock(Duration::from_millis(200));
+                cx.advance_clock(Duration::from_millis(200));
                 cx.run_until_parked();
                 cx.update(|window, cx| window.draw(cx).clear(cx));
                 assert!(cx.debug_bounds("viewport-content").is_none());
@@ -1214,7 +1210,7 @@ mod tests {
     fn content_stays_open_and_accepts_clicks_after_leaving_trigger(cx: &mut TestAppContext) {
         let clicked = Rc::new(Cell::new(false));
         let clicked_for_view = clicked.clone();
-        let (_, cx) = cx.add_window_view(|_, _| Harness {
+        let (_, ref mut cx) = cx.add_window_view(|_, _| Harness {
             clicked: clicked_for_view,
         });
         activate_and_draw(cx);
@@ -1223,7 +1219,7 @@ mod tests {
         assert_eq!(trigger.size.width, px(118.));
         assert_eq!(trigger.size.height, px(36.));
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.advance_clock(Duration::from_millis(10));
         cx.run_until_parked();
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
@@ -1232,7 +1228,7 @@ mod tests {
 
         let content = cx.debug_bounds("hover-card-content").unwrap();
         cx.simulate_mouse_move(content.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.advance_clock(Duration::from_millis(100));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("hover-card-content").is_some());
@@ -1241,7 +1237,7 @@ mod tests {
         assert!(clicked.get());
 
         cx.simulate_mouse_move(point(px(200.), px(200.)), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.advance_clock(Duration::from_millis(100));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("hover-card-content").is_none());
@@ -1252,14 +1248,14 @@ mod tests {
         cx.update(gpui_kit::init);
         let clicked = Rc::new(Cell::new(false));
         let clicked_for_view = clicked.clone();
-        let (_, cx) = cx.add_window_view(|_, _| SideHarness {
+        let (_, ref mut cx) = cx.add_window_view(|_, _| SideHarness {
             clicked: clicked_for_view,
         });
         activate_and_draw(cx);
 
         let trigger = cx.debug_bounds("side-hover-card-trigger").unwrap();
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.advance_clock(Duration::from_millis(10));
         cx.run_until_parked();
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
@@ -1279,7 +1275,7 @@ mod tests {
         // Crossing the gap into the card must cancel the delayed close, so the
         // copy buttons a card like this carries stay reachable.
         cx.simulate_mouse_move(content.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.advance_clock(Duration::from_millis(100));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("side-hover-card-content").is_some());
@@ -1288,7 +1284,7 @@ mod tests {
         assert!(clicked.get());
 
         cx.simulate_mouse_move(point(px(4.), px(4.)), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.advance_clock(Duration::from_millis(100));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("side-hover-card-content").is_none());
@@ -1297,12 +1293,12 @@ mod tests {
     #[gpui::test]
     fn side_placed_card_flips_when_the_preferred_side_has_no_room(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (_, cx) = cx.add_window_view(|_, _| FlippedSideHarness);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| FlippedSideHarness);
         activate_and_draw(cx);
 
         let trigger = cx.debug_bounds("flipped-hover-card-trigger").unwrap();
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.advance_clock(Duration::from_millis(10));
         cx.run_until_parked();
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);

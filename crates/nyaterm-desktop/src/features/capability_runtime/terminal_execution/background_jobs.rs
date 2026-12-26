@@ -8,7 +8,9 @@ use nyaterm_mcp_protocol::{
     ConnectionPollResult, ConnectionStartResult, ConnectionStopResult, ExecutionTarget, RpcError,
     TerminalBackend, TerminalJobStatus, TerminalPollArgs, TerminalProcessState, TerminalStartArgs,
 };
-use nyaterm_transport::ssh_execution::streaming::{SshExecEvent, stream_ssh_command};
+use nyaterm_transport::ssh_execution::streaming::{
+    SshExecEvent, SshExecFailureStage, stream_ssh_command,
+};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
@@ -254,7 +256,9 @@ impl NyaTermApp {
                     } else if Instant::now() >= deadline {
                         SshExecEvent::TimedOut
                     } else {
-                        SshExecEvent::FailedBeforeStart
+                        SshExecEvent::FailedBeforeStart {
+                            stage: SshExecFailureStage::Connect,
+                        }
                     };
                     let _ = sender.send(event).await;
                 }
@@ -356,6 +360,7 @@ mod tests {
     use crate::features::test_support::app_with_visible_local_session;
     use crate::test_support::TestConfigDir;
     use gpui::AppContext as _;
+    use gpui::TestBackgroundExecutorExt as _;
     use nyaterm_core::capabilities::CapabilityScope;
     use nyaterm_mcp_protocol::{
         ExecutionTarget, TerminalBackend, TerminalJobStatus, TerminalPollArgs, TerminalProcessState,

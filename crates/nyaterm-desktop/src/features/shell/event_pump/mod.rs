@@ -897,8 +897,7 @@ mod tests {
         // The wall budget can yield after any event. Require progress on
         // every timer tick, even if a cycle only processes one event.
         while queued > 0 {
-            cx.executor()
-                .advance_clock(TERMINAL_FRAME_APPLY_PRESSURE_INTERVAL);
+            cx.advance_clock(TERMINAL_FRAME_APPLY_PRESSURE_INTERVAL);
             cx.run_until_parked();
             let next = cx.update_entity(&app, |app, _| remaining(app));
             assert!(

@@ -8,6 +8,7 @@ use crate::features::settings::SettingsPersistenceDomain;
 use crate::features::test_support::{
     app_with_visible_local_session, app_with_visible_ssh_session, session_focus_test_window,
 };
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{
     App, AppContext as _, Entity, KeyDownEvent, Keystroke, TestAppContext, VisualTestContext,
 };
@@ -226,7 +227,7 @@ fn local_properties_load_from_the_captured_pane_without_changing_the_sidebar(
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     let sidebar_path = cx.read(|cx| app.read(cx).transfer.browser_view().path.to_string());
@@ -284,7 +285,7 @@ fn reopening_properties_drops_the_previous_request_and_loading_errors_stay_in_th
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     let selection = |name: &str| crate::features::file_manager::operations::FileManagerSelection {
@@ -370,7 +371,7 @@ fn opening_an_sftp_session_loads_the_local_pane_without_a_manual_refresh(cx: &mu
             "opening the view must start the local load"
         );
     });
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
     wait_for(cx, "initial local listing", |cx| {
         let local = workspace.read(cx).pane(PaneId::Right);
         !local.loading && local.last_successful_path.is_some()
@@ -404,7 +405,7 @@ fn navigation_releases_workspace_before_app_updates_the_same_pane(cx: &mut TestA
     std::fs::write(root.path().join("navigation.txt"), "fixture").unwrap();
     let path = root.path().to_string_lossy().into_owned();
     let workspace = workspace(cx, &app, &path);
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
 
     for pane_id in [PaneId::Left, PaneId::Right] {
         cx.update(|window, cx| {
@@ -446,7 +447,7 @@ fn copy_and_move_shortcuts_can_read_the_originating_workspace(cx: &mut TestAppCo
     let root = TestTempDir::new("nyaterm-file-manager-shortcut-reentrancy");
     let app = app_with_visible_local_session(cx, root.path(), "file-manager-test");
     let workspace = workspace(cx, &app, &root.path().to_string_lossy());
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
 
     // Both commands consult the workspace even when no files are selected.
     for key in ["f5", "f6"] {
@@ -475,7 +476,7 @@ fn layout_save_reads_the_workspace_after_its_listener_finishes(cx: &mut TestAppC
     let root = TestTempDir::new("nyaterm-file-manager-layout-reentrancy");
     let app = app_with_visible_local_session(cx, root.path(), "file-manager-test");
     let workspace = workspace(cx, &app, &root.path().to_string_lossy());
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
 
     cx.update(|window, cx| {
         workspace.update(cx, |workspace, cx| {
@@ -581,7 +582,7 @@ fn context_action_bar_copy_keeps_the_original_selection_after_focus_changes(
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     let row = cx.debug_bounds("file-manager-row-left-alpha").unwrap();
@@ -639,7 +640,7 @@ fn source_dropdown_switches_a_narrow_pane_and_releases_the_workspace(cx: &mut Te
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     let source = cx.debug_bounds("file-manager-source-left").unwrap();
@@ -677,7 +678,7 @@ fn search_opens_on_typing_and_escape_clears_then_restores_list_focus(cx: &mut Te
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     cx.update(|window, cx| {
@@ -743,7 +744,7 @@ fn f2_opens_rename_while_search_input_is_focused(cx: &mut TestAppContext) {
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     // The fixture window does not trigger the workspace's initial
@@ -872,7 +873,7 @@ fn f2_opens_rename_while_path_input_is_focused(cx: &mut TestAppContext) {
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     // The fixture window does not trigger the workspace's initial
@@ -930,7 +931,7 @@ fn f2_with_modifier_keys_does_not_open_rename(cx: &mut TestAppContext) {
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     // The fixture window does not trigger the workspace's initial
@@ -986,7 +987,7 @@ fn f2_without_selection_does_not_open_rename(cx: &mut TestAppContext) {
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     // The fixture window does not trigger the workspace's initial
@@ -1040,7 +1041,7 @@ fn f2_keeps_search_text_while_rename_dialog_is_open(cx: &mut TestAppContext) {
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     // The fixture window does not trigger the workspace's initial
@@ -1112,7 +1113,7 @@ fn child_menu_keeps_endpoint_identity_and_discards_a_closed_request(cx: &mut Tes
     let app = app_with_visible_local_session(cx, root.path(), "file-manager-test");
     let path = RemoteFilePath::new(root.path().to_string_lossy());
     let workspace = workspace(cx, &app, &path.display_path);
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.file_manager_children(
@@ -1236,7 +1237,7 @@ fn breadcrumb_popup_mouse_and_keyboard_navigation_keep_the_original_path(cx: &mu
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     for keyboard in [false, true] {
         cx.update(|window, cx| {
@@ -1288,7 +1289,7 @@ fn editing_a_restored_path_resolves_home_without_navigating_and_expands_tilde(
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     cx.update(|window, cx| {
@@ -1362,7 +1363,7 @@ fn parent_listing_reveals_selected_directory_after_list_layout(cx: &mut TestAppC
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     let row = cx.debug_bounds("file-manager-row-left-item1500").unwrap();
@@ -1405,7 +1406,7 @@ fn measured_workspace_switches_to_single_pane_and_keeps_input_focus(cx: &mut Tes
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) = cx.add_window_view({
+    let (_, ref mut cx) = cx.add_window_view({
         let fixture = fixture.clone();
         move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx)
     });
@@ -1558,7 +1559,7 @@ fn either_pane_swap_button_keeps_search_selection_and_focus_with_the_source(
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
 
@@ -1714,7 +1715,7 @@ fn rendered_context_menu_keeps_multi_selection_and_activates_the_clicked_pane(
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     let left = cx.debug_bounds("file-manager-row-left-alpha").unwrap();
@@ -1789,7 +1790,7 @@ fn system_file_drop_on_an_offline_adb_pane_paints_a_localized_error_notification
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     cx.update(|window, cx| {
         app.update(cx, |app, _| {
@@ -1862,7 +1863,7 @@ fn system_file_drop_on_a_directory_row_uses_its_local_identity_and_actual_destin
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
@@ -1930,7 +1931,7 @@ fn clipboard_internal_cut_to_local_runs_once_and_refreshes_the_target(cx: &mut T
     let entries = nyaterm_files::file_browser::FileBrowserService::local()
         .list_dir_path(&RemoteFilePath::new(root.join("source").to_string_lossy()))
         .unwrap();
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.start_transfer_event_drain(cx);
@@ -1992,7 +1993,7 @@ fn replacing_file_clipboard_with_text_prevents_stale_file_paste(cx: &mut TestApp
         .into_iter()
         .filter(|entry| entry.name == "source.txt")
         .collect();
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.capture_file_clipboard(PaneEndpoint::Local, entries, false, cx);
@@ -2031,7 +2032,7 @@ fn path_completion_fills_without_navigating_then_enters_and_escapes_in_two_steps
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             cx.run_until_parked();
-            cx.executor().advance_clock(Duration::from_millis(20));
+            cx.advance_clock(Duration::from_millis(20));
             if cx.read(&condition) {
                 break;
             }
@@ -2063,7 +2064,7 @@ fn path_completion_fills_without_navigating_then_enters_and_escapes_in_two_steps
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     draw_file_manager(cx);
     cx.update(|window, cx| {

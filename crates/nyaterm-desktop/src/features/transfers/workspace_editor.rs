@@ -527,7 +527,7 @@ mod tests {
             });
             let host_app = app.clone();
             let host_id = id.clone();
-            let (_, cx) = cx.add_window_view(move |window, cx| {
+            let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
                 let host = cx.new(|_| EditorHost {
                     app: host_app,
                     id: host_id,
@@ -626,7 +626,7 @@ mod tests {
         let app = app_with_visible_local_session(&mut cx, root.path(), "local");
         app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
         let terminal_size = app.read_with(&cx, |app, _| app.settings.summary().terminal_font_size);
-        let (_, main_cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut main_cx) = cx.add_window_view(|window, cx| {
             let host = cx.new(|_| WorkspaceHost { app: app.clone() });
             nyaterm_ui::nya_root(host, window, cx)
         });
@@ -641,7 +641,7 @@ mod tests {
             app.transfer.open_editor_tab(doc);
             id
         });
-        let (_, vcx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut vcx) = cx.add_window_view(|window, cx| {
             let host = cx.new(|_| EditorHost {
                 app: app.clone(),
                 id: id.clone(),
@@ -714,7 +714,7 @@ mod tests {
             id
         });
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|cx| {
                 cx.observe(&host_app, |_, _, cx| cx.notify()).detach();
                 WorkspaceHost { app: host_app }
@@ -735,7 +735,7 @@ mod tests {
         draw(cx);
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
-                app.open_transfer_editor(
+                app.open_transfer_action(
                     nyaterm_files::sftp::SftpFileEntry {
                         mtp_object: None,
                         name: "a.custom-extension".into(),
@@ -749,6 +749,7 @@ mod tests {
                         raw_path_token: None,
                         symlink_target_is_directory: false,
                     },
+                    crate::features::transfers::file_open::FileOpenMode::Edit,
                     window,
                     cx,
                 );
@@ -822,7 +823,7 @@ mod tests {
             app.close_session("local".to_string(), cx);
             (id, app.transfer.take_transfer_event_receiver().unwrap())
         });
-        let cx = crate::features::test_support::session_focus_test_window(&mut cx, &app);
+        let cx = &mut crate::features::test_support::session_focus_test_window(&mut cx, &app);
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 app.save_transfer_editor_tab(&id, false, window, cx)
@@ -892,7 +893,7 @@ mod tests {
             });
             let host_app = app.clone();
             let host_id = id.clone();
-            let (_, cx) = cx.add_window_view(move |window, cx| {
+            let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
                 let host = cx.new(|_| EditorHost {
                     app: host_app,
                     id: host_id,

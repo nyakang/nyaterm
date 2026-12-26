@@ -693,3 +693,34 @@ fn header_and_file_manager_preferences_still_dirty_the_whole_settings_comparison
         ));
     }
 }
+
+#[test]
+fn quake_mode_rejected_registration_rolls_back_only_the_shortcut() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.toggle_minimize_to_tray(cx);
+        app.settings.stage_quake_hotkey("a".into());
+        app.save_general_settings(cx);
+        app.apply_settings_draft(false, cx);
+    });
+    cx.run_until_parked();
+    app.update(&mut cx, |app, cx| {
+        assert_eq!(
+            app.settings.store_status().message,
+            rust_i18n::t!("settings.quakeInvalid")
+        );
+        assert!(app.settings.summary().quake_mode_hotkey.is_empty());
+        assert!(app.settings.summary().minimize_to_tray);
+        assert!(app.settings_draft_dirty());
+        app.settings.stage_quake_hotkey("ctrl+alt+k".into());
+        app.save_general_settings(cx);
+        app.cancel_settings(cx);
+        assert!(app.settings.summary().quake_mode_hotkey.is_empty());
+    });
+    let saved = super::stored_settings_and_cloud(&app, &mut cx).0;
+    assert!(saved.quake_mode_hotkey.is_empty());
+    assert!(!saved.minimize_to_tray);
+}

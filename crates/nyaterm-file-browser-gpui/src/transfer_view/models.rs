@@ -192,7 +192,7 @@ mod tests {
     fn measured_columns_grow_without_overwriting_manual_or_default_widths(
         cx: &mut gpui::TestAppContext,
     ) {
-        let (_, cx) = cx.add_window_view(|_, _| gpui::EmptyView);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| gpui::EmptyView);
         cx.update(|window, _| {
             let base = TransferBrowserColumnWidths::default();
             let label = |_| "Long translated column title".to_string();

@@ -110,10 +110,9 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use gpui::{
-        AppContext, AssetSource, Bounds, Context, HeadlessAppContext, IntoElement, KeyDownEvent,
-        KeyUpEvent, Keystroke, ListAlignment, ListOffset, ListState, Modifiers, NoopTextSystem,
-        Render, SharedString, TestAppContext, Window, div, font, list, point, prelude::*, px, rgb,
-        size,
+        AppContext, AssetSource, Bounds, Context, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke,
+        ListAlignment, ListOffset, ListState, Modifiers, Render, SharedString, TestAppContext,
+        Window, div, font, list, point, prelude::*, px, rgb, size,
     };
     use gpui_base::ElementExt as _;
 
@@ -216,7 +215,7 @@ mod tests {
         state.scroll_to(offset);
         let request = Rc::new(Cell::new(false));
         let activations = Rc::new(Cell::new(0));
-        let (_, vcx) = cx.add_window_view(|_, _| DisclosureListFixture {
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| DisclosureListFixture {
             state: state.clone(),
             request: request.clone(),
             activations: activations.clone(),
@@ -261,18 +260,15 @@ mod tests {
         for theme in ["github-dark", "solarized-light"] {
             for reduce_motion in [false, true] {
                 let assets = Arc::new(IconAssets::default());
-                let mut cx = HeadlessAppContext::with_asset_source(
-                    Arc::new(NoopTextSystem::new()),
-                    assets.clone(),
-                );
+                let mut cx = TestAppContext::builder()
+                    .with_assets(assets.clone())
+                    .build();
                 cx.update(|cx| {
                     gpui_kit::init(cx);
                     apply_component_theme(theme_palette(theme), font("Arial"), px(12.), cx);
                     cx.set_reduce_motion(reduce_motion);
                 });
-                let window = cx
-                    .open_window(size(px(200.), px(40.)), |_, cx| cx.new(|_| IconsFixture))
-                    .unwrap();
+                let window = cx.open_window(size(px(200.), px(40.)), |_, _| IconsFixture);
                 cx.update_window(window.into(), |_, window, cx| {
                     _ = window.draw(cx);
                 })

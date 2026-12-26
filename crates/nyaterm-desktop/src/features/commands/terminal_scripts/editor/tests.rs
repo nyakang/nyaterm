@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{Entity, TestAppContext};
 use nyaterm_automation_runtime::syntax::DiagnosticSeverity;
 use nyaterm_core::terminal_macro::TerminalMacro;
@@ -44,7 +45,7 @@ fn automatic_check_debounces_and_keeps_only_the_latest_pending_snapshot(cx: &mut
         app.queue_script_editor_check(NyaDocumentSnapshot::from("sleep(2);"), None, false, cx);
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(499));
+    cx.advance_clock(Duration::from_millis(499));
     cx.run_until_parked();
     app.read_with(cx, |app, _| {
         let pending = app
@@ -61,7 +62,7 @@ fn automatic_check_debounces_and_keeps_only_the_latest_pending_snapshot(cx: &mut
         assert!(!pending.ready);
         assert_eq!(pending.snapshot, "sleep(2);");
     });
-    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
     app.update(cx, |app, cx| {
         let checks = &app.commands.scripts.ui.editor.as_ref().unwrap().checks;
@@ -163,7 +164,7 @@ async fn warnings_allow_explicit_run_and_closed_editor_drops_pending_checks(
         app.queue_script_editor_check(NyaDocumentSnapshot::from("sleep(-1);"), None, false, cx);
         app.unmount_script_editor(cx);
     });
-    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     app.read_with(cx, |app, _| {
         assert!(app.commands.scripts.ui.pending.is_none());

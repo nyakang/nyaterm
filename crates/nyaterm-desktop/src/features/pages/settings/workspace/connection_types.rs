@@ -587,7 +587,7 @@ mod tests {
         let panel = cx.update_entity(&app, |app, _| app.settings_panel.clone());
 
         let host_panel = panel.clone();
-        let (_, cx) = cx.add_window_view(move |window, _| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, _| {
             window.resize(gpui::size(px(800.), px(900.)));
             ConnectionTypesSectionHost { panel: host_panel }
         });

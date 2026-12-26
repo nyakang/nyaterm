@@ -185,8 +185,12 @@ impl HttpTransport for Transport {
             }
             if self.webdav.is_some() && method.as_str() == "MOVE" {
                 // Replace rather than append: duplicate Overwrite headers can
-                // cause a server to select the original OpenDAL value (T).
-                headers.insert("overwrite", http::HeaderValue::from_static("F"));
+                // cause a server to select the original OpenDAL value. The
+                // caller chooses F for immutable objects and T for the
+                // mutable compatibility pointer.
+                headers
+                    .entry("overwrite")
+                    .or_insert(http::HeaderValue::from_static("F"));
             }
             let mut request = self
                 .client

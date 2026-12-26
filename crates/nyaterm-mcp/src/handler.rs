@@ -41,7 +41,7 @@ impl ServerHandler for NyaTermMcp {
                 "nyaterm-mcp",
                 env!("CARGO_PKG_VERSION"),
             ))
-            .with_instructions("Use connection_list to discover saved hosts. When target parameters are advertised, prefer terminal_start with a connection target for noninteractive SSH commands and SFTP tools with the same target for file operations. Open a session only for an interactive terminal. NyaTerm enforces permissions and approvals.")
+            .with_instructions("Use connection_list to discover saved hosts. When target parameters are advertised, prefer terminal_start with a connection target for noninteractive SSH commands and SFTP tools with the same target for file operations. Inline PTY commands inherit the user's interactive shell and can wait for stdin; prefer noninteractive flags or ssh_exec for unattended work. User input takes over an inline command and stops the MCP wait. Open a session only for an interactive terminal. NyaTerm enforces permissions and approvals.")
     }
 
     async fn call_tool(

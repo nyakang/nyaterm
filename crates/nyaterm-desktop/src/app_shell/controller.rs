@@ -32,6 +32,7 @@ mod app_icon;
 mod auto_sync;
 mod bootstrap;
 mod configuration_replacement;
+mod global_shortcut;
 pub(crate) mod idle_lock;
 #[cfg(any(target_os = "macos", test))]
 mod mcp_attention;
@@ -43,6 +44,7 @@ mod restart;
 mod shutdown;
 #[cfg(test)]
 mod shutdown_tests;
+mod shutdown_windows;
 pub(super) mod system_notifications;
 #[cfg(windows)]
 mod system_shutdown;
@@ -138,6 +140,7 @@ pub struct DesktopController {
     recent_activations: RecentActivationCache,
     recent_connections: nyaterm_core::activation::RecentConnectionRequests,
     closing_workspaces: HashSet<WorkspaceId>,
+    shutdown_windows: Option<shutdown_windows::ShutdownWindows>,
     process_quitting: bool,
     #[cfg(windows)]
     system_shutdown: system_shutdown::SystemShutdown,
@@ -155,6 +158,7 @@ pub struct DesktopController {
     native_menu: native_menu::NativeMenuState,
     /// Process-wide suspend/resume registration. Dropping it unregisters.
     system_power_observer: Option<crate::platform::SystemPowerObserver>,
+    quake: global_shortcut::QuakeMode,
     #[cfg(target_os = "macos")]
     mcp_attention: mcp_attention::McpApplicationAttention,
 }
@@ -179,6 +183,7 @@ impl DesktopController {
             x11_service: crate::features::session::x11_service::X11Service::new(cx),
             native_menu: Default::default(),
             system_power_observer: None,
+            quake: Default::default(),
             #[cfg(target_os = "macos")]
             mcp_attention: Default::default(),
             plugin_process: cx
@@ -208,6 +213,7 @@ impl DesktopController {
             recent_activations: RecentActivationCache::default(),
             recent_connections: Default::default(),
             closing_workspaces: HashSet::new(),
+            shutdown_windows: None,
             process_quitting: false,
             #[cfg(windows)]
             system_shutdown: system_shutdown::SystemShutdown::new(cx),
@@ -258,6 +264,7 @@ impl DesktopController {
         self.start_auto_sync_runtime(cx);
         self.start_tray(cx);
         self.start_system_power_runtime(cx);
+        self.start_quake_shortcut_runtime(cx);
         Ok(())
     }
 
@@ -292,6 +299,16 @@ impl DesktopController {
         event: crate::platform::SystemPowerEvent,
         cx: &mut Context<Self>,
     ) {
+        if matches!(event, crate::platform::SystemPowerEvent::Resumed) {
+            // The display server can keep the native window mapped while its
+            // swapchain/device is stale. Mark every GPUI window for recovery
+            // before delivering the event to feature-owned session state.
+            for entry in self.windows.values() {
+                let _ = entry.handle.update(cx, |_, window, _| {
+                    window.request_gpu_recovery();
+                });
+            }
+        }
         for entry in self.windows.values() {
             let _ = entry.shell.update(cx, |shell, cx| {
                 if let Some(app) = shell.app.as_ref() {

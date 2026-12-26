@@ -25,11 +25,11 @@ use super::{
 use nyaterm_core::models::workspace_manifest::DeviceWindowManifest;
 use nyaterm_core::{
     AppSettingsSummary, CredentialCrypto, DEFAULT_RECORDING_PATH_TEMPLATE,
-    DEFAULT_TERMINAL_TIMESTAMP_FORMAT, ExistingFileBehavior, FileManagerUiSettings,
-    InternalEditorDisplay, RecordingMode, RecordingRotationPolicy, SearchEngineConfig,
-    TerminalRightClickAction, TransferBrowserViewMode, WorkspaceId, WorkspaceRestoreManifest,
-    WorkspaceRestoreState, WorkspaceSessionState, WorkspaceUiState, default_panel_open_mode,
-    default_search_engines, normalize_panel_open_mode,
+    DEFAULT_TERMINAL_TIMESTAMP_FORMAT, ExistingFileBehavior, FileExplorerTypingMode,
+    FileManagerUiSettings, InternalEditorDisplay, RecordingMode, RecordingRotationPolicy,
+    SearchEngineConfig, TerminalRightClickAction, TransferBrowserViewMode, WorkspaceId,
+    WorkspaceRestoreManifest, WorkspaceRestoreState, WorkspaceSessionState, WorkspaceUiState,
+    default_panel_open_mode, default_search_engines, normalize_panel_open_mode,
 };
 
 /// Read-only provenance for startup; never serialized into user settings.
@@ -468,6 +468,11 @@ impl ConnectionStore {
                 &["ui", "file_explorer_view_mode"],
                 "list",
             )),
+            ui_file_explorer_typing_mode: FileExplorerTypingMode::from_compat_value(&json_string(
+                &value,
+                &["ui", "file_explorer_typing_mode"],
+                "search",
+            )),
             ui_file_explorer_auto_sync_cwd_connection_ids: json_string_vec(
                 &value,
                 &["ui", "file_explorer_auto_sync_cwd_connection_ids"],
@@ -797,6 +802,7 @@ impl ConnectionStore {
             ),
             minimize_to_tray: json_bool(&value, &["general", "minimize_to_tray"], false),
             launch_at_login: json_bool(&value, &["general", "launch_at_login"], false),
+            quake_mode_hotkey: json_string(&value, &["general", "quake_mode_hotkey"], ""),
             confirm_on_close: json_bool(&value, &["general", "confirm_on_close"], true),
             action_layouts: json_path(&value, &["general", "action_layouts"])
                 .cloned()
@@ -1124,6 +1130,14 @@ impl ConnectionStore {
             &["ui", "file_explorer_view_mode"],
             settings
                 .ui_file_explorer_view_mode
+                .compat_value()
+                .to_string(),
+        );
+        set_nested_json_string(
+            &mut value,
+            &["ui", "file_explorer_typing_mode"],
+            settings
+                .ui_file_explorer_typing_mode
                 .compat_value()
                 .to_string(),
         );
@@ -2030,6 +2044,11 @@ impl ConnectionStore {
             &mut value,
             &["general", "launch_at_login"],
             serde_json::Value::Bool(settings.launch_at_login),
+        );
+        set_nested_json_string(
+            &mut value,
+            &["general", "quake_mode_hotkey"],
+            settings.quake_mode_hotkey.trim().to_string(),
         );
         set_nested_json_value(
             &mut value,

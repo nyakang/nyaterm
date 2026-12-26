@@ -34,7 +34,7 @@ fn action_link_command_dispatch_and_menu_follow_current_insert_setting(cx: &mut 
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
     // Return to execution after insertion to catch cached preference values.
     for insert in [false, true, false] {
         for via_menu in [false, true] {

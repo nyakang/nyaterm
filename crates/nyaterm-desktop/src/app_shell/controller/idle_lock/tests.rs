@@ -44,7 +44,7 @@ fn controller(
 }
 
 fn advance(cx: &mut TestAppContext, seconds: u64) {
-    cx.executor().advance_clock(Duration::from_secs(seconds));
+    cx.advance_clock(Duration::from_secs(seconds));
     cx.run_until_parked();
 }
 

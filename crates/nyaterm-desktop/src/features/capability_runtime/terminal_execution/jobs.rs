@@ -1014,8 +1014,8 @@ impl NyaTermApp {
                         }
                     }
                     SshExecEvent::TimedOut => job.unknown(TerminalJobStatus::TimedOut),
-                    SshExecEvent::Failed => job.unknown(TerminalJobStatus::Failed),
-                    SshExecEvent::FailedBeforeStart => {
+                    SshExecEvent::Failed { .. } => job.unknown(TerminalJobStatus::Failed),
+                    SshExecEvent::FailedBeforeStart { .. } => {
                         job.unknown(TerminalJobStatus::Failed);
                         job.process_state = TerminalProcessState::NotStarted;
                     }

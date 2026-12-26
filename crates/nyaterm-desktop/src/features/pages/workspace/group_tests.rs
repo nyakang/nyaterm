@@ -74,11 +74,10 @@ fn render_groups_and_invoke_menu() {
         app.reconcile_terminal_windows();
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         WorkspaceFixture { app: fixture_app }
     });
-    let cx: &mut VisualTestContext = cx;
     for count in [2, 3, 4, 8] {
         eprintln!("stack regression: {count} sessions");
         app.update(cx, |app, _| {
@@ -179,7 +178,7 @@ fn render_groups_and_invoke_menu() {
     eprintln!("stack regression: full root");
     cx.update(|window, _| window.remove_window());
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, _| FullWindowFixture { app: fixture_app });
+    let (_, ref mut cx) = cx.add_window_view(move |_, _| FullWindowFixture { app: fixture_app });
     draw(&app, cx);
 }
 

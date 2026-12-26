@@ -50,7 +50,7 @@ fn with_note(
     cx.update(nyaterm_ui::init_components);
     app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
     let mut editor = None;
-    let (_, vcx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|cx| {
             NoteEditor::new(
                 app.clone(),

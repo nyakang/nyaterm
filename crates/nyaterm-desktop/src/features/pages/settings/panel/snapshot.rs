@@ -374,6 +374,8 @@ pub(in crate::features) struct CloudSyncPresentation {
     pub(in crate::features) live_state: CloudSyncLiveState,
     pub(in crate::features) conflict: Option<CloudSyncConflictState>,
     pub(in crate::features) github_auth: GithubGistAuthState,
+    pub(in crate::features) compatibility_repair_candidates:
+        Option<Vec<nyaterm_core::cloud_sync::CompatibilityPointerCandidate>>,
 }
 
 impl Default for CloudSyncPresentation {
@@ -390,6 +392,7 @@ impl Default for CloudSyncPresentation {
             live_state: CloudSyncLiveState::Idle,
             conflict: None,
             github_auth: GithubGistAuthState::default(),
+            compatibility_repair_candidates: None,
         }
     }
 }

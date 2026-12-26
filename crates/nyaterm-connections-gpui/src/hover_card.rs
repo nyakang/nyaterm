@@ -255,7 +255,7 @@ mod hover_card_tests {
             )
         });
         let parent_clicks = Rc::new(Cell::new(0));
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             window.activate_window();
             let view = cx.new(|_| HoverCardHarness {
                 parent_clicks: parent_clicks.clone(),
@@ -269,7 +269,7 @@ mod hover_card_tests {
             .debug_bounds("connection-details-hover-card-trigger-test")
             .expect("hover-card trigger");
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.advance_clock(Duration::from_millis(10));
         cx.run_until_parked();
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
@@ -303,7 +303,7 @@ mod hover_card_tests {
         assert_eq!(content.center().y, trigger.center().y);
 
         cx.simulate_mouse_move(content.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(120));
+        cx.advance_clock(Duration::from_millis(120));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(
@@ -377,7 +377,7 @@ mod hover_card_tests {
                 cx,
             )
         });
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             window.activate_window();
             let view = cx.new(|_| HoverCardHarness {
                 parent_clicks: Rc::new(Cell::new(0)),
@@ -390,7 +390,7 @@ mod hover_card_tests {
             .debug_bounds("connection-details-hover-card-trigger-test")
             .expect("trigger");
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.advance_clock(Duration::from_millis(10));
         cx.run_until_parked();
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);

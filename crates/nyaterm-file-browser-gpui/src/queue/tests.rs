@@ -75,7 +75,7 @@ fn queue_density_changes_preserve_scroll_anchor_and_viewport_virtualization() {
     });
     let built = Rc::new(Cell::new(0));
     let counter = built.clone();
-    let (host, vcx) = cx.add_window_view(move |_, _| QueueHost {
+    let (host, ref mut vcx) = cx.add_window_view(move |_, _| QueueHost {
         metrics: UiMetrics::default(),
         width: 1000.,
         scroll: ListState::new(10_000, ListAlignment::Top, px(100.)),
@@ -159,7 +159,7 @@ fn narrow_queue_keeps_status_and_actions_inside_full_width_rows() {
             cx,
         );
     });
-    let (host, vcx) = cx.add_window_view(|_, _| QueueHost {
+    let (host, ref mut vcx) = cx.add_window_view(|_, _| QueueHost {
         metrics: UiMetrics::default(),
         width: 360.,
         scroll: ListState::new(10_000, ListAlignment::Top, px(100.)),

@@ -1,3 +1,4 @@
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement, Modifiers, Render,
     ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, Window, div, point, prelude::*,

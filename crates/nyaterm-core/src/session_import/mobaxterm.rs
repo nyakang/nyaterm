@@ -813,6 +813,7 @@ fn connection_config(session: &MobaSession, username: String) -> ConnectionType 
                 parity: "none".to_string(),
                 flow_control: SerialFlowControl::None,
                 stop_bits: "1".to_string(),
+                disable_raw_colors: false,
                 ai_execution_profile: AiExecutionProfile::Auto,
                 backspace_mode: "ctrl_h".to_string(),
                 encoding: String::new(),

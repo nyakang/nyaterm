@@ -637,7 +637,7 @@ async fn exec_rejection_and_timeout_leave_established_shell_available() {
             .await;
             let mut failed = false;
             while let Some(event) = rx.recv().await {
-                failed |= matches!(event, SshExecEvent::Failed | SshExecEvent::TimedOut);
+                failed |= matches!(event, SshExecEvent::Failed { .. } | SshExecEvent::TimedOut);
             }
             assert_eq!(failed, command != b"exit_first");
             assert_eq!(

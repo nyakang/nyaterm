@@ -6,6 +6,7 @@ use nyaterm_core::{
 };
 use nyaterm_transport::SessionInfo;
 use rust_i18n::t;
+use std::collections::HashMap;
 
 use crate::features::{
     NyaTermApp, formatting::compact_id, formatting::recent_terminal_output,
@@ -578,6 +579,7 @@ impl NyaTermApp {
         &self,
         session_ids: &[String],
     ) -> Vec<AiTerminalTarget> {
+        let labels = self.ai_session_display_labels();
         session_ids
             .iter()
             .filter_map(|session_id| {
@@ -589,14 +591,50 @@ impl NyaTermApp {
                         .session
                         .metadata(session_id)
                         .and_then(|metadata| metadata.source_connection_id.clone()),
-                    label: self
-                        .session
-                        .display_name(session_id)
+                    label: labels
+                        .get(session_id)
+                        .cloned()
+                        .or_else(|| self.session.display_name(session_id))
                         .unwrap_or_else(|| compact_id(session_id)),
                     host: context.host,
                     username: context.username,
                     session_type: session_kind_label(info.kind).to_string(),
                 })
+            })
+            .collect()
+    }
+
+    /// Returns the labels shown for AI session targets. Duplicate names get a
+    /// stable ordinal based on the session catalog order so the picker and the
+    /// selected-target chips remain distinguishable without changing tab names.
+    pub(in crate::features) fn ai_session_display_labels(&self) -> HashMap<String, String> {
+        let sessions = self
+            .session
+            .ordered_sessions()
+            .into_iter()
+            .filter(|session| !self.session.is_disconnected(&session.id))
+            .map(|session| {
+                let label = self.session.display_name_by_info(&session);
+                (session.id, label)
+            })
+            .collect::<Vec<_>>();
+        let mut counts = HashMap::<String, usize>::new();
+        for (_, label) in &sessions {
+            *counts.entry(label.clone()).or_default() += 1;
+        }
+
+        let mut ordinals = HashMap::<String, usize>::new();
+        sessions
+            .into_iter()
+            .map(|(session_id, label)| {
+                let display = if counts.get(&label).copied().unwrap_or_default() > 1 {
+                    let ordinal = ordinals.entry(label.clone()).or_default();
+                    *ordinal += 1;
+                    format!("{ordinal}. {label}")
+                } else {
+                    label
+                };
+                (session_id, display)
             })
             .collect()
     }
@@ -637,7 +675,11 @@ impl NyaTermApp {
             self.defer_ai_panel_snapshot_flush(cx);
             return;
         };
-        let display_name = self.session.display_name_by_info(&session);
+        let display_name = self
+            .ai_session_display_labels()
+            .get(&session.id)
+            .cloned()
+            .unwrap_or_else(|| self.session.display_name_by_info(&session));
         self.ai.select_chat_mention(session.id, display_name);
         let draft = self.ai.chat_prompt_draft().to_string();
         self.reset_text_input("ai.chat.prompt", &draft, cx);

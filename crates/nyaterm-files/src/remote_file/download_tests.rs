@@ -87,6 +87,15 @@ async fn shell_downloads_follow_regular_links_bound_growing_files_and_preserve_f
             *service.selected.lock().unwrap() = Some(backend);
             prefix.lock().unwrap().clear();
             commands.lock().unwrap().clear();
+            let sample = service
+                .read_file_prefix_path(
+                    &crate::sftp::RemoteFilePath::new("-chain 'cert"),
+                    4,
+                    &SftpTransferControl::new(),
+                )
+                .unwrap();
+            assert_eq!(sample.prefix, b"test");
+            assert_eq!(sample.size, 16);
             for path in ["live/cert.pem", "absolute", "-chain 'cert"] {
                 let target = local.path().join("cert.pem");
                 service.download_file(path, &target).unwrap();

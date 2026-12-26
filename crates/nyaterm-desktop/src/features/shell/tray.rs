@@ -426,6 +426,9 @@ pub(crate) fn show_window(window: &mut Window, cx: &mut gpui::App) {
     if crate::app_shell::PrivacyLockWindowGlobal::conceals(cx, window.window_handle()) {
         return;
     }
+    // An external activation can also reveal a workspace hidden by Quake Mode.
+    #[cfg(target_os = "macos")]
+    window.set_concealed(false);
     #[cfg(target_os = "linux")]
     crate::platform::linux::restore_from_tray(window);
 

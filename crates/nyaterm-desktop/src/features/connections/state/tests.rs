@@ -2019,7 +2019,7 @@ fn connection_path_pickers_update_existing_inputs_and_preserve_them_on_cancel() 
         let selected = PathBuf::from("C:\\selected path");
         for response in [Some(vec![selected.clone()]), None] {
             cx.update_entity(&app, prompt);
-            cx.simulate_path_prompt_response(|options| {
+            cx.platform().simulate_path_prompt_response(|options| {
                 assert_eq!(options.directories, directories);
                 assert_eq!(options.files, !directories);
                 assert!(!options.multiple);
@@ -2631,6 +2631,7 @@ fn connection_editor_state_with_secret_draft() -> ConnectionEditorState {
         parity: "none".to_string(),
         flow_control: Default::default(),
         stop_bits: "1".to_string(),
+        disable_raw_colors: false,
         raw_tcp_cli: false,
         telnet_enter_mode: "cr".to_string(),
         local_echo: false,

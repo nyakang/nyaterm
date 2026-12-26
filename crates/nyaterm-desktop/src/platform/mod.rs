@@ -1,5 +1,6 @@
 pub(crate) mod app_icon;
 pub(crate) mod external;
+pub(crate) mod global_shortcut;
 pub(crate) mod mstsc;
 pub(crate) mod privacy_lock;
 

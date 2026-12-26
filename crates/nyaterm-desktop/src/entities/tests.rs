@@ -52,7 +52,7 @@ impl gpui::Render for OverlayTestView {
 
 #[gpui::test]
 fn overlay_store_owns_quick_switch_state(cx: &mut gpui::TestAppContext) {
-    let (_, cx) = cx.add_window_view(|_, _| OverlayTestView);
+    let (_, ref mut cx) = cx.add_window_view(|_, _| OverlayTestView);
 
     cx.update(|window, cx| {
         let command_state = cx.new(|cx| nyaterm_ui::NyaCommandState::new(window, cx));

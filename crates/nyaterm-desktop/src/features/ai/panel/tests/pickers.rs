@@ -54,7 +54,7 @@ fn model_menu_owns_pointer_above_deferred_dividers() {
     let panel = app.read_with(&cx, |app, _| app.ai_panel.clone());
     let hovered = Rc::new(Cell::new(false));
     let pressed = Rc::new(Cell::new(false));
-    let (_, vcx) = cx.add_window_view({
+    let (_, ref mut vcx) = cx.add_window_view({
         let hovered = hovered.clone();
         let pressed = pressed.clone();
         move |_, _| ModelMenuDividerHost {
@@ -63,7 +63,6 @@ fn model_menu_owns_pointer_above_deferred_dividers() {
             divider_pressed: pressed,
         }
     });
-    let vcx: &mut VisualTestContext = vcx;
     compact_draw(&app, vcx);
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
@@ -130,7 +129,7 @@ fn model_search_indexes_only_models_and_does_not_filter_reasoning() {
     let root = TestConfigDir::new("nyaterm-ai-independent-pickers");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = super::compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = super::compact_host(&mut cx, root.path());
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             let efforts = app.ai_reasoning_choices();
@@ -172,7 +171,7 @@ fn reasoning_picker_accepts_keyboard_and_closes_when_model_picker_opens() {
     let root = TestConfigDir::new("nyaterm-ai-reasoning-picker");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = super::compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = super::compact_host(&mut cx, root.path());
     open_reasoning(&app, vcx);
     vcx.simulate_keystrokes("end");
     compact_draw(&app, vcx);
@@ -220,7 +219,7 @@ fn composer_menus_follow_their_controls_and_fit_all_width_tiers() {
         let root = TestConfigDir::new("nyaterm-ai-composer-widths");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let (app, vcx) = super::sized_host(&mut cx, root.path(), width);
+        let (app, ref mut vcx) = super::sized_host(&mut cx, root.path(), width);
         vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
                 app.set_ai_run_mode(
@@ -303,7 +302,7 @@ fn short_model_name_sits_next_to_send_without_filling_the_toolbar() {
     let root = TestConfigDir::new("nyaterm-ai-short-model");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = super::sized_host(&mut cx, root.path(), 720.);
+    let (app, ref mut vcx) = super::sized_host(&mut cx, root.path(), 720.);
     super::edit_panel_snapshot(&app, vcx, |snapshot| {
         snapshot.model_label = "deepseek-flash".into();
     });
@@ -321,7 +320,7 @@ fn reasoning_drag_only_commits_on_release_and_reset_restores_auto() {
     let root = TestConfigDir::new("nyaterm-ai-reasoning-release");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = super::compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = super::compact_host(&mut cx, root.path());
     open_reasoning(&app, vcx);
     let slider = vcx.debug_bounds("ai-reasoning-slider").unwrap();
     let end = point(slider.right() - px(2.), slider.center().y);
@@ -362,7 +361,7 @@ fn models_with_no_configurable_effort_hide_the_reasoning_control() {
     let root = TestConfigDir::new("nyaterm-ai-auto-only");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = super::compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = super::compact_host(&mut cx, root.path());
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             let mut settings = app.ai.settings_config_cloned();
@@ -399,7 +398,7 @@ fn session_button_preserves_draft_and_reopens_a_dismissed_query() {
     let root = TestConfigDir::new("nyaterm-session-button");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     focus_prompt(&app, vcx, "inspect ");
     click_control(&app, vcx, "ai-mention-control");
     app.read_with(vcx, |app, cx| {
@@ -428,7 +427,7 @@ fn narrow_composer_keeps_permissions_and_send_visible_with_a_long_model_name() {
     let root = TestConfigDir::new("nyaterm-narrow-permissions");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = super::sized_host(&mut cx, root.path(), 260.);
+    let (app, ref mut vcx) = super::sized_host(&mut cx, root.path(), 260.);
     app.update(vcx, |app, cx| {
         app.set_ai_run_mode(AiMode::Agent, AiAgentKind::Nyaterm, cx)
     });
@@ -463,7 +462,7 @@ fn skill_picker_arrows_wrap_and_enter_or_tab_completes_without_sending() {
     let root = TestConfigDir::new("nyaterm-skill-picker-keys");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     app.update(vcx, |app, _| {
         app.ai
             .set_chat_run_mode(AiMode::Agent, AiAgentKind::Nyaterm);
@@ -501,7 +500,7 @@ fn note_picker_tab_attaches_highlighted_note_and_closed_picker_allows_caret_move
     let root = TestConfigDir::new("nyaterm-note-picker-keys");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     app.update(vcx, |app, _| {
         for (index, name) in ["first", "second"].into_iter().enumerate() {
             app.notes.upsert_note(nyaterm_core::NoteSummary {
@@ -542,7 +541,7 @@ fn session_picker_enter_selects_the_session_highlighted_by_down() {
     let root = TestConfigDir::new("nyaterm-session-picker-keys");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     app.update(vcx, |app, _| {
         for id in ["first", "second"] {
             app.session.register_session_metadata(
@@ -559,9 +558,16 @@ fn session_picker_enter_selects_the_session_highlighted_by_down() {
                     disconnected: false,
                 },
             );
+            app.session
+                .set_custom_name(id.to_string(), "same SSH".into());
         }
     });
     focus_prompt(&app, vcx, "check @");
+    app.read_with(vcx, |app, cx| {
+        let candidates = &app.ai_panel.read(cx).snapshot().unwrap().mention_candidates;
+        assert_eq!(candidates[0].label, "1. same SSH");
+        assert_eq!(candidates[1].label, "2. same SSH");
+    });
     vcx.simulate_keystrokes("down enter");
     compact_draw(&app, vcx);
     app.read_with(vcx, |app, cx| {

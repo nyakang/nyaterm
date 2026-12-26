@@ -55,6 +55,13 @@ impl NyaTermApp {
                         this.record_quick_command_shortcut(&event.keystroke, window, cx);
                         return true;
                     }
+                    if this.settings.has_settings_draft()
+                        && this.shell.settings_active_tab() == crate::models::SettingsTab::General
+                        && this.settings_panel.read(cx).quake_focus.is_focused(window)
+                    {
+                        this.record_quake_hotkey(&event.keystroke, window, cx);
+                        return true;
+                    }
                     if this.settings.keybinding_recording().is_some() {
                         if !this.settings.keybinding_focus().is_focused(window) {
                             return false;

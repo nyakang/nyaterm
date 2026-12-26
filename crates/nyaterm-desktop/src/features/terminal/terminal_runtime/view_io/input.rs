@@ -1148,15 +1148,6 @@ impl NyaTermApp {
             };
             self.write_session_raw_input_recorded_guarded_typed(session_id, &encoded)
         } else {
-            if self
-                .mcp
-                .capabilities
-                .terminal_executions
-                .capturing(session_id)
-                && bytes != b"\x03"
-            {
-                return Err("An automatic command is capturing this terminal".into());
-            }
             if !bytes.is_empty() {
                 self.mcp
                     .capabilities
@@ -1173,15 +1164,8 @@ impl NyaTermApp {
         bytes: &[u8],
     ) -> Result<(), String> {
         self.ensure_terminal_input_allowed(session_id)?;
-        if self
-            .mcp
-            .capabilities
-            .terminal_executions
-            .capturing(session_id)
-            && bytes != b"\x03"
-        {
-            return Err("An automatic command is capturing this terminal".into());
-        }
+        // A normal user keystroke is an explicit handoff from automation.
+        // Cancel capture before writing so marker bytes stay isolated.
         if !bytes.is_empty() {
             self.mcp
                 .capabilities
@@ -1435,15 +1419,6 @@ impl NyaTermApp {
         bytes: &[u8],
     ) -> Result<(), StagedQuickCommandWriteError> {
         self.ensure_terminal_input_allowed(session_id)?;
-        if self
-            .mcp
-            .capabilities
-            .terminal_executions
-            .capturing(session_id)
-            && bytes != b"\x03"
-        {
-            return Err("An automatic command is capturing this terminal".into());
-        }
         if !bytes.is_empty() {
             self.mcp
                 .capabilities
@@ -1528,15 +1503,6 @@ impl NyaTermApp {
         self.ensure_terminal_input_allowed(session_id)?;
         self.cancel_script_for_manual_input(session_id);
         self.commands.cancel_staged_quick_command(session_id);
-        if self
-            .mcp
-            .capabilities
-            .terminal_executions
-            .capturing(session_id)
-            && bytes != b"\x03"
-        {
-            return Err("An automatic command is capturing this terminal".into());
-        }
         if !bytes.is_empty() {
             self.mcp
                 .capabilities
@@ -1659,18 +1625,12 @@ impl NyaTermApp {
         if self.security.screen_locked() {
             return Err("screen locked".to_string());
         }
-        if self
-            .mcp
-            .capabilities
-            .terminal_executions
-            .capturing(session_id)
-        {
-            return Err("An automatic command is capturing this terminal".into());
+        if !wire_bytes.is_empty() {
+            self.mcp
+                .capabilities
+                .terminal_executions
+                .note_manual_takeover(session_id);
         }
-        self.mcp
-            .capabilities
-            .terminal_executions
-            .note_manual_takeover(session_id);
         let disposition = terminal_wire_write_disposition(TerminalWireWriteKind::FramedInput);
         debug_assert!(!disposition.encode_session_charset);
         let result = if literal {

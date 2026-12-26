@@ -2158,7 +2158,7 @@ mod responsive_tests {
     fn accelerator_identifiers_wrap_at_narrow_widths_and_scale_factors() {
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let (_, vcx) = cx.add_window_view(|_, _| Host);
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| Host);
         for scale in [1., 1.5, 2.] {
             vcx.simulate_scale_factor_change(scale);
             for width in [
@@ -2268,7 +2268,7 @@ mod login_users_view_tests {
                         cx,
                     )
                 });
-                let (_, vcx) = cx.add_window_view(|_, _| Host {
+                let (_, ref mut vcx) = cx.add_window_view(|_, _| Host {
                     theme,
                     users,
                     detailed,

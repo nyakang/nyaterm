@@ -134,7 +134,7 @@ mod tests {
     fn keyboard_opened_menu_restores_focus_and_closes_after_selection(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let selected = Rc::new(Cell::new(false));
-        let (root, cx) = cx.add_window_view({
+        let (root, ref mut cx) = cx.add_window_view({
             let selected = selected.clone();
             move |window, cx| {
                 let focus = cx.focus_handle();

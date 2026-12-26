@@ -32,7 +32,7 @@ fn recording_rows_resize_when_recording_starts_fails_and_stops(cx: &mut TestAppC
     let app = app_with_visible_local_session(cx, root.path(), "fixture");
     cx.update_entity(&app, |app, cx| app.sync_component_theme(cx));
     let host_app = app.clone();
-    let (_, vcx) = cx.add_window_view(move |_, _| RecordingPanelHost {
+    let (_, ref mut vcx) = cx.add_window_view(move |_, _| RecordingPanelHost {
         app: host_app,
         width: 320.,
     });
@@ -130,7 +130,7 @@ fn recording_panel_keeps_long_names_paths_errors_and_actions_inside_narrow_rows(
         }
     });
     let host_app = app.clone();
-    let (host, vcx) = cx.add_window_view(move |_, _| RecordingPanelHost {
+    let (host, ref mut vcx) = cx.add_window_view(move |_, _| RecordingPanelHost {
         app: host_app,
         width: 280.,
     });

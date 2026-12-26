@@ -127,11 +127,12 @@ fn preview_reopens_in_one_request_after_window_removal() {
             .update(cx, |_, window, _| window.remove_window())
             .unwrap()
     });
+    cx.run_until_parked();
     let second = open(&mut cx);
     assert_ne!(first, second);
     app.update(&mut cx, |app, cx| {
         app.close_transfer_preview_tab("first", cx)
     });
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     assert_ne!(second, open(&mut cx));
 }

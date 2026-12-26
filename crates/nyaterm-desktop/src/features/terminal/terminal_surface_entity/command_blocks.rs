@@ -1,14 +1,83 @@
 use super::{TerminalSurface, terminal_surface_visible_rows_for_viewport};
 use crate::features::NyaTermApp;
+use crate::features::terminal::state::TerminalSearchMode;
 use crate::models::terminal::command_blocks::{CommandBlockAction, TerminalCommandBlockState};
 use gpui::{
-    AnyElement, Context, IntoElement, MouseButton, SharedString, WeakEntity, div, prelude::*, px,
-    rgb,
+    AnyElement, Context, IntoElement, MouseButton, SharedString, WeakEntity, Window, div,
+    prelude::*, px, rgb,
 };
 use nyaterm_terminal::TerminalSnapshot;
 use nyaterm_terminal_gpui::command_blocks::{COMMAND_RAIL_WIDTH, command_rail_row};
+use nyaterm_ui::{NyaIconButton, NyaInputShell, NyaInputState, NyaTooltip};
 
 impl NyaTermApp {
+    fn edit_terminal_command_block_note(
+        &mut self,
+        session_id: &str,
+        id: nyaterm_terminal::command_blocks::CommandBlockId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(view) = self.terminal.view.views.get(session_id) else {
+            return;
+        };
+        let note = view.command_blocks.note(id);
+        let title = if note.is_some() {
+            rust_i18n::t!("terminalCommandNoteEdit")
+        } else {
+            rust_i18n::t!("terminalCommandNoteTitle")
+        };
+        let field = cx.new(|cx| {
+            NyaInputState::new(cx, note.unwrap_or_default().to_owned()).max_chars(Some(256))
+        });
+        let render_field = field.clone();
+        let submit_field = field.clone();
+        let session_id = session_id.to_owned();
+        self.open_form_dialog(
+            (
+                title.to_string(),
+                440.,
+                rust_i18n::t!("common.save").to_string(),
+                move |_, _, _| {
+                    NyaInputShell::new("terminal-command-note", &render_field)
+                        .height(px(32.))
+                        .into_any_element()
+                },
+                move |app, _, cx| {
+                    let Some(view) = app.terminal.view.views.get_mut(&session_id) else {
+                        return true;
+                    };
+                    // The command may have left scrollback while the dialog was open.
+                    if !view.frame_snapshot.as_ref().is_some_and(|snapshot| {
+                        snapshot
+                            .command_blocks
+                            .binary_search_by_key(&id, |block| block.id)
+                            .is_ok()
+                    }) {
+                        return true;
+                    }
+                    view.command_blocks
+                        .set_note(id, &submit_field.read(cx).value(cx));
+                    if app.session.active_id() == Some(&session_id)
+                        && app.terminal.search.open
+                        && app.terminal.search.mode == TerminalSearchMode::Notes
+                    {
+                        app.refresh_terminal_search_state(cx);
+                    } else {
+                        app.notify_terminal_surface_only(Some(&session_id), cx);
+                    }
+                    true
+                },
+                |_, _| {},
+            ),
+            window,
+            cx,
+        );
+        window.defer(cx, move |window, cx| {
+            field.update(cx, |field, cx| field.focus_with_cursor_at_end(window, cx));
+        });
+    }
+
     /// Reconcile all sessions, including hidden tabs, for menu changes and settings reloads.
     pub(in crate::features) fn apply_terminal_command_blocks_setting(
         &mut self,
@@ -241,6 +310,15 @@ impl TerminalSurface {
                 .top(px(y_offset + display as f32 * height))
                 .left_0()
                 .when(!head || enabled, |element| element.cursor_pointer())
+                .when_some(
+                    self.command_blocks.note(id).filter(|_| head),
+                    |element, note| {
+                        let note = note.to_owned();
+                        element.tooltip(move |window, cx| {
+                            NyaTooltip::new(note.clone()).build(window, cx)
+                        })
+                    },
+                )
                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                     cx.stop_propagation();
                     if let Some(app) = app.as_ref().and_then(WeakEntity::upgrade) {
@@ -286,6 +364,15 @@ impl TerminalSurface {
             };
             let app = self.app.clone();
             let session_id = self.session_id.clone();
+            let mut label =
+                rust_i18n::t!("terminalCommandOutputCollapsed", count = block.output_lines)
+                    .to_string();
+            if let Some(note) = self.command_blocks.note(id) {
+                label.push_str(" · ");
+                label.push_str(note);
+            }
+            let edit_app = app.clone();
+            let edit_session_id = session_id.clone();
             summaries.push(
                 div()
                     .id(SharedString::from(format!("command-summary-{row}")))
@@ -295,24 +382,63 @@ impl TerminalSurface {
                     .top(px(row as f32 * height))
                     .h(px(height))
                     .line_height(px(height))
-                    .text_color(rgb(self.palette.text_dimmed))
-                    .cursor_pointer()
+                    .text_color(rgb(if self.command_blocks.selected == Some(id) {
+                        self.palette.accent
+                    } else {
+                        self.palette.text_dimmed
+                    }))
+                    .flex()
+                    .items_center()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
-                        rust_i18n::t!("terminalCommandOutputCollapsed", count = block.output_lines)
-                            .to_string(),
+                        div()
+                            .id(SharedString::from(format!("command-note-{row}")))
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .cursor_pointer()
+                            .when_some(self.command_blocks.note(id), |element, note| {
+                                let note = note.to_owned();
+                                element.tooltip(move |window, cx| {
+                                    NyaTooltip::new(note.clone()).build(window, cx)
+                                })
+                            })
+                            .child(label)
+                            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(app) = app.as_ref().and_then(WeakEntity::upgrade) {
+                                    app.update(cx, |app, cx| {
+                                        app.terminal_command_block_action(
+                                            &session_id,
+                                            CommandBlockAction::Toggle(id),
+                                            cx,
+                                        )
+                                    });
+                                }
+                            }),
                     )
-                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                        cx.stop_propagation();
-                        if let Some(app) = app.as_ref().and_then(WeakEntity::upgrade) {
-                            app.update(cx, |app, cx| {
-                                app.terminal_command_block_action(
-                                    &session_id,
-                                    CommandBlockAction::Toggle(id),
-                                    cx,
-                                )
-                            });
-                        }
-                    })
+                    .child(
+                        NyaIconButton::new(
+                            SharedString::from(format!("command-note-edit-{row}")),
+                            "icons/edit.svg",
+                        )
+                        .size(px(height.min(22.)))
+                        .icon_size(px(height.min(14.)))
+                        .tooltip(rust_i18n::t!("terminalCommandNoteEdit").to_string())
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            if let Some(app) = edit_app.as_ref().and_then(WeakEntity::upgrade) {
+                                app.update(cx, |app, cx| {
+                                    app.edit_terminal_command_block_note(
+                                        &edit_session_id,
+                                        id,
+                                        window,
+                                        cx,
+                                    )
+                                });
+                            }
+                        }),
+                    )
                     .into_any_element(),
             );
         }
@@ -431,7 +557,7 @@ mod tests {
             app.settings.replace_summary(settings);
             id
         });
-        let (_, vcx) = cx.add_window_view({
+        let (_, ref mut vcx) = cx.add_window_view({
             let app = app.clone();
             move |window, cx| {
                 let host = cx.new(|_| Host { app });

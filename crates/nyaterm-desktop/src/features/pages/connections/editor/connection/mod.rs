@@ -61,7 +61,9 @@ use self::ssh::{
 };
 use self::telnet::connection_editor_telnet_section;
 use self::vnc::connection_editor_vnc_section;
-use super::super::list::{ConnectionEditorChoice, ConnectionEditorFields, editor_field};
+use super::super::list::{
+    ConnectionEditorChoice, ConnectionEditorFields, PostLoginControls, editor_field,
+};
 use crate::features::selects::NO_SELECTION_VALUE;
 use crate::features::{
     NyaTermApp, text_inputs::ORDINARY_INPUT_SHELL_PADDING_X_PX,
@@ -818,8 +820,10 @@ impl NyaTermApp {
             selects,
             forwarding_endpoint_selects,
             forwarding_endpoint_fields,
-            self.connection_state.editor_post_login_fields().clone(),
-            post_login_selects,
+            PostLoginControls {
+                fields: self.connection_state.editor_post_login_fields().clone(),
+                selects: post_login_selects,
+            },
         );
         let targets = self
             .connection_state

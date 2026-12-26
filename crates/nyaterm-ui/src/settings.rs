@@ -766,7 +766,7 @@ mod tests {
     fn embedded_layout_measures_body_after_sidebar_padding_and_width_cap(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let measured_width = Rc::new(Cell::new(0.));
-        let (fixture, cx) = cx.add_window_view(|_, _| LayoutFixture {
+        let (fixture, ref mut cx) = cx.add_window_view(|_, _| LayoutFixture {
             width: 395.,
             max_width: 760.,
             measured_width: measured_width.clone(),
@@ -816,7 +816,7 @@ mod tests {
     #[gpui::test]
     fn search_moves_from_sidebar_to_content_above_the_compact_viewport(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (fixture, cx) = cx.add_window_view(|_, _| LayoutFixture {
+        let (fixture, ref mut cx) = cx.add_window_view(|_, _| LayoutFixture {
             width: 1280.,
             max_width: 760.,
             measured_width: Rc::new(Cell::new(0.)),

@@ -93,7 +93,7 @@ fn duplicate_and_multiplex_freeze_source_directory_and_keep_explicit_commands() 
             let mut cx = TestAppContext::single();
             let _cleanup = TestAppCleanup::new(&cx);
             let app = app_with_visible_ssh_session(&mut cx, root.path(), "source");
-            let cx = session_focus_test_window(&mut cx, &app);
+            let cx = &mut session_focus_test_window(&mut cx, &app);
             cx.update(|window, cx| {
                 app.update(cx, |app, cx| {
                     prepare_source(app);
@@ -254,10 +254,10 @@ fn inherited_directory_is_delayed_sent_once_and_never_broadcast() {
         app.schedule_startup_command(id.clone(), request, cx);
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(99));
+    cx.advance_clock(Duration::from_millis(99));
     cx.run_until_parked();
     assert_no_bytes(&mut peer);
-    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
     assert_bytes(&mut peer, "cd -- '/home/team'\\''s 目录;$x'\r".as_bytes());
     assert_no_bytes(&mut peer);
@@ -303,7 +303,7 @@ fn directory_inheritance_is_cancelled_by_input_even_before_ssh_mode_confirmation
             });
             assert_bytes(&mut peer, b"x");
             cx.run_until_parked();
-            cx.executor().advance_clock(Duration::from_millis(200));
+            cx.advance_clock(Duration::from_millis(200));
             cx.run_until_parked();
             assert_no_bytes(&mut peer);
         }
@@ -326,7 +326,7 @@ fn directory_inheritance_rechecks_settings_and_session_lifetime() {
         let app = app_with_visible_ssh_session(&mut cx, root.path(), "source");
         app.update(&mut cx, |app, _| prepare_source(app));
         let (id, mut peer) = loopback_target(&app, &mut cx, true);
-        let cx = session_focus_test_window(&mut cx, &app);
+        let cx = &mut session_focus_test_window(&mut cx, &app);
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 let request = app.inherited_directory_startup_command("source").unwrap();
@@ -355,7 +355,7 @@ fn directory_inheritance_rechecks_settings_and_session_lifetime() {
             })
         });
         cx.run_until_parked();
-        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.advance_clock(Duration::from_millis(200));
         cx.run_until_parked();
         assert_no_bytes(&mut peer);
     }
@@ -374,7 +374,7 @@ fn inherited_directory_waits_for_mode_confirmation_and_survives_start_retry() {
         app.schedule_startup_command(id.clone(), request, cx);
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.advance_clock(Duration::from_secs(5));
     cx.run_until_parked();
     assert_no_bytes(&mut peer);
     app.update(&mut cx, |app, cx| {
@@ -386,12 +386,12 @@ fn inherited_directory_waits_for_mode_confirmation_and_survives_start_retry() {
         app.schedule_startup_command(id.clone(), pending, cx);
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.advance_clock(Duration::from_millis(100));
     cx.run_until_parked();
     assert_bytes(&mut peer, "cd -- '/home/team'\\''s 目录;$x'\r".as_bytes());
     assert_no_bytes(&mut peer);
 
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.duplicate_active_session(window, cx);
@@ -421,7 +421,7 @@ fn retry_drops_inherited_directory_when_saved_endpoint_changes() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app_with_visible_ssh_session(&mut cx, root.path(), "source");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             prepare_source(app);

@@ -245,6 +245,7 @@ mod tests {
     };
     use crate::test_support::{TestAppCleanup, TestConfigDir};
     use gpui::TestAppContext;
+    use gpui::TestBackgroundExecutorExt as _;
     use nyaterm_core::terminal_macro::TerminalMacro;
     use nyaterm_ui::nya_root;
     use std::{sync::Arc, time::Instant};
@@ -272,7 +273,7 @@ mod tests {
             .set_script_source("log(\"changed\");".into())
             .unwrap();
         let mut editor = None;
-        let (_, visual) = cx.add_window_view(|window, cx| {
+        let (_, ref mut visual) = cx.add_window_view(|window, cx| {
             let source = source_editor(&run.source, 2, 6, window, cx);
             editor = Some(source.clone());
             nya_root(source, window, cx)

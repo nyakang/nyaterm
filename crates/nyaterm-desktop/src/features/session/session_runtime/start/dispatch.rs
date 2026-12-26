@@ -772,6 +772,7 @@ impl NyaTermApp {
                 ai_execution_profile,
                 backspace_mode,
                 encoding,
+                disable_raw_colors,
             } => {
                 // The tab is named after the device this session opens, not the
                 // one saved with the connection: the connect prompt may have
@@ -822,6 +823,7 @@ impl NyaTermApp {
                     stop_bits,
                     backspace_mode,
                     encoding,
+                    disable_raw_colors,
                 };
                 self.begin_background_session_start(
                     session_title,

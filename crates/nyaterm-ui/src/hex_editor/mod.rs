@@ -338,7 +338,7 @@ mod tests {
     #[gpui::test]
     fn keyboard_editing_copy_cut_undo_redo_and_resize_preserve_bytes(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (fixture, cx) = cx.add_window_view(|_, cx| {
+        let (fixture, ref mut cx) = cx.add_window_view(|_, cx| {
             let state = cx.new(NyaHexEditorState::new);
             cx.observe(&state, |_, _, cx| cx.notify()).detach();
             EditorFixture {
@@ -405,11 +405,11 @@ mod tests {
                 fixture.width = width;
                 cx.notify();
             });
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             cx.update(|window, cx| {
                 _ = window.draw(cx);
             });
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             state.read_with(cx, |state, _| {
                 assert_eq!(state.document().bytes(), b"Hey");
                 assert_eq!(state.bytes_per_row, expected);

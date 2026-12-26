@@ -9,6 +9,7 @@ use crate::features::test_support::app_with_visible_local_session;
 use crate::models::SessionLaunchConfig;
 use crate::test_support::TestConfigDir;
 use gpui::AppContext as _;
+use gpui::TestBackgroundExecutorExt as _;
 use nyaterm_core::ai::mcp_execution::McpTerminalExecutionMode;
 use nyaterm_core::capabilities::{AgentApprovalDecision, CapabilityScope};
 use nyaterm_core::models::connection::ConnectionType;

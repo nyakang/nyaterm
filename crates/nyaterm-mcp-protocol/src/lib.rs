@@ -131,7 +131,7 @@ pub const MCP_TOOL_REGISTRY: &[McpToolDefinition] = &[
     McpToolDefinition {
         tool: tool::TERMINAL_EXECUTE,
         capability: capability::TERMINAL_EXECUTE,
-        description: "Execute a command targeting an existing scoped NyaTerm terminal session. Public MCP uses the PTY in automatic or inline mode; NyaTerm's background setting uses SSH exec without inheriting the interactive shell environment.",
+        description: "Execute a command targeting an existing scoped NyaTerm terminal session. Public MCP uses the PTY in automatic or inline mode, which inherits the user's interactive shell and aliases. Commands that read stdin, such as cp -i, rm -i, sudo, ssh or a pager, can wait for terminal input. Prefer noninteractive flags or terminal_start with ssh_exec for unattended work. User input takes over an inline command and the MCP call stops waiting.",
         access: CapabilityAccess::Write,
         requires_session: true,
         read_only_hint: false,
@@ -141,7 +141,7 @@ pub const MCP_TOOL_REGISTRY: &[McpToolDefinition] = &[
     McpToolDefinition {
         tool: tool::TERMINAL_START,
         capability: capability::TERMINAL_START,
-        description: "Start a job. In automatic execution mode saved SSH connections default to ssh_exec and sessions to inline_pty; an explicit backend selects either. NyaTerm's public MCP execution setting can force inline or background execution. Inline saved connections reuse or open a terminal and return a session job with sessionId. Exec does not inherit an interactive shell cwd or environment. Use an idempotencyKey for retries.",
+        description: "Start a job. In automatic execution mode saved SSH connections default to ssh_exec and sessions to inline_pty; an explicit backend selects either. NyaTerm's public MCP execution setting can force inline or background execution. Inline saved connections reuse or open a terminal and return a session job with sessionId. Inline PTY inherits the interactive shell and aliases, so commands that read stdin can wait for a keystroke. Prefer ssh_exec for unattended work. Exec does not inherit an interactive shell cwd or environment. Use an idempotencyKey for retries.",
         access: CapabilityAccess::Write,
         requires_session: true,
         read_only_hint: false,

@@ -1049,7 +1049,7 @@ mod tests {
         let root = TestTempDir::new("nyaterm-unified-key-gen-lock");
         let app = app_with_visible_local_session(cx, &root, "unified-key-gen");
         app.update(cx, |app, cx| app.sync_component_theme(cx));
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             let workspace = cx.new(|_| Workspace);
             nya_root(workspace, window, cx)
         });
@@ -1098,7 +1098,7 @@ mod tests {
         let _cleanup = TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, &root, "conn-key-gen");
         app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             let workspace = cx.new(|_| Workspace);
             nya_root(workspace, window, cx)
         });

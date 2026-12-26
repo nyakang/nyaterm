@@ -109,7 +109,7 @@ fn with_character_input_host(
         })
         .collect();
     cx.update(|cx| rebuild_keymap(&HashMap::new(), cx));
-    let (_, vcx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| {
         let host = cx.new(|_| CharacterInputHost(app.clone()));
         nyaterm_ui::nya_root(host, window, cx)
     });
@@ -165,7 +165,7 @@ fn option_meta_reaches_plain_and_kitty_sessions_before_native_text_input() {
     use gpui::InputHandler as _;
 
     with_character_input_host(|cx, app, ids, peers| {
-        cx.set_platform_info(MACOS);
+        cx.platform().set_platform_info(MACOS);
         let mut handler = ElementInputHandler::new(gpui::Bounds::default(), app.clone());
         cx.update(|_, cx| {
             app.update(cx, |app, _| {
@@ -193,8 +193,8 @@ fn option_meta_reaches_plain_and_kitty_sessions_before_native_text_input() {
         ] {
             let mut event = character_event(chord, Some(text));
             event.prefer_character_input = false;
+            cx.simulate_modifiers_change(event.keystroke.modifiers);
             cx.update(|window, cx| {
-                window.set_modifiers(event.keystroke.modifiers);
                 // GPUI queries the handler before dispatching KeyDown on macOS.
                 assert!(handler.prefers_ime_for_printable_keys(window, cx));
                 app.update(cx, |app, _| app.settings.toggle_alt_as_meta());
@@ -208,7 +208,9 @@ fn option_meta_reaches_plain_and_kitty_sessions_before_native_text_input() {
                     }),
                     cx,
                 );
-                window.set_modifiers(gpui::Modifiers::default());
+            });
+            cx.simulate_modifiers_change(gpui::Modifiers::default());
+            cx.update(|window, cx| {
                 assert!(handler.prefers_ime_for_printable_keys(window, cx));
                 app.update(cx, |app, _| app.settings.toggle_alt_as_meta());
             });
@@ -221,7 +223,7 @@ fn option_meta_reaches_plain_and_kitty_sessions_before_native_text_input() {
 #[test]
 fn option_layout_text_commits_once_without_kitty_releases_to_sync_peers() {
     with_character_input_host(|cx, app, ids, peers| {
-        cx.set_platform_info(MACOS);
+        cx.platform().set_platform_info(MACOS);
         cx.update(|_, cx| {
             app.update(cx, |app, _| {
                 let protocol = &mut app
@@ -289,7 +291,7 @@ fn option_layout_text_commits_once_without_kitty_releases_to_sync_peers() {
 #[test]
 fn option_dead_key_waits_for_native_composition_and_meta_toggle_restores_shortcuts() {
     with_character_input_host(|cx, app, ids, peers| {
-        cx.set_platform_info(MACOS);
+        cx.platform().set_platform_info(MACOS);
         for text in [None, Some(""), Some("´")] {
             let mut event = character_event("alt-e", text);
             event.prefer_character_input = false;
