@@ -188,7 +188,10 @@ impl NyaTermApp {
         // Preserve whitespace and never include clipboard contents in feedback.
         let copied = !text.is_empty();
         if copied {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string(text),
+            );
         }
         self.notify_operation_at(
             target,

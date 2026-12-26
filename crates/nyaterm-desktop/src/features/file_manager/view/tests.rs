@@ -2001,7 +2001,10 @@ fn replacing_file_clipboard_with_text_prevents_stale_file_paste(cx: &mut TestApp
                 "capture must populate internal clipboard"
             );
             assert!(app.can_paste_transfer_file_clipboard(cx));
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string("ordinary text".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string("ordinary text".into()),
+            );
             assert!(!app.can_paste_transfer_file_clipboard(cx));
             app.paste_file_clipboard(PaneEndpoint::Local, path, cx);
             assert!(

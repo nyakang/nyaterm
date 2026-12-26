@@ -263,9 +263,10 @@ impl NyaTermApp {
                                     format!("rdp-copy-error-{session_id}"),
                                     t!("remoteDesktop.rdpCopyError"),
                                     cx.listener(move |_, _, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            copy_text.clone(),
-                                        ));
+                                        cx.write_clipboard(
+                                            gpui::ClipboardKind::Standard,
+                                            ClipboardItem::new_string(copy_text.clone()),
+                                        );
                                         cx.notify();
                                     }),
                                 )),

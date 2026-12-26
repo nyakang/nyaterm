@@ -57,9 +57,7 @@ pub fn connection_spinner(
                     animation_id,
                     gpui::Animation::new(Duration::from_secs(1)).repeat(),
                     |svg, delta| {
-                        svg.with_transformation(gpui::Transformation::rotate(gpui::percentage(
-                            delta,
-                        )))
+                        svg.with_transformation(gpui::Transformation::rotate(gpui::turns(delta)))
                     },
                 ),
         )

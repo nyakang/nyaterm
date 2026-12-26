@@ -154,7 +154,10 @@ fn right_click(
     });
     let position = vcx.update(|window, cx| {
         window.draw(cx).clear(cx);
-        cx.write_to_clipboard(ClipboardItem::new_string(clipboard.into()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string(clipboard.into()),
+        );
         let geometry = app
             .read(cx)
             .terminal_hit_test_geometry_for_session(Some(&info.id), cx)

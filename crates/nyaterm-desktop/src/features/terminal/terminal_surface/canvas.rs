@@ -2040,10 +2040,16 @@ mod tests {
             }
             if let TestShortcutEffect::Clipboard(case) = effect {
                 if let Some(text) = case.clipboard {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.into()));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        gpui::ClipboardItem::new_string(text.into()),
+                    );
                 }
             } else {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string("paste payload".into()));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    gpui::ClipboardItem::new_string("paste payload".into()),
+                );
             }
         });
         vcx.run_until_parked();
@@ -2075,7 +2081,10 @@ mod tests {
         }
         vcx.run_until_parked();
 
-        let copied = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
+        let copied = vcx.update(|_, cx| {
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text())
+        });
         match effect {
             TestShortcutEffect::Clipboard(case) => {
                 assert_eq!(

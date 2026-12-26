@@ -132,7 +132,10 @@ pub fn copy_message_button(id: &str, text: &str, palette: ThemePalette) -> AnyEl
                 .color(rgb(palette.text).opacity(0.8))
                 .tooltip(t!("ai.copy"))
                 .on_click(move |_, window, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(content.clone()));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        ClipboardItem::new_string(content.clone()),
+                    );
                     window.notify_operation(
                         "copy-ai-message",
                         NyaNotificationKind::Success,

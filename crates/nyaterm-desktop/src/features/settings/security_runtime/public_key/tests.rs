@@ -27,7 +27,12 @@ fn hosted<'a>(
         let workspace = cx.new(|_| Workspace);
         nya_root(workspace, window, cx)
     });
-    cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into())));
+    cx.update(|_, cx| {
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string("unchanged".into()),
+        )
+    });
     (app, cx)
 }
 
@@ -67,7 +72,10 @@ fn pkcs8_copy_prompt_is_masked_retries_and_copies_only_after_success(cx: &mut Te
             assert!(!prompt.busy);
             assert!(prompt.error.is_some());
             assert_eq!(
-                cx.read_from_clipboard().unwrap().text().unwrap(),
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
+                    .unwrap()
+                    .text()
+                    .unwrap(),
                 "unchanged"
             );
             app.finish_public_key_copy(
@@ -83,7 +91,10 @@ fn pkcs8_copy_prompt_is_masked_retries_and_copies_only_after_success(cx: &mut Te
     cx.run_until_parked();
     cx.update(|_, cx| {
         assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
             "sm2 public-fixture"
         )
     });
@@ -139,7 +150,10 @@ fn cancelled_locked_or_superseded_copy_cannot_change_clipboard(cx: &mut TestAppC
     cx.run_until_parked();
     cx.update(|_, cx| {
         assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
             "unchanged"
         )
     });

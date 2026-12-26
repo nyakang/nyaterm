@@ -683,7 +683,10 @@ mod tests {
         for text in ["100001", "999999", "5678945656465645", "0000000", "1.5"] {
             cx.update(|window, cx| {
                 window.dispatch_action(Box::new(SelectAll), cx);
-                cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    ClipboardItem::new_string(text.into()),
+                );
                 window.dispatch_action(Box::new(Paste), cx);
             });
             cx.run_until_parked();

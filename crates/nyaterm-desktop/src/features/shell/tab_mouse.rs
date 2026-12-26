@@ -232,7 +232,10 @@ fn session_tab_hover_card_row(
                     .tooltip(tooltip)
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
-                        cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+                        cx.write_clipboard(
+                            gpui::ClipboardKind::Standard,
+                            ClipboardItem::new_string(value.clone()),
+                        );
                         window.notify_operation(
                             "copy-tab-detail",
                             NyaNotificationKind::Success,
@@ -302,9 +305,10 @@ impl Render for SessionTabTooltip {
                             .child(mono_icon("icons/copy.svg", rgb(0x8f98aa).into(), 11.))
                             .on_click(cx.listener(move |_, _, window, cx| {
                                 cx.stop_propagation();
-                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                    copy_value.clone(),
-                                ));
+                                cx.write_clipboard(
+                                    gpui::ClipboardKind::Standard,
+                                    ClipboardItem::new_string(copy_value.clone()),
+                                );
                                 window.notify_operation(
                                     "copy-tab-detail",
                                     NyaNotificationKind::Success,

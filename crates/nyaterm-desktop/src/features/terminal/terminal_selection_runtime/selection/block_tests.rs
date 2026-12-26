@@ -129,7 +129,8 @@ fn block_canvas_click_bubbles_release_and_keeps_stationary_alt_link_menu(cx: &mu
             let selected = app.selected_terminal_text().unwrap();
             assert_eq!(selected, "2.0.2.10\n2.0.2.11");
             assert_eq!(
-                cx.read_from_clipboard().and_then(|item| item.text()),
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
+                    .and_then(|item| item.text()),
                 Some(selected)
             );
         })
@@ -266,7 +267,7 @@ fn block_drag_latches_mode_copies_on_release_and_shift_extends_the_block() {
             cx,
         );
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("irst\necon\nhird")
@@ -448,12 +449,15 @@ fn block_scroll_rehit_preserves_anchor_columns_and_mode() {
             cx,
         );
         assert!(app.terminal.selection.autoscroll.is_some());
-        cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string("unchanged".into()),
+        );
         app.cancel_terminal_selection_drag(cx);
         assert!(app.terminal.selection.autoscroll.is_none());
         assert!(app.terminal.selection.block_gesture.is_none());
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("unchanged")

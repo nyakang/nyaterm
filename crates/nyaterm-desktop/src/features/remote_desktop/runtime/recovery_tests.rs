@@ -686,7 +686,7 @@ fn copy_error_button_copies_guidance_and_protocol_reason() {
     cx.run_until_parked();
     cx.update(|_, cx| {
         let copied = cx
-            .read_from_clipboard()
+            .read_clipboard(gpui::ClipboardKind::Standard)
             .and_then(|item| item.text())
             .unwrap();
         assert!(

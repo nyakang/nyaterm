@@ -1418,7 +1418,10 @@ mod tests {
                 "/中文 folder"
             );
             assert!(app.read(cx).transfer.browser_view().search.is_empty());
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string("/pasted path".to_string()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string("/pasted path".to_string()),
+            );
         });
         vcx.dispatch_action(nyaterm_ui::NyaSelectAll);
         vcx.dispatch_action(nyaterm_ui::NyaPaste);

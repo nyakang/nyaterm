@@ -31,7 +31,7 @@ impl NyaTermApp {
         {
             return;
         }
-        let clipboard = cx.read_from_clipboard();
+        let clipboard = cx.read_clipboard(gpui::ClipboardKind::Standard);
         let entries = clipboard
             .as_ref()
             .map(|item| item.entries())
@@ -225,7 +225,10 @@ impl NyaTermApp {
         if !self.security.screen_locked()
             && let Some(text) = self.multi_line_paste_text(cx)
         {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string(text),
+            );
         }
     }
 

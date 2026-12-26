@@ -708,7 +708,7 @@ impl NyaTermApp {
     }
     pub(super) fn android_paste(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(text) = cx
-            .read_from_clipboard()
+            .read_clipboard(gpui::ClipboardKind::Standard)
             .and_then(|item| item.text())
             .filter(|text| !text.is_empty())
         else {

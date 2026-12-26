@@ -1317,9 +1317,10 @@ impl PluginPanel {
                                     let value = this.output.read(cx).value(cx);
                                     let copied = !value.is_empty();
                                     if copied {
-                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                            value,
-                                        ));
+                                        cx.write_clipboard(
+                                            gpui::ClipboardKind::Standard,
+                                            gpui::ClipboardItem::new_string(value),
+                                        );
                                     }
                                     window.notify_operation(
                                         "copy-plugin-result",

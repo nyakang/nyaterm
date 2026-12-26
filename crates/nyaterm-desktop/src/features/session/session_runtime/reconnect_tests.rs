@@ -382,7 +382,7 @@ fn reconnect_details_leave_painted_history_in_small_split_panes() {
         visual.run_until_parked();
         visual.update(|_, cx| {
             assert!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .unwrap()
                     .contains("retained split history")

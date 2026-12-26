@@ -686,7 +686,12 @@ fn saved_connection_password_supports_typing_paste_clear_and_locked_delete(
             &app.read(cx).connection_state.editor_fields()[&ConnectionEditorField::Password];
         input.read(cx).component_focus_handle(cx).is_focused(window)
     }));
-    vcx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(" pasted ".into())));
+    vcx.update(|_, cx| {
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            gpui::ClipboardItem::new_string(" pasted ".into()),
+        )
+    });
     vcx.simulate_keystrokes("secondary-a secondary-v");
     draw_editor(&app, vcx);
     assert!(vcx.update(|_, cx| {
@@ -793,7 +798,10 @@ fn draft_password_eye_does_not_unlock_stored_secrets(cx: &mut TestAppContext) {
                 let input = &app.read(cx).connection_state.editor_fields()
                     [&ConnectionEditorField::Password];
                 window.focus(&input.read(cx).component_focus_handle(cx), cx);
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(" new draft ".into()));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    gpui::ClipboardItem::new_string(" new draft ".into()),
+                );
             });
             vcx.simulate_keystrokes("secondary-v");
             draw_editor(&app, vcx);
@@ -979,7 +987,10 @@ fn account_password_input_rejects_typing_and_paste_and_unlink_restores_editing(
             let input =
                 &app.read(cx).connection_state.editor_fields()[&ConnectionEditorField::Password];
             window.focus(&input.read(cx).component_focus_handle(cx), cx);
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string("paste".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string("paste".into()),
+            );
         });
         draw_editor(&app, vcx);
         vcx.simulate_keystrokes("secondary-a x secondary-v backspace delete");
@@ -2998,7 +3009,10 @@ fn android_numeric_fields_accept_integer_bounds_and_apply_their_steps(cx: &mut T
             },
         ] {
             vcx.update(|_, cx| {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(invalid));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    gpui::ClipboardItem::new_string(invalid),
+                );
             });
             vcx.simulate_keystrokes("secondary-a secondary-v");
             vcx.run_until_parked();
