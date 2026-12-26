@@ -573,7 +573,7 @@ impl NyaTermApp {
         let content = match mode {
             StartWorkspaceMode::Workbench => self.workbench_workspace_state(cx).into_any_element(),
             StartWorkspaceMode::Assets => self.asset_workspace_state(cx),
-            StartWorkspaceMode::Monitoring => self.monitoring_workspace_tab_state(cx),
+            StartWorkspaceMode::Monitoring => self.monitoring_empty_workspace_state(cx),
         };
         let palette = self.theme_palette();
         // Asset controls and text use the application palette, including their background.
