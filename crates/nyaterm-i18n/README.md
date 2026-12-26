@@ -1,6 +1,6 @@
 # nyaterm-i18n
 
-Owns NyaTerm's seven translation catalogs, legacy locale aliases, stable
+Owns NyaTerm's translation catalogs, legacy locale aliases, stable
 picker ordering and one-time preload. It has no workspace or GPUI dependencies.
 
 ## Ownership
@@ -16,7 +16,7 @@ picker ordering and one-time preload. It has no workspace or GPUI dependencies.
 | `tests/source_keys.rs` | Literal translation references across all workspace consumers of this crate |
 
 The picker order is English, 简体中文, 繁體中文, 日本語, 한국어, Français,
-Português (Brasil). The `catalogs!` invocation in `src/catalog.rs` is the only
+Português (Brasil), Русский. The `catalogs!` invocation in `src/catalog.rs` is the only
 language list to maintain; it also generates test fixtures and rustc file tracking.
 
 ## Runtime integration
@@ -33,7 +33,7 @@ component labels and owns language-setting persistence.
 
 ## Maintaining translations
 
-Add copy to the existing feature namespace in all seven catalogs. Keep keys
+Add copy to the existing feature namespace in all catalogs. Keep keys
 stable and use `%{name}` interpolation with identical placeholder names in every
 language. UI catalogs use exactly one typographic ellipsis `…` (U+2026), at the
 end of the value except for the small inline allowlist in `src/tests.rs`; do not
