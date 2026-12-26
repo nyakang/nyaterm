@@ -512,8 +512,190 @@ fn connections_search_bar(
         .border_color(rgb(palette.border))
         .bg(chrome.transparent_section_header)
         .child(div().flex_1().min_w_0().children(compact_search))
-        // Count lives in PanelHeader (Tauri).
-        .children(snapshot.key.toolbar_layout().visible(nyaterm_core::models::settings::action_layout::ActionSurface::ConnectionsToolbar.catalog()).into_iter().filter_map(|id| buttons.remove(id)))
+        .children(
+            snapshot
+                .key
+                .toolbar_layout()
+                .toolbar_ordered(
+                    nyaterm_core::models::settings::action_layout::ActionSurface::ConnectionsToolbar
+                        .catalog(),
+                )
+                .into_iter()
+                .filter(|id| snapshot.key.toolbar_layout().is_visible(id))
+                .filter_map(|id| buttons.remove(id)),
+        )
         .child(more_menu)
         .children(expanded_search)
+}
+
+impl ConnectionPanel {
+    /// Title-bar actions are rendered by the panel entity so they keep using
+    /// the same typed dispatch path as the lower toolbar.
+    pub fn header_actions(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(snapshot) = self.snapshot() else {
+            return div().into_any_element();
+        };
+        let layout = snapshot.key.toolbar_layout();
+        let catalog =
+            nyaterm_core::models::settings::action_layout::ActionSurface::ConnectionsToolbar
+                .catalog();
+        let (pinned, overflow) =
+            layout.header_toolbar(catalog, connection_header_capacity(snapshot.chrome));
+        let palette = snapshot.chrome.palette;
+        let metrics = snapshot.chrome.metrics;
+        let sort_mode = snapshot.sort_mode;
+        let sort_label = match sort_mode {
+            ConnectionSortMode::Default => "icons/conn/sort.svg",
+            ConnectionSortMode::NameAsc | ConnectionSortMode::NameDesc => {
+                "icons/conn/sort-alpha.svg"
+            }
+        };
+        let sort_tint = (sort_mode != ConnectionSortMode::Default).then_some(palette.primary);
+        let mut buttons = std::collections::BTreeMap::new();
+        buttons.insert(
+            "sort",
+            nyaterm_ui::presentation::panel_header_icon_button_with_metrics(
+                palette,
+                "connections-header-sort",
+                sort_label,
+                rust_i18n::t!(match sort_mode {
+                    ConnectionSortMode::Default => "savedConnections.sortDefault",
+                    ConnectionSortMode::NameAsc => "savedConnections.sortNameAsc",
+                    ConnectionSortMode::NameDesc => "savedConnections.sortNameDesc",
+                }),
+                Some(sort_tint.unwrap_or(palette.text_muted)),
+                true,
+                metrics,
+                cx.listener(|panel, _, _, cx| panel.dispatch(A::CycleSort, None, cx)),
+            )
+            .into_any_element(),
+        );
+        buttons.insert(
+            "temporary_ssh",
+            nyaterm_ui::presentation::panel_header_icon_button_with_metrics(
+                palette,
+                "connections-header-temporary-ssh",
+                "icons/conn/flash.svg",
+                t!("temporarySsh.title"),
+                None,
+                true,
+                metrics,
+                cx.listener(|panel, _, window, cx| {
+                    panel.dispatch(A::TemporarySsh, Some(window), cx)
+                }),
+            )
+            .into_any_element(),
+        );
+        buttons.insert(
+            "new_folder",
+            nyaterm_ui::presentation::panel_header_icon_button_with_metrics(
+                palette,
+                "connections-header-new-group",
+                "icons/fe/new-folder.svg",
+                t!("savedConnections.newFolder"),
+                None,
+                true,
+                metrics,
+                cx.listener(|panel, _, window, cx| panel.dispatch(A::NewGroup, Some(window), cx)),
+            )
+            .into_any_element(),
+        );
+        buttons.insert(
+            "new_connection",
+            nyaterm_ui::presentation::panel_header_icon_button_with_metrics(
+                palette,
+                "connections-header-new",
+                "icons/conn/add.svg",
+                t!("savedConnections.newConnection"),
+                None,
+                true,
+                metrics,
+                cx.listener(|panel, _, window, cx| {
+                    panel.dispatch(A::NewConnection, Some(window), cx)
+                }),
+            )
+            .into_any_element(),
+        );
+        let mut actions = div().flex().items_center().gap_1().flex_none();
+        for id in pinned {
+            if let Some(button) = buttons.remove(id) {
+                actions = actions.child(button);
+            }
+        }
+        if !overflow.is_empty() {
+            let owner = cx.weak_entity();
+            let overflow = overflow.into_iter().map(str::to_owned).collect::<Vec<_>>();
+            actions = actions.child(
+                NyaDropdownMenu::new("connections-header-more")
+                    .icon("icons/conn/more.svg")
+                    .icon_size(px(14.))
+                    .tooltip(t!("common.more"))
+                    .items_dynamic(move |_, cx| {
+                        owner
+                            .update(cx, |panel, cx| {
+                                connection_header_overflow_items(panel, &overflow, cx)
+                            })
+                            .unwrap_or_default()
+                    }),
+            );
+        }
+        actions.into_any_element()
+    }
+}
+
+fn connection_header_capacity(chrome: super::super::ConnectionChrome) -> usize {
+    let slot = chrome.metrics.panel_action_size() + 4.;
+    ((chrome.panel_width - 116.).max(0.) / slot).floor().min(4.) as usize
+}
+
+fn connection_header_overflow_items(
+    panel: &ConnectionPanel,
+    ids: &[String],
+    cx: &mut Context<ConnectionPanel>,
+) -> Vec<nyaterm_ui::NyaMenuItem> {
+    let mut items: Vec<_> = ids
+        .iter()
+        .filter_map(|id| {
+            let (label, icon) = match id.as_str() {
+                "sort" => (
+                    match panel.snapshot()?.sort_mode {
+                        ConnectionSortMode::Default => t!("savedConnections.sortDefault"),
+                        ConnectionSortMode::NameAsc => t!("savedConnections.sortNameAsc"),
+                        ConnectionSortMode::NameDesc => t!("savedConnections.sortNameDesc"),
+                    },
+                    "icons/conn/sort.svg",
+                ),
+                "temporary_ssh" => (t!("temporarySsh.title"), "icons/conn/flash.svg"),
+                "new_folder" => (t!("savedConnections.newFolder"), "icons/fe/new-folder.svg"),
+                "new_connection" => (t!("savedConnections.newConnection"), "icons/conn/add.svg"),
+                _ => return None,
+            };
+            let action_id = id.clone();
+            Some(
+                nyaterm_ui::NyaMenuItem::action(label)
+                    .icon(icon)
+                    .on_click(cx.listener(move |panel, _, window, cx| {
+                        let action = match action_id.as_str() {
+                            "sort" => A::CycleSort,
+                            "temporary_ssh" => A::TemporarySsh,
+                            "new_folder" => A::NewGroup,
+                            "new_connection" => A::NewConnection,
+                            _ => return,
+                        };
+                        panel.dispatch(action, Some(window), cx)
+                    })),
+            )
+        })
+        .collect();
+    if !items.is_empty() {
+        items.push(nyaterm_ui::NyaMenuItem::separator());
+    }
+    items.push(
+        nyaterm_ui::NyaMenuItem::action(t!("settings.customizeActions"))
+            .icon("icons/settings.svg")
+            .on_click(cx.listener(|panel, _, window, cx| {
+                panel.dispatch(A::CustomizeToolbar, Some(window), cx)
+            })),
+    );
+    items
 }

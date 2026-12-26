@@ -33,6 +33,7 @@ pub struct ConnectionChrome {
     pub palette: ThemePalette,
     pub transparent_surface: Rgba,
     pub transparent_section_header: Rgba,
+    pub panel_width: f32,
 }
 
 /// What has to differ before the panel is worth rebuilding.

@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 pub struct ActionLayout {
     #[serde(default)]
     pub order: Vec<String>,
+    /// Actions assigned to the side-panel title bar.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub header: Vec<String>,
     #[serde(default)]
     pub hidden: Vec<String>,
     /// Retain extensions written by versions with additional presentation options.
@@ -42,6 +45,31 @@ impl ActionLayout {
             .collect()
     }
 
+    pub fn header_ordered<'a>(&self, catalog: &'a [&'a str]) -> Vec<&'a str> {
+        self.ordered_from(&self.header, catalog)
+    }
+
+    /// Actions assigned to the lower toolbar. A malformed setting that lists an
+    /// action in both regions gives the title bar precedence.
+    pub fn toolbar_ordered<'a>(&self, catalog: &'a [&'a str]) -> Vec<&'a str> {
+        self.ordered(catalog)
+            .into_iter()
+            .filter(|id| !self.header.iter().any(|header| header == *id))
+            .collect()
+    }
+
+    fn ordered_from<'a>(&self, source: &[String], catalog: &'a [&'a str]) -> Vec<&'a str> {
+        let mut result = Vec::with_capacity(catalog.len());
+        for id in source.iter().map(String::as_str) {
+            if let Some(known) = catalog.iter().copied().find(|known| *known == id)
+                && !result.contains(&known)
+            {
+                result.push(known);
+            }
+        }
+        result
+    }
+
     pub fn is_visible(&self, id: &str) -> bool {
         !self.hidden.iter().any(|hidden| hidden == id)
     }
@@ -63,7 +91,29 @@ impl ActionLayout {
         catalog: &'a [&'a str],
         capacity: usize,
     ) -> (Vec<&'a str>, Vec<&'a str>) {
-        let ordered = self.ordered(catalog);
+        let ordered = self.toolbar_ordered(catalog);
+        let pinned: Vec<_> = ordered
+            .iter()
+            .copied()
+            .filter(|id| self.is_visible(id))
+            .take(capacity)
+            .collect();
+        let overflow = ordered
+            .into_iter()
+            .filter(|id| !pinned.contains(id))
+            .collect();
+        (pinned, overflow)
+    }
+
+    /// Split title-bar actions into direct buttons and its overflow menu.
+    /// Hidden actions remain available through overflow, matching the existing
+    /// toolbar behavior.
+    pub fn header_toolbar<'a>(
+        &self,
+        catalog: &'a [&'a str],
+        capacity: usize,
+    ) -> (Vec<&'a str>, Vec<&'a str>) {
+        let ordered = self.header_ordered(catalog);
         let pinned: Vec<_> = ordered
             .iter()
             .copied()
@@ -79,59 +129,49 @@ impl ActionLayout {
 
     pub fn is_default_for(&self, catalog: &[&str]) -> bool {
         self.ordered(catalog) == catalog
+            && self.header_ordered(catalog).is_empty()
             && !catalog
                 .iter()
                 .any(|id| self.hidden.iter().any(|hidden| hidden == id))
     }
 
     pub fn move_to(&mut self, catalog: &[&str], id: &str, target_index: usize) -> bool {
-        let mut ordered = self.ordered(catalog);
-        let Some(from_index) = ordered.iter().position(|known| *known == id) else {
-            return false;
-        };
-        if ordered.is_empty() {
-            return false;
-        }
-        let to_index = target_index.min(ordered.len() - 1);
-        if from_index == to_index {
-            return false;
-        }
-        let moved = ordered.remove(from_index);
-        ordered.insert(to_index, moved);
+        self.move_to_region(catalog, id, target_index, ActionRegion::Toolbar)
+    }
 
-        for known in catalog {
-            if !self.order.iter().any(|item| item == known) {
-                self.order.push((*known).into());
-            }
+    pub fn move_to_region(
+        &mut self,
+        catalog: &[&str],
+        id: &str,
+        target_index: usize,
+        region: ActionRegion,
+    ) -> bool {
+        if !catalog.contains(&id) {
+            return false;
         }
-        let mut seen_known = Vec::with_capacity(catalog.len());
-        self.order.retain(|item| {
-            if catalog.contains(&item.as_str()) {
-                if seen_known.contains(&item.as_str()) {
-                    false
-                } else if let Some(canonical) = catalog
-                    .iter()
-                    .copied()
-                    .find(|known| *known == item.as_str())
+        let (target, other) = match region {
+            ActionRegion::Toolbar => (&mut self.order, &mut self.header),
+            ActionRegion::Header => (&mut self.header, &mut self.order),
+        };
+        if region == ActionRegion::Toolbar {
+            for known in catalog {
+                if !target.iter().any(|item| item == known)
+                    && !other.iter().any(|item| item == known)
                 {
-                    seen_known.push(canonical);
-                    true
-                } else {
-                    true
+                    target.push((*known).to_owned());
                 }
-            } else {
-                true
-            }
-        });
-        let mut ordered_iter = ordered.into_iter();
-        for item in &mut self.order {
-            if catalog.contains(&item.as_str())
-                && let Some(next_known) = ordered_iter.next()
-            {
-                *item = next_known.into();
             }
         }
-        true
+        let was_in_target = target.iter().any(|item| item == id);
+        let was_in_other = other.iter().any(|item| item == id);
+        let moved_regions = !was_in_target || was_in_other;
+        if !was_in_target && !was_in_other {
+            target.push(id.to_owned());
+        } else if was_in_other {
+            other.retain(|item| item != id);
+            target.push(id.to_owned());
+        }
+        reorder_known(target, catalog, id, target_index) || moved_regions
     }
 
     pub fn move_relative(&mut self, catalog: &[&str], id: &str, down: bool) -> bool {
@@ -165,8 +205,55 @@ impl ActionLayout {
 
     pub fn reset_known(&mut self, catalog: &[&str]) {
         self.order.retain(|id| !catalog.contains(&id.as_str()));
+        self.header.retain(|id| !catalog.contains(&id.as_str()));
         self.hidden.retain(|id| !catalog.contains(&id.as_str()));
     }
+}
+
+fn reorder_known(list: &mut Vec<String>, catalog: &[&str], id: &str, target_index: usize) -> bool {
+    let mut seen = Vec::new();
+    list.retain(|item| {
+        if catalog.contains(&item.as_str()) {
+            if seen.contains(item) {
+                false
+            } else {
+                seen.push(item.clone());
+                true
+            }
+        } else {
+            true
+        }
+    });
+    let mut ordered = Vec::new();
+    for item in list.iter() {
+        if catalog.contains(&item.as_str()) && !ordered.contains(item) {
+            ordered.push(item.clone());
+        }
+    }
+    let Some(from_index) = ordered.iter().position(|item| item == id) else {
+        return false;
+    };
+    let to_index = target_index.min(ordered.len().saturating_sub(1));
+    if from_index == to_index {
+        return false;
+    }
+    let moved = ordered.remove(from_index);
+    ordered.insert(to_index, moved);
+    let mut ordered_iter = ordered.into_iter();
+    for item in list {
+        if catalog.contains(&item.as_str()) {
+            *item = ordered_iter
+                .next()
+                .expect("known action order length matches");
+        }
+    }
+    true
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionRegion {
+    Toolbar,
+    Header,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -264,7 +351,7 @@ impl ActionLayouts {
 
 #[cfg(test)]
 mod tests {
-    use super::{ActionLayout, ActionLayouts, ActionSurface};
+    use super::{ActionLayout, ActionLayouts, ActionRegion, ActionSurface};
     use serde_json::json;
 
     #[test]
@@ -312,6 +399,42 @@ mod tests {
     }
 
     #[test]
+    fn header_actions_are_separate_from_the_lower_toolbar() {
+        let mut layout = ActionLayout::default();
+        let catalog = ["new", "upload", "refresh"];
+        assert!(layout.move_to_region(&catalog, "upload", 0, ActionRegion::Header));
+        assert_eq!(layout.header_toolbar(&catalog, 1), (vec!["upload"], vec![]));
+        assert_eq!(
+            layout.toolbar(&catalog, 10),
+            (vec!["new", "refresh"], vec![])
+        );
+        assert!(layout.move_to_region(&catalog, "upload", 1, ActionRegion::Toolbar));
+        assert!(layout.header_ordered(&catalog).is_empty());
+        assert_eq!(
+            layout.toolbar_ordered(&catalog),
+            ["new", "upload", "refresh"]
+        );
+    }
+
+    #[test]
+    fn header_preferences_preserve_unknown_ids() {
+        let raw = json!({
+            "connections_toolbar": {
+                "order": ["sort", "future"],
+                "hidden": ["future"],
+                "header": ["temporary_ssh", "future_header"]
+            }
+        });
+        let layouts: ActionLayouts = serde_json::from_value(raw).unwrap();
+        let layout = &layouts.connections_toolbar;
+        assert_eq!(
+            layout.header_ordered(ActionSurface::ConnectionsToolbar.catalog()),
+            ["temporary_ssh"]
+        );
+        assert_eq!(layout.header, ["temporary_ssh", "future_header"]);
+    }
+
+    #[test]
     fn saved_terminal_layouts_gain_encoding_without_rewriting_unknown_preferences() {
         let raw = json!({"terminal_menu":{"order":["local_mode","future"],"hidden":["ai","future"],"future_option":true}});
         let layouts: ActionLayouts = serde_json::from_value(raw.clone()).unwrap();
@@ -330,8 +453,19 @@ mod tests {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LayoutEdit {
-    Visibility { id: String, visible: bool },
-    Move { id: String, index: usize },
+    Visibility {
+        id: String,
+        visible: bool,
+    },
+    Move {
+        id: String,
+        index: usize,
+    },
+    MoveTo {
+        id: String,
+        index: usize,
+        region: ActionRegion,
+    },
     Reset,
 }
 
@@ -343,6 +477,9 @@ impl ActionLayouts {
                 layout.set_visible(surface.catalog(), &id, visible)
             }
             LayoutEdit::Move { id, index } => layout.move_to(surface.catalog(), &id, index),
+            LayoutEdit::MoveTo { id, index, region } => {
+                layout.move_to_region(surface.catalog(), &id, index, region)
+            }
             LayoutEdit::Reset => {
                 if layout.is_default_for(surface.catalog()) {
                     return false;

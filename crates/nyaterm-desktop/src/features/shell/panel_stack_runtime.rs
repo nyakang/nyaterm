@@ -1170,9 +1170,6 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let count = match panel {
-            NavItem::Connections if !self.connection_state.connections().is_empty() => {
-                Some(self.connection_state.connections().len())
-            }
             NavItem::Tunnels => Some(match self.connection_state.network_active_tab() {
                 NetworkTab::Tunnels => self.tunnel_state.tunnels().len(),
                 NetworkTab::Proxies => self.tunnel_state.proxies().len(),
@@ -1197,6 +1194,11 @@ impl NyaTermApp {
             );
         }
         match panel {
+            NavItem::Connections => Some(
+                self.connection_panel
+                    .update(cx, |panel, cx| panel.header_actions(cx))
+                    .into_any_element(),
+            ),
             NavItem::Plugins => Some(
                 self.plugins
                     .panel
@@ -1212,6 +1214,7 @@ impl NyaTermApp {
                 });
                 can_browse.then(|| {
                     let palette = self.theme_palette();
+                    let browser_actions = self.transfer_browser_header_actions(cx);
                     let sudo = self.session.active_id().and_then(|session| {
                         let status = self.file_sudo_status(session);
                         (self.file_sudo_available(session) || status.is_sudo()).then(|| {
@@ -1241,6 +1244,7 @@ impl NyaTermApp {
                         .flex()
                         .items_center()
                         .gap_1()
+                        .children(browser_actions)
                         .children(sudo)
                         .child(header_svg_icon_button(
                             self.effective_ui_metrics(),
