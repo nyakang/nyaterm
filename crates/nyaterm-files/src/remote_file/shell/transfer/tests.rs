@@ -225,11 +225,10 @@ async fn real_ssh_streams_report_partial_bytes_and_failed_download_keeps_existin
             "file-test",
         )
         .unwrap();
-        let config = Arc::new(russh::server::Config {
-            keys: vec![key],
-            auth_rejection_time: Duration::ZERO,
-            ..Default::default()
-        });
+        let mut config = russh::server::Config::default();
+        config.keys = vec![key];
+        config.auth_rejection_time = Duration::ZERO;
+        let config = Arc::new(config);
         let uploaded = Arc::new(Mutex::new(Vec::new()));
         let server_uploaded = uploaded.clone();
         let commands = Arc::new(Mutex::new(Vec::new()));

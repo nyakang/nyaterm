@@ -256,6 +256,7 @@ impl TerminalSurface {
         };
         let (x, y) = match event.delta {
             ScrollDelta::Lines(delta) => (delta.x * self.cell_width * 3.0, delta.y),
+            ScrollDelta::Pages(delta) => (delta.x * self.cell_width * 3.0, delta.y),
             ScrollDelta::Pixels(delta) => (
                 f32::from(delta.x),
                 f32::from(delta.y) / self.cell_height.max(1.0),

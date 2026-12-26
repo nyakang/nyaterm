@@ -73,12 +73,11 @@ pub(super) async fn connect() -> Connection {
             "tmux-test",
         )
         .unwrap();
-        let config = Arc::new(server::Config {
-            keys: vec![key],
-            auth_rejection_time: Duration::ZERO,
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key];
+        config.auth_rejection_time = Duration::ZERO;
+        config.auth_rejection_time_initial = Some(Duration::ZERO);
+        let config = Arc::new(config);
         let _ = server::run_stream(config, socket, Peer(Some(tx)))
             .await
             .unwrap()

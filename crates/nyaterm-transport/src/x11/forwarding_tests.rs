@@ -61,10 +61,11 @@ impl Connection {
         let (sender, incoming) = mpsc::unbounded_channel();
         let (server, client) = tokio::join!(
             server::run_stream(
-                Arc::new(server::Config {
-                    keys: vec![key],
-                    ..Default::default()
-                }),
+                {
+                    let mut config = server::Config::default();
+                    config.keys = vec![key];
+                    Arc::new(config)
+                },
                 server_stream,
                 Peer,
             ),

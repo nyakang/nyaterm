@@ -112,14 +112,13 @@ async fn server(gate: Arc<Gate>) -> (SshSessionConfig, tokio::task::JoinHandle<(
     .unwrap();
     let task = tokio::spawn(async move {
         let mut peers = tokio::task::JoinSet::new();
-        let config = Arc::new(server::Config {
-            keys: vec![key],
-            auth_rejection_time: Duration::ZERO,
-            // Exercise callback-only handling even when one unread message
-            // would backpressure the session before its next request.
-            channel_buffer_size: 1,
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key];
+        config.auth_rejection_time = Duration::ZERO;
+        // Exercise callback-only handling even when one unread message
+        // would backpressure the session before its next request.
+        config.channel_buffer_size = 1;
+        let config = Arc::new(config);
         loop {
             let (socket, _) = listener.accept().await.unwrap();
             let config = config.clone();

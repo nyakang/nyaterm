@@ -140,22 +140,21 @@ impl TestServer {
         let port = listener.local_addr().unwrap().port();
         let observations = Arc::new(Observations::default());
         let peer_observations = Arc::clone(&observations);
-        let config = Arc::new(server::Config {
-            keys: vec![
-                russh::keys::PrivateKey::new(
-                    KeypairData::Ed25519(Ed25519Keypair::from_seed(&[17; 32])),
-                    "handshake-test",
-                )
-                .unwrap(),
-            ],
-            preferred: Preferred {
-                kex: Cow::Owned(algorithms),
-                ..Default::default()
-            },
-            auth_rejection_time: Duration::ZERO,
-            auth_rejection_time_initial: Some(Duration::ZERO),
+        let mut config = server::Config::default();
+        config.keys = vec![
+            russh::keys::PrivateKey::new(
+                KeypairData::Ed25519(Ed25519Keypair::from_seed(&[17; 32])),
+                "handshake-test",
+            )
+            .unwrap(),
+        ];
+        config.preferred = Preferred {
+            kex: Cow::Owned(algorithms),
             ..Default::default()
-        });
+        };
+        config.auth_rejection_time = Duration::ZERO;
+        config.auth_rejection_time_initial = Some(Duration::ZERO);
+        let config = Arc::new(config);
         let task = tokio::spawn(async move {
             let mut sessions = JoinSet::new();
             loop {

@@ -869,6 +869,7 @@ impl NyaTermApp {
                         f32::from(delta.y) / line_height,
                     ),
                     ScrollDelta::Lines(delta) => (delta.x, delta.y),
+                    ScrollDelta::Pages(delta) => (delta.x, delta.y),
                 };
                 if (delta_x != 0.0 || delta_y != 0.0)
                     && this.send_remote_wheel(&scroll_id, event.position, delta_x, delta_y)

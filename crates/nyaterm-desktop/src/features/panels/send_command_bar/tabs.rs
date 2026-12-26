@@ -417,6 +417,7 @@ impl NyaTermApp {
                     .on_scroll(cx.listener(move |_, event: &ScrollEvent, _, cx| {
                         let (delta_x, delta_y) = match event.delta {
                             ScrollDelta::Lines(delta) => (delta.x * 32., delta.y * 32.),
+                            ScrollDelta::Pages(delta) => (delta.x * 32., delta.y * 32.),
                             ScrollDelta::Pixels(delta) => (f32::from(delta.x), f32::from(delta.y)),
                         };
                         let max_x = f32::from(scroll_for_wheel.max_offset().x).max(0.);

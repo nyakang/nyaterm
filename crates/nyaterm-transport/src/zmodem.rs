@@ -515,6 +515,7 @@ pub struct ZmodemTransfer {
     more: bool,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum TransferState {
     /// Waiting for the frontend to provide save path / file paths.
     WaitingForUser {

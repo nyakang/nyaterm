@@ -25,17 +25,16 @@ async fn shell_downloads_follow_regular_links_bound_growing_files_and_preserve_f
     let peer_commands = commands.clone();
     let prefix = Arc::new(Mutex::new(String::new()));
     let peer_prefix = prefix.clone();
-    let config = Arc::new(russh::server::Config {
-        keys: vec![
-            russh::keys::PrivateKey::new(
-                KeypairData::Ed25519(Ed25519Keypair::from_seed(&[12; 32])),
-                "download-test",
-            )
-            .unwrap(),
-        ],
-        auth_rejection_time: Duration::ZERO,
-        ..Default::default()
-    });
+    let mut config = russh::server::Config::default();
+    config.keys = vec![
+        russh::keys::PrivateKey::new(
+            KeypairData::Ed25519(Ed25519Keypair::from_seed(&[12; 32])),
+            "download-test",
+        )
+        .unwrap(),
+    ];
+    config.auth_rejection_time = Duration::ZERO;
+    let config = Arc::new(config);
     let server = tokio::spawn(async move {
         loop {
             let (socket, _) = listener.accept().await.unwrap();
