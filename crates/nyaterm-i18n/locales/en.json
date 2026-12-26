@@ -5131,6 +5131,7 @@
       "duplicateSession": "Duplicate Session",
       "duplicateSessionWithCommand": "Duplicate Session and Run Command",
       "lockScreen": "Lock Screen",
+      "browserFillCredentials": "Fill browser sign-in form",
       "manageSyncGroups": "Sync Groups",
       "multiplexSsh": "Reuse SSH Connection",
       "multiplexSshWithCommand": "Reuse SSH Connection and Run Command",
@@ -6641,6 +6642,15 @@
     "failureHint": "Test failed. Check the credentials, network and service availability, then try again."
   },
   "browser": {
+    "fillCredentials": "Fill sign-in",
+    "fillPending": "Filling…",
+    "fillNoForm": "No login form on this page",
+    "fillFailed": "Filling failed. Try again.",
+    "fillDisabledNoPage": "The page is not running yet",
+    "fillDisabledPageFailed": "The page failed to load",
+    "fillDisabledUnsupported": "This browser component cannot fill forms",
+    "fillDisabledNoCredentials": "The connection has no username and password",
+    "fillDisabledForeignOrigin": "This page is not the connection's saved address, so nothing was filled",
     "back": "Back",
     "forward": "Forward",
     "reload": "Reload",

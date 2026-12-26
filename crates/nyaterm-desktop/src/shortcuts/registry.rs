@@ -56,6 +56,7 @@ pub(crate) enum ShortcutId {
     UploadFile,
     DownloadFiles,
     CopySelectedConnections,
+    BrowserFillCredentials,
     LockScreen,
 }
 
@@ -110,6 +111,7 @@ impl ShortcutId {
             Self::UploadFile => "fileExplorer.upload",
             Self::DownloadFiles => "fileExplorer.downloadSelected",
             Self::CopySelectedConnections => "savedConnections.copySelected",
+            Self::BrowserFillCredentials => "browser.fillCredentials",
             Self::LockScreen => "special.lockScreen",
         }
     }
@@ -292,7 +294,7 @@ macro_rules! shortcut {
     };
 }
 
-pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 49] = [
+pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 50] = [
     shortcut!(
         TerminalCopy,
         Terminal,
@@ -820,6 +822,19 @@ pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 49] = [
         "meta+alt+c",
         Supported,
         "Duplicates selected saved connections without secrets."
+    ),
+    shortcut!(
+        BrowserFillCredentials,
+        View,
+        "settings.shortcutLabels.browserFillCredentials",
+        Workspace,
+        ShortcutKind::Direct,
+        // KeePassXC's global auto-type chord, so the habit carries over. Linux
+        // input methods may claim it for Unicode entry; the binding is editable.
+        "ctrl+shift+u",
+        "meta+shift+u",
+        Supported,
+        "Fills the browser page's login form with the connection's credentials."
     ),
     shortcut!(
         LockScreen,

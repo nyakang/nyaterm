@@ -5131,6 +5131,7 @@
       "duplicateSession": "Dupliquer la session",
       "duplicateSessionWithCommand": "Dupliquer la session et exécuter une commande",
       "lockScreen": "Verrouiller l'écran",
+      "browserFillCredentials": "Remplir le formulaire de connexion du navigateur",
       "manageSyncGroups": "Groupes de synchronisation",
       "multiplexSsh": "Réutiliser la connexion SSH",
       "multiplexSshWithCommand": "Réutiliser la connexion SSH et exécuter une commande",
@@ -6641,6 +6642,15 @@
     "failureHint": "Échec du test. Vérifiez les identifiants, le réseau et la disponibilité du service, puis réessayez."
   },
   "browser": {
+    "fillCredentials": "Remplir l'identifiant",
+    "fillPending": "Remplissage…",
+    "fillNoForm": "Aucun formulaire de connexion sur cette page",
+    "fillFailed": "Échec du remplissage. Réessayez.",
+    "fillDisabledNoPage": "La page n'est pas encore ouverte",
+    "fillDisabledPageFailed": "Le chargement de la page a échoué",
+    "fillDisabledUnsupported": "Ce composant de navigateur ne peut pas remplir de formulaire",
+    "fillDisabledNoCredentials": "La connexion n'a pas d'identifiant ni de mot de passe",
+    "fillDisabledForeignOrigin": "Cette page n'est pas l'adresse enregistrée de la connexion",
     "back": "Précédent",
     "forward": "Suivant",
     "reload": "Recharger",

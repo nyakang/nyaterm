@@ -5131,6 +5131,7 @@
       "duplicateSession": "Sessão duplicada",
       "duplicateSessionWithCommand": "Sessão duplicada e comando de execução",
       "lockScreen": "Tela de bloqueio",
+      "browserFillCredentials": "Preencher formulário de login do navegador",
       "manageSyncGroups": "Sincronizar grupos",
       "multiplexSsh": "Reutilizar conexão SSH",
       "multiplexSshWithCommand": "Reutilizar conexão SSH e executar comando",
@@ -6641,6 +6642,15 @@
     "failureHint": "Falha no teste. Verifique as credenciais, a rede e a disponibilidade do serviço e tente novamente."
   },
   "browser": {
+    "fillCredentials": "Preencher login",
+    "fillPending": "Preenchendo…",
+    "fillNoForm": "Nenhum formulário de login nesta página",
+    "fillFailed": "Falha ao preencher. Tente novamente.",
+    "fillDisabledNoPage": "A página ainda não está aberta",
+    "fillDisabledPageFailed": "Falha ao carregar a página",
+    "fillDisabledUnsupported": "Este componente de navegador não preenche formulários",
+    "fillDisabledNoCredentials": "A conexão não tem usuário e senha",
+    "fillDisabledForeignOrigin": "Esta página não é o endereço salvo da conexão",
     "back": "Voltar",
     "forward": "Avançar",
     "reload": "Recarregar",

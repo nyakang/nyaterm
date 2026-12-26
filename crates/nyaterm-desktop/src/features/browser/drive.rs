@@ -402,6 +402,7 @@ impl NyaTermApp {
                         tab.initialized = false;
                         tab.credentials_sent = false;
                         // A new helper advertises its own capabilities.
+                        tab.reset_login_fill();
                         tab.focus_release_supported = false;
                         tab.accelerator_policy_supported = false;
                         tab.accelerators_revision = u64::MAX;
