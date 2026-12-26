@@ -2093,6 +2093,7 @@ impl TerminalSurface {
         }
         let raw_lines = match event.delta {
             ScrollDelta::Lines(delta) => delta.y,
+            ScrollDelta::Pages(delta) => delta.y,
             ScrollDelta::Pixels(delta) => f32::from(delta.y) / self.cell_height.max(1.0),
         };
         if !app
