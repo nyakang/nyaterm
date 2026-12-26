@@ -187,13 +187,16 @@ fn shim_source(engine: &Path) -> Result<String, AgentError> {
 fn strip_windows_extended_prefix(path: &str) -> String {
     const UNC_PREFIX: &str = "\\\\?\\UNC\\";
     const EXTENDED_PREFIX: &str = "\\\\?\\";
+    let has_prefix = |prefix: &str| {
+        path.as_bytes()
+            .get(..prefix.len())
+            .is_some_and(|actual| actual.eq_ignore_ascii_case(prefix.as_bytes()))
+    };
 
-    if path.len() >= UNC_PREFIX.len() && path[..UNC_PREFIX.len()].eq_ignore_ascii_case(UNC_PREFIX) {
+    if has_prefix(UNC_PREFIX) {
         return format!("\\\\{}", &path[UNC_PREFIX.len()..]);
     }
-    if path.len() >= EXTENDED_PREFIX.len()
-        && path[..EXTENDED_PREFIX.len()].eq_ignore_ascii_case(EXTENDED_PREFIX)
-    {
+    if has_prefix(EXTENDED_PREFIX) {
         let rest = &path[EXTENDED_PREFIX.len()..];
         if rest.as_bytes().get(1) == Some(&b':')
             && matches!(rest.as_bytes().get(2).copied(), Some(b'\\' | b'/'))
@@ -330,6 +333,21 @@ mod tests {
         assert_eq!(
             strip_windows_extended_prefix(r"\\?\C:\Program Files\Codex\codex.exe"),
             r"C:\Program Files\Codex\codex.exe"
+        );
+    }
+
+    #[test]
+    fn windows_prefix_checks_preserve_unicode_directory_names() {
+        for path in [r"C:\工具\codex.exe", r"\\主机\共享\codex.exe"] {
+            assert_eq!(strip_windows_extended_prefix(path), path);
+        }
+        assert_eq!(
+            strip_windows_extended_prefix(r"\\?\C:\工具\codex.exe"),
+            r"C:\工具\codex.exe"
+        );
+        assert_eq!(
+            strip_windows_extended_prefix(r"\\?\unc\主机\共享\codex.exe"),
+            r"\\主机\共享\codex.exe"
         );
     }
 
