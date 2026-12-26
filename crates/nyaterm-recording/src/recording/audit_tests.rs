@@ -296,6 +296,29 @@ fn explicit_paths_rotate_with_input_and_append_counts_existing_bytes() {
 }
 
 #[test]
+fn size_rotation_splits_oversized_raw_payloads() {
+    let dir = TestTempDir::new("nyaterm-recording-size-payload");
+    let manager = RecordingManager::new();
+    let (context, mut profile) = profile(dir.path(), RecordingMode::Raw);
+    profile.rotation = RecordingRotationPolicy::Size { max_bytes: 8 };
+    let path = dir.join("payload.raw");
+    manager
+        .start_with_profile("audit", context, profile, Some(path.clone()))
+        .unwrap();
+    manager.write_raw_output("audit", b"0123456789abcdefghijkl");
+    manager.stop("audit").unwrap();
+
+    let segments = [
+        path.clone(),
+        append_numbered_suffix(path.clone(), 1),
+        append_numbered_suffix(path, 2),
+    ];
+    for segment in segments {
+        assert!(fs::metadata(segment).unwrap().len() <= 8);
+    }
+}
+
+#[test]
 fn daily_rotation_keeps_original_start_time_and_never_truncates_earlier_segment() {
     let dir = TestTempDir::new("nyaterm-recording-daily-rotation");
     let manager = RecordingManager::new();
@@ -439,7 +462,10 @@ fn queue_discontinuity_separates_partial_lines_and_resets_escape_state() {
     manager.report_dropped("audit", 8);
     manager.write_output("audit", "after\n");
     assert!(manager.stop_complete("audit").unwrap().error.is_some());
-    assert_eq!(fs::read_to_string(path).unwrap(), "before\nafter\n");
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        "before\nRecording gap: 8 bytes dropped\nafter\n"
+    );
 }
 
 #[test]
