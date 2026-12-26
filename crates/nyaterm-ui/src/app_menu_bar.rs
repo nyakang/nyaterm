@@ -588,7 +588,7 @@ mod tests {
             }
         }
         cx.update(gpui_kit::init);
-        let (root, cx) = cx.add_window_view(|_, cx| Fixture {
+        let (root, ref mut cx) = cx.add_window_view(|_, cx| Fixture {
             bar: NyaAppMenuBar::new(
                 [NyaAppMenu::new(
                     "file",
@@ -665,7 +665,7 @@ mod tests {
         cx.update(gpui_kit::init);
         let first_builds = Rc::new(Cell::new(0));
         let second_builds = Rc::new(Cell::new(0));
-        let (root, cx) = cx.add_window_view({
+        let (root, ref mut cx) = cx.add_window_view({
             let first_builds = first_builds.clone();
             let second_builds = second_builds.clone();
             move |window, cx| {
@@ -688,6 +688,7 @@ mod tests {
         let second = bar.read_with(cx, |bar, _| bar.menus[1].clone());
 
         first.update_in(cx, |entry, window, cx| entry.toggle(window, cx));
+        cx.run_until_parked_with_frame();
         cx.update(|window, cx| assert!(crate::nya_popup_menu_is_active(window, cx)));
         assert_eq!(bar.read_with(cx, |bar, _| bar.selected_index), Some(0));
         assert_eq!(first_builds.get(), 1);
@@ -703,6 +704,7 @@ mod tests {
 
         second.update_in(cx, |entry, window, cx| entry.toggle(window, cx));
         assert_eq!(bar.read_with(cx, |bar, _| bar.selected_index), None);
+        cx.run_until_parked_with_frame();
         cx.update(|window, cx| assert!(!crate::nya_popup_menu_is_active(window, cx)));
         second.update_in(cx, |entry, window, cx| entry.toggle(window, cx));
         assert_eq!(second_builds.get(), 2);
@@ -713,7 +715,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(gpui_kit::init);
-        let (root, cx) = cx.add_window_view(move |window, cx| {
+        let (root, ref mut cx) = cx.add_window_view(move |window, cx| {
             let original_focus = cx.focus_handle();
             original_focus.focus(window, cx);
             MenuBarFixture {
@@ -732,7 +734,6 @@ mod tests {
         });
         bar.update_in(cx, |bar, window, cx| bar.activate_menu(0, window, cx));
 
-        let cx: &mut VisualTestContext = cx;
         draw(cx);
         cx.simulate_keystrokes("right");
         draw(cx);
@@ -759,7 +760,7 @@ mod tests {
         cx.update(gpui_kit::init);
         let label = Rc::new(RefCell::new("File"));
         let item_label = Rc::new(RefCell::new("Open"));
-        let (root, cx) = cx.add_window_view({
+        let (root, ref mut cx) = cx.add_window_view({
             let label = label.clone();
             let item_label = item_label.clone();
             move |window, cx| {
@@ -804,7 +805,7 @@ mod tests {
     fn reopening_refreshes_item_presentation_state(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let enabled = Rc::new(Cell::new(false));
-        let (root, cx) = cx.add_window_view({
+        let (root, ref mut cx) = cx.add_window_view({
             let enabled = enabled.clone();
             move |window, cx| {
                 let original_focus = cx.focus_handle();
@@ -872,7 +873,7 @@ mod tests {
     fn dismiss_and_item_execution_close_the_bar_and_restore_focus(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let invoked = Rc::new(Cell::new(false));
-        let (root, cx) = cx.add_window_view({
+        let (root, ref mut cx) = cx.add_window_view({
             let invoked = invoked.clone();
             move |window, cx| {
                 let original_focus = cx.focus_handle();
@@ -902,7 +903,6 @@ mod tests {
         let entry = bar.read_with(cx, |bar, _| bar.menus[0].clone());
 
         entry.update_in(cx, |entry, window, cx| entry.toggle(window, cx));
-        let cx: &mut VisualTestContext = cx;
         draw(cx);
         let popup = entry.read_with(cx, |entry, _| entry.popup_menu.clone().unwrap());
         popup.update(cx, |_, cx| cx.emit(DismissEvent));
@@ -927,7 +927,7 @@ mod tests {
     fn an_open_menu_owns_the_pointer_over_the_deferred_resize_handles(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let divider_hovered = Rc::new(Cell::new(false));
-        let (root, cx) = cx.add_window_view({
+        let (root, ref mut cx) = cx.add_window_view({
             let divider_hovered = divider_hovered.clone();
             move |window, cx| {
                 let original_focus = cx.focus_handle();
@@ -952,7 +952,6 @@ mod tests {
             }
         });
         let bar = root.read_with(cx, |root, _| root.bar.clone());
-        let cx: &mut VisualTestContext = cx;
         draw(cx);
 
         let bar_bounds = cx.debug_bounds("MENU_BAR").expect("menu bar bounds");
@@ -1006,7 +1005,7 @@ mod tests {
         cx.update(gpui_kit::init);
         let captured: Rc<RefCell<Option<Entity<MenuBarFixture>>>> = Rc::new(RefCell::new(None));
         let capture = captured.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let content = cx.new(|cx| {
                 let original_focus = cx.focus_handle();
                 original_focus.focus(window, cx);
@@ -1041,7 +1040,6 @@ mod tests {
         let entry = bar.read_with(cx, |bar, _| bar.menus[0].clone());
 
         entry.update_in(cx, |entry, window, cx| entry.toggle(window, cx));
-        let cx: &mut VisualTestContext = cx;
         draw(cx);
         cx.simulate_keystrokes("down enter");
         cx.run_until_parked();

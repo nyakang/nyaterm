@@ -140,8 +140,7 @@ mod tests {
             assert!(app.shell.cursor_blink_on(), "the caret starts visible");
         });
 
-        cx.executor()
-            .advance_clock(CURSOR_BLINK_INTERVAL - Duration::from_millis(1));
+        cx.advance_clock(CURSOR_BLINK_INTERVAL - Duration::from_millis(1));
         cx.run_until_parked();
         cx.update_entity(&app, |app, _| {
             assert!(
@@ -150,13 +149,13 @@ mod tests {
             );
         });
 
-        cx.executor().advance_clock(Duration::from_millis(1));
+        cx.advance_clock(Duration::from_millis(1));
         cx.run_until_parked();
         cx.update_entity(&app, |app, _| {
             assert!(!app.shell.cursor_blink_on(), "the caret should be off now");
         });
 
-        cx.executor().advance_clock(CURSOR_BLINK_INTERVAL);
+        cx.advance_clock(CURSOR_BLINK_INTERVAL);
         cx.run_until_parked();
         cx.update_entity(&app, |app, _| {
             assert!(
@@ -179,7 +178,7 @@ mod tests {
         cx.update_entity(&app, |app, cx| app.ensure_cursor_blink_clock(cx));
 
         for expected_on in [false, true, false, true] {
-            cx.executor().advance_clock(CURSOR_BLINK_INTERVAL);
+            cx.advance_clock(CURSOR_BLINK_INTERVAL);
             cx.run_until_parked();
             cx.update_entity(&app, |app, _| {
                 assert_eq!(app.shell.cursor_blink_on(), expected_on);
@@ -198,7 +197,7 @@ mod tests {
 
         // Toggle into the hidden half of the cycle first, so a stop that forgot to
         // restore the phase would leave no caret at all.
-        cx.executor().advance_clock(CURSOR_BLINK_INTERVAL);
+        cx.advance_clock(CURSOR_BLINK_INTERVAL);
         cx.run_until_parked();
         cx.update_entity(&app, |app, _| {
             assert!(!app.shell.cursor_blink_on());
@@ -207,7 +206,7 @@ mod tests {
             app.settings.replace_summary(summary);
         });
 
-        cx.executor().advance_clock(CURSOR_BLINK_INTERVAL);
+        cx.advance_clock(CURSOR_BLINK_INTERVAL);
         cx.run_until_parked();
         cx.update_entity(&app, |app, _| {
             assert!(

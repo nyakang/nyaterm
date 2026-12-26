@@ -99,7 +99,7 @@ fn model_rows_wrap_without_losing_names_controls_or_natural_height(cx: &mut Test
     cx.update(init_components);
     let clicks = Rc::new(RefCell::new(Vec::new()));
     let scroll = ScrollHandle::new();
-    let (fixture, cx) = cx.add_window_view(|_, _| ModelRowsFixture {
+    let (fixture, ref mut cx) = cx.add_window_view(|_, _| ModelRowsFixture {
         width: 700.,
         scroll: scroll.clone(),
         clicks: clicks.clone(),

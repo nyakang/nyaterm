@@ -59,7 +59,7 @@ fn docker_header_menu_escapes_header_clip_and_receives_clicks_above_panel_body()
         app: app.clone(),
         background_presses: 0,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(|window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     cx.run_until_parked();
     cx.update(|window, cx| _ = window.draw(cx));

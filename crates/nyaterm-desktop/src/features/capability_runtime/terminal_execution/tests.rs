@@ -4,6 +4,9 @@ use super::{
 };
 use crate::features::terminal::ai_execution::{TerminalExecutionEvent, TerminalExecutionStatus};
 use gpui::AppContext as _;
+use gpui::TestBackgroundExecutorExt as _;
+#[cfg(windows)]
+use gpui::TestForegroundExecutorExt as _;
 use nyaterm_mcp_protocol::{RpcError, TerminalExecuteResult};
 use nyaterm_terminal::agent_capture::AgentOutputCaptureProcessor;
 use serde_json::Value;

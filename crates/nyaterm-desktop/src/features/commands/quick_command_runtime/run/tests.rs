@@ -5,6 +5,7 @@ use crate::features::panels::SendCommandTabId;
 use crate::features::test_support::{app_with_visible_local_session, editor_document};
 use crate::models::{SessionLaunchConfig, WorkspaceTabId};
 use crate::test_support::{TestAppCleanup, TestConfigDir};
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use nyaterm_core::QuickCommand;
 use nyaterm_transport::{SessionManager, TelnetSessionConfig};
@@ -235,7 +236,7 @@ impl WireFixture {
     }
 
     fn advance(&mut self) {
-        self.cx.executor().advance_clock(Duration::from_secs(1));
+        self.cx.advance_clock(Duration::from_secs(1));
         self.cx.run_until_parked();
     }
 
@@ -257,7 +258,7 @@ impl WireFixture {
                     "staged send passed expected progress {expected}: {actual:?}"
                 );
             }
-            self.cx.executor().advance_clock(Duration::from_millis(1));
+            self.cx.advance_clock(Duration::from_millis(1));
         }
         panic!("staged send did not reach {expected:?}");
     }
@@ -277,7 +278,7 @@ impl WireFixture {
                 completed < expected,
                 "advanced past the expected send progress"
             );
-            self.cx.executor().advance_clock(Duration::from_millis(1));
+            self.cx.advance_clock(Duration::from_millis(1));
         }
         panic!("command send did not reach {expected} completed units");
     }
@@ -305,7 +306,7 @@ impl WireFixture {
             {
                 return;
             }
-            self.cx.executor().advance_clock(Duration::from_millis(5));
+            self.cx.advance_clock(Duration::from_millis(5));
         }
         let completed = self.cx.update_entity(&self.app, |app, cx| {
             app.send_command.presentation(cx).completed
@@ -727,10 +728,7 @@ fn staged_quick_command_cancellation_only_affects_competing_sync_target() {
             break;
         }
         assert!(tick < 99, "initial chunks did not reach both targets");
-        fixture
-            .cx
-            .executor()
-            .advance_clock(Duration::from_millis(1));
+        fixture.cx.advance_clock(Duration::from_millis(1));
         fixture.cx.run_until_parked();
     }
     fixture.cx.update_entity(&fixture.app, |app, _| {
@@ -896,7 +894,7 @@ fn ime_preedit_is_local_and_commit_reaches_each_eligible_session_once() {
             cx,
         );
     });
-    let vcx = session_focus_test_window(&mut fixture.cx, &fixture.app);
+    let vcx = &mut session_focus_test_window(&mut fixture.cx, &fixture.app);
     vcx.update(|window, cx| {
         fixture.app.update(cx, |app, cx| {
             app.replace_and_mark_text_in_range(None, "zhong", None, window, cx);
@@ -1070,7 +1068,7 @@ fn explicit_stop_wakes_the_maximum_interval_without_advancing_the_clock() {
     fixture.cx.update_entity(&fixture.app, |app, _| {
         assert!(app.commands.staged_send_progress().is_none())
     });
-    fixture.cx.executor().advance_clock(Duration::from_secs(61));
+    fixture.cx.advance_clock(Duration::from_secs(61));
     fixture.cx.run_until_parked();
     fixture.assert_wire(0, b"");
 }
@@ -1120,10 +1118,7 @@ fn command_send_maximum_repeat_interval_stays_pending_and_stops_immediately() {
     });
     fixture.cx.run_until_parked();
     fixture.assert_wire(0, b"tick\r");
-    fixture
-        .cx
-        .executor()
-        .advance_clock(Duration::from_secs(120));
+    fixture.cx.advance_clock(Duration::from_secs(120));
     fixture.cx.run_until_parked();
     fixture.assert_wire(0, b"");
     fixture.cx.update_entity(&fixture.app, |app, cx| {

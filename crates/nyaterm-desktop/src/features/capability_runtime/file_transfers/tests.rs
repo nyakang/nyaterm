@@ -1,5 +1,7 @@
 use super::state::{FileTransferState, Progress, TransferDirection, TransferJob};
 use gpui::AppContext;
+use gpui::TestBackgroundExecutorExt as _;
+use gpui::TestForegroundExecutorExt as _;
 use nyaterm_core::capabilities::{CapabilityScope, CapabilitySession};
 use nyaterm_executor::blocking::BlockingJobScheduler;
 use nyaterm_mcp_protocol::ExecutionTarget;

@@ -77,7 +77,7 @@ fn tunnel_copy_dialog_cancels_reseeds_and_saves_independent_closed_profiles() {
         })).unwrap()], Vec::new());
     });
     let host = cx.new(|_| Host);
-    let (_, cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
     let mut copy_ids = Vec::new();
     for (iteration, save) in [false, true, true].into_iter().enumerate() {
         cx.update(|window, cx| {

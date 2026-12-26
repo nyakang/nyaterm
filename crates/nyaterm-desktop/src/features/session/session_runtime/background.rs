@@ -1659,7 +1659,7 @@ mod focus_tests {
             let mut cx = TestAppContext::single();
             let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
             let app = app_with_visible_local_session(&mut cx, root.path(), "source");
-            let cx = session_focus_test_window(&mut cx, &app);
+            let cx = &mut session_focus_test_window(&mut cx, &app);
             cx.update(|window, cx| {
                 app.update(cx, |app, cx| {
                     // The completion is synthetic: retain a browser cache so

@@ -11,6 +11,7 @@ use crate::models::{
     TransferPropertiesField, TransferPropertiesState, TransferRenameState,
 };
 use futures::channel::mpsc::unbounded;
+use gpui::TestForegroundExecutorExt as _;
 use gpui::{ScrollHandle, ScrollStrategy, TestAppContext, UniformListScrollHandle, point, px};
 use nyaterm_files::file_browser::listing::FileBrowserSortColumn;
 use nyaterm_files::remote_file::{
@@ -49,7 +50,7 @@ fn transfer_state(cx: &TestAppContext) -> TransferFeatureState {
         SftpDuplicatePolicy::Ask,
         180.,
         transfer_focus(cx),
-        cx.background_executor.clone(),
+        cx.executor(),
     )
 }
 

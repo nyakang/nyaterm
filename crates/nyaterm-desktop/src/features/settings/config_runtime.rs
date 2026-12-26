@@ -1036,7 +1036,7 @@ mod tests {
         let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
         cx.update(nyaterm_ui::init_components);
         let fixture = cx.new(|_| Host);
-        let (_, cx) =
+        let (_, ref mut cx) =
             cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
 
         cx.update(|window, cx| {
@@ -1049,7 +1049,7 @@ mod tests {
         });
 
         let path = PathBuf::from("C:/backups/config.nya");
-        cx.simulate_path_prompt_response(|options| {
+        cx.platform().simulate_path_prompt_response(|options| {
             assert!(options.files);
             assert!(!options.directories);
             assert!(!options.multiple);
@@ -1081,7 +1081,7 @@ mod tests {
         let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
         cx.update(nyaterm_ui::init_components);
         let fixture = cx.new(|_| Host);
-        let (_, cx) =
+        let (_, ref mut cx) =
             cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
@@ -1092,7 +1092,8 @@ mod tests {
                 }
             });
         });
-        cx.simulate_path_prompt_response(|_| Some(vec![PathBuf::from("backup.nya")]));
+        cx.platform()
+            .simulate_path_prompt_response(|_| Some(vec![PathBuf::from("backup.nya")]));
         cx.run_until_parked();
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
@@ -1136,7 +1137,7 @@ mod tests {
         let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
         cx.update(nyaterm_ui::init_components);
         let fixture = cx.new(|_| Host);
-        let (_, cx) =
+        let (_, ref mut cx) =
             cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture, window, cx));
         let path =
             (kind == SnapshotPasswordPromptKind::Import).then(|| dir.path().join("backup.nya"));
@@ -1151,7 +1152,8 @@ mod tests {
             });
         });
         if let Some(path) = &path {
-            cx.simulate_path_prompt_response(|_| Some(vec![path.clone()]));
+            cx.platform()
+                .simulate_path_prompt_response(|_| Some(vec![path.clone()]));
         }
         cx.run_until_parked();
         let prompt = app.read_with(cx, |app, _| app.shell.status().into_owned());
@@ -1211,7 +1213,7 @@ mod tests {
         let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
         cx.update(nyaterm_ui::init_components);
         let fixture = cx.new(|_| Host);
-        let (_, cx) =
+        let (_, ref mut cx) =
             cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
         let path = dir.path().join("backup.nya");
         let mut snapshot = nyaterm_core::RawPortableSnapshot::backup("test", "1");
@@ -1224,7 +1226,8 @@ mod tests {
                 app.prompt_encrypted_portable_snapshot_import(window, cx)
             });
         });
-        cx.simulate_path_prompt_response(|_| Some(vec![path.clone()]));
+        cx.platform()
+            .simulate_path_prompt_response(|_| Some(vec![path.clone()]));
         cx.run_until_parked();
         for password in ["wrong", "fixture"] {
             cx.update(|window, cx| {

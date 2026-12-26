@@ -268,7 +268,7 @@ fn security_unlock_child_window_retries_in_its_origin_after_a_covering_dialog_cl
         if delivered.get().is_some() {
             break;
         }
-        cx.executor().tick();
+        cx.tick();
     }
     assert_eq!(delivered.get(), Some(true));
     app.read_with(cx, |app, _| {
@@ -277,7 +277,7 @@ fn security_unlock_child_window_retries_in_its_origin_after_a_covering_dialog_cl
     });
     editor.update(|window, cx| window.close_nya_dialog(cx));
     draw_main(main, cx);
-    cx.executor().advance_clock(Duration::from_millis(50));
+    cx.advance_clock(Duration::from_millis(50));
     draw(&mut editor);
     app.read_with(cx, |app, cx| {
         assert!(app.security.secrets_unlocked());

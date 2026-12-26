@@ -7,6 +7,7 @@ use crate::models::{
     TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobStatus,
 };
 use gpui::TestAppContext;
+use gpui::TestForegroundExecutorExt as _;
 use nyaterm_files::file_browser::{FileBrowserBackendKind, FileBrowserService};
 use nyaterm_files::sftp::RemoteFilePath;
 use std::collections::HashSet;

@@ -546,7 +546,7 @@ mod tests {
         let first = "long source line ".repeat(100);
         let second_start = first.len() + 1;
         let content = format!("{first}\n{}", "another line\n".repeat(200));
-        let (document, window_cx) = cx.add_window_view(|window, cx| {
+        let (document, ref mut window_cx) = cx.add_window_view(|window, cx| {
             let mut document = NyaDocumentEditorState::new_source(window, cx, content, "plain");
             document.track_viewport_changes(true, cx);
             document
@@ -608,7 +608,7 @@ mod tests {
         use gpui_kit::component::highlighter::{HighlightTheme, SyntaxHighlighter};
 
         cx.update(gpui_kit::init);
-        let (document, cx) = cx.add_window_view(|window, cx| {
+        let (document, ref mut cx) = cx.add_window_view(|window, cx| {
             let mut document =
                 NyaDocumentEditorState::new_source(window, cx, "print(123)", "plain");
             document.set_read_only(true, cx);
@@ -647,7 +647,7 @@ mod tests {
 
         cx.update(gpui_kit::init);
         let script = "if [ -n \"$HOME\" ]; then\n  echo \"你好 $HOME\" # 注释\nfi";
-        let (document, cx) = cx.add_window_view(|window, cx| {
+        let (document, ref mut cx) = cx.add_window_view(|window, cx| {
             NyaDocumentEditorState::new_source_with_placeholder(
                 window,
                 cx,
@@ -686,7 +686,7 @@ mod tests {
 
         cx.update(gpui_kit::init);
         let mut document = None;
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             let editor = cx.new(|cx| {
                 NyaDocumentEditorState::new_source(window, cx, "line\n".repeat(500), "plain")
             });
@@ -751,7 +751,7 @@ mod tests {
     fn clicking_another_line_moves_the_document_cursor(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let mut document = None;
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             let editor = cx.new(|cx| {
                 NyaDocumentEditorState::new_source(
                     window,
@@ -785,7 +785,7 @@ mod tests {
     fn dragging_on_another_line_starts_a_new_document_selection(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let mut document = None;
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             let editor = cx.new(|cx| {
                 NyaDocumentEditorState::new_source(
                     window,
@@ -819,7 +819,7 @@ mod tests {
     #[gpui::test]
     fn queued_replacement_is_compared_before_the_next_render(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (document, window_cx) =
+        let (document, ref mut window_cx) =
             cx.add_window_view(|window, cx| NyaDocumentEditorState::new(window, cx, "original"));
         window_cx.update(|_, cx| {
             document.update(cx, |document, cx| {
@@ -836,7 +836,7 @@ mod tests {
     #[gpui::test]
     fn document_snapshots_preserve_undo_and_utf8_cursor_positions(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (document, window_cx) =
+        let (document, ref mut window_cx) =
             cx.add_window_view(|window, cx| NyaDocumentEditorState::new(window, cx, "中\r\n🙂"));
         window_cx.update(|window, cx| {
             document.update(cx, |document, cx| {
@@ -859,7 +859,7 @@ mod tests {
     #[gpui::test]
     fn visual_editor_notifications_do_not_emit_document_activity(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (document, window_cx) =
+        let (document, ref mut window_cx) =
             cx.add_window_view(|window, cx| NyaDocumentEditorState::new(window, cx, "hello"));
         let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         window_cx.update(|_, cx| {

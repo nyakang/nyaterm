@@ -59,7 +59,7 @@ fn with_menu(
         app.sync_component_theme(cx);
         app.shell.set_viewport_size_for_test((viewport_width, 720.));
     });
-    let (_, cx) = cx.add_window_view(|_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|_, cx| {
         cx.observe(&app, |_, _, cx| cx.notify()).detach();
         MenuHost(app.clone())
     });

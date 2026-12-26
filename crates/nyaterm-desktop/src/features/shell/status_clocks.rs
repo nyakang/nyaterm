@@ -228,7 +228,7 @@ mod tests {
         });
 
         // One boundary later the clock notices and retires itself.
-        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.advance_clock(Duration::from_secs(60));
         cx.run_until_parked();
         cx.update_entity(&app, |app, _| {
             assert!(

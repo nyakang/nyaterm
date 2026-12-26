@@ -577,7 +577,7 @@ mod tests {
         cx: &mut TestAppContext,
         app: Entity<NyaTermApp>,
         window_height: f32,
-    ) -> &mut VisualTestContext {
+    ) -> VisualTestContext {
         host_app_sized(cx, app, 760., window_height)
     }
 
@@ -586,13 +586,13 @@ mod tests {
         app: Entity<NyaTermApp>,
         window_width: f32,
         window_height: f32,
-    ) -> &mut VisualTestContext {
+    ) -> VisualTestContext {
         let window = cx.open_window(
             size(px(window_width), px(window_height)),
             move |window, cx| nyaterm_ui::nya_root(app, window, cx),
         );
         let _ = window.root(cx).expect("test window root");
-        VisualTestContext::from_window(*std::ops::Deref::deref(&window), cx).into_mut()
+        VisualTestContext::from_window(window.into(), cx)
     }
 
     fn draw(cx: &mut VisualTestContext) {
@@ -632,7 +632,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = TestAppCleanup::new(&cx);
         let app = rdp_session_app(&mut cx, root.path());
-        let vcx = host_app(&mut cx, app.clone(), 360.);
+        let vcx = &mut host_app(&mut cx, app.clone(), 360.);
         draw(vcx);
 
         open_session_info(vcx, &app);
@@ -691,7 +691,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = TestAppCleanup::new(&cx);
         let app = rdp_session_app(&mut cx, root.path());
-        let vcx = host_app(&mut cx, app.clone(), 560.);
+        let vcx = &mut host_app(&mut cx, app.clone(), 560.);
         draw(vcx);
 
         open_session_info(vcx, &app);
@@ -784,7 +784,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = TestAppCleanup::new(&cx);
         let app = rdp_session_app(&mut cx, root.path());
-        let vcx = host_app_sized(&mut cx, app.clone(), 1400., 800.);
+        let vcx = &mut host_app_sized(&mut cx, app.clone(), 1400., 800.);
         draw(vcx);
 
         open_session_info(vcx, &app);
@@ -810,7 +810,7 @@ mod tests {
         let _test_app_cleanup = TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, root.path(), "terminal");
         cx.update_entity(&app, |app, cx| app.sync_component_theme(cx));
-        let vcx = host_app(&mut cx, app.clone(), 560.);
+        let vcx = &mut host_app(&mut cx, app.clone(), 560.);
         draw(vcx);
 
         open_session_info(vcx, &app);
@@ -833,7 +833,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = TestAppCleanup::new(&cx);
         let app = rdp_session_app(&mut cx, root.path());
-        let vcx = host_app(&mut cx, app.clone(), 700.);
+        let vcx = &mut host_app(&mut cx, app.clone(), 700.);
         draw(vcx);
 
         open_session_info(vcx, &app);
@@ -874,7 +874,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
         let app = rdp_session_app(&mut cx, root.path());
-        let vcx = host_app(&mut cx, app.clone(), 560.);
+        let vcx = &mut host_app(&mut cx, app.clone(), 560.);
         draw(vcx);
         open_session_info(vcx, &app);
         let header = vcx.debug_bounds("session-info-header").unwrap();

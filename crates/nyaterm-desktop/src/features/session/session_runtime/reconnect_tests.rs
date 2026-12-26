@@ -81,7 +81,7 @@ fn terminal_reconnect_preserves_painted_history_through_retries_and_success() {
             assert!(app.session.is_disconnected("s1"));
         });
         let host_app = app.clone();
-        let (_, visual) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut visual) = cx.add_window_view(move |window, cx| {
             let fixture = cx.new(|cx| {
                 cx.observe(&host_app, |_, _, cx| cx.notify()).detach();
                 ReconnectFixture(host_app)
@@ -260,6 +260,7 @@ fn assert_painted_history(app: &Entity<NyaTermApp>, visual: &mut VisualTestConte
         cx.notify();
     });
     let surface = app.update(visual, |app, cx| app.ensure_terminal_surface(id, cx));
+    visual.run_until_parked();
     visual.update(|window, cx| {
         let _ = window.draw(cx);
         let app = app.read(cx);
@@ -338,7 +339,7 @@ fn reconnect_details_leave_painted_history_in_small_split_panes() {
             app.session.notices.toggle_expanded("s1");
         });
         let host_app = app.clone();
-        let (_, visual) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut visual) = cx.add_window_view(move |window, cx| {
             let fixture = cx.new(|cx| {
                 cx.observe(&host_app, |_, _, cx| cx.notify()).detach();
                 SmallPaneFixture(host_app)

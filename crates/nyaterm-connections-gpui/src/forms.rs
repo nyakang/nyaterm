@@ -382,7 +382,7 @@ mod tests {
             )
         });
         let clicks = Rc::new(Cell::new(0));
-        let (_, cx) = cx.add_window_view(|_, _| SwitchRowsFixture(clicks.clone()));
+        let (_, ref mut cx) = cx.add_window_view(|_, _| SwitchRowsFixture(clicks.clone()));
         cx.run_until_parked();
         for (id, expected) in [
             ("rdp", 1),

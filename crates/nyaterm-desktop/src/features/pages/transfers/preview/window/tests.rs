@@ -127,6 +127,7 @@ fn preview_reopens_in_one_request_after_window_removal() {
             .update(cx, |_, window, _| window.remove_window())
             .unwrap()
     });
+    cx.run_until_parked();
     let second = open(&mut cx);
     assert_ne!(first, second);
     app.update(&mut cx, |app, cx| {

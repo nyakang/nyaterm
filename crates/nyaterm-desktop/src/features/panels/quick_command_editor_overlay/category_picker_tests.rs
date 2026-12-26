@@ -39,12 +39,12 @@ fn category(name: &str, order: i32) -> QuickCommandCategory {
     }
 }
 
-fn hosted_editor<'a>(
-    cx: &'a mut TestAppContext,
+fn hosted_editor(
+    cx: &mut TestAppContext,
     root: &TestConfigDir,
     native: bool,
     categories: Vec<QuickCommandCategory>,
-) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+) -> (Entity<NyaTermApp>, VisualTestContext) {
     let runtime = AppRuntime::from_parts_for_test(
         RuntimeMode::Portable,
         root.path().to_path_buf(),
@@ -75,7 +75,7 @@ fn hosted_editor<'a>(
         app.commands.open_quick_editor(editor);
     });
     let host_app = app.clone();
-    let (_, vcx) = cx.add_window_view(move |window, cx| {
+    let (_, mut vcx) = cx.add_window_view(move |window, cx| {
         cx.observe(&host_app, |_, _, cx| cx.notify()).detach();
         let host = cx.new(|_| EditorHost {
             app: host_app,
@@ -83,8 +83,8 @@ fn hosted_editor<'a>(
         });
         nya_root(host, window, cx)
     });
-    draw(vcx);
-    draw(vcx);
+    draw(&mut vcx);
+    draw(&mut vcx);
     (app, vcx)
 }
 
@@ -157,7 +157,7 @@ fn category_enter_selects_existing_and_empty_search_without_saving_in_both_surfa
         let root = TestConfigDir::new("nyaterm-category-enter-existing");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let (app, cx) = hosted_editor(&mut cx, &root, native, vec![category("TEST123", 0)]);
+        let (app, ref mut cx) = hosted_editor(&mut cx, &root, native, vec![category("TEST123", 0)]);
         open_picker(&app, cx);
         search(cx, "TEST1");
         assert!(
@@ -195,7 +195,7 @@ fn category_modified_enter_never_selects_creates_or_saves_in_both_surfaces() {
         let root = TestConfigDir::new("nyaterm-category-modified-enter");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let (app, cx) = hosted_editor(&mut cx, &root, native, vec![category("TEST123", 0)]);
+        let (app, ref mut cx) = hosted_editor(&mut cx, &root, native, vec![category("TEST123", 0)]);
         open_picker(&app, cx);
         for query in ["NEW", "TEST123", "   "] {
             search(cx, query);
@@ -228,7 +228,7 @@ fn category_navigation_and_click_share_creation_draft_and_escape_preserves_it() 
         let root = TestConfigDir::new("nyaterm-category-create-draft");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let (app, cx) = hosted_editor(&mut cx, &root, native, vec![category("TEST123", 0)]);
+        let (app, ref mut cx) = hosted_editor(&mut cx, &root, native, vec![category("TEST123", 0)]);
         open_picker(&app, cx);
         search(cx, "TEST1");
         cx.simulate_keystrokes("up down down enter");
@@ -270,7 +270,7 @@ fn category_ime_confirmation_does_not_create_or_save_before_a_separate_enter() {
         let root = TestConfigDir::new("nyaterm-category-ime");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let (app, cx) = hosted_editor(&mut cx, &root, native, Vec::new());
+        let (app, ref mut cx) = hosted_editor(&mut cx, &root, native, Vec::new());
         let input = open_picker(&app, cx);
         search(cx, "draft");
         cx.update(|window, cx| {
@@ -381,7 +381,7 @@ fn category_keyboard_navigation_scrolls_and_mouse_hover_updates_the_highlight() 
         let categories = (0..20)
             .map(|i| category(&format!("Category{i:02}"), i))
             .collect();
-        let (app, cx) = hosted_editor(&mut cx, &root, native, categories);
+        let (app, ref mut cx) = hosted_editor(&mut cx, &root, native, categories);
         open_picker(&app, cx);
         search(cx, "Category");
         for _ in 0..20 {
@@ -424,7 +424,7 @@ fn category_creation_persists_once_only_after_explicit_editor_save() {
         let root = TestConfigDir::new("nyaterm-category-save");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let (app, cx) = hosted_editor(&mut cx, &root, native, Vec::new());
+        let (app, ref mut cx) = hosted_editor(&mut cx, &root, native, Vec::new());
         open_picker(&app, cx);
         search(cx, "Operations");
         cx.simulate_keystrokes("enter");
@@ -451,7 +451,7 @@ fn shortcut_recording_appends_deduplicates_and_cancels_without_submitting_the_ed
         let root = TestConfigDir::new("nyaterm-quick-shortcut");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let (app, cx) = hosted_editor(&mut cx, &root, native, vec![]);
+        let (app, ref mut cx) = hosted_editor(&mut cx, &root, native, vec![]);
         let handle = cx.update(|window, _| window.window_handle().downcast().unwrap());
         app.update(cx, |app, cx| {
             app.shell.remember_main_window(handle);

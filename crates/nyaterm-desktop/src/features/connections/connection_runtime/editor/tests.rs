@@ -749,7 +749,8 @@ fn saving_defaults_with_inactive_agent_all_opens_confirmation_before_submitting(
     });
     app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
     let host = gpui::AppContext::new(&mut cx, |_| gpui::EmptyView);
-    let (_, cx) = cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
+    let (_, ref mut cx) =
+        cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
     cx.update(|window, cx| {
         app.update(cx, |app, cx| app.save_connection_editor(window, cx));
         assert!(window.has_active_nya_dialog(cx));
@@ -941,7 +942,8 @@ fn saving_defaults_reveals_an_invalid_inactive_protocol_without_submitting() {
         );
     });
     let host = gpui::AppContext::new(&mut cx, |_| gpui::EmptyView);
-    let (_, cx) = cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
+    let (_, ref mut cx) =
+        cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.save_connection_editor(window, cx);
@@ -982,7 +984,8 @@ fn saving_default_sessions_persists_all_modified_protocols_before_closing() {
         app.store_blocking_client()
     });
     let host = gpui::AppContext::new(&mut cx, |_| gpui::EmptyView);
-    let (_, cx) = cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
+    let (_, ref mut cx) =
+        cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
     cx.update(|window, cx| app.update(cx, |app, cx| app.save_connection_editor(window, cx)));
     // The worker barrier makes the persistence result available before pumping GPUI.
     let saved = store

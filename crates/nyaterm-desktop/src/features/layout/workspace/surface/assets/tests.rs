@@ -128,14 +128,14 @@ fn draw(cx: &mut VisualTestContext) {
     });
 }
 
-fn host<'a>(cx: &'a mut TestAppContext, app: &Entity<NyaTermApp>) -> &'a mut VisualTestContext {
+fn host(cx: &mut TestAppContext, app: &Entity<NyaTermApp>) -> VisualTestContext {
     let app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&app, |_, _, cx| cx.notify()).detach();
         let fixture = cx.new(|_| AssetFixture { app });
         nya_root(fixture, window, cx)
     });
-    draw(cx);
+    draw(&mut cx);
     cx
 }
 
@@ -191,7 +191,7 @@ fn connection_rename_from_asset_menu_edits_the_name_in_place() {
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, &root, mode);
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         // GPUI only emits input focus transitions in an active window.
         cx.update(|window, _| window.activate_window());
         draw(cx);
@@ -240,7 +240,7 @@ fn asset_selection_changes_only_when_clicking_the_checkbox() {
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, &root, mode);
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         for checked in [true, false] {
             let checkbox = cx.debug_bounds(selector).unwrap();
             click(cx, checkbox.center(), MouseButton::Left, 1);
@@ -263,7 +263,7 @@ fn assets_connect_only_on_left_double_click_and_keep_editor_buttons_separate() {
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, &root, mode);
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         for count in [1, 2, 3] {
             app.update(cx, |app, _| app.shell.set_status("untouched"));
             let position = item_position(cx, mode, "first");
@@ -323,7 +323,7 @@ fn asset_context_targets_follow_rows_fixed_actions_sort_and_search_and_reset_on_
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, &root, mode);
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         for id in ["first", "second", "third"] {
             let position = item_position(cx, mode, id);
             click(cx, position, MouseButton::Right, 1);
@@ -403,7 +403,7 @@ fn asset_menu_on_an_unselected_asset_connects_copies_moves_and_deletes_only_that
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, &root, mode);
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         app.update(cx, |app, cx| {
             app.toggle_asset_selection("first", cx);
             app.toggle_asset_selection("second", cx);
@@ -502,7 +502,7 @@ fn asset_menu_connect_copy_and_move_use_the_whole_asset_selection() {
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, &root, mode);
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         app.update(cx, |app, cx| {
             app.toggle_asset_selection("first", cx);
             app.toggle_asset_selection("second", cx);
@@ -612,7 +612,7 @@ fn large_asset_connect_selection_requires_confirmation_and_rechecks_targets() {
             app.shell.set_status("untouched");
             cx.notify();
         });
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         app.update(cx, |app, cx| app.toggle_asset_select_all(cx));
         draw(cx);
         app.read_with(cx, |app, _| {
@@ -685,7 +685,7 @@ fn asset_menu_delete_includes_selection_hidden_by_search_and_cancel_preserves_it
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, &root, mode);
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         app.update(cx, |app, cx| {
             app.toggle_asset_selection("first", cx);
             app.toggle_asset_selection("second", cx);
@@ -749,7 +749,7 @@ fn asset_menu_on_a_selected_asset_deletes_the_whole_asset_selection() {
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, &root, mode);
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         app.update(cx, |app, cx| app.toggle_asset_select_all(cx));
         draw(cx);
         app.read_with(cx, |app, _| {
@@ -771,7 +771,7 @@ fn asset_menu_on_an_unselected_asset_deletes_only_that_asset() {
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, &root, mode);
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         app.update(cx, |app, cx| {
             app.toggle_asset_selection("first", cx);
             app.toggle_asset_selection("second", cx);
@@ -803,7 +803,7 @@ fn asset_virtual_list_context_uses_the_current_scrolled_connection() {
                 .collect();
             app.connection_state.replace_loaded(connections, Vec::new());
         });
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         app.update(cx, |app, cx| {
             let scroll = if mode == AssetViewMode::List {
                 app.start_workspace.list_scroll()
@@ -840,7 +840,7 @@ fn asset_menu_rechecks_a_connection_removed_after_opening() {
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, &root, mode);
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         let position = item_position(cx, mode, "first");
         click(cx, position, MouseButton::Right, 1);
         app.update(cx, |app, _| {
@@ -982,7 +982,7 @@ fn asset_batch_edit_opens_mixed_selection_on_first_protocol_without_confirmation
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = mixed_protocol_app(&mut cx, &root);
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     let selected = app.read_with(cx, |app, _| app.start_workspace.selected_asset_ids());
     cx.update(|window, cx| app.update(cx, |app, cx| app.open_asset_batch_edit(window, cx)));
     draw(cx);
@@ -1003,7 +1003,7 @@ fn asset_batch_edit_opens_directly_when_the_selection_has_one_protocol() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx, &root, AssetViewMode::List);
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     app.update(cx, |app, _| {
         app.start_workspace.clear_asset_selection();
         app.start_workspace.toggle_asset_selection("first");
@@ -1025,7 +1025,7 @@ fn visible_selection_keeps_shift_anchor_and_preserves_hidden_items() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = mixed_protocol_app(&mut cx, &root);
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     draw(cx);
     app.update(cx, |app, cx| {
         let records = app.start_workspace.visible_records().to_vec();
@@ -1084,7 +1084,7 @@ fn batch_text_events_update_apply_state_and_undo_removes_patch() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = mixed_protocol_app(&mut cx, &root);
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     cx.update(|window, cx| app.update(cx, |app, cx| app.open_asset_batch_edit(window, cx)));
     app.update(cx, |app, cx| {
         assert!(!app.start_workspace.asset_batch().has_edits());
@@ -1144,7 +1144,7 @@ fn stale_batch_completion_preserves_a_new_editor_and_refresh_failure_reports_sav
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx, &root, AssetViewMode::List);
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.start_workspace.select_asset_only("first");
@@ -1217,7 +1217,7 @@ fn narrow_batch_form_retains_zero_applicability_rows_and_enables_them_after_back
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx, &root, AssetViewMode::List);
     {
-        let visual = host(&mut cx, &app);
+        let visual = &mut host(&mut cx, &app);
         visual.update(|window, cx| {
             app.update(cx, |app, cx| {
                 let connection: SavedConnection = serde_json::from_value(serde_json::json!({
@@ -1238,7 +1238,7 @@ fn narrow_batch_form_retains_zero_applicability_rows_and_enables_them_after_back
         });
     }
     let form_app = app.clone();
-    let (_, visual) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut visual) = cx.add_window_view(move |window, cx| {
         cx.observe(&form_app, |_, _, cx| cx.notify()).detach();
         let fixture = cx.new(|_| AssetBatchFormFixture { app: form_app });
         nya_root(fixture, window, cx)
@@ -1302,7 +1302,7 @@ fn asset_port_column_sits_between_address_and_connection_time_and_supports_sort_
         app.connection_state.replace_loaded(connections, Vec::new());
     });
 
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     let address_header = cx.debug_bounds("asset-sort-address").unwrap();
     let port_header = cx.debug_bounds("asset-sort-port").unwrap();
     let time_header = cx.debug_bounds("asset-sort-connectionTime").unwrap();

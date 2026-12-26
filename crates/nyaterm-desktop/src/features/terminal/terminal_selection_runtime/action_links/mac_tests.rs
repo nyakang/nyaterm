@@ -79,7 +79,7 @@ fn ctrl_click_mac_copies_the_matched_source_text(cx: &mut TestAppContext) {
         settings.terminal_action_links_enabled = true;
         app.settings.replace_summary(settings);
     });
-    let vcx = session_focus_test_window(cx, &app);
+    let vcx = &mut session_focus_test_window(cx, &app);
     let position = vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             let geometry = app
@@ -201,7 +201,7 @@ fn mac_copy_never_touches_the_wire_and_the_default_keeps_the_source_spelling(
             stream
         })
         .collect::<Vec<_>>();
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             assert!(app.action_link_source_is_active(&ids[0]));
@@ -332,7 +332,7 @@ fn mac_menu_rows_share_one_sample_width_plus_one_lowercase_chip(cx: &mut TestApp
         app.terminal.menus.action_link_menu = Some(menu("source", 1));
     });
     let host_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&host_app, |_, _, cx| cx.notify()).detach();
         let host = cx.new(|_| MenuHost { app: host_app });
         nya_root(host, window, cx)
@@ -457,7 +457,7 @@ fn mac_menu_keeps_samples_and_copy_chips_visible_at_largest_ui_font_size(cx: &mu
         app.sync_component_theme(cx);
         app.terminal.menus.action_link_menu = Some(menu("source", 1));
     });
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&app, |_, _, cx| cx.notify()).detach();
         let host = cx.new(|_| MenuHost { app });
         nya_root(host, window, cx)
@@ -500,7 +500,7 @@ fn mac_menu_keeps_samples_and_copy_chips_visible_at_largest_ui_font_size(cx: &mu
 fn switching_session_closes_mac_menu_and_rejects_old_callbacks(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-mac-menu-session-switch");
     let app = app_with_visible_local_session(cx, root.path(), "source");
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             let original = menu("source", 1);

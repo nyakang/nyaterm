@@ -1076,13 +1076,9 @@ impl RenderOnce for NyaAnimatedLogoMark {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
-    use std::sync::Arc;
     use std::time::Duration;
 
-    use gpui::{
-        AppContext as _, Context, HeadlessAppContext, NoopTextSystem, Render, Window, font, point,
-        px, size,
-    };
+    use gpui::{AppContext as _, Context, Render, TestAppContext, Window, font, point, px, size};
 
     use crate::icons::animated_logo::{
         AboutLogoPose, CatMascotAnimation, CatMascotAnimationKind, CatMascotDeck,
@@ -1225,18 +1221,16 @@ mod tests {
     #[test]
     fn animated_logo_mark_renders_across_all_variants_and_reduced_motion() {
         for reduce_motion in [false, true] {
-            let mut cx = HeadlessAppContext::new(Arc::new(NoopTextSystem::new()));
+            let mut cx = TestAppContext::single();
             cx.update(|cx| {
                 gpui_kit::init(cx);
                 apply_component_theme(theme_palette("github-dark"), font("Arial"), px(12.), cx);
                 cx.set_reduce_motion(reduce_motion);
             });
-            let view = cx.new(|_| MascotFixture {
+            let window = cx.open_window(size(px(280.), px(280.)), |_, _| MascotFixture {
                 playback: CatMascotPlayback::Static,
             });
-            let window = cx
-                .open_window(size(px(280.), px(280.)), |_, _| view.clone())
-                .unwrap();
+            let view = window.entity(&cx).expect("test window root");
 
             for (idx, kind) in CatMascotAnimationKind::ALL.into_iter().enumerate() {
                 let generation = (idx + 1) as u64;
@@ -1252,8 +1246,7 @@ mod tests {
                 });
                 for step_ms in [0, 180, 600] {
                     if step_ms > 0 {
-                        cx.background_executor()
-                            .advance_clock(Duration::from_millis(step_ms));
+                        cx.advance_clock(Duration::from_millis(step_ms));
                     }
                     cx.update_window(window.into(), |_, window, cx| {
                         window.draw(cx).clear(cx);

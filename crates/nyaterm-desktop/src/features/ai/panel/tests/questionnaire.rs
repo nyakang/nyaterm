@@ -54,7 +54,7 @@ fn ask(
 
 fn settle_choice(app: &Entity<NyaTermApp>, vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
-    vcx.executor().advance_clock(Duration::from_secs(1));
+    vcx.advance_clock(Duration::from_secs(1));
     compact_draw(app, vcx);
 }
 
@@ -63,7 +63,7 @@ fn narrow_questionnaire_wraps_choices_and_click_submits_the_original_answer() {
     let root = TestConfigDir::new("nyaterm-questionnaire-narrow");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = sized_host(&mut cx, root.path(), 300.);
+    let (app, ref mut vcx) = sized_host(&mut cx, root.path(), 300.);
     let long_answer = "Show available memory, the processes using the most memory, and whether the server is under memory pressure.";
     ask(
         &app,
@@ -110,7 +110,7 @@ fn questionnaire_back_navigation_preserves_choices_and_freeform_enter_submits_al
     let root = TestConfigDir::new("nyaterm-questionnaire-navigation");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = sized_host(&mut cx, root.path(), 300.);
+    let (app, ref mut vcx) = sized_host(&mut cx, root.path(), 300.);
     let (_, _, questionnaire) = ask(
         &app,
         vcx,
@@ -178,7 +178,7 @@ fn questionnaire_draft_survives_scope_switch_and_stale_events_cannot_answer_or_r
     let root = TestConfigDir::new("nyaterm-questionnaire-scope");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = sized_host(&mut cx, root.path(), 300.);
+    let (app, ref mut vcx) = sized_host(&mut cx, root.path(), 300.);
     vcx.update(|_, cx| app.update(cx, |app, _| app.ai.switch_scope("terminal:owner")));
     let (_, _, questionnaire) = ask(
         &app,
@@ -259,7 +259,7 @@ fn focus_pending_entry_reopens_background_questionnaire_without_losing_its_draft
     let root = TestConfigDir::new("nyaterm-questionnaire-focus-pending");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = sized_host(&mut cx, root.path(), 300.);
+    let (app, ref mut vcx) = sized_host(&mut cx, root.path(), 300.);
     vcx.update(|_, cx| app.update(cx, |app, _| app.ai.switch_scope("terminal:owner")));
     let (_, _, questionnaire) = ask(
         &app,
@@ -333,7 +333,7 @@ fn leaving_a_questionnaire_cancels_delayed_choice_confirmation_but_keeps_its_dra
     let root = TestConfigDir::new("nyaterm-questionnaire-pending-choice");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = sized_host(&mut cx, root.path(), 300.);
+    let (app, ref mut vcx) = sized_host(&mut cx, root.path(), 300.);
     vcx.update(|_, cx| app.update(cx, |app, _| app.ai.switch_scope("terminal:owner")));
     let (_, _, questionnaire) = ask(
         &app,

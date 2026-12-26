@@ -417,7 +417,7 @@ fn integrated_title_blank_space_and_overflow_spacer_arm_window_drag_only() {
                     cx,
                 );
             });
-            let (_, vcx) = cx.add_window_view(|_, cx| {
+            let (_, ref mut vcx) = cx.add_window_view(|_, cx| {
                 cx.observe(&app, |_, _, cx| cx.notify()).detach();
                 Host(app.clone())
             });

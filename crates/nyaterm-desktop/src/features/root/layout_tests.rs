@@ -47,7 +47,7 @@ fn compact_tabs_fit_the_title_bar_and_focus_bottom_tools_preserve_terminal_geome
         app.shell.complete_terminal_windows_restore();
         app.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
     });
-    let (_, cx) = cx.add_window_view(|_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|_, cx| {
         cx.observe(&app, |_, _, cx| cx.notify()).detach();
         LayoutFixture(app.clone())
     });
@@ -100,7 +100,7 @@ fn layout_menu_stays_on_the_right_and_tools_only_appear_in_compact_or_focus() {
         app.shell.set_workspace_pane_layout_restored(true);
         app.shell.complete_terminal_windows_restore();
     });
-    let (_, cx) = cx.add_window_view(|_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|_, cx| {
         cx.observe(&app, |_, _, cx| cx.notify()).detach();
         LayoutFixture(app.clone())
     });

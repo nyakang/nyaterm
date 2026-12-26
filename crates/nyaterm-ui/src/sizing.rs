@@ -327,7 +327,7 @@ mod tests {
     fn window_density_is_isolated_and_child_windows_follow_later_parent_changes(
         cx: &mut gpui::TestAppContext,
     ) {
-        let (_, first) = cx.add_window_view(|_, _| gpui::EmptyView);
+        let (_, ref mut first) = cx.add_window_view(|_, _| gpui::EmptyView);
         let parent = first.update(|window, cx| {
             super::publish_window_metrics(window, UiMetrics::new(UiDensity::Compact), cx);
             window.window_handle()
@@ -422,7 +422,7 @@ mod tests {
             }
         }
         cx.update(gpui_kit::init);
-        let (fixture, cx) = cx.add_window_view(|_, cx| Fixture {
+        let (fixture, ref mut cx) = cx.add_window_view(|_, cx| Fixture {
             metrics: UiMetrics::default(),
             field: cx.new(|cx| NyaInputState::new(cx, "preserved draft")),
         });

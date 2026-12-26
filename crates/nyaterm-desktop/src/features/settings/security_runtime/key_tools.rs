@@ -263,7 +263,7 @@ mod tests {
                     Vec::new(),
                 ));
         });
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             let workspace = cx.new(|_| Workspace);
             nya_root(workspace, window, cx)
         });

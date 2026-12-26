@@ -226,7 +226,7 @@ fn clicking_terminal_beside_note_restores_manual_input_for_the_same_session() {
             app.activate_session_id(&f.target.session_id, cx);
         });
         let app = f.app.clone();
-        let (_, vcx) = f.cx.add_window_view(|_, cx| {
+        let (_, ref mut vcx) = f.cx.add_window_view(|_, cx| {
             cx.observe(&app, |_, _, cx| cx.notify()).detach();
             NoteSplitHost(app.clone())
         });

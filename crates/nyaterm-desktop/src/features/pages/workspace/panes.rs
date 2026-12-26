@@ -343,7 +343,7 @@ mod tests {
 
     use gpui::{
         AppContext as _, Context, Entity, Hsla, IntoElement, ParentElement as _, Render,
-        RenderImage, Styled as _, TestAppContext, VisualTestContext, Window, div, rgb,
+        RenderImage, Styled as _, TestAppContext, Window, div, rgb,
     };
     use nyaterm_core::test_support::TestTempDir;
 
@@ -410,11 +410,10 @@ mod tests {
             (Hsla::from(rgb(color)), 1.0 - (1.0 - alpha).powi(2))
         });
         let fixture_app = app.clone();
-        let (fixture, vcx) = cx.add_window_view(move |_, _| WorkspaceBackgroundFixture {
+        let (fixture, ref mut vcx) = cx.add_window_view(move |_, _| WorkspaceBackgroundFixture {
             app: fixture_app,
             stage: Stage::Empty,
         });
-        let vcx: &mut VisualTestContext = vcx;
         for stage in [
             Stage::Empty,
             Stage::Pending,

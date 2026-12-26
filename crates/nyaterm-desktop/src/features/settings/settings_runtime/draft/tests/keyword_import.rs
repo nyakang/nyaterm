@@ -55,7 +55,8 @@ fn keyword_import_can_be_edited_applied_and_closed_without_a_baseline_conflict()
             app.begin_settings_draft(cx);
             app.prompt_keyword_highlight_import(cx);
         });
-        cx.simulate_path_prompt_response(|_| Some(vec![path]));
+        cx.platform()
+            .simulate_path_prompt_response(|_| Some(vec![path]));
         finish_import(&app, &mut cx);
         let imported = stored_keywords(&app, &mut cx);
         app.update(&mut cx, |app, cx| {
@@ -101,7 +102,8 @@ fn keyword_import_preserves_other_pending_settings_for_apply_or_cancel() {
             app.toggle_terminal_wrap_markers(cx);
             original
         });
-        cx.simulate_path_prompt_response(|_| Some(vec![path]));
+        cx.platform()
+            .simulate_path_prompt_response(|_| Some(vec![path]));
         finish_import(&app, &mut cx);
         let imported = stored_keywords(&app, &mut cx);
         app.update(&mut cx, |app, cx| {

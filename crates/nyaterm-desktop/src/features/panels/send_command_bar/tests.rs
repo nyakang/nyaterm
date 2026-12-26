@@ -44,7 +44,7 @@ fn send_interval_input_preserves_long_decimal_values_after_blur_and_locks_during
         app.send_command.apply_draft("one\ntwo".into());
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         CommandPanelFixture {
             app: fixture_app,
@@ -112,7 +112,7 @@ fn command_panel_keeps_editor_and_action_inside_empty_workspace_at_all_sizes() {
         app.set_bottom_panel_mode(BottomPanelMode::CommandSend);
     });
     let fixture_app = app.clone();
-    let (fixture, cx) = cx.add_window_view(move |_, cx| {
+    let (fixture, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         CommandPanelFixture {
             app: fixture_app,
@@ -240,7 +240,7 @@ fn command_send_target_picker_keeps_multiselect_open_and_restores_keyboard_focus
         app.set_send_command_target(SendCommandTarget::Current, cx);
     });
     let fixture_app = app.clone();
-    let (fixture, cx) = cx.add_window_view(move |_, cx| {
+    let (fixture, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         CommandPanelFixture {
             app: fixture_app,
@@ -604,7 +604,7 @@ fn command_send_tabs_keep_actions_visible_and_active_tab_reachable() {
         app.set_bottom_panel_mode(BottomPanelMode::CommandSend);
     });
     let fixture_app = app.clone();
-    let (fixture, cx) = cx.add_window_view(move |_, cx| {
+    let (fixture, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         CommandPanelFixture {
             app: fixture_app,
@@ -730,7 +730,7 @@ fn command_send_tab_text_editors_retain_independent_undo_history() {
         app.set_bottom_panel_mode(BottomPanelMode::CommandSend);
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         CommandPanelFixture {
             app: fixture_app,
@@ -792,7 +792,7 @@ fn command_send_tabs_confirm_discard_and_rename_with_enter_or_escape() {
         (first, app.send_command.add_tab(cx))
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         let fixture = cx.new(|cx| {
             cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
             CommandPanelFixture {
@@ -894,7 +894,7 @@ fn command_send_controls_and_stop_button_follow_active_tab_with_multiple_runs() 
         (first, second, idle, first_run, second_run)
     });
     let fixture_app = app.clone();
-    let (fixture, cx) = cx.add_window_view(move |_, cx| {
+    let (fixture, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         CommandPanelFixture {
             app: fixture_app,
@@ -1007,7 +1007,7 @@ fn command_send_payload_menu_toggles_escapes_only_for_idle_text_tabs() {
         assert!(!item.test_checked());
         item.test_on_click().cloned().unwrap()
     });
-    let window = session_focus_test_window(&mut cx, &app);
+    let window = &mut session_focus_test_window(&mut cx, &app);
     window.update(|window, cx| handler(&gpui::ClickEvent::default(), window, cx));
     app.update(&mut cx, |app, cx| {
         assert!(escape_item(app, cx).unwrap().test_checked());

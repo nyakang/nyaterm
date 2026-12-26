@@ -163,7 +163,7 @@ fn mstsc_start_keeps_the_current_input_focus_even_when_launch_validation_fails()
         app.sync_component_theme(cx);
         app.terminal.input_focus().clone()
     });
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         let view = cx.new(|_| FocusHost(focus));
         nyaterm_ui::nya_root(view, window, cx)
     });

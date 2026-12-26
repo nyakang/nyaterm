@@ -926,7 +926,7 @@ mod tests {
                 cx,
             );
         });
-        let (fixture, cx) = cx.add_window_view(|_, cx| NumberBoxFixture {
+        let (fixture, ref mut cx) = cx.add_window_view(|_, cx| NumberBoxFixture {
             field: cx.new(|cx| {
                 NyaNumberInputState::new(
                     cx,

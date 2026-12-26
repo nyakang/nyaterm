@@ -124,7 +124,7 @@ fn tab_drag_back_to_first_group_previews_and_splits_in_horizontal_vertical_and_n
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = setup(&mut cx, &root, initial_edge);
         let fixture_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
             cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
             DockingFixture { app: fixture_app }
         });
@@ -183,7 +183,7 @@ fn tab_drag_clears_preview_outside_content_and_on_cancellation_then_can_merge_in
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = setup(&mut cx, &root, TabDockEdge::Right);
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         DockingFixture { app: fixture_app }
     });

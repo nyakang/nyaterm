@@ -1,3 +1,4 @@
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{AppContext as _, TestAppContext, div, prelude::*};
 use nyaterm_core::{
     terminal_macro::{MacroStep, TerminalMacro},

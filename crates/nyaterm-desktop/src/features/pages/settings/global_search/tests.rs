@@ -96,7 +96,7 @@ fn draw(cx: &mut VisualTestContext) {
     for _ in 0..6 {
         cx.run_until_parked();
         cx.update(|window, cx| {
-            window.simulate_next_frame(cx);
+            window.run_next_frame_callbacks(cx);
             window.refresh();
             let _ = window.draw(cx);
         });
@@ -104,14 +104,10 @@ fn draw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn setup<'a>(
-    cx: &'a mut TestAppContext,
+fn setup(
+    cx: &mut TestAppContext,
     dir: &TestConfigDir,
-) -> (
-    Entity<NyaTermApp>,
-    Entity<SearchHost>,
-    &'a mut VisualTestContext,
-) {
+) -> (Entity<NyaTermApp>, Entity<SearchHost>, VisualTestContext) {
     let app = crate::features::test_support::app_with_visible_local_session(
         cx,
         dir.path(),
@@ -123,12 +119,12 @@ fn setup<'a>(
         app.flush_settings_panel_snapshots(cx);
     });
     let panel = app.read_with(cx, |app, _| app.settings_panel.clone());
-    let (host, cx) = cx.add_window_view(|_, _| SearchHost {
+    let (host, mut cx) = cx.add_window_view(|_, _| SearchHost {
         panel,
         width: 1280.,
     });
     cx.simulate_resize(gpui::size(px(1280.), px(900.)));
-    draw(cx);
+    draw(&mut cx);
     (app, host, cx)
 }
 
@@ -162,7 +158,7 @@ fn global_search_reveals_deep_font_setting_without_modifying_the_draft() {
     let dir = TestConfigDir::new("nyaterm-settings-global-search-jump");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, host, cx) = setup(&mut cx, &dir);
+    let (app, host, ref mut cx) = setup(&mut cx, &dir);
     let panel = host.read_with(cx, |host, _| host.panel.clone());
     let before = app.read_with(cx, |app, _| app.settings_draft_dirty());
     enter_query(&panel, "font", cx);
@@ -200,7 +196,7 @@ fn global_search_hidden_field_reveals_its_switch_and_preserves_the_preference() 
     let dir = TestConfigDir::new("nyaterm-settings-global-search-hidden");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, host, cx) = setup(&mut cx, &dir);
+    let (app, host, ref mut cx) = setup(&mut cx, &dir);
     let panel = host.read_with(cx, |host, _| host.panel.clone());
     assert!(!app.read_with(cx, |app, _| app.settings.summary().enable_idle_lock));
     enter_query(&panel, "idle", cx);
@@ -236,7 +232,7 @@ fn global_search_keeps_query_and_focus_when_the_settings_pane_resizes() {
     let dir = TestConfigDir::new("nyaterm-settings-global-search-responsive");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, host, cx) = setup(&mut cx, &dir);
+    let (app, host, ref mut cx) = setup(&mut cx, &dir);
     let panel = host.read_with(cx, |host, _| host.panel.clone());
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
@@ -321,7 +317,7 @@ fn global_search_does_not_prevent_cancel_from_restoring_the_draft_and_clears_on_
     let dir = TestConfigDir::new("nyaterm-settings-global-search-cancel");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, host, cx) = setup(&mut cx, &dir);
+    let (app, host, ref mut cx) = setup(&mut cx, &dir);
     let panel = host.read_with(cx, |host, _| host.panel.clone());
     let before = app.read_with(cx, |app, _| app.settings.summary().confirm_on_close);
     app.update(cx, |app, cx| app.toggle_confirm_on_close(cx));
@@ -357,7 +353,7 @@ fn action_layout_deep_links_expand_and_reveal_the_requested_editor(cx: &mut Test
     use nyaterm_core::models::settings::action_layout::ActionSurface;
     let dir = TestConfigDir::new("nyaterm-action-layout-settings-navigation");
     let _cleanup = TestAppCleanup::new(cx);
-    let (app, host, cx) = setup(cx, &dir);
+    let (app, host, ref mut cx) = setup(cx, &dir);
     for surface in ActionSurface::ALL {
         app.update(cx, |app, cx| app.open_action_layout_settings(surface, cx));
         draw(cx);
@@ -381,7 +377,7 @@ fn action_layout_rows_toggle_from_the_description_and_show_only_one_editor(
 ) {
     let dir = TestConfigDir::new("nyaterm-action-layout-disclosures");
     let _cleanup = TestAppCleanup::new(cx);
-    let (app, _, cx) = setup(cx, &dir);
+    let (app, _, ref mut cx) = setup(cx, &dir);
     app.update(cx, |app, cx| {
         app.focus_settings_tab(SettingsTab::Interaction, cx);
         app.flush_settings_panel_snapshots(cx);

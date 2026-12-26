@@ -99,7 +99,7 @@ fn shared_action_visuals_keep_bounds_and_accept_independent_handlers(cx: &mut Te
         )
     });
     let clicks = Rc::new(Cell::new(0));
-    let (_, cx) = cx.add_window_view(|_, _| ActionsFixture(clicks.clone()));
+    let (_, ref mut cx) = cx.add_window_view(|_, _| ActionsFixture(clicks.clone()));
     cx.run_until_parked();
     let quick = cx.debug_bounds("quick-action").unwrap();
     assert_eq!(quick.size.width, px(24.));

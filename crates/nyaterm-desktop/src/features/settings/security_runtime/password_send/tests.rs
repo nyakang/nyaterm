@@ -254,7 +254,7 @@ fn password_send_unlock_continuation_keeps_the_original_target() {
         app.session.select_active_session(&f.ids[1]);
         app.session.select_active_session(&f.ids[0]);
     });
-    let window = session_focus_test_window(&mut f.cx, &f.app);
+    let window = &mut session_focus_test_window(&mut f.cx, &f.app);
     window.update(|window, cx| {
         f.app.update(cx, |app, cx| {
             let action = app.security.complete_unlock().unwrap();
@@ -386,7 +386,7 @@ fn password_send_button_uses_the_sensitive_path_for_a_revealed_password() {
         app.security
             .reveal_password("account".into(), "button-fixture".into());
     });
-    let window = session_focus_test_window(&mut f.cx, &f.app);
+    let window = &mut session_focus_test_window(&mut f.cx, &f.app);
     window.update(|window, cx| {
         f.app.update(cx, |app, cx| {
             app.send_security_password_to_session("account".into(), window, cx)

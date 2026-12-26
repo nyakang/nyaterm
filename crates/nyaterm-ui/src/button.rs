@@ -657,7 +657,7 @@ mod tests {
     #[gpui::test]
     fn icon_with_rich_label_renders_and_clicks_without_a_plain_label(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (host, cx) = cx.add_window_view(|_, _| RichLabelHost {
+        let (host, ref mut cx) = cx.add_window_view(|_, _| RichLabelHost {
             form_control: false,
             clicks: 0,
         });
@@ -712,7 +712,7 @@ mod tests {
     #[gpui::test]
     fn autofocus_supports_enter_without_stealing_focus_on_redraw(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (host, cx) = cx.add_window_view(|_, cx| AutofocusHost {
+        let (host, ref mut cx) = cx.add_window_view(|_, cx| AutofocusHost {
             show_button: true,
             other_focus: cx.focus_handle(),
             clicks: 0,

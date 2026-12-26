@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use gpui::{
     AppContext as _, Entity, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext,
-    VisualTestContext, div, px,
+    div, px,
 };
 use nyaterm_core::{AiAgentKind, AiMode};
 
@@ -98,7 +98,7 @@ fn successful_history_load_restores_focus_from_the_inner_search_field() {
     let root = TestConfigDir::new("nyaterm-ai-history-load-focus");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     vcx.update(|window, cx| {
         let field = app
             .read(cx)
@@ -185,8 +185,7 @@ fn history_header_preserves_conversation_and_gives_the_list_a_visible_viewport()
         )
     });
     let host_app = app.clone();
-    let (_, vcx) = cx.add_window_view(move |_, _| HistoryHost { app: host_app });
-    let vcx: &mut VisualTestContext = vcx;
+    let (_, ref mut vcx) = cx.add_window_view(move |_, _| HistoryHost { app: host_app });
     compact_draw(&app, vcx);
     let scroll = vcx.update(|_, cx| app.read(cx).ai_panel.read(cx).transcript_scroll.clone());
     vcx.update(|_, cx| scroll.update(cx, |state, cx| state.scroll_to_item(4, cx)));
@@ -277,7 +276,7 @@ fn history_exposes_all_two_hundred_sessions_and_scrolls_in_a_short_panel() {
         let root = TestConfigDir::new("nyaterm-ai-history-list");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = compact_host(&mut cx, root.path());
+        let (app, ref mut vcx) = compact_host(&mut cx, root.path());
         // Resize the actual viewport, rather than merely the shell's projection.
         vcx.update(|window, cx| {
             window.resize(gpui::size(px(320.), px(280.)));
@@ -327,7 +326,7 @@ fn content_cache_parses_only_changed_messages_and_ignores_a_replaced_session() {
     let root = TestConfigDir::new("nyaterm-ai-content-cache");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         snapshot.messages = (0..2000).map(transcript_message).collect::<Vec<_>>().into();
     });
@@ -407,7 +406,7 @@ fn streaming_bursts_coalesce_without_losing_text_and_background_sessions_do_not_
     let root = TestConfigDir::new("nyaterm-ai-stream-burst");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let launch = vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.start_ai_chat_event_drain(cx);
@@ -445,7 +444,7 @@ fn streaming_bursts_coalesce_without_losing_text_and_background_sessions_do_not_
     }
     vcx.run_until_parked();
     assert_eq!(vcx.update(|_, cx| ai_snapshot_sets(&app, cx)), before);
-    vcx.executor().advance_clock(Duration::from_millis(33));
+    vcx.advance_clock(Duration::from_millis(33));
     vcx.run_until_parked();
     assert_eq!(vcx.update(|_, cx| ai_snapshot_sets(&app, cx)), before + 1);
     vcx.update(|_, cx| {
@@ -480,7 +479,7 @@ fn streaming_bursts_coalesce_without_losing_text_and_background_sessions_do_not_
         })
         .unwrap();
     vcx.run_until_parked();
-    vcx.executor().advance_clock(Duration::from_millis(33));
+    vcx.advance_clock(Duration::from_millis(33));
     vcx.run_until_parked();
     assert_eq!(vcx.update(|_, cx| ai_snapshot_sets(&app, cx)), before);
     vcx.update(|_, cx| {
@@ -519,7 +518,7 @@ fn streaming_bursts_coalesce_without_losing_text_and_background_sessions_do_not_
         .unwrap();
     vcx.run_until_parked();
     assert_eq!(vcx.update(|_, cx| ai_snapshot_sets(&app, cx)), before + 1);
-    vcx.executor().advance_clock(Duration::from_millis(33));
+    vcx.advance_clock(Duration::from_millis(33));
     vcx.run_until_parked();
     assert_eq!(vcx.update(|_, cx| ai_snapshot_sets(&app, cx)), before + 1);
 }
@@ -531,7 +530,7 @@ fn compare_immediate_and_coalesced_stream_updates_for_two_thousand_messages() {
         let root = TestConfigDir::new("nyaterm-ai-stream-profile");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = compact_host(&mut cx, root.path());
+        let (app, ref mut vcx) = compact_host(&mut cx, root.path());
         let launch = vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
                 let source = app.ai.chat_session_id().to_string();
@@ -575,8 +574,7 @@ fn compare_immediate_and_coalesced_stream_updates_for_two_thousand_messages() {
             vcx.run_until_parked();
         }
         if coalesced {
-            vcx.executor()
-                .advance_clock(std::time::Duration::from_millis(33));
+            vcx.advance_clock(std::time::Duration::from_millis(33));
         }
         compact_draw(&app, vcx);
         let after = vcx.update(|_, cx| {

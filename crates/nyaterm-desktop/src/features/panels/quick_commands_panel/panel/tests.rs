@@ -79,7 +79,7 @@ fn quick_command_editor_literal_toggle_preserves_the_editor_selection_and_undo_i
                 .open_quick_editor(crate::models::QuickCommandEditorState::blank());
         });
         let fixture_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
             let fixture = cx.new(|_| QuickCommandEditorFixture {
                 app: fixture_app,
@@ -149,7 +149,7 @@ fn quick_command_editor_segmented_select_shows_options_and_saves_profile() {
             .open_quick_editor(crate::models::QuickCommandEditorState::blank());
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         let fixture = cx.new(|_| QuickCommandEditorFixture {
             app: fixture_app,
@@ -336,7 +336,7 @@ fn quick_command_context_menu_copies_each_row_and_resets_to_blank_in_every_view(
             app.commands.set_quick_view_mode(mode);
         });
         let fixture_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
             let fixture = cx.new(|_| QuickCommandsFixture { app: fixture_app });
             nya_root(fixture, window, cx)
@@ -415,7 +415,7 @@ fn quick_command_context_menu_duplicates_command_into_store_without_shortcut_con
         app.commands.set_quick_view_mode(QuickCommandViewMode::List);
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         let fixture = cx.new(|_| QuickCommandsFixture { app: fixture_app });
         nya_root(fixture, window, cx)
@@ -488,7 +488,7 @@ fn quick_command_toolbar_and_empty_state_create_in_an_empty_selected_category() 
             app.commands.select_quick_category("docker".into());
         });
         let fixture_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let fixture = cx.new(|_| QuickCommandsFixture { app: fixture_app });
             nya_root(fixture, window, cx)
         });
@@ -526,7 +526,7 @@ fn quick_command_category_blank_menu_creates_a_root_category() {
         app.commands.select_quick_category("docker".into());
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         let fixture = cx.new(|_| QuickCommandsFixture { app: fixture_app });
         nya_root(fixture, window, cx)
     });
@@ -587,7 +587,7 @@ fn quick_command_clear_all_requires_confirmation_and_preserves_macros_across_fil
             })
             .unwrap();
     });
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     cx.update(|_, cx| cx.set_reduce_motion(true));
     for button in ["nya-dialog-cancel-button", "nya-dialog-action-button"] {
         cx.update(|window, cx| {
@@ -725,7 +725,7 @@ fn quick_command_variable_field_keeps_focus_after_a_click() {
             .request_quick_variable_prompt(variable_prompt_state());
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         let fixture = cx.new(|_| QuickCommandVariableFixture { app: fixture_app });
         nya_root(fixture, window, cx)
@@ -822,7 +822,7 @@ fn quick_command_variable_prompt_focuses_the_first_text_field_once() {
             .request_quick_variable_prompt(variable_prompt_state());
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         let fixture = cx.new(|_| QuickCommandVariableFixture { app: fixture_app });
         nya_root(fixture, window, cx)
@@ -878,7 +878,7 @@ fn quick_command_variable_prompt_skips_a_leading_select() {
             ]));
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         let fixture = cx.new(|_| QuickCommandVariableFixture { app: fixture_app });
         nya_root(fixture, window, cx)
@@ -921,7 +921,7 @@ fn quick_command_variable_autofocus_keeps_the_prefilled_value() {
             ]));
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         let fixture = cx.new(|_| QuickCommandVariableFixture { app: fixture_app });
         nya_root(fixture, window, cx)
@@ -937,14 +937,14 @@ fn quick_command_variable_autofocus_keeps_the_prefilled_value() {
     assert_eq!(first.read_with(cx, |input, cx| input.value(cx)), "serverX");
 }
 
-fn host<'a>(cx: &'a mut TestAppContext, app: &Entity<NyaTermApp>) -> &'a mut VisualTestContext {
+fn host(cx: &mut TestAppContext, app: &Entity<NyaTermApp>) -> VisualTestContext {
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         let fixture = cx.new(|_| QuickCommandsFixture { app: fixture_app });
         nya_root(fixture, window, cx)
     });
-    draw(cx);
+    draw(&mut cx);
     cx
 }
 
@@ -986,7 +986,7 @@ fn category_drag_tracks_only_the_hovered_row_and_shows_before_after_inside() {
                 ],
             )
         });
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         let source = cx
             .debug_bounds("quick-command-category-child")
             .unwrap()
@@ -1048,7 +1048,7 @@ fn category_drag_to_all_moves_to_root_and_keeps_children() {
             ],
         )
     });
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     let source = cx
         .debug_bounds("quick-command-category-child")
         .unwrap()
@@ -1126,7 +1126,7 @@ fn category_drag_rejects_descendants_and_clears_marks_on_leave_and_cancel() {
             ],
         )
     });
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     let source = cx
         .debug_bounds("quick-command-category-root")
         .unwrap()
@@ -1161,8 +1161,7 @@ fn category_drag_rejects_descendants_and_clears_marks_on_leave_and_cancel() {
     cx.update(|window, cx| {
         assert!(cx.stop_active_drag(window));
     });
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(32));
+    cx.advance_clock(std::time::Duration::from_millis(32));
     draw(cx);
     app.read_with(cx, |app, _| {
         assert!(app.commands.quick_drop_target().is_none())
@@ -1183,7 +1182,7 @@ fn quick_command_external_release_escape_and_capture_loss_preserve_order() {
             );
             app.commands.set_quick_view_mode(QuickCommandViewMode::List);
         });
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         let source = cx.debug_bounds("quick-command-row-first").unwrap().center();
         let target = cx
             .debug_bounds("quick-command-row-second")
@@ -1198,8 +1197,7 @@ fn quick_command_external_release_escape_and_capture_loss_preserve_order() {
                 let outside = point(px(-30.), px(-30.));
                 cx.simulate_mouse_move(outside, MouseButton::Left, Modifiers::none());
                 cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
-                cx.executor()
-                    .advance_clock(std::time::Duration::from_millis(32));
+                cx.advance_clock(std::time::Duration::from_millis(32));
             }
             Some(false) => {
                 cx.update(|window, cx| {
@@ -1263,7 +1261,7 @@ fn category_rename_resets_cached_input_and_retires_it_on_cancel_and_confirm() {
             })
             .unwrap();
     });
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     let input = app.update(cx, |app, cx| {
         app.text_input(
             "quick-command.category-rename",
@@ -1360,7 +1358,7 @@ fn category_menu_outdents_one_level_at_a_time_and_persists() {
             ],
         )
     });
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     for (keys, parent) in [
         ("down down down enter", Some("a")),
         ("down down down down enter", None),
@@ -1423,7 +1421,7 @@ fn command_drop_near_category_edges_always_means_inside() {
                 vec![category("root", None, 0), category("peer", None, 1)],
             )
         });
-        let cx = host(&mut cx, &app);
+        let cx = &mut host(&mut cx, &app);
         let source = cx.debug_bounds("quick-command-row-cmd").unwrap().center();
         let bounds = cx.debug_bounds("quick-command-category-root").unwrap();
         let target = point(
@@ -1463,7 +1461,7 @@ fn category_after_marker_follows_the_whole_subtree_and_root_target_stays_visible
         app.commands
             .replace_quick_command_catalog(Vec::new(), categories);
     });
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     let all = cx.debug_bounds("quick-command-category-all").unwrap();
     assert!(
         all.top() > px(0.) && all.bottom() <= px(500.),
@@ -1524,7 +1522,7 @@ fn all_category_drop_target_clears_on_leave_and_cancel() {
             ],
         );
     });
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     let source = cx
         .debug_bounds("quick-command-category-child")
         .unwrap()
@@ -1553,8 +1551,7 @@ fn all_category_drop_target_clears_on_leave_and_cancel() {
         assert_eq!(app.commands.quick_drop_target().unwrap().id, "all")
     });
     cx.update(|window, cx| assert!(cx.stop_active_drag(window)));
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(32));
+    cx.advance_clock(std::time::Duration::from_millis(32));
     draw(cx);
     app.read_with(cx, |app, _| {
         assert!(app.commands.quick_drop_target().is_none());
@@ -1583,7 +1580,7 @@ fn command_drag_to_all_keeps_category_but_uncategorized_removes_it() {
         app.commands
             .replace_quick_command_catalog(vec![cmd], vec![category("root", None, 0)]);
     });
-    let cx = host(&mut cx, &app);
+    let cx = &mut host(&mut cx, &app);
     for (selector, expected_category) in [
         ("quick-command-category-all", Some("root")),
         ("quick-command-category-uncategorized", None),
@@ -1663,7 +1660,7 @@ fn tile_preview_copies_verbatim_and_blocks_pointer_input_to_lower_layers() {
     });
     let lower_events = std::rc::Rc::new(std::cell::Cell::new(0));
     let events = lower_events.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&app, |_, _, cx| cx.notify()).detach();
         let fixture = cx.new(|_| QuickCommandHoverFixture {
             app,
@@ -1675,14 +1672,12 @@ fn tile_preview_copies_verbatim_and_blocks_pointer_input_to_lower_layers() {
     draw(cx);
     let trigger = cx.debug_bounds("quick-command-row-preview").unwrap();
     cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(750));
+    cx.advance_clock(std::time::Duration::from_millis(750));
     draw(cx);
     let surface = cx.debug_bounds("quick-command-hover-surface").unwrap();
     let copy = cx.debug_bounds("quick-command-tile-copy").unwrap();
     cx.simulate_mouse_move(copy.center(), None, Modifiers::default());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(500));
+    cx.advance_clock(std::time::Duration::from_millis(500));
     draw(cx);
     assert!(
         cx.debug_bounds("quick-command-hover-surface").is_some(),
@@ -1714,8 +1709,7 @@ fn tile_preview_copies_verbatim_and_blocks_pointer_input_to_lower_layers() {
     assert!(cx.debug_bounds("quick-command-hover-surface").is_none());
     cx.simulate_mouse_move(point(px(700.), px(450.)), None, Modifiers::default());
     cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(750));
+    cx.advance_clock(std::time::Duration::from_millis(750));
     draw(cx);
     assert!(cx.debug_bounds("quick-command-tile-copy").is_some());
 }

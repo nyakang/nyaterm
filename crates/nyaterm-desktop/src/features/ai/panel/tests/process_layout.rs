@@ -60,7 +60,7 @@ fn process_narration_and_reasoning_wait_for_explicit_expansion_even_while_stream
     let root = TestConfigDir::new("nyaterm-ai-process-thought");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, process_snapshot);
     let message = TextOwner::Message("message-1".into());
     let thought_key = (message.clone(), "thought".into());
@@ -117,7 +117,7 @@ fn expanding_output_keeps_visual_and_selection_order_consistent_and_clears_hidde
     let root = TestConfigDir::new("nyaterm-ai-process-output");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         process_snapshot(snapshot);
         let mut messages = snapshot.messages.to_vec();
@@ -179,7 +179,7 @@ fn failed_bare_tools_keep_the_error_visible_when_the_observation_is_empty() {
     let root = TestConfigDir::new("nyaterm-ai-empty-failure-output");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         process_snapshot(snapshot);
         let mut step = linked_command_step(AiAgentStepStatus::Failed);
@@ -206,7 +206,7 @@ fn tool_headers_and_previews_fit_narrow_and_wide_panels_in_both_themes() {
         let root = TestConfigDir::new("nyaterm-ai-process-width");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let (app, vcx) = sized_host(&mut cx, root.path(), width);
+        let (app, ref mut vcx) = sized_host(&mut cx, root.path(), width);
         for theme in ["github-dark", "solarized-light"] {
             let palette = nyaterm_ui::theme_palette(theme);
             vcx.update(|_, cx| {

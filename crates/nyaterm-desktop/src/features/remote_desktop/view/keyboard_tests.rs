@@ -106,7 +106,7 @@ fn focused_rdp_and_vnc_surfaces_keep_tab_and_shift_tab_out_of_local_navigation()
         let navigations = Rc::new(Cell::new(0));
         let fixture_app = app.clone();
         let fixture_navigations = navigations.clone();
-        let (fixture, cx) = cx.add_window_view(move |window, cx| {
+        let (fixture, ref mut cx) = cx.add_window_view(move |window, cx| {
             fixture_app.update(cx, |app, _| {
                 let framebuffer = Framebuffer::new(1, 8, 8, RDP_FRAMEBUFFER_LIMITS).unwrap();
                 let texture = window
@@ -132,7 +132,13 @@ fn focused_rdp_and_vnc_surfaces_keep_tab_and_shift_tab_out_of_local_navigation()
             _ = window.draw(cx);
         });
         cx.simulate_mouse_move(point(px(80.), px(80.)), None, Modifiers::default());
-        cx.simulate_keystrokes("tab tab shift-tab");
+        cx.simulate_keystrokes("tab tab");
+        // Inspect the mapper before releasing the final Tab.
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse("shift-tab").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
         cx.update(|window, cx| {
             assert_eq!(navigations.get(), 0, "{protocol}");
             assert!(app.read(cx).remote_desktop.focus().is_focused(window));

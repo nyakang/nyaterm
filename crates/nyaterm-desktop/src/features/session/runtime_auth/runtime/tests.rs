@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use gpui::AppContext as _;
+use gpui::TestBackgroundExecutorExt as _;
 
 use nyaterm_core::test_support::TestTempDir;
 use nyaterm_core::{SavedConnection, SavedPassword, SshKey};
@@ -351,7 +352,7 @@ fn authentication_uses_and_remembers_credentials_without_unlocking_plaintext(
             })
             .unwrap()
     });
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
     for (saved_password, remember) in [(false, false), (false, true), (true, false), (true, true)] {
         let context = Arc::new(RuntimeAuthenticationContext::new(
             Some(snapshot.clone()),
