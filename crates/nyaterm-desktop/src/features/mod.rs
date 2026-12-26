@@ -8,6 +8,7 @@ mod capability_runtime;
 mod commands;
 mod connections;
 mod file_manager;
+pub(crate) mod file_typeahead;
 mod font_catalog;
 mod formatting;
 mod ftp;

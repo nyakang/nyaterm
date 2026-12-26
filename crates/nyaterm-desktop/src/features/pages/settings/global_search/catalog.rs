@@ -909,6 +909,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::Transfer,
+        key: "settings.fileExplorerTypingMode",
+        description: Some("settings.fileExplorerTypingModeDesc"),
+        parent: "settings.fileTransferSettings",
+        anchor: None,
+        aliases: "typeahead locate select files 字母定位",
+    },
+    Definition {
+        tab: SettingsTab::Transfer,
         key: "settings.duplicateStrategy",
         description: None,
         parent: "settings.fileTransferSettings",
