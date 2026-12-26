@@ -8,9 +8,11 @@ pub(super) enum TransferContextMenuNode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TransferContextMenuAction {
     Open,
-    Preview,
     OpenInternal,
     OpenExternal,
+    Edit,
+    Preview,
+    OpenSystem,
     Refresh,
     Upload,
     Download,
@@ -90,9 +92,7 @@ pub(super) fn transfer_directory_terminal_actions_visible(
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct TransferEntryMenuCapabilities {
     pub is_directory: bool,
-    pub show_open_internal: bool,
-    pub show_open_external: bool,
-    pub show_preview: bool,
+    pub legacy_editor_internal: Option<bool>,
     pub has_ai_actions: bool,
     /// Whether at least one other browsable local or SSH session exists to send the
     /// selection to. Drives the "Send to" submenu after the download actions, matching
@@ -108,16 +108,22 @@ pub(super) fn transfer_entry_context_menu_policy(
     use TransferContextMenuAction as Action;
     use TransferContextMenuNode::{Action as Item, Separator};
 
-    let mut items = vec![Item(Action::Open)];
-    if capabilities.show_preview {
-        items.push(Item(Action::Preview));
-    }
-    if capabilities.show_open_internal {
-        items.push(Item(Action::OpenInternal));
-    }
-    if capabilities.show_open_external {
-        items.push(Item(Action::OpenExternal));
-    }
+    let mut items = if capabilities.is_directory {
+        vec![Item(Action::Open)]
+    } else if let Some(internal) = capabilities.legacy_editor_internal {
+        let alternative = if internal {
+            Action::OpenExternal
+        } else {
+            Action::OpenInternal
+        };
+        vec![Item(Action::Open), Item(Action::Preview), Item(alternative)]
+    } else {
+        vec![
+            Item(Action::Edit),
+            Item(Action::Preview),
+            Item(Action::OpenSystem),
+        ]
+    };
     items.extend([Separator, Item(Action::Refresh)]);
     if capabilities.is_tree_view {
         items.extend([Item(Action::NewFile), Item(Action::NewFolder)]);
@@ -290,14 +296,14 @@ mod tests {
     fn file_menu_groups_copy_and_terminal_actions() {
         assert_eq!(
             transfer_entry_context_menu_policy(TransferEntryMenuCapabilities {
-                show_open_internal: true,
                 has_ai_actions: true,
                 terminal_available: true,
                 ..Default::default()
             }),
             vec![
-                Node::Action(Action::Open),
-                Node::Action(Action::OpenInternal),
+                Node::Action(Action::Edit),
+                Node::Action(Action::Preview),
+                Node::Action(Action::OpenSystem),
                 Node::Separator,
                 Node::Action(Action::Refresh),
                 Node::Action(Action::Upload),
@@ -318,22 +324,29 @@ mod tests {
     }
 
     #[test]
-    fn preview_action_follows_open_and_only_for_files() {
-        let file = transfer_entry_context_menu_policy(TransferEntryMenuCapabilities {
-            show_preview: true,
-            ..Default::default()
-        });
-        assert_eq!(file[0], Node::Action(Action::Open));
-        assert_eq!(file[1], Node::Action(Action::Preview));
-
-        // A directory never offers preview, so the caller passes show_preview:false.
+    fn local_menu_preserves_editor_override_and_directories_only_offer_open() {
+        for (internal, alternative) in [(true, Action::OpenExternal), (false, Action::OpenInternal)]
+        {
+            let items = transfer_entry_context_menu_policy(TransferEntryMenuCapabilities {
+                legacy_editor_internal: Some(internal),
+                ..Default::default()
+            });
+            assert_eq!(
+                &items[..3],
+                &[
+                    Node::Action(Action::Open),
+                    Node::Action(Action::Preview),
+                    Node::Action(alternative)
+                ]
+            );
+        }
         let directory = transfer_entry_context_menu_policy(TransferEntryMenuCapabilities {
             is_directory: true,
             ..Default::default()
         });
-        assert!(
-            !directory.contains(&Node::Action(Action::Preview)),
-            "directories must not show a preview action"
+        assert_eq!(
+            &directory[..2],
+            &[Node::Action(Action::Open), Node::Separator]
         );
     }
 
@@ -352,21 +365,6 @@ mod tests {
                 ]
         }));
         assert_eq!(items.last(), Some(&Node::Action(Action::Properties)));
-    }
-
-    #[test]
-    fn preview_action_shows_for_every_file_including_unrenderable_types() {
-        // Parity: the preview action is offered for any non-directory file. A
-        // type the preview cannot render (e.g. a `.zip`) still gets the action;
-        // the window opens and shows the unsupported message. The capability is
-        // driven by `show_transfer_preview_menu_entry`, which is `!is_directory`.
-        let unrenderable = transfer_entry_context_menu_policy(TransferEntryMenuCapabilities {
-            show_open_external: true,
-            show_preview: true,
-            ..Default::default()
-        });
-        assert_eq!(unrenderable[0], Node::Action(Action::Open));
-        assert_eq!(unrenderable[1], Node::Action(Action::Preview));
     }
 
     #[test]

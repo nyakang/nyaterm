@@ -2679,3 +2679,23 @@ fn external_editor_saves_coalesce_into_one_followup_per_document() {
     assert!(transfer.begin_external_upload("document-a"));
     assert!(!transfer.finish_external_upload("document-a"));
 }
+
+#[test]
+fn file_probes_are_replaced_per_identity_and_revoked_per_session() {
+    let cx = TestAppContext::single();
+    let mut state = transfer_state(&cx);
+    let key = ("a".to_string(), "/file".to_string());
+    let first = SftpTransferControl::new();
+    let replacement = SftpTransferControl::new();
+    let other = SftpTransferControl::new();
+    state.replace_file_probe(key.clone(), Some(first.clone()));
+    state.replace_file_probe(("b".into(), key.1.clone()), Some(other.clone()));
+    state.replace_file_probe(key, Some(replacement.clone()));
+    assert!(first.is_cancelled());
+    assert!(!replacement.is_cancelled());
+    state.invalidate_file_readers(&["a".into()]);
+    assert!(replacement.is_cancelled());
+    assert!(!other.is_cancelled());
+    state.cancel_session_jobs("b", false);
+    assert!(other.is_cancelled());
+}

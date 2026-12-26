@@ -1,6 +1,7 @@
 use crate::sftp::{
-    RemoteBinaryFile, RemoteFilePath, SftpAttributeUpdate, SftpFileEntry, SftpFileProperties,
-    SftpFileType, SftpRemoteTextFile, SftpService, SftpTransferControl, SftpWriteTextResult,
+    RemoteBinaryFile, RemoteFilePath, RemoteFilePrefix, SftpAttributeUpdate, SftpFileEntry,
+    SftpFileProperties, SftpFileType, SftpRemoteTextFile, SftpService, SftpTransferControl,
+    SftpWriteTextResult,
 };
 use crate::sftp_transfer_types::{
     SftpDuplicateDecision, SftpDuplicatePolicy, SftpDuplicateRequest, SftpPathTransferOptions,
@@ -1048,6 +1049,48 @@ impl RemoteFileService {
                     size: content_bytes.len() as u64,
                     content_bytes,
                     modified_at: u64::from(properties.modified_at.unwrap_or(0)),
+                })
+            }
+        }
+    }
+
+    pub(crate) fn read_file_prefix_path(
+        &self,
+        path: &RemoteFilePath,
+        max_bytes: u64,
+        control: &SftpTransferControl,
+    ) -> anyhow::Result<RemoteFilePrefix> {
+        match self.backend()? {
+            RemoteFileBackendKind::Sftp => {
+                self.sftp()?
+                    .read_file_prefix_path(path, max_bytes, control.clone())
+            }
+            kind => {
+                let shell = self.shell(kind);
+                let properties = shell_properties_with_follow(&shell, path, true)?;
+                anyhow::ensure!(
+                    properties.file_type == SftpFileType::File,
+                    "not a regular file"
+                );
+                let size = properties
+                    .size
+                    .ok_or_else(|| anyhow::anyhow!("missing file size"))?;
+                // Limit both the POSIX read and the channel output (including dd diagnostics).
+                let (output, complete) = shell.exec_completion(
+                    shell::download_command(&path.display_path, Some(max_bytes)),
+                    max_bytes as usize + 1024,
+                    None,
+                    control.clone(),
+                    std::time::Instant::now() + std::time::Duration::from_secs(30),
+                )?;
+                anyhow::ensure!(
+                    complete && output.exit_status == Some(0),
+                    "file probe failed"
+                );
+                Ok(RemoteFilePrefix {
+                    prefix: output.stdout,
+                    size,
+                    modified_at: properties.modified_at.map(u64::from),
                 })
             }
         }

@@ -735,7 +735,7 @@ mod tests {
         draw(cx);
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
-                app.open_transfer_editor(
+                app.open_transfer_action(
                     nyaterm_files::sftp::SftpFileEntry {
                         mtp_object: None,
                         name: "a.custom-extension".into(),
@@ -749,6 +749,7 @@ mod tests {
                         raw_path_token: None,
                         symlink_target_is_directory: false,
                     },
+                    crate::features::transfers::file_open::FileOpenMode::Edit,
                     window,
                     cx,
                 );

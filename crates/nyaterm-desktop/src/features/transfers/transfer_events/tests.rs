@@ -1175,3 +1175,43 @@ fn inactive_transfer_progress_does_not_request_ui_refresh() {
         &TransferJobEvent::Finished(Err("failed".to_string())),
     ));
 }
+
+#[test]
+fn system_open_completes_without_watching_or_uploading_the_copy() {
+    use super::effects::{TransferEventContext, TransferEventEffects};
+    let test_dir = TestConfigDir::new("nyaterm-system-open");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
+    vcx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            let mut job = running_job("system-open");
+            job.kind = TransferJobKind::OpenExternal {
+                remote_path: "/file".into(),
+                local_path: None,
+            };
+            let id = job.id.clone();
+            let session = job.session_id.clone();
+            let mut effects = TransferEventEffects::default();
+            app.apply_transfer_external_edit_event(
+                TransferJobEvent::Finished(Ok(TransferJobOutput::SystemOpened {
+                    local_path: test_dir.path().join("file"),
+                })),
+                &mut job,
+                TransferEventContext {
+                    event_id: &id,
+                    job_session_id: &session,
+                    inactive_browser: false,
+                },
+                &mut effects,
+                window,
+                cx,
+            );
+            assert_eq!(job.status, TransferJobStatus::Completed);
+            assert!(effects.external_watch_to_start.is_none());
+            assert!(effects.external_target_to_store.is_none());
+            assert!(effects.external_sync_to_start.is_none());
+            assert!(effects.external_sync_prompt_to_open.is_none());
+        });
+    });
+}

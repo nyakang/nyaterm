@@ -244,6 +244,7 @@ struct TransferFileOpsState {
     properties: Option<TransferPropertiesState>,
     properties_target: Option<FileManagerPropertiesTarget>,
     unknown_file: Option<TransferUnknownFileState>,
+    file_probes: HashMap<(String, String), SftpTransferControl>,
 }
 
 /// Built-in remote file editor workspace.
@@ -551,7 +552,31 @@ impl TransferFeatureState {
         self.cancel_session_jobs(session, adb);
     }
 
+    pub(super) fn cancel_file_probes(&mut self, session: &str) {
+        self.file_ops.file_probes.retain(|(id, _), control| {
+            if id == session {
+                control.cancel();
+                return false;
+            }
+            true
+        });
+    }
+
+    pub(super) fn replace_file_probe(
+        &mut self,
+        key: (String, String),
+        next: Option<SftpTransferControl>,
+    ) {
+        if let Some(old) = self.file_ops.file_probes.remove(&key) {
+            old.cancel();
+        }
+        if let Some(control) = next {
+            self.file_ops.file_probes.insert(key, control);
+        }
+    }
+
     fn cancel_session_jobs(&mut self, session: &str, preserve_adb_transfers: bool) {
+        self.cancel_file_probes(session);
         for job in &mut self.queue.jobs {
             let file_transfer = matches!(
                 job.kind,
@@ -903,6 +928,9 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn begin_bulk_shutdown(&mut self) -> impl FnOnce() + Send + 'static {
+        for (_, control) in self.file_ops.file_probes.drain() {
+            control.cancel();
+        }
         self.external_sync.upload_control.cancel();
         for job in &self.queue.jobs {
             if let Some(control) = &job.control {
@@ -1830,6 +1858,7 @@ impl TransferFileOpsState {
             properties: None,
             properties_target: None,
             unknown_file: None,
+            file_probes: HashMap::new(),
         }
     }
 
