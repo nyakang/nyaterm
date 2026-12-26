@@ -219,16 +219,16 @@ pub fn parse_google_translate_response(
 
     // Chrome's built-in translator endpoint returns [[translation, source]]
     // instead of the object returned by the legacy `gtx` endpoint.
-    if translated.trim().is_empty() {
-        if let Some(items) = value.as_array() {
-            for item in items {
-                if let Some(text) = item
-                    .as_array()
-                    .and_then(|parts| parts.first())
-                    .and_then(serde_json::Value::as_str)
-                {
-                    translated.push_str(text);
-                }
+    if translated.trim().is_empty()
+        && let Some(items) = value.as_array()
+    {
+        for item in items {
+            if let Some(text) = item
+                .as_array()
+                .and_then(|parts| parts.first())
+                .and_then(serde_json::Value::as_str)
+            {
+                translated.push_str(text);
             }
         }
     }
