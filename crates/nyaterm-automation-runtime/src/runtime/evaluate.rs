@@ -473,13 +473,13 @@ impl Task {
                             AutomationError::new(ErrorKind::Type, "List index is out of bounds")
                         })
                 }
-                ExprKind::Call(name, args) => {
+                ExprKind::Call(name, args, compiled) => {
                     let mut values = Vec::new();
                     for argument in args {
                         values.push(self.expr(argument).await?);
                     }
                     self.location = expr.location;
-                    self.call(name, values).await
+                    self.call(name, values, compiled.clone()).await
                 }
                 ExprKind::Spawn(body) => self.spawn(body.clone()),
             };
@@ -589,7 +589,12 @@ impl Task {
                 AutomationError::new(ErrorKind::Disconnected, "Session is not owned by this task")
             })
     }
-    async fn call(&mut self, name: &str, args: Vec<Value>) -> Result<Value, AutomationError> {
+    async fn call(
+        &mut self,
+        name: &str,
+        args: Vec<Value>,
+        compiled: Option<Arc<Patterns>>,
+    ) -> Result<Value, AutomationError> {
         match name {
             "connect" | "attach" => {
                 let permit = SessionPermit::reserve(self.shared.clone())?;
@@ -713,24 +718,35 @@ impl Task {
                     let Value::List(list) = &args[1] else {
                         return Err(type_error());
                     };
-                    list.values
+                    let values = list
+                        .values
                         .iter()
                         .map(|value| {
                             if let Value::Pattern(pattern) = value {
-                                Ok(pattern.pattern.clone())
+                                Ok(pattern.compiled.as_ref())
                             } else {
                                 Err(type_error())
                             }
                         })
-                        .collect::<Result<Vec<_>, _>>()?
-                } else {
-                    vec![if name == "wait" {
-                        Pattern::Text(args[1].text()?.to_owned())
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if let Some(compiled) = compiled.as_ref() {
+                        (**compiled).clone()
                     } else {
-                        Pattern::Regex(args[1].text()?.to_owned())
-                    }]
+                        Patterns::combine(&values)?
+                    }
+                } else {
+                    match compiled {
+                        Some(compiled) => (*compiled).clone(),
+                        None => {
+                            let pattern = if name == "wait" {
+                                Pattern::Text(args[1].text()?.to_owned())
+                            } else {
+                                Pattern::Regex(args[1].text()?.to_owned())
+                            };
+                            Patterns::new(std::slice::from_ref(&pattern))?
+                        }
+                    }
                 };
-                let patterns = Patterns::new(&patterns)?;
                 let timeout = if args.len() == 3 {
                     duration(&args[2])?
                 } else {
@@ -743,10 +759,18 @@ impl Task {
                     task: self.id,
                     session: Some(session),
                 });
+                let mut checked_cursor = None;
                 loop {
                     self.active().await?;
-                    if let Some(result) = state.matched(&patterns)? {
-                        return Value::matched(result, &self.shared.memory);
+                    if let Some(error) = state.error() {
+                        return Err(error);
+                    }
+                    let cursor = state.received_cursor();
+                    if checked_cursor != Some(cursor) {
+                        checked_cursor = Some(cursor);
+                        if let Some(result) = state.matched(&patterns)? {
+                            return Value::matched(result, &self.shared.memory);
+                        }
                     }
                     if self.shared.control.elapsed() >= deadline {
                         return Err(AutomationError::new(ErrorKind::Timeout, "Wait timed out"));
@@ -761,8 +785,11 @@ impl Task {
                 } else {
                     Pattern::Regex(text)
                 };
-                Patterns::new(std::slice::from_ref(&pattern))?;
-                Value::pattern(pattern, &self.shared.memory)
+                let compiled = match compiled {
+                    Some(compiled) => compiled,
+                    None => Arc::new(Patterns::new(std::slice::from_ref(&pattern))?),
+                };
+                Value::pattern_with_compiled(pattern, compiled, &self.shared.memory)
             }
             "secret" => Ok(Value::Secret(Arc::new(SecretRef {
                 alias: args[0].text()?.to_owned(),

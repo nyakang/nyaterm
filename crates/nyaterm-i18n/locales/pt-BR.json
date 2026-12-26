@@ -6854,6 +6854,7 @@
     "unsaved": "Alterações não salvas",
     "bindingsHelp": "Escolha as conexões, sessões e credenciais para esta execução.",
     "batch": "Executar em vários destinos",
+    "batchTarget": "Vinculação do destino do lote",
     "connection": "Conexão salva",
     "session": "Sessão aberta",
     "credential": "Credencial",

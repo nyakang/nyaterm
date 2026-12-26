@@ -6854,6 +6854,7 @@
     "unsaved": "Modifications non enregistrées",
     "bindingsHelp": "Choisissez les connexions, sessions et identifiants pour cette exécution.",
     "batch": "Exécuter sur plusieurs cibles",
+    "batchTarget": "Liaison de cible du lot",
     "connection": "Connexion enregistrée",
     "session": "Session ouverte",
     "credential": "Identifiants",

@@ -6854,6 +6854,7 @@
     "unsaved": "저장하지 않은 변경 사항",
     "bindingsHelp": "이번 실행에 사용할 연결, 세션 및 자격 증명을 선택하세요.",
     "batch": "여러 대상에서 실행",
+    "batchTarget": "배치 대상 바인딩",
     "connection": "저장된 연결",
     "session": "열린 세션",
     "credential": "자격 증명",

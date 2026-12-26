@@ -54,6 +54,12 @@ impl State {
             .unwrap_or_else(|e| e.into_inner())
             .ready()
     }
+    pub fn received_cursor(&self) -> u64 {
+        self.buffer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .received_cursor()
+    }
     pub fn matched(&self, patterns: &Patterns) -> Result<Option<MatchResult>, AutomationError> {
         let mut buffer = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
         let before = buffer.pending_bytes();

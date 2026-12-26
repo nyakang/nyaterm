@@ -1,4 +1,4 @@
-use crate::expect::{MatchResult, Pattern};
+use crate::expect::{MatchResult, Pattern, Patterns};
 use crate::host::{AutomationError, ErrorKind};
 use nyaterm_core::automation::{SecretRef, SessionHandle};
 use std::sync::{
@@ -50,7 +50,7 @@ pub(super) struct List {
     _allocation: Allocation,
 }
 pub(super) struct PatternValue {
-    pub pattern: Pattern,
+    pub compiled: Arc<Patterns>,
     _allocation: Allocation,
 }
 pub(super) struct ErrorValue {
@@ -109,13 +109,17 @@ impl Value {
             _allocation: allocation,
         })))
     }
-    pub fn pattern(pattern: Pattern, memory: &Arc<Memory>) -> Result<Self, AutomationError> {
+    pub fn pattern_with_compiled(
+        pattern: Pattern,
+        compiled: Arc<Patterns>,
+        memory: &Arc<Memory>,
+    ) -> Result<Self, AutomationError> {
         let bytes = match &pattern {
             Pattern::Text(value) | Pattern::Regex(value) => value.len(),
         };
         let allocation = memory.allocate(bytes)?;
         Ok(Self::Pattern(Arc::new(PatternValue {
-            pattern,
+            compiled,
             _allocation: allocation,
         })))
     }
