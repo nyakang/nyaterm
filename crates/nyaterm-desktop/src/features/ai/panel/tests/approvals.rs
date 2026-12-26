@@ -119,7 +119,7 @@ fn approval_selection_follows_display_order_and_excludes_hidden_parameters(
 ) {
     let root = TestConfigDir::new("nyaterm-ai-approval-selection-order");
     let _cleanup = TestAppCleanup::new(cx);
-    let (app, vcx) = compact_host(cx, root.path());
+    let (app, ref mut vcx) = compact_host(cx, root.path());
     let (view, _receiver) = vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             queue_native_approval(
@@ -150,7 +150,7 @@ fn native_approval_stays_in_collapsed_history_and_deny_is_keyboard_accessible() 
     let root = TestConfigDir::new("nyaterm-ai-inline-approval-keyboard");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let original_focus = vcx.update(|window, cx| window.focused(cx));
     let (_, mut receiver) = vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
@@ -212,7 +212,7 @@ fn native_approval_callbacks_reject_scope_switches_cancellation_and_duplicate_cl
     let root = TestConfigDir::new("nyaterm-ai-inline-approval-lifecycle");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let (view, mut receiver) = vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             queue_native_approval(
@@ -281,7 +281,7 @@ fn native_approval_allow_buttons_consume_requests_and_target_close_revokes_pendi
     let root = TestConfigDir::new("nyaterm-ai-inline-approval-allow");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     for selector in ["ai-native-approval-once", "ai-native-approval-run"] {
         let (view, mut receiver) = vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
@@ -345,7 +345,7 @@ fn native_approval_shows_complete_scripts_and_preserves_readers_scroll() {
     let root = TestConfigDir::new("nyaterm-ai-inline-approval-layout");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let command = "printf '%s' 猫\n".repeat(18);
     let (view, _receiver) = vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
@@ -406,7 +406,7 @@ fn acp_approval_card_shows_in_collapsed_history_and_replies_once() {
     let root = TestConfigDir::new("nyaterm-acp-inline-approval");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     for (selector, allow) in [("acp-approval-once", true), ("acp-approval-deny", false)] {
         let mut receiver = vcx.update(|_, cx| {
             app.update(cx, |app, cx| {

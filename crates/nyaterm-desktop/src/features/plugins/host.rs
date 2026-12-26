@@ -6,6 +6,10 @@ use nyaterm_core::plugins::extension::{HostRequest, TaskEvent};
 use nyaterm_core::plugins::{ErrorCode, PluginError, PluginResult};
 use nyaterm_plugin_host::desktop_bridge::DesktopRequest;
 use nyaterm_plugin_host::tasks::MAX_TASK_BYTES;
+use nyaterm_transport::ssh_execution::SshExecTransport;
+use nyaterm_transport::ssh_execution::streaming::{
+    SshExecEvent, SshExecFailureStage, stream_ssh_command_with_transport,
+};
 
 fn unavailable() -> PluginError {
     PluginError::new(
@@ -19,6 +23,19 @@ fn complete(bytes: Vec<u8>) -> PluginResult<TaskEvent> {
         bytes,
         exit_code: None,
     })
+}
+
+fn extension_ssh_failure(stage: SshExecFailureStage) -> PluginError {
+    let message = match stage {
+        SshExecFailureStage::Connect => "Extension SSH execution failed while connecting",
+        SshExecFailureStage::OpenChannel => {
+            "Extension SSH execution failed while opening a channel"
+        }
+        SshExecFailureStage::ExecRequest => "Extension SSH exec request was rejected",
+        SshExecFailureStage::Output => "Extension SSH execution failed while reading output",
+        SshExecFailureStage::ExitStatus => "Extension SSH execution ended without an exit status",
+    };
+    PluginError::new(ErrorCode::Io, message)
 }
 
 impl NyaTermApp {
@@ -140,16 +157,20 @@ impl NyaTermApp {
                     let _ = reply.send(Err(unavailable()));
                     return;
                 };
+                let transport = SshExecTransport::for_session(&config);
                 let command = command.as_bytes().to_vec();
                 let manager = self.session.manager_handle();
                 let id = session.id.clone();
                 let task = self.blocking_jobs.submit_task("extension-ssh-execute", move |_| {
                     context.check(&request)?;
                     nyaterm_transport::ssh_execution::run_ssh_exec_operation(async move {
-                        use nyaterm_transport::ssh_execution::streaming::{stream_ssh_command, SshExecEvent};
                         let cancel = tokio_util::sync::CancellationToken::new();
                         let (events, mut receiver) = tokio::sync::mpsc::channel(16);
-                        let worker = tokio::spawn(stream_ssh_command(config, Some(lease.handle()), command,
+                        let multiplex = match transport {
+                            SshExecTransport::SharedConnection => Some(lease.handle()),
+                            SshExecTransport::DedicatedConnection => None,
+                        };
+                        let worker = tokio::spawn(stream_ssh_command_with_transport(config, multiplex, transport, command,
                             std::time::Duration::from_secs(300), cancel.clone(), events));
                         let mut output = Vec::new();
                         let mut exit_code = None;
@@ -176,8 +197,14 @@ impl NyaTermApp {
                                         output.extend(data);
                                     }
                                     Some(SshExecEvent::ExitStatus(code)) => exit_code = i32::try_from(code).ok(),
-                                    Some(SshExecEvent::Failed | SshExecEvent::FailedBeforeStart | SshExecEvent::TimedOut | SshExecEvent::OutputDropped { .. }) => {
-                                        failure = Some(PluginError::new(ErrorCode::Io, "Extension SSH execution failed")); cancel.cancel(); break;
+                                    Some(SshExecEvent::Failed { stage } | SshExecEvent::FailedBeforeStart { stage }) => {
+                                        failure = Some(extension_ssh_failure(stage)); cancel.cancel(); break;
+                                    }
+                                    Some(SshExecEvent::TimedOut) => {
+                                        failure = Some(PluginError::new(ErrorCode::Io, "Extension SSH execution timed out")); cancel.cancel(); break;
+                                    }
+                                    Some(SshExecEvent::OutputDropped { .. }) => {
+                                        failure = Some(extension_ssh_failure(SshExecFailureStage::Output)); cancel.cancel(); break;
                                     }
                                     None => break,
                                     _ => {}
@@ -188,7 +215,7 @@ impl NyaTermApp {
                         let _ = worker.await;
                         drop(lease);
                         Ok(if let Some(error) = failure { Err(error) } else if exit_code.is_none() {
-                            Err(PluginError::new(ErrorCode::Io, "SSH command ended without an exit status"))
+                            Err(extension_ssh_failure(SshExecFailureStage::ExitStatus))
                         } else { Ok(TaskEvent::Completed { bytes: output, exit_code }) })
                     }).map_err(|_| PluginError::new(ErrorCode::Io, "Cannot run extension SSH task"))?
                 });

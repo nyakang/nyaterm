@@ -232,7 +232,7 @@ mod tests {
         let app = app_with_visible_local_session(&mut cx, dir.path(), "material-test");
         cx.update_entity(&app, |app, cx| app.sync_component_theme(cx));
         let view = app.clone();
-        let (root, vcx) =
+        let (root, ref mut vcx) =
             cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(view, window, cx));
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| {

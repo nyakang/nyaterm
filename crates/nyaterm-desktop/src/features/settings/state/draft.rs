@@ -29,11 +29,41 @@ pub(in crate::features) struct SettingsDraftSnapshot {
 #[derive(Default)]
 pub(super) struct SettingsDraftState {
     snapshot: Option<SettingsDraftSnapshot>,
+    quake_change: std::rc::Weak<()>,
     pub(super) workspace_layout: Option<SettingsWorkspaceLayoutDraft>,
     pub(super) dirty_domains: HashSet<SettingsPersistenceDomain>,
 }
 
 impl SettingsFeatureState {
+    pub(in crate::features) fn stage_quake_hotkey(&mut self, keys: String) {
+        self.draft.quake_change = Default::default();
+        self.summary.quake_mode_hotkey = keys;
+    }
+
+    pub(in crate::features) fn restore_quake_hotkey(&mut self) {
+        if let Some(base) = &self.draft.snapshot {
+            self.summary
+                .quake_mode_hotkey
+                .clone_from(&base.settings.quake_mode_hotkey);
+        }
+    }
+
+    // A dropped store request must also release the in-flight guard.
+    pub(in crate::features) fn begin_quake_change(&mut self) -> Option<std::rc::Rc<()>> {
+        if self.draft.quake_change.upgrade().is_some() {
+            return None;
+        }
+        let guard = std::rc::Rc::new(());
+        self.draft.quake_change = std::rc::Rc::downgrade(&guard);
+        Some(guard)
+    }
+
+    pub(in crate::features) fn is_current_quake_change(&self, guard: &std::rc::Rc<()>) -> bool {
+        self.draft
+            .quake_change
+            .ptr_eq(&std::rc::Rc::downgrade(guard))
+    }
+
     pub(in crate::features) fn adopt_imported_keyword_config(
         &mut self,
         config: KeywordHighlightConfig,
@@ -66,11 +96,13 @@ impl SettingsFeatureState {
     pub(in crate::features) fn take_settings_draft_snapshot(
         &mut self,
     ) -> Option<SettingsDraftSnapshot> {
+        self.draft.quake_change = Default::default();
         self.draft.workspace_layout = None;
         self.draft.snapshot.take()
     }
 
     pub(in crate::features) fn clear_settings_draft_snapshot(&mut self) -> bool {
+        self.draft.quake_change = Default::default();
         self.draft.workspace_layout = None;
         self.draft.snapshot.take().is_some()
     }

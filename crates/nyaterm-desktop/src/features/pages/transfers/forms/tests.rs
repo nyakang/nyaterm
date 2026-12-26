@@ -51,7 +51,7 @@ fn creation_dialogs_focus_names_once_restore_focus_and_reopen_empty() {
             focus: cx.focus_handle(),
         });
         let previous_focus = cx.update(|cx| host.read(cx).focus.clone());
-        let (_, cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
         let input_id = if folder {
             "transfer.new-folder.name"
         } else {
@@ -124,7 +124,7 @@ fn creation_dialogs_keep_permission_bits_independent_and_use_full_width_names() 
         let host = cx.new(|cx| Host {
             focus: cx.focus_handle(),
         });
-        let (_, cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
         cx.update(|window, cx| {
             app.update(cx, |app, cx| open_creation_dialog(app, folder, window, cx))
         });

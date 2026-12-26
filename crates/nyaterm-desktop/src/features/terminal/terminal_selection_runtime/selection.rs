@@ -1994,12 +1994,15 @@ mod tests {
             app.terminal.selection.selection = Some(selection);
             app.terminal.selection.session_id = Some("s1".into());
             app.terminal.selection.dragging = true;
-            cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("unchanged".into()),
+            );
             app.cancel_terminal_selection_drag(cx);
             assert!(!app.terminal.selection.dragging);
             assert_eq!(app.terminal.selection.selection, Some(selection));
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("unchanged")
@@ -2400,7 +2403,8 @@ mod tests {
         // The copy action is the pure-local consumer of Ctrl+Insert.
         let copied = cx.update_entity(&app, |app, cx| {
             app.copy_terminal_selection_or_visible(cx);
-            cx.read_from_clipboard().and_then(|item| item.text())
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text())
         });
         assert_eq!(copied.as_deref(), Some("ls"));
         cx.run_until_parked();

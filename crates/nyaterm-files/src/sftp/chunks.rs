@@ -89,6 +89,32 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn probe_reads_only_the_prefix_and_handles_cancellation_and_missing_files() {
+        use crate::file_browser::FileBrowserService;
+        use crate::remote_file::RemoteFileService;
+        use crate::sftp::{RemoteFilePath, SftpTransferControl};
+        let (service, files) = seeded_service(false);
+        files
+            .lock()
+            .unwrap()
+            .files
+            .insert("/file.txt".into(), vec![42; 32768]);
+        let browser = FileBrowserService::remote(RemoteFileService::with_test_sftp(service));
+        let path = RemoteFilePath::new("/file.txt");
+        let control = SftpTransferControl::new();
+        let sample = browser.read_file_prefix_path(&path, &control).unwrap();
+        assert_eq!(sample.size, 32768);
+        assert_eq!(sample.prefix, vec![42; 8192]);
+        assert!(
+            browser
+                .read_file_prefix_path(&RemoteFilePath::new("/missing"), &control)
+                .is_err()
+        );
+        control.cancel();
+        assert!(browser.read_file_prefix_path(&path, &control).is_err());
+    }
+
+    #[test]
     fn bounded_chunks_replace_then_continue_at_offsets_and_read_exact_ranges() {
         let (service, files) = seeded_service(false);
         files

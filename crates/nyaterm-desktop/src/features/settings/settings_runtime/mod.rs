@@ -7,6 +7,7 @@ mod helpers;
 
 pub(super) mod draft;
 mod general_interaction;
+mod quake_mode;
 mod quit;
 mod recording_transfer;
 mod search_engines;

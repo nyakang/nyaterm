@@ -469,7 +469,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(gpui_kit::init);
-        let (fixture, cx) = cx.add_window_view(|_, _| PreferenceTabsFixture {
+        let (fixture, ref mut cx) = cx.add_window_view(|_, _| PreferenceTabsFixture {
             width: 260.,
             long_labels: false,
             selected: 0,
@@ -526,7 +526,7 @@ mod tests {
     #[gpui::test]
     fn natural_width_tabs_remain_scrollable_in_a_narrow_panel(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (fixture, cx) = cx.add_window_view(|_, _| ScrollTabsFixture {
+        let (fixture, ref mut cx) = cx.add_window_view(|_, _| ScrollTabsFixture {
             scroll: ScrollHandle::new(),
         });
         cx.update(|window, cx| {
@@ -632,7 +632,7 @@ mod tests {
     #[gpui::test]
     fn fitted_label_tab_matches_mirrored_padding(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (_, cx) = cx.add_window_view(|_, _| LabelTabFixture);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| LabelTabFixture);
         cx.run_until_parked();
         let bounds = cx
             .debug_bounds("label-tab")

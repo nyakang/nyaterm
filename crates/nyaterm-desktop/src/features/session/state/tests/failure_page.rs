@@ -131,7 +131,7 @@ fn failure_page_enter_retries_once_and_respects_other_focus_and_pending_state() 
         );
     });
     let fixture_app = app.clone();
-    let (host, cx) = cx.add_window_view(move |_, cx| {
+    let (host, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         FailureKeyboardHost {
             app: fixture_app,
@@ -226,7 +226,7 @@ fn terminal_reconnect_failure_keeps_the_surface_and_enter_retries() {
             .set_reconnect_failure("source".into(), "synthetic failure".into(), None);
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         FailureKeyboardHost {
             app: fixture_app,
@@ -280,7 +280,8 @@ fn failure_page_does_not_take_enter_from_a_modal_dialog() {
             other_focus: cx.focus_handle(),
         }
     });
-    let (_, cx) = cx.add_window_view(move |window, cx| nya_root(fixture.clone(), window, cx));
+    let (_, ref mut cx) =
+        cx.add_window_view(move |window, cx| nya_root(fixture.clone(), window, cx));
     cx.update(|window, cx| {
         window.open_nya_dialog(cx, |dialog, _, _| {
             dialog.title("Test modal").content("Keep dialog focus")

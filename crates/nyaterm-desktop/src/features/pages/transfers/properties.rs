@@ -4,6 +4,7 @@ use super::{
 };
 use crate::features::NyaTermApp;
 use crate::features::file_manager::properties::FileManagerPropertiesTarget;
+use crate::features::runtime_jobs::await_blocking_result;
 use crate::models::{
     TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobState,
     TransferJobStatus, TransferPropertiesField,
@@ -117,7 +118,7 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    fn open_transfer_properties_component_dialog(
+    pub(super) fn open_transfer_properties_component_dialog(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -185,6 +186,91 @@ impl NyaTermApp {
             self.reset_text_input(&format!("transfer.properties.{field_id}"), &filtered, cx);
         }
         cx.notify();
+    }
+
+    pub(super) fn toggle_transfer_properties_identity_picker(
+        &mut self,
+        field: TransferPropertiesField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(state) = self.transfer.properties_dialog() else {
+            return;
+        };
+        let open = match field {
+            TransferPropertiesField::Owner => !state.owner_picker_open,
+            TransferPropertiesField::Group => !state.group_picker_open,
+            _ => return,
+        };
+        self.transfer.set_properties_picker_open(field, open);
+        if open {
+            let input_id = match field {
+                TransferPropertiesField::Owner => "transfer.properties.owner",
+                TransferPropertiesField::Group => "transfer.properties.group",
+                _ => "",
+            };
+            let _ = self.focus_text_input_if_present(input_id, window, cx);
+        } else {
+            cx.notify();
+            return;
+        }
+        let Some(generation) = self.transfer.begin_properties_identity_catalog(field) else {
+            cx.notify();
+            return;
+        };
+        let service = if let Some(target) = self.transfer.properties_target().cloned() {
+            self.file_browser_service_for_endpoint(&target.endpoint)
+                .ok()
+        } else {
+            self.active_file_browser_service().ok()
+        };
+        let database = match field {
+            TransferPropertiesField::Owner => "passwd",
+            TransferPropertiesField::Group => "group",
+            _ => return,
+        };
+        let task = self
+            .blocking_jobs
+            .submit_task("sftp-identity-catalog", move |_| {
+                service
+                    .ok_or_else(|| anyhow::anyhow!("remote identity catalog unavailable"))
+                    .and_then(|service| service.list_sftp_identities(database))
+            });
+        cx.spawn(async move |app, cx| {
+            let result = await_blocking_result(task).await;
+            let _ = app.update(cx, |app, cx| match result {
+                Ok(candidates) => {
+                    if app
+                        .transfer
+                        .complete_properties_identity_catalog(field, generation, candidates)
+                    {
+                        cx.notify();
+                    }
+                }
+                Err(_) => {
+                    if app
+                        .transfer
+                        .fail_properties_identity_catalog(field, generation)
+                    {
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn select_transfer_properties_identity(
+        &mut self,
+        field: TransferPropertiesField,
+        identity: nyaterm_files::sftp::SftpRemoteIdentity,
+        cx: &mut Context<Self>,
+    ) {
+        if self.transfer.select_properties_identity(field, &identity) {
+            self.sync_transfer_properties_inputs(cx);
+            cx.notify();
+        }
     }
 
     pub(in crate::features) fn sync_transfer_properties_inputs(&mut self, cx: &mut Context<Self>) {

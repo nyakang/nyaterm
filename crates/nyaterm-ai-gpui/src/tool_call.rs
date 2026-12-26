@@ -3,7 +3,7 @@
 
 use gpui::{
     AnyElement, App, ClickEvent, ClipboardItem, Div, IntoElement, RenderOnce, SharedString,
-    Transformation, Window, div, percentage, prelude::*, px, rgb, svg,
+    Transformation, Window, div, prelude::*, px, rgb, svg, turns,
 };
 use nyaterm_core::ai::RiskLevel;
 use rust_i18n::t;
@@ -274,11 +274,7 @@ pub fn output_disclosure(
                 .size(px(10.))
                 .flex_none()
                 .text_color(rgb(palette.text_muted))
-                .with_transformation(Transformation::rotate(percentage(if open {
-                    0.25
-                } else {
-                    0.
-                }))),
+                .with_transformation(Transformation::rotate(turns(if open { 0.25 } else { 0. }))),
         )
         .child(div().flex_none().child(label.clone()))
         .when_some(
@@ -391,9 +387,10 @@ impl RenderOnce for ToolCallActions {
                             .color(rgb(self.palette.text_muted))
                             .tooltip(t!("ai.copyCommand"))
                             .on_click(move |_, window, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                    self.copy_text.clone(),
-                                ));
+                                cx.write_clipboard(
+                                    gpui::ClipboardKind::Standard,
+                                    ClipboardItem::new_string(self.copy_text.clone()),
+                                );
                                 window.notify_operation(
                                     "copy-ai-command",
                                     NyaNotificationKind::Success,

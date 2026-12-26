@@ -2,6 +2,7 @@ use super::{FileManagerLayoutFixture, draw_file_manager, menu_fixture, wait_for,
 use crate::features::file_manager::pane::{PaneEndpoint, PaneId};
 use crate::features::test_support::app_with_visible_local_session;
 use crate::models::TransferJobStatus;
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{AppContext as _, Modifiers, MouseButton, TestAppContext};
 use nyaterm_core::test_support::TestTempDir;
 use nyaterm_files::file_browser::FileBrowserService;
@@ -107,7 +108,7 @@ fn peer_send_buttons_copy_both_directions_without_changing_selection(cx: &mut Te
         workspace: workspace.clone(),
         width: 900.,
     });
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {

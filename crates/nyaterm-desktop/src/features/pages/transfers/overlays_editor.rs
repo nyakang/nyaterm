@@ -327,8 +327,7 @@ mod tests {
 
     use gpui::{
         Context, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _, Render,
-        StatefulInteractiveElement as _, Styled as _, TestAppContext, VisualTestContext, Window,
-        div, point, px,
+        StatefulInteractiveElement as _, Styled as _, TestAppContext, Window, div, point, px,
     };
 
     use super::{editor_dialog_shell, editor_surface_shell};
@@ -370,8 +369,7 @@ mod tests {
         let fixture = EditorWindowLayoutFixture {
             header_clicks: header_clicks.clone(),
         };
-        let (_, cx) = cx.add_window_view(|_, _| fixture);
-        let cx: &mut VisualTestContext = cx;
+        let (_, ref mut cx) = cx.add_window_view(|_, _| fixture);
         cx.run_until_parked();
         cx.update(|window, cx| {
             _ = window.draw(cx);
@@ -421,8 +419,7 @@ mod tests {
             shell_clicks: shell_clicks.clone(),
             content_clicks: content_clicks.clone(),
         };
-        let (_, cx) = cx.add_window_view(|_, _| fixture);
-        let cx: &mut VisualTestContext = cx;
+        let (_, ref mut cx) = cx.add_window_view(|_, _| fixture);
         cx.run_until_parked();
         cx.update(|window, cx| {
             _ = window.draw(cx);

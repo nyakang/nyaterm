@@ -28,7 +28,7 @@ fn changing_window_density_remeasures_transcript_without_replacing_rows() {
     let root = TestConfigDir::new("nyaterm-transcript-density-invalidation");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let previous = vcx.update(|_, cx| app.read(cx).ai_panel.read(cx).snapshot().unwrap().clone());
     let mut next = previous.clone();
     next.chrome.metrics.density = nyaterm_ui::sizing::UiDensity::Compact;
@@ -45,7 +45,7 @@ fn unchanged_approval_ids_still_remeasure_changed_native_and_acp_contents() {
     let root = TestConfigDir::new("nyaterm-transcript-approval-invalidation");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let mut previous =
         vcx.update(|_, cx| app.read(cx).ai_panel.read(cx).snapshot().unwrap().clone());
     previous.messages = vec![transcript_message(0)].into();
@@ -116,7 +116,7 @@ fn native_run_details_remeasure_when_borrowed_summary_stays_the_same() {
     let root = TestConfigDir::new("nyaterm-transcript-run-invalidation");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let mut previous =
         vcx.update(|_, cx| app.read(cx).ai_panel.read(cx).snapshot().unwrap().clone());
     let mut answer = transcript_message(1);

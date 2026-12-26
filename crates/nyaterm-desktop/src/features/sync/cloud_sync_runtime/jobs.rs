@@ -1008,6 +1008,172 @@ impl NyaTermApp {
         self.cloud_sync.toggle_history_details(entry_id);
         cx.notify();
     }
+
+    pub(in crate::features) fn scan_cloud_sync_pointer_repair(&mut self, cx: &mut Context<Self>) {
+        if self.block_cloud_sync_for_settings_draft(cx) || !self.begin_cloud_sync_job(cx) {
+            return;
+        }
+        let settings = self.cloud_sync.settings().clone();
+        let runtime = self.runtime.clone();
+        let local_store = self.store_blocking_client();
+        self.cloud_sync
+            .set_status(t!("settings.syncRepairScanning"));
+        let control = CloudSyncOperationControl::default();
+        let Some(registration) =
+            self.cloud_sync
+                .operations
+                .register("cloud-sync-repair", vec![control.clone()], None)
+        else {
+            self.cloud_sync.cancel_job_for_shutdown();
+            return;
+        };
+        let worker_control = control.clone();
+        let task = self
+            .blocking_jobs
+            .submit_task("cloud-sync-repair-scan", move |_| {
+                let _operation = lock_cloud_sync_operation(&worker_control)?;
+                let state = load_current_cloud_sync_state(&local_store)?;
+                let options = load_cloud_sync_options(&local_store, &runtime, &settings, &state)?;
+                let operation_store = worker_control.local_store(&local_store);
+                super::super::cloud_sync_provider::with_remote(
+                    &local_store,
+                    &settings,
+                    &options,
+                    "check",
+                    |remote, _| {
+                        nyaterm_core::cloud_sync::scan_compatibility_pointer_candidates(
+                            &operation_store,
+                            remote,
+                            &options.remote_root,
+                            options.master_password.expose_secret(),
+                        )
+                    },
+                )
+                .map(|candidates| (candidates, state))
+            });
+        cx.spawn(async move |this, cx| {
+            let result = await_cloud_sync_job(
+                task,
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(300)),
+                control,
+                |_| {},
+            )
+            .await;
+            let _ = this.update(cx, |this, cx| {
+                if registration.shutdown_cancelled(&result) {
+                    this.cloud_sync.cancel_job_for_shutdown();
+                    cx.notify();
+                    return;
+                }
+                match result {
+                    Ok((candidates, state)) => {
+                        let count = candidates.len();
+                        this.cloud_sync
+                            .set_compatibility_repair_candidates(candidates);
+                        this.cloud_sync.complete_job(
+                            state,
+                            if count == 1 {
+                                t!("settings.syncRepairOneCandidate").to_string()
+                            } else {
+                                t!("settings.syncRepairMultipleCandidates", count = count)
+                                    .to_string()
+                            },
+                        );
+                    }
+                    Err(error) => this.cloud_sync.fail_job_with_status(
+                        t!("settings.syncRepairFailed", detail = error).to_string(),
+                    ),
+                }
+                this.request_settings_panel_refresh(cx);
+                cx.notify();
+            });
+            drop(registration);
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(in crate::features) fn repair_cloud_sync_pointer(
+        &mut self,
+        revision: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.block_cloud_sync_for_settings_draft(cx) || !self.begin_cloud_sync_job(cx) {
+            return;
+        }
+        let settings = self.cloud_sync.settings().clone();
+        let runtime = self.runtime.clone();
+        let local_store = self.store_blocking_client();
+        self.cloud_sync
+            .set_status(t!("settings.syncRepairApplying"));
+        let control = CloudSyncOperationControl::default();
+        let Some(registration) =
+            self.cloud_sync
+                .operations
+                .register("cloud-sync-repair", vec![control.clone()], None)
+        else {
+            self.cloud_sync.cancel_job_for_shutdown();
+            return;
+        };
+        let worker_control = control.clone();
+        let task = self
+            .blocking_jobs
+            .submit_task("cloud-sync-repair-apply", move |_| {
+                let _operation = lock_cloud_sync_operation(&worker_control)?;
+                let state = load_current_cloud_sync_state(&local_store)?;
+                let options = load_cloud_sync_options(&local_store, &runtime, &settings, &state)?;
+                let operation_store = worker_control.local_store(&local_store);
+                super::super::cloud_sync_provider::with_remote(
+                    &local_store,
+                    &settings,
+                    &options,
+                    "resolve",
+                    |remote, _| {
+                        nyaterm_core::cloud_sync::repair_compatibility_pointer(
+                            &operation_store,
+                            remote,
+                            &options.remote_root,
+                            options.master_password.expose_secret(),
+                            &revision,
+                        )
+                    },
+                )
+                .map(|_| state)
+            });
+        cx.spawn(async move |this, cx| {
+            let result = await_cloud_sync_job(
+                task,
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(300)),
+                control,
+                |_| {},
+            )
+            .await;
+            let _ = this.update(cx, |this, cx| {
+                if registration.shutdown_cancelled(&result) {
+                    this.cloud_sync.cancel_job_for_shutdown();
+                    cx.notify();
+                    return;
+                }
+                match result {
+                    Ok(state) => {
+                        this.cloud_sync.clear_compatibility_repair_candidates();
+                        this.cloud_sync
+                            .complete_job(state, t!("settings.syncRepairCompleted").to_string());
+                    }
+                    Err(error) => this.cloud_sync.fail_job_with_status(
+                        t!("settings.syncRepairFailed", detail = error).to_string(),
+                    ),
+                }
+                this.request_settings_panel_refresh(cx);
+                cx.notify();
+            });
+            drop(registration);
+        })
+        .detach();
+        cx.notify();
+    }
 }
 
 fn schedule_cloud_sync_cleanup(

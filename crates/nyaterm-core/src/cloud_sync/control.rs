@@ -84,6 +84,10 @@ impl CloudSyncRemote for ControlledRemote<'_> {
         self.control.checkpoint()?;
         self.remote.write_sync_file(path, bytes)
     }
+    fn replace_file(&self, path: &str, bytes: &[u8]) -> Result<(), CloudSyncError> {
+        self.control.checkpoint()?;
+        self.remote.replace_file(path, bytes)
+    }
     fn list_sync_files(&self, path: &str) -> Result<Vec<String>, CloudSyncError> {
         self.control.checkpoint()?;
         self.remote.list_sync_files(path)

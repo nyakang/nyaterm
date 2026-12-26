@@ -15,7 +15,12 @@ const COMPLETE_KINDS_ENTITY: &str = "fixed_sync_complete_kinds";
 pub fn project_fixed_sync_entities(
     source: &RawPortableSnapshot,
 ) -> Result<SyncProjection, PortableSnapshotError> {
-    let mut projection = project_entities(&source.entities, &FIXED_CLOUD_SYNC_SCOPE)
+    // Fixed snapshots predate the V4 monitoring collection. Exclude it from
+    // this compatibility projection so an older reader never sees a new
+    // completeness kind or is asked to apply a collection it cannot store.
+    let mut fixed_entities = source.entities.clone();
+    fixed_entities.remove("monitoring_dashboards");
+    let mut projection = project_entities(&fixed_entities, &FIXED_CLOUD_SYNC_SCOPE)
         .map_err(PortableSnapshotError::Codec)?;
     for (key, value) in &projection.values {
         let field = SyncFieldId::from_key(key).ok_or(PortableSnapshotError::CorruptPayload)?;

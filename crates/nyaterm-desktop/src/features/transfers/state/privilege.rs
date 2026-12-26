@@ -36,6 +36,9 @@ impl TransferFeatureState {
         })
     }
     pub(in crate::features) fn invalidate_file_readers(&mut self, sessions: &[String]) {
+        for id in sessions {
+            self.cancel_file_probes(id);
+        }
         if let Some(workspace) = self.editor.workspace.as_mut() {
             for tab in &mut workspace.tabs {
                 if tab.loading

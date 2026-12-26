@@ -1,9 +1,12 @@
 use rust_i18n::t;
 
-use gpui::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px, rgb};
+use gpui::{
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    div, px, rgb,
+};
 use nyaterm_ui::NyaCheckbox;
 
-use crate::features::{NyaTermApp, shell::gpui_code_font_family, text_inputs::TextInputSetup};
+use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use crate::models::{
     TransferNewFileState, TransferNewFolderState, TransferNewSymlinkState,
     TransferPermissionTarget, TransferSymlinkField,
@@ -200,6 +203,7 @@ impl NyaTermApp {
         let app = cx.weak_entity();
         let toggle = move |id: &str, label: &str, mask: u32| {
             let app = app.clone();
+            let selector = id.to_string();
             let checkbox = NyaCheckbox::new(id.to_string())
                 .checked(mode & mask != 0)
                 .on_click(move |_, _, cx| {
@@ -207,37 +211,67 @@ impl NyaTermApp {
                         app.toggle_transfer_permission_bit(target, mask, cx);
                     });
                 });
-            let checkbox = if label.is_empty() {
-                checkbox
+            if label.is_empty() {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .justify_center()
+                    .debug_selector(move || selector.clone())
+                    .child(checkbox)
             } else {
-                checkbox.label(label.to_string())
-            };
-            div()
-                .w(px(if label.is_empty() { 42. } else { 72. }))
-                .child(checkbox)
+                div()
+                    .w(px(112.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .debug_selector(move || selector.clone())
+                    .child(checkbox.label(label.to_string()))
+            }
         };
 
         div()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap_2p5()
             .child(permission_header(palette, t!("fileExplorer.special")))
-            .child(
-                permission_row(palette, t!("fileExplorer.permUser"))
+            .child(permission_row(
+                palette,
+                t!("fileExplorer.permUser"),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .child(toggle("transfer-perm-user-r", "", 0o400))
                     .child(toggle("transfer-perm-user-w", "", 0o200))
                     .child(toggle("transfer-perm-user-x", "", 0o100))
                     .child(toggle("transfer-perm-user-special", "UID", 0o4000)),
-            )
-            .child(
-                permission_row(palette, t!("fileExplorer.permGroup"))
+            ))
+            .child(permission_row(
+                palette,
+                t!("fileExplorer.permGroup"),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .child(toggle("transfer-perm-group-r", "", 0o040))
                     .child(toggle("transfer-perm-group-w", "", 0o020))
                     .child(toggle("transfer-perm-group-x", "", 0o010))
                     .child(toggle("transfer-perm-group-special", "GID", 0o2000)),
-            )
-            .child(
-                permission_row(palette, t!("fileExplorer.permOther"))
+            ))
+            .child(permission_row(
+                palette,
+                t!("fileExplorer.permOther"),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .child(toggle("transfer-perm-other-r", "", 0o004))
                     .child(toggle("transfer-perm-other-w", "", 0o002))
                     .child(toggle("transfer-perm-other-x", "", 0o001))
@@ -246,23 +280,7 @@ impl NyaTermApp {
                         &t!("fileExplorer.permSticky"),
                         0o1000,
                     )),
-            )
-            .child(
-                div()
-                    .mt_1()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .text_xs()
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("fileExplorer.octal"))
-                    .child(
-                        div()
-                            .font_family(gpui_code_font_family())
-                            .text_color(rgb(palette.text))
-                            .child(format_permissions_octal(mode)),
-                    ),
-            )
+            ))
     }
 
     fn toggle_transfer_permission_bit(
@@ -330,23 +348,40 @@ fn permission_header(palette: ThemePalette, special: impl IntoElement) -> impl I
     div()
         .flex()
         .items_center()
-        .gap_1()
+        .gap_3()
         .text_xs()
         .text_color(rgb(palette.text_dimmed))
-        .child(div().w(px(48.)).flex_none().child(""))
-        .child(div().w(px(42.)).text_center().child("R"))
-        .child(div().w(px(42.)).text_center().child("W"))
-        .child(div().w(px(42.)).text_center().child("X"))
-        .child(div().w(px(72.)).text_center().child(special))
+        .child(div().w(px(88.)).flex_none())
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().flex_1().min_w_0().text_center().child("R"))
+                .child(div().flex_1().min_w_0().text_center().child("W"))
+                .child(div().flex_1().min_w_0().text_center().child("X"))
+                .child(div().w(px(112.)).flex_none().child(special)),
+        )
 }
 
-fn permission_row(palette: ThemePalette, label: impl IntoElement) -> gpui::Div {
-    div().flex().items_center().gap_1().child(
-        div()
-            .w(px(48.))
-            .flex_none()
-            .text_xs()
-            .text_color(rgb(palette.text_muted))
-            .child(label),
-    )
+fn permission_row(
+    palette: ThemePalette,
+    label: impl IntoElement,
+    controls: impl IntoElement,
+) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .w(px(88.))
+                .flex_none()
+                .text_xs()
+                .text_color(rgb(palette.text_muted))
+                .child(label),
+        )
+        .child(controls)
 }

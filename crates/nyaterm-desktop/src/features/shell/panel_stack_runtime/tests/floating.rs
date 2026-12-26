@@ -55,14 +55,14 @@ fn app(cx: &mut TestAppContext, root: &Path) -> Entity<NyaTermApp> {
     app
 }
 
-fn window<'a>(cx: &'a mut TestAppContext, app: &Entity<NyaTermApp>) -> &'a mut VisualTestContext {
+fn window(cx: &mut TestAppContext, app: &Entity<NyaTermApp>) -> VisualTestContext {
     let app = app.clone();
-    let (_, vcx) = cx.add_window_view({
+    let (_, mut vcx) = cx.add_window_view({
         let app = app.clone();
         move |window, cx| nyaterm_ui::nya_root(app.clone(), window, cx)
     });
     vcx.simulate_resize(size(px(1200.), px(800.)));
-    draw(&app, vcx);
+    draw(&app, &mut vcx);
     vcx
 }
 
@@ -129,14 +129,14 @@ fn floating_panels_cover_the_bottom_divider_but_leave_its_exposed_part_draggable
         app.shell.bottom_panel.mode = BottomPanelMode::QuickCommands;
         app.shell.bottom_panel.quick_commands_height = 160.;
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let divider = cx.debug_bounds("bottom-panel-resize").unwrap();
     for selector in ["floating-left-panel", "floating-right-panel"] {
         let panel = cx.debug_bounds(selector).unwrap();
         let position = point(panel.center().x, divider.center().y);
         cx.simulate_mouse_move(position, None, Modifiers::none());
-        cx.executor().advance_clock(Duration::from_millis(300));
+        cx.advance_clock(Duration::from_millis(300));
         draw(&app, cx);
         cx.read(|cx| {
             assert!(
@@ -178,7 +178,7 @@ fn floating_panel_width_drags_update_and_release_inside_the_panel() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     for (selector, side) in [
         ("floating-left-panel", PanelResizeSide::Left),
@@ -220,7 +220,7 @@ fn floating_panel_headers_occlude_terminal_buttons_scroll_and_coordinate_hit_tes
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let prompt = cx.debug_bounds("ai-prompt").unwrap().center();
     cx.simulate_click(prompt, Modifiers::none());
@@ -274,7 +274,7 @@ fn activity_clicks_open_switch_and_close_without_dismissing_the_other_side() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     assert_eq!(panels(&app, cx), [None, None]);
     open_both(&app, cx);
     click_icon(&app, cx, "activity-network");
@@ -297,7 +297,7 @@ fn one_outside_click_closes_both_but_inside_either_keeps_both() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     for selector in ["floating-left-panel", "floating-right-panel"] {
         let bounds = cx.debug_bounds(selector).unwrap();
@@ -326,7 +326,7 @@ fn drags_auxiliary_buttons_and_pointer_cancellation_keep_both_panels() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let position = outside(cx);
     cx.simulate_mouse_down(position, MouseButton::Left, Modifiers::none());
@@ -374,7 +374,7 @@ fn escape_closes_the_remaining_panel_and_focus_changes_do_not_close_panels() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let prompt = cx.debug_bounds("ai-prompt").unwrap().center();
     cx.simulate_click(prompt, Modifiers::none());
@@ -426,7 +426,7 @@ fn terminal_input_reaches_the_backend_before_opening_and_after_escape_or_outside
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     cx.update(|window, cx| {
         let focus = app.read(cx).terminal.input_focus().clone();
         window.focus(&focus, cx);
@@ -458,7 +458,7 @@ fn connection_popup_outside_the_panel_dismisses_before_its_parent() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let bounds = cx.debug_bounds("connections-list-scroll").unwrap();
     let position = point(bounds.right() - px(5.), bounds.top() + px(30.));
@@ -491,7 +491,7 @@ fn dialog_and_ai_menu_dismissal_clicks_preserve_the_floating_panels() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     click_icon(&app, cx, "ai-model-control");
     draw(&app, cx);
@@ -540,7 +540,7 @@ fn ai_model_choice_stays_inside_a_narrow_floating_panel_and_remains_clickable() 
         app.ai.replace_settings_config(settings, false);
         app.flush_ai_panel_snapshot(cx);
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     cx.simulate_resize(size(px(900.), px(600.)));
     open_both(&app, cx);
     click_icon(&app, cx, "ai-model-control");
@@ -573,7 +573,7 @@ fn resized_panels_use_the_rendered_bounds_and_releasing_inside_either_does_not_c
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     for (viewport_width, left_width, right_width) in [(900., 200., 240.), (1280., 320., 280.)] {
         cx.simulate_resize(size(px(viewport_width), px(600.)));
         cx.update(|_, cx| {
@@ -650,7 +650,7 @@ fn native_outside_press_only_dismisses_on_the_left_button_and_needs_no_release()
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let position = outside(cx);
     for button in [
@@ -682,7 +682,7 @@ fn native_inside_press_keeps_either_floating_panel() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     for selector in ["floating-left-panel", "floating-right-panel"] {
         let position = cx.debug_bounds(selector).unwrap().center();
@@ -701,7 +701,7 @@ fn owner_capture_takes_over_native_observation_and_waits_for_release() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let position = outside(cx);
     native_press(&app, cx, position, MouseButton::Left, true);
@@ -721,7 +721,7 @@ fn native_menu_dismissal_stays_blocked_when_owner_capture_follows() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     for owner_receives_press in [false, true] {
         open_both(&app, cx);
         cx.update(|_, cx| {
@@ -755,7 +755,7 @@ fn native_outside_press_closes_docker_and_ai_menus_before_the_panels() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     cx.update(|_, cx| {
         app.update(cx, |app, cx| {
@@ -792,7 +792,7 @@ fn native_observation_preserves_component_popup_dismissal_priority() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let bounds = cx.debug_bounds("connections-list-scroll").unwrap();
     let position = point(bounds.right() - px(5.), bounds.top() + px(30.));
@@ -820,7 +820,7 @@ fn a_dialog_opened_before_native_defer_prevents_panel_dismissal() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let position = outside(cx);
     cx.update(|window, cx| {
@@ -856,7 +856,7 @@ fn native_observation_does_not_close_an_activity_bar_selection() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let position = cx.debug_bounds("activity-network").unwrap().center();
     native_press(&app, cx, position, MouseButton::Left, true);
@@ -874,7 +874,7 @@ fn native_observation_survives_owner_drag_and_cancellation_without_stale_dismiss
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let position = outside(cx);
     native_press(&app, cx, position, MouseButton::Left, true);
@@ -919,7 +919,7 @@ fn an_old_native_defer_cannot_finish_a_new_press_at_the_same_position() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     let event = MouseDownEvent {
         position: outside(cx),
@@ -956,7 +956,7 @@ fn native_tab_actions_take_the_first_outside_click() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     open_both(&app, cx);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
@@ -986,7 +986,7 @@ fn native_press_without_open_panels_is_a_noop() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     native_press(
         &app,
         cx,
@@ -1004,7 +1004,7 @@ fn file_menu_keyboard_action_opens_a_dialog_without_dismissing_the_panels() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app(&mut cx, root.path());
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     click_icon(&app, cx, "activity-fileExplorer");
     click_icon(&app, cx, "activity-aiAssistant");
     let table = cx.debug_bounds("transfer-browser-table-scroll").unwrap();

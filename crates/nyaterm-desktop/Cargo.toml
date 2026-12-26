@@ -25,6 +25,7 @@ anyhow.workspace = true
 base64.workspace = true
 dirs.workspace = true
 futures.workspace = true
+global-hotkey.workspace = true
 gpui.workspace = true
 gpui-kit.workspace = true
 hex.workspace = true

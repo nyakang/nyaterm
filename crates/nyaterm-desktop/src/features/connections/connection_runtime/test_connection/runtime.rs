@@ -321,6 +321,7 @@ pub(super) fn run_connection_test(
             stop_bits,
             backspace_mode,
             encoding,
+            disable_raw_colors,
             ..
         } => {
             if port_name.trim().is_empty() {
@@ -338,6 +339,7 @@ pub(super) fn run_connection_test(
                 stop_bits: stop_bits.clone(),
                 backspace_mode: backspace_mode.clone(),
                 encoding: encoding.clone(),
+                disable_raw_colors: *disable_raw_colors,
             };
             nyaterm_transport::probe_serial_connection(&config).map_err(|error| {
                 t!(

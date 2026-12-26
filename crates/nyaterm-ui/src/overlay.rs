@@ -194,12 +194,9 @@ mod tests {
         use super::window_overlay_bounds;
         use gpui::{Bounds, Decorations, Tiling, size};
 
-        let cx = cx.add_empty_window();
+        let cx = &mut cx.add_empty_window();
         cx.simulate_resize(size(px(800.), px(600.)));
-        let handle = cx.update(|window, _| {
-            window.set_client_inset(px(20.));
-            window.window_handle()
-        });
+        cx.update(|window, _| window.set_client_inset(px(20.)));
         for (decorations, origin, extent) in [
             (Decorations::Server, (0., 0.), (800., 600.)),
             (
@@ -234,7 +231,8 @@ mod tests {
                 (780., 580.),
             ),
         ] {
-            cx.simulate_window_decorations_change(handle, decorations);
+            cx.platform_window()
+                .simulate_decorations_change(decorations);
             let expected = Bounds::new(
                 point(px(origin.0), px(origin.1)),
                 size(px(extent.0), px(extent.1)),
@@ -245,7 +243,8 @@ mod tests {
             );
         }
         let visible = Bounds::from_corners(point(px(0.), px(30.)), point(px(800.), px(400.)));
-        cx.simulate_window_visual_viewport_change(handle, visible);
+        cx.platform_window()
+            .simulate_visual_viewport_change(visible);
         assert_eq!(
             cx.update(|window, _| window_overlay_bounds(window)),
             Bounds::from_corners(point(px(0.), px(30.)), point(px(780.), px(400.))),
@@ -301,7 +300,7 @@ mod tests {
     fn selectable_layer_occludes_background_pointer_and_scroll_handlers(cx: &mut TestAppContext) {
         let background_events = Arc::new(AtomicUsize::new(0));
         let overlay_clicks = Arc::new(AtomicUsize::new(0));
-        let (_, cx) = cx.add_window_view(|_, _| SelectableInputLayerFixture {
+        let (_, ref mut cx) = cx.add_window_view(|_, _| SelectableInputLayerFixture {
             background_events: background_events.clone(),
             overlay_clicks: overlay_clicks.clone(),
         });
@@ -405,8 +404,7 @@ mod tests {
             backdrop_clicks: backdrop_clicks.clone(),
             child_clicks: child_clicks.clone(),
         };
-        let (_, cx) = cx.add_window_view(|_, _| fixture);
-        let cx: &mut VisualTestContext = cx;
+        let (_, ref mut cx) = cx.add_window_view(|_, _| fixture);
         draw(cx);
 
         cx.simulate_mouse_move(point(px(12.), px(12.)), None, Modifiers::default());

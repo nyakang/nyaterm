@@ -12,6 +12,7 @@ use crate::features::commands::{
 use crate::features::connections::{ConnectionFeatureFocus, ConnectionFeatureState};
 use crate::features::file_manager::FileManagerFeatureState;
 use crate::features::mcp::McpHostFeatureState;
+use crate::features::monitoring::MonitoringFeatureState;
 use crate::features::networktools::NetworkToolsFeatureState;
 use crate::features::notes::{NotesFeatureState, NotesPanel};
 use crate::features::pages::connections::panel::ConnectionPanel;
@@ -93,6 +94,7 @@ impl NyaTermApp {
         apply_workspace_ui_to_settings(&mut bootstrap.settings, &workspace_ui);
         let BootstrapSnapshot {
             database_path,
+            monitoring_dashboards,
             custom_icons,
             connections,
             skipped_connections,
@@ -430,6 +432,7 @@ impl NyaTermApp {
             ),
             ai_panel,
             mcp,
+            monitoring: MonitoringFeatureState::new(monitoring_dashboards, cx),
             transfer: TransferFeatureState::new(
                 ".".to_string(),
                 String::new(),
@@ -557,6 +560,7 @@ impl NyaTermApp {
             #[cfg(test)]
             _test_config_dir: None,
         };
+        app.monitoring.start_event_drain(cx);
         app.remote_ops
             .set_stats_view_mode(workspace_ui.stats_view_mode.clone());
         app.restore_workspace_layout_profiles(workspace_ui.layout_profiles.clone());

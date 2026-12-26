@@ -106,6 +106,7 @@ impl WindowChrome {
             platform: Platform::current(),
             decorations: window.window_decorations(),
             controls: window.window_controls(),
+            controls_confirmed: window.window_controls_confirmed(),
             minimizable: window.is_minimizable(),
             resizable: window.is_resizable(),
             maximized: window.is_maximized(),
@@ -120,6 +121,7 @@ impl WindowChrome {
             platform,
             decorations,
             controls,
+            controls_confirmed,
             minimizable,
             resizable,
             maximized,
@@ -137,7 +139,7 @@ impl WindowChrome {
         Self {
             show_child_header: platform != Platform::Linux
                 || !matches!(decorations, Decorations::Server),
-            minimize: buttons && minimizable && controls.minimize,
+            minimize: buttons && minimizable && controls_confirmed && controls.minimize,
             maximize: buttons && resizable && controls.maximize,
             close: buttons,
             restore: maximized,
@@ -161,6 +163,7 @@ struct WindowChromeInput {
     platform: Platform,
     decorations: Decorations,
     controls: WindowControls,
+    controls_confirmed: bool,
     minimizable: bool,
     resizable: bool,
     maximized: bool,

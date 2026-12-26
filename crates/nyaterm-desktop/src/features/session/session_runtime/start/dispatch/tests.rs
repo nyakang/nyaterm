@@ -74,7 +74,7 @@ fn user_started_session_focus_handoff_targets_the_requested_surface() {
     };
     let app = cx.new(|cx| NyaTermApp::new(runtime, stores, cx));
     let host_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
+    let (_, ref mut cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
 
     cx.update(|window, cx| {
         let _ = window.draw(cx);

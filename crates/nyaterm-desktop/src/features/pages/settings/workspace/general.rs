@@ -15,6 +15,7 @@ use super::super::{settings_preference_row, settings_preference_section, setting
 impl SettingsPanel {
     pub(in crate::features) fn general_settings_section(
         &mut self,
+        recording_quake: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
@@ -137,6 +138,11 @@ impl SettingsPanel {
                                 ),
                             )
                             .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.quakeMode",
+                            self.quake_mode_row(recording_quake, cx),
                             cx,
                         ))
                         .when(crate::platform::launch_at_login_supported(), |this| {
@@ -310,5 +316,81 @@ impl SettingsPanel {
                 .into_any_element(),
                 cx,
             ))
+    }
+}
+
+impl SettingsPanel {
+    fn quake_mode_row(&self, recording: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
+        use crate::app_shell::DesktopControllerGlobal;
+        use crate::platform::global_shortcut;
+        use crate::shortcuts::format_hotkey_for_display;
+        use gpui::Focusable as _;
+
+        let value = &self.settings.summary().quake_mode_hotkey;
+        let supported = global_shortcut::supported();
+        let status = if supported {
+            match cx
+                .try_global::<DesktopControllerGlobal>()
+                .map(|controller| controller.0.read(cx).quake_shortcut_status())
+            {
+                Some(Ok(Some(keys))) => t!(
+                    "settings.quakeRegistered",
+                    keys = format_hotkey_for_display(keys)
+                ),
+                Some(Err(error)) => t!(error.message_key()),
+                _ => t!("settings.keybindingsDisabled"),
+            }
+        } else {
+            t!("settings.quakeUnsupported")
+        };
+        let label = if recording {
+            t!("settings.quakeRecord").to_string()
+        } else if value.is_empty() {
+            t!("common.edit").to_string()
+        } else {
+            format_hotkey_for_display(value)
+        };
+        let controls = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .track_focus(&self.quake_focus)
+            .child(
+                settings_button(
+                    "quake-mode-record",
+                    label,
+                    cx.listener(move |panel, _, window, cx| {
+                        if recording {
+                            window.focus(&panel.focus_handle(cx), cx);
+                        } else {
+                            window.focus(&panel.quake_focus, cx);
+                        }
+                        cx.notify();
+                    }),
+                )
+                .disabled(!supported),
+            )
+            .when(!value.is_empty(), |row| {
+                row.child(settings_button(
+                    "quake-mode-clear",
+                    t!("settings.quakeClear"),
+                    cx.listener(|panel, _, window, cx| {
+                        window.focus(&panel.focus_handle(cx), cx);
+                        panel.with_app(cx, |app, cx| {
+                            app.settings.stage_quake_hotkey(String::new());
+                            app.save_general_settings(cx);
+                        });
+                    }),
+                ))
+            });
+        settings_preference_row(
+            self.theme_palette(),
+            self.content_width,
+            t!("settings.quakeMode"),
+            Some(format!("{} · {status}", t!("settings.quakeModeDesc")).into()),
+            controls,
+        )
+        .into_any_element()
     }
 }

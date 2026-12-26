@@ -600,7 +600,7 @@ impl NyaTermApp {
             .on_scroll(cx.listener(move |app, event: &gpui::ScrollEvent, _, cx| {
                 cx.stop_propagation();
                 if event.modifiers.control || event.modifiers.platform {
-                    let delta = event.delta.pixel_delta(px(20.));
+                    let delta = event.delta.pixel_delta(px(20.), gpui::size(px(1.), px(1.)));
                     app.android_zoom(
                         &scroll,
                         (f32::from(delta.y) / 240.0).exp(),
@@ -612,7 +612,7 @@ impl NyaTermApp {
                 if let Some((x, y, width, height, generation)) =
                     app.android_position(&scroll, event.position)
                 {
-                    let delta = event.delta.pixel_delta(px(20.));
+                    let delta = event.delta.pixel_delta(px(20.), gpui::size(px(1.), px(1.)));
                     app.android_send(
                         &scroll,
                         Control::Scroll {
@@ -708,7 +708,7 @@ impl NyaTermApp {
     }
     pub(super) fn android_paste(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(text) = cx
-            .read_from_clipboard()
+            .read_clipboard(gpui::ClipboardKind::Standard)
             .and_then(|item| item.text())
             .filter(|text| !text.is_empty())
         else {

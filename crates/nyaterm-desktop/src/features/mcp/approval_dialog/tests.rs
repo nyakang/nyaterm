@@ -48,14 +48,10 @@ impl Render for ApprovalHost {
     }
 }
 
-fn host<'a>(
-    cx: &'a mut TestAppContext,
+fn host(
+    cx: &mut TestAppContext,
     path: &Path,
-) -> (
-    Entity<NyaTermApp>,
-    &'a mut VisualTestContext,
-    Rc<Cell<usize>>,
-) {
+) -> (Entity<NyaTermApp>, VisualTestContext, Rc<Cell<usize>>) {
     cx.update(|cx| {
         init_components(cx);
         cx.set_app_identity("dev.nyaterm.test", "NyaTerm Test");
@@ -65,7 +61,7 @@ fn host<'a>(
     let host_app = app.clone();
     let presses = Rc::new(Cell::new(0));
     let lower_presses = presses.clone();
-    let (_, vcx) = cx.add_window_view(move |window, cx| {
+    let (_, mut vcx) = cx.add_window_view(move |window, cx| {
         let content = cx.new(|cx| ApprovalHost {
             app: host_app.clone(),
             lower_presses,
@@ -77,7 +73,7 @@ fn host<'a>(
         let focus = app.read(cx).terminal.input_focus().clone();
         window.focus(&focus, cx);
     });
-    draw(vcx);
+    draw(&mut vcx);
     (app, vcx, presses)
 }
 
@@ -93,7 +89,7 @@ fn draw(cx: &mut VisualTestContext) {
 }
 
 fn settle(cx: &mut VisualTestContext) {
-    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.advance_clock(Duration::from_millis(500));
     draw(cx);
 }
 
@@ -175,7 +171,7 @@ fn mcp_approval_backdrop_escape_and_blur_preserve_the_request_and_block_lower_in
     let directory = TestConfigDir::new("nyaterm-mcp-approval-dismissal");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx, lower_presses) = host(&mut cx, directory.path());
+    let (app, ref mut vcx, lower_presses) = host(&mut cx, directory.path());
     let mut reply = queue(&app, vcx, "one", "echo fixture", true);
     draw(vcx);
     vcx.simulate_click(point(px(8.), px(80.)), Modifiers::default());
@@ -217,7 +213,7 @@ fn mcp_approval_initial_keyboard_focus_denies_and_restores_the_previous_focus() 
     let directory = TestConfigDir::new("nyaterm-mcp-approval-keyboard");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx, _) = host(&mut cx, directory.path());
+    let (app, ref mut vcx, _) = host(&mut cx, directory.path());
     let previous = vcx.update(|window, cx| window.focused(cx));
     let mut reply = queue(&app, vcx, "one", "echo fixture", false);
     draw(vcx);
@@ -242,7 +238,7 @@ fn mcp_approval_full_script_is_copyable_and_the_footer_stays_inside_a_small_view
     let directory = TestConfigDir::new("nyaterm-mcp-approval-long-script");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx, _) = host(&mut cx, directory.path());
+    let (app, ref mut vcx, _) = host(&mut cx, directory.path());
     vcx.simulate_resize(size(px(420.), px(360.)));
     let command = format!(
         "printf '%s' '<猫>&\"'\n{}\n{}",
@@ -292,7 +288,7 @@ fn mcp_approval_fifo_and_duplicate_callbacks_do_not_consume_the_next_request() {
     let directory = TestConfigDir::new("nyaterm-mcp-approval-fifo");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx, _) = host(&mut cx, directory.path());
+    let (app, ref mut vcx, _) = host(&mut cx, directory.path());
     let mut first = queue(&app, vcx, "one", "echo first", true);
     let mut second = queue(&app, vcx, "two", "echo second", true);
     draw(vcx);
@@ -361,7 +357,7 @@ fn mcp_approval_allow_buttons_dispatch_once_and_only_session_choice_adds_a_grant
         let directory = TestConfigDir::new("nyaterm-mcp-approval-allow");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let (app, vcx, _) = host(&mut cx, directory.path());
+        let (app, ref mut vcx, _) = host(&mut cx, directory.path());
         let mut reply = queue(&app, vcx, "one", "echo fixture", true);
         // Dispatch a harmless synchronous capability, so the button path is
         // exercised without starting a shell or depending on saved credentials.
@@ -431,7 +427,7 @@ fn mcp_approval_expiration_under_another_dialog_does_not_close_that_dialog() {
     let directory = TestConfigDir::new("nyaterm-mcp-approval-covered");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx, _) = host(&mut cx, directory.path());
+    let (app, ref mut vcx, _) = host(&mut cx, directory.path());
     let _reply = queue(&app, vcx, "one", "echo fixture", true);
     draw(vcx);
     let other = vcx.update(|window, cx| {
@@ -472,7 +468,7 @@ fn mcp_approval_waits_for_other_dialogs_and_survives_lock_without_a_decision() {
     let directory = TestConfigDir::new("nyaterm-mcp-approval-lock");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx, _) = host(&mut cx, directory.path());
+    let (app, ref mut vcx, _) = host(&mut cx, directory.path());
     vcx.update(|window, cx| window.open_nya_dialog(cx, |dialog, _, _| dialog.title("Existing")));
     let mut reply = queue(&app, vcx, "one", "echo fixture", true);
     draw(vcx);
@@ -512,7 +508,7 @@ fn mcp_approval_waits_for_modal_children_and_withdraws_revoked_credentials() {
     let directory = TestConfigDir::new("nyaterm-mcp-approval-revocation");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx, _) = host(&mut cx, directory.path());
+    let (app, ref mut vcx, _) = host(&mut cx, directory.path());
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             assert!(app.connection_state.begin_editor_window_open());
@@ -560,7 +556,7 @@ fn mcp_approval_cancelled_request_id_cannot_authorize_a_replacement_before_redra
     let directory = TestConfigDir::new("nyaterm-mcp-approval-reused-id");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx, _) = host(&mut cx, directory.path());
+    let (app, ref mut vcx, _) = host(&mut cx, directory.path());
     let _reply = queue(&app, vcx, "one", "echo original", true);
     draw(vcx);
     let old_handle = vcx.update(|_, cx| {
@@ -602,7 +598,7 @@ fn background_mcp_approval_posts_a_single_use_actionable_system_notification() {
     let directory = TestConfigDir::new("nyaterm-mcp-approval-notification");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, vcx, _) = host(&mut cx, directory.path());
+    let (app, ref mut vcx, _) = host(&mut cx, directory.path());
     vcx.update(|_, cx| cx.set_app_identity("dev.nyaterm.test", "NyaTerm Test"));
     let mut reply = queue(&app, vcx, "notify-one", "echo secret-fixture", true);
     vcx.update(|window, _| window.activate_window());
@@ -614,7 +610,7 @@ fn background_mcp_approval_posts_a_single_use_actionable_system_notification() {
         })
     });
     draw(vcx);
-    assert!(vcx.shown_system_notifications().is_empty());
+    assert!(vcx.platform().shown_system_notifications().is_empty());
 
     vcx.deactivate_window();
     vcx.update(|_, cx| {
@@ -624,7 +620,7 @@ fn background_mcp_approval_posts_a_single_use_actionable_system_notification() {
     });
     draw(vcx);
 
-    let shown = vcx.shown_system_notifications();
+    let shown = vcx.platform().shown_system_notifications();
     assert_eq!(shown.len(), 1);
     let notification = &shown[0];
     assert!(notification.body.contains("fixture client"));
@@ -661,9 +657,10 @@ fn background_mcp_approval_posts_a_single_use_actionable_system_notification() {
         })
     });
     assert_eq!(second, McpApprovalNotificationEffect::Ignored);
-    assert!(vcx.delivered_system_notifications().is_empty());
+    assert!(vcx.platform().delivered_system_notifications().is_empty());
     assert!(
-        vcx.dismissed_system_notifications()
+        vcx.platform()
+            .dismissed_system_notifications()
             .contains(&notification.tag)
     );
 }

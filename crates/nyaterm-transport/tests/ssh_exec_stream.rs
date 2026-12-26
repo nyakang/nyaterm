@@ -291,11 +291,10 @@ async fn peer_with_shell(
             "lifecycle-test",
         )
         .unwrap();
-        let config = Arc::new(server::Config {
-            keys: vec![key],
-            auth_rejection_time: Duration::ZERO,
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key];
+        config.auth_rejection_time = Duration::ZERO;
+        let config = Arc::new(config);
         let (socket, _) = listener.accept().await.unwrap();
         let session = server::run_stream(
             config,
@@ -638,7 +637,7 @@ async fn exec_rejection_and_timeout_leave_established_shell_available() {
             .await;
             let mut failed = false;
             while let Some(event) = rx.recv().await {
-                failed |= matches!(event, SshExecEvent::Failed | SshExecEvent::TimedOut);
+                failed |= matches!(event, SshExecEvent::Failed { .. } | SshExecEvent::TimedOut);
             }
             assert_eq!(failed, command != b"exit_first");
             assert_eq!(

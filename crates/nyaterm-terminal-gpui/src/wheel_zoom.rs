@@ -40,6 +40,10 @@ impl TerminalWheelZoom {
                     0
                 }
             }
+            ScrollDelta::Pages(delta) => {
+                self.residual_pixels = 0.0;
+                delta.y.signum() as i16
+            }
             ScrollDelta::Pixels(delta) => {
                 let pixels = f32::from(delta.y);
                 if !pixels.is_finite() {

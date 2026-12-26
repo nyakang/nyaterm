@@ -94,10 +94,7 @@ impl Render for AppHost {
     }
 }
 
-fn hosted<'a>(
-    cx: &'a mut TestAppContext,
-    root: &Path,
-) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+fn hosted(cx: &mut TestAppContext, root: &Path) -> (Entity<NyaTermApp>, VisualTestContext) {
     let app = app(cx, root);
     cx.update_entity(&app, |app, cx| {
         app.sync_component_theme(cx);
@@ -107,10 +104,9 @@ fn hosted<'a>(
         app.flush_settings_panel_snapshots(cx);
     });
     let host_app = app.clone();
-    let (_, vcx) = cx.add_window_view(move |_, _| AppHost {
+    let (_, mut vcx) = cx.add_window_view(move |_, _| AppHost {
         app: host_app.clone(),
     });
-    let vcx: &mut VisualTestContext = vcx;
     vcx.run_until_parked();
     for _ in 0..3 {
         vcx.update(|window, cx| {
@@ -155,7 +151,7 @@ fn detected_terminal_error_refreshes_ai_panel_only() {
     let test_dir = TestConfigDir::new("nyaterm-ai-panel");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
     let before_snapshots = vcx.update(|_, cx| ai_snapshot_sets(&app, cx));
     let before_ai_paints = vcx.update(|_, cx| ai_paints(&app, cx));
     let before_connection_paints = vcx.update(|_, cx| connection_paints(&app, cx));
@@ -206,7 +202,7 @@ fn repeated_ai_refresh_requests_coalesce() {
     let test_dir = TestConfigDir::new("nyaterm-ai-panel");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
     let before = vcx.update(|_, cx| ai_snapshot_sets(&app, cx));
 
     vcx.update(|_, cx| {
@@ -390,7 +386,7 @@ fn unrelated_app_notify_does_not_repaint_cached_ai_panel() {
     let test_dir = TestConfigDir::new("nyaterm-ai-panel");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
     let before = vcx.update(|_, cx| ai_paints(&app, cx));
     assert!(
         before > 0,
@@ -413,7 +409,7 @@ fn streaming_delta_repaints_ai_panel_without_repainting_sibling_panels() {
     let test_dir = TestConfigDir::new("nyaterm-ai-panel");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
 
     let before = vcx.update(|_, cx| {
         (
@@ -457,7 +453,7 @@ fn prompt_subscription_refreshes_snapshot_before_next_paint() {
     let test_dir = TestConfigDir::new("nyaterm-ai-panel");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
     let prompt_input = vcx.update(|_, cx| {
         app.read(cx)
             .ai_panel
@@ -535,27 +531,23 @@ fn compact_app(cx: &mut TestAppContext, root: &Path) -> Entity<NyaTermApp> {
     app
 }
 
-fn compact_host<'a>(
-    cx: &'a mut TestAppContext,
-    root: &Path,
-) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+fn compact_host(cx: &mut TestAppContext, root: &Path) -> (Entity<NyaTermApp>, VisualTestContext) {
     sized_host(cx, root, 320.)
 }
 
-fn sized_host<'a>(
-    cx: &'a mut TestAppContext,
+fn sized_host(
+    cx: &mut TestAppContext,
     root: &Path,
     width: f32,
-) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+) -> (Entity<NyaTermApp>, VisualTestContext) {
     let app = compact_app(cx, root);
     let panel = app.read_with(cx, |app, _| app.ai_panel.clone());
-    let (_, vcx) = cx.add_window_view(move |_, _| CompactAiHost {
+    let (_, mut vcx) = cx.add_window_view(move |_, _| CompactAiHost {
         panel,
         width,
         height: 800.,
     });
-    let vcx: &mut VisualTestContext = vcx;
-    compact_draw(&app, vcx);
+    compact_draw(&app, &mut vcx);
     (app, vcx)
 }
 
@@ -595,7 +587,7 @@ fn narrow_ai_panel_centers_empty_state_and_keeps_compact_controls_inside_compose
     let root = TestConfigDir::new("nyaterm-ai-compact");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (_, vcx) = compact_host(&mut cx, root.path());
+    let (_, ref mut vcx) = compact_host(&mut cx, root.path());
     let viewport = vcx.debug_bounds("ai-transcript-viewport").unwrap();
     let empty = vcx.debug_bounds("ai-empty-transcript").unwrap();
     assert!((empty.center().y - viewport.center().y).abs() < px(16.));
@@ -632,7 +624,7 @@ fn ai_prompt_grows_with_its_lines_up_to_six_rows() {
     let root = TestConfigDir::new("nyaterm-ai-prompt-grow");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let prompt_height = |text: &str, vcx: &mut VisualTestContext| {
         vcx.update(|_, cx| {
             app.update(cx, |app, cx| app.set_ai_prompt_draft(text.to_string(), cx));
@@ -658,7 +650,7 @@ fn ai_composer_min_height_raises_the_prompt_box() {
     let root = TestConfigDir::new("nyaterm-ai-composer-floor");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let natural = vcx.debug_bounds("ai-prompt").unwrap().size.height;
     let floor = natural + px(120.);
 
@@ -684,7 +676,7 @@ fn narrowest_ai_panel_keeps_context_and_composer_controls_inside() {
     let root = TestConfigDir::new("nyaterm-ai-309");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = sized_host(&mut cx, root.path(), 309.);
+    let (app, ref mut vcx) = sized_host(&mut cx, root.path(), 309.);
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.set_ai_run_mode(AiMode::Agent, AiAgentKind::Nyaterm, cx);
@@ -716,7 +708,7 @@ fn execution_mode_menu_opens_from_the_composer_inside_the_panel() {
     let root = TestConfigDir::new("nyaterm-ai-exec-menu");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = sized_host(&mut cx, root.path(), 309.);
+    let (app, ref mut vcx) = sized_host(&mut cx, root.path(), 309.);
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.set_ai_run_mode(AiMode::Agent, AiAgentKind::Nyaterm, cx);
@@ -749,7 +741,7 @@ fn ask_then_agent_restores_the_previous_agent_runtime() {
     let root = TestConfigDir::new("nyaterm-ai-mode-memory");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.ai
@@ -791,7 +783,7 @@ fn enter_while_running_keeps_the_draft_and_starts_nothing() {
     let root = TestConfigDir::new("nyaterm-ai-enter-running");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.ai
@@ -833,7 +825,7 @@ fn mention_picker_reveals_keyboard_selection_beyond_eight_sessions() {
     let root = TestConfigDir::new("nyaterm-ai-mentions");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         snapshot.mention_open = true;
         snapshot.mention_index = 10;
@@ -881,7 +873,7 @@ fn growing_transcript_follows_bottom_but_preserves_a_readers_scroll_position() {
     let root = TestConfigDir::new("nyaterm-ai-scroll");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         snapshot.messages = (0..24).map(transcript_message).collect::<Vec<_>>().into();
     });
@@ -914,7 +906,7 @@ fn prepending_history_preserves_the_visible_message_anchor() {
     let root = TestConfigDir::new("nyaterm-ai-prepend");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         snapshot.messages = (10..34).map(transcript_message).collect::<Vec<_>>().into();
     });
@@ -937,7 +929,7 @@ fn streaming_remeasures_the_growing_row_and_preserves_a_readers_anchor() {
     let root = TestConfigDir::new("nyaterm-ai-stream-measure");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         let mut messages = (0..24).map(transcript_message).collect::<Vec<_>>();
         Arc::make_mut(&mut messages[23]).role = AiMessageRole::Assistant;
@@ -987,7 +979,7 @@ fn switching_conversations_resumes_tail_following_even_with_the_same_message_ids
     let root = TestConfigDir::new("nyaterm-ai-scroll-session");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         snapshot.messages = (0..24).map(transcript_message).collect::<Vec<_>>().into();
     });
@@ -1044,7 +1036,7 @@ fn reasoning_only_rows_leave_steps_to_the_final_message() {
     let root = TestConfigDir::new("nyaterm-ai-reasoning-row");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let mut snapshot =
         vcx.update(|_, cx| app.read(cx).ai_panel.read(cx).snapshot().unwrap().clone());
     let mut messages: Vec<_> = (0..3).map(transcript_message).collect();
@@ -1101,7 +1093,7 @@ fn command_buttons_and_running_animation_match_execution_phase_in_a_narrow_panel
     let root = TestConfigDir::new("nyaterm-ai-command-controls");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     for status in [
         AiAgentStepStatus::NeedsApproval,
         AiAgentStepStatus::Running,
@@ -1167,7 +1159,7 @@ fn reasoning_disclosure_accepts_keyboard_and_persists_when_body_text_starts() {
     let root = TestConfigDir::new("nyaterm-ai-thought-keyboard");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let (job, id) = vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             let launch = app
@@ -1225,7 +1217,7 @@ fn native_plan_stays_in_request_history_but_questions_remain_visible_and_focused
     let root = TestConfigDir::new("nyaterm-ai-native-disclosure");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let user_id = vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.ai
@@ -1319,7 +1311,7 @@ fn execution_disclosures_accept_keyboard_and_mouse_without_following_a_long_scri
     let root = TestConfigDir::new("nyaterm-ai-execution-interaction");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let user_id = vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             let launch = app
@@ -1447,7 +1439,7 @@ fn historic_steps_without_a_command_card_show_a_preview_inside_the_request() {
     let root = TestConfigDir::new("nyaterm-ai-historic-command");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         let mut messages: Vec<_> = (0..3).map(transcript_message).collect();
         for message in &mut messages[1..] {
@@ -1474,7 +1466,7 @@ fn request_disclosure_keeps_the_user_and_final_answer_visible_and_hides_commands
     let root = TestConfigDir::new("nyaterm-ai-request-disclosure");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         let mut messages: Vec<_> = (0..4).map(transcript_message).collect();
         for message in &mut messages[1..] {
@@ -1560,7 +1552,7 @@ fn tool_preparation_updates_the_summary_without_a_duplicate_step_row() {
     let root = TestConfigDir::new("nyaterm-ai-inline-progress");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     let mut previous =
         vcx.update(|_, cx| app.read(cx).ai_panel.read(cx).snapshot().unwrap().clone());
     let mut message = transcript_message(0);
@@ -1608,7 +1600,7 @@ fn command_expansion_preserves_results_and_approval_shows_the_complete_script() 
     let root = TestConfigDir::new("nyaterm-ai-script-expansion");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         let mut message = transcript_message(0);
         Arc::make_mut(&mut message).role = AiMessageRole::Assistant;
@@ -1688,7 +1680,7 @@ fn long_commands_and_collapsed_output_fit_light_and_dark_panel_layouts() {
     let root = TestConfigDir::new("nyaterm-ai-command-themes");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = compact_host(&mut cx, root.path());
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     for theme in ["github-dark", "solarized-light"] {
         let palette = nyaterm_ui::theme_palette(theme);
         vcx.update(|_, cx| {
@@ -1752,7 +1744,7 @@ fn skill_picker_keeps_commands_and_task_snapshots_separate() {
     let test_dir = TestConfigDir::new("nyaterm-ai-skill-picker");
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.ai
@@ -1786,7 +1778,7 @@ fn note_picker_filters_and_attaches_without_inserting_body_into_draft() {
     let test_dir = TestConfigDir::new("nyaterm-ai-note-picker");
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.ai.set_chat_run_mode(AiMode::Ask, AiAgentKind::Nyaterm);

@@ -51,7 +51,7 @@ use entry_row::{
 pub(in crate::features) use helpers::format_sftp_modified;
 use helpers::*;
 
-const NATIVE_EDITOR_MAX_BYTES: u64 = 2 * 1024 * 1024;
+pub(in crate::features) const NATIVE_EDITOR_MAX_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::features) enum TransferBrowserAvailability {

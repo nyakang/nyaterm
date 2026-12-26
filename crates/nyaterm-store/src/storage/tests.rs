@@ -1048,6 +1048,7 @@ fn exports_and_imports_portable_snapshot() {
             is_open: false,
             auto_open: true,
             bind_localhost: true,
+            bind_address: None,
             group_id: Some("tg-1".to_string()),
         }])
         .expect("seed tunnels");
@@ -2432,6 +2433,7 @@ fn load_tunnels_reads_legacy_tunnel_table() {
         is_open: true,
         auto_open: true,
         bind_localhost: true,
+        bind_address: None,
         group_id: None,
     };
     let txn = store.db.begin_write().expect("txn");
@@ -3731,6 +3733,8 @@ fn save_general_and_diagnostics_settings_roundtrip() {
     summary.startup_restore_window_layout = false;
     summary.minimize_to_tray = true;
     summary.launch_at_login = true;
+    assert!(summary.quake_mode_hotkey.is_empty());
+    summary.quake_mode_hotkey = "ctrl+alt+backquote".into();
     summary.confirm_on_close = false;
     summary.open_new_connection_after_save = true;
     summary.language = "zh-CN".to_string();
@@ -3739,6 +3743,7 @@ fn save_general_and_diagnostics_settings_roundtrip() {
     assert!(!saved.startup_restore_window_layout);
     assert!(saved.minimize_to_tray);
     assert!(saved.launch_at_login);
+    assert_eq!(saved.quake_mode_hotkey, "ctrl+alt+backquote");
     assert!(!saved.confirm_on_close);
     assert!(saved.open_new_connection_after_save);
     assert_eq!(saved.language, "zh-CN");
@@ -4369,6 +4374,39 @@ fn retired_ime_setting_survives_loading_and_saving_interaction_settings() {
 }
 
 #[test]
+fn interaction_default_encoding_roundtrips_all_supported_charsets() {
+    let dir = unique_temp_dir("interaction-default-encoding");
+    let store = ConnectionStore::open(&dir).expect("store");
+    let mut settings = store.load_app_settings_summary().expect("load");
+
+    for encoding in nyaterm_core::character_encoding::CharacterEncoding::ALL {
+        settings.interaction_default_encoding = encoding.label().to_string();
+        let saved = store
+            .save_interaction_settings(&settings)
+            .expect("save interaction settings");
+        assert_eq!(saved.interaction_default_encoding, encoding.label());
+
+        let raw = store.load_settings_value().expect("raw settings");
+        assert_eq!(raw["interaction"]["default_encoding"], encoding.label());
+
+        let loaded = store.load_app_settings_summary().expect("reload");
+        assert_eq!(loaded.interaction_default_encoding, encoding.label());
+    }
+
+    settings.interaction_default_encoding = "shift-jis".to_string();
+    let saved = store
+        .save_interaction_settings(&settings)
+        .expect("save alias");
+    assert_eq!(saved.interaction_default_encoding, "Shift_JIS");
+
+    settings.interaction_default_encoding = "unsupported-encoding".to_string();
+    let saved = store
+        .save_interaction_settings(&settings)
+        .expect("save unsupported encoding");
+    assert_eq!(saved.interaction_default_encoding, "UTF-8");
+}
+
+#[test]
 fn app_settings_summary_reads_and_updates_host_key_policy() {
     let dir = unique_temp_dir("settings-summary");
     let store = ConnectionStore::open(&dir).expect("store");
@@ -4455,6 +4493,7 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
             "quick_cmd_view_mode": "compact",
             "quick_cmd_sort_mode": "useCount",
             "file_explorer_view_mode": "tree",
+            "file_explorer_typing_mode": "select",
             "file_explorer_show_hidden_files": false,
             "file_explorer_auto_sync_cwd_connection_ids": ["conn-1", "conn-1", " ", "conn-2"],
             "file_explorer_favorite_dirs_by_connection_id": {
@@ -4532,6 +4571,10 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
     assert_eq!(
         summary.ui_file_explorer_view_mode,
         nyaterm_core::TransferBrowserViewMode::Tree
+    );
+    assert_eq!(
+        summary.ui_file_explorer_typing_mode,
+        nyaterm_core::FileExplorerTypingMode::Select
     );
     assert!(!summary.ui_file_explorer_show_hidden_files);
     assert_eq!(
@@ -4628,6 +4671,7 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
     );
     assert!(summary.startup_mode.restores_last_session());
     assert!(summary.minimize_to_tray);
+    assert!(summary.quake_mode_hotkey.is_empty());
     assert!(!summary.confirm_on_close);
     assert!(summary.enable_screen_lock);
     assert_eq!(summary.idle_lock_minutes, 12);
@@ -4776,6 +4820,7 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
 
     let mut favorite_update = summary.clone();
     favorite_update.ui_file_explorer_view_mode = nyaterm_core::TransferBrowserViewMode::List;
+    favorite_update.ui_file_explorer_typing_mode = nyaterm_core::FileExplorerTypingMode::Search;
     favorite_update.ui_file_explorer_show_hidden_files = true;
     favorite_update.ui_file_explorer_auto_sync_cwd_connection_ids = vec![
         "conn-3".to_string(),
@@ -4807,6 +4852,10 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
         nyaterm_core::TransferBrowserViewMode::List
     );
     assert_eq!(
+        updated.ui_file_explorer_typing_mode,
+        nyaterm_core::FileExplorerTypingMode::Search
+    );
+    assert_eq!(
         updated
             .ui_file_explorer_favorite_dirs_by_connection_id
             .get("conn-2"),
@@ -4821,6 +4870,10 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
     assert_eq!(
         json_path(&stored, &["ui", "file_explorer_view_mode"]).and_then(|value| value.as_str()),
         Some("list")
+    );
+    assert_eq!(
+        json_path(&stored, &["ui", "file_explorer_typing_mode"]).and_then(|value| value.as_str()),
+        Some("search")
     );
     assert_eq!(
         json_path(

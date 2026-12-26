@@ -203,6 +203,19 @@ fn local_shell_and_serial_port_are_not_portable() {
 }
 
 #[test]
+fn serial_color_preference_stays_local_when_serial_settings_sync() {
+    let local = json!({
+        "type":"serial", "name":"Serial", "baud_rate":9600, "disable_raw_colors":true
+    });
+    let mut projected = project_record("connection", &local).unwrap();
+    assert!(projected["serial"].get("disable_raw_colors").is_none());
+    projected["serial"]["baud_rate"] = json!(115200);
+    let applied = apply_record("connection", &local, &projected).unwrap();
+    assert_eq!(applied["baud_rate"], 115200);
+    assert_eq!(applied["disable_raw_colors"], true);
+}
+
+#[test]
 fn serial_connect_prompt_sync_preserves_flags_and_local_extensions() {
     let original = json!({
         "type":"serial", "name":"Serial", "port_name":"COM9", "baud_rate":115200,
@@ -415,7 +428,7 @@ fn network_identity_and_associated_configuration_are_one_atomic_value() {
         ),
         (
             "tunnel",
-            json!({"tunnel_type":"local","connection_id":"ssh","listen_port":8080,"target_host":"old","target_port":80,"bind_localhost":true,"is_open":true,"name":"Tunnel"}),
+            json!({"tunnel_type":"local","connection_id":"ssh","listen_port":8080,"target_host":"old","target_port":80,"bind_localhost":true,"bind_address":"192.168.1.20","is_open":true,"name":"Tunnel"}),
         ),
     ] {
         let mut projected = project_record(kind, &original).unwrap();
@@ -434,6 +447,7 @@ fn network_identity_and_associated_configuration_are_one_atomic_value() {
             assert_eq!(result["command"], "local command");
         } else {
             assert_eq!(result["target_host"], "new");
+            assert_eq!(result["bind_address"], "192.168.1.20");
             assert_eq!(result["is_open"], true);
             assert!(result.get("password").is_none());
         }
@@ -814,4 +828,72 @@ fn post_login_escape_preference_syncs_and_clears_without_losing_local_fields() {
     assert_eq!(project_record("connection", &enabled).unwrap(), updated);
     let cleared = apply_record("connection", &enabled, &legacy).unwrap();
     assert_eq!(cleared["post_login"], original["post_login"]);
+}
+
+#[test]
+fn quake_mode_stays_local_even_with_preference_and_keybinding_sync() {
+    let scope = SyncScope {
+        preferences: true,
+        keybindings: true,
+        ..Default::default()
+    };
+    let project = |keys: &str| {
+        let settings = json!({"general": {"quake_mode_hotkey": keys}});
+        project_entities(
+            &BTreeMap::from([("settings".into(), settings.to_string())]),
+            &scope,
+        )
+        .unwrap()
+    };
+    assert_eq!(project(""), project("ctrl+alt+backquote"));
+}
+
+#[test]
+fn monitoring_dashboards_project_as_sync_resources_without_runtime_state() {
+    let entities = BTreeMap::from([(
+        "monitoring_dashboards".into(),
+        json!({
+            "version": 1,
+            "dashboards": [{
+                "id": "dashboard-1",
+                "name": "Servers",
+                "targets": [{"connection_id": "ssh-1", "name_hint": "prod", "secret": "drop"}],
+                "layout": "cards",
+                "metrics": {"gpu": true, "npu": false, "runtime": "drop"},
+                "interval_secs": 3,
+                "runtime_only": "must not sync"
+            }]
+        })
+        .to_string(),
+    )]);
+    let projection = project_entities(&entities, &SyncScope::default()).unwrap();
+    let resource = SyncResourceId::new("monitoring_dashboard", "dashboard-1");
+    let value = projection
+        .values
+        .get(&SyncFieldId::new(resource, "targets").key())
+        .unwrap()
+        .decode()
+        .unwrap();
+    assert_eq!(value[0]["connection_id"], "ssh-1");
+    assert!(value[0].get("secret").is_none());
+    let metrics = projection
+        .values
+        .get(
+            &SyncFieldId::new(
+                SyncResourceId::new("monitoring_dashboard", "dashboard-1"),
+                "metrics",
+            )
+            .key(),
+        )
+        .unwrap()
+        .decode()
+        .unwrap();
+    assert_eq!(metrics, json!({"gpu": true, "npu": false}));
+    assert!(
+        !projection.values.values().any(|value| value
+            .decode()
+            .unwrap()
+            .to_string()
+            .contains("runtime_only"))
+    );
 }

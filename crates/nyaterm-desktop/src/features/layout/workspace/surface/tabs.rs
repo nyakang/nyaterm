@@ -1039,6 +1039,7 @@ impl NyaTermApp {
             .on_scroll(cx.listener(move |_, event: &ScrollEvent, _, cx| {
                 let (delta_x, delta_y) = match event.delta {
                     ScrollDelta::Lines(delta) => (delta.x * 36., delta.y * 36.),
+                    ScrollDelta::Pages(delta) => (delta.x * 36., delta.y * 36.),
                     ScrollDelta::Pixels(delta) => (f32::from(delta.x), f32::from(delta.y)),
                 };
                 let max_x = f32::from(tab_scroll_for_wheel.max_offset().x).max(0.);
@@ -1088,6 +1089,9 @@ impl NyaTermApp {
                 }
                 SessionStripTabId::Workspace(crate::models::WorkspaceTabId::Assets) => {
                     self.assets_strip_tab(index, index + 1, group_active.as_deref(), cx)
+                }
+                SessionStripTabId::Workspace(crate::models::WorkspaceTabId::Monitoring) => {
+                    self.monitoring_strip_tab(index, index + 1, group_active.as_deref(), cx)
                 }
                 SessionStripTabId::Workspace(crate::models::WorkspaceTabId::Session(id)) => {
                     let Some(session) = self.session.session_info(&id) else {
@@ -1475,7 +1479,7 @@ mod tests {
                 cx,
             );
         });
-        let (_, vcx) = cx.add_window_view(|_, cx| {
+        let (_, ref mut vcx) = cx.add_window_view(|_, cx| {
             cx.observe(&app, |_, _, cx| cx.notify()).detach();
             Host(app.clone())
         });

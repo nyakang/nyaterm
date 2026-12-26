@@ -480,6 +480,8 @@ pub(crate) struct ConnectionEditorState {
     pub(crate) parity: String,
     pub(crate) flow_control: nyaterm_core::models::connection::SerialFlowControl,
     pub(crate) stop_bits: String,
+    /// Hide remote ANSI colors and inverse video for serial sessions.
+    pub(crate) disable_raw_colors: bool,
     pub(crate) raw_tcp_cli: bool,
     pub(crate) telnet_enter_mode: String,
     pub(crate) local_echo: bool,
@@ -497,9 +499,11 @@ pub(crate) struct ConnectionEditorState {
     pub(crate) telnet_auto_login_failure_prompt_regex: String,
     pub(crate) telnet_auto_login_max_retries: String,
     pub(crate) post_login_enabled: bool,
+    pub(crate) post_login_interactive_enabled: bool,
     pub(crate) post_login_interpret_escapes: bool,
     pub(crate) post_login_command: String,
     pub(crate) post_login_delay_ms: String,
+    pub(crate) post_login_steps: Vec<nyaterm_core::PostLoginStep>,
     pub(crate) recording: Option<nyaterm_core::ConnectionRecordingSettings>,
 
     pub(crate) forwarding_tab: ConnectionEditorForwardingTab,

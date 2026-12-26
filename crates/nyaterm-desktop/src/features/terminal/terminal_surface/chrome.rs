@@ -4,6 +4,7 @@ use gpui::{
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, NyaInput};
 use rust_i18n::t;
 
+use crate::features::terminal::state::TerminalSearchMode;
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 
 use super::{
@@ -175,26 +176,39 @@ impl NyaTermApp {
     ) -> impl IntoElement {
         let palette = self.theme_palette();
         let query = self.terminal.search.query.clone();
+        let notes_mode = self.terminal.search.mode == TerminalSearchMode::Notes;
         let search_input = self.text_input(
             "terminal.search.query",
             &query,
-            TextInputSetup::placeholder(t!("terminalCtx.find")),
+            TextInputSetup::placeholder(if notes_mode {
+                t!("terminalCtx.searchNotes")
+            } else {
+                t!("terminalCtx.find")
+            }),
             cx,
         );
         let search_app = cx.entity();
         let search_focus = search_input.read(cx).focus_handle();
         let toggle_focus = search_focus.clone();
+        let notes_focus = search_focus.clone();
         let scoped = self.terminal.search.scope.is_some();
         let search_focused = search_input.read(cx).has_focus();
-        let buffer_matches = self.terminal_buffer_matches();
-        let buffer_occurrence_count = self.terminal_buffer_occurrence_ranges().len();
-        let buffer_search_complete = self.terminal_buffer_search_complete();
-        let buffer_search_truncated = self.terminal_buffer_search_truncated();
-        let status = if buffer_matches.is_err() {
+        let (search_error, occurrence_count) = if notes_mode {
+            let matches = self.terminal_note_search_matches();
+            (matches.is_err(), matches.map_or(0, |ids| ids.len()))
+        } else {
+            (
+                self.terminal_buffer_matches().is_err(),
+                self.terminal_buffer_occurrence_ranges().len(),
+            )
+        };
+        let buffer_search_complete = notes_mode || self.terminal_buffer_search_complete();
+        let buffer_search_truncated = !notes_mode && self.terminal_buffer_search_truncated();
+        let status = if search_error {
             t!("terminalCtx.findInvalidRegex").to_string()
         } else if query.is_empty() {
             String::new()
-        } else if buffer_occurrence_count == 0 {
+        } else if occurrence_count == 0 {
             if buffer_search_complete {
                 t!("terminalCtx.findNoResults")
             } else {
@@ -204,12 +218,8 @@ impl NyaTermApp {
         } else {
             format!(
                 "{}/{}{}",
-                self.terminal
-                    .search
-                    .active_index
-                    .min(buffer_occurrence_count - 1)
-                    + 1,
-                buffer_occurrence_count,
+                self.terminal.search.active_index.min(occurrence_count - 1) + 1,
+                occurrence_count,
                 if buffer_search_truncated {
                     "+"
                 } else if !buffer_search_complete {
@@ -219,7 +229,7 @@ impl NyaTermApp {
                 }
             )
         };
-        let disabled = buffer_matches.is_err() || buffer_occurrence_count == 0;
+        let disabled = search_error || occurrence_count == 0;
         div()
             .id(SharedString::from("terminal-search-bar"))
             .absolute()
@@ -317,13 +327,27 @@ impl NyaTermApp {
                                 this.terminal.search.active_index = 0;
                                 this.refresh_terminal_search_state(cx);
                             })),
+                    )
+                    .child(
+                        NyaIconButton::new("terminal-search-notes", "icons/notes.svg")
+                            .size(px(20.))
+                            .toggled(notes_mode)
+                            .tooltip(if notes_mode {
+                                t!("terminalCtx.searchTerminalOutput")
+                            } else {
+                                t!("terminalCtx.searchNotes")
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.toggle_terminal_note_search(cx);
+                                window.focus(&notes_focus, cx);
+                            })),
                     ),
             )
             .child(
                 div()
                     .flex_none()
                     .text_xs()
-                    .text_color(rgb(if buffer_matches.is_err() {
+                    .text_color(rgb(if search_error {
                         palette.danger
                     } else {
                         palette.text_muted
@@ -360,7 +384,9 @@ impl NyaTermApp {
                         )
                         .size(px(22.))
                         .toggled(scoped)
-                        .disabled(!scoped && self.available_search_selection().is_none())
+                        .disabled(
+                            notes_mode || (!scoped && self.available_search_selection().is_none()),
+                        )
                         .tooltip(t!("terminalCtx.searchInSelection"))
                         .on_click(cx.listener(
                             move |this, _, window, cx| {

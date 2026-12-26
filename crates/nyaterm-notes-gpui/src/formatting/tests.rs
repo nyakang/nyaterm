@@ -254,7 +254,7 @@ fn empty_parser_projection_enables_first_heading_and_code_edits(cx: &mut gpui::T
 
     cx.update(nyaterm_ui::init_components);
     let preview = cx.update(|cx| NyaTextState::new(NyaTextFormat::Markdown, "", cx));
-    let (document, window_cx) = cx.add_window_view(|window, cx| {
+    let (document, ref mut window_cx) = cx.add_window_view(|window, cx| {
         NyaDocumentEditorState::new_source(window, cx, "", "markdown")
     });
     let notifications = Rc::new(Cell::new(0));
@@ -328,7 +328,7 @@ fn parser_projection_drives_atomic_toggle_and_undo_in_document_editor(
         .unwrap()
         .content_range
         .clone();
-    let (document, window_cx) = cx.add_window_view(|window, cx| {
+    let (document, ref mut window_cx) = cx.add_window_view(|window, cx| {
         NyaDocumentEditorState::new_source(window, cx, source, "markdown")
     });
     window_cx.update(|window, cx| {

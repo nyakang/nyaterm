@@ -43,6 +43,8 @@ fn ssh_connection() -> SavedConnection {
             enabled: true,
             command: "uptime".to_string(),
             delay_ms: 1000,
+            interactive_enabled: false,
+            steps: Vec::new(),
         }),
         recording: None,
         ssh_algorithms: Some(SshAlgorithmPreferences {
@@ -156,6 +158,7 @@ fn serial_connection() -> SavedConnection {
             flow_control: SerialFlowControl::default(),
             stop_bits: crate::models::default_stop_bits(),
             connect_prompt: Default::default(),
+            disable_raw_colors: false,
             ai_execution_profile: AiExecutionProfile::default(),
             backspace_mode: crate::models::default_backspace_mode_serial(),
             encoding: String::new(),

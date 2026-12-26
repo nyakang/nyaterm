@@ -604,7 +604,7 @@ fn row_layout_key_uses_revision_instead_of_hashing_display_text() {
 }
 
 #[test]
-fn row_layout_key_tracks_cell_width() {
+fn row_layout_key_tracks_cell_width_and_remote_color_policy() {
     let mut snapshot = TerminalScreen::default().snapshot();
     edit_snapshot_row(&mut snapshot, 0, |row| {
         row.text = "same".to_string();
@@ -628,11 +628,16 @@ fn row_layout_key_tracks_cell_width() {
     };
     let narrow = make_element(8.0);
     let wide = make_element(12.0);
+    let plain = make_element(8.0).with_disable_remote_colors(true);
     let decorations = TerminalLineDecorations::default();
 
     assert_ne!(
         narrow.row_layout_key(0, "same", None, &decorations),
         wide.row_layout_key(0, "same", None, &decorations),
+    );
+    assert_ne!(
+        narrow.row_layout_key(0, "same", None, &decorations),
+        plain.row_layout_key(0, "same", None, &decorations),
     );
 }
 
@@ -937,6 +942,34 @@ fn cell_backgrounds_cover_trailing_blanks_wide_spacers_and_reverse_video() {
         (ranges[0].start, ranges[0].end, ranges[0].bg),
         (0, 4, palette.terminal_fg)
     );
+}
+
+#[test]
+fn disabled_remote_colors_ignore_persistent_backgrounds_across_lines_and_blank_cells() {
+    let palette = nyaterm_ui::theme_palette("github-dark");
+    let mut screen = TerminalScreen::new(24, 3);
+    screen.advance(b"\x1b[31;44;7;4mA   \r\n\x1b[27mB   ");
+    let snapshot = screen.snapshot();
+    for index in 0..2 {
+        let row = snapshot.row(index).unwrap();
+        let spans = crate::ansi::ansi_to_highlight_spans_compiled_with_policy(
+            &row.styled_spans,
+            palette,
+            &[],
+            false,
+            true,
+        );
+        assert_eq!(spans[0].color, Some(palette.terminal_fg));
+        assert!(spans[0].underline);
+        assert!(spans[0].bg.is_none());
+        assert!(
+            super::terminal_background_ranges_for_cells_with_policy(
+                &row.cells, palette, false, true
+            )
+            .is_empty()
+        );
+        assert!(!terminal_background_ranges_for_cells(&row.cells, palette, false).is_empty());
+    }
 }
 
 #[test]

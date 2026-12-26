@@ -188,7 +188,10 @@ impl NyaTermApp {
         // Preserve whitespace and never include clipboard contents in feedback.
         let copied = !text.is_empty();
         if copied {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string(text),
+            );
         }
         self.notify_operation_at(
             target,
@@ -1791,7 +1794,7 @@ mod tests {
             summary.terminal_show_multi_line_paste_dialog = true;
             app.settings.replace_summary(summary);
         });
-        let cx = session_focus_test_window(&mut cx, &app);
+        let cx = &mut session_focus_test_window(&mut cx, &app);
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 app.paste_terminal_text("one\ntwo".into(), window, cx);
@@ -2085,9 +2088,8 @@ mod tests {
             }
         });
         let fixture_app = app.clone();
-        let (_, cx) =
+        let (_, ref mut cx) =
             cx.add_window_view(move |_, _| RootRenderBenchmarkFixture { app: fixture_app });
-        let cx: &mut VisualTestContext = cx;
 
         for _ in 0..12 {
             _ = forced_root_draw(&app, cx);

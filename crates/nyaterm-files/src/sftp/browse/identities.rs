@@ -1,4 +1,5 @@
-use crate::sftp::{SftpService, SftpTransferControl};
+use crate::sftp::remote_metadata;
+use crate::sftp::{SftpRemoteIdentity, SftpService, SftpTransferControl};
 use nyaterm_transport::ssh_execution::streaming::{SshExecEvent, stream_ssh_command};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -10,6 +11,11 @@ struct CachedName {
     expires: Instant,
 }
 
+struct CachedCatalog {
+    identities: Vec<SftpRemoteIdentity>,
+    expires: Instant,
+}
+
 #[derive(Default)]
 pub(super) struct IdentityCache {
     owners: Mutex<HashMap<u32, CachedName>>,
@@ -18,12 +24,49 @@ pub(super) struct IdentityCache {
     /// command channel or no reply). Retrying it for every directory would make
     /// each listing pay the same stall again.
     unavailable_until: std::sync::Mutex<Option<Instant>>,
+    catalogs: std::sync::Mutex<HashMap<&'static str, CachedCatalog>>,
 }
 
 /// How long a refused or silent exec probe suppresses further owner/group lookups.
 const UNAVAILABLE_BACKOFF: Duration = Duration::from_secs(300);
+const CATALOG_TTL: Duration = Duration::from_secs(300);
 
 impl IdentityCache {
+    pub(super) fn catalog(
+        &self,
+        service: &SftpService,
+        database: &'static str,
+    ) -> anyhow::Result<Vec<SftpRemoteIdentity>> {
+        {
+            let mut catalogs = self
+                .catalogs
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let now = Instant::now();
+            catalogs.retain(|_, catalog| catalog.expires > now);
+            if let Some(catalog) = catalogs.get(database) {
+                return Ok(catalog.identities.clone());
+            }
+        }
+        let identities = remote_metadata::list_remote_identities(
+            &service.config,
+            service.multiplex.clone(),
+            database,
+        )?;
+        let mut catalogs = self
+            .catalogs
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        catalogs.insert(
+            database,
+            CachedCatalog {
+                identities: identities.clone(),
+                expires: Instant::now() + CATALOG_TTL,
+            },
+        );
+        Ok(identities)
+    }
+
     fn enrichment_available(&self) -> bool {
         let mut blocked = self
             .unavailable_until
@@ -180,8 +223,8 @@ async fn query(
             SshExecEvent::Output { stderr: false, .. }
             | SshExecEvent::OutputDropped { .. }
             | SshExecEvent::TimedOut
-            | SshExecEvent::Failed
-            | SshExecEvent::FailedBeforeStart => {
+            | SshExecEvent::Failed { .. }
+            | SshExecEvent::FailedBeforeStart { .. } => {
                 valid = false;
                 break;
             }
@@ -279,17 +322,16 @@ mod tests {
             let peer_commands = commands.clone();
             let server = tokio::spawn(async move {
                 let (socket, _) = listener.accept().await.unwrap();
-                let config = Arc::new(russh::server::Config {
-                    keys: vec![
-                        russh::keys::PrivateKey::new(
-                            KeypairData::Ed25519(Ed25519Keypair::from_seed(&[24; 32])),
-                            "browse-test",
-                        )
-                        .unwrap(),
-                    ],
-                    auth_rejection_time: Duration::ZERO,
-                    ..Default::default()
-                });
+                let mut config = russh::server::Config::default();
+                config.keys = vec![
+                    russh::keys::PrivateKey::new(
+                        KeypairData::Ed25519(Ed25519Keypair::from_seed(&[24; 32])),
+                        "browse-test",
+                    )
+                    .unwrap(),
+                ];
+                config.auth_rejection_time = Duration::ZERO;
+                let config = Arc::new(config);
                 let _ = russh::server::run_stream(
                     config,
                     socket,
@@ -427,17 +469,16 @@ mod tests {
             let peer_commands = commands.clone();
             let server = tokio::spawn(async move {
                 let (socket, _) = listener.accept().await.unwrap();
-                let config = Arc::new(russh::server::Config {
-                    keys: vec![
-                        russh::keys::PrivateKey::new(
-                            KeypairData::Ed25519(Ed25519Keypair::from_seed(&[25; 32])),
-                            "browse-refuse-test",
-                        )
-                        .unwrap(),
-                    ],
-                    auth_rejection_time: Duration::ZERO,
-                    ..Default::default()
-                });
+                let mut config = russh::server::Config::default();
+                config.keys = vec![
+                    russh::keys::PrivateKey::new(
+                        KeypairData::Ed25519(Ed25519Keypair::from_seed(&[25; 32])),
+                        "browse-refuse-test",
+                    )
+                    .unwrap(),
+                ];
+                config.auth_rejection_time = Duration::ZERO;
+                let config = Arc::new(config);
                 let _ = russh::server::run_stream(
                     config,
                     socket,

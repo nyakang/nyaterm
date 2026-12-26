@@ -1545,6 +1545,48 @@ fn serial_flow_control_preserves_legacy_and_round_trips_supported_values() {
 }
 
 #[test]
+fn serial_raw_color_switch_defaults_off_and_round_trips_when_enabled() {
+    use crate::models::connection::ConnectionType;
+
+    let legacy = serde_json::json!({"type":"serial", "port_name":"COM3"});
+    let decoded: ConnectionType = serde_json::from_value(legacy).unwrap();
+    assert!(matches!(
+        decoded,
+        ConnectionType::Serial {
+            disable_raw_colors: false,
+            ..
+        }
+    ));
+
+    assert!(
+        serde_json::to_value(&decoded)
+            .unwrap()
+            .get("disable_raw_colors")
+            .is_none()
+    );
+
+    let enabled = ConnectionType::Serial {
+        port_name: "COM3".to_string(),
+        baud_rate: 115_200,
+        data_bits: 8,
+        parity: "none".to_string(),
+        flow_control: Default::default(),
+        stop_bits: "1".to_string(),
+        connect_prompt: Default::default(),
+        ai_execution_profile: Default::default(),
+        backspace_mode: "ctrl_h".to_string(),
+        encoding: String::new(),
+        disable_raw_colors: true,
+    };
+    let encoded = serde_json::to_value(&enabled).unwrap();
+    assert_eq!(encoded["disable_raw_colors"], true);
+    assert_eq!(
+        serde_json::from_value::<ConnectionType>(encoded).unwrap(),
+        enabled
+    );
+}
+
+#[test]
 fn serial_connect_prompt_defaults_off_and_round_trips_independent_switches() {
     use crate::models::connection::{ConnectionType, SerialConnectPrompt};
 
@@ -1578,6 +1620,7 @@ fn serial_connect_prompt_defaults_off_and_round_trips_independent_switches() {
     ] {
         let deployed = ConnectionType::Serial {
             connect_prompt: prompt,
+            disable_raw_colors: false,
             port_name: String::new(),
             baud_rate: 9_600,
             data_bits: 8,

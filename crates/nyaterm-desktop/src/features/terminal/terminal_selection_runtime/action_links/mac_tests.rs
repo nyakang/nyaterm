@@ -79,7 +79,7 @@ fn ctrl_click_mac_copies_the_matched_source_text(cx: &mut TestAppContext) {
         settings.terminal_action_links_enabled = true;
         app.settings.replace_summary(settings);
     });
-    let vcx = session_focus_test_window(cx, &app);
+    let vcx = &mut session_focus_test_window(cx, &app);
     let position = vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             let geometry = app
@@ -115,7 +115,7 @@ fn ctrl_click_mac_copies_the_matched_source_text(cx: &mut TestAppContext) {
         app.update(cx, |app, cx| {
             assert!(app.try_activate_action_link_at_click(&event, window, cx));
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("0060.e07d.56bf"),
@@ -201,7 +201,7 @@ fn mac_copy_never_touches_the_wire_and_the_default_keeps_the_source_spelling(
             stream
         })
         .collect::<Vec<_>>();
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             assert!(app.action_link_source_is_active(&ids[0]));
@@ -216,7 +216,7 @@ fn mac_copy_never_touches_the_wire_and_the_default_keeps_the_source_spelling(
             app.execute_action_link_target(copy, &ids[0], window, cx);
             // Ctrl+click hands over the matched text, separators and case included.
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("905d.7c16.b6d9")
@@ -230,7 +230,7 @@ fn mac_copy_never_touches_the_wire_and_the_default_keeps_the_source_spelling(
                 .clone();
             app.execute_action_link_target(formatted, &ids[0], window, cx);
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("905d-7c16-b6d9")
@@ -238,7 +238,7 @@ fn mac_copy_never_touches_the_wire_and_the_default_keeps_the_source_spelling(
             // Neither copy wrote a byte; ordinary paste leaves the clipboard alone.
             app.paste_terminal_text("90:5d:7c:16:b6:d9".into(), window, cx);
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("905d-7c16-b6d9")
@@ -332,7 +332,7 @@ fn mac_menu_rows_share_one_sample_width_plus_one_lowercase_chip(cx: &mut TestApp
         app.terminal.menus.action_link_menu = Some(menu("source", 1));
     });
     let host_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&host_app, |_, _, cx| cx.notify()).detach();
         let host = cx.new(|_| MenuHost { app: host_app });
         nya_root(host, window, cx)
@@ -383,7 +383,7 @@ fn mac_menu_rows_share_one_sample_width_plus_one_lowercase_chip(cx: &mut TestApp
     press_key(cx, "enter");
     cx.update(|window, cx| {
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("90-5D-7C-16-B6-D9")
@@ -394,7 +394,10 @@ fn mac_menu_rows_share_one_sample_width_plus_one_lowercase_chip(cx: &mut TestApp
     draw(cx);
     app.update(cx, |app, cx| {
         app.terminal.menus.action_link_menu = Some(menu("source", 2));
-        cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string("unchanged".into()),
+        );
         cx.notify();
     });
     draw(cx);
@@ -405,7 +408,7 @@ fn mac_menu_rows_share_one_sample_width_plus_one_lowercase_chip(cx: &mut TestApp
         assert!(app.read(cx).terminal.menus.action_link_menu.is_none());
         assert!(app.read(cx).terminal.input_focus().is_focused(window));
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("90-5d-7c-16-b6-d9")
@@ -432,7 +435,7 @@ fn mac_menu_rows_share_one_sample_width_plus_one_lowercase_chip(cx: &mut TestApp
     cx.simulate_click(copy.center(), gpui::Modifiers::default());
     cx.update(|window, cx| {
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("905D7C16B6D9")
@@ -454,7 +457,7 @@ fn mac_menu_keeps_samples_and_copy_chips_visible_at_largest_ui_font_size(cx: &mu
         app.sync_component_theme(cx);
         app.terminal.menus.action_link_menu = Some(menu("source", 1));
     });
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&app, |_, _, cx| cx.notify()).detach();
         let host = cx.new(|_| MenuHost { app });
         nya_root(host, window, cx)
@@ -497,7 +500,7 @@ fn mac_menu_keeps_samples_and_copy_chips_visible_at_largest_ui_font_size(cx: &mu
 fn switching_session_closes_mac_menu_and_rejects_old_callbacks(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-mac-menu-session-switch");
     let app = app_with_visible_local_session(cx, root.path(), "source");
-    let cx = session_focus_test_window(cx, &app);
+    let cx = &mut session_focus_test_window(cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             let original = menu("source", 1);
@@ -508,7 +511,10 @@ fn switching_session_closes_mac_menu_and_rejects_old_callbacks(cx: &mut TestAppC
                 .seed_session_view("other".into(), String::new(), "UTF-8");
             app.activate_session_id("other", cx);
             assert!(app.terminal.menus.action_link_menu.is_none());
-            cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("unchanged".into()),
+            );
             app.execute_action_link_menu_action(
                 &original,
                 ActionLinkTarget::CopyText("REJECTED".into()),
@@ -516,7 +522,7 @@ fn switching_session_closes_mac_menu_and_rejects_old_callbacks(cx: &mut TestAppC
                 cx,
             );
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("unchanged")

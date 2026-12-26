@@ -404,6 +404,7 @@ impl TerminalExecutionState {
             return None;
         }
         let mut task = self.tasks.remove(session_id).expect("matched task");
+        let manual_takeover = self.jobs.get(id).is_some_and(|job| job.manual_takeover);
         // Ending the waiter cannot erase exit evidence already received from the worker.
         let confirmed_exit_code = (status == TerminalExecutionStatus::Completed)
             .then(|| result.as_ref().ok().and_then(|result| result.exit_code))
@@ -423,7 +424,9 @@ impl TerminalExecutionState {
             status = TerminalExecutionStatus::Cancelled;
             result = Err(rpc_failure(
                 "cancelled",
-                if confirmed_exit_code.is_some() {
+                if manual_takeover {
+                    "Terminal input was taken over by the user; stopped waiting. The command may still be running."
+                } else if confirmed_exit_code.is_some() {
                     "The request was cancelled after the command's exit was confirmed."
                 } else {
                     "Stopped waiting for the command; it may still be running."

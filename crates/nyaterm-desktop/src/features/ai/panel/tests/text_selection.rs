@@ -28,19 +28,15 @@ impl Render for OffsetAiHost {
     }
 }
 
-fn hosted<'a>(
-    cx: &'a mut TestAppContext,
-    root: &Path,
-) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+fn hosted(cx: &mut TestAppContext, root: &Path) -> (Entity<NyaTermApp>, VisualTestContext) {
     cx.update(nyaterm_ui::init_components);
     let app = compact_app(cx, root);
     let panel = app.read_with(cx, |app, _| app.ai_panel.clone());
-    let (_, vcx) = cx.add_window_view(move |window, cx| {
+    let (_, mut vcx) = cx.add_window_view(move |window, cx| {
         let host = cx.new(|_| OffsetAiHost { panel });
         nyaterm_ui::nya_root(host, window, cx)
     });
-    let vcx: &mut VisualTestContext = vcx;
-    compact_draw(&app, vcx);
+    compact_draw(&app, &mut vcx);
     (app, vcx)
 }
 
@@ -109,16 +105,24 @@ fn open_menu(app: &Entity<NyaTermApp>, vcx: &mut VisualTestContext) {
 fn menu_disables_actions_without_selection_and_copy_uses_opening_snapshot(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-ai-text-menu");
     let _cleanup = crate::test_support::TestAppCleanup::new(cx);
-    let (app, vcx) = hosted(cx, root.path());
+    let (app, ref mut vcx) = hosted(cx, root.path());
     let source = "\n  中文 😀\n\tsecond line  \n";
     load_message(&app, vcx, source);
-    vcx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("unchanged".into())));
+    vcx.update(|_, cx| {
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            gpui::ClipboardItem::new_string("unchanged".into()),
+        )
+    });
     open_menu(&app, vcx);
     vcx.simulate_keystrokes("down down enter");
     compact_draw(&app, vcx);
     vcx.update(|_, cx| {
         assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
             "unchanged"
         );
         assert_eq!(app.read(cx).ai.chat_quote(), None);
@@ -137,7 +141,15 @@ fn menu_disables_actions_without_selection_and_copy_uses_opening_snapshot(cx: &m
     compact_draw(&app, vcx);
     vcx.simulate_keystrokes("down down enter");
     compact_draw(&app, vcx);
-    vcx.update(|_, cx| assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), source));
+    vcx.update(|_, cx| {
+        assert_eq!(
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
+            source
+        )
+    });
     // A fresh copy retains its live selection after dismissing the popup.
     vcx.update(|_, cx| state.set_text(source, cx));
     compact_draw(&app, vcx);
@@ -156,7 +168,7 @@ fn menu_disables_actions_without_selection_and_copy_uses_opening_snapshot(cx: &m
 fn quote_trims_snapshot_and_leaves_focus_on_ai_prompt(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-ai-text-quote");
     let _cleanup = crate::test_support::TestAppCleanup::new(cx);
-    let (app, vcx) = hosted(cx, root.path());
+    let (app, ref mut vcx) = hosted(cx, root.path());
     load_message(&app, vcx, "  first\n  second  \n");
     let state = message_state(&app, vcx);
     vcx.update(|window, cx| {
@@ -184,7 +196,7 @@ fn streaming_reuses_text_state_and_switching_conversation_releases_selection(
 ) {
     let root = TestConfigDir::new("nyaterm-ai-text-state");
     let _cleanup = crate::test_support::TestAppCleanup::new(cx);
-    let (app, vcx) = hosted(cx, root.path());
+    let (app, ref mut vcx) = hosted(cx, root.path());
     load_message(&app, vcx, "first");
     let state = message_state(&app, vcx);
     let bounds = vcx
@@ -208,7 +220,13 @@ fn streaming_reuses_text_state_and_switching_conversation_releases_selection(
     });
     vcx.simulate_keystrokes("secondary-c");
     vcx.update(|_, cx| {
-        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), "first");
+        assert_eq!(
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
+            "first"
+        );
     });
     edit_panel_snapshot(&app, vcx, |snapshot| {
         let mut message = (*snapshot.messages[0]).clone();
@@ -242,7 +260,7 @@ fn streaming_reuses_text_state_and_switching_conversation_releases_selection(
 fn collapsing_reasoning_clears_only_its_selection(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-ai-text-collapse");
     let _cleanup = crate::test_support::TestAppCleanup::new(cx);
-    let (app, vcx) = hosted(cx, root.path());
+    let (app, ref mut vcx) = hosted(cx, root.path());
     edit_panel_snapshot(&app, vcx, |snapshot| {
         let mut message = (*transcript_message(0)).clone();
         message.role = AiMessageRole::Assistant;
@@ -269,7 +287,7 @@ fn collapsing_reasoning_clears_only_its_selection(cx: &mut TestAppContext) {
 fn message_copy_buttons_write_the_displayed_text_to_clipboard(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-ai-copy");
     let _cleanup = crate::test_support::TestAppCleanup::new(cx);
-    let (app, vcx) = hosted(cx, root.path());
+    let (app, ref mut vcx) = hosted(cx, root.path());
     let mut user = (*transcript_message(0)).clone();
     user.content = "copy this <think>literal prompt</think>".into();
     let mut assistant = (*transcript_message(1)).clone();
@@ -290,7 +308,13 @@ fn message_copy_buttons_write_the_displayed_text_to_clipboard(cx: &mut TestAppCo
         vcx.simulate_click(button.center(), gpui::Modifiers::default());
         compact_draw(&app, vcx);
         vcx.update(|_, cx| {
-            assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), expected);
+            assert_eq!(
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
+                    .unwrap()
+                    .text()
+                    .unwrap(),
+                expected
+            );
         });
     }
 }
@@ -299,7 +323,7 @@ fn message_copy_buttons_write_the_displayed_text_to_clipboard(cx: &mut TestAppCo
 fn command_copy_keeps_the_complete_script_when_only_a_preview_is_visible(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-ai-preview-copy");
     let _cleanup = crate::test_support::TestAppCleanup::new(cx);
-    let (app, vcx) = hosted(cx, root.path());
+    let (app, ref mut vcx) = hosted(cx, root.path());
     let user = (*transcript_message(0)).clone();
     let mut assistant = (*transcript_message(1)).clone();
     assistant.role = AiMessageRole::Assistant;
@@ -323,7 +347,13 @@ fn command_copy_keeps_the_complete_script_when_only_a_preview_is_visible(cx: &mu
     vcx.simulate_click(copy.center(), Default::default());
     compact_draw(&app, vcx);
     vcx.update(|_, cx| {
-        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), command);
+        assert_eq!(
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
+            command
+        );
         assert!(app.read(cx).ai.expanded_command_scripts().is_empty());
     });
     assert_eq!(
@@ -338,7 +368,7 @@ fn command_copy_keeps_the_complete_script_when_only_a_preview_is_visible(cx: &mu
 fn tool_more_menu_can_toggle_command_details_with_the_keyboard(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-ai-command-more");
     let _cleanup = crate::test_support::TestAppCleanup::new(cx);
-    let (app, vcx) = hosted(cx, root.path());
+    let (app, ref mut vcx) = hosted(cx, root.path());
     let user = (*transcript_message(0)).clone();
     let mut assistant = (*transcript_message(1)).clone();
     assistant.role = AiMessageRole::Assistant;
@@ -358,8 +388,8 @@ fn tool_more_menu_can_toggle_command_details_with_the_keyboard(cx: &mut TestAppC
         vcx.simulate_click(more.center(), Default::default());
         compact_draw(&app, vcx);
         vcx.update(|window, cx| assert!(nyaterm_ui::nya_popup_is_active(window, cx)));
-        // Details is the final menu entry, after the available reuse actions.
-        press_key(vcx, "up");
+        // Details is last and may already be selected when the menu reopens checked.
+        press_key(vcx, "end");
         press_key(vcx, "enter");
         compact_draw(&app, vcx);
         vcx.update(|window, cx| {
@@ -379,7 +409,7 @@ fn tool_more_menu_can_toggle_command_details_with_the_keyboard(cx: &mut TestAppC
 fn code_copy_buttons_copy_each_blocks_literal_code(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-ai-code-copy");
     let _cleanup = crate::test_support::TestAppCleanup::new(cx);
-    let (app, vcx) = hosted(cx, root.path());
+    let (app, ref mut vcx) = hosted(cx, root.path());
     let mut assistant = (*transcript_message(0)).clone();
     assistant.role = AiMessageRole::Assistant;
     assistant.content =
@@ -393,7 +423,13 @@ fn code_copy_buttons_copy_each_blocks_literal_code(cx: &mut TestAppContext) {
         vcx.simulate_click(button.center(), Default::default());
         compact_draw(&app, vcx);
         vcx.update(|_, cx| {
-            assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), expected);
+            assert_eq!(
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
+                    .unwrap()
+                    .text()
+                    .unwrap(),
+                expected
+            );
         });
     }
 }
@@ -402,7 +438,7 @@ fn code_copy_buttons_copy_each_blocks_literal_code(cx: &mut TestAppContext) {
 fn tab_navigation_can_activate_code_and_message_copy_buttons(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-ai-keyboard-copy");
     let _cleanup = crate::test_support::TestAppCleanup::new(cx);
-    let (app, vcx) = hosted(cx, root.path());
+    let (app, ref mut vcx) = hosted(cx, root.path());
     let mut assistant = (*transcript_message(0)).clone();
     assistant.role = AiMessageRole::Assistant;
     let markdown = "```sh\nprintf hello\n```";
@@ -417,7 +453,10 @@ fn tab_navigation_can_activate_code_and_message_copy_buttons(cx: &mut TestAppCon
     compact_draw(&app, vcx);
     vcx.update(|_, cx| {
         assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
             "printf hello"
         );
     });
@@ -426,6 +465,12 @@ fn tab_navigation_can_activate_code_and_message_copy_buttons(cx: &mut TestAppCon
     press_key(vcx, "space");
     compact_draw(&app, vcx);
     vcx.update(|_, cx| {
-        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), markdown);
+        assert_eq!(
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .unwrap()
+                .text()
+                .unwrap(),
+            markdown
+        );
     });
 }
