@@ -110,9 +110,9 @@ same-file = "1"
 tempfile = "3"
 glob = "0.3.4"
 gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "fcdc0b51" }
-gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "f1aa98c1" }
-gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "f1aa98c1" }
-gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "f1aa98c1" }
+gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "8ee8bbb4" }
+gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "8ee8bbb4" }
+gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "8ee8bbb4" }
 gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "fcdc0b51" }
 # Pure-Rust, `#![forbid(unsafe)]` PDF rasterizer (MIT OR Apache-2.0). Pinned
 # exactly: the crate is pre-1.0 and explicitly experimental, so a caret range
