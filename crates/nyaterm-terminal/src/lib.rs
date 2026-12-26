@@ -34,6 +34,7 @@ pub mod logical_lines;
 pub mod navigation;
 pub mod observed_text;
 pub mod output;
+mod plain_text;
 pub mod prediction;
 pub mod protocol;
 pub mod recording_sanitizer;
@@ -872,6 +873,10 @@ pub struct TerminalCore {
     color_palette: TerminalColorPalette,
     proxy: NyaTermEventProxy,
     sidecar: NyaTermSidecar,
+    /// Parser position mirrored for the plain-text bulk write path.
+    plain_stream: plain_text::PlainTextStream,
+    /// Set by a resize so the next stamp pass does not treat reflow as a flood.
+    suppress_flood_stamp: bool,
     pending_effects: TerminalEffects,
     primary_lines: ScreenLineState,
     alternate_lines: ScreenLineState,
@@ -1068,6 +1073,8 @@ impl TerminalCore {
             color_palette: TerminalColorPalette::default(),
             proxy,
             sidecar: NyaTermSidecar::default(),
+            plain_stream: plain_text::PlainTextStream::default(),
+            suppress_flood_stamp: false,
             pending_effects: TerminalEffects::default(),
             primary_lines,
             alternate_lines,
@@ -1270,6 +1277,10 @@ impl TerminalCore {
             }
         }
         self.term.resize(size);
+        // A reflow or row-count change moves rows and marks everything damaged,
+        // which looks exactly like a flood chunk but must keep the timestamps
+        // rows already carry.
+        self.suppress_flood_stamp = true;
         if old_cols != self.cols || old_rows != self.rows {
             self.scroll_region_tracker.resize(self.rows);
         }
@@ -1889,7 +1900,7 @@ impl TerminalCore {
                         .then(|| last_row.saturating_sub(point.line.0 as usize));
                     let ansi = motion.to_ansi(self.cols, rows_before_scroll);
                     self.sidecar.advance(&ansi);
-                    self.parser.advance(&mut self.term, &ansi);
+                    self.advance_parser(&ansi);
                     self.sync_after_parser_advance();
                 }
                 self.pending_effects.pty_write.extend(result.pty_writes);
@@ -1961,8 +1972,78 @@ impl TerminalCore {
         // Generic VTE logs unknown OSC payloads, so never pass it this metadata.
         let data = self.file_context_filter.filter(data);
         for part in data.chunks(16 * 1024) {
-            self.parser.advance(&mut self.term, part);
+            self.advance_parser(part);
             self.sync_after_parser_advance();
+        }
+    }
+
+    /// Feed parser input, drawing printable ASCII runs directly.
+    ///
+    /// A run is only drawn here while the parser would print its bytes, and it
+    /// stops one byte short so the parser still handles that byte and keeps its
+    /// own character bookkeeping (`REP` repeats the last printed character).
+    fn advance_parser(&mut self, bytes: &[u8]) {
+        /// Below this length the escape scan and the parser cost about the same.
+        const PLAIN_RUN_MIN_BYTES: usize = 32;
+
+        // A synchronized frame keeps the parser's own buffer, so it does not
+        // consume bytes as they arrive. Skip the bulk path until it drains.
+        if self.parser.sync_timeout().sync_timeout().is_some() {
+            self.plain_stream.advance(bytes);
+            self.parser.advance(&mut self.term, bytes);
+            return;
+        }
+
+        let mut index = 0;
+        while index < bytes.len() {
+            let rest = &bytes[index..];
+            if self.plain_stream.is_ground() {
+                let plain = plain_text::plain_run_len(rest);
+                if plain >= PLAIN_RUN_MIN_BYTES {
+                    let body = plain - 1;
+                    let consumed = plain_text::write_plain_ascii(&mut self.term, &rest[..body]);
+                    if consumed > 0 {
+                        // Only printable bytes were drawn, so the parser
+                        // position is unchanged.
+                        index += consumed;
+                        continue;
+                    }
+                }
+            }
+
+            // Hand the parser one segment: the bytes it has to interpret, plus
+            // the tail character of the run just drawn (so `REP` keeps repeating
+            // the right character) and the padding up to the next run worth
+            // drawing. One call per line instead of two keeps the per-call cost
+            // off the hot path.
+            let mut probe = self.plain_stream;
+            let mut end = 0;
+            if probe.is_ground() {
+                while end < rest.len() {
+                    if plain_text::plain_run_len(&rest[end..]) >= PLAIN_RUN_MIN_BYTES {
+                        break;
+                    }
+                    probe.advance_byte(rest[end]);
+                    end += 1;
+                }
+            } else {
+                while end < rest.len() {
+                    probe.advance_byte(rest[end]);
+                    end += 1;
+                    if probe.is_ground() {
+                        break;
+                    }
+                }
+            }
+            if end == 0 {
+                // Nothing to interpret but the run itself: keep the parser's
+                // view of the last printed character accurate.
+                probe.advance_byte(rest[0]);
+                end = 1;
+            }
+            self.plain_stream = probe;
+            self.parser.advance(&mut self.term, &rest[..end]);
+            index += end;
         }
     }
 
@@ -1988,7 +2069,7 @@ impl TerminalCore {
     fn clear_scrollback(&mut self) {
         const CLEAR_SAVED_LINES: &[u8] = b"\x1b[3J";
         self.sidecar.advance(CLEAR_SAVED_LINES);
-        self.parser.advance(&mut self.term, CLEAR_SAVED_LINES);
+        self.advance_parser(CLEAR_SAVED_LINES);
         self.drain_alacritty_events();
         self.sync_presentation_state();
         self.rebase_after_scrollback_clear();
@@ -2598,11 +2679,33 @@ impl TerminalCore {
         } else {
             changes.rows.map_or(0..0, |rows| rows.start.0..rows.end.0)
         };
+        // A full repaint that also scrolled replaced every row in range, so no
+        // stored signature describes its row any more. Drop them per row
+        // instead of rehashing: the next reader (a snapshot frame, or the first
+        // quiet chunk) hashes the row once, when its content is final.
+        let flood = full_damage
+            && history_changed
+            && !self.alternate_screen()
+            && !std::mem::take(&mut self.suppress_flood_stamp)
+            && scrolled_rows >= self.term.screen_lines() as u64;
         #[cfg(test)]
         {
             self.last_signature_scan_count = range.len();
         }
         for line_index in range {
+            if flood {
+                // Wrap flags drive line numbering and must keep up per row.
+                self.index_line_wrap(Line(line_index));
+                // Every row in range was rewritten, so its content is new: give
+                // it a timestamp and revision without hashing it. The stored
+                // signature is retired, so a snapshot or a later quiet chunk
+                // hashes the row once, on demand.
+                self.stamp_flood_line_metadata(line_index, now_ms);
+                if self.logical_line_snapshots {
+                    damaged_lines.push(line_index);
+                }
+                continue;
+            }
             self.stamp_line_signature(line_index, cols, now_ms, topmost, bottommost);
             // Logical-line indexing must observe rewrites even when terminal
             // rendering damage omits rows moved into history by this batch.
@@ -2647,6 +2750,39 @@ impl TerminalCore {
             self.last_damage_summary.history_changed = true;
             self.sync_presentation_state();
             self.retain_active_presentation_range();
+        }
+    }
+
+    /// Metadata half of [`Self::stamp_line_signature`] for a flood chunk.
+    ///
+    /// Timestamps and revisions still have to advance for rows that will scroll
+    /// into history, but hashing every cell of a row that is being replaced
+    /// before anyone reads it is wasted work.
+    fn stamp_flood_line_metadata(&mut self, line_index: i32, now_ms: u64) {
+        let line = Line(line_index);
+        if line < self.term.topmost_line() || line > self.term.bottommost_line() {
+            return;
+        }
+        let logical_line = self.active_line_state().logical_line(line);
+        let first_stamp = self
+            .active_line_state()
+            .metadata
+            .get(&logical_line)
+            .is_none_or(|metadata| metadata.timestamp_ms.is_none() || metadata.cleared);
+        let revision = first_stamp.then(|| self.allocate_line_revision());
+        let state = self.active_line_state_mut();
+        let metadata = state.metadata.entry(logical_line).or_default();
+        if let Some(revision) = revision {
+            metadata.cleared = false;
+            metadata.timestamp_ms = Some(now_ms);
+            metadata.revision = Some(revision);
+        }
+        metadata.inferred_input = false;
+        // Dropped on purpose: the next reader hashes the row once, when its
+        // content has settled.
+        metadata.signature = None;
+        if let Some(pending) = state.inference.as_mut() {
+            pending.invalidate_line(logical_line);
         }
     }
 
