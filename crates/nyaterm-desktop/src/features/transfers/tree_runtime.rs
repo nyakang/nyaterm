@@ -247,17 +247,10 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(session) = self.session.active_id_owned() else {
-            return;
-        };
-        let Some(row) = self.transfer.selected_tree_row(&session) else {
-            return;
-        };
-        if row.expandable {
-            self.expand_transfer_tree_row(&row.key, None, cx);
-        } else {
-            self.navigate_transfer_tree_row(window, cx);
-        }
+        // Keep mouse activation consistent with Enter. The disclosure control
+        // owns expansion, so double-clicking the row should enter directories
+        // and update the browser's current path instead of only toggling them.
+        self.navigate_transfer_tree_row(window, cx);
     }
 
     pub(in crate::features) fn handle_transfer_tree_key_down(
