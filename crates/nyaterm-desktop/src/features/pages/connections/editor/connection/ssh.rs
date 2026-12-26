@@ -11,14 +11,18 @@ use gpui::{
     px, rgb, rgba, svg,
 };
 
-use nyaterm_connections_gpui::forms::icon_action_button;
 use nyaterm_core::truncate_preview;
 use nyaterm_transport::{SshAlgorithmOption, SshAlgorithmRisk};
 use nyaterm_ui::{
-    NyaCheckbox, NyaInput, NyaScrollable, NyaSelect, NyaTabItem, NyaTabs, NyaTooltip,
+    NyaButton, NyaCheckbox, NyaInput, NyaScrollable, NyaSelect, NyaSwitch, NyaTabItem, NyaTabs,
+    NyaTooltip,
 };
 
-use crate::features::{NyaTermApp, connections::ConnectionEditorToggle};
+use crate::features::{
+    NyaTermApp, connections::ConnectionEditorToggle,
+    text_inputs::ORDINARY_INPUT_SHELL_PADDING_X_PX, text_inputs::ordinary_input_focus_ring,
+    text_inputs::ordinary_input_shell_border_color,
+};
 use crate::models::{
     ConnectionEditorCredentialOverlay, ConnectionEditorField, ConnectionEditorForwardingTab,
     ConnectionEditorSelect, ConnectionEditorSshAlgorithmTab,
@@ -1136,472 +1140,881 @@ pub(super) fn post_login_section(
     section: ConnectionEditorSectionContext<'_>,
     cx: &mut Context<NyaTermApp>,
 ) -> gpui::Div {
+    const ROW_LABEL_WIDTH_PX: f32 = 52.;
+    const ROW_GAP_PX: f32 = 8.;
+    const CONTROL_COLUMN_OFFSET_PX: f32 = ROW_LABEL_WIDTH_PX + ROW_GAP_PX;
+
     let ConnectionEditorSectionContext {
         palette,
         editor,
         fields,
+        narrow,
         ..
     } = section;
-    let mut content = div().flex().flex_col().gap_2().child(editor_switch_row(
-        palette,
-        "connection-editor-post-login",
-        t!("dialog.enabled"),
-        editor.post_login_enabled,
-        cx.listener(|this, _, _, cx| {
-            this.toggle_connection_editor_flag(ConnectionEditorToggle::PostLogin, cx);
-        }),
-    ));
+    let description = if editor.kind == crate::models::ConnectionKindTab::Local {
+        t!("dialog.localPostLoginCommandDesc")
+    } else {
+        t!("dialog.postLoginCommandDesc")
+    };
+    let mode_tabs = NyaTabs::new("connection-post-login-mode-tabs")
+        .items([
+            NyaTabItem::new(t!("dialog.postLoginModeCommand")),
+            NyaTabItem::new(t!("dialog.postLoginModeInteractive")),
+        ])
+        .selected_index(usize::from(editor.post_login_interactive_enabled))
+        .on_select(cx.listener(|this, index: &usize, _, cx| {
+            this.set_connection_editor_post_login_interactive(*index == 1, cx);
+        }));
+
+    let mut header_card = div()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(palette.border))
+        .bg(rgb(palette.bg))
+        .p_3()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .justify_between()
+                .gap_3()
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight(600.))
+                                .text_color(rgb(palette.text))
+                                .child(t!("dialog.postLoginCommand")),
+                        )
+                        .child(
+                            div()
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                .text_color(rgb(palette.text_muted))
+                                .child(description),
+                        ),
+                )
+                .child(
+                    div().mt(px(2.)).flex_none().child(
+                        NyaSwitch::new("connection-editor-post-login")
+                            .checked(editor.post_login_enabled)
+                            .tooltip(t!("dialog.enabled"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_connection_editor_flag(
+                                    ConnectionEditorToggle::PostLogin,
+                                    cx,
+                                );
+                            })),
+                    ),
+                ),
+        );
+
     if editor.post_login_enabled {
-        content = content
-            .child(
-                div()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(palette.border))
-                    .bg(rgb(palette.surface))
-                    .px_3()
-                    .py_2()
-                    .child(editor_switch_row(
-                        palette,
-                        "connection-editor-post-login-interactive",
-                        t!("dialog.postLoginInteractive"),
-                        editor.post_login_interactive_enabled,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_connection_editor_flag(
-                                ConnectionEditorToggle::PostLoginInteractive,
-                                cx,
-                            );
-                        }),
-                    )),
-            )
-            .when(!editor.post_login_interactive_enabled, |this| {
-                this.child(editor_field(
+        header_card = header_card.child(mode_tabs);
+        if !editor.post_login_interactive_enabled {
+            header_card = header_card
+                .child(editor_field(
                     palette,
                     t!("dialog.postLoginCommandContent"),
                     ConnectionEditorField::PostLoginCommand,
                     fields,
                     cx,
                 ))
-                .child(editor_switch_row(
-                    palette,
-                    "connection-editor-post-login-escapes",
-                    t!("dialog.interpretEscapes"),
-                    editor.post_login_interpret_escapes,
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_connection_editor_flag(
-                            ConnectionEditorToggle::PostLoginInterpretEscapes,
-                            cx,
-                        );
-                    }),
-                ))
-                .child(editor_stepper_field(
-                    palette,
-                    t!("dialog.postLoginDelay"),
-                    ConnectionEditorField::PostLoginDelay,
-                    fields,
-                    cx,
-                ))
-            })
-            .when(editor.post_login_interactive_enabled, |this| {
-                let mut rules = div().flex().flex_col().gap_3();
-                for (step_index, step) in editor.post_login_steps.iter().enumerate() {
-                    let remove_step = cx.listener(move |this, _, _, cx| {
-                        this.remove_connection_editor_post_login_step(step_index, cx);
-                    });
-                    let optional = cx.listener(move |this, _, _, cx| {
-                        this.toggle_connection_editor_post_login_optional(step_index, cx);
-                    });
-                    let mut candidates = div().flex().flex_col().gap_2();
-                    for (candidate_index, candidate) in step.candidates.iter().enumerate() {
-                        let pattern_key = format!(
-                            "post-login-step-{step_index}-candidate-{candidate_index}-pattern"
-                        );
-                        let send_key = format!(
-                            "post-login-step-{step_index}-candidate-{candidate_index}-send"
-                        );
-                        let credential_key = format!(
-                            "post-login-step-{step_index}-candidate-{candidate_index}-credential"
-                        );
-                        let pattern = fields.post_login_field(&pattern_key);
-                        let send = fields.post_login_field(&send_key);
-                        let remove_candidate = cx.listener(move |this, _, _, cx| {
-                            this.remove_connection_editor_post_login_candidate(
-                                step_index,
-                                candidate_index,
-                                cx,
-                            );
-                        });
-                        let mode = candidate.match_mode;
-                        let set_mode = |mode| {
-                            cx.listener(move |this, _, _, cx| {
-                                this.set_connection_editor_post_login_candidate_mode(
-                                    step_index,
-                                    candidate_index,
-                                    mode,
-                                    cx,
-                                );
-                            })
-                        };
-                        let send_kind = match candidate.send {
-                            nyaterm_core::PostLoginSend::Literal(_) => "literal",
-                            nyaterm_core::PostLoginSend::Password { .. } => "password",
-                            nyaterm_core::PostLoginSend::Otp { .. } => "otp",
-                        };
-                        let set_send_kind = |kind: &'static str| {
-                            cx.listener(move |this, _, _, cx| {
-                                this.set_connection_editor_post_login_send_kind(
-                                    step_index,
-                                    candidate_index,
-                                    kind,
-                                    cx,
-                                );
-                            })
-                        };
-                        let append_enter = cx.listener(move |this, _, _, cx| {
-                            this.toggle_connection_editor_post_login_append_enter(
-                                step_index,
-                                candidate_index,
-                                cx,
-                            );
-                        });
-                        let mut row = div()
-                            .rounded_sm()
-                            .border_1()
-                            .border_color(rgb(palette.border))
-                            .bg(rgb(palette.bg))
-                            .p_3()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(div().text_xs().text_color(rgb(palette.text_muted)).child(format!(
-                                        "{} {}",
-                                        t!("dialog.postLoginCandidate"),
-                                        candidate_index + 1
-                                    )))
-                                    .child(div().flex_1())
-                                    .child(icon_action_button(
-                                        palette,
-                                        format!("post-login-remove-candidate-{step_index}-{candidate_index}"),
-                                        "×",
-                                        t!("dialog.postLoginRemoveCandidate").to_string(),
-                                        remove_candidate,
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(div().w(px(72.)).text_xs().text_color(rgb(palette.text_muted)).child(t!("dialog.postLoginMatch")))
-                                    .child(mode_button(
-                                        palette,
-                                        format!("post-login-mode-{step_index}-{candidate_index}-text"),
-                                        t!("dialog.postLoginText").to_string(),
-                                        mode == nyaterm_core::PostLoginMatchMode::Text,
-                                        set_mode(nyaterm_core::PostLoginMatchMode::Text),
-                                    ))
-                                    .child(mode_button(
-                                        palette,
-                                        format!("post-login-mode-{step_index}-{candidate_index}-regex"),
-                                        t!("dialog.postLoginRegex").to_string(),
-                                        mode == nyaterm_core::PostLoginMatchMode::Regex,
-                                        set_mode(nyaterm_core::PostLoginMatchMode::Regex),
-                                    ))
-                                    .child(mode_button(
-                                        palette,
-                                        format!("post-login-mode-{step_index}-{candidate_index}-immediate"),
-                                        t!("dialog.postLoginImmediate").to_string(),
-                                        mode == nyaterm_core::PostLoginMatchMode::Immediate,
-                                        set_mode(nyaterm_core::PostLoginMatchMode::Immediate),
-                                    )),
-                            );
-                        if mode != nyaterm_core::PostLoginMatchMode::Immediate {
-                            row = row.child(dynamic_post_login_input(
-                                palette,
-                                t!("dialog.postLoginPattern").to_string(),
-                                pattern,
-                            ));
-                        }
-                        row = row.child(
+                .child(
+                    div()
+                        .flex()
+                        .when(narrow, |this| this.flex_col().items_stretch())
+                        .when(!narrow, |this| this.items_end().justify_between())
+                        .gap_3()
+                        .child(
                             div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(div().w(px(72.)).text_xs().text_color(rgb(palette.text_muted)).child(t!("dialog.postLoginSend")))
-                                .child(mode_button(
+                                .when(!narrow, |this| this.w(px(196.)).flex_none())
+                                .when(narrow, |this| this.w_full())
+                                .child(editor_stepper_field(
                                     palette,
-                                    format!("post-login-send-{step_index}-{candidate_index}-text"),
-                                    t!("dialog.postLoginText").to_string(),
-                                    send_kind == "literal",
-                                    set_send_kind("literal"),
-                                ))
-                                .child(mode_button(
-                                    palette,
-                                    format!("post-login-send-{step_index}-{candidate_index}-password"),
-                                    t!("dialog.postLoginPassword").to_string(),
-                                    send_kind == "password",
-                                    set_send_kind("password"),
-                                ))
-                                .child(mode_button(
-                                    palette,
-                                    format!("post-login-send-{step_index}-{candidate_index}-otp"),
-                                    t!("dialog.postLoginOtp").to_string(),
-                                    send_kind == "otp",
-                                    set_send_kind("otp"),
+                                    t!("dialog.postLoginDelay"),
+                                    ConnectionEditorField::PostLoginDelay,
+                                    fields,
+                                    cx,
                                 )),
-                        );
-                        if send_kind == "literal" {
-                            row = row.child(dynamic_post_login_input(
-                                palette,
-                                t!("dialog.postLoginValue").to_string(),
-                                send,
-                            ));
-                        } else if let Some(select) = fields.post_login_select(&credential_key) {
-                            row = row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(div().w(px(72.)).text_xs().text_color(rgb(palette.text_muted)).child(t!("dialog.postLoginValue")))
-                                    .child(div().h(px(fields.control_height)).min_w_0().flex_1().child(NyaSelect::new(&select))),
-                            );
-                        } else {
-                            row = row.child(
-                                div()
-                                    .pl(px(74.))
-                                    .text_xs()
-                                    .text_color(rgb(palette.text_muted))
-                                    .child(t!("dialog.postLoginCredentialHint")),
-                            );
-                        }
-                        row = row.child(
+                        )
+                        .child(
                             div()
+                                .min_w_0()
+                                .flex_1()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(rgb(palette.border))
+                                .bg(rgb(palette.surface))
+                                .px_3()
+                                .py_2()
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .gap_2()
-                                .child(div().pl(px(74.)).text_xs().text_color(rgb(palette.text_muted)).child(t!("dialog.postLoginAppendEnter")))
-                                .child(crate::features::pages::settings::settings_switch(
-                                    palette,
-                                    format!("post-login-append-enter-{step_index}-{candidate_index}"),
-                                    candidate.append_enter,
-                                    append_enter,
-                                )),
-                        );
-                        candidates = candidates.child(row);
-                    }
-                    let add_candidate = cx.listener(move |this, _, _, cx| {
-                        this.add_connection_editor_post_login_candidate(step_index, cx);
-                    });
-                    let timeout_key = format!("post-login-step-{step_index}-timeout");
-                    rules = rules.child(
-                        div()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(rgb(palette.border))
-                            .bg(rgb(palette.surface))
-                            .p_3()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .size(px(26.))
-                                            .rounded_md()
-                                            .bg(rgb(palette.accent))
-                                            .text_color(rgb(palette.bg))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .text_xs()
-                                            .font_weight(FontWeight(600.))
-                                            .child((step_index + 1).to_string()),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .child(div().font_weight(FontWeight(600.)).text_color(rgb(palette.text)).child(format!(
-                                                "{} {}",
-                                                t!("dialog.postLoginStep"),
-                                                step_index + 1
-                                            )))
-                                            .child(div().text_size(nyaterm_ui::typography::UI_MICRO_REMS).text_color(rgb(palette.text_muted)).child(t!("dialog.postLoginStepHint"))),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(
-                                                div()
-                                                    .id(format!("post-login-optional-label-{step_index}"))
-                                                    .text_xs()
-                                                    .text_color(rgb(palette.text_muted))
-                                                    .child(t!("dialog.postLoginOptional"))
-                                                    .tooltip(|window, cx| {
-                                                        NyaTooltip::new(
-                                                            t!("dialog.postLoginOptionalHint").to_string(),
-                                                        )
-                                                        .build(window, cx)
-                                                    }),
-                                            )
-                                            .child(crate::features::pages::settings::settings_switch(
-                                                palette,
-                                                format!("post-login-optional-{step_index}"),
-                                                step.optional,
-                                                optional,
-                                            )),
-                                    )
-                                    .child(icon_action_button(
-                                        palette,
-                                        format!("post-login-remove-step-{step_index}"),
-                                        "×",
-                                        t!("dialog.postLoginRemoveStep").to_string(),
-                                        remove_step,
-                                    )),
-                            )
-                            .child(dynamic_post_login_input(
-                                palette,
-                                t!("dialog.postLoginTimeout").to_string(),
-                                fields.post_login_field(&timeout_key),
-                            ))
-                            .child(candidates)
-                            .child(
-                                div()
-                                    .id(format!("post-login-add-candidate-{step_index}"))
-                                    .w_full()
-                                    .h(px(30.))
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(rgb(palette.border))
-                                    .bg(rgb(palette.bg))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .gap_1()
-                                    .cursor_pointer()
-                                    .text_xs()
-                                    .text_color(rgb(palette.accent))
-                                    .hover(|this| this.bg(rgb(palette.surface_elevated)))
-                                    .child("+")
-                                    .child(t!("dialog.postLoginAddCandidate"))
-                                    .on_click(add_candidate),
-                            ),
-                    );
-                }
-                let add_step = cx.listener(|this, _, _, cx| {
-                    this.add_connection_editor_post_login_step(cx);
-                });
-                this.child(rules.child(
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .flex_1()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_0p5()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight(500.))
+                                                .text_color(rgb(palette.text))
+                                                .child(t!("dialog.interpretEscapes")),
+                                        )
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                                .text_color(rgb(palette.text_muted))
+                                                .child(t!("dialog.escapeHint")),
+                                        ),
+                                )
+                                .child(
+                                    div().flex_none().child(
+                                        NyaSwitch::new("connection-editor-post-login-escapes")
+                                            .checked(editor.post_login_interpret_escapes)
+                                            .tooltip(t!("dialog.interpretEscapes"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.toggle_connection_editor_flag(
+                                                    ConnectionEditorToggle::PostLoginInterpretEscapes,
+                                                    cx,
+                                                );
+                                            })),
+                                    ),
+                                ),
+                        ),
+                );
+        }
+    }
+
+    let mut root = div().flex().flex_col().gap_3().child(header_card);
+    if !editor.post_login_enabled || !editor.post_login_interactive_enabled {
+        return root;
+    }
+
+    let step_count = editor.post_login_steps.len();
+    let selector_width = if narrow { 114. } else { 132. };
+    let mut pipeline = div().flex().flex_col().gap_2p5();
+
+    for (step_index, step) in editor.post_login_steps.iter().enumerate() {
+        let candidate_count = step.candidates.len();
+        let multi_branch = candidate_count > 1;
+        let is_immediate_step = candidate_count == 1
+            && step.candidates[0].match_mode == nyaterm_core::PostLoginMatchMode::Immediate;
+        let timeout_key = format!("post-login-step-{step_index}-timeout");
+        let timeout_entity = fields.post_login_field(&timeout_key);
+
+        let move_step_up = cx.listener(move |this, _, _, cx| {
+            this.move_connection_editor_post_login_step(step_index, -1, cx);
+        });
+        let move_step_down = cx.listener(move |this, _, _, cx| {
+            this.move_connection_editor_post_login_step(step_index, 1, cx);
+        });
+        let remove_step = cx.listener(move |this, _, _, cx| {
+            this.remove_connection_editor_post_login_step(step_index, cx);
+        });
+        let app_for_optional = cx.weak_entity();
+
+        let mut branches = div().flex().flex_col().gap_2p5();
+        for (candidate_index, candidate) in step.candidates.iter().enumerate() {
+            let pattern_key =
+                format!("post-login-step-{step_index}-candidate-{candidate_index}-pattern");
+            let send_key = format!("post-login-step-{step_index}-candidate-{candidate_index}-send");
+            let match_select_key = format!(
+                "connection-editor-post-login-step-{step_index}-candidate-{candidate_index}-match"
+            );
+            let kind_select_key = format!(
+                "connection-editor-post-login-step-{step_index}-candidate-{candidate_index}-kind"
+            );
+            let credential_select_key = format!(
+                "connection-editor-post-login-step-{step_index}-candidate-{candidate_index}-credential"
+            );
+            let pattern_entity = fields.post_login_field(&pattern_key);
+            let send_entity = fields.post_login_field(&send_key);
+            let match_select = fields.post_login_select(&match_select_key);
+            let kind_select = fields.post_login_select(&kind_select_key);
+            let credential_select = fields.post_login_select(&credential_select_key);
+
+            let send_kind = match candidate.send {
+                nyaterm_core::PostLoginSend::Literal(_) => "literal",
+                nyaterm_core::PostLoginSend::Password { .. } => "password",
+                nyaterm_core::PostLoginSend::Otp { .. } => "otp",
+            };
+            let append_enter = cx.listener(move |this, _, _, cx| {
+                this.toggle_connection_editor_post_login_append_enter(
+                    step_index,
+                    candidate_index,
+                    cx,
+                );
+            });
+            let toggle_escapes = cx.listener(move |this, _, _, cx| {
+                this.toggle_connection_editor_post_login_interpret_escapes(
+                    step_index,
+                    candidate_index,
+                    cx,
+                );
+            });
+
+            let trigger_value =
+                if candidate.match_mode != nyaterm_core::PostLoginMatchMode::Immediate {
+                    post_login_code_input_shell(
+                        palette,
+                        format!("post-login-pattern-shell-{step_index}-{candidate_index}"),
+                        fields.control_height,
+                        pattern_entity,
+                        cx,
+                    )
+                    .into_any_element()
+                } else {
                     div()
-                        .id("post-login-add-step")
-                        .w_full()
-                        .h(px(34.))
-                        .rounded_md()
+                        .h(px(fields.control_height))
+                        .min_w_0()
+                        .flex_1()
+                        .px_2p5()
+                        .rounded_sm()
                         .border_1()
-                        .border_color(rgb(palette.accent))
+                        .border_color(rgb(palette.border))
                         .bg(rgb(palette.surface))
                         .flex()
                         .items_center()
-                        .justify_center()
-                        .gap_1()
-                        .cursor_pointer()
-                        .text_sm()
-                        .text_color(rgb(palette.accent))
-                        .hover(|this| this.bg(rgb(palette.surface_elevated)))
-                        .child("+")
-                        .child(t!("dialog.postLoginAddStep"))
-                        .on_click(add_step),
-                ))
+                        .text_xs()
+                        .text_color(rgb(palette.text_muted))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .child(t!("dialog.postLoginImmediateHint")),
+                        )
+                        .into_any_element()
+                };
+
+            let action_primary = if send_kind == "literal" {
+                post_login_code_input_shell(
+                    palette,
+                    format!("post-login-send-shell-{step_index}-{candidate_index}"),
+                    fields.control_height,
+                    send_entity,
+                    cx,
+                )
+                .into_any_element()
+            } else if let Some(select) = credential_select {
+                div()
+                    .h(px(fields.control_height))
+                    .min_w_0()
+                    .flex_1()
+                    .child(NyaSelect::new(&select))
+                    .into_any_element()
+            } else {
+                let empty_hint = if send_kind == "otp" {
+                    t!("dialog.postLoginOtpHint")
+                } else {
+                    t!("dialog.postLoginCredentialHint")
+                };
+                div()
+                    .h(px(fields.control_height))
+                    .min_w_0()
+                    .flex_1()
+                    .px_2p5()
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(rgba((palette.warning << 8) | 0x55))
+                    .bg(rgba((palette.warning << 8) | 0x14))
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        svg()
+                            .size(px(13.))
+                            .flex_none()
+                            .path("icons/warning.svg")
+                            .text_color(rgb(palette.warning)),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .text_xs()
+                            .text_color(rgb(palette.text_muted))
+                            .child(empty_hint),
+                    )
+                    .into_any_element()
+            };
+
+            let mut action_controls = div()
+                .min_w_0()
+                .flex_1()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .child(action_primary);
+            if send_kind == "literal" {
+                action_controls = action_controls.child(post_login_inline_toggle(
+                    palette,
+                    format!("post-login-escapes-{step_index}-{candidate_index}"),
+                    PostLoginToggleIcon::CodeGlyph("\\n"),
+                    (!narrow).then(|| t!("dialog.postLoginEscapesShort").to_string()),
+                    format!(
+                        "{}: {}",
+                        t!("dialog.interpretEscapes"),
+                        t!("dialog.escapeHint")
+                    ),
+                    fields.control_height,
+                    candidate.interpret_escapes,
+                    toggle_escapes,
+                ));
+            }
+            action_controls = action_controls.child(post_login_inline_toggle(
+                palette,
+                format!("post-login-append-enter-{step_index}-{candidate_index}"),
+                PostLoginToggleIcon::Svg("icons/keyboard-return.svg"),
+                (!narrow).then(|| t!("dialog.postLoginEnterShort").to_string()),
+                t!("dialog.postLoginAppendEnter").to_string(),
+                fields.control_height,
+                candidate.append_enter,
+                append_enter,
+            ));
+
+            let mut branch_block = div()
+                .when(multi_branch && candidate_index > 0, |this| {
+                    this.border_t_1().border_color(rgb(palette.border)).pt_2p5()
+                })
+                .flex()
+                .flex_col()
+                .gap_2();
+
+            if multi_branch {
+                let move_branch_up = cx.listener(move |this, _, _, cx| {
+                    this.move_connection_editor_post_login_candidate(
+                        step_index,
+                        candidate_index,
+                        -1,
+                        cx,
+                    );
+                });
+                let move_branch_down = cx.listener(move |this, _, _, cx| {
+                    this.move_connection_editor_post_login_candidate(
+                        step_index,
+                        candidate_index,
+                        1,
+                        cx,
+                    );
+                });
+                let remove_candidate = cx.listener(move |this, _, _, cx| {
+                    this.remove_connection_editor_post_login_candidate(
+                        step_index,
+                        candidate_index,
+                        cx,
+                    );
+                });
+                let branch_title = if candidate_index == 0 {
+                    format!("{} 1", t!("dialog.postLoginBranch"))
+                } else {
+                    format!("{} {}", t!("dialog.postLoginOrBranch"), candidate_index + 1)
+                };
+                branch_block = branch_block.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                .font_weight(FontWeight(600.))
+                                .text_color(rgb(palette.text_muted))
+                                .child(branch_title),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_0p5()
+                                .child(ssh_algorithm_move_button(
+                                    palette,
+                                    format!(
+                                        "post-login-candidate-up-{step_index}-{candidate_index}"
+                                    ),
+                                    "icons/chevron-up.svg",
+                                    t!("dialog.moveUp").to_string(),
+                                    candidate_index > 0,
+                                    move_branch_up,
+                                ))
+                                .child(ssh_algorithm_move_button(
+                                    palette,
+                                    format!(
+                                        "post-login-candidate-down-{step_index}-{candidate_index}"
+                                    ),
+                                    "icons/chevron-down.svg",
+                                    t!("dialog.moveDown").to_string(),
+                                    candidate_index + 1 < candidate_count,
+                                    move_branch_down,
+                                ))
+                                .child(ssh_algorithm_move_button(
+                                    palette,
+                                    format!(
+                                        "post-login-remove-candidate-{step_index}-{candidate_index}"
+                                    ),
+                                    "icons/close.svg",
+                                    t!("dialog.postLoginRemoveCandidate").to_string(),
+                                    candidate_count > 1,
+                                    remove_candidate,
+                                )),
+                        ),
+                );
+            }
+
+            branch_block = branch_block
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .w(px(ROW_LABEL_WIDTH_PX))
+                                .flex_none()
+                                .truncate()
+                                .text_xs()
+                                .text_color(rgb(palette.text_muted))
+                                .child(t!("dialog.postLoginTriggerLabel")),
+                        )
+                        .child(
+                            div()
+                                .w(px(selector_width))
+                                .flex_none()
+                                .h(px(fields.control_height))
+                                .when_some(match_select, |this, select| {
+                                    this.child(NyaSelect::new(&select))
+                                }),
+                        )
+                        .child(trigger_value),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .w(px(ROW_LABEL_WIDTH_PX))
+                                .flex_none()
+                                .truncate()
+                                .text_xs()
+                                .text_color(rgb(palette.text_muted))
+                                .child(t!("dialog.postLoginActionLabel")),
+                        )
+                        .child(
+                            div()
+                                .w(px(selector_width))
+                                .flex_none()
+                                .h(px(fields.control_height))
+                                .when_some(kind_select, |this, select| {
+                                    this.child(NyaSelect::new(&select))
+                                }),
+                        )
+                        .child(action_controls),
+                );
+
+            branches = branches.child(branch_block);
+        }
+
+        let add_candidate = cx.listener(move |this, _, _, cx| {
+            this.add_connection_editor_post_login_candidate(step_index, cx);
+        });
+        let step_selector = format!("post-login-step-card-{step_index}");
+        let add_branch_id = SharedString::from(format!("post-login-add-candidate-{step_index}"));
+        let optional_checkbox = NyaCheckbox::new(format!("post-login-optional-{step_index}"))
+            .label(t!("dialog.postLoginOptionalShort"))
+            .checked(step.optional)
+            .on_click(move |_, _, cx| {
+                let _ = app_for_optional.update(cx, |app, cx| {
+                    app.toggle_connection_editor_post_login_optional(step_index, cx);
+                });
             });
+
+        let step_header = div()
+            .px_3()
+            .py_2()
+            .bg(rgb(palette.surface))
+            .border_b_1()
+            .border_color(rgb(palette.border))
+            .flex()
+            .items_center()
+            .justify_between()
+            .flex_wrap()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .size(px(20.))
+                            .flex_none()
+                            .rounded_sm()
+                            .bg(rgba((palette.accent << 8) | 0x20))
+                            .text_color(rgb(palette.accent))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                            .font_weight(FontWeight(600.))
+                            .child((step_index + 1).to_string()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight(600.))
+                            .text_color(rgb(palette.text))
+                            .child(format!("{} {}", t!("dialog.postLoginStep"), step_index + 1)),
+                    )
+                    .when(is_immediate_step, |this| {
+                        this.child(
+                            div()
+                                .px_1p5()
+                                .py(px(1.))
+                                .rounded_sm()
+                                .border_1()
+                                .border_color(rgb(palette.border))
+                                .bg(rgb(palette.bg))
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                .text_color(rgb(palette.text_muted))
+                                .child(t!("dialog.postLoginMatchImmediate")),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .when(!is_immediate_step, |this| {
+                        this.child(post_login_timeout_box(
+                            palette,
+                            format!("post-login-timeout-shell-{step_index}"),
+                            timeout_entity,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .id(format!("post-login-optional-label-{step_index}"))
+                                .flex()
+                                .items_center()
+                                .tooltip(|window, cx| {
+                                    NyaTooltip::new(t!("dialog.postLoginOptionalHint").to_string())
+                                        .build(window, cx)
+                                })
+                                .child(optional_checkbox),
+                        )
+                        .child(div().w(px(1.)).h(px(14.)).bg(rgb(palette.border)))
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_0p5()
+                            .child(ssh_algorithm_move_button(
+                                palette,
+                                format!("post-login-step-up-{step_index}"),
+                                "icons/chevron-up.svg",
+                                t!("dialog.moveUp").to_string(),
+                                step_index > 0,
+                                move_step_up,
+                            ))
+                            .child(ssh_algorithm_move_button(
+                                palette,
+                                format!("post-login-step-down-{step_index}"),
+                                "icons/chevron-down.svg",
+                                t!("dialog.moveDown").to_string(),
+                                step_index + 1 < step_count,
+                                move_step_down,
+                            ))
+                            .child(ssh_algorithm_move_button(
+                                palette,
+                                format!("post-login-remove-step-{step_index}"),
+                                "icons/trash.svg",
+                                t!("dialog.postLoginRemoveStep").to_string(),
+                                step_count > 1,
+                                remove_step,
+                            )),
+                    ),
+            );
+
+        pipeline = pipeline.child(
+            div()
+                .debug_selector(move || step_selector.clone())
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(palette.border))
+                .bg(rgb(palette.bg))
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .child(step_header)
+                .child(
+                    div()
+                        .p_3()
+                        .flex()
+                        .flex_col()
+                        .gap_2p5()
+                        .child(branches)
+                        .when(!is_immediate_step, |this| {
+                            this.child(
+                                div().pl(px(CONTROL_COLUMN_OFFSET_PX)).flex().child(
+                                    div()
+                                        .id(add_branch_id.clone())
+                                        .group(add_branch_id.clone())
+                                        .px_2()
+                                        .py_1()
+                                        .rounded_sm()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .cursor_pointer()
+                                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                        .text_color(rgb(palette.text_muted))
+                                        .hover(move |this| {
+                                            this.bg(rgb(palette.hover))
+                                                .text_color(rgb(palette.text))
+                                        })
+                                        .tooltip(|window, cx| {
+                                            NyaTooltip::new(
+                                                t!("dialog.postLoginAddBranchHint").to_string(),
+                                            )
+                                            .build(window, cx)
+                                        })
+                                        .on_click(add_candidate)
+                                        .child(
+                                            svg()
+                                                .size(px(12.))
+                                                .flex_none()
+                                                .path("icons/plus.svg")
+                                                .text_color(rgb(palette.text_muted))
+                                                .group_hover(add_branch_id, move |this| {
+                                                    this.text_color(rgb(palette.text))
+                                                }),
+                                        )
+                                        .child(t!("dialog.postLoginAddBranch")),
+                                ),
+                            )
+                        }),
+                ),
+        );
     }
-    div().flex().flex_col().gap_3().child(ssh_advanced_content(
-        palette,
-        t!("dialog.postLoginCommand"),
-        if editor.kind == crate::models::ConnectionKindTab::Local {
-            t!("dialog.localPostLoginCommandDesc")
-        } else {
-            t!("dialog.postLoginCommandDesc")
-        },
-        content,
-    ))
+
+    let add_step = cx.listener(|this, _, _, cx| {
+        this.add_connection_editor_post_login_step(cx);
+    });
+    root = root.child(pipeline).child(
+        div().flex().items_center().child(
+            NyaButton::new("post-login-add-step", t!("dialog.postLoginAddStep"))
+                .icon("icons/plus.svg")
+                .form_control()
+                .cursor_pointer()
+                .on_click(add_step),
+        ),
+    );
+    root
 }
 
-fn dynamic_post_login_input(
+enum PostLoginToggleIcon {
+    Svg(&'static str),
+    CodeGlyph(&'static str),
+}
+
+fn post_login_code_input_shell(
     palette: crate::theme::ThemePalette,
-    label: impl Into<SharedString>,
+    id: String,
+    height: f32,
     entity: Option<gpui::Entity<nyaterm_ui::NyaInputState>>,
+    cx: &Context<NyaTermApp>,
+) -> gpui::Stateful<gpui::Div> {
+    let handle = entity.as_ref().map(|field| field.read(cx).focus_handle());
+    let focused = entity
+        .as_ref()
+        .is_some_and(|field| field.read(cx).has_focus());
+    div()
+        .id(SharedString::from(id))
+        .h(px(height))
+        .min_w_0()
+        .flex_1()
+        .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
+        .flex()
+        .items_center()
+        .rounded_sm()
+        .border_1()
+        .border_color(ordinary_input_shell_border_color(palette, focused))
+        .when(focused, |this| {
+            this.shadow(ordinary_input_focus_ring(palette))
+        })
+        .bg(rgb(palette.input_surface()))
+        .cursor_text()
+        .when_some(handle, |shell, handle| {
+            shell.on_click(move |_, window, cx| {
+                window.focus(&handle, cx);
+            })
+        })
+        .when_some(entity, |shell, entity| {
+            shell.child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .text_xs()
+                    .font_family(crate::features::shell::gpui_code_font_family())
+                    .text_color(rgb(palette.text))
+                    .child(NyaInput::new(&entity)),
+            )
+        })
+}
+
+fn post_login_timeout_box(
+    palette: crate::theme::ThemePalette,
+    id: String,
+    entity: Option<gpui::Entity<nyaterm_ui::NyaInputState>>,
+    cx: &Context<NyaTermApp>,
 ) -> impl IntoElement {
-    let label: SharedString = label.into();
+    let handle = entity.as_ref().map(|field| field.read(cx).focus_handle());
+    let focused = entity
+        .as_ref()
+        .is_some_and(|field| field.read(cx).has_focus());
     div()
         .flex()
         .items_center()
-        .gap_2()
+        .gap_1p5()
         .child(
             div()
-                .w(px(90.))
-                .text_xs()
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
-                .child(label),
+                .child(t!("dialog.postLoginTimeoutShort")),
         )
         .child(
             div()
-                .h(px(32.))
-                .min_w_0()
-                .flex_1()
+                .id(SharedString::from(id))
+                .h(px(26.))
+                .w(px(86.))
                 .px_2()
+                .flex()
+                .items_center()
+                .gap_1()
                 .rounded_sm()
                 .border_1()
-                .border_color(rgb(palette.border))
+                .border_color(ordinary_input_shell_border_color(palette, focused))
+                .when(focused, |this| {
+                    this.shadow(ordinary_input_focus_ring(palette))
+                })
                 .bg(rgb(palette.input_surface()))
-                .when_some(entity, |this, entity| this.child(NyaInput::new(&entity))),
+                .cursor_text()
+                .when_some(handle, |shell, handle| {
+                    shell.on_click(move |_, window, cx| {
+                        window.focus(&handle, cx);
+                    })
+                })
+                .when_some(entity, |shell, entity| {
+                    shell.child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                            .font_family(crate::features::shell::gpui_code_font_family())
+                            .text_color(rgb(palette.text))
+                            .child(NyaInput::new(&entity)),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .text_color(rgb(palette.text_muted))
+                        .child("ms"),
+                ),
         )
 }
 
-fn mode_button(
+#[allow(clippy::too_many_arguments)]
+fn post_login_inline_toggle(
     palette: crate::theme::ThemePalette,
     id: String,
-    label: String,
-    selected: bool,
+    icon: PostLoginToggleIcon,
+    label: Option<String>,
+    tooltip: String,
+    height: f32,
+    active: bool,
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
+    let id = SharedString::from(id);
+    let fg = if active {
+        palette.accent
+    } else {
+        palette.text_muted
+    };
+    let border = if active {
+        rgba((palette.accent << 8) | 0x80)
+    } else {
+        rgb(palette.border)
+    };
+    let background = if active {
+        rgba((palette.accent << 8) | 0x18)
+    } else {
+        rgb(palette.surface)
+    };
+    let hover_bg = if active {
+        rgba((palette.accent << 8) | 0x26)
+    } else {
+        rgb(palette.hover)
+    };
+    let glyph = match icon {
+        PostLoginToggleIcon::Svg(path) => svg()
+            .size(px(13.))
+            .flex_none()
+            .path(path)
+            .text_color(rgb(fg))
+            .into_any_element(),
+        PostLoginToggleIcon::CodeGlyph(text) => div()
+            .flex_none()
+            .font_family(crate::features::shell::gpui_code_font_family())
+            .font_weight(FontWeight(600.))
+            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+            .text_color(rgb(fg))
+            .child(text)
+            .into_any_element(),
+    };
+
     div()
-        .id(SharedString::from(id))
+        .id(id)
+        .h(px(height))
         .px_2()
-        .py(px(5.))
+        .flex_none()
         .rounded_sm()
         .border_1()
-        .border_color(rgb(if selected {
-            palette.accent
-        } else {
-            palette.border
-        }))
-        .bg(rgb(if selected {
-            palette.accent
-        } else {
-            palette.surface
-        }))
-        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-        .text_color(rgb(if selected {
-            palette.bg
-        } else {
-            palette.text_muted
-        }))
+        .border_color(border)
+        .bg(background)
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap_1()
         .cursor_pointer()
-        .child(label)
-        .hover(|this| this.opacity(0.85))
+        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+        .text_color(rgb(fg))
+        .hover(move |this| this.bg(hover_bg))
+        .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
         .on_click(on_click)
+        .child(glyph)
+        .when_some(label, |this, label| this.child(label))
 }
 
 fn ssh_terminal(

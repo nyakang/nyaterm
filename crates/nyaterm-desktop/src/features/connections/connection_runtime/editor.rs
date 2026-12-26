@@ -176,7 +176,7 @@ impl NyaTermApp {
                 t!("dialog.postLoginCommandRequired").into()
             }
             ConnectionEditorValidationError::PostLoginRulesInvalid => {
-                "Invalid post-login interactive rules".into()
+                t!("dialog.postLoginRulesInvalid").into()
             }
             ConnectionEditorValidationError::PostLoginDelayInvalid => {
                 t!("dialog.postLoginDelayInvalid", min = "0", max = "60000").into()
@@ -1485,7 +1485,24 @@ impl NyaTermApp {
         self.connection_state.toggle_editor_flag(flag);
         self.connection_state
             .sync_telnet_keep_alive_field_disabled(cx);
+        if flag == ConnectionEditorToggle::PostLogin {
+            self.connection_state.ensure_editor_post_login_fields(cx);
+        }
         cx.notify();
+    }
+
+    pub(in crate::features) fn set_connection_editor_post_login_interactive(
+        &mut self,
+        interactive: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .connection_state
+            .set_editor_post_login_interactive(interactive)
+        {
+            self.connection_state.ensure_editor_post_login_fields(cx);
+            cx.notify();
+        }
     }
 
     pub(in crate::features) fn add_connection_editor_post_login_step(
@@ -1493,7 +1510,22 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if self.connection_state.add_editor_post_login_step() {
-            self.connection_state.build_editor_fields(cx);
+            self.connection_state.ensure_editor_post_login_fields(cx);
+            cx.notify();
+        }
+    }
+
+    pub(in crate::features) fn move_connection_editor_post_login_step(
+        &mut self,
+        index: usize,
+        direction: i8,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .connection_state
+            .move_editor_post_login_step(index, direction)
+        {
+            self.connection_state.rebuild_editor_post_login_fields(cx);
             cx.notify();
         }
     }
@@ -1504,7 +1536,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if self.connection_state.remove_editor_post_login_step(index) {
-            self.connection_state.build_editor_fields(cx);
+            self.connection_state.rebuild_editor_post_login_fields(cx);
             cx.notify();
         }
     }
@@ -1518,7 +1550,24 @@ impl NyaTermApp {
             .connection_state
             .add_editor_post_login_candidate(step_index)
         {
-            self.connection_state.build_editor_fields(cx);
+            self.connection_state.ensure_editor_post_login_fields(cx);
+            cx.notify();
+        }
+    }
+
+    pub(in crate::features) fn move_connection_editor_post_login_candidate(
+        &mut self,
+        step_index: usize,
+        candidate_index: usize,
+        direction: i8,
+        cx: &mut Context<Self>,
+    ) {
+        if self.connection_state.move_editor_post_login_candidate(
+            step_index,
+            candidate_index,
+            direction,
+        ) {
+            self.connection_state.rebuild_editor_post_login_fields(cx);
             cx.notify();
         }
     }
@@ -1533,7 +1582,7 @@ impl NyaTermApp {
             .connection_state
             .remove_editor_post_login_candidate(step_index, candidate_index)
         {
-            self.connection_state.build_editor_fields(cx);
+            self.connection_state.rebuild_editor_post_login_fields(cx);
             cx.notify();
         }
     }
@@ -1563,6 +1612,7 @@ impl NyaTermApp {
             candidate_index,
             mode,
         ) {
+            self.connection_state.ensure_editor_post_login_fields(cx);
             cx.notify();
         }
     }
@@ -1590,11 +1640,50 @@ impl NyaTermApp {
         kind: &str,
         cx: &mut Context<Self>,
     ) {
-        if self
+        let preferred_account = self
             .connection_state
-            .set_editor_post_login_send_kind(step_index, candidate_index, kind)
-        {
-            self.connection_state.build_editor_fields(cx);
+            .active_editor_draft()
+            .and_then(|draft| draft.account_id.or(draft.password_id));
+        let password_candidates = self
+            .security
+            .credentials()
+            .iter()
+            .flat_map(|entry| entry.prompt_candidates(self.security.passwords()))
+            .filter(|entry| entry.enabled && entry.has_password)
+            .collect::<Vec<_>>();
+        let default_password = preferred_account
+            .as_deref()
+            .and_then(|preferred| {
+                password_candidates
+                    .iter()
+                    .find(|entry| entry.account_id.as_deref() == Some(preferred))
+            })
+            .or_else(|| password_candidates.first())
+            .map(|entry| (entry.id.clone(), entry.account_id.clone()));
+        let preferred_otp = self
+            .connection_state
+            .active_editor_draft()
+            .and_then(|draft| draft.otp_id);
+        let otp_entries = self
+            .security
+            .otp_entries()
+            .iter()
+            .filter(|entry| entry.has_secret)
+            .collect::<Vec<_>>();
+        let default_otp = preferred_otp
+            .as_deref()
+            .and_then(|preferred| otp_entries.iter().find(|entry| entry.id == preferred))
+            .or_else(|| otp_entries.first())
+            .map(|entry| entry.id.clone());
+
+        if self.connection_state.set_editor_post_login_send_kind(
+            step_index,
+            candidate_index,
+            kind,
+            default_password,
+            default_otp,
+        ) {
+            self.connection_state.ensure_editor_post_login_fields(cx);
             cx.notify();
         }
     }
@@ -1608,6 +1697,33 @@ impl NyaTermApp {
         if self
             .connection_state
             .toggle_editor_post_login_append_enter(step_index, candidate_index)
+        {
+            cx.notify();
+        }
+    }
+
+    pub(in crate::features) fn toggle_connection_editor_post_login_interpret_escapes(
+        &mut self,
+        step_index: usize,
+        candidate_index: usize,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .connection_state
+            .toggle_editor_post_login_interpret_escapes(step_index, candidate_index)
+        {
+            cx.notify();
+        }
+    }
+
+    pub(in crate::features) fn normalize_connection_editor_post_login_field(
+        &mut self,
+        key: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .connection_state
+            .normalize_editor_post_login_field(key, cx)
         {
             cx.notify();
         }

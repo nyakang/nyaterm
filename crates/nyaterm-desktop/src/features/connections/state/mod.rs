@@ -59,20 +59,23 @@ use self::editor_logic::{
     apply_connection_editor_working_dir, clear_connection_editor_runtime_state,
     commit_connection_editor_new_group, connection_editor_inline_panel_draft, editor_field_seeds,
     forwarding_endpoint_field_seeds, insert_connection_editor_description_newline,
-    move_connection_editor_agent_endpoint, move_connection_editor_ssh_algorithm,
-    remove_connection_editor_agent_endpoint, remove_connection_editor_post_login_candidate,
-    remove_connection_editor_post_login_step, select_connection_editor_agent_endpoint,
-    select_saved_connection_after_editor_save, set_connection_editor_agent_endpoint_type,
-    set_connection_editor_error, set_connection_editor_field_text,
-    set_connection_editor_forwarding_endpoint_field, set_connection_editor_icon,
-    set_connection_editor_icon_auto_detect, set_connection_editor_kind,
+    move_connection_editor_agent_endpoint, move_connection_editor_post_login_candidate,
+    move_connection_editor_post_login_step, move_connection_editor_ssh_algorithm,
+    post_login_field_seeds, post_login_timeout_for_key, remove_connection_editor_agent_endpoint,
+    remove_connection_editor_post_login_candidate, remove_connection_editor_post_login_step,
+    select_connection_editor_agent_endpoint, select_saved_connection_after_editor_save,
+    set_connection_editor_agent_endpoint_type, set_connection_editor_error,
+    set_connection_editor_field_text, set_connection_editor_forwarding_endpoint_field,
+    set_connection_editor_icon, set_connection_editor_icon_auto_detect, set_connection_editor_kind,
     set_connection_editor_password_source, set_connection_editor_post_login_candidate_mode,
     set_connection_editor_post_login_credential, set_connection_editor_post_login_field,
-    set_connection_editor_post_login_optional, set_connection_editor_post_login_send_kind,
-    set_connection_editor_select_value, set_connection_editor_serial_prompt_baud_rate,
-    set_connection_editor_ssh_algorithm_enabled, set_connection_editor_ssh_algorithm_tab,
-    set_connection_group_editor_error, toggle_connection_editor_agent_allowlist_fingerprint,
-    toggle_connection_editor_flag, toggle_connection_editor_post_login_append_enter,
+    set_connection_editor_post_login_interactive, set_connection_editor_post_login_optional,
+    set_connection_editor_post_login_send_kind, set_connection_editor_select_value,
+    set_connection_editor_serial_prompt_baud_rate, set_connection_editor_ssh_algorithm_enabled,
+    set_connection_editor_ssh_algorithm_tab, set_connection_group_editor_error,
+    toggle_connection_editor_agent_allowlist_fingerprint, toggle_connection_editor_flag,
+    toggle_connection_editor_post_login_append_enter,
+    toggle_connection_editor_post_login_interpret_escapes,
 };
 use self::import::ConnectionImportState;
 use self::list_logic::{
@@ -791,45 +794,6 @@ impl ConnectionFeatureState {
         let Some(draft) = self.editor.draft.as_ref() else {
             return;
         };
-        let post_login_seeds = draft
-            .post_login_steps
-            .iter()
-            .enumerate()
-            .flat_map(|(step_index, step)| {
-                let timeout = (step.timeout_ms as u64).to_string();
-                let mut values = vec![(format!("post-login-step-{step_index}-timeout"), timeout)];
-                for (candidate_index, candidate) in step.candidates.iter().enumerate() {
-                    values.push((
-                        format!("post-login-step-{step_index}-candidate-{candidate_index}-pattern"),
-                        candidate.pattern.clone(),
-                    ));
-                    if let nyaterm_core::PostLoginSend::Literal(value) = &candidate.send {
-                        values.push((
-                            format!(
-                                "post-login-step-{step_index}-candidate-{candidate_index}-send"
-                            ),
-                            value.clone(),
-                        ));
-                    }
-                }
-                values
-            })
-            .collect::<Vec<_>>();
-        for (key, value) in post_login_seeds {
-            let entity = cx.new(|cx| NyaInputState::new(cx, value));
-            let subscription = cx.subscribe(&entity, {
-                let key = key.clone();
-                move |app: &mut NyaTermApp, _, event, cx| {
-                    if let NyaInputEvent::Changed(text) | NyaInputEvent::Submitted(text) = event {
-                        app.apply_connection_editor_post_login_field(&key, text.clone(), cx);
-                    }
-                }
-            });
-            self.editor.post_login_fields.insert(key, entity);
-            self.editor
-                .post_login_field_subscriptions
-                .push(subscription);
-        }
         for (field, value, masked, placeholder) in editor_field_seeds(draft) {
             let placeholder = placeholder.resolve();
             if let Some(options) = connection_editor_number_options(field) {
@@ -889,9 +853,74 @@ impl ConnectionFeatureState {
             self.editor.fields.insert(field, entity);
             self.editor.field_subscriptions.push(subscription);
         }
+        self.ensure_editor_post_login_fields(cx);
         self.ensure_editor_forwarding_endpoint_fields(cx);
         self.sync_editor_password_input(cx);
         self.bind_editor_password_keys(cx);
+    }
+
+    pub fn ensure_editor_post_login_fields(&mut self, cx: &mut Context<NyaTermApp>) {
+        let seeds = self
+            .editor
+            .draft
+            .as_ref()
+            .map(post_login_field_seeds)
+            .unwrap_or_default();
+        for (key, value, placeholder) in seeds {
+            let placeholder = placeholder.resolve();
+            if let Some(entity) = self.editor.post_login_fields.get(&key) {
+                let needs_sync = {
+                    let current = entity.read(cx);
+                    !current.has_focus() && current.value(cx) != value
+                };
+                entity.update(cx, |entity, cx| {
+                    entity.set_placeholder(placeholder, cx);
+                    if needs_sync {
+                        entity.set_content(&value, cx);
+                    }
+                });
+                continue;
+            }
+            let entity = cx.new(|cx| NyaInputState::new(cx, value).placeholder(placeholder));
+            let subscription = cx.subscribe(&entity, {
+                let key = key.clone();
+                move |app: &mut NyaTermApp, _, event, cx| match event {
+                    NyaInputEvent::Changed(text) | NyaInputEvent::Submitted(text) => {
+                        app.apply_connection_editor_post_login_field(&key, text.clone(), cx);
+                    }
+                    NyaInputEvent::Blurred(_) => {
+                        app.normalize_connection_editor_post_login_field(&key, cx);
+                    }
+                }
+            });
+            self.editor.post_login_fields.insert(key, entity);
+            self.editor
+                .post_login_field_subscriptions
+                .push(subscription);
+        }
+    }
+
+    pub fn rebuild_editor_post_login_fields(&mut self, cx: &mut Context<NyaTermApp>) {
+        self.editor.post_login_fields.clear();
+        self.editor.post_login_field_subscriptions.clear();
+        self.ensure_editor_post_login_fields(cx);
+    }
+
+    pub fn normalize_editor_post_login_field(&mut self, key: &str, cx: &mut App) -> bool {
+        let Some(draft) = self.editor.draft.as_ref() else {
+            return false;
+        };
+        let Some(expected) = post_login_timeout_for_key(draft, key) else {
+            return false;
+        };
+        let Some(entity) = self.editor.post_login_fields.get(key) else {
+            return false;
+        };
+        if entity.read(cx).value(cx) == expected {
+            return false;
+        }
+        entity.update(cx, |entity, cx| entity.set_content(&expected, cx));
+        true
     }
 
     /// Keep one independent input entity for every endpoint value.
@@ -1049,6 +1078,13 @@ impl ConnectionFeatureState {
         }
     }
 
+    pub fn set_editor_post_login_interactive(&mut self, interactive: bool) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
+        set_connection_editor_post_login_interactive(&mut self.editor.draft, interactive)
+    }
+
     pub fn set_editor_post_login_field(&mut self, key: &str, text: String) -> bool {
         if self.editor_save_in_flight() {
             return false;
@@ -1057,15 +1093,48 @@ impl ConnectionFeatureState {
     }
 
     pub fn add_editor_post_login_step(&mut self) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
         add_connection_editor_post_login_step(&mut self.editor.draft)
     }
 
+    pub fn move_editor_post_login_step(&mut self, index: usize, direction: i8) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
+        move_connection_editor_post_login_step(&mut self.editor.draft, index, direction)
+    }
+
     pub fn remove_editor_post_login_step(&mut self, index: usize) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
         remove_connection_editor_post_login_step(&mut self.editor.draft, index)
     }
 
     pub fn add_editor_post_login_candidate(&mut self, step_index: usize) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
         add_connection_editor_post_login_candidate(&mut self.editor.draft, step_index)
+    }
+
+    pub fn move_editor_post_login_candidate(
+        &mut self,
+        step_index: usize,
+        candidate_index: usize,
+        direction: i8,
+    ) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
+        move_connection_editor_post_login_candidate(
+            &mut self.editor.draft,
+            step_index,
+            candidate_index,
+            direction,
+        )
     }
 
     pub fn remove_editor_post_login_candidate(
@@ -1073,6 +1142,9 @@ impl ConnectionFeatureState {
         step_index: usize,
         candidate_index: usize,
     ) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
         remove_connection_editor_post_login_candidate(
             &mut self.editor.draft,
             step_index,
@@ -1086,6 +1158,9 @@ impl ConnectionFeatureState {
         candidate_index: usize,
         mode: nyaterm_core::PostLoginMatchMode,
     ) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
         set_connection_editor_post_login_candidate_mode(
             &mut self.editor.draft,
             step_index,
@@ -1100,6 +1175,9 @@ impl ConnectionFeatureState {
         candidate_index: usize,
         value: &str,
     ) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
         set_connection_editor_post_login_credential(
             &mut self.editor.draft,
             step_index,
@@ -1113,12 +1191,19 @@ impl ConnectionFeatureState {
         step_index: usize,
         candidate_index: usize,
         kind: &str,
+        default_password: Option<(String, Option<String>)>,
+        default_otp: Option<String>,
     ) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
         set_connection_editor_post_login_send_kind(
             &mut self.editor.draft,
             step_index,
             candidate_index,
             kind,
+            default_password,
+            default_otp,
         )
     }
 
@@ -1127,6 +1212,9 @@ impl ConnectionFeatureState {
         step_index: usize,
         candidate_index: usize,
     ) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
         toggle_connection_editor_post_login_append_enter(
             &mut self.editor.draft,
             step_index,
@@ -1134,7 +1222,25 @@ impl ConnectionFeatureState {
         )
     }
 
+    pub fn toggle_editor_post_login_interpret_escapes(
+        &mut self,
+        step_index: usize,
+        candidate_index: usize,
+    ) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
+        toggle_connection_editor_post_login_interpret_escapes(
+            &mut self.editor.draft,
+            step_index,
+            candidate_index,
+        )
+    }
+
     pub fn toggle_editor_post_login_optional(&mut self, step_index: usize) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
         set_connection_editor_post_login_optional(&mut self.editor.draft, step_index)
     }
 

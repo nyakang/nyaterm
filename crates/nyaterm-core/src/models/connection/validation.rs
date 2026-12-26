@@ -157,6 +157,19 @@ pub fn validate_post_login_steps(
         if step.timeout_ms > 86_400_000 {
             return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
         }
+        let immediate_count = step
+            .candidates
+            .iter()
+            .filter(|candidate| {
+                matches!(
+                    candidate.match_mode,
+                    crate::models::PostLoginMatchMode::Immediate
+                )
+            })
+            .count();
+        if immediate_count > 0 && step.candidates.len() != 1 {
+            return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
+        }
         for candidate in &step.candidates {
             if !matches!(
                 candidate.match_mode,
@@ -164,6 +177,19 @@ pub fn validate_post_login_steps(
             ) && candidate.pattern.trim().is_empty()
             {
                 return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
+            }
+            match &candidate.send {
+                crate::models::PostLoginSend::Literal(_) => {}
+                crate::models::PostLoginSend::Password { credential_id, .. } => {
+                    if credential_id.trim().is_empty() {
+                        return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
+                    }
+                }
+                crate::models::PostLoginSend::Otp { otp_id } => {
+                    if otp_id.trim().is_empty() {
+                        return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
+                    }
+                }
             }
         }
     }
@@ -197,6 +223,27 @@ mod tests {
         assert!(validate_post_login_steps(true, &[step.clone()]).is_err());
         step.candidates[0].match_mode = crate::models::PostLoginMatchMode::Immediate;
         assert!(validate_post_login_steps(true, &[step.clone()]).is_ok());
+
+        let mut mixed_step = step.clone();
+        mixed_step
+            .candidates
+            .push(crate::models::PostLoginCandidate {
+                pattern: "$ ".into(),
+                ..Default::default()
+            });
+        assert!(validate_post_login_steps(true, &[mixed_step]).is_err());
+
+        let mut empty_secret_step = step.clone();
+        empty_secret_step.candidates[0].send = crate::models::PostLoginSend::Password {
+            credential_id: " ".into(),
+            account_id: None,
+        };
+        assert!(validate_post_login_steps(true, &[empty_secret_step.clone()]).is_err());
+        empty_secret_step.candidates[0].send = crate::models::PostLoginSend::Otp {
+            otp_id: String::new(),
+        };
+        assert!(validate_post_login_steps(true, &[empty_secret_step]).is_err());
+
         step.timeout_ms = 86_400_001;
         assert!(validate_post_login_steps(true, &[step]).is_err());
     }

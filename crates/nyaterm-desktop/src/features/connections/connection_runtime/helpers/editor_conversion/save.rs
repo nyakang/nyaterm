@@ -194,38 +194,32 @@ pub(in crate::features::connections::connection_runtime) fn build_saved_connecti
         _ => None,
     };
 
+    let command_active = editor.post_login_enabled && !editor.post_login_interactive_enabled;
+    let interactive_active = editor.post_login_enabled && editor.post_login_interactive_enabled;
     let post_login = if matches!(
         editor.kind,
         ConnectionKindTab::Ssh | ConnectionKindTab::Local
-    ) && (editor.post_login_enabled
-        || editor.post_login_interactive_enabled
+    ) && (command_active
+        || interactive_active
         || editor.post_login_interpret_escapes
         || !editor.post_login_command.trim().is_empty()
         || !editor.post_login_steps.is_empty())
     {
         use nyaterm_core::models::connection::validation;
-        if !editor.post_login_interactive_enabled {
-            validation::validate_post_login_command(
-                editor.post_login_enabled,
-                &editor.post_login_command,
-            )?;
-        }
+        validation::validate_post_login_command(command_active, &editor.post_login_command)?;
         let delay_ms = editor
             .post_login_delay_ms
             .trim()
             .parse::<u64>()
             .map_err(|_| ConnectionEditorValidationError::PostLoginDelayInvalid)?;
         validation::validate_post_login_delay(delay_ms)?;
-        validation::validate_post_login_steps(
-            editor.post_login_interactive_enabled,
-            &editor.post_login_steps,
-        )?;
+        validation::validate_post_login_steps(interactive_active, &editor.post_login_steps)?;
         Some(ConnectionPostLogin {
             interpret_escapes: editor.post_login_interpret_escapes,
-            enabled: editor.post_login_enabled && !editor.post_login_interactive_enabled,
+            enabled: command_active,
             command: editor.post_login_command.clone(),
             delay_ms,
-            interactive_enabled: editor.post_login_interactive_enabled,
+            interactive_enabled: interactive_active,
             steps: editor.post_login_steps.clone(),
         })
     } else {
