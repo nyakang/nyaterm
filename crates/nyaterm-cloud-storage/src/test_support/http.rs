@@ -265,15 +265,17 @@ impl Server {
                     Reply::new(204, "")
                 }
                 "MOVE" => {
-                    assert_eq!(
-                        request.headers.get("overwrite").map(String::as_str),
-                        Some("F")
-                    );
+                    let overwrite = request
+                        .headers
+                        .get("overwrite")
+                        .map(String::as_str)
+                        .unwrap_or("T");
+                    assert!(matches!(overwrite, "F" | "T"));
                     let target = url::Url::parse(request.headers.get("destination").unwrap())
                         .unwrap()
                         .path()
                         .to_owned();
-                    if files.contains_key(&target) {
+                    if overwrite == "F" && files.contains_key(&target) {
                         return Reply::new(412, "");
                     }
                     match files.remove(&path) {

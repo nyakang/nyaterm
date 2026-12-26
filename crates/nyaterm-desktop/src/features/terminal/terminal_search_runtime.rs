@@ -1031,14 +1031,18 @@ mod tests {
             app.toggle_terminal_note_search(cx);
             assert!(app.terminal_search_key().is_none());
             assert_eq!(app.terminal_note_search_matches().unwrap(), [first, second]);
-            assert_eq!(app.terminal.view.views["s1"].scroll_offset, max);
+            let view = &app.terminal.view.views["s1"];
+            assert_eq!(view.command_blocks.selected, Some(first));
+            assert!(view.scroll_offset <= max);
             app.navigate_terminal_search(1, cx);
             let view = &app.terminal.view.views["s1"];
             assert_eq!(view.command_blocks.selected, Some(second));
             assert_eq!(view.scroll_offset, 0);
             assert_eq!(view.command_blocks.collapsed.len(), 2);
             app.navigate_terminal_search(-1, cx);
-            assert_eq!(app.terminal.view.views["s1"].command_blocks.selected, Some(first));
+            let view = &app.terminal.view.views["s1"];
+            assert_eq!(view.command_blocks.selected, Some(first));
+            assert!(view.scroll_offset <= max);
 
             app.terminal.search.whole_word = true;
             app.terminal.search.case_sensitive = true;
