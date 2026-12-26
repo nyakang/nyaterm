@@ -5058,7 +5058,7 @@
     "rightClickPaste": "右键粘贴",
     "rightClickPasteDesc": "在终端中右键点击时从剪贴板粘贴文本。",
     "terminalRightClickAction": "终端右键操作",
-    "terminalRightClickActionDesc": "选择在终端中右键点击时执行的操作。",
+    "terminalRightClickActionDesc": "选择「粘贴」后，按住 Alt 点击右键可将这次点击发送给已启用鼠标报告的终端程序。",
     "terminalRightClickNone": "无操作",
     "terminalRightClickMenu": "菜单",
     "terminalRightClickPaste": "粘贴",
