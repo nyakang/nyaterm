@@ -61,6 +61,78 @@ pub enum PreviewCategory {
     Unsupported,
 }
 
+/// Byte budget for unknown remote file types.
+pub const REMOTE_FILE_PROBE_BYTES: u64 = 8192;
+
+/// The default action for a remote file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteFileOpenKind {
+    /// Open through the configured built-in or external editor.
+    Edit,
+    /// Open in the read-only built-in preview.
+    Preview(PreviewCategory),
+    /// Open through the operating system's default application.
+    System,
+    /// A bounded content probe is required before choosing an action.
+    NeedsProbe,
+}
+
+/// Classify a remote file using only its name.
+pub fn classify_remote_file_name(name: &str) -> RemoteFileOpenKind {
+    match classify_preview(name) {
+        category @ (PreviewCategory::Image | PreviewCategory::Pdf) => {
+            return RemoteFileOpenKind::Preview(category);
+        }
+        PreviewCategory::Unsupported => {}
+        _ => return RemoteFileOpenKind::Edit,
+    }
+    if crate::document_language::document_language_for_path(name).is_some()
+        || preview_extension(name) == "svg"
+    {
+        return RemoteFileOpenKind::Edit;
+    }
+    if is_known_binary_file(name) {
+        return RemoteFileOpenKind::System;
+    }
+    RemoteFileOpenKind::NeedsProbe
+}
+
+/// Classify an unknown file from a bounded prefix.
+pub fn classify_remote_file_prefix(name: &str, prefix: &[u8]) -> RemoteFileOpenKind {
+    match classify_remote_file_name(name) {
+        RemoteFileOpenKind::NeedsProbe => {
+            if prefix.is_empty() || looks_like_text(prefix) {
+                RemoteFileOpenKind::Edit
+            } else {
+                RemoteFileOpenKind::System
+            }
+        }
+        kind => kind,
+    }
+}
+
+fn looks_like_text(bytes: &[u8]) -> bool {
+    if bytes.contains(&0) {
+        return false;
+    }
+    // Count malformed sequences, not the entire tail after the first error.
+    let mut invalid = 0;
+    let mut remaining = bytes;
+    while let Err(error) = std::str::from_utf8(remaining) {
+        let tail = &remaining[error.valid_up_to()..];
+        let Some(length) = error.error_len() else {
+            // A full sample can end in the middle of a multibyte character.
+            if bytes.len() < REMOTE_FILE_PROBE_BYTES as usize {
+                invalid += tail.len();
+            }
+            break;
+        };
+        invalid += length;
+        remaining = &tail[length..];
+    }
+    invalid.saturating_mul(10) < bytes.len()
+}
+
 impl PreviewCategory {
     /// The byte ceiling that applies to this category.
     ///
@@ -159,6 +231,83 @@ fn is_preview_image_extension(extension: &str) -> bool {
     // decoder supports without extra features; an ".ico"/".tiff" file would
     // otherwise fail to decode after a full fetch and is treated as unsupported.
     matches!(extension, "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp")
+}
+
+/// Binary types recognized by both the remote and local editor policies.
+pub fn is_known_binary_file(name: &str) -> bool {
+    matches!(
+        preview_extension(name).as_str(),
+        "jpg"
+            | "jpeg"
+            | "png"
+            | "gif"
+            | "bmp"
+            | "webp"
+            | "ico"
+            | "tiff"
+            | "tif"
+            | "heic"
+            | "heif"
+            | "avif"
+            | "mp3"
+            | "wav"
+            | "flac"
+            | "aac"
+            | "ogg"
+            | "wma"
+            | "m4a"
+            | "mp4"
+            | "avi"
+            | "mkv"
+            | "mov"
+            | "wmv"
+            | "flv"
+            | "webm"
+            | "zip"
+            | "rar"
+            | "7z"
+            | "tar"
+            | "gz"
+            | "bz2"
+            | "xz"
+            | "zst"
+            | "tgz"
+            | "tbz2"
+            | "txz"
+            | "iso"
+            | "dmg"
+            | "exe"
+            | "dll"
+            | "so"
+            | "dylib"
+            | "bin"
+            | "msi"
+            | "deb"
+            | "rpm"
+            | "apk"
+            | "jar"
+            | "war"
+            | "ear"
+            | "pdf"
+            | "doc"
+            | "docx"
+            | "xls"
+            | "xlsx"
+            | "ppt"
+            | "pptx"
+            | "ttf"
+            | "otf"
+            | "woff"
+            | "woff2"
+            | "db"
+            | "sqlite"
+            | "sqlite3"
+            | "o"
+            | "obj"
+            | "pyc"
+            | "pyo"
+            | "class"
+    )
 }
 
 /// Whether `name` is a plain-text file the preview can render as text.
@@ -270,7 +419,8 @@ fn is_known_text_basename(name: &str) -> bool {
 mod tests {
     use super::{
         PREVIEW_CSV_MAX_BYTES, PREVIEW_IMAGE_MAX_BYTES, PREVIEW_PDF_MAX_BYTES,
-        PREVIEW_TEXT_MAX_BYTES, PreviewCategory, classify_preview, is_known_text_file,
+        PREVIEW_TEXT_MAX_BYTES, PreviewCategory, RemoteFileOpenKind, classify_preview,
+        classify_remote_file_name, classify_remote_file_prefix, is_known_text_file,
         preview_within_limit,
     };
 
@@ -382,5 +532,64 @@ mod tests {
             PreviewCategory::Delimited { tab: true },
             PREVIEW_CSV_MAX_BYTES
         ));
+    }
+
+    #[test]
+    fn remote_open_classification_uses_name_then_bounded_content() {
+        assert_eq!(
+            classify_remote_file_name("README"),
+            RemoteFileOpenKind::NeedsProbe
+        );
+        assert_eq!(
+            classify_remote_file_name("photo.png"),
+            RemoteFileOpenKind::Preview(PreviewCategory::Image)
+        );
+        assert_eq!(
+            classify_remote_file_name("archive.zip"),
+            RemoteFileOpenKind::System
+        );
+        assert_eq!(
+            classify_remote_file_prefix("README", b"plain text\n"),
+            RemoteFileOpenKind::Edit
+        );
+        assert_eq!(
+            classify_remote_file_prefix("blob", &[0, 1, 2]),
+            RemoteFileOpenKind::System
+        );
+    }
+
+    #[test]
+    fn unknown_files_use_actual_invalid_byte_ratio_and_allow_split_characters() {
+        use RemoteFileOpenKind::{Edit, System};
+        for name in ["README", "LICENSE", "name.custom"] {
+            assert_eq!(classify_remote_file_prefix(name, b""), Edit);
+            assert_eq!(classify_remote_file_prefix(name, b"\xff0123456789"), Edit);
+            assert_eq!(classify_remote_file_prefix(name, b"\xff012345678"), System);
+            assert_eq!(
+                classify_remote_file_prefix(name, b"\xff0123456789\xff01234567"),
+                System
+            );
+        }
+        let mut prefix = vec![b'x'; super::REMOTE_FILE_PROBE_BYTES as usize];
+        *prefix.last_mut().unwrap() = 0xe4;
+        assert_eq!(classify_remote_file_prefix("blob", &prefix), Edit);
+        for name in [
+            "Dockerfile",
+            "Makefile",
+            "main.zig",
+            "app.svg",
+            "data.csv",
+            "x.json",
+            "x.md",
+        ] {
+            assert_eq!(classify_remote_file_name(name), Edit, "{name}");
+        }
+        assert_eq!(
+            classify_remote_file_name("a.PDF"),
+            RemoteFileOpenKind::Preview(PreviewCategory::Pdf)
+        );
+        for name in ["audio.m4a", "backup.txz", "tool.exe", "a.tiff"] {
+            assert_eq!(classify_remote_file_name(name), System, "{name}");
+        }
     }
 }

@@ -1619,6 +1619,17 @@ fn rejected_private_staging_permissions_prevent_reading_remote_contents() {
 }
 
 #[test]
+fn ftp_probe_returns_only_the_prefix_and_preserves_the_total_size() {
+    let ftp = TreeServer::start(vec![("/file", FakeNode::File(vec![42; 32000]))]);
+    let browser = FileBrowserService::Ftp(Arc::new(connect_tree(&ftp)));
+    let sample = browser
+        .read_file_prefix_path(&RemoteFilePath::new("/file"), &SftpTransferControl::new())
+        .unwrap();
+    assert_eq!(sample.size, 32000);
+    assert_eq!(sample.prefix, vec![42; 8192]);
+}
+
+#[test]
 fn bounded_preview_stops_before_publishing_excess_bytes() {
     struct Counter(usize);
     impl Write for Counter {

@@ -3,8 +3,8 @@ use crate::remote_file::{
     RemoteTextDocument, RemoteTextMetadata, RemoteTextRevision, RemoteTextWriteResult,
 };
 use crate::sftp::{
-    RemoteBinaryFile, SftpFileEntry, SftpFileProperties, SftpFileType, SftpRemoteTextFile,
-    SftpWriteTextResult,
+    RemoteBinaryFile, RemoteFilePrefix, SftpFileEntry, SftpFileProperties, SftpFileType,
+    SftpRemoteTextFile, SftpWriteTextResult,
 };
 use anyhow::{Context as _, anyhow, bail};
 use std::fs;
@@ -172,6 +172,30 @@ impl LocalFileService {
             size: content_bytes.len() as u64,
             content_bytes,
             modified_at: modified_time_secs(&metadata),
+        })
+    }
+
+    pub(crate) fn read_file_prefix(
+        &self,
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+    ) -> anyhow::Result<RemoteFilePrefix> {
+        let path = path.as_ref();
+        let file = fs::File::open(path)
+            .with_context(|| format!("failed to open local file '{}'", path.display()))?;
+        let metadata = file
+            .metadata()
+            .with_context(|| format!("failed to inspect local file '{}'", path.display()))?;
+        if metadata.is_dir() {
+            bail!("cannot inspect a directory as a file");
+        }
+        let mut prefix = Vec::new();
+        use std::io::Read as _;
+        file.take(max_bytes).read_to_end(&mut prefix)?;
+        Ok(RemoteFilePrefix {
+            prefix,
+            size: metadata.len(),
+            modified_at: Some(modified_time_secs(&metadata)),
         })
     }
 
@@ -533,6 +557,24 @@ mod tests {
 
     fn temp_dir(name: &str) -> nyaterm_core::test_support::TestTempDir {
         nyaterm_core::test_support::TestTempDir::new(&format!("nyaterm-local-fs-{name}"))
+    }
+
+    #[test]
+    fn local_probe_reads_only_the_prefix_without_changing_full_file_limits() {
+        use crate::file_browser::FileBrowserService;
+        use crate::sftp::{RemoteFilePath, SftpTransferControl};
+        let temp = temp_dir("probe");
+        std::fs::create_dir_all(&temp).unwrap();
+        let path = temp.path().join("sample");
+        std::fs::write(&path, vec![42; 9000]).unwrap();
+        let path = RemoteFilePath::new(path.to_string_lossy().into_owned());
+        let service = FileBrowserService::local();
+        let sample = service
+            .read_file_prefix_path(&path, &SftpTransferControl::new())
+            .unwrap();
+        assert_eq!(sample.prefix, vec![42; 8192]);
+        assert_eq!(sample.size, 9000);
+        assert!(service.read_file_bytes_path(&path, 8192).is_err());
     }
 
     #[test]

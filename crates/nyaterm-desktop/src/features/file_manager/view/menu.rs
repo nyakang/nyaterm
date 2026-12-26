@@ -157,29 +157,53 @@ impl FileManagerWorkspace {
             ]),
             NyaMenuItem::separator(),
         ];
-        for (mode, label, icon, shortcut) in [
-            (
-                FileOpenMode::Default,
-                t!("fileExplorer.cmOpen"),
-                "icons/session/folder-open.svg",
-                "Enter",
-            ),
-            (
-                FileOpenMode::Preview,
-                t!("fileManager.viewFile"),
-                "icons/eye.svg",
-                "F3",
-            ),
-            (
-                FileOpenMode::Edit,
-                t!("fileManager.editFile"),
-                "icons/net/edit.svg",
-                "F4",
-            ),
-        ] {
-            if entry.is_directory() && !matches!(mode, FileOpenMode::Default) {
-                continue;
-            }
+        let remote = self.read_app(cx, |app| {
+            app.file_browser_backend_for_endpoint(&state.endpoint) == FileBrowserBackendKind::Remote
+        });
+        let default = (
+            FileOpenMode::Default,
+            t!("fileExplorer.cmOpen"),
+            "icons/session/folder-open.svg",
+            "Enter",
+        );
+        let preview = (
+            FileOpenMode::Preview,
+            t!("fileExplorer.cmPreview"),
+            "icons/eye.svg",
+            "F3",
+        );
+        let edit = (
+            FileOpenMode::Edit,
+            t!("fileManager.editFile"),
+            "icons/net/edit.svg",
+            "F4",
+        );
+        let actions = if entry.is_directory() {
+            vec![default]
+        } else if remote {
+            vec![
+                edit,
+                preview,
+                (
+                    FileOpenMode::System,
+                    t!("fileExplorer.cmOpenSystem"),
+                    "icons/session/folder-open.svg",
+                    "",
+                ),
+            ]
+        } else {
+            vec![
+                default,
+                (
+                    FileOpenMode::Preview,
+                    t!("fileManager.viewFile"),
+                    "icons/eye.svg",
+                    "F3",
+                ),
+                edit,
+            ]
+        };
+        for (mode, label, icon, shortcut) in actions {
             let entry = entry.clone();
             let endpoint = state.endpoint.clone();
             items.push(

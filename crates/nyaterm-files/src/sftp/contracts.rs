@@ -190,6 +190,13 @@ pub struct RemoteBinaryFile {
     pub modified_at: u64,
 }
 
+/// A sample for file-type detection. Size refers to the entire file.
+pub struct RemoteFilePrefix {
+    pub prefix: Vec<u8>,
+    pub size: u64,
+    pub modified_at: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SftpWriteTextResult {
     Saved { modified_at: u64, size: u64 },

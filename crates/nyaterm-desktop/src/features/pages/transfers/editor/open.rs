@@ -1,5 +1,8 @@
 use super::super::helpers::remote_file_name;
-use super::helpers::{RemoteFileTextKind, open_local_path_with_editor, remote_file_text_kind};
+use super::helpers::{
+    RemoteFileTextKind, open_local_path_with_editor, open_local_path_with_system_default,
+    remote_file_text_kind,
+};
 use super::workspace::{ExternalEditWorkspace, prepare_external_edit_workspace};
 use crate::features::NyaTermApp;
 use crate::models::{
@@ -137,62 +140,6 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    pub(in crate::features) fn open_selected_transfer_default(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(entry) = self.selected_transfer_entry() else {
-            self.shell
-                .set_status("select a remote file first".to_string());
-            cx.notify();
-            return;
-        };
-        self.open_transfer_default(entry, window, cx);
-    }
-
-    pub(in crate::features) fn open_selected_transfer_editor(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(entry) = self.selected_transfer_entry() else {
-            self.shell
-                .set_status("select a remote file first".to_string());
-            cx.notify();
-            return;
-        };
-        self.open_transfer_editor(entry, window, cx);
-    }
-
-    pub(in crate::features) fn open_selected_transfer_external(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(entry) = self.selected_transfer_entry() else {
-            self.shell
-                .set_status("select a remote file first".to_string());
-            cx.notify();
-            return;
-        };
-        self.open_transfer_external(entry, window, cx);
-    }
-
-    pub(in crate::features) fn show_transfer_open_internal_menu_entry(
-        &self,
-        entry: &SftpFileEntry,
-    ) -> bool {
-        !entry.is_directory() && self.settings.summary().transfer_editor_type == "external"
-    }
-
-    pub(in crate::features) fn show_transfer_open_external_menu_entry(
-        &self,
-        entry: &SftpFileEntry,
-    ) -> bool {
-        !entry.is_directory() && self.settings.summary().transfer_editor_type == "internal"
-    }
-
     pub(in crate::features) fn transfer_entry_link_pending(
         &self,
         entry: &SftpFileEntry,
@@ -217,24 +164,15 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings.summary().transfer_editor_type == "internal" {
-            self.open_transfer_editor(entry, window, cx);
-        } else {
-            self.open_transfer_external(entry, window, cx);
-        }
+        self.open_transfer_action(
+            entry,
+            crate::features::transfers::file_open::FileOpenMode::Default,
+            window,
+            cx,
+        );
     }
 
-    pub(in crate::features) fn open_transfer_editor(
-        &mut self,
-        entry: SftpFileEntry,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let session_id = self.session.active_id_owned();
-        self.open_transfer_editor_for_session(entry, session_id, window, cx);
-    }
-
-    pub(in crate::features) fn open_transfer_editor_for_session(
+    pub(in crate::features) fn open_legacy_transfer_editor(
         &mut self,
         entry: SftpFileEntry,
         session_id: Option<String>,
@@ -269,7 +207,7 @@ impl NyaTermApp {
         }
     }
 
-    fn focus_existing_transfer_editor(
+    pub(in crate::features) fn focus_existing_transfer_editor(
         &mut self,
         entry: &SftpFileEntry,
         session_id: Option<&str>,
@@ -394,22 +332,6 @@ impl NyaTermApp {
         self.open_transfer_editor_direct_for_session(state.entry, state.session_id, window, cx);
     }
 
-    pub(in crate::features) fn open_transfer_external(
-        &mut self,
-        entry: SftpFileEntry,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if entry.is_directory() {
-            self.shell
-                .set_status("directories cannot be opened in an external editor".to_string());
-            cx.notify();
-            return;
-        }
-        let session_id = self.session.active_id_owned();
-        self.open_transfer_external_for_session(entry, session_id, cx);
-    }
-
     pub(in crate::features) fn open_editor_document_external(
         &mut self,
         id: &str,
@@ -445,22 +367,56 @@ impl NyaTermApp {
         session_id: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        let editor = self.settings.summary().transfer_default_editor.clone();
+        if editor.trim().is_empty()
+            && session_id.as_deref().is_some_and(|id| {
+                self.session.file_browser_backend_support_for_session(id)
+                    == Some(nyaterm_files::file_browser::FileBrowserBackendKind::Remote)
+            })
+        {
+            self.file_open_error(
+                rust_i18n::t!("fileExplorer.externalEditorRequired").to_string(),
+                cx,
+            );
+            return;
+        }
+        self.launch_downloaded_file(entry, session_id, Some(editor), cx);
+    }
+
+    pub(in crate::features) fn open_transfer_system_for_session(
+        &mut self,
+        entry: SftpFileEntry,
+        session_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.launch_downloaded_file(entry, session_id, None, cx);
+    }
+
+    fn launch_downloaded_file(
+        &mut self,
+        entry: SftpFileEntry,
+        session_id: Option<String>,
+        editor_command: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if self.transfer_entry_link_pending(&entry, session_id.as_deref()) {
             return;
         }
         let service = match self.transfer_file_browser_service(session_id.as_deref()) {
             Ok(service) => service,
             Err(error) => {
-                self.shell.set_status(error.to_string());
+                self.file_open_error(error.to_string(), cx);
                 return;
             }
         };
         let remote_file_path = entry.remote_path();
         if let Some(local_path) = service.local_path(&remote_file_path) {
-            let default_editor = self.settings.summary().transfer_default_editor.clone();
-            let request = cx
-                .background_executor()
-                .spawn(async move { open_local_path_with_editor(&local_path, &default_editor) });
+            let request = cx.background_executor().spawn(async move {
+                open_local_path_with_editor(
+                    &local_path,
+                    editor_command.as_deref().unwrap_or_default(),
+                )
+            });
             cx.spawn(async move |this, cx| {
                 let result = request.await;
                 let _ = this.update(cx, |this, cx| {
@@ -479,15 +435,16 @@ impl NyaTermApp {
             .detach();
             return;
         }
-        self.transfer.select_browser_path(entry.path.clone());
-        self.transfer.set_remote_path(entry.path.clone());
+        if session_id.as_deref() == self.session.active_id() {
+            self.transfer.select_browser_path(entry.path.clone());
+            self.transfer.set_remote_path(entry.path.clone());
+        }
         let remote_path = entry.path.clone();
         let file_name = if entry.name.trim().is_empty() {
             remote_file_name(&entry.path)
         } else {
             entry.name.clone()
         };
-        let default_editor = self.settings.summary().transfer_default_editor.clone();
         let transfer_options = self.sftp_transfer_options();
         let id = self.transfer.next_transfer_job_id("sftp-open-external");
         let control = SftpTransferControl::new();
@@ -553,6 +510,15 @@ impl NyaTermApp {
                             .map_err(|error| error.to_string())
                     },
                     |local_path| {
+                        // System applications get a private copy with no write-back target.
+                        let Some(default_editor) = editor_command else {
+                            open_local_path_with_system_default(local_path, true).map_err(
+                                |_| rust_i18n::t!("fileExplorer.openSystemFailed").into_owned(),
+                            )?;
+                            return Ok(TransferJobOutput::SystemOpened {
+                                local_path: local_path.to_path_buf(),
+                            });
+                        };
                         let baseline = nyaterm_files::local_revision::read_local_file_version(
                             local_path,
                             || control.is_cancelled(),

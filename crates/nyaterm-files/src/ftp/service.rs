@@ -484,6 +484,31 @@ impl FtpFileService {
         )?;
         Ok(bytes)
     }
+
+    pub(crate) fn read_file_prefix(
+        &self,
+        path: &str,
+        limit: u64,
+        control: &SftpTransferControl,
+    ) -> Result<Vec<u8>, FtpError> {
+        let mut bytes = Vec::new();
+        let result = self.retrieve_mode(
+            path,
+            &mut bytes,
+            Some(limit),
+            control,
+            TransferMode {
+                binary: true,
+                range: true,
+                ..Default::default()
+            },
+            |_| Ok(()),
+        );
+        match result {
+            Ok(_) | Err(FtpError::LimitExceeded) => Ok(bytes),
+            Err(error) => Err(error),
+        }
+    }
     pub fn write_file(&self, path: &str, bytes: &[u8]) -> Result<FtpWriteOutcome, FtpError> {
         self.write_from_reader(
             path,
