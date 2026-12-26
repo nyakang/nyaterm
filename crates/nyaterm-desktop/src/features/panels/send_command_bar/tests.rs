@@ -343,31 +343,26 @@ fn command_send_target_picker_keeps_multiselect_open_and_restores_keyboard_focus
             };
             assert_eq!(selection.ids().len(), 2);
         });
-        cx.update(|window, cx| {
-            _ = window.draw(cx);
-        });
-        cx.run_until_parked_with_frame();
-        let clear = cx.debug_bounds("send-command.target-clear-action").unwrap();
-        cx.simulate_mouse_move(clear.center(), None, Modifiers::default());
-        cx.simulate_click(clear.center(), Modifiers::default());
-        cx.run_until_parked_with_frame();
-        app.read_with(cx, |app, _| {
-            assert!(app.send_command_target_session_ids().is_empty())
-        });
-        for _ in 0..3 {
+        // The popover follows the trigger as its summary changes width. Let
+        // layout settle before reading each button's pointer target.
+        for (selector, expected) in [
+            ("send-command.target-clear-action", &[][..]),
+            ("send-command.target-all-action", &["first", "second"][..]),
+        ] {
+            cx.run_until_parked_with_frame();
             cx.update(|window, cx| {
                 _ = window.draw(cx);
             });
+            let action = cx.debug_bounds(selector).unwrap();
+            cx.simulate_click(action.center(), Modifiers::default());
+            app.read_with(cx, |app, _| {
+                let SendCommandTarget::Sessions(selection) = app.send_command.target() else {
+                    panic!("picker action must keep an explicit selection");
+                };
+                assert_eq!(selection.ids(), expected, "{selector} at width {width}");
+                assert!(app.send_command.target_picker_open());
+            });
         }
-        cx.run_until_parked_with_frame();
-        let all = cx.debug_bounds("send-command.target-all-action").unwrap();
-        cx.simulate_mouse_move(all.center(), None, Modifiers::default());
-        cx.simulate_click(all.center(), Modifiers::default());
-        cx.run_until_parked_with_frame();
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.send_command_target_session_ids().len(), 2);
-            assert!(app.send_command.target_picker_open());
-        });
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         cx.update(|window, cx| {
