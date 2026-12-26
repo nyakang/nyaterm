@@ -223,8 +223,8 @@ async fn query(
             SshExecEvent::Output { stderr: false, .. }
             | SshExecEvent::OutputDropped { .. }
             | SshExecEvent::TimedOut
-            | SshExecEvent::Failed
-            | SshExecEvent::FailedBeforeStart => {
+            | SshExecEvent::Failed { .. }
+            | SshExecEvent::FailedBeforeStart { .. } => {
                 valid = false;
                 break;
             }

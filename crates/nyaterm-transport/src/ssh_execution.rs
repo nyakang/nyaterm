@@ -10,6 +10,22 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SshExecTransport {
+    SharedConnection,
+    DedicatedConnection,
+}
+
+impl SshExecTransport {
+    pub fn for_session(config: &SshSessionConfig) -> Self {
+        if config.is_network_device() {
+            Self::DedicatedConnection
+        } else {
+            Self::SharedConnection
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("SSH exec request was rejected")]
 pub struct ExecRequestDenied;
@@ -247,6 +263,27 @@ pub async fn exec_ssh_command_with_multiplex(
     })
     .await
     .map_err(|_| anyhow::anyhow!("remote command timed out"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SshExecTransport, SshSessionConfig};
+    use crate::SshSessionProfile;
+
+    #[test]
+    fn network_device_sessions_use_dedicated_plugin_exec_transport() {
+        let mut config = SshSessionConfig::default();
+        assert_eq!(
+            SshExecTransport::for_session(&config),
+            SshExecTransport::SharedConnection
+        );
+
+        config.profile = SshSessionProfile::NetworkDevice;
+        assert_eq!(
+            SshExecTransport::for_session(&config),
+            SshExecTransport::DedicatedConnection
+        );
+    }
 }
 
 async fn open_exec_channel_on_handle(

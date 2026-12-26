@@ -1,10 +1,20 @@
 //! Auxiliary exec channels with explicit exit evidence and bounded event delivery.
+use super::SshExecTransport;
 use crate::ssh_channel::SshChannelConnection;
 use crate::{SshMultiplexHandle, SshSessionConfig};
 use russh::{ChannelMsg, Sig};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SshExecFailureStage {
+    Connect,
+    OpenChannel,
+    ExecRequest,
+    Output,
+    ExitStatus,
+}
 
 pub enum SshExecEvent {
     Started,
@@ -18,8 +28,8 @@ pub enum SshExecEvent {
     Finished { confirmed: bool, interrupted: bool },
     TimedOut,
     CancelledBeforeStart,
-    Failed,
-    FailedBeforeStart,
+    Failed { stage: SshExecFailureStage },
+    FailedBeforeStart { stage: SshExecFailureStage },
 }
 
 pub async fn stream_ssh_command(
@@ -30,6 +40,31 @@ pub async fn stream_ssh_command(
     interrupt: CancellationToken,
     events: mpsc::Sender<SshExecEvent>,
 ) {
+    stream_ssh_command_with_transport(
+        config,
+        multiplex,
+        SshExecTransport::SharedConnection,
+        command,
+        timeout,
+        interrupt,
+        events,
+    )
+    .await;
+}
+
+pub async fn stream_ssh_command_with_transport(
+    config: SshSessionConfig,
+    multiplex: Option<SshMultiplexHandle>,
+    transport: SshExecTransport,
+    command: Vec<u8>,
+    timeout: Duration,
+    interrupt: CancellationToken,
+    events: mpsc::Sender<SshExecEvent>,
+) {
+    let multiplex = match transport {
+        SshExecTransport::SharedConnection => multiplex,
+        SshExecTransport::DedicatedConnection => None,
+    };
     let deadline = tokio::time::Instant::now() + timeout;
     let connection = tokio::select! {
         biased;
@@ -40,7 +75,7 @@ pub async fn stream_ssh_command(
             SshChannelConnection::connect(&config,multiplex.as_ref()).await
         })=>match result {
             Ok(Ok(connection))=>connection,
-            Ok(Err(_))=>{let _=send_event(&events, SshExecEvent::FailedBeforeStart).await;return;}
+            Ok(Err(_))=>{let _=send_event(&events, SshExecEvent::FailedBeforeStart { stage: SshExecFailureStage::Connect }).await;return;}
             Err(_)=>{let _=send_event(&events, SshExecEvent::TimedOut).await;return;}
         }
     };
@@ -58,7 +93,9 @@ pub async fn stream_ssh_command(
             } else if tokio::time::Instant::now() >= deadline {
                 SshExecEvent::TimedOut
             } else {
-                SshExecEvent::FailedBeforeStart
+                SshExecEvent::FailedBeforeStart {
+                    stage: SshExecFailureStage::OpenChannel,
+                }
             };
             let _ = send_event(&events, event).await;
             let _ =
@@ -85,7 +122,13 @@ pub async fn stream_ssh_command(
             let _ = connection.close("exec request failed").await;
         })
         .await;
-        let _ = send_event(&events, SshExecEvent::Failed).await;
+        let _ = send_event(
+            &events,
+            SshExecEvent::Failed {
+                stage: SshExecFailureStage::ExecRequest,
+            },
+        )
+        .await;
         return;
     }
     // Noninteractive jobs cannot wait for additional stdin supplied by the caller.
@@ -115,7 +158,13 @@ pub async fn stream_ssh_command(
                 let _ = send_event(&events, SshExecEvent::Started).await;
             }
             Some(ChannelMsg::Failure) => {
-                let _ = send_event(&events, SshExecEvent::Failed).await;
+                let _ = send_event(
+                    &events,
+                    SshExecEvent::Failed {
+                        stage: SshExecFailureStage::ExecRequest,
+                    },
+                )
+                .await;
                 break;
             }
             Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, ext: 0 }) => {
