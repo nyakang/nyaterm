@@ -227,6 +227,8 @@ pub(crate) struct TransferPropertiesState {
     pub(crate) group_candidates: Vec<nyaterm_files::sftp::SftpRemoteIdentity>,
     pub(crate) owner_picker_open: bool,
     pub(crate) group_picker_open: bool,
+    pub(crate) owner_picker_filtering: bool,
+    pub(crate) group_picker_filtering: bool,
     pub(crate) owner_catalog_loaded: bool,
     pub(crate) group_catalog_loaded: bool,
     pub(crate) owner_catalog_loading: bool,

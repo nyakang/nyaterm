@@ -118,7 +118,7 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    fn open_transfer_properties_component_dialog(
+    pub(super) fn open_transfer_properties_component_dialog(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -191,6 +191,7 @@ impl NyaTermApp {
     pub(super) fn toggle_transfer_properties_identity_picker(
         &mut self,
         field: TransferPropertiesField,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(state) = self.transfer.properties_dialog() else {
@@ -202,7 +203,14 @@ impl NyaTermApp {
             _ => return,
         };
         self.transfer.set_properties_picker_open(field, open);
-        if !open {
+        if open {
+            let input_id = match field {
+                TransferPropertiesField::Owner => "transfer.properties.owner",
+                TransferPropertiesField::Group => "transfer.properties.group",
+                _ => "",
+            };
+            let _ = self.focus_text_input_if_present(input_id, window, cx);
+        } else {
             cx.notify();
             return;
         }
