@@ -2348,8 +2348,10 @@
     "errorSend": "傳送失敗：%{error}"
   },
   "lockScreen": {
-    "message": "由於長時間無操作，應用程式已自動鎖定",
-    "passwordPlaceholder": "請輸入解鎖密碼",
+    "manualMessage": "工作區已隱藏並鎖定，背景工作階段保持執行",
+    "message": "長時間無操作已自動鎖定，背景工作階段保持執行",
+    "passwordPlaceholder": "請輸入主密碼",
+    "startupMessage": "啟動時已自動鎖定，解鎖後進入工作區",
     "title": "應用程式已鎖定",
     "unlock": "解鎖",
     "unlocking": "正在解鎖…",

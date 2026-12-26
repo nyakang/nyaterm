@@ -2348,8 +2348,10 @@
     "errorSend": "전송 실패: %{error}"
   },
   "lockScreen": {
-    "message": "비활성 상태로 잠겼습니다",
-    "passwordPlaceholder": "잠금 해제 비밀번호",
+    "manualMessage": "작업 공간을 숨기고 잠갔습니다. 백그라운드 세션은 계속 유지됩니다.",
+    "message": "장시간 입력이 없어 자동 잠금되었습니다. 백그라운드 세션은 계속 유지됩니다.",
+    "passwordPlaceholder": "마스터 비밀번호 입력",
+    "startupMessage": "시작 시 자동 잠금되었습니다. 잠금을 해제하여 작업 공간을 여세요.",
     "title": "잠김",
     "unlock": "잠금 해제",
     "unlocking": "잠금 해제 중…",
