@@ -40,6 +40,10 @@ pub struct TunnelConfig {
     pub auto_open: bool,
     #[serde(default = "default_true")]
     pub bind_localhost: bool,
+    /// Optional explicit listener address. `None` preserves the legacy
+    /// `bind_localhost` representation used by older NyaTerm versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bind_address: Option<String>,
     #[serde(default)]
     pub group_id: Option<String>,
 }
@@ -57,8 +61,35 @@ impl Default for TunnelConfig {
             is_open: false,
             auto_open: false,
             bind_localhost: true,
+            bind_address: None,
             group_id: None,
         }
+    }
+}
+
+impl TunnelConfig {
+    /// Return the listener address while accepting legacy tunnel records.
+    pub fn effective_bind_address(&self) -> String {
+        self.bind_address
+            .as_deref()
+            .map(str::trim)
+            .filter(|address| !address.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| {
+                if self.bind_localhost {
+                    "127.0.0.1".to_string()
+                } else {
+                    "0.0.0.0".to_string()
+                }
+            })
+    }
+
+    /// Set the canonical address and keep a safe legacy fallback for older
+    /// versions that only understand `bind_localhost`.
+    pub fn set_bind_address(&mut self, address: String) {
+        let address = address.trim().to_string();
+        self.bind_localhost = address == "127.0.0.1" || address == "::1";
+        self.bind_address = Some(address);
     }
 }
 
@@ -138,6 +169,50 @@ impl Default for ProxyConfig {
             password_id: None,
             group_id: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TunnelConfig;
+
+    #[test]
+    fn legacy_bind_flag_maps_to_the_previous_addresses() {
+        let localhost = serde_json::from_value::<TunnelConfig>(serde_json::json!({
+            "id": "local",
+            "bind_localhost": true
+        }))
+        .expect("legacy localhost tunnel");
+        assert_eq!(localhost.effective_bind_address(), "127.0.0.1");
+
+        let all_interfaces = serde_json::from_value::<TunnelConfig>(serde_json::json!({
+            "id": "all",
+            "bind_localhost": false
+        }))
+        .expect("legacy all-interface tunnel");
+        assert_eq!(all_interfaces.effective_bind_address(), "0.0.0.0");
+    }
+
+    #[test]
+    fn explicit_ipv4_and_ipv6_addresses_round_trip() {
+        for address in ["192.168.1.20", "::1", "2001:db8::20"] {
+            let mut tunnel = TunnelConfig::default();
+            tunnel.set_bind_address(address.to_string());
+            let encoded = serde_json::to_value(&tunnel).expect("encode tunnel");
+            assert_eq!(encoded["bind_address"], address);
+            let decoded: TunnelConfig = serde_json::from_value(encoded).expect("decode tunnel");
+            assert_eq!(decoded.effective_bind_address(), address);
+        }
+    }
+
+    #[test]
+    fn blank_explicit_address_falls_back_to_legacy_flag() {
+        let tunnel = TunnelConfig {
+            bind_localhost: false,
+            bind_address: Some("  ".to_string()),
+            ..TunnelConfig::default()
+        };
+        assert_eq!(tunnel.effective_bind_address(), "0.0.0.0");
     }
 }
 

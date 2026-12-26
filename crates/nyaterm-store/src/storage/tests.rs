@@ -1048,6 +1048,7 @@ fn exports_and_imports_portable_snapshot() {
             is_open: false,
             auto_open: true,
             bind_localhost: true,
+            bind_address: None,
             group_id: Some("tg-1".to_string()),
         }])
         .expect("seed tunnels");
@@ -2432,6 +2433,7 @@ fn load_tunnels_reads_legacy_tunnel_table() {
         is_open: true,
         auto_open: true,
         bind_localhost: true,
+        bind_address: None,
         group_id: None,
     };
     let txn = store.db.begin_write().expect("txn");

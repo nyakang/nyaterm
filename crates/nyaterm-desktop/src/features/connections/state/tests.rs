@@ -20,9 +20,9 @@ use super::{
     set_connection_editor_ssh_algorithm_tab, set_connection_group_editor_error,
     set_connection_group_hover, set_network_group_editor_error, set_network_group_editor_name,
     set_network_proxy_editor_error, set_network_proxy_editor_field, set_network_proxy_protocol,
-    set_network_tunnel_bind_localhost, set_network_tunnel_connection,
-    set_network_tunnel_editor_error, set_network_tunnel_editor_field, set_network_tunnel_group,
-    set_network_tunnel_type, sync_connection_search_expansion, toggle_connection_editor_flag,
+    set_network_tunnel_connection, set_network_tunnel_editor_error,
+    set_network_tunnel_editor_field, set_network_tunnel_group, set_network_tunnel_type,
+    sync_connection_search_expansion, toggle_connection_editor_flag,
     toggle_network_tunnel_auto_open,
 };
 use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
@@ -2151,7 +2151,7 @@ fn network_tunnel_selects_connection_group_and_flags() {
         connection_id: Some("conn-a".to_string()),
         group_id: None,
         auto_open: false,
-        bind_localhost: false,
+        bind_address: "0.0.0.0".to_string(),
         error: Some("stale validation".to_string()),
         ..network_tunnel_editor("tunnel-a")
     });
@@ -2164,7 +2164,11 @@ fn network_tunnel_selects_connection_group_and_flags() {
         &mut tunnel_editor,
         Some("group-a".to_string()),
     ));
-    assert!(set_network_tunnel_bind_localhost(&mut tunnel_editor, true));
+    assert!(set_network_tunnel_editor_field(
+        &mut tunnel_editor,
+        NetworkTunnelEditorField::BindAddress,
+        "192.168.1.20".to_string(),
+    ));
     assert_eq!(
         toggle_network_tunnel_auto_open(&mut tunnel_editor),
         Some(true)
@@ -2173,7 +2177,7 @@ fn network_tunnel_selects_connection_group_and_flags() {
     let editor = tunnel_editor.expect("tunnel editor remains open");
     assert_eq!(editor.connection_id.as_deref(), Some("conn-b"));
     assert_eq!(editor.group_id.as_deref(), Some("group-a"));
-    assert!(editor.bind_localhost);
+    assert_eq!(editor.bind_address, "192.168.1.20");
     assert!(editor.auto_open);
     assert_eq!(editor.error, None);
 }
@@ -2673,7 +2677,7 @@ fn network_tunnel_editor(id: &str) -> NetworkTunnelEditorState {
         target_host: "127.0.0.1".to_string(),
         target_port: "80".to_string(),
         auto_open: false,
-        bind_localhost: true,
+        bind_address: "127.0.0.1".to_string(),
         group_id: None,
         focused_field: NetworkTunnelEditorField::Name,
         error: None,

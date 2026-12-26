@@ -1,5 +1,7 @@
 use rust_i18n::t;
 
+use std::net::IpAddr;
+
 use gpui::{Context, Window};
 use nyaterm_core::{TunnelConfig, uuid};
 use nyaterm_store::StoreDomain;
@@ -132,6 +134,7 @@ impl NyaTermApp {
     ) {
         let field = match field {
             "name" => NetworkTunnelEditorField::Name,
+            "bind-address" => NetworkTunnelEditorField::BindAddress,
             "listen-port" => NetworkTunnelEditorField::ListenPort,
             "target-host" => NetworkTunnelEditorField::TargetHost,
             "target-port" => NetworkTunnelEditorField::TargetPort,
@@ -189,16 +192,6 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    pub(in crate::features) fn set_network_tunnel_bind_localhost(
-        &mut self,
-        bind_localhost: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.connection_state
-            .set_network_tunnel_bind_localhost(bind_localhost);
-        cx.notify();
-    }
-
     pub(in crate::features) fn toggle_network_tunnel_auto_open(&mut self, cx: &mut Context<Self>) {
         if let Some(auto_open) = self.connection_state.toggle_network_tunnel_auto_open() {
             self.shell.set_status(
@@ -247,6 +240,14 @@ impl NyaTermApp {
             self.set_network_tunnel_editor_error("Listen port must be 1-65535", cx);
             return false;
         };
+        let bind_address = editor.bind_address.trim().to_string();
+        if bind_address.parse::<IpAddr>().is_err() {
+            self.set_network_tunnel_editor_error(
+                "Bind address must be a valid IPv4 or IPv6 address",
+                cx,
+            );
+            return false;
+        }
         let is_dynamic = editor.is_dynamic();
         let target_host = if is_dynamic {
             "127.0.0.1".to_string()
@@ -272,7 +273,7 @@ impl NyaTermApp {
             .filter(|id| self.tunnel_state.has_tunnel_group(id));
 
         let id = editor.id.clone().unwrap_or_else(uuid);
-        let tunnel = TunnelConfig {
+        let mut tunnel = TunnelConfig {
             id: id.clone(),
             name: name.clone(),
             tunnel_type: editor.tunnel_type,
@@ -282,9 +283,11 @@ impl NyaTermApp {
             target_port,
             is_open: editor.is_open,
             auto_open: editor.auto_open,
-            bind_localhost: editor.bind_localhost,
+            bind_localhost: true,
+            bind_address: None,
             group_id,
         };
+        tunnel.set_bind_address(bind_address);
         let next_tunnels = self.tunnel_state.tunnels_with_upsert(tunnel);
 
         let persisted = next_tunnels.clone();

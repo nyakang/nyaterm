@@ -759,6 +759,7 @@ fn network_endpoint_fields(kind: &str) -> &'static [&'static str] {
             "target_host",
             "target_port",
             "bind_localhost",
+            "bind_address",
         ],
         _ => &[],
     }
