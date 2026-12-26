@@ -4953,7 +4953,7 @@
     "maxTransferRetries": "Nombre maximal de tentatives",
     "maxTransferRetriesDesc": "Tentatives de reprise après un échec de transfert (0-10).",
     "minimizeToTray": "Réduire dans la zone de notification à la fermeture",
-    "minimizeToTrayDesc": "Conserver l’espace de travail en arrière-plan à la fermeture de la dernière fenêtre.",
+    "minimizeToTrayDesc": "Conserver l’espace de travail en arrière-plan à la fermeture de la dernière fenêtre lorsque le bureau le permet.",
     "launchAtLogin": "Lancer NyaTerm à la connexion Windows",
     "launchAtLoginDesc": "Démarrer automatiquement NyaTerm après la connexion de l’utilisateur Windows actuel.",
     "launchAtLoginFailed": "Impossible de mettre à jour le démarrage de Windows : %{error}",

@@ -163,17 +163,48 @@ pub(crate) fn set_window_class(
     });
 }
 
-pub(crate) fn hide_to_tray(window: &(impl HasDisplayHandle + HasWindowHandle)) -> bool {
+pub(crate) fn hide_to_tray(window: &Window) -> bool {
+    if is_x11_window(window) {
+        hide_x11_to_tray(window)
+    } else {
+        window.set_concealed(true)
+    }
+}
+
+pub(crate) fn restore_from_tray(window: &Window) {
+    if !is_x11_window(window) {
+        let _ = window.set_concealed(false);
+        return;
+    }
+    // _NET_ACTIVE_WINDOW alone cannot restore a withdrawn window. Map it first,
+    // on GPUI's connection, so its subsequent activation request stays ordered.
+    restore_x11_from_tray(window);
+}
+
+fn hide_x11_to_tray(window: &(impl HasDisplayHandle + HasWindowHandle)) -> bool {
     with_x11_window(window, withdraw_window)
 }
 
-pub(crate) fn restore_from_tray(window: &(impl HasDisplayHandle + HasWindowHandle)) {
+fn restore_x11_from_tray(window: &(impl HasDisplayHandle + HasWindowHandle)) {
     // _NET_ACTIVE_WINDOW alone cannot restore a withdrawn window. Map it first,
     // on GPUI's connection, so its subsequent activation request stays ordered.
     with_x11_window(window, |connection, window, _| {
         connection.map_window(window)?.ignore_error();
         connection.flush()
     });
+}
+
+fn is_x11_window(window: &(impl HasDisplayHandle + HasWindowHandle)) -> bool {
+    matches!(
+        (
+            window.display_handle().ok().map(|handle| handle.as_raw()),
+            window.window_handle().ok().map(|handle| handle.as_raw()),
+        ),
+        (
+            Some(RawDisplayHandle::Xcb(_)),
+            Some(RawWindowHandle::Xcb(_)),
+        )
+    )
 }
 
 fn with_x11_window(
@@ -186,8 +217,8 @@ fn with_x11_window(
     let (RawDisplayHandle::Xcb(display), RawWindowHandle::Xcb(handle)) =
         (display.as_raw(), handle.as_raw())
     else {
-        // Native Wayland has no general window-withdrawal request. The caller
-        // may fall back to minimization if the compositor advertises support.
+        // Native Wayland uses GPUI's xdg-shell concealment path instead of
+        // this X11 withdrawal helper.
         return false;
     };
     let Some(pointer) = display.connection else {
@@ -526,7 +557,7 @@ pub(crate) fn reveal(window: &Window, state: NativeWindowState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        X11Atoms, hide_to_tray, query_presence, restore_from_tray, restore_saved_state,
+        X11Atoms, hide_x11_to_tray, query_presence, restore_saved_state, restore_x11_from_tray,
         set_window_class, set_window_icon, snapshot_state, wait_for_map_state, window_icon_atom,
         with_x11_window, withdraw_window,
     };
@@ -712,7 +743,7 @@ mod tests {
                 == MapState::VIEWABLE
         };
 
-        restore_from_tray(&window);
+        restore_x11_from_tray(&window);
         wait_until(|| is_viewable() && is_managed());
         for iconified in [false, true, false] {
             if iconified {
@@ -732,9 +763,9 @@ mod tests {
                     "iconified windows still appear in the taskbar"
                 );
             }
-            assert!(hide_to_tray(&window));
+            assert!(hide_x11_to_tray(&window));
             wait_until(|| !is_viewable() && !is_managed());
-            restore_from_tray(&window);
+            restore_x11_from_tray(&window);
             wait_until(|| is_viewable() && is_managed());
             let geometry = connection.get_geometry(window.id).unwrap().reply().unwrap();
             assert_eq!((geometry.width, geometry.height), (320, 240));
@@ -778,8 +809,8 @@ mod tests {
         };
         let back = make_window(50, 50);
         let front = make_window(50, 50);
-        restore_from_tray(&back);
-        restore_from_tray(&front);
+        restore_x11_from_tray(&back);
+        restore_x11_from_tray(&front);
         wait_until(|| {
             connection
                 .get_window_attributes(front.id)

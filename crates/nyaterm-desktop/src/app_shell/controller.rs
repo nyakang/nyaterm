@@ -126,6 +126,9 @@ pub struct DesktopController {
     app_icon: app_icon::IconState,
     tray: Option<SystemTray>,
     tray_refresh_pending: bool,
+    #[cfg(target_os = "linux")]
+    tray_host_available: bool,
+    tray_hidden_workspaces: HashSet<WorkspaceId>,
     screen_locked: bool,
     /// The windows the privacy lock took off screen, and the one still showing
     /// the lock screen. Set only while `screen_locked` is true.
@@ -196,6 +199,9 @@ impl DesktopController {
             app_icon: Default::default(),
             tray: None,
             tray_refresh_pending: false,
+            #[cfg(target_os = "linux")]
+            tray_host_available: false,
+            tray_hidden_workspaces: HashSet::new(),
             screen_locked: false,
             privacy_lock: Default::default(),
             idle_lock: idle_lock::IdleLockCoordinator::new(cx),
