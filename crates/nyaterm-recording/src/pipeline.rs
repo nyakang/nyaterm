@@ -11,7 +11,7 @@ use futures::{
 
 use crate::recording::{
     RecordingCapturePolicy, RecordingCompletion, RecordingContext, RecordingManager, RecordingMode,
-    RecordingProfile, RecordingStatus,
+    RecordingProfile, RecordingStatus, TranscriptExport,
 };
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 
 const RECORDING_WRITE_QUEUE_BYTE_LIMIT: u64 = 4 * 1024 * 1024;
 const RECORDING_WRITE_QUEUE_COMMAND_LIMIT: u64 = 4096;
+const TRANSCRIPT_EXPORT_QUEUE_LIMIT: usize = 2;
 const STATUS_INTERVAL: Duration = Duration::from_millis(250);
 const FLUSH_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -818,6 +819,18 @@ fn run_recording_writer(
     };
     let mut last_flush = Instant::now();
     let mut last_status = Instant::now();
+    // Keep export snapshots bounded. A burst of export requests must not turn
+    // the recording worker into an unbounded memory queue.
+    let (export_tx, export_rx) =
+        mpsc::sync_channel::<(TranscriptExport, ReplySender)>(TRANSCRIPT_EXPORT_QUEUE_LIMIT);
+    let export_worker = thread::Builder::new()
+        .name("nyaterm-recording-export".into())
+        .spawn(move || {
+            while let Ok((export, reply)) = export_rx.recv() {
+                reply.send(export.write().map_err(|error| error.to_string()));
+            }
+        })
+        .expect("failed to spawn recording export worker");
     loop {
         // Every start/rekey publishes a status, and stop removes it. With no
         // recordings there is no status or flush deadline to service.
@@ -861,7 +874,9 @@ fn run_recording_writer(
                 }
                 handle.release_payload(&session_id, event.payload_bytes());
             }
-            RecordingWriteCommand::Shutdown => break,
+            RecordingWriteCommand::Shutdown => {
+                break;
+            }
             RecordingWriteCommand::Start {
                 session_id,
                 mut context,
@@ -955,12 +970,27 @@ fn run_recording_writer(
             } => {
                 manager.set_memory_limit(memory_limit_bytes);
                 let id = current_recording_id(&session_id, &rekeyed).unwrap_or(&session_id);
-                let result = if unique {
-                    manager.save_transcript_unique(id, &path, include_io_labels, include_timestamps)
-                } else {
-                    manager.save_transcript(id, &path, include_io_labels, include_timestamps)
-                };
-                reply_tx.send(result.map_err(|error| error.to_string()));
+                let export = manager.prepare_transcript_export(
+                    id,
+                    &path,
+                    include_io_labels,
+                    include_timestamps,
+                    unique,
+                );
+                match export {
+                    Ok(export) => match export_tx.try_send((export, reply_tx)) {
+                        Ok(()) => {}
+                        Err(error) => {
+                            let (export, reply) = match error {
+                                mpsc::TrySendError::Full(value)
+                                | mpsc::TrySendError::Disconnected(value) => value,
+                            };
+                            drop(export);
+                            reply.send(Err("recording export queue is full or stopped".into()));
+                        }
+                    },
+                    Err(error) => reply_tx.send(Err(error.to_string())),
+                }
             }
             RecordingWriteCommand::WriteOutput { session_id, text } => {
                 if let Some(id) = current_recording_id(&session_id, &rekeyed) {
@@ -1060,6 +1090,8 @@ fn run_recording_writer(
             }
         }
     }
+    drop(export_tx);
+    let _ = export_worker.join();
     manager
         .finish_all()
         .into_iter()

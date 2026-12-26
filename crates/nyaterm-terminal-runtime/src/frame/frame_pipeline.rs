@@ -154,8 +154,6 @@ impl TerminalFramePipeline {
         scrollback_limit: usize,
     ) {
         self.arm_event_wakes();
-        self.recording_writer
-            .write_raw_output(&session_id, &frame.data);
         let _ = self.command_tx.send(TerminalFrameCommand::MoshFrame {
             session_id,
             frame,
