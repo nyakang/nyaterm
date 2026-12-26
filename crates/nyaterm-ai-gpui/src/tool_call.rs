@@ -438,9 +438,13 @@ mod tests {
 
     #[test]
     fn tool_call_title_joins_the_kind_and_target() {
+        // The shared catalog is initialized on a worker because its generated
+        // initializer exceeds the default test-thread stack.
+        nyaterm_i18n::preload().expect("catalog");
+        let kind = super::tool_call_title("");
         let titled = super::tool_call_title("production-ssh");
-        assert!(titled.contains("production-ssh"), "{titled}");
-        assert_ne!(titled, super::tool_call_title("  "));
+        assert_eq!(titled, format!("{kind} · production-ssh"));
+        assert_eq!(super::tool_call_title("  "), kind);
     }
 
     #[test]

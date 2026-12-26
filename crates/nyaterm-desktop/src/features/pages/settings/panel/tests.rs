@@ -1251,6 +1251,7 @@ fn keyword_highlights_keep_all_rules_visible_and_disable_dependent_controls() {
             app.settings_panel.clone()
         });
         let (_, ref mut vcx) = cx.add_window_view(|_, _| KeywordHighlightsHost { panel });
+        vcx.update(|window, _| window.activate_window());
         for width in [360., 720.] {
             vcx.simulate_resize(gpui::size(px(width), px(1800.)));
             draw(&app, vcx);
@@ -1315,7 +1316,10 @@ fn keyword_highlights_keep_all_rules_visible_and_disable_dependent_controls() {
         let output = vcx.debug_bounds(control).unwrap();
         vcx.simulate_click(output.center(), Modifiers::default());
         draw(&app, vcx);
-        vcx.update(|_, cx| app.update(cx, |app, cx| app.toggle_keyword_highlights(cx)));
+        app.update(vcx, |app, cx| {
+            app.toggle_keyword_highlights(cx);
+            app.flush_settings_panel_snapshots(cx);
+        });
         draw(&app, vcx);
         activate_key(vcx, "space");
         activate_key(vcx, "enter");
@@ -1329,10 +1333,14 @@ fn keyword_highlights_keep_all_rules_visible_and_disable_dependent_controls() {
             assert!(!app.settings.keyword_config().builtin_rules["builtin-variable"]);
         });
 
-        vcx.update(|_, cx| app.update(cx, |app, cx| app.toggle_keyword_highlights(cx)));
+        app.update(vcx, |app, cx| {
+            app.toggle_keyword_highlights(cx);
+            app.flush_settings_panel_snapshots(cx);
+        });
         draw(&app, vcx);
         vcx.simulate_click(output.center(), Modifiers::default());
         draw(&app, vcx);
+        vcx.update(|_, cx| assert!(!app.read(cx).settings.summary().ui_highlight_line_roles));
         activate_key(vcx, "space");
         draw(&app, vcx);
         vcx.update(|_, cx| assert!(app.read(cx).settings.summary().ui_highlight_line_roles));
@@ -2085,13 +2093,17 @@ fn settings_action_menus_support_keyboard_selection_and_cancel_restores_the_draf
     for _ in 0..4 {
         draw(&app, vcx);
     }
-    let menu = vcx.debug_bounds("connection-type-actions-sftp").unwrap();
-    vcx.simulate_click(menu.center(), Modifiers::default());
-    draw(&app, vcx);
-    vcx.simulate_keystrokes("down enter");
-    for _ in 0..4 {
+    let select_first = |vcx: &mut VisualTestContext, selector: &'static str| {
+        let menu = vcx.debug_bounds(selector).unwrap();
+        vcx.simulate_click(menu.center(), Modifiers::default());
+        vcx.run_until_parked_with_frame();
         draw(&app, vcx);
-    }
+        vcx.update(|window, cx| assert!(nyaterm_ui::nya_popup_menu_is_active(window, cx)));
+        vcx.simulate_keystrokes("down enter");
+        vcx.run_until_parked_with_frame();
+        draw(&app, vcx);
+    };
+    select_first(vcx, "connection-type-actions-sftp");
     app.read_with(vcx, |app, _| {
         let catalog = ConnectionKindTab::catalog_ids();
         assert_eq!(
@@ -2108,13 +2120,7 @@ fn settings_action_menus_support_keyboard_selection_and_cancel_restores_the_draf
     for _ in 0..4 {
         draw(&app, vcx);
     }
-    let menu = vcx.debug_bounds("settings-add-agent").unwrap();
-    vcx.simulate_click(menu.center(), Modifiers::default());
-    draw(&app, vcx);
-    vcx.simulate_keystrokes("down enter");
-    for _ in 0..4 {
-        draw(&app, vcx);
-    }
+    select_first(vcx, "settings-add-agent");
     app.read_with(vcx, |app, _| {
         assert_eq!(
             profiles(&app.ai.pending_settings()).len(),
