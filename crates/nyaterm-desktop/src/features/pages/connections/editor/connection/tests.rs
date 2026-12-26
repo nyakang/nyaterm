@@ -3403,3 +3403,80 @@ fn local_post_login_editor_shows_the_shared_command_field(cx: &mut TestAppContex
             .is_some()
     );
 }
+
+#[gpui::test]
+fn interactive_post_login_pipeline_seeds_reorders_guards_and_updates_selects(
+    cx: &mut TestAppContext,
+) {
+    use crate::models::ConnectionEditorSection;
+    let dir = TestConfigDir::new("nyaterm-interactive-post-login-pipeline");
+    let (app, vcx) = hosted_editor(cx, dir.path(), 860., 720., 12.);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let mut draft = editor(None, None);
+            draft.post_login_enabled = true;
+            app.connection_state.begin_editor(draft);
+            app.connection_state.build_editor_fields(cx);
+            app.set_connection_editor_section(ConnectionEditorSection::PostLogin, cx);
+            app.set_connection_editor_post_login_interactive(true, cx);
+        });
+    });
+    draw_editor(&app, vcx);
+    assert!(vcx.debug_bounds("post-login-step-card-0").is_some());
+
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            // Single step and single branch cannot be removed into an empty invalid shell.
+            app.remove_connection_editor_post_login_step(0, cx);
+            app.remove_connection_editor_post_login_candidate(0, 0, cx);
+            assert_eq!(
+                app.connection_state
+                    .active_editor_draft()
+                    .unwrap()
+                    .post_login_steps
+                    .len(),
+                1
+            );
+
+            // Inline toggles and select routing update the underlying candidate.
+            app.on_select_changed(
+                "connection-editor-post-login-step-0-candidate-0-match",
+                Some("regex"),
+                cx,
+            );
+            app.toggle_connection_editor_post_login_interpret_escapes(0, 0, cx);
+            app.toggle_connection_editor_post_login_append_enter(0, 0, cx);
+            app.apply_connection_editor_post_login_field(
+                "post-login-step-0-candidate-0-pattern",
+                "(?i)password:\\s*$".into(),
+                cx,
+            );
+            app.add_connection_editor_post_login_step(cx);
+            app.apply_connection_editor_post_login_field(
+                "post-login-step-1-candidate-0-pattern",
+                "$ ".into(),
+                cx,
+            );
+            app.move_connection_editor_post_login_step(1, -1, cx);
+        });
+    });
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        let draft = app.read(cx).connection_state.active_editor_draft().unwrap();
+        assert_eq!(draft.post_login_steps.len(), 2);
+        assert_eq!(draft.post_login_steps[0].candidates[0].pattern, "$ ");
+        assert_eq!(
+            draft.post_login_steps[1].candidates[0].match_mode,
+            nyaterm_core::PostLoginMatchMode::Regex
+        );
+        assert!(draft.post_login_steps[1].candidates[0].interpret_escapes);
+        assert!(!draft.post_login_steps[1].candidates[0].append_enter);
+        assert_eq!(
+            app.read(cx).connection_state.editor_post_login_fields()
+                ["post-login-step-0-candidate-0-pattern"]
+                .read(cx)
+                .value(cx),
+            "$ "
+        );
+    });
+}

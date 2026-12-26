@@ -22,7 +22,6 @@ pub(in crate::features) enum ConnectionEditorToggle {
     TelnetAutoLoginEnabled,
     TelnetAutoLoginSendWakeEnter,
     PostLogin,
-    PostLoginInteractive,
     PostLoginInterpretEscapes,
     RdpUseNla,
     RdpAdministrativeSession,

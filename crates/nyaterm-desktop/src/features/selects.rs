@@ -358,18 +358,44 @@ impl NyaTermApp {
 
         if let Some(rest) = id.strip_prefix("connection-editor-post-login-step-") {
             let mut parts = rest.split('-');
-            if let (Ok(step_index), Some("candidate"), Ok(candidate_index), Some("credential")) = (
+            if let (Ok(step_index), Some("candidate"), Ok(candidate_index), Some(target)) = (
                 parts.next().unwrap_or_default().parse::<usize>(),
                 parts.next(),
                 parts.next().unwrap_or_default().parse::<usize>(),
                 parts.next(),
             ) {
-                self.set_connection_editor_post_login_credential(
-                    step_index,
-                    candidate_index,
-                    value,
-                    cx,
-                );
+                match target {
+                    "match" => {
+                        let mode = match value {
+                            "regex" => nyaterm_core::PostLoginMatchMode::Regex,
+                            "immediate" => nyaterm_core::PostLoginMatchMode::Immediate,
+                            _ => nyaterm_core::PostLoginMatchMode::Text,
+                        };
+                        self.set_connection_editor_post_login_candidate_mode(
+                            step_index,
+                            candidate_index,
+                            mode,
+                            cx,
+                        );
+                    }
+                    "kind" => {
+                        self.set_connection_editor_post_login_send_kind(
+                            step_index,
+                            candidate_index,
+                            value,
+                            cx,
+                        );
+                    }
+                    "credential" => {
+                        self.set_connection_editor_post_login_credential(
+                            step_index,
+                            candidate_index,
+                            value,
+                            cx,
+                        );
+                    }
+                    _ => {}
+                }
             }
             return;
         }

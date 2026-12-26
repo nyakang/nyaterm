@@ -299,7 +299,10 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
             .unwrap_or_default(),
         telnet_auto_login_max_retries: telnet_auto_login.max_retries.to_string(),
         post_login_enabled: post_login.enabled || post_login.interactive_enabled,
-        post_login_interactive_enabled: post_login.interactive_enabled,
+        post_login_interactive_enabled: post_login.interactive_enabled
+            || (!post_login.enabled
+                && !post_login.steps.is_empty()
+                && post_login.command.trim().is_empty()),
         post_login_interpret_escapes: post_login.interpret_escapes,
         post_login_command: post_login.command,
         post_login_delay_ms: post_login.delay_ms.to_string(),
