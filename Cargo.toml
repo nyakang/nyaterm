@@ -67,7 +67,7 @@ nyaterm-et = { path = "crates/nyaterm-et" }
 nyaterm-mosh = { path = "crates/nyaterm-mosh" }
 nyaterm-browser = { path = "crates/nyaterm-browser" }
 nyaterm-x11 = { path = "crates/nyaterm-x11" }
-nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "3455a827589ec1482e0bf9a07e2c9b12cdc0c42c" }
+nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "4982c88b6282c4340417fa75365080fab46f1a51" }
 agent-client-protocol = { version = "=5.5.1", features = ["unstable_auth_status"] }
 blocking = "1"
 nyaterm-remote-monitor-gpui = { path = "crates/nyaterm-remote-monitor-gpui" }
@@ -165,7 +165,7 @@ rmcp = "=3.1.4"
 rustls = { version = "0.23.43", default-features = false, features = ["aws_lc_rs", "std"] }
 rustls-native-certs = "0.8.4"
 tokio-rustls = "0.26.5"
-russh = { git = "https://github.com/nyakang/russh", rev = "59e47e36df512753b17d11683b2d131c76391f81", features = ["des", "dsa"] }
+russh = { git = "https://github.com/nyakang/russh", rev = "3495e4a072884eb37167bc6f3b40ade017a0274a", features = ["des", "dsa"] }
 russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "47b921570c0342f5de5b8094fe0ab6a3f01f87e5" }
 rusty-leveldb = "4.0"
 rust-embed = { version = "8.11", features = ["include-exclude", "debug-embed"] }
@@ -181,7 +181,7 @@ suppaftp = { version = "13.1.0", default-features = false }
 semver = { version = "1", features = ["serde"] }
 sha1 = { version = "0.11", features = ["oid"] }
 sha2 = { version = "0.11", features = ["oid"] }
-ssh-key = { version = "=0.7.0", features = ["sm2"] }
+ssh-key = { version = "=0.7.1", features = ["sm2"] }
 pkcs8 = { version = "0.11", features = ["std", "pem", "pkcs5"] }
 thiserror = "2"
 time = { version = "0.3.47", features = ["formatting", "local-offset", "macros", "parsing"] }
@@ -199,7 +199,7 @@ unicode-normalization = "0.1"
 unicode-segmentation = "1.12"
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
-zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "54ab0fb6451b0afca0af216267dce3c3ccf0ff97" }
+zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "67c9975851ea7a9703bd87873a05257abb6083e9" }
 zed_reqwest = { package = "zed-reqwest", version = "0.12.15-zed", default-features = false, features = [
     "blocking",
     "json",
@@ -256,6 +256,6 @@ codegen-units = 16
 opt-level = 1
 
 [patch.crates-io]
-ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "525d856d6259af253a35f0c66af7a72a73106a68" }
+ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "e8200634e49c752421621584cc0ade154e063a03" }
 suppaftp = { git = "https://github.com/nyakang/suppaftp", rev = "8d8ea39d79579b80111f2050aff17dcbce02b303" }
-alacritty_terminal = { git = "https://github.com/nyakang/alacritty", rev = "df680099a3843f3878ca173648e2e99cb665d166" }
+alacritty_terminal = { git = "https://github.com/nyakang/alacritty", rev = "5d9f1fc6fc971c9d381953a2e99ba2aee79342d4" }

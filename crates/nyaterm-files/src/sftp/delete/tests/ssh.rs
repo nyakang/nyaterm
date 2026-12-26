@@ -144,11 +144,10 @@ async fn delete_with_server(
         "delete-test",
     )
     .unwrap();
-    let server_config = Arc::new(russh::server::Config {
-        keys: vec![key],
-        auth_rejection_time: Duration::ZERO,
-        ..Default::default()
-    });
+    let mut server_config = russh::server::Config::default();
+    server_config.keys = vec![key];
+    server_config.auth_rejection_time = Duration::ZERO;
+    let server_config = Arc::new(server_config);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let server_files = files.clone();
@@ -320,11 +319,10 @@ async fn runtime_mode_server(
         "mode-test",
     )
     .unwrap();
-    let config = Arc::new(russh::server::Config {
-        keys: vec![key],
-        auth_rejection_time: Duration::ZERO,
-        ..Default::default()
-    });
+    let mut config = russh::server::Config::default();
+    config.keys = vec![key];
+    config.auth_rejection_time = Duration::ZERO;
+    let config = Arc::new(config);
     let (tx, rx) = tokio::sync::oneshot::channel();
     let server = tokio::spawn(async move {
         let (socket, _) = listener.accept().await.unwrap();

@@ -460,24 +460,23 @@ async fn run_with_config(
     };
     let server = tokio::spawn(async move {
         let (socket, _) = listener.accept().await.unwrap();
-        let config = Arc::new(server::Config {
-            keys: vec![key()],
-            auth_rejection_time: Duration::ZERO,
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            max_auth_attempts: if matches!(scenario, Scenario::AgentLimited) {
-                3
-            } else {
-                30
-            },
-            methods: MethodSet::from(
-                &[
-                    MethodKind::Password,
-                    MethodKind::PublicKey,
-                    MethodKind::KeyboardInteractive,
-                ][..],
-            ),
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key()];
+        config.auth_rejection_time = Duration::ZERO;
+        config.auth_rejection_time_initial = Some(Duration::ZERO);
+        config.max_auth_attempts = if matches!(scenario, Scenario::AgentLimited) {
+            3
+        } else {
+            30
+        };
+        config.methods = MethodSet::from(
+            &[
+                MethodKind::Password,
+                MethodKind::PublicKey,
+                MethodKind::KeyboardInteractive,
+            ][..],
+        );
+        let config = Arc::new(config);
         if let Ok(session) = server::run_stream(config, socket, peer).await {
             let _ = session.await;
         }
