@@ -1,3 +1,4 @@
+use nyaterm_terminal::TerminalSnapshot;
 use nyaterm_terminal::command_blocks::{CommandBlock, CommandBlockId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -5,6 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct TerminalCommandBlockState {
     pub selected: Option<CommandBlockId>,
     pub collapsed: BTreeSet<CommandBlockId>,
+    /// Session-local annotations keyed by the stable command-block identity.
+    notes: BTreeMap<CommandBlockId, String>,
+    known_starts: BTreeMap<CommandBlockId, usize>,
     /// Validation tags for requested folds, owned by this presentation state.
     collapsed_revisions: BTreeMap<CommandBlockId, u64>,
 }
@@ -31,6 +35,43 @@ pub(crate) fn expanded_command_snapshot(
 }
 
 impl TerminalCommandBlockState {
+    pub fn note(&self, id: CommandBlockId) -> Option<&str> {
+        self.notes.get(&id).map(String::as_str)
+    }
+
+    pub fn set_note(&mut self, id: CommandBlockId, note: &str) {
+        let note = note.trim();
+        if note.is_empty() {
+            self.notes.remove(&id);
+            if !self.collapsed.contains(&id) {
+                self.known_starts.remove(&id);
+            }
+        } else {
+            self.notes.insert(id, note.to_owned());
+        }
+    }
+
+    pub fn matching_notes(&self, pattern: &regex::Regex) -> impl Iterator<Item = CommandBlockId> {
+        self.notes.iter().filter_map(|(&id, note)| {
+            (self.known_starts.contains_key(&id) && pattern.is_match(note)).then_some(id)
+        })
+    }
+
+    pub fn observe_snapshot(&mut self, snapshot: &TerminalSnapshot) {
+        let source_start = snapshot
+            .total_rows
+            .saturating_sub(snapshot.display_offset)
+            .saturating_sub(snapshot.row_count());
+        for block in snapshot.command_blocks.iter() {
+            self.known_starts
+                .insert(block.id, source_start.saturating_add(block.rows.start));
+        }
+    }
+
+    pub fn known_start(&self, id: CommandBlockId) -> Option<usize> {
+        self.known_starts.get(&id).copied()
+    }
+
     pub fn expand_all(&mut self) -> bool {
         let changed = !self.collapsed.is_empty();
         self.collapsed.clear();
@@ -55,6 +96,8 @@ impl TerminalCommandBlockState {
         });
         self.collapsed_revisions
             .retain(|id, _| self.collapsed.contains(id));
+        self.known_starts
+            .retain(|id, _| self.notes.contains_key(id) || self.collapsed.contains(id));
         if self.selected.is_some_and(|id| !retained(&id)) {
             self.selected = None;
         }
@@ -120,6 +163,35 @@ mod tests {
         ));
         state.retain(&screen.snapshot().command_blocks);
         assert!(state.collapsed.contains(&id));
+    }
+
+    #[test]
+    fn notes_follow_observed_command_blocks_and_empty_text_removes_them() {
+        let mut screen = TerminalScreen::new(20, 8);
+        screen.advance(
+            b"$ \x1b]133;B\x07run\r\n\x1b]133;C\x07output\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ ",
+        );
+        let snapshot = screen.snapshot();
+        let id = snapshot.command_blocks[0].id;
+        let mut state = TerminalCommandBlockState::default();
+        state.observe_snapshot(&snapshot);
+        state.set_note(id, "  release check  ");
+        let pattern = regex::Regex::new("release").unwrap();
+        assert_eq!(state.matching_notes(&pattern).collect::<Vec<_>>(), vec![id]);
+        assert!(state.apply(CommandBlockAction::Toggle(id), &snapshot.command_blocks, 2));
+        state.expand_all();
+        screen.resize(6, 8);
+        state.retain(&screen.snapshot().command_blocks);
+        assert_eq!(state.note(id), Some("release check"));
+        assert_eq!(
+            state.known_start(id),
+            Some(snapshot.command_blocks[0].rows.start)
+        );
+        state.set_note(id, "   ");
+        assert!(state.note(id).is_none());
+        state.set_note(id, "another note");
+        state.retain(&[]);
+        assert_eq!(state.note(id), Some("another note"));
     }
 
     #[test]

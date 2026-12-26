@@ -954,11 +954,7 @@ impl NyaTermApp {
                     terminal_search_index_for_position(&matches, &occurrences, position);
                 if self.terminal.search.initial_anchor.take().is_some() {
                     let hit = &matches[occurrences[self.terminal.search.active_index].start];
-                    let view = &self.terminal.view.views[&session_id];
-                    let bottom = view.total_rows_for_ui().saturating_sub(view.scroll_offset);
-                    if !(bottom.saturating_sub(view.viewport_rows_for_ui())..bottom)
-                        .contains(&hit.line_index)
-                    {
+                    if !self.terminal_search_hit_visible(hit.line_index) {
                         self.reveal_terminal_absolute_line(hit.line_index, cx);
                     }
                 }
