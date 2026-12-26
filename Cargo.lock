@@ -4280,7 +4280,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=f1aa98c1#f1aa98c1bc84365eeb2ae21a3f94ac1f0c7ddbcd"
+source = "git+https://github.com/nyakang/gpui-kit?rev=8ee8bbb4#8ee8bbb40eabe830a30f48717dddfc0171f04526"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -4322,7 +4322,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=f1aa98c1#f1aa98c1bc84365eeb2ae21a3f94ac1f0c7ddbcd"
+source = "git+https://github.com/nyakang/gpui-kit?rev=8ee8bbb4#8ee8bbb40eabe830a30f48717dddfc0171f04526"
 dependencies = [
  "anyhow",
  "core-text",
@@ -4399,7 +4399,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=f1aa98c1#f1aa98c1bc84365eeb2ae21a3f94ac1f0c7ddbcd"
+source = "git+https://github.com/nyakang/gpui-kit?rev=8ee8bbb4#8ee8bbb40eabe830a30f48717dddfc0171f04526"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -4750,7 +4750,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=f1aa98c1#f1aa98c1bc84365eeb2ae21a3f94ac1f0c7ddbcd"
+source = "git+https://github.com/nyakang/gpui-kit?rev=8ee8bbb4#8ee8bbb40eabe830a30f48717dddfc0171f04526"
 dependencies = [
  "gpui",
  "gpui-base",
@@ -4766,7 +4766,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=f1aa98c1#f1aa98c1bc84365eeb2ae21a3f94ac1f0c7ddbcd"
+source = "git+https://github.com/nyakang/gpui-kit?rev=8ee8bbb4#8ee8bbb40eabe830a30f48717dddfc0171f04526"
 dependencies = [
  "anyhow",
  "gpui",
