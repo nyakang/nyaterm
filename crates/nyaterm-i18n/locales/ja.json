@@ -6854,6 +6854,7 @@
     "unsaved": "未保存の変更",
     "bindingsHelp": "今回の実行で使用する接続、セッション、認証情報を選択してください。",
     "batch": "複数の対象で実行",
+    "batchTarget": "バッチ対象のバインディング",
     "connection": "保存済み接続",
     "session": "開いているセッション",
     "credential": "認証情報",

@@ -6854,6 +6854,7 @@
     "unsaved": "有未保存的修改",
     "bindingsHelp": "为本次运行选择连接、会话和凭据。",
     "batch": "批量运行",
+    "batchTarget": "批量目标绑定",
     "connection": "保存的连接",
     "session": "已打开会话",
     "credential": "凭据",

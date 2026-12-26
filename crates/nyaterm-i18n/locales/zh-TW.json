@@ -6854,6 +6854,7 @@
     "unsaved": "有未儲存的修改",
     "bindingsHelp": "為本次執行選擇連線、工作階段和憑證。",
     "batch": "批次執行",
+    "batchTarget": "批次目標繫結",
     "connection": "已儲存的連線",
     "session": "已開啟工作階段",
     "credential": "憑證",

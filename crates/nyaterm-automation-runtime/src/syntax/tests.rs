@@ -1,5 +1,5 @@
 use crate::syntax::editor::{BUILTINS, SemanticKind, analyze};
-use crate::syntax::{DiagnosticSeverity, compile};
+use crate::syntax::{DiagnosticSeverity, ExprKind, StatementKind, compile};
 
 fn errors(source: &str) -> Vec<crate::syntax::Diagnostic> {
     match compile(source) {
@@ -30,6 +30,28 @@ fn invalid_literal_parameters_fail_before_a_program_can_be_started() {
                 .any(|diagnostic| diagnostic.message.contains("already sent"))
         );
     }
+}
+
+#[test]
+fn static_wait_patterns_are_compiled_into_the_program() {
+    let program = compile(
+        r#"let s=attach("target");wait_regex(s,r"ready(\d+)");wait_any(s,[text("ok"),regex(r"done")]);"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        &program.statements[1].kind,
+        StatementKind::Expression(crate::syntax::Expr {
+            kind: ExprKind::Call(_, _, Some(_)),
+            ..
+        })
+    ));
+    assert!(matches!(
+        &program.statements[2].kind,
+        StatementKind::Expression(crate::syntax::Expr {
+            kind: ExprKind::Call(_, _, Some(_)),
+            ..
+        })
+    ));
 }
 
 #[test]
