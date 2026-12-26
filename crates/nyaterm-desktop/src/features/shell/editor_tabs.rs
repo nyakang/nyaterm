@@ -780,7 +780,7 @@ mod tests {
                 }
                 id
             });
-            let (_, cx) = cx.add_window_view(|window, cx| {
+            let (_, ref mut cx) = cx.add_window_view(|window, cx| {
                 let host = cx.new(|cx| {
                     cx.observe(&app, |_, _, cx| cx.notify()).detach();
                     EditorCloseHost {

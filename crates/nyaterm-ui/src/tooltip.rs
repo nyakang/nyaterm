@@ -75,7 +75,7 @@ mod tests {
             );
         });
 
-        let (_, cx) = cx.add_window_view(|_, _| EmptyView);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| EmptyView);
         cx.update(|window, cx| {
             let tooltip = NyaTooltip::new("安全认证")
                 .build(window, cx)
@@ -116,7 +116,7 @@ mod tests {
 
     #[gpui::test]
     fn compact_tooltip_tightens_margin_and_text_size(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, _| EmptyView);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| EmptyView);
         cx.update(|window, cx| {
             let tooltip = NyaTooltip::new("关闭发送标签页")
                 .compact()

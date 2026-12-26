@@ -1047,7 +1047,7 @@ mod regression_tests {
         app.update(&mut cx, |app, cx| {
             app.enter_terminal_local_mode("a".into(), cx)
         });
-        let vcx = session_focus_test_window(&mut cx, &app);
+        let vcx = &mut session_focus_test_window(&mut cx, &app);
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 app.replace_and_mark_text_in_range(None, "中文", None, window, cx);

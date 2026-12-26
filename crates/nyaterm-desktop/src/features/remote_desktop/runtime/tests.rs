@@ -157,7 +157,7 @@ fn saved_rdp_retry_keeps_the_password_entered_in_its_prompt() {
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
     app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
-    let (_, cx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|_| EmptyView);
         nya_root(view, window, cx)
     });
@@ -338,7 +338,7 @@ fn fit_window_rdp_config(name: &str) -> nyaterm_remote_desktop::RdpSessionConfig
 fn a_drawn_connecting_tab_hands_its_panel_to_the_connect() {
     use gpui::{
         AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-        TestAppContext, VisualTestContext, Window, div, px,
+        TestAppContext, Window, div, px,
     };
     use nyaterm_core::test_support::TestTempDir;
 
@@ -389,11 +389,10 @@ fn a_drawn_connecting_tab_hands_its_panel_to_the_connect() {
     });
 
     let host_app = app.clone();
-    let (_host, vcx) = cx.add_window_view(move |_, _| PanelHost {
+    let (_host, ref mut vcx) = cx.add_window_view(move |_, _| PanelHost {
         app: host_app,
         session_id: session_id.to_string(),
     });
-    let vcx: &mut VisualTestContext = vcx;
     for _ in 0..2 {
         vcx.run_until_parked();
         vcx.update(|window, cx| {
@@ -545,7 +544,7 @@ fn vnc_auth_retry_without_password_opens_and_cancels_dialog_without_leasing_root
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "vnc-retry");
     app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
-    let (_, cx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|_| EmptyView);
         nya_root(view, window, cx)
     });
@@ -672,7 +671,7 @@ fn vnc_authentication_failure_prompts_for_a_missing_password() {
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "vnc-auth");
     app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
-    let (_, cx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|_| EmptyView);
         nya_root(view, window, cx)
     });
@@ -769,7 +768,7 @@ fn assert_vnc_authentication_failure_reports_the_error(password: Option<&str>, s
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "vnc-rejected");
     app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
-    let (_, cx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|_| EmptyView);
         nya_root(view, window, cx)
     });
@@ -1336,7 +1335,7 @@ fn native_outcomes_release_startup_restore_after_periodic_maintenance() {
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, root.path(), "local");
         app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             let view = cx.new(|_| gpui::EmptyView);
             nya_root(view, window, cx)
         });
@@ -1471,7 +1470,7 @@ fn delayed_reset_keeps_an_already_uploaded_remote_surface() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "remote");
-    let (_, cx) = cx.add_window_view(|_, _| gpui::EmptyView);
+    let (_, ref mut cx) = cx.add_window_view(|_, _| gpui::EmptyView);
     cx.update(|window, cx| {
         app.update(cx, |app, _| {
             app.remote_desktop.insert_connecting("remote".into());
@@ -1513,7 +1512,7 @@ fn returning_from_ssh_to_vnc_wakes_restoration_without_protocol_events() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_ssh_session(&mut cx, root.path(), "ssh");
-    let (_, cx) = cx.add_window_view(|_, _| gpui::EmptyView);
+    let (_, ref mut cx) = cx.add_window_view(|_, _| gpui::EmptyView);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             let mut metadata = app.session.metadata("ssh").unwrap().clone();
@@ -1587,7 +1586,7 @@ fn texture_failure_isolated_and_inactive_framebuffer_can_rebuild() {
             gpui::div()
         }
     }
-    let (_, cx) = cx.add_window_view(|_, _| EmptyView);
+    let (_, ref mut cx) = cx.add_window_view(|_, _| EmptyView);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.remote_desktop.insert_connecting("healthy".into());
@@ -1668,7 +1667,7 @@ fn hidden_window_defers_prepared_remote_desktop_uploads() {
             gpui::div()
         }
     }
-    let (_, cx) = cx.add_window_view(|_, _| EmptyView);
+    let (_, ref mut cx) = cx.add_window_view(|_, _| EmptyView);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.remote_desktop.insert_connecting("remote".into());
@@ -1730,7 +1729,7 @@ fn hidden_window_does_not_create_remote_desktop_textures() {
             gpui::div()
         }
     }
-    let (_, cx) = cx.add_window_view(|_, _| EmptyView);
+    let (_, ref mut cx) = cx.add_window_view(|_, _| EmptyView);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.remote_desktop.insert_connecting("remote".into());

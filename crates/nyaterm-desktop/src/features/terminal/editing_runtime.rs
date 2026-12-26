@@ -1213,7 +1213,7 @@ mod tests {
             app.commit_smart_input_selection(cx);
             assert!(app.smart_cursor_selected_input_range().is_some());
         });
-        let (_, vcx) = cx.add_window_view(|_, _| InputHost);
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| InputHost);
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 let mut settings = app.settings.summary().clone();

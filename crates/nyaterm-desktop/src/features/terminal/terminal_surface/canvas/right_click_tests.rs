@@ -144,7 +144,7 @@ fn right_click(
         settings.terminal_show_multi_line_paste_dialog = true;
         app.settings.replace_summary(settings);
     });
-    let (_, vcx) = cx.add_window_view({
+    let (_, ref mut vcx) = cx.add_window_view({
         let app = app.clone();
         let session_id = info.id.clone();
         move |window, cx| {

@@ -231,7 +231,7 @@ fn adb_screen_button_uses_runtime_policy_and_focuses_screen_for_the_target_devic
             },
         );
     });
-    let vcx = session_focus_test_window(&mut cx, &app);
+    let vcx = &mut session_focus_test_window(&mut cx, &app);
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             assert!(app.android_screen_button_available("shell"));
@@ -395,7 +395,7 @@ fn unchanged_tracker_revision_does_not_hide_a_binding_invalidated_by_another_win
         assert!(!app.session.metadata("fixture").unwrap().disconnected);
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(250));
+    cx.advance_clock(Duration::from_millis(250));
     cx.run_until_parked();
     app.update(&mut cx, |app, _| {
         assert!(app.session.metadata("fixture").unwrap().disconnected);
@@ -526,7 +526,7 @@ fn android_split_screens_have_distinct_focus_and_release_only_the_blurred_screen
         assert!(app.android.screens["first"].focus != app.android.screens["second"].focus);
     });
     let host_app = app.clone();
-    let (_, window) = cx.add_window_view(move |_, _| Host(host_app));
+    let (_, ref mut window) = cx.add_window_view(move |_, _| Host(host_app));
     window.update(|window, cx| {
         window.activate_window();
         let _ = window.draw(cx);
@@ -632,7 +632,7 @@ fn temporary_adb_retries_the_same_device_without_a_saved_connection() {
     let mut cx = gpui::TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "existing");
-    let window = session_focus_test_window(&mut cx, &app);
+    let window = &mut session_focus_test_window(&mut cx, &app);
     let key = window.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.set_temporary_link_protocol(TemporaryLinkProtocol::Adb, cx);
@@ -650,7 +650,7 @@ fn temporary_adb_retries_the_same_device_without_a_saved_connection() {
         })
     });
     wait_for_android_bind(&app, &mut cx);
-    let window = session_focus_test_window(&mut cx, &app);
+    let window = &mut session_focus_test_window(&mut cx, &app);
     window.update(|window, cx| {
         app.update(cx, |app, cx| {
             assert!(!app.android_discovery_needed());
@@ -724,7 +724,7 @@ fn android_bind_failure_stays_in_its_workspace_tab_and_retries_the_same_view() {
             assert_eq!(app.session_strip_tabs(&None).len(), 2);
             assert!(app.android.views.is_empty());
         });
-        let window = session_focus_test_window(&mut cx, &app);
+        let window = &mut session_focus_test_window(&mut cx, &app);
         window.update(|window, cx| {
             app.update(cx, |app, cx| {
                 app.retry_failed_session_start(request.clone(), window, cx);
@@ -1057,8 +1057,7 @@ fn android_clock_stops_when_no_consumers_remain() {
     let app = app_with_visible_local_session(&mut cx, root.path(), "fixture");
     app.update(&mut cx, |app, cx| app.ensure_android_clock(cx));
     cx.run_until_parked();
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(250));
+    cx.advance_clock(std::time::Duration::from_millis(250));
     cx.run_until_parked();
     app.update(&mut cx, |app, _| assert!(app.android.clock.is_none()));
 }

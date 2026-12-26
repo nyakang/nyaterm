@@ -431,7 +431,7 @@ mod tests {
             app.settings.replace_summary(settings);
             id
         });
-        let (_, vcx) = cx.add_window_view({
+        let (_, ref mut vcx) = cx.add_window_view({
             let app = app.clone();
             move |window, cx| {
                 let host = cx.new(|_| Host { app });

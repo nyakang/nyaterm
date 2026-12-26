@@ -206,8 +206,7 @@ mod tests {
         });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         let loaded = loop {
-            cx.executor()
-                .advance_clock(std::time::Duration::from_millis(60));
+            cx.advance_clock(std::time::Duration::from_millis(60));
             cx.run_until_parked();
             let loaded = cx.update_entity(&app, |app, cx| {
                 app.host_tool_panels
@@ -254,8 +253,7 @@ mod tests {
         });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let loaded = loop {
-            cx.executor()
-                .advance_clock(std::time::Duration::from_millis(60));
+            cx.advance_clock(std::time::Duration::from_millis(60));
             cx.run_until_parked();
             let loaded = cx.update_entity(&app, |app, cx| {
                 app.host_tool_panels

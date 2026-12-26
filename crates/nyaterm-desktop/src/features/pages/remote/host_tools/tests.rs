@@ -2,6 +2,7 @@ use super::{HostToolKind, HostToolsPanel};
 use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
 use crate::features::NyaTermApp;
 use crate::features::remote::remote_runtime::host_tools::host_tool_nav_item;
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use nyaterm_core::{AppRuntime, RuntimeMode, uuid};
 use nyaterm_host_tools_gpui::test_support::{
@@ -111,7 +112,7 @@ fn unopened_host_tools_and_showing_their_entries_submit_no_reads() {
             });
         }
     });
-    cx.executor().advance_clock(Duration::from_secs(120));
+    cx.advance_clock(Duration::from_secs(120));
     cx.run_until_parked();
     assert_eq!(executor.calls(), 0);
     cx.update_entity(&panel, |panel, _| assert!(!panel.is_polling()));
@@ -211,7 +212,7 @@ fn closing_a_host_tool_cancels_reads_and_does_not_submit_more_after_completion()
     });
     gate.release_ports(99);
     wait_for(&mut cx, &panel, |panel| !has_pending_reads(panel));
-    cx.executor().advance_clock(Duration::from_secs(120));
+    cx.advance_clock(Duration::from_secs(120));
     cx.run_until_parked();
     assert_eq!(executor.calls(), 1);
     cx.update_entity(&panel, |panel, _| assert!(cancellation_count(panel) == 0));
@@ -240,7 +241,7 @@ fn confirming_an_old_host_dialog_cannot_submit_ports_or_process_operations() {
             app.sync_component_theme(cx);
             app.remote_ops.set_process_status("original host status");
         });
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             let view = cx.new(|_| DialogHost);
             nya_root(view, window, cx)
         });

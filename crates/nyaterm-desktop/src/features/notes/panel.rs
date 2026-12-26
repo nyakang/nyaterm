@@ -643,7 +643,7 @@ mod tests {
         cx.update(|window, cx| {
             _ = window.draw(cx);
         });
-        cx.executor().advance_clock(Duration::from_millis(400));
+        cx.advance_clock(Duration::from_millis(400));
         cx.run_until_parked();
         cx.update(|window, cx| {
             _ = window.draw(cx);
@@ -811,8 +811,7 @@ mod tests {
         });
 
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, _| NotesHost { app: host_app });
-        let cx: &mut VisualTestContext = cx;
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| NotesHost { app: host_app });
         draw(&app, cx);
 
         cx.update(|_, cx| {
@@ -853,11 +852,10 @@ mod tests {
         });
 
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| NotesHost { app: host_app });
             nyaterm_ui::nya_root(host, window, cx)
         });
-        let cx: &mut VisualTestContext = cx;
         draw(&app, cx);
 
         open_note_delete_dialog(cx);

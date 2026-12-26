@@ -48,14 +48,11 @@ impl IdentityCache {
                 return Ok(catalog.identities.clone());
             }
         }
-        let identities = match remote_metadata::list_remote_identities(
+        let identities = remote_metadata::list_remote_identities(
             &service.config,
             service.multiplex.clone(),
             database,
-        ) {
-            Ok(identities) => identities,
-            Err(error) => return Err(error),
-        };
+        )?;
         let mut catalogs = self
             .catalogs
             .lock()

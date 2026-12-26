@@ -11,11 +11,8 @@ pub(crate) use nyaterm_core::test_support::TestTempDir as TestConfigDir;
 
 /// Runs GPUI's test cleanup when a plain Rust test leaves its context's scope.
 ///
-/// `add_window_view` and `add_empty_window` retain visual contexts until `quit`.
-/// Dropping the original `TestAppContext` alone leaves those contexts, windows,
-/// entities and their workers alive. Unlike `#[gpui::test]`, `#[test]` does not
-/// call `quit` for us. Keep this guard in the owning scope, including when the
-/// context variable is shadowed by a borrowed visual context.
+/// Plain Rust tests must process the platform quit request themselves, even
+/// when the test panics or shadows the original context with a visual context.
 #[must_use = "keep the cleanup guard alive until the test context is no longer used"]
 pub(crate) struct TestAppCleanup {
     cx: gpui::TestAppContext,
@@ -30,6 +27,7 @@ impl TestAppCleanup {
 impl Drop for TestAppCleanup {
     fn drop(&mut self) {
         self.cx.quit();
+        self.cx.run_until_parked();
     }
 }
 
@@ -363,11 +361,17 @@ mod gpui_cleanup_tests {
             let mut cx = TestAppContext::single();
             let _test_app_cleanup = TestAppCleanup::new(&cx);
             let quit_called = Rc::clone(&quit_called);
-            cx.on_quit(move || quit_called.set(true));
+            cx.update(|app| {
+                app.on_app_quit(move |_| {
+                    quit_called.set(true);
+                    async {}
+                })
+                .detach();
+            });
             cx.add_empty_window();
             for _ in 0..2 {
                 let released = Rc::clone(&released);
-                let (_, cx) = cx.add_window_view(move |_, _| WindowProbe { released });
+                let (_, ref mut cx) = cx.add_window_view(move |_, _| WindowProbe { released });
                 cx.run_until_parked();
             }
             assert_eq!(released.get(), 0);

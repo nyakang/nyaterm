@@ -71,8 +71,7 @@ fn scope_copies_only_its_members_and_keeps_document_order(cx: &mut TestAppContex
             scope,
         }
     });
-    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
-    let vcx: &mut VisualTestContext = vcx;
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
     draw(vcx);
     vcx.update(|window, cx| {
         let view = fixture.read(cx);
@@ -125,8 +124,7 @@ fn mouse_drag_selects_across_surfaces_and_keyboard_copy_keeps_literal_whitespace
             scope,
         }
     });
-    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
-    let vcx: &mut VisualTestContext = vcx;
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
     draw(vcx);
     let first = vcx.debug_bounds("first-text").unwrap();
     let second = vcx.debug_bounds("second-text").unwrap();
@@ -203,8 +201,7 @@ fn dragging_across_virtual_rows_preserves_endpoints_and_copies_unmounted_middle_
             scroll,
         }
     });
-    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
-    let vcx: &mut VisualTestContext = vcx;
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
     draw(vcx);
     let first = vcx.debug_bounds("virtual-text-0").unwrap();
     let next = vcx.debug_bounds("virtual-text-1").unwrap();
@@ -323,8 +320,7 @@ fn prehighlighted_commands_remain_selectable_across_repeated_draws(cx: &mut Test
         scope.replace_members(states.to_vec());
         CodeFixture { states, scope }
     });
-    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
-    let vcx: &mut VisualTestContext = vcx;
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
     draw(vcx);
     let first = vcx.debug_bounds("selectable-code-0").unwrap();
     let last = vcx.debug_bounds("selectable-code-1").unwrap();
@@ -386,8 +382,7 @@ fn transcript_copy_delegates_to_focused_inputs_and_select_all_reaches_text(
         let input = cx.new(|cx| crate::NyaInputState::new(cx, "question input"));
         InputTextFixture { text, scope, input }
     });
-    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
-    let vcx: &mut VisualTestContext = vcx;
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
     draw(vcx);
     vcx.update(|window, cx| fixture.read(cx).text.clone().focus(window, cx));
     vcx.simulate_keystrokes("secondary-a secondary-c");
@@ -435,8 +430,7 @@ fn streaming_tail_selection_copies_original_range_and_outside_click_clears_highl
             scope,
         }
     });
-    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
-    let vcx: &mut VisualTestContext = vcx;
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
     draw(vcx);
     let bounds = vcx.debug_bounds("first-text").unwrap();
     let start = gpui::point(bounds.left(), bounds.top() + px(6.));
@@ -485,8 +479,7 @@ fn streamed_literal_fence_growth_preserves_the_selected_payload(cx: &mut TestApp
             scope,
         }
     });
-    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
-    let vcx: &mut VisualTestContext = vcx;
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
     draw(vcx);
     let bounds = vcx.debug_bounds("second-text").unwrap();
     let start = gpui::point(bounds.left(), bounds.top() + px(6.));
@@ -571,8 +564,7 @@ fn clicking_context_copy_preserves_streamed_selection(cx: &mut TestAppContext) {
         scope.replace_members(vec![state.clone()]);
         MenuTextFixture { state, scope }
     });
-    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
-    let vcx: &mut VisualTestContext = vcx;
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
     draw(vcx);
     vcx.update(|window, cx| {
         let state = fixture.read(cx).state.clone();
@@ -711,8 +703,7 @@ fn selectable_code_clamps_wrapped_lines_and_preserves_the_complete_source(cx: &m
     cx.update(gpui_kit::init);
     let source = "printf '%s' 中文😀 ".repeat(40);
     let fixture = cx.new(|cx| ClampedCodeFixture::new(&source, cx));
-    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
-    let vcx: &mut VisualTestContext = vcx;
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
     draw(vcx);
     let collapsed = vcx.debug_bounds("clamped-code").unwrap();
     assert!(collapsed.size.height <= px(6. * 18. + 1.));
@@ -745,8 +736,7 @@ fn code_clamp_changes_invalidate_layout_without_reparsing_or_selection_notificat
     cx.update(gpui_kit::init);
     let source = "word ".repeat(40);
     let fixture = cx.new(|cx| ClampedCodeFixture::new(&source, cx));
-    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
-    let vcx: &mut VisualTestContext = vcx;
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
     draw(vcx);
     let before = vcx.update(|_, cx| {
         let view = fixture.read(cx);

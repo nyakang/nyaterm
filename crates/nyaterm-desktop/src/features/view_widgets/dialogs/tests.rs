@@ -25,7 +25,7 @@ fn async_form_waits_for_save_rejects_duplicates_and_closes_on_success() {
     let app = app_with_visible_local_session(&mut cx, root.path(), "async-form");
     app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
     let host = cx.new(|_| Host);
-    let (_, cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
     let input = cx.new(|cx| NyaInputState::new(cx, "draft"));
     let completion = Rc::new(RefCell::new(None::<FormSaveCompletion>));
     let calls = Rc::new(Cell::new(0));
@@ -93,7 +93,7 @@ fn confirmation_default_focus_selects_the_requested_action_without_changing_canc
     let app = app_with_visible_local_session(&mut cx, root.path(), "confirmation-focus");
     app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
     let host = cx.new(|_| Host);
-    let (_, cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
     cx.update(|_, cx| cx.set_reduce_motion(true));
     let confirmed = Rc::new(Cell::new(0));
     let cancelled = Rc::new(Cell::new(0));

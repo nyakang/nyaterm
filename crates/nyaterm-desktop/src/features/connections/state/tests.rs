@@ -2019,7 +2019,7 @@ fn connection_path_pickers_update_existing_inputs_and_preserve_them_on_cancel() 
         let selected = PathBuf::from("C:\\selected path");
         for response in [Some(vec![selected.clone()]), None] {
             cx.update_entity(&app, prompt);
-            cx.simulate_path_prompt_response(|options| {
+            cx.platform().simulate_path_prompt_response(|options| {
                 assert_eq!(options.directories, directories);
                 assert_eq!(options.files, !directories);
                 assert!(!options.multiple);

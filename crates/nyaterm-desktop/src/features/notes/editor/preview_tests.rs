@@ -41,7 +41,7 @@ fn markdown_preview_follows_edits_and_survives_note_view_mode_changes() {
         extra: Default::default(),
     };
     let mut editor = None;
-    let (_, vcx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|cx| {
             NoteEditor::new(
                 app.clone(),
@@ -167,7 +167,7 @@ fn note_moves_between_workspace_and_window_without_replacing_editor_state() {
         extra: Default::default(),
     };
     let mut view = None;
-    let (_, vcx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| {
         let editor = cx.new(|cx| {
             NoteEditor::new(
                 app.clone(),
@@ -261,7 +261,7 @@ fn render_runbook_note_in_full_workspace_and_window() {
         app.shell.complete_terminal_windows_restore();
         app.reconcile_terminal_windows();
     });
-    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(app.clone(), window, cx));
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| nya_root(app.clone(), window, cx));
     let handle = vcx.update(|window, _| window.window_handle().downcast().unwrap());
     app.update(vcx, |app, _| app.shell.remember_main_window(handle));
     let source = "# test\n\n```bash\npwd\nls -la\ndocker ps\n```";
@@ -389,7 +389,7 @@ fn cancelling_conflicted_note_batch_close_keeps_all_tabs() {
         extra: Default::default(),
     };
     let mut editor = None;
-    let (_, vcx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|cx| {
             NoteEditor::new(
                 app.clone(),
@@ -454,7 +454,7 @@ fn clean_deleted_note_tab_closes_and_clears_close_transaction() {
         extra: Default::default(),
     };
     let mut editor = None;
-    let (_, vcx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|cx| {
             NoteEditor::new(
                 app.clone(),
@@ -516,7 +516,7 @@ fn deleted_note_with_unsaved_edits_cancels_without_native_window() {
         extra: Default::default(),
     };
     let mut editor = None;
-    let (_, vcx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|cx| {
             NoteEditor::new(
                 app.clone(),
@@ -581,7 +581,7 @@ fn marking_deleted_document_stops_autosave_and_disables_title() {
         extra: Default::default(),
     };
     let mut editor = None;
-    let (_, vcx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut vcx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|cx| {
             NoteEditor::new(
                 app.clone(),

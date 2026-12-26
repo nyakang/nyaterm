@@ -121,7 +121,7 @@ fn title_buttons_and_interactive_children_do_not_arm_window_drag(cx: &mut TestAp
     let clicks = Rc::new(RefCell::new(0));
     let fixture_events = events.clone();
     let fixture_clicks = clicks.clone();
-    let (_, cx) = cx.add_window_view(|_, _| DragFixture {
+    let (_, ref mut cx) = cx.add_window_view(|_, _| DragFixture {
         events: fixture_events,
         clicks: fixture_clicks,
     });
@@ -170,7 +170,7 @@ impl Render for NativeControlsFixture {
 fn native_maximize_reaches_windows_and_application_controls_dispatch_once(cx: &mut TestAppContext) {
     let clicks = Rc::new(RefCell::new([0; 3]));
     let log = clicks.clone();
-    let (_, cx) = cx.add_window_view(|_, _| NativeControlsFixture { clicks: log });
+    let (_, ref mut cx) = cx.add_window_view(|_, _| NativeControlsFixture { clicks: log });
     draw(cx);
     for (index, x) in [23., 69., 115.].into_iter().enumerate() {
         press(cx, x, 1);
@@ -195,12 +195,12 @@ fn drag_state_is_isolated_between_windows_and_releases_outside(cx: &mut TestAppC
     let second_events = Rc::new(RefCell::new(Vec::new()));
     let first_log = first_events.clone();
     let second_log = second_events.clone();
-    let (_, first) = cx.add_window_view(|_, _| DragFixture {
+    let (_, ref mut first) = cx.add_window_view(|_, _| DragFixture {
         events: first_log,
         clicks: Rc::new(RefCell::new(0)),
     });
     let mut first = first.clone();
-    let (_, second) = cx.add_window_view(|_, _| DragFixture {
+    let (_, ref mut second) = cx.add_window_view(|_, _| DragFixture {
         events: second_log,
         clicks: Rc::new(RefCell::new(0)),
     });
@@ -245,7 +245,7 @@ fn drag_state_is_isolated_between_windows_and_releases_outside(cx: &mut TestAppC
 fn title_region_emits_one_move_and_no_double_click_after_dragging(cx: &mut TestAppContext) {
     let events = Rc::new(RefCell::new(Vec::new()));
     let log = events.clone();
-    let (_, cx) = cx.add_window_view(|_, _| DragFixture {
+    let (_, ref mut cx) = cx.add_window_view(|_, _| DragFixture {
         events: log,
         clicks: Rc::new(RefCell::new(0)),
     });
@@ -285,7 +285,7 @@ fn title_region_emits_one_move_and_no_double_click_after_dragging(cx: &mut TestA
 fn pointer_cancel_disarms_drag_and_double_click_dispatches_once(cx: &mut TestAppContext) {
     let events = Rc::new(RefCell::new(Vec::new()));
     let log = events.clone();
-    let (_, cx) = cx.add_window_view(|_, _| DragFixture {
+    let (_, ref mut cx) = cx.add_window_view(|_, _| DragFixture {
         events: log,
         clicks: Rc::new(RefCell::new(0)),
     });
@@ -396,7 +396,7 @@ fn title_input_keeps_focus_and_menu_opens_without_arming_drag(cx: &mut TestAppCo
     let log = events.clone();
     let menu_opens = Rc::new(RefCell::new(0));
     let fixture_opens = menu_opens.clone();
-    let (_, cx) = cx.add_window_view(|window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(|window, cx| {
         let content = cx.new(|_| InteractiveFixture {
             input: fixture_input,
             events: log,
@@ -462,8 +462,7 @@ fn child_window_controls_dispatch_clicks(cx: &mut TestAppContext) {
     let fixture = ChildControlsFixture {
         clicks: clicks.clone(),
     };
-    let (_, cx) = cx.add_window_view(|_, _| fixture);
-    let cx: &mut VisualTestContext = cx;
+    let (_, ref mut cx) = cx.add_window_view(|_, _| fixture);
     draw(cx);
 
     for (index, x) in [px(23.), px(69.), px(115.)].into_iter().enumerate() {
@@ -516,12 +515,12 @@ fn whole_child_headers_keep_layout_and_window_specific_close_and_zoom(cx: &mut T
     let first_zoom = Rc::new(RefCell::new(0));
     let second_close = Rc::new(RefCell::new(0));
     let second_zoom = Rc::new(RefCell::new(0));
-    let (_, first) = cx.add_window_view(|_, _| HeaderFixture {
+    let (_, ref mut first) = cx.add_window_view(|_, _| HeaderFixture {
         close: first_close.clone(),
         zoom: first_zoom.clone(),
     });
     let mut first = first.clone();
-    let (_, second) = cx.add_window_view(|_, _| HeaderFixture {
+    let (_, ref mut second) = cx.add_window_view(|_, _| HeaderFixture {
         close: second_close.clone(),
         zoom: second_zoom.clone(),
     });

@@ -263,7 +263,7 @@ mod tests {
             app.security.replace_catalog(keys, vec![], vec![], vec![]);
         });
         let fixture = cx.new(|_| Panel(app.clone()));
-        let (_, cx) =
+        let (_, ref mut cx) =
             cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture, window, cx));
         draw(cx);
         cx.update(|window, cx| window.focus(&app.read(cx).security.panel_focus.clone(), cx));

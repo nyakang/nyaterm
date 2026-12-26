@@ -1432,6 +1432,8 @@ mod tests {
     use crate::models::{ActivityBarZone, NavItem};
     use futures::StreamExt as _;
     use futures::executor::block_on;
+    use gpui::TestBackgroundExecutorExt as _;
+    use gpui::TestForegroundExecutorExt as _;
     use gpui::{AppContext, TestAppContext};
     use nyaterm_core::plugins::native::NativeComponentId;
     use nyaterm_core::runtime::{AppRuntime, RuntimeMode};
@@ -1560,7 +1562,7 @@ mod tests {
         .unwrap();
         let panel = cx.new(|cx| PluginPanel::new(app.downgrade(), process.clone(), cx));
         let panel_view = panel.clone();
-        let (_, vcx) =
+        let (_, ref mut vcx) =
             cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(panel_view, window, cx));
         vcx.update_entity(&app, |app, cx| {
             app.plugins.panel = panel.clone();

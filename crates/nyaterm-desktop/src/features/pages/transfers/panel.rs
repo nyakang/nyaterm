@@ -313,6 +313,7 @@ mod tests {
     use crate::features::NyaTermApp;
     use crate::models::NavItem;
     use crate::test_support::TestConfigDir;
+    use gpui::TestBackgroundExecutorExt as _;
     use gpui::{
         AppContext as _, ClickEvent, Entity, IntoElement, Modifiers, MouseButton, MouseClickEvent,
         MouseDownEvent, MouseUpEvent, ParentElement as _, Render, Styled as _, TestAppContext,
@@ -439,10 +440,7 @@ mod tests {
         }
     }
 
-    fn hosted<'a>(
-        cx: &'a mut TestAppContext,
-        root: &Path,
-    ) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+    fn hosted(cx: &mut TestAppContext, root: &Path) -> (Entity<NyaTermApp>, VisualTestContext) {
         let app = app(cx, root);
         host_app(cx, app)
     }
@@ -450,18 +448,17 @@ mod tests {
     fn host_app(
         cx: &mut TestAppContext,
         app: Entity<NyaTermApp>,
-    ) -> (Entity<NyaTermApp>, &mut VisualTestContext) {
+    ) -> (Entity<NyaTermApp>, VisualTestContext) {
         cx.update_entity(&app, |app, cx| {
             app.sync_component_theme(cx);
             app.open_or_toggle_panel(NavItem::Transfers, cx);
             app.flush_transfer_panel_snapshot(cx);
         });
         let host_app = app.clone();
-        let (_, vcx) = cx.add_window_view(move |window, cx| {
+        let (_, mut vcx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| AppHost { app: host_app });
             nyaterm_ui::nya_root(host, window, cx)
         });
-        let vcx: &mut VisualTestContext = vcx;
         vcx.update(|window, _| window.activate_window());
         vcx.run_until_parked();
         for _ in 0..3 {
@@ -474,11 +471,11 @@ mod tests {
         (app, vcx)
     }
 
-    fn hosted_file_browser<'a>(
-        cx: &'a mut TestAppContext,
+    fn hosted_file_browser(
+        cx: &mut TestAppContext,
         root: &Path,
-    ) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
-        let (app, vcx) = hosted(cx, root);
+    ) -> (Entity<NyaTermApp>, VisualTestContext) {
+        let (app, mut vcx) = hosted(cx, root);
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 app.session.register_session_metadata(
@@ -529,7 +526,7 @@ mod tests {
         let dir = TestConfigDir::new("nyaterm-middle-click-path");
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, dir.path());
         let manager = vcx.update(|_, cx| app.read(cx).session.manager_handle());
         // Read a single line as data so the fixture never evaluates terminal input.
         let open = |name: &str| {
@@ -659,7 +656,7 @@ mod tests {
                 let test_dir = TestConfigDir::new("nyaterm-file-selection");
                 let mut cx = TestAppContext::single();
                 let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-                let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+                let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
                 let entries: Vec<_> = (0..4)
                     .map(super::super::tests_support::browser_entry)
                     .collect();
@@ -848,7 +845,7 @@ mod tests {
             let test_dir = TestConfigDir::new("nyaterm-file-drag");
             let mut cx = TestAppContext::single();
             let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-            let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+            let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
             let entries: Vec<_> = (0..3)
                 .map(super::super::tests_support::browser_entry)
                 .collect();
@@ -982,7 +979,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-tree-file-drag");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let mut entries: Vec<_> = (0..2)
             .map(super::super::tests_support::browser_entry)
             .collect();
@@ -1072,7 +1069,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-tree-position");
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let root = file_browser_root(
             FileBrowserBackendKind::Local,
             &test_dir.path().display().to_string(),
@@ -1145,7 +1142,7 @@ mod tests {
             Some(row_bounds),
             "hover must not move or resize a row"
         );
-        vcx.executor().advance_clock(Duration::from_secs(1));
+        vcx.advance_clock(Duration::from_secs(1));
         vcx.run_until_parked();
         draw_path_fixture(vcx);
         let details = vcx
@@ -1154,7 +1151,7 @@ mod tests {
         assert_eq!(details.size.width, px(208.));
         let cwd_marker = vcx.debug_bounds(marker).unwrap();
         vcx.simulate_mouse_move(cwd_marker.center(), None, Modifiers::none());
-        vcx.executor().advance_clock(Duration::from_secs(1));
+        vcx.advance_clock(Duration::from_secs(1));
         vcx.run_until_parked();
         draw_path_fixture(vcx);
         assert!(
@@ -1162,7 +1159,7 @@ mod tests {
             "status tooltips must not also open file details"
         );
         vcx.simulate_mouse_move(row_bounds.center(), None, Modifiers::none());
-        vcx.executor().advance_clock(Duration::from_millis(800));
+        vcx.advance_clock(Duration::from_millis(800));
         vcx.run_until_parked();
         draw_path_fixture(vcx);
         assert!(vcx.debug_bounds("transfer-tree-details").is_some());
@@ -1237,7 +1234,7 @@ mod tests {
             let test_dir = TestConfigDir::new("nyaterm-tree-translated-cwd");
             let mut cx = TestAppContext::single();
             let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-            let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+            let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
             let current_key = vcx.update(|_, cx| {
                 app.update(cx, |app, cx| {
                     let mut settings = app.settings.summary().clone();
@@ -1316,7 +1313,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         cx.executor().allow_parking();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let button = vcx.debug_bounds("transfer-browser-path-edit").unwrap();
         vcx.simulate_click(button.center(), Modifiers::none());
         draw_path_fixture(vcx);
@@ -1325,7 +1322,7 @@ mod tests {
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
                 draw_path_fixture(vcx);
-                vcx.executor().advance_clock(Duration::from_millis(20));
+                vcx.advance_clock(Duration::from_millis(20));
                 if vcx.update(|_, cx| {
                     let completion = &app.read(cx).transfer.browser_view().completion.presentation;
                     completion.status == CompletionStatus::Ready
@@ -1386,7 +1383,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-path-edit");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let button = vcx
             .debug_bounds("transfer-browser-path-edit")
             .expect("edit button");
@@ -1461,7 +1458,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-path-shortcut");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         for mode in [
             nyaterm_core::TransferBrowserViewMode::List,
             nyaterm_core::TransferBrowserViewMode::Tree,
@@ -1521,7 +1518,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-path-empty");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let display = vcx
             .debug_bounds("transfer-browser-path-display")
             .expect("path display");
@@ -1547,7 +1544,7 @@ mod tests {
         std::fs::create_dir_all(test_dir.path()).unwrap();
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let open_editor = |vcx: &mut VisualTestContext| {
             let button = vcx
                 .debug_bounds("transfer-browser-path-edit")
@@ -1667,7 +1664,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-favorites-width");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         for (path, viewport_width) in [
             (None, 1000.),
             (Some("/short".to_string()), 1000.),
@@ -1722,7 +1719,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-file-hover-position");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
                 app.transfer.replace_browser_entries_for_test(vec![
@@ -1737,7 +1734,7 @@ mod tests {
             .unwrap();
         let pointer = gpui::point(row.left() + px(80.), row.center().y);
         vcx.simulate_mouse_move(pointer, None, Modifiers::none());
-        vcx.executor().advance_clock(Duration::from_millis(800));
+        vcx.advance_clock(Duration::from_millis(800));
         vcx.run_until_parked();
         draw_path_fixture(vcx);
         let details = vcx
@@ -1769,7 +1766,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-favorites-actions");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         show_favorites_menu(vcx, &app, 20., 100.);
         assert_eq!(
             vcx.debug_bounds("transfer-browser-favorites-menu")
@@ -1855,7 +1852,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-favorites-tree-focus");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
                 let mut settings = app.settings.summary().clone();
@@ -1887,7 +1884,7 @@ mod tests {
         let target = target.display().to_string();
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         vcx.update(|_, cx| {
             app.update(cx, |app, _| {
                 app.transfer.add_browser_favorite(target.clone());
@@ -1912,7 +1909,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-favorites-scroll");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
                 app.shell.set_viewport_size_for_test((320., 240.));
@@ -1997,7 +1994,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-favorites-pointer");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let entries = (0..8)
             .map(super::super::tests_support::browser_entry)
             .collect::<Vec<_>>();
@@ -2119,7 +2116,7 @@ mod tests {
             "upload-test",
             "/device",
         );
-        let (app, vcx) = host_app(&mut cx, app);
+        let (app, ref mut vcx) = host_app(&mut cx, app);
         assert!(vcx.activate_accessibility());
         for (selector, kind, hint) in [
             (
@@ -2154,7 +2151,7 @@ mod tests {
                 .expect("upload menu item is visible");
             vcx.simulate_mouse_move(item.center(), None, Modifiers::none());
             draw_path_fixture(vcx);
-            vcx.executor().advance_clock(Duration::from_millis(600));
+            vcx.advance_clock(Duration::from_millis(600));
             draw_path_fixture(vcx);
             vcx.update(|window, _| {
                 let tree = window
@@ -2185,8 +2182,8 @@ mod tests {
                 assert!(app.transfer.path_prompt_is_open());
                 assert_eq!(app.shell.status(), expected_status.as_ref());
             });
-            assert!(vcx.did_prompt_for_paths());
-            vcx.simulate_path_prompt_response(|options| {
+            assert!(vcx.platform().did_prompt_for_paths());
+            vcx.platform().simulate_path_prompt_response(|options| {
                 assert_eq!(options.files, kind == TransferPathPromptKind::UploadFile);
                 assert_eq!(
                     options.directories,
@@ -2231,7 +2228,7 @@ mod tests {
             let test_dir = TestConfigDir::new("nyaterm-transfer-menu-pointer");
             let mut cx = TestAppContext::single();
             let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-            let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+            let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
             let entries = (0..8)
                 .map(super::super::tests_support::browser_entry)
                 .collect::<Vec<_>>();
@@ -2350,7 +2347,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-path-pointer");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let entries = (0..8)
             .map(super::super::tests_support::browser_entry)
             .collect::<Vec<_>>();
@@ -2475,7 +2472,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-path-width");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let menu = |kind| TransferBrowserPathMenuState {
             session_id: Some("path-test".into()),
             x: px(10_000.),
@@ -2599,7 +2596,7 @@ mod tests {
         std::fs::create_dir_all(&target).unwrap();
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let target = target.display().to_string();
         let menu = TransferBrowserPathMenuState {
             session_id: Some("path-test".into()),
@@ -2661,7 +2658,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-path-scroll");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let entries = (0..80)
             .map(|index| {
                 let mut entry = super::super::tests_support::browser_entry(index);
@@ -2934,7 +2931,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-transfer-font-size");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
 
         for font_size in [12, 24, 18] {
             vcx.update(|_, cx| {
@@ -3005,7 +3002,7 @@ mod tests {
         let dir = TestConfigDir::new("nyaterm-clipboard-progress");
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, dir.path());
         let local = dir.path().join("archive.bin");
         let remote = "/remote/archive.bin";
         let (id, sender) = vcx.update(|_, cx| {
@@ -3044,8 +3041,7 @@ mod tests {
             })
             .unwrap();
         vcx.run_until_parked();
-        vcx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
+        vcx.advance_clock(std::time::Duration::from_millis(50));
         vcx.run_until_parked();
         vcx.update(|_, cx| {
             let panel = app.read(cx).transfer_panel.read(cx);
@@ -3094,7 +3090,7 @@ mod tests {
             panel.set_snapshot(snapshot, cx);
         });
         let host_panel = panel.clone();
-        let (_, vcx) = cx.add_window_view(move |_, _| QueueHost {
+        let (_, ref mut vcx) = cx.add_window_view(move |_, _| QueueHost {
             panel: host_panel,
             width: 400.,
         });
@@ -3137,11 +3133,10 @@ mod tests {
             app.transfer_panel.clone()
         });
         let host_panel = panel.clone();
-        let (host, vcx) = cx.add_window_view(move |_, _| QueueHost {
+        let (host, ref mut vcx) = cx.add_window_view(move |_, _| QueueHost {
             panel: host_panel,
             width: 240.,
         });
-        let vcx: &mut VisualTestContext = vcx;
 
         for status in [
             TransferJobStatus::Running,
@@ -3236,11 +3231,10 @@ mod tests {
             app.flush_transfer_panel_snapshot(cx);
         });
         let host_app = app.clone();
-        let (_, vcx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut vcx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| AppHost { app: host_app });
             nya_root(host, window, cx)
         });
-        let vcx: &mut VisualTestContext = vcx;
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| app.start_prompt_activation_drain(window, cx));
         });
@@ -3392,11 +3386,10 @@ mod tests {
         let app = app(&mut cx, test_dir.path());
         app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
         let host_app = app.clone();
-        let (_, vcx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut vcx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| AppHost { app: host_app });
             nya_root(host, window, cx)
         });
-        let vcx: &mut VisualTestContext = vcx;
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| app.start_prompt_activation_drain(window, cx))
         });
@@ -3482,7 +3475,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-transfer-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
 
         let before = vcx.update(|_, cx| paints(&app, cx));
         assert!(
@@ -3509,7 +3502,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-transfer-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
 
         vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
@@ -3532,7 +3525,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-transfer-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
         vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
                 let entries = (0..500)
@@ -3599,7 +3592,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-transfer-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let mut entry = super::super::tests_support::browser_entry(7);
         let stem_len = entry.name.len();
         entry.name.push_str(".py");
@@ -3686,7 +3679,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-transfer-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(&mut cx, test_dir.path());
+        let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
         let entry = super::super::tests_support::browser_entry(7);
         let identity = entry.identity_key();
         let click = ClickEvent::Mouse(MouseClickEvent {
@@ -3783,8 +3776,7 @@ mod tests {
         });
         let panel = cx.update_entity(&app, |app, _| app.transfer_panel.clone());
         let host_panel = panel.clone();
-        let (_, vcx) = cx.add_window_view(move |_, _| Host { panel: host_panel });
-        let vcx: &mut gpui::VisualTestContext = vcx;
+        let (_, ref mut vcx) = cx.add_window_view(move |_, _| Host { panel: host_panel });
         vcx.run_until_parked();
 
         // Enter through the panel entity, holding its lease, the way a listener does.

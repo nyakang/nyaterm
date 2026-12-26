@@ -404,7 +404,7 @@ mod tests {
         let app = app_with_visible_local_session(&mut cx, root.path(), "about-animation");
         app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
         let host = cx.new(|_| Host);
-        let (_, cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
 
         cx.update(|window, cx| {
             app.update(cx, |app, cx| app.open_about(window, cx));
@@ -418,27 +418,27 @@ mod tests {
         let logo_bounds = cx.debug_bounds("about-logo").expect("mounted about-logo");
 
         // Clicking before the 960 ms logo settle window does not interrupt entrance drawing.
-        cx.executor().advance_clock(Duration::from_millis(400));
+        cx.advance_clock(Duration::from_millis(400));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.simulate_click(logo_bounds.center(), Modifiers::default());
         cx.run_until_parked();
 
         // Advance past the full ~1.2s entrance choreography.
-        cx.executor().advance_clock(ABOUT_ENTRANCE_DURATION);
+        cx.advance_clock(ABOUT_ENTRANCE_DURATION);
         cx.update(|window, cx| window.draw(cx).clear(cx));
 
         // Clicking the settled logo triggers a gentle cat blink.
         cx.simulate_click(logo_bounds.center(), Modifiers::default());
         cx.run_until_parked();
-        cx.executor().advance_clock(Duration::from_millis(120));
+        cx.advance_clock(Duration::from_millis(120));
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.executor().advance_clock(ABOUT_BLINK_DURATION);
+        cx.advance_clock(ABOUT_BLINK_DURATION);
         cx.update(|window, cx| window.draw(cx).clear(cx));
 
         // Dismiss and re-enter: a fresh entrance animation mounts cleanly.
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
-        cx.executor().advance_clock(Duration::from_millis(250));
+        cx.advance_clock(Duration::from_millis(250));
         cx.run_until_parked();
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
@@ -473,7 +473,7 @@ mod tests {
             );
         });
 
-        cx.executor().advance_clock(ABOUT_LOGO_SETTLE_DURATION);
+        cx.advance_clock(ABOUT_LOGO_SETTLE_DURATION);
         dialog.update(&mut cx, |dialog, cx| {
             dialog.trigger_logo_blink(cx);
             assert_eq!(dialog.blink_generation, 1);
@@ -484,7 +484,7 @@ mod tests {
             assert_eq!(dialog.blink_generation, 1);
         });
 
-        cx.executor().advance_clock(ABOUT_BLINK_DURATION);
+        cx.advance_clock(ABOUT_BLINK_DURATION);
         dialog.update(&mut cx, |dialog, cx| {
             dialog.trigger_logo_blink(cx);
             assert_eq!(dialog.blink_generation, 2);
@@ -493,7 +493,7 @@ mod tests {
 
         // Reduced motion mode always stays static and ignores click-to-blink triggers.
         cx.update(|cx| cx.set_reduce_motion(true));
-        cx.executor().advance_clock(ABOUT_BLINK_DURATION);
+        cx.advance_clock(ABOUT_BLINK_DURATION);
         dialog.update(&mut cx, |dialog, cx| {
             assert_eq!(
                 dialog.logo_playback(cx.reduce_motion()),

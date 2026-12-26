@@ -728,7 +728,7 @@ fn a_successful_serial_reconnect_elicits_the_prompt_with_one_enter() {
             app.schedule_serial_reconnect_enter(backend_id.clone(), cx);
         })
     });
-    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.advance_clock(Duration::from_millis(400));
     cx.run_until_parked();
 
     // One Enter, nothing else: the device answers with its prompt.

@@ -2015,7 +2015,7 @@ mod tests {
             .then(|| cx.new(|cx| NyaInputState::new(cx, "search input text")));
         #[cfg(target_os = "macos")]
         let input: Option<Entity<NyaInputState>> = None;
-        let (_, vcx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut vcx) = cx.add_window_view(|window, cx| {
             let view = cx.new(|_| TerminalKeyDispatchView {
                 app: app.clone(),
                 input: input.clone(),

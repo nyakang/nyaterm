@@ -80,7 +80,7 @@ mod tests {
         cx.run_until_parked();
         app.update(&mut cx, |app, cx| app.set_idle_lock_minutes(1, cx));
         cx.run_until_parked();
-        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.advance_clock(Duration::from_secs(60));
         cx.run_until_parked();
         assert!(cx.read(|cx| controller.read(cx).screen_locked()));
         assert!(cx.read(|cx| app.read(cx).security.screen_lock_is_idle()));
@@ -88,10 +88,10 @@ mod tests {
         cx.run_until_parked();
         app.update(&mut cx, |app, cx| app.cancel_settings(cx));
         cx.run_until_parked();
-        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.advance_clock(Duration::from_secs(60));
         cx.run_until_parked();
         assert!(!cx.read(|cx| controller.read(cx).screen_locked()));
-        cx.executor().advance_clock(Duration::from_secs(1740));
+        cx.advance_clock(Duration::from_secs(1740));
         cx.run_until_parked();
         assert!(cx.read(|cx| controller.read(cx).screen_locked()));
         drop(shell);

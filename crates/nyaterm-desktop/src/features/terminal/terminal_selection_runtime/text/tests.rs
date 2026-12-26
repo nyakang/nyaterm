@@ -481,8 +481,7 @@ fn copy_reply_ahead_of_ui_history_waits_for_frames_without_reissuing_text_reads(
         app.terminal.view.frame_pipeline.flush_for_test();
     });
     cx.run_until_parked();
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(16));
+    cx.advance_clock(std::time::Duration::from_millis(16));
     cx.run_until_parked();
     cx.update_entity(&app, |app, cx| {
         let expected = (0..500)

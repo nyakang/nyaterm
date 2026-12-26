@@ -100,7 +100,7 @@ fn external_queue_waits_for_restoration_unlock_and_dialogs_and_cancel_keeps_the_
         app.shell.mark_terminal_windows_restore_pending();
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, cx) =
+    let (_, ref mut cx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
@@ -197,8 +197,7 @@ fn activation_clock_pumps_requests_without_leasing_the_component_root() {
         assert!(app.activation.pending.is_empty());
     });
     // The second pump opens the chooser, which updates the same root.
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(100));
+    cx.advance_clock(std::time::Duration::from_millis(100));
     cx.run_until_parked();
     app.update(&mut cx, |_, cx| {
         cx.update_window(handle.into(), |_, window, cx| {
