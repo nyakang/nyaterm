@@ -1589,6 +1589,8 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         group_candidates: Vec::new(),
         owner_picker_open: false,
         group_picker_open: false,
+        owner_picker_filtering: false,
+        group_picker_filtering: false,
         owner_catalog_loaded: false,
         group_catalog_loaded: false,
         owner_catalog_loading: false,
@@ -1665,6 +1667,8 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         group_candidates: Vec::new(),
         owner_picker_open: false,
         group_picker_open: false,
+        owner_picker_filtering: false,
+        group_picker_filtering: false,
         owner_catalog_loaded: false,
         group_catalog_loaded: false,
         owner_catalog_loading: false,
@@ -1705,6 +1709,8 @@ fn transfer_properties_identity_catalog_keeps_current_id_and_selects_names() {
         group_candidates: Vec::new(),
         owner_picker_open: false,
         group_picker_open: false,
+        owner_picker_filtering: false,
+        group_picker_filtering: false,
         owner_catalog_loaded: false,
         group_catalog_loaded: false,
         owner_catalog_loading: false,
@@ -1752,6 +1758,20 @@ fn transfer_properties_identity_catalog_keeps_current_id_and_selects_names() {
         },
     ));
     assert_eq!(transfer.properties_dialog().unwrap().owner_value, "root");
+
+    // Opening one identity picker resets live filtering and closes the sibling picker.
+    assert!(transfer.set_properties_picker_open(TransferPropertiesField::Owner, true));
+    assert!(transfer.properties_dialog().unwrap().owner_picker_open);
+    assert!(!transfer.properties_dialog().unwrap().owner_picker_filtering);
+    assert!(transfer.set_properties_input(TransferPropertiesField::Owner, "ub".into()));
+    assert!(transfer.properties_dialog().unwrap().owner_picker_filtering);
+
+    assert!(transfer.set_properties_picker_open(TransferPropertiesField::Group, true));
+    let state = transfer.properties_dialog().unwrap();
+    assert!(!state.owner_picker_open);
+    assert!(!state.owner_picker_filtering);
+    assert!(state.group_picker_open);
+    assert!(!state.group_picker_filtering);
 }
 
 #[test]
@@ -1775,6 +1795,8 @@ fn sidebar_property_results_cannot_overwrite_a_manager_dialog_for_the_same_sessi
         group_candidates: Vec::new(),
         owner_picker_open: false,
         group_picker_open: false,
+        owner_picker_filtering: false,
+        group_picker_filtering: false,
         owner_catalog_loaded: false,
         group_catalog_loaded: false,
         owner_catalog_loading: false,
