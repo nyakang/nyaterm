@@ -1155,13 +1155,13 @@ mod tests {
             cx.platform()
                 .simulate_path_prompt_response(|_| Some(vec![path.clone()]));
         }
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let prompt = app.read_with(cx, |app, _| app.shell.status().into_owned());
         let field = app.read_with(cx, |app, _| {
             app.existing_text_input("snapshot-password.value").unwrap()
         });
         let check_error = |cx: &mut gpui::VisualTestContext| {
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             cx.update(|window, cx| {
                 assert!(window.has_active_nya_dialog(cx));
                 let app = app.read(cx);

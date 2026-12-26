@@ -133,6 +133,6 @@ fn preview_reopens_in_one_request_after_window_removal() {
     app.update(&mut cx, |app, cx| {
         app.close_transfer_preview_tab("first", cx)
     });
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     assert_ne!(second, open(&mut cx));
 }

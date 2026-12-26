@@ -110,7 +110,7 @@ fn successful_history_load_restores_focus_from_the_inner_search_field() {
             .clone();
         window.focus(&field.read(cx).focus_handle(), cx);
     });
-    vcx.run_until_parked();
+    vcx.run_until_parked_with_frame();
     let original_focus = vcx.update(|window, cx| window.focused(cx).unwrap());
     let (source, job) = vcx.update(|window, cx| {
         app.update(cx, |app, cx| {
@@ -139,6 +139,7 @@ fn successful_history_load_restores_focus_from_the_inner_search_field() {
         });
     });
     compact_draw(&app, vcx);
+    vcx.run_until_parked_with_frame();
     vcx.update(|window, cx| {
         assert_eq!(app.read(cx).ai.chat_session_id(), "saved");
         assert!(!app.read(cx).ai.history_is_open());
@@ -204,7 +205,7 @@ fn history_header_preserves_conversation_and_gives_the_list_a_visible_viewport()
         let focus = field.read(cx).focus_handle();
         window.focus(&focus, cx);
     });
-    vcx.run_until_parked();
+    vcx.run_until_parked_with_frame();
     let previous_focus = vcx.update(|window, cx| window.focused(cx).unwrap());
     for _ in 0..3 {
         vcx.simulate_click(button.center(), gpui::Modifiers::default());
@@ -231,6 +232,7 @@ fn history_header_preserves_conversation_and_gives_the_list_a_visible_viewport()
         compact_draw(&app, vcx);
         vcx.simulate_click(button.center(), gpui::Modifiers::default());
         compact_draw(&app, vcx);
+        vcx.run_until_parked_with_frame();
         vcx.update(|window, cx| {
             let state = &app.read(cx).ai;
             assert!(!state.history_is_open());

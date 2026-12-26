@@ -1531,6 +1531,8 @@ fn connection_editor_icon_picker_scrolls_custom_icons_without_moving_actions(
 
 #[gpui::test]
 fn vnc_credential_manager_blocks_editor_clicks_and_closes(cx: &mut TestAppContext) {
+    // Opening and closing the overlay refreshes the catalog on the store worker.
+    cx.executor().allow_parking();
     let test_dir = TestConfigDir::new("nyaterm-vnc-credential-overlay");
     let (app, ref mut vcx) = hosted_editor(cx, test_dir.path(), 640., 720., 12.);
     vcx.update(|_, cx| {

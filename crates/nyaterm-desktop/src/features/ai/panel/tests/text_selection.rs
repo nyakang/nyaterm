@@ -388,8 +388,8 @@ fn tool_more_menu_can_toggle_command_details_with_the_keyboard(cx: &mut TestAppC
         vcx.simulate_click(more.center(), Default::default());
         compact_draw(&app, vcx);
         vcx.update(|window, cx| assert!(nyaterm_ui::nya_popup_is_active(window, cx)));
-        // Details is the final menu entry, after the available reuse actions.
-        press_key(vcx, "up");
+        // Details is last and may already be selected when the menu reopens checked.
+        press_key(vcx, "end");
         press_key(vcx, "enter");
         compact_draw(&app, vcx);
         vcx.update(|window, cx| {

@@ -1610,10 +1610,9 @@ mod tests {
                 .search
                 .update(cx, |search, cx| search.set_content("VnC", cx));
         });
-        vcx.run_until_parked();
-        vcx.update(|window, cx| {
-            let _ = window.draw(cx);
-        });
+        // The input applies its pending value on render and then notifies the panel.
+        vcx.run_until_parked_with_frame();
+        vcx.run_until_parked_with_frame();
         assert!(vcx.debug_bounds("plugin-row-nyaterm-native-vnc").is_some());
         assert!(
             vcx.debug_bounds("plugin-row-nyaterm-native-spice")

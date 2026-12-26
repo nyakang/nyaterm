@@ -56,7 +56,7 @@ fn async_form_waits_for_save_rejects_duplicates_and_closes_on_success() {
             );
         });
     });
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     cx.simulate_keystrokes("enter");
     assert_eq!(calls.get(), 1);
     assert!(completion.borrow().is_none());
@@ -72,7 +72,7 @@ fn async_form_waits_for_save_rejects_duplicates_and_closes_on_success() {
     cx.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
     let failed = completion.borrow_mut().take().unwrap();
     app.update(cx, |_, cx| failed(false, cx));
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     cx.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
     cx.simulate_keystrokes("enter");
     assert_eq!(calls.get(), 3, "failed saves must allow retry");

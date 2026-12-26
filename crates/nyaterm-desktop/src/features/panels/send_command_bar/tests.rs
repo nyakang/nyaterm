@@ -1,6 +1,6 @@
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, KeyUpEvent, Keystroke, MouseDownEvent,
-    MouseMoveEvent, Render, TestAppContext, Window, div, point, prelude::*, px,
+    AppContext as _, Context, Entity, IntoElement, MouseDownEvent, MouseMoveEvent, Render,
+    TestAppContext, Window, div, point, prelude::*, px,
 };
 use nyaterm_core::{AppRuntime, RuntimeMode, test_support::TestTempDir};
 
@@ -248,6 +248,7 @@ fn command_send_target_picker_keeps_multiselect_open_and_restores_keyboard_focus
         }
     });
     for width in [1200., 420.] {
+        cx.simulate_resize(gpui::size(px(width), px(760.)));
         fixture.update(cx, |fixture, cx| {
             fixture.width = width;
             cx.notify();
@@ -345,9 +346,11 @@ fn command_send_target_picker_keeps_multiselect_open_and_restores_keyboard_focus
         cx.update(|window, cx| {
             _ = window.draw(cx);
         });
+        cx.run_until_parked_with_frame();
         let clear = cx.debug_bounds("send-command.target-clear-action").unwrap();
+        cx.simulate_mouse_move(clear.center(), None, Modifiers::default());
         cx.simulate_click(clear.center(), Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         app.read_with(cx, |app, _| {
             assert!(app.send_command_target_session_ids().is_empty())
         });
@@ -356,9 +359,11 @@ fn command_send_target_picker_keeps_multiselect_open_and_restores_keyboard_focus
                 _ = window.draw(cx);
             });
         }
+        cx.run_until_parked_with_frame();
         let all = cx.debug_bounds("send-command.target-all-action").unwrap();
+        cx.simulate_mouse_move(all.center(), None, Modifiers::default());
         cx.simulate_click(all.center(), Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         app.read_with(cx, |app, _| {
             assert_eq!(app.send_command_target_session_ids().len(), 2);
             assert!(app.send_command.target_picker_open());
@@ -807,6 +812,7 @@ fn command_send_tabs_confirm_discard_and_rename_with_enter_or_escape() {
             app.request_close_send_tabs(vec![first], window, cx)
         })
     });
+    cx.run_until_parked_with_frame();
     cx.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
     cx.simulate_keystrokes("escape");
     app.read_with(cx, |app, _| {
@@ -818,10 +824,8 @@ fn command_send_tabs_confirm_discard_and_rename_with_enter_or_escape() {
         })
     });
     // Enter on the initially focused Cancel must not discard the draft.
+    cx.run_until_parked_with_frame();
     cx.simulate_keystrokes("enter");
-    cx.simulate_event(KeyUpEvent {
-        keystroke: Keystroke::parse("enter").unwrap(),
-    });
     app.read_with(cx, |app, _| {
         assert_eq!(app.send_command.tab_labels().len(), 2)
     });
@@ -831,15 +835,14 @@ fn command_send_tabs_confirm_discard_and_rename_with_enter_or_escape() {
             app.request_close_send_tabs(vec![first], window, cx)
         })
     });
+    cx.run_until_parked_with_frame();
     cx.simulate_keystrokes("tab enter");
-    cx.simulate_event(KeyUpEvent {
-        keystroke: Keystroke::parse("enter").unwrap(),
-    });
     app.read_with(cx, |app, _| {
         assert_eq!(app.send_command.tab_labels().len(), 1);
         assert_eq!(app.send_command.active_id(), second);
     });
     cx.update(|window, cx| app.update(cx, |app, cx| app.rename_send_tab(second, window, cx)));
+    cx.run_until_parked_with_frame();
     cx.simulate_keystrokes(if cfg!(target_os = "macos") {
         "cmd-a n a m e enter"
     } else {
@@ -851,6 +854,7 @@ fn command_send_tabs_confirm_discard_and_rename_with_enter_or_escape() {
     });
     cx.update(|window, cx| assert!(!window.has_active_nya_dialog(cx)));
     cx.update(|window, cx| app.update(cx, |app, cx| app.rename_send_tab(second, window, cx)));
+    cx.run_until_parked_with_frame();
     cx.simulate_keystrokes(if cfg!(target_os = "macos") {
         "cmd-a x escape"
     } else {
@@ -901,6 +905,7 @@ fn command_send_controls_and_stop_button_follow_active_tab_with_multiple_runs() 
             width: 1200.,
         }
     });
+    cx.simulate_resize(gpui::size(px(300.), px(760.)));
     for (id, completed, run) in [(first, 2, &first_run), (second, 4, &second_run)] {
         app.update(cx, |app, cx| {
             app.send_command.switch_tab(id);
@@ -918,9 +923,11 @@ fn command_send_controls_and_stop_button_follow_active_tab_with_multiple_runs() 
         cx.update(|window, cx| {
             _ = window.draw(cx);
         });
+        cx.run_until_parked_with_frame();
         let action = cx.debug_bounds("bottom-command-send").unwrap();
+        cx.simulate_mouse_move(action.center(), None, gpui::Modifiers::default());
         cx.simulate_click(action.center(), gpui::Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(run.cancel.load(std::sync::atomic::Ordering::Acquire));
         if id == first {
             assert!(!second_run.cancel.load(std::sync::atomic::Ordering::Acquire));

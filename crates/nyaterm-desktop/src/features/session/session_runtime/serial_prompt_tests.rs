@@ -488,6 +488,7 @@ fn a_failed_automatic_serial_reconnect_offers_another_device() {
             app.apply_serial_prompt_port("COM7".into(), cx);
         })
     });
+    cx.run_until_parked_with_frame();
     cx.simulate_keystrokes("enter");
     cx.update(|window, cx| {
         assert!(!window.has_active_nya_dialog(cx));
