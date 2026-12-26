@@ -626,6 +626,10 @@ pub(crate) async fn run_open_ssh_shell_session(
     tokio::pin!(post_login_timer);
     let mut post_login_armed = false;
 
+    // Reuse one cancellation registration across all SSH events.
+    let cancellation = attempt.cancelled();
+    tokio::pin!(cancellation);
+
     loop {
         if shell_integration.is_normal()
             && pending_send.is_none()
@@ -660,7 +664,7 @@ pub(crate) async fn run_open_ssh_shell_session(
             _ = async { pending_output.as_mut().expect("guarded output").await }, if pending_output.is_some() => {
                 pending_output = None;
             }
-            _ = async { while !attempt.is_cancelled() { tokio::time::sleep(Duration::from_millis(25)).await; } } => break,
+            _ = &mut cancellation => break,
             _ = &mut post_login_timer, if post_login_armed && pending_send.is_none() => {
                 post_login_armed = false;
                 let bytes = post_login.take_bytes();
