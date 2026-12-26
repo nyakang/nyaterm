@@ -728,6 +728,17 @@ impl RemoteFileService {
         }
     }
 
+    pub fn list_sftp_identities(
+        &self,
+        database: &'static str,
+    ) -> anyhow::Result<Vec<crate::sftp::SftpRemoteIdentity>> {
+        anyhow::ensure!(
+            self.backend()? == RemoteFileBackendKind::Sftp,
+            "remote identity catalogs require SFTP"
+        );
+        self.sftp()?.list_remote_identities(database)
+    }
+
     pub fn create_dir_path(&self, path: impl AsRef<str>, mode: Option<u32>) -> anyhow::Result<()> {
         match self.backend()? {
             RemoteFileBackendKind::Sftp => self.sftp()?.create_dir_path(path, mode),

@@ -50,8 +50,8 @@ pub use path_codec::SftpPathCodec;
 mod contracts;
 pub use contracts::{
     RemoteBinaryFile, RemoteFilePath, SftpAttributeUpdate, SftpFileEntry, SftpFileProperties,
-    SftpFileType, SftpRemoteTextFile, SftpTransferControl, SftpUploadDestinationExists,
-    SftpWriteTextResult,
+    SftpFileType, SftpRemoteIdentity, SftpRemoteTextFile, SftpTransferControl,
+    SftpUploadDestinationExists, SftpWriteTextResult,
 };
 mod remote_metadata;
 use remote_metadata::{
@@ -1340,6 +1340,14 @@ impl SftpService {
             properties.group = group;
         }
         Ok(properties)
+    }
+
+    pub fn list_remote_identities(
+        &self,
+        database: &'static str,
+    ) -> anyhow::Result<Vec<SftpRemoteIdentity>> {
+        anyhow::ensure!(matches!(database, "passwd" | "group"));
+        self.browse.list_identities(self, database)
     }
 
     pub fn update_path_attributes(
