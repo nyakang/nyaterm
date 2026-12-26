@@ -29,7 +29,7 @@ const BRAZILIAN_PORTUGUESE_LOCALE: &str = "pt-BR";
 /// * `zh-Hans` / `zh-CN` / `zh-SG` / bare `zh` -> `zh-CN`
 /// * `zh-Hant` / `zh-TW` / `zh-HK` / `zh-MO` -> `zh-TW`
 /// * `pt` / `pt-*` -> `pt-BR` (only Brazilian Portuguese ships a catalog)
-/// * `en-*` -> `en`, `ja-*` -> `ja`, `ko-*` -> `ko`, `fr-*` -> `fr`
+/// * `en-*` -> `en`, `ja-*` -> `ja`, `ko-*` -> `ko`, `fr-*` -> `fr`, `ru-*` -> `ru`
 /// * anything else -> `en`
 pub fn normalize_locale(language: &str) -> Cow<'static, str> {
     canonical_locale(language).unwrap_or(Cow::Borrowed(FALLBACK_LOCALE))

@@ -16,7 +16,7 @@ use crate::ai::{
     codex_thread_start_request_with_language, system_prompt,
 };
 
-const LOCALES: [&str; 7] = ["en", "zh-CN", "zh-TW", "ja", "ko", "fr", "pt-BR"];
+const LOCALES: [&str; 8] = ["en", "zh-CN", "zh-TW", "ja", "ko", "fr", "pt-BR", "ru"];
 
 fn model() -> ResolvedAiModel {
     ResolvedAiModel {
@@ -30,6 +30,8 @@ fn model() -> ResolvedAiModel {
 
 #[test]
 fn locale_aliases_and_unknown_languages_match_ui_fallbacks() {
+    assert!(system_prompt("ru").contains("на русском языке"));
+    assert!(agent_system_prompt("ru").contains("на русском языке"));
     for (alias, canonical) in [
         (" zh_CN ", "zh-CN"),
         ("zh", "zh-CN"),
@@ -41,6 +43,8 @@ fn locale_aliases_and_unknown_languages_match_ui_fallbacks() {
         ("ja_JP", "ja"),
         ("ko-KR", "ko"),
         ("fr_CA", "fr"),
+        ("ru-RU", "ru"),
+        ("ru_RU.UTF-8", "ru"),
         ("pt_BR", "pt-BR"),
         ("pt-PT", "pt-BR"),
         ("en-GB", "en"),

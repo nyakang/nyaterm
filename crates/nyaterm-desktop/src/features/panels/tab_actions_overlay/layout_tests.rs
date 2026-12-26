@@ -123,6 +123,25 @@ fn painted_line(
 }
 
 #[test]
+fn russian_session_tab_menu_fits_long_labels() {
+    with_menu(
+        "russian_session_tab_menu_fits_long_labels",
+        "ru",
+        720.,
+        |cx, app| {
+            for (id, key) in [
+                ("tab-ctx-duplicate-run", "tabCtx.duplicateWithCommand"),
+                ("tab-ctx-close-others", "tabCtx.closeInactive"),
+            ] {
+                let (row, painted, full) = painted_line(cx, app, id, &t!(key, locale = "ru"));
+                assert!((painted - full).abs() <= 1., "{id}: {painted} / {full}");
+                assert!(row.left() >= px(8.) && row.right() <= px(712.), "{row:?}");
+            }
+        },
+    );
+}
+
+#[test]
 fn localized_session_tab_menu_fits_long_plain_labels_at_the_right_edge() {
     with_menu(
         "localized_session_tab_menu_fits_long_plain_labels_at_the_right_edge",

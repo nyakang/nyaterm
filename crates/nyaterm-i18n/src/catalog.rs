@@ -16,7 +16,7 @@ macro_rules! catalogs {
     };
 }
 
-catalogs!("en", "zh-CN", "zh-TW", "ja", "ko", "fr", "pt-BR");
+catalogs!("en", "zh-CN", "zh-TW", "ja", "ko", "fr", "pt-BR", "ru");
 
 const I18N_PRELOAD_STACK_BYTES: usize = 16 * 1024 * 1024;
 static I18N_PRELOAD_RESULT: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
