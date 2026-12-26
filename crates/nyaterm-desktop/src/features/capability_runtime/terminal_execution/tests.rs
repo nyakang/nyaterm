@@ -2410,6 +2410,25 @@ fn manual_takeover_and_result_expiry_do_not_release_recovery_guard() {
     assert!(state.confirm_recovered("a"));
     assert!(!state.busy("a"));
 }
+
+#[test]
+fn manual_takeover_returns_a_distinct_cancel_message() {
+    let mut state = TerminalExecutionState::default();
+    let (request, _) = execution_request("job", "owner", "a", false);
+    let mut capture = AgentOutputCaptureProcessor::new();
+    capture.register("job".into());
+    assert!(state.insert(request, Some(capture)).is_ok());
+    state.begin_capture("a", "job");
+    state.note_manual_takeover("a");
+
+    let completion = state
+        .finish("a", "job", Ok(result()), TerminalExecutionStatus::Cancelled)
+        .unwrap();
+    let error = completion.result.unwrap_err();
+    assert_eq!(error.code, "cancelled");
+    assert!(error.message.contains("taken over by the user"));
+}
+
 #[test]
 fn cancelling_one_waiter_does_not_cancel_another_waiter_or_the_job() {
     let mut state = TerminalExecutionState::default();
