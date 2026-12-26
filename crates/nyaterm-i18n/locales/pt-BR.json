@@ -4953,7 +4953,7 @@
     "maxTransferRetries": "Máximo de tentativas",
     "maxTransferRetriesDesc": "Tente novamente após falha na transferência (0-10).",
     "minimizeToTray": "Minimizar para a bandeja ao fechar",
-    "minimizeToTrayDesc": "Manter o espaço de trabalho em segundo plano ao fechar a última janela.",
+    "minimizeToTrayDesc": "Manter o espaço de trabalho em segundo plano ao fechar a última janela quando o ambiente oferecer suporte.",
     "launchAtLogin": "Iniciar o NyaTerm ao entrar no Windows",
     "launchAtLoginDesc": "Iniciar o NyaTerm automaticamente depois que o usuário atual entrar no Windows.",
     "launchAtLoginFailed": "Não foi possível atualizar a inicialização do Windows: %{error}",

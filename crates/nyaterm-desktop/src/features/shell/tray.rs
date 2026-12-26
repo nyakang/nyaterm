@@ -382,7 +382,18 @@ impl NyaTermApp {
         }
         #[cfg(target_os = "linux")]
         {
-            crate::platform::linux::hide_to_tray(window)
+            let hidden = crate::platform::linux::hide_to_tray(window);
+            if hidden
+                && let Some(controller) = self
+                    .desktop_controller
+                    .as_ref()
+                    .and_then(gpui::WeakEntity::upgrade)
+            {
+                controller.update(cx, |controller, _| {
+                    controller.remember_tray_hidden(window.window_handle());
+                });
+            }
+            hidden
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
@@ -395,7 +406,10 @@ impl NyaTermApp {
 pub(in crate::features) fn minimize_window_if_supported(window: &mut Window) -> bool {
     // The window option alone does not reflect Wayland compositor capabilities.
     // For example, niri accepts set_minimized but does not minimize the window.
-    if !window.is_minimizable() || !window.window_controls().minimize {
+    if !window.is_minimizable()
+        || !window.window_controls_confirmed()
+        || !window.window_controls().minimize
+    {
         return false;
     }
     // GPUI's test window does not implement native minimization.

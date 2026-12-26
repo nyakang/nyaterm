@@ -4953,7 +4953,7 @@
     "maxTransferRetries": "最大再試行回数",
     "maxTransferRetriesDesc": "転送失敗後の再試行回数 (0-10)。",
     "minimizeToTray": "閉じるとトレイに最小化",
-    "minimizeToTrayDesc": "最後のウィンドウを閉じてもワークスペースをバックグラウンドで維持します。",
+    "minimizeToTrayDesc": "デスクトップが対応している場合、最後のウィンドウを閉じてもワークスペースをバックグラウンドで維持します。",
     "launchAtLogin": "Windows サインイン時に NyaTerm を起動",
     "launchAtLoginDesc": "現在の Windows ユーザーのサインイン後に NyaTerm を自動起動します。",
     "launchAtLoginFailed": "Windows のスタートアップを更新できませんでした：%{error}",

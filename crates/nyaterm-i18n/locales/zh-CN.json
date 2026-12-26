@@ -4953,7 +4953,7 @@
     "maxTransferRetries": "最大重试次数",
     "maxTransferRetriesDesc": "传输失败时的重试次数 (0-10)。",
     "minimizeToTray": "关闭时最小化到托盘",
-    "minimizeToTrayDesc": "关闭最后一个窗口时保留工作区并在后台运行。",
+    "minimizeToTrayDesc": "桌面环境支持时，关闭最后一个窗口仍保留工作区并在后台运行。",
     "launchAtLogin": "随 Windows 登录启动 NyaTerm",
     "launchAtLoginDesc": "当前 Windows 用户登录后自动启动 NyaTerm。",
     "launchAtLoginFailed": "无法更新 Windows 启动项：%{error}",
