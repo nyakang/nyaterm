@@ -558,9 +558,16 @@ fn session_picker_enter_selects_the_session_highlighted_by_down() {
                     disconnected: false,
                 },
             );
+            app.session
+                .set_custom_name(id.to_string(), "same SSH".into());
         }
     });
     focus_prompt(&app, vcx, "check @");
+    app.read_with(vcx, |app, cx| {
+        let candidates = &app.ai_panel.read(cx).snapshot().unwrap().mention_candidates;
+        assert_eq!(candidates[0].label, "1. same SSH");
+        assert_eq!(candidates[1].label, "2. same SSH");
+    });
     vcx.simulate_keystrokes("down enter");
     compact_draw(&app, vcx);
     app.read_with(vcx, |app, cx| {

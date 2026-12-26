@@ -292,6 +292,16 @@ impl DesktopController {
         event: crate::platform::SystemPowerEvent,
         cx: &mut Context<Self>,
     ) {
+        if matches!(event, crate::platform::SystemPowerEvent::Resumed) {
+            // The display server can keep the native window mapped while its
+            // swapchain/device is stale. Mark every GPUI window for recovery
+            // before delivering the event to feature-owned session state.
+            for entry in self.windows.values() {
+                let _ = entry.handle.update(cx, |_, window, _| {
+                    window.request_gpu_recovery();
+                });
+            }
+        }
         for entry in self.windows.values() {
             let _ = entry.shell.update(cx, |shell, cx| {
                 if let Some(app) = shell.app.as_ref() {
