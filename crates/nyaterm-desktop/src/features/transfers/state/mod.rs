@@ -1179,8 +1179,22 @@ impl TransferFeatureState {
             return false;
         };
         match field {
-            crate::models::TransferPropertiesField::Owner => state.owner_picker_open = open,
-            crate::models::TransferPropertiesField::Group => state.group_picker_open = open,
+            crate::models::TransferPropertiesField::Owner => {
+                state.owner_picker_open = open;
+                state.owner_picker_filtering = false;
+                if open {
+                    state.group_picker_open = false;
+                    state.group_picker_filtering = false;
+                }
+            }
+            crate::models::TransferPropertiesField::Group => {
+                state.group_picker_open = open;
+                state.group_picker_filtering = false;
+                if open {
+                    state.owner_picker_open = false;
+                    state.owner_picker_filtering = false;
+                }
+            }
             _ => return false,
         }
         true
@@ -1314,10 +1328,12 @@ impl TransferFeatureState {
             crate::models::TransferPropertiesField::Owner => {
                 state.owner_value = value;
                 state.owner_picker_open = false;
+                state.owner_picker_filtering = false;
             }
             crate::models::TransferPropertiesField::Group => {
                 state.group_value = value;
                 state.group_picker_open = false;
+                state.group_picker_filtering = false;
             }
             _ => return false,
         }
@@ -1349,8 +1365,18 @@ impl TransferFeatureState {
                 state.symlink_target_value = value
             }
             crate::models::TransferPropertiesField::Mode => state.mode_value = value,
-            crate::models::TransferPropertiesField::Owner => state.owner_value = value,
-            crate::models::TransferPropertiesField::Group => state.group_value = value,
+            crate::models::TransferPropertiesField::Owner => {
+                if state.owner_picker_open && state.owner_value != value {
+                    state.owner_picker_filtering = true;
+                }
+                state.owner_value = value;
+            }
+            crate::models::TransferPropertiesField::Group => {
+                if state.group_picker_open && state.group_value != value {
+                    state.group_picker_filtering = true;
+                }
+                state.group_value = value;
+            }
         }
         state.error = None;
         true
