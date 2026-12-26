@@ -947,6 +947,7 @@ mod tests {
         draw(cx);
         cx.update(|window, cx| window.close_nya_dialog(cx));
         draw(cx);
+        cx.run_until_parked_with_frame();
         assert!(!app.read_with(cx, |app, _| app.security.unlock_prompt_open()));
     }
 

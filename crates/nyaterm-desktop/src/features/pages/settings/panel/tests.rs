@@ -1573,7 +1573,7 @@ fn theme_manager_can_render_browsing_editing_and_unsaved_navigation() {
 fn assert_theme_manager_stays_side_by_side(app: &Entity<NyaTermApp>, vcx: &mut VisualTestContext) {
     for width in [640., 849., 850., 1000., 640.] {
         vcx.simulate_resize(gpui::size(px(width), px(480.)));
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         draw(app, vcx);
         let list = vcx.debug_bounds("theme-designer-list").unwrap();
         let editor = vcx.debug_bounds("theme-designer-editor").unwrap();

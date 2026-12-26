@@ -3358,7 +3358,7 @@ mod tests {
         vcx.update(|window, cx| {
             _ = window.draw(cx);
         });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         assert_eq!(
             response_receivers
                 .remove(0)

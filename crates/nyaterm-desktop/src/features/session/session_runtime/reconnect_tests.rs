@@ -252,6 +252,8 @@ fn prepare_android_retry_fixture_if_needed(
 }
 
 fn assert_painted_history(app: &Entity<NyaTermApp>, visual: &mut VisualTestContext, id: &str) {
+    // Apply the current layout and any grid resize before scrolling its history.
+    visual.run_until_parked_with_frame();
     app.update(visual, |app, cx| {
         app.flush_terminal_frames_for_test(cx);
         app.scroll_terminal_to_top(cx);
@@ -260,7 +262,7 @@ fn assert_painted_history(app: &Entity<NyaTermApp>, visual: &mut VisualTestConte
         cx.notify();
     });
     let surface = app.update(visual, |app, cx| app.ensure_terminal_surface(id, cx));
-    visual.run_until_parked();
+    visual.run_until_parked_with_frame();
     visual.update(|window, cx| {
         let _ = window.draw(cx);
         let app = app.read(cx);

@@ -133,9 +133,12 @@ fn focused_rdp_and_vnc_surfaces_keep_tab_and_shift_tab_out_of_local_navigation()
         });
         cx.simulate_mouse_move(point(px(80.), px(80.)), None, Modifiers::default());
         cx.simulate_keystrokes("tab tab");
-        // Inspect the mapper before releasing the final Tab.
+        // Deliver Shift separately. Without a helper the modifier send fails,
+        // so a combined transition would stop before Tab reaches the mapper.
+        let shift_tab = Keystroke::parse("shift-tab").unwrap();
+        cx.simulate_modifiers_change(shift_tab.modifiers);
         cx.simulate_event(gpui::KeyDownEvent {
-            keystroke: gpui::Keystroke::parse("shift-tab").unwrap(),
+            keystroke: shift_tab.clone(),
             is_held: false,
             prefer_character_input: false,
         });
@@ -161,7 +164,7 @@ fn focused_rdp_and_vnc_surfaces_keep_tab_and_shift_tab_out_of_local_navigation()
             }
             window.dispatch_event(
                 PlatformInput::KeyUp(KeyUpEvent {
-                    keystroke: Keystroke::parse("tab").unwrap(),
+                    keystroke: shift_tab.clone(),
                 }),
                 cx,
             );
@@ -178,6 +181,7 @@ fn focused_rdp_and_vnc_surfaces_keep_tab_and_shift_tab_out_of_local_navigation()
                 );
             }
         });
+        cx.simulate_modifiers_change(Modifiers::default());
         // Hovering local chrome must release system shortcut capture without
         // dropping ordinary remote keyboard focus.
         cx.simulate_keystrokes("tab");
@@ -209,10 +213,18 @@ fn focused_rdp_and_vnc_surfaces_keep_tab_and_shift_tab_out_of_local_navigation()
                     input.replace_and_mark_text_in_range(None, "中", None, window, cx);
                 });
             });
-            cx.simulate_keystrokes("tab shift-tab");
+            cx.simulate_keystrokes("tab");
+            cx.simulate_event(gpui::KeyDownEvent {
+                keystroke: shift_tab.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
             cx.update(|window, cx| {
                 assert!(input.update(cx, |input, _| input.consumes_key_up("tab")));
                 assert!(app.read(cx).remote_desktop.focus().is_focused(window));
+            });
+            cx.simulate_event(KeyUpEvent {
+                keystroke: shift_tab,
             });
             assert_eq!(
                 navigations.get(),

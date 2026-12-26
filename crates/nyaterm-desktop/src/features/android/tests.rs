@@ -527,10 +527,8 @@ fn android_split_screens_have_distinct_focus_and_release_only_the_blurred_screen
     });
     let host_app = app.clone();
     let (_, ref mut window) = cx.add_window_view(move |_, _| Host(host_app));
-    window.update(|window, cx| {
-        window.activate_window();
-        let _ = window.draw(cx);
-    });
+    window.update(|window, _| window.activate_window());
+    window.run_until_parked_with_frame();
     window.update(|window, cx| {
         app.update(cx, |app, cx| app.focus_android_screen("first", window, cx));
         let _ = window.draw(cx);

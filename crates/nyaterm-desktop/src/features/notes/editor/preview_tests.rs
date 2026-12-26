@@ -103,11 +103,9 @@ fn markdown_preview_follows_edits_and_survives_note_view_mode_changes() {
     });
     for width in [320., 640., 900., 1400.] {
         vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.)));
-        vcx.run_until_parked();
-        vcx.update(|window, cx| {
-            let _ = window.draw(cx);
-        });
-        vcx.run_until_parked();
+        // The first frame measures the editor, the next applies its toolbar layout.
+        vcx.run_until_parked_with_frame();
+        vcx.run_until_parked_with_frame();
         let toolbar = vcx.debug_bounds("note-editor-toolbar").unwrap();
         let target = vcx.debug_bounds("note-target-selector").unwrap();
         assert!(target.left() >= toolbar.left());
@@ -123,7 +121,7 @@ fn markdown_preview_follows_edits_and_survives_note_view_mode_changes() {
         surface.set_content("plain note", cx);
         cx.emit(NyaDocumentEditorEvent::Changed("plain note".into()));
     });
-    vcx.run_until_parked();
+    vcx.run_until_parked_with_frame();
     assert!(vcx.debug_bounds("note-target-selector").is_none());
 }
 
