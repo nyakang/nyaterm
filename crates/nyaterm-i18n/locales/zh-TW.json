@@ -5058,7 +5058,7 @@
     "rightClickPaste": "右鍵貼上",
     "rightClickPasteDesc": "在終端中右鍵點選時從剪貼簿貼上文字。",
     "terminalRightClickAction": "終端右鍵操作",
-    "terminalRightClickActionDesc": "選擇在終端中按右鍵時執行的操作。",
+    "terminalRightClickActionDesc": "選擇「貼上」後，按住 Alt 按一下右鍵可將這次點擊傳送給已啟用滑鼠回報的終端機程式。",
     "terminalRightClickNone": "無操作",
     "terminalRightClickMenu": "選單",
     "terminalRightClickPaste": "貼上",
