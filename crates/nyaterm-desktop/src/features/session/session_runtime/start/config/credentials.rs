@@ -1,4 +1,5 @@
 use crate::features::session::session_runtime::start::config::SshSessionConfigBuildContext;
+use nyaterm_core::models::credentials::ConnectionPasswordSource;
 use nyaterm_core::{ConnectionAuth, ConnectionType, SavedConnection, SecretString};
 use nyaterm_files::ftp::FtpLogin;
 use nyaterm_store::{StoreBlockingClient, StoreDomain};
@@ -47,14 +48,10 @@ pub(in crate::features::session::session_runtime::start) fn inline_connection_pa
     auth: Option<&ConnectionAuth>,
 ) -> Option<nyaterm_core::SecretString> {
     let auth = auth?;
-    if auth.mode == "none" {
+    if auth.mode == "none" || auth.uses_account_password() {
         return None;
     }
-    if let Some(password) = auth
-        .password
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-    {
+    if let Some(password) = auth.password.as_deref().filter(|value| !value.is_empty()) {
         return (!auth.has_password).then(|| password.to_owned().into());
     }
     None
@@ -82,44 +79,26 @@ pub(in crate::features::session::session_runtime::start) fn ftp_login_from_auth(
         password.unwrap_or_default(),
     ))
 }
+/// The saved account whose username a Telnet session follows.
+///
+/// A connection-scoped `password_id` with no explicit account is a direct vault
+/// password record, not an account identity. An explicit `account_id` still
+/// supplies the username while its password remains connection-scoped.
+pub(in crate::features) fn telnet_account_reference_id(auth: &ConnectionAuth) -> Option<&str> {
+    let has_explicit_account = auth
+        .account_id
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|id| !id.is_empty());
+    let uses_account = has_explicit_account
+        || auth.password_source != Some(ConnectionPasswordSource::Connection)
+        || auth.mode == "none";
+    uses_account.then(|| auth.saved_account_id()).flatten()
+}
+
 pub(in crate::features::session::session_runtime::start) fn saved_connection_password_id(
     connection: &SavedConnection,
 ) -> Option<String> {
-    if matches!(connection.config, ConnectionType::Telnet { .. }) {
-        return connection
-            .auth
-            .as_ref()?
-            .saved_account_id()
-            .map(str::to_string);
-    }
-    if matches!(connection.config, ConnectionType::Ftp { .. }) {
-        let auth = connection.auth.as_ref()?;
-        if auth.mode == "none" {
-            return None;
-        }
-        // Match the draft resolver: resolve the selected account and its
-        // username policy before considering an old inline password.
-        if auth.uses_account_password()
-            && let Some(id) = auth.saved_account_id()
-        {
-            return Some(id.to_string());
-        }
-        // Otherwise a usable inline password wins over the connection's
-        // stored password reference. Empty input must not hide that reference.
-        if auth
-            .password
-            .as_deref()
-            .is_some_and(|password| !password.is_empty() && !auth.has_password)
-        {
-            return None;
-        }
-        return auth
-            .password_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .map(str::to_string);
-    }
     if !matches!(
         &connection.config,
         ConnectionType::Telnet { .. }
@@ -130,8 +109,42 @@ pub(in crate::features::session::session_runtime::start) fn saved_connection_pas
     ) {
         return None;
     }
-    stored_connection_password_id(connection.auth.as_ref())
+    let auth = connection.auth.as_ref()?;
+    let telnet_account_id = matches!(connection.config, ConnectionType::Telnet { .. })
+        .then(|| telnet_account_reference_id(auth))
+        .flatten();
+    if auth.mode == "none" {
+        return telnet_account_id.map(str::to_string);
+    }
+    // Telnet references accounts through account_id, even when the password
+    // source is connection-scoped: the account still supplies the username,
+    // while resolve_account_auth decides whether its password is used.
+    if let Some(id) = telnet_account_id {
+        return Some(id.to_string());
+    }
+    // Newer account references take precedence over legacy password records,
+    // so an account_id-only reference still loads its password.
+    if auth.uses_account_password()
+        && let Some(id) = auth.saved_account_id()
+    {
+        return Some(id.to_string());
+    }
+    // A usable inline password wins over the connection's stored reference.
+    // Whitespace can be part of a secret; only an empty input means "unset".
+    if auth
+        .password
+        .as_deref()
+        .is_some_and(|password| !password.is_empty() && !auth.has_password)
+    {
+        return None;
+    }
+    auth.password_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
 }
+#[cfg(test)]
 pub(in crate::features::session::session_runtime::start) fn stored_connection_password_id(
     auth: Option<&ConnectionAuth>,
 ) -> Option<String> {
@@ -140,7 +153,7 @@ pub(in crate::features::session::session_runtime::start) fn stored_connection_pa
         || auth
             .password
             .as_deref()
-            .is_some_and(|password| !password.trim().is_empty() && !auth.has_password)
+            .is_some_and(|password| !password.is_empty() && !auth.has_password)
     {
         return None;
     }

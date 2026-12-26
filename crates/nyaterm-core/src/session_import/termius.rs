@@ -780,6 +780,7 @@ fn prepare_termius_import(store: TermiusRawStore) -> AppResult<PreparedJsonImpor
         groups: group_paths.values().cloned().collect(),
         passwords: prepared_passwords.passwords,
         ssh_keys: prepared_keys.keys,
+        credentials: Vec::new(),
         connections,
         notices: Vec::new(),
     })

@@ -168,6 +168,215 @@ fn connection_editor_restores_inactive_direct_passwords_and_hides_account_or_loc
 }
 
 #[test]
+fn remote_desktop_editor_preserves_saved_account_references_and_account_priority() {
+    let connection_for = |kind: &str, auth: serde_json::Value| -> SavedConnection {
+        let mut value = match kind {
+            "rdp" => serde_json::json!({
+                "type": "rdp", "host": "example.test", "port": 3389, "username": "user"
+            }),
+            "vnc" => serde_json::json!({
+                "type": "vnc", "host": "example.test", "port": 5900, "username": "user"
+            }),
+            "spice" => serde_json::json!({
+                "type": "spice",
+                "endpoint": {"host": "example.test", "port": 5930},
+                "settings": {"security": {"require_tls": false}},
+                "username": "user"
+            }),
+            _ => unreachable!(),
+        };
+        value["id"] = serde_json::json!(format!("{kind}-account"));
+        value["name"] = serde_json::json!("Account");
+        value["auth"] = auth;
+        serde_json::from_value(value).expect("remote desktop fixture")
+    };
+
+    for kind in ["rdp", "vnc", "spice"] {
+        let original = connection_for(
+            kind,
+            serde_json::json!({
+                "mode": "password",
+                "password_source": "account",
+                "account_id": "account",
+                "password_id": "legacy-password",
+                "password": "stale-fixture"
+            }),
+        );
+        let editor = connection_editor_from_saved(original, false);
+        assert_eq!(
+            editor.password_source,
+            ConnectionEditorPasswordSource::Saved,
+            "{kind}"
+        );
+        assert_eq!(editor.password_id.as_deref(), Some("account"), "{kind}");
+        assert!(editor.password.is_empty(), "{kind}");
+
+        let saved = build_saved_connection_from_editor(&editor).expect("account reference");
+        let auth = saved.auth.as_ref().expect("auth");
+        assert_eq!(auth.saved_account_id(), Some("account"), "{kind}");
+        assert!(auth.uses_account_password(), "{kind}");
+        assert!(auth.password.is_none(), "{kind}");
+
+        let reopened = connection_editor_from_saved(saved, false);
+        assert_eq!(
+            reopened.password_source,
+            ConnectionEditorPasswordSource::Saved,
+            "{kind}"
+        );
+        assert_eq!(reopened.password_id.as_deref(), Some("account"), "{kind}");
+
+        let legacy = connection_for(
+            kind,
+            serde_json::json!({"mode": "password", "password_id": "legacy-account"}),
+        );
+        let editor = connection_editor_from_saved(legacy, false);
+        assert_eq!(
+            editor.password_source,
+            ConnectionEditorPasswordSource::Saved,
+            "{kind}"
+        );
+        assert_eq!(
+            editor.password_id.as_deref(),
+            Some("legacy-account"),
+            "{kind}"
+        );
+        let saved = build_saved_connection_from_editor(&editor).expect("legacy reference");
+        assert_eq!(
+            saved.auth.expect("auth").saved_account_id(),
+            Some("legacy-account"),
+            "{kind}"
+        );
+
+        let direct = connection_for(
+            kind,
+            serde_json::json!({
+                "mode": "password",
+                "password_source": "connection",
+                "account_id": "stale-account",
+                "password": "local"
+            }),
+        );
+        let editor = connection_editor_from_saved(direct, false);
+        assert_eq!(
+            editor.password_source,
+            ConnectionEditorPasswordSource::Direct,
+            "{kind}"
+        );
+        assert_eq!(editor.password.expose_secret(), "local", "{kind}");
+        assert_eq!(
+            editor.password_id, None,
+            "{kind}: a stale account_id must not lock a direct password"
+        );
+        validate_editor_account(&editor, &[]).expect("direct password needs no account");
+        let saved = build_saved_connection_from_editor(&editor).expect("direct password");
+        let auth = saved.auth.expect("auth");
+        assert_eq!(auth.password.as_deref(), Some("local"), "{kind}");
+        assert_eq!(auth.saved_account_id(), None, "{kind}");
+        assert!(!auth.uses_account_password(), "{kind}");
+
+        let saved_password = nyaterm_core::SavedPassword {
+            id: "real-password".into(),
+            name: "Connection password".into(),
+            username: String::new(),
+            password: None,
+            sort_order: 0,
+            has_password: false,
+        };
+        let direct_vault = connection_for(
+            kind,
+            serde_json::json!({
+                "mode": "password",
+                "password_source": "connection",
+                "account_id": "stale-account",
+                "password_id": " real-password ",
+                "password": "local"
+            }),
+        );
+        let editor = connection_editor_from_saved(direct_vault, false);
+        assert_eq!(
+            editor.password_source,
+            ConnectionEditorPasswordSource::Direct,
+            "{kind}"
+        );
+        assert_eq!(
+            editor.password_id.as_deref(),
+            Some("real-password"),
+            "{kind}: a valid connection-scoped record must survive a stale account_id"
+        );
+        validate_editor_account(&editor, std::slice::from_ref(&saved_password))
+            .expect("direct override keeps its vault password record");
+        let saved = build_saved_connection_from_editor(&editor).expect("direct override");
+        let auth = saved.auth.expect("auth");
+        assert_eq!(auth.password.as_deref(), Some("local"), "{kind}");
+        assert_eq!(auth.saved_account_id(), Some("real-password"), "{kind}");
+        assert!(!auth.uses_account_password(), "{kind}");
+
+        let connection_vault = connection_for(
+            kind,
+            serde_json::json!({
+                "mode": "password",
+                "password_source": "connection",
+                "account_id": "stale-account",
+                "password_id": " real-password "
+            }),
+        );
+        let editor = connection_editor_from_saved(connection_vault, false);
+        assert_eq!(
+            editor.password_source,
+            ConnectionEditorPasswordSource::Saved,
+            "{kind}: a connection-scoped vault record stays a saved password"
+        );
+        assert_eq!(
+            editor.password_id.as_deref(),
+            Some("real-password"),
+            "{kind}"
+        );
+        validate_editor_account(&editor, std::slice::from_ref(&saved_password))
+            .expect("connection-scoped vault record");
+        let saved = build_saved_connection_from_editor(&editor).expect("vault record");
+        let auth = saved.auth.as_ref().expect("auth");
+        assert_eq!(auth.saved_account_id(), Some("real-password"), "{kind}");
+        assert!(auth.uses_account_password(), "{kind}");
+        assert!(auth.password.is_none(), "{kind}");
+        let reopened = connection_editor_from_saved(saved, false);
+        assert_eq!(
+            reopened.password_source,
+            ConnectionEditorPasswordSource::Saved,
+            "{kind}"
+        );
+        assert_eq!(
+            reopened.password_id.as_deref(),
+            Some("real-password"),
+            "{kind}"
+        );
+
+        let missing_account = connection_for(
+            kind,
+            serde_json::json!({
+                "mode": "password",
+                "password_source": "account",
+                "account_id": "   ",
+                "password": "stale-fixture"
+            }),
+        );
+        let editor = connection_editor_from_saved(missing_account, false);
+        assert_eq!(
+            editor.password_source,
+            ConnectionEditorPasswordSource::Ask,
+            "{kind}: account source without an id must not resurrect stale inline input"
+        );
+        assert_eq!(editor.password_id, None, "{kind}");
+        assert!(editor.password.is_empty(), "{kind}");
+        assert_eq!(editor.existing_password, None, "{kind}");
+        assert!(!editor.existing_password_locked, "{kind}");
+        let saved = build_saved_connection_from_editor(&editor).expect("missing account");
+        let auth = saved.auth.expect("auth");
+        assert!(auth.password.is_none(), "{kind}");
+        assert_eq!(auth.saved_account_id(), None, "{kind}");
+    }
+}
+
+#[test]
 fn connection_editor_preserves_locked_ciphertext_until_password_is_replaced() {
     let connection: SavedConnection = serde_json::from_value(serde_json::json!({
         "id": "locked-editor", "name": "Locked SSH", "type": "ssh",

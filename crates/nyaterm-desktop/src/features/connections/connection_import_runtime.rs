@@ -1,80 +1,95 @@
+//! Import parsing, planning and the single writing transaction.
+//!
+//! The wizard in `features/panels/import_wizard` owns all state; this module
+//! only performs the blocking work: browse for files, parse the chosen source,
+//! recompute plans when the catalog moved, and commit once.
+
 use rust_i18n::t;
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use nyaterm_core::SecretString;
 use nyaterm_core::session_import::mobaxterm::{
-    MobaXtermCredentialDiagnosticKind, MobaXtermImportReport, prepare_mobaxterm_import,
+    MobaXtermCredentialDiagnosticKind, prepare_mobaxterm_import,
 };
 use nyaterm_core::session_import::{
-    SessionImportError, SessionImportNotice, SessionImportNoticeKind, SessionImportOptions,
-    prepare_session_import_with_options, prepare_windterm_import_with_decisions,
-    prepare_windterm_preview,
+    SessionImportError, SessionImportNoticeKind, SessionImportOptions,
+    prepare_session_import_with_options, prepare_windterm_preview,
 };
-use nyaterm_core::{PreparedSessionImport, WindtermImportReport, WindtermPreview};
+use nyaterm_core::{
+    CatalogFingerprint, CredentialPlan, ImportCatalog, ImportPlan, PreparedSessionImport,
+    plan_credentials, plan_import,
+};
+use nyaterm_store::{
+    ImportCommitReport, ImportCommitSummary, ImportOutcomeTarget, ImportProgress,
+    ImportProgressPhase, StoreBlockingClient, StoreDomain,
+};
 
-use gpui::{Context, IntoElement, PathPromptOptions, SharedString, Window};
-use nyaterm_store::StoreDomain;
-use nyaterm_ui::NyaDialogWindowExt as _;
+use gpui::{Context, PathPromptOptions, SharedString, Window};
 use zeroize::Zeroize as _;
 
+use crate::features::NyaTermApp;
 use crate::features::connections::state::import::{
-    ConnectionImportReportView, MobaImportSlot, MobaXtermPasswordContext,
+    ConnectionImportReportView, ConnectionImportSourceReport,
 };
-use crate::features::text_inputs::TextInputSetup;
-use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job};
+use crate::features::connections::state::import_wizard::{
+    ImportWizard, WizardOutcomeKind, WizardSlot,
+};
+use crate::features::runtime_jobs::await_blocking_job;
 use crate::models::ConnectionImportSource;
 
-#[derive(Default)]
-struct ConnectionImportRequest {
+/// Masked fields of step 1, read only when parsing starts.
+const MASTER_PASSWORD_ID: &str = "import-wizard.master-password";
+const ONEKEY_PASSWORD_ID: &str = "import-wizard.onekey-password";
+
+/// A parsed import with both duplicate plans ready for the wizard.
+struct WizardSeed {
+    incomplete: usize,
+    report: Option<ConnectionImportSourceReport>,
+    prepared: PreparedSessionImport,
+    plan: ImportPlan,
+    credentials: CredentialPlan,
+    expected: CatalogFingerprint,
+    /// Name and username of every credential already stored, so the credential
+    /// step can say which imported ones are duplicates. Credentials are written
+    /// outside the plan, so this comparison happens here instead.
+    existing_credentials: Vec<(String, String)>,
+}
+
+struct PreparedConnectionImport {
+    prepared: PreparedSessionImport,
+    report: Option<ConnectionImportSourceReport>,
+    /// Accounts whose encrypted payload could not be read. A wrong master
+    /// password silently degrades every session that references them, so the
+    /// wizard must treat this as a rejected password instead of importing
+    /// sessions with substituted credentials.
+    unreadable_accounts: usize,
+}
+
+/// Everything the background parse needs, captured before it starts so the
+/// wizard state stays untouched while the job runs.
+struct WizardParseRequest {
+    source: ConnectionImportSource,
     path: Option<PathBuf>,
+    passwords_path: Option<PathBuf>,
     master_password: Option<SecretString>,
-    mobaxterm_passwords: Option<PathBuf>,
-    skip_mobaxterm_credentials: bool,
-    auto_termius: bool,
+    skip_encrypted_credentials: bool,
 }
 
-enum ConnectionImportReport {
-    Windterm(WindtermImportReport),
-    Mobaxterm(MobaXtermImportReport),
-}
-
-enum ConnectionImportResult {
-    Imported {
-        count: usize,
-        incomplete: usize,
-        report: Option<ConnectionImportReport>,
-        notices: Vec<SessionImportNotice>,
-    },
-    NeedsWindtermPassword(PathBuf),
-    NeedsMobaxtermPassword(MobaXtermPasswordContext),
-    /// WindTerm files parsed with OneKey accounts; the import waits for the user
-    /// to confirm the inferred accounts before anything is written.
-    NeedsWindtermAccounts {
-        preview: Box<WindtermPreview>,
-        path: PathBuf,
-        master_password: Option<SecretString>,
-    },
-    Cancelled,
+enum WizardParseOutcome {
+    Ready(Box<WizardSeed>),
     Failed {
-        source: ConnectionImportSource,
-        auto_termius: bool,
+        /// The source answered "wrong or missing password" rather than "bad file".
+        password_rejected: bool,
         error: String,
     },
-    Closed,
-}
-
-enum PreparedConnectionImport {
-    Commit {
-        prepared: PreparedSessionImport,
-        report: Option<ConnectionImportReport>,
-    },
-    WindtermAccounts(WindtermPreview),
 }
 
 impl ConnectionImportSource {
-    fn prompt_label(self) -> Cow<'static, str> {
+    pub(in crate::features) fn prompt_label(self) -> Cow<'static, str> {
         match self {
             Self::NyatermBackup => Cow::Borrowed("Import NyaTerm backup"),
             Self::Xshell => Cow::Borrowed("Import Xshell .xts sessions"),
@@ -89,7 +104,23 @@ impl ConnectionImportSource {
         }
     }
 
-    fn selecting_status(self) -> Cow<'static, str> {
+    /// Program name only, for source tiles and the step-1 detail header.
+    pub(in crate::features) fn display_name(self) -> Cow<'static, str> {
+        match self {
+            Self::NyatermBackup => Cow::Borrowed("NyaTerm backup"),
+            Self::Xshell => Cow::Borrowed("Xshell"),
+            Self::MobaXterm => Cow::Borrowed("MobaXterm"),
+            Self::WindTerm => Cow::Borrowed("WindTerm"),
+            Self::SecureCrt => Cow::Borrowed("SecureCRT"),
+            Self::FinalShell => Cow::Borrowed("FinalShell"),
+            Self::Termius => Cow::Borrowed("Termius"),
+            Self::SshConfig => Cow::Borrowed("SSH config"),
+            Self::Electerm => Cow::Borrowed("Electerm"),
+            Self::NyatermJson => Cow::Borrowed("NyaTerm JSON"),
+        }
+    }
+
+    pub(in crate::features) fn selecting_status(self) -> Cow<'static, str> {
         match self {
             Self::NyatermBackup => Cow::Borrowed("selecting NyaTerm backup"),
             Self::Xshell => Cow::Borrowed("selecting Xshell session import file"),
@@ -104,907 +135,799 @@ impl ConnectionImportSource {
         }
     }
 
-    fn uses_directory_picker(self) -> bool {
+    pub(in crate::features) fn uses_directory_picker(self) -> bool {
         matches!(self, Self::FinalShell | Self::Termius)
     }
 }
 
 impl NyaTermApp {
-    pub(in crate::features) fn open_connection_import_dialog(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // 程序化关窗（`close_nya_dialog`）不会触发对话框的 `on_close`，取消
-        // 路径可能只关掉了窗口却把导入阶段留在 `Selecting`。以「是否真有活动
-        // 对话框」为准清掉这种残留，避免导入入口被永久拦住。
-        if self.connection_state.import_path_prompt_active() && !window.has_active_nya_dialog(cx) {
-            let _ = self.connection_state.cancel_mobaxterm_prompt();
-        }
-        if self.connection_state.import_path_prompt_active()
-            || self.settings.config_path_prompt_active()
-        {
-            self.shell
-                .set_status("connection import picker is already open".to_string());
-            cx.notify();
-            return;
-        }
+    // ---- step 1 --------------------------------------------------------
 
-        self.shell
-            .set_status("select a connection import source".to_string());
-        self.open_content_dialog(
-            t!("settings.importConfig").to_string(),
-            480.,
-            |app, _, cx| app.connection_import_dialog_content(cx).into_any_element(),
-            |_, _| {},
-            window,
-            cx,
-        );
-        cx.notify();
-    }
-
-    pub(in crate::features) fn select_connection_import_source(
-        &mut self,
-        source: ConnectionImportSource,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.connection_state.import_path_prompt_active() {
-            return;
-        }
-        window.close_nya_dialog(cx);
-        if source == ConnectionImportSource::NyatermBackup {
-            self.prompt_encrypted_portable_snapshot_import(window, cx);
-            return;
-        }
-        if source == ConnectionImportSource::MobaXterm {
-            self.open_mobaxterm_import_dialog(window, cx);
-            return;
-        }
-        if source == ConnectionImportSource::Termius {
-            self.start_connection_import(
-                source,
-                ConnectionImportRequest {
-                    auto_termius: true,
-                    ..ConnectionImportRequest::default()
-                },
-                window,
-                cx,
-            );
-            return;
-        }
-        self.prompt_connection_session_import(source, window, cx);
-    }
-
-    pub(in crate::features) fn open_mobaxterm_import_dialog(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.connection_state.import_path_prompt_active() {
-            return;
-        }
+    /// Whether step 1 holds everything parsing needs.
+    pub(in crate::features) fn import_wizard_can_parse(&mut self, _cx: &mut Context<Self>) -> bool {
         self.connection_state
-            .begin_import_path_prompt(ConnectionImportSource::MobaXterm);
-        self.open_content_dialog(
-            t!("savedConnections.mobaxtermImportTitle").to_string(),
-            640.,
-            |app, _, cx| app.mobaxterm_import_dialog_content(cx).into_any_element(),
-            |app, cx| app.close_mobaxterm_import_dialog(cx),
-            window,
-            cx,
-        );
-        cx.notify();
+            .import_wizard()
+            .is_some_and(|wizard| wizard.can_parse(false))
     }
 
-    pub(in crate::features) fn close_mobaxterm_import_dialog(&mut self, cx: &mut Context<Self>) {
-        if self.connection_state.cancel_mobaxterm_prompt() {
-            self.shell
-                .set_status(t!("savedConnections.importCancelled").to_string());
-        }
-        cx.notify();
-    }
-
-    /// 取消按钮专用：`window.close_nya_dialog` 不会触发 `on_close`，所以先
-    /// 复位阶段与槽位草稿再关窗，确保下次能重新打开且不残留旧文件。
-    pub(in crate::features) fn cancel_mobaxterm_import(
+    /// Short reason why parsing cannot start yet.
+    pub(in crate::features) fn import_wizard_missing_hint(
         &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.close_mobaxterm_import_dialog(cx);
-        window.close_nya_dialog(cx);
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
+        use crate::features::connections::state::import_wizard::MissingRequirement;
+        let missing = self
+            .connection_state
+            .import_wizard()?
+            .missing_requirement(false)?;
+        Some(match missing {
+            MissingRequirement::Source => t!("savedConnections.importWizardNeedSource").to_string(),
+            MissingRequirement::SessionPath => {
+                t!("savedConnections.importWizardNeedFile").to_string()
+            }
+            MissingRequirement::MasterPassword => {
+                t!("savedConnections.importWizardNeedPassword").to_string()
+            }
+        })
     }
 
-    pub(in crate::features) fn browse_mobaxterm_session_file(
+    /// Pick the file or folder for one slot of step 1.
+    pub(in crate::features) fn import_wizard_browse(
         &mut self,
+        slot: WizardSlot,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Do not open a picker once the window is gone or the background import
-        // has already started.
-        if !self.connection_state.import_path_prompt_active() {
-            return;
-        }
-        let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(SharedString::from(
-                t!("savedConnections.mobaxtermSessionFilePrompt").to_string(),
-            )),
-        });
-        cx.spawn(async move |this, cx| {
-            let picked = receiver.await;
-            if let Ok(Ok(Some(paths))) = picked
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = this.update(cx, |app, cx| {
-                    app.connection_state
-                        .set_mobaxterm_file(MobaImportSlot::Session, path);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-        cx.notify();
-    }
-
-    pub(in crate::features) fn browse_mobaxterm_passwords_file(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.connection_state.import_path_prompt_active() {
-            return;
-        }
-        let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(SharedString::from(
-                t!("savedConnections.mobaxtermPasswordsFilePrompt").to_string(),
-            )),
-        });
-        cx.spawn(async move |this, cx| {
-            let picked = receiver.await;
-            if let Ok(Ok(Some(paths))) = picked
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = this.update(cx, |app, cx| {
-                    app.connection_state
-                        .set_mobaxterm_file(MobaImportSlot::Passwords, path);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-        cx.notify();
-    }
-
-    pub(in crate::features) fn clear_mobaxterm_slot(
-        &mut self,
-        slot: MobaImportSlot,
-        cx: &mut Context<Self>,
-    ) {
-        if self.connection_state.clear_mobaxterm_slot(slot) {
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn handle_mobaxterm_slot_drop(
-        &mut self,
-        slot: MobaImportSlot,
-        paths: Vec<PathBuf>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.connection_state.apply_mobaxterm_drop(slot, &paths) {
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn set_mobaxterm_drop_hover(
-        &mut self,
-        slot: MobaImportSlot,
-        hovered: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if self
-            .connection_state
-            .set_mobaxterm_drop_hover(hovered.then_some(slot))
-        {
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn start_mobaxterm_import(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(session_path) = self
-            .connection_state
-            .mobaxterm_session_path()
-            .map(std::path::Path::to_path_buf)
-        else {
+        let Some(wizard) = self.connection_state.import_wizard() else {
             return;
         };
-        let passwords_path = self
-            .connection_state
-            .mobaxterm_passwords_path()
-            .map(std::path::Path::to_path_buf);
-        self.start_connection_import(
-            ConnectionImportSource::MobaXterm,
-            ConnectionImportRequest {
-                path: Some(session_path),
-                mobaxterm_passwords: passwords_path,
-                ..ConnectionImportRequest::default()
-            },
-            window,
-            cx,
-        );
-        window.close_nya_dialog(cx);
-    }
-
-    fn prompt_connection_session_import(
-        &mut self,
-        source: ConnectionImportSource,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.connection_state.import_path_prompt_active() {
+        let Some(source) = wizard.draft.source else {
             return;
-        }
+        };
+        let directory = if slot == WizardSlot::Session {
+            switch_picks_directory(source)
+        } else {
+            false
+        };
         let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: !source.uses_directory_picker(),
-            directories: source.uses_directory_picker(),
+            files: !directory,
+            directories: directory,
             multiple: false,
             prompt: Some(SharedString::from(source.prompt_label().to_string())),
         });
-        self.connection_state.begin_import_path_prompt(source);
         self.shell.set_status(source.selecting_status().to_string());
-        let window = window.window_handle();
         cx.spawn(async move |this, cx| {
             let picked = receiver.await;
-            let _ = window.update(cx, |_, window, cx| {
-                let _ = this.update(cx, |app, cx| {
-                    let result = match picked {
-                        Ok(Ok(Some(paths))) => {
-                            if let Some(path) = paths.into_iter().next() {
-                                app.start_connection_import(
-                                    source,
-                                    ConnectionImportRequest {
-                                        path: Some(path),
-                                        ..ConnectionImportRequest::default()
-                                    },
-                                    window,
-                                    cx,
-                                );
-                                return;
-                            }
-                            ConnectionImportResult::Cancelled
-                        }
-                        Ok(Ok(None)) => ConnectionImportResult::Cancelled,
-                        Ok(Err(error)) => ConnectionImportResult::Failed {
-                            source,
-                            auto_termius: false,
-                            error: error.to_string(),
-                        },
-                        Err(_) => ConnectionImportResult::Closed,
-                    };
-                    app.apply_connection_import_result(result, window, cx);
-                });
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn start_connection_import(
-        &mut self,
-        source: ConnectionImportSource,
-        request: ConnectionImportRequest,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let ConnectionImportRequest {
-            path,
-            master_password,
-            mobaxterm_passwords,
-            skip_mobaxterm_credentials,
-            auto_termius,
-        } = request;
-        self.connection_state.begin_session_import_job();
-        self.shell
-            .set_status(t!("savedConnections.importInProgress"));
-        let store = self.store_blocking_client();
-        let scheduler = self.blocking_jobs.clone();
-        let window = window.window_handle();
-        cx.spawn(async move |this, cx| {
-            let task = scheduler.submit_task("connection-import", move |_| {
-                let retained_master_password = if source == ConnectionImportSource::WindTerm {
-                    master_password.clone()
-                } else {
-                    None
-                };
-                let prepared = if source == ConnectionImportSource::WindTerm {
-                    prepare_windterm_source(path.as_deref(), master_password.as_deref())
-                } else if source == ConnectionImportSource::MobaXterm {
-                    path.as_deref()
-                        .ok_or_else(|| {
-                            SessionImportError::Config(
-                                "connection import path was not selected".into(),
-                            )
-                        })
-                        .and_then(|path| {
-                            prepare_mobaxterm_import(
-                                path,
-                                SessionImportOptions {
-                                    mobaxterm_passwords_path: mobaxterm_passwords.as_deref(),
-                                    mobaxterm_master_password: master_password.as_deref(),
-                                    mobaxterm_skip_encrypted_credentials:
-                                        skip_mobaxterm_credentials,
-                                    ..SessionImportOptions::default()
-                                },
-                            )
-                        })
-                        .map(|outcome| PreparedConnectionImport::Commit {
-                            prepared: outcome.prepared,
-                            report: Some(ConnectionImportReport::Mobaxterm(outcome.report)),
-                        })
-                } else {
-                    prepare_connection_source(
-                        source,
-                        path.as_deref(),
-                        master_password.as_deref(),
-                        mobaxterm_passwords.as_deref(),
-                    )
-                    .map(|prepared| PreparedConnectionImport::Commit {
-                        prepared,
-                        report: None,
-                    })
-                };
-                drop(master_password);
-                match prepared {
-                    Ok(PreparedConnectionImport::Commit { prepared, report }) => {
-                        let incomplete = prepared.incomplete_credentials_count();
-                        let notices = prepared.notices.clone();
-                        match store.request_mutation_fn(StoreDomain::Connections, move |database| {
-                            database.commit_session_import(prepared)
-                        }) {
-                            Ok(count) => ConnectionImportResult::Imported {
-                                count,
-                                incomplete,
-                                report,
-                                notices,
-                            },
-                            Err(error) => ConnectionImportResult::Failed {
-                                source,
-                                auto_termius,
-                                error: error.to_string(),
-                            },
-                        }
-                    }
-                    Ok(PreparedConnectionImport::WindtermAccounts(preview)) => {
-                        ConnectionImportResult::NeedsWindtermAccounts {
-                            preview: Box::new(preview),
-                            path: path.unwrap_or_default(),
-                            master_password: retained_master_password,
-                        }
-                    }
-                    Err(SessionImportError::WindTermMasterPasswordRequired) => match path {
-                        Some(path) => ConnectionImportResult::NeedsWindtermPassword(path),
-                        None => ConnectionImportResult::Failed {
-                            source,
-                            auto_termius,
-                            error: "connection import path was not selected".into(),
-                        },
-                    },
-                    Err(
-                        error @ (SessionImportError::MobaXtermMasterPasswordRequired
-                        | SessionImportError::MobaXtermCredentialDecryptionFailed),
-                    ) => match path {
-                        Some(path) => ConnectionImportResult::NeedsMobaxtermPassword(
-                            MobaXtermPasswordContext {
-                                path,
-                                passwords_path: mobaxterm_passwords,
-                                decryption_failed: matches!(
-                                    error,
-                                    SessionImportError::MobaXtermCredentialDecryptionFailed
-                                ),
-                            },
-                        ),
-                        None => ConnectionImportResult::Failed {
-                            source,
-                            auto_termius,
-                            error: error.to_string(),
-                        },
-                    },
-                    Err(error) => ConnectionImportResult::Failed {
-                        source,
-                        auto_termius,
-                        error: error.to_string(),
-                    },
+            let Ok(Ok(Some(paths))) = picked else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |app, cx| {
+                if let Some(wizard) = app.connection_state.import_wizard_mut() {
+                    wizard.set_slot(slot, path);
                 }
-            });
-            let result = match await_blocking_job(task).await {
-                Ok(result) => result,
-                Err(error) => ConnectionImportResult::Failed {
-                    source,
-                    auto_termius,
-                    error,
-                },
-            };
-            let _ = window.update(cx, |_, window, cx| {
-                let _ = this.update(cx, |app, cx| {
-                    app.apply_connection_import_result(result, window, cx)
-                });
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    pub(in crate::features) fn submit_mobaxterm_password(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        self.resume_mobaxterm_import(false, window, cx)
-    }
-
-    pub(in crate::features) fn skip_mobaxterm_credentials(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.resume_mobaxterm_import(true, window, cx);
-        window.close_nya_dialog(cx);
-    }
-
-    fn resume_mobaxterm_import(
-        &mut self,
-        skip: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.connection_state.mobaxterm_password_context().is_none() {
-            return true;
-        }
-        let password = if skip {
-            None
-        } else {
-            let Some(field) = self.existing_text_input("mobaxterm-password.value") else {
-                return false;
-            };
-            let password = SecretString::from(field.read(cx).value(cx));
-            if password.is_empty() {
-                self.shell
-                    .set_status(t!("savedConnections.mobaxtermMasterPasswordRequired"));
                 cx.notify();
-                return false;
-            }
-            Some(password)
-        };
-        let Some(context) = self.connection_state.take_mobaxterm_password_context() else {
-            return true;
-        };
-        self.clear_mobaxterm_password_input(cx);
-        self.start_connection_import(
-            ConnectionImportSource::MobaXterm,
-            ConnectionImportRequest {
-                path: Some(context.path),
-                mobaxterm_passwords: context.passwords_path,
-                master_password: password,
-                skip_mobaxterm_credentials: skip,
-                ..ConnectionImportRequest::default()
-            },
-            window,
-            cx,
-        );
-        true
-    }
-
-    pub(in crate::features) fn clear_mobaxterm_password_input(&mut self, cx: &mut Context<Self>) {
-        if let Some(field) = self.existing_text_input("mobaxterm-password.value") {
-            field.update(cx, |field, cx| field.discard_content(cx));
-        }
-        self.forget_text_inputs("mobaxterm-password.");
-    }
-
-    pub(in crate::features) fn cancel_mobaxterm_password(&mut self, cx: &mut Context<Self>) {
-        if self.connection_state.mobaxterm_password_context().is_none() {
-            return;
-        }
-        self.clear_mobaxterm_password_input(cx);
-        self.connection_state.finish_import_path_prompt();
-        self.shell
-            .set_status(t!("savedConnections.importCancelled"));
-        cx.notify();
-    }
-
-    pub(in crate::features) fn submit_windterm_password(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !self.connection_state.awaiting_windterm_password() {
-            return true;
-        }
-        let Some(field) = self.existing_text_input("windterm-password.value") else {
-            return false;
-        };
-        let password = SecretString::from(field.read(cx).value(cx));
-        if password.is_empty() {
-            self.shell
-                .set_status(t!("savedConnections.windtermMasterPasswordRequired"));
-            cx.notify();
-            return false;
-        }
-        let Some(path) = self.connection_state.take_windterm_password_path() else {
-            return true;
-        };
-        field.update(cx, |field, cx| field.discard_content(cx));
-        self.forget_text_inputs("windterm-password.");
-        self.start_connection_import(
-            ConnectionImportSource::WindTerm,
-            ConnectionImportRequest {
-                path: Some(path),
-                master_password: Some(password),
-                ..ConnectionImportRequest::default()
-            },
-            window,
-            cx,
-        );
-        true
-    }
-
-    pub(in crate::features) fn cancel_windterm_password(&mut self, cx: &mut Context<Self>) {
-        if !self.connection_state.awaiting_windterm_password() {
-            return;
-        }
-        if let Some(field) = self.existing_text_input("windterm-password.value") {
-            field.update(cx, |field, cx| field.discard_content(cx));
-        }
-        self.forget_text_inputs("windterm-password.");
-        self.connection_state.finish_import_path_prompt();
-        self.shell
-            .set_status(t!("savedConnections.importCancelled"));
-        cx.notify();
-    }
-
-    /// Second step of the WindTerm flow: create the accounts inferred from
-    /// `onekeys.config` and commit sessions already linked to those account ids.
-    pub(in crate::features) fn submit_windterm_accounts_import(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !self.connection_state.awaiting_windterm_accounts() {
-            return true;
-        }
-        let Some(context) = self.connection_state.take_windterm_accounts_context() else {
-            return true;
-        };
-        let decisions = context.decisions();
-        let path = context.path;
-        let master_password = context.master_password;
-        let _ = context.preview;
-        self.forget_text_inputs("windterm-account.");
-        self.connection_state.begin_session_import_job();
-        self.shell
-            .set_status(t!("savedConnections.importInProgress"));
-        let store = self.store_blocking_client();
-        let scheduler = self.blocking_jobs.clone();
-        let window = window.window_handle();
-        cx.spawn(async move |this, cx| {
-            let task = scheduler.submit_task("connection-import", move |_| {
-                let outcome = match prepare_windterm_import_with_decisions(
-                    &path,
-                    master_password.as_deref(),
-                    &decisions,
-                ) {
-                    Ok(outcome) => outcome,
-                    Err(error) => {
-                        return ConnectionImportResult::Failed {
-                            source: ConnectionImportSource::WindTerm,
-                            auto_termius: false,
-                            error: error.to_string(),
-                        };
-                    }
-                };
-                drop(master_password);
-                let nyaterm_core::WindtermImportOutcome { prepared, report } = outcome;
-                match store.request_mutation_fn(StoreDomain::Connections, move |database| {
-                    database.commit_session_import(prepared)
-                }) {
-                    Ok(count) => ConnectionImportResult::Imported {
-                        count,
-                        incomplete: report.credential_warning_sessions,
-                        report: Some(ConnectionImportReport::Windterm(report)),
-                        notices: Vec::new(),
-                    },
-                    Err(error) => ConnectionImportResult::Failed {
-                        source: ConnectionImportSource::WindTerm,
-                        auto_termius: false,
-                        error: error.to_string(),
-                    },
-                }
-            });
-            let result = match await_blocking_job(task).await {
-                Ok(result) => result,
-                Err(error) => ConnectionImportResult::Failed {
-                    source: ConnectionImportSource::WindTerm,
-                    auto_termius: false,
-                    error,
-                },
-            };
-            let _ = window.update(cx, |_, window, cx| {
-                let _ = this.update(cx, |app, cx| {
-                    app.apply_connection_import_result(result, window, cx)
-                });
             });
         })
         .detach();
         cx.notify();
-        true
     }
 
-    pub(in crate::features) fn cancel_windterm_accounts_import(&mut self, cx: &mut Context<Self>) {
-        if !self.connection_state.awaiting_windterm_accounts() {
+    /// Read the draft, hand it to the blocking parser, and put the parsed plans
+    /// straight back into the same wizard.
+    pub(in crate::features) fn begin_import_wizard_parse(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(draft) = self
+            .connection_state
+            .import_wizard()
+            .map(|wizard| wizard.draft.clone())
+        else {
+            return;
+        };
+        let Some(source) = draft.source else {
+            return;
+        };
+        if source == ConnectionImportSource::NyatermBackup {
             return;
         }
-        self.forget_text_inputs("windterm-account.");
-        self.connection_state.finish_import_path_prompt();
-        self.shell
-            .set_status(t!("savedConnections.importCancelled"));
-        cx.notify();
-    }
-
-    fn prepare_windterm_account_inputs(&mut self, cx: &mut Context<Self>) {
-        let drafts = self.connection_state.windterm_account_drafts().to_vec();
-        for draft in drafts {
-            let username_id = format!("windterm-account.{}.username", draft.one_key_uuid);
-            let password_id = format!("windterm-account.{}.password", draft.one_key_uuid);
-            self.text_input(username_id, &draft.username, TextInputSetup::default(), cx);
-            self.text_input(
-                password_id,
-                draft.password.expose_secret(),
-                TextInputSetup::masked(),
-                cx,
-            );
-        }
-    }
-
-    pub(in crate::features) fn apply_windterm_account_input(
-        &mut self,
-        uuid: &str,
-        field: &str,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        let changed = match field {
-            "username" => self
-                .connection_state
-                .update_windterm_account_username(uuid, text),
-            "password" => self
-                .connection_state
-                .update_windterm_account_password(uuid, text),
-            _ => false,
-        };
-        if changed {
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn set_windterm_account_skip(
-        &mut self,
-        uuid: &str,
-        skip: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if self.connection_state.set_windterm_account_skip(uuid, skip) {
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn set_windterm_account_reuse(
-        &mut self,
-        uuid: &str,
-        account_id: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        if self
+        let started = self
             .connection_state
-            .set_windterm_account_reuse(uuid, account_id)
-        {
-            cx.notify();
+            .import_wizard_mut()
+            .is_some_and(ImportWizard::begin_parse);
+        if !started {
+            return;
         }
-    }
 
-    pub(in crate::features) fn toggle_connection_import_report(&mut self, cx: &mut Context<Self>) {
-        self.connection_state.toggle_import_report_expanded();
+        let master = self
+            .import_secret(MASTER_PASSWORD_ID, cx)
+            .or_else(|| self.import_secret(ONEKEY_PASSWORD_ID, cx));
+        let request = WizardParseRequest {
+            source,
+            path: draft.session_path.clone(),
+            passwords_path: draft.passwords_path.clone(),
+            master_password: master,
+            skip_encrypted_credentials: draft.skip_encrypted_credentials,
+        };
+
+        self.shell
+            .set_status(t!("savedConnections.importWizardParsing").to_string());
+        let store = self.store_blocking_client();
+        let scheduler = self.blocking_jobs.clone();
+
+        cx.spawn(async move |this, cx| {
+            let task = scheduler.submit_task("connection-import", move |_| {
+                parse_wizard_draft(&store, request)
+            });
+            let outcome = match await_blocking_job(task).await {
+                Ok(outcome) => outcome,
+                Err(error) => WizardParseOutcome::Failed {
+                    password_rejected: false,
+                    error,
+                },
+            };
+            let _ = this.update(cx, |app, cx| app.apply_wizard_parse(outcome, cx));
+        })
+        .detach();
         cx.notify();
     }
 
-    pub(in crate::features) fn dismiss_connection_import_report(&mut self, cx: &mut Context<Self>) {
-        self.connection_state.dismiss_import_report();
+    pub(in crate::features) fn cancel_import_wizard_parse(&mut self, cx: &mut Context<Self>) {
+        if let Some(wizard) = self.connection_state.import_wizard_mut() {
+            wizard.cancel_parse();
+        }
+        self.shell
+            .set_status(t!("savedConnections.importCancelled").to_string());
         cx.notify();
     }
 
-    fn apply_connection_import_result(
-        &mut self,
-        result: ConnectionImportResult,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.connection_state.finish_import_path_prompt();
-        match result {
-            ConnectionImportResult::NeedsMobaxtermPassword(context) => {
-                self.connection_state.await_mobaxterm_password(
-                    context.path,
-                    context.passwords_path,
-                    context.decryption_failed,
-                );
-                self.open_mobaxterm_password_dialog(window, cx);
-            }
-            ConnectionImportResult::NeedsWindtermPassword(path) => {
-                self.connection_state.await_windterm_password(path);
-                self.open_windterm_password_dialog(window, cx);
-            }
-            ConnectionImportResult::NeedsWindtermAccounts {
-                preview,
-                path,
-                master_password,
-            } => {
-                let existing_passwords = self.security.passwords().to_vec();
-                self.connection_state.await_windterm_accounts(
-                    *preview,
-                    path,
-                    master_password,
-                    &existing_passwords,
-                );
-                self.prepare_windterm_account_inputs(cx);
-                self.open_windterm_accounts_dialog(window, cx);
-            }
-            ConnectionImportResult::Imported {
-                count,
-                incomplete,
-                report,
-                notices,
-            } => {
-                self.refresh_store_from_runtime_and_sync_theme(cx);
-                self.connection_state.expand_all_catalog_groups();
-                let base = if incomplete == 0 {
-                    t!("savedConnections.importSuccess", count = count)
-                } else {
-                    t!(
-                        "savedConnections.importPartialCredentials",
-                        count = count,
-                        incomplete = incomplete
-                    )
-                };
-                let skipped = notices
-                    .iter()
-                    .filter(|notice| notice.kind.is_skipped())
-                    .count();
-                let mut notice_messages = notices
-                    .iter()
-                    .map(|notice| {
-                        format!(
-                            "{} — {}",
-                            notice.session_name,
-                            connection_import_notice_reason(notice.kind)
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                if let Some(ConnectionImportReport::Mobaxterm(report)) = &report {
-                    notice_messages.push(
-                        t!(
-                            "savedConnections.mobaxtermLinkedCredentials",
-                            count = report.linked_credentials
-                        )
-                        .to_string(),
-                    );
-                    notice_messages.extend(report.diagnostics.iter().map(|diagnostic| {
-                        let key = match diagnostic.kind {
-                            MobaXtermCredentialDiagnosticKind::RegistryOnly => {
-                                "savedConnections.mobaxtermRegistryOnly"
-                            }
-                            MobaXtermCredentialDiagnosticKind::SkippedEncrypted => {
-                                "savedConnections.mobaxtermSkippedEncrypted"
-                            }
-                            MobaXtermCredentialDiagnosticKind::Undecryptable => {
-                                "savedConnections.mobaxtermUndecryptable"
-                            }
-                            MobaXtermCredentialDiagnosticKind::MissingReference => {
-                                "savedConnections.mobaxtermMissingReference"
-                            }
-                            MobaXtermCredentialDiagnosticKind::AmbiguousMatch => {
-                                "savedConnections.mobaxtermAmbiguousMatch"
-                            }
-                            MobaXtermCredentialDiagnosticKind::Unmatched => {
-                                "savedConnections.mobaxtermUnmatched"
-                            }
-                        };
-                        t!(key, count = diagnostic.count).to_string()
-                    }));
-                }
-                let report_view = match &report {
-                    Some(ConnectionImportReport::Windterm(report)) => {
-                        ConnectionImportReportView::from_windterm(report)
-                    }
-                    _ => ConnectionImportReportView::from_basic(
-                        count,
+    fn apply_wizard_parse(&mut self, outcome: WizardParseOutcome, cx: &mut Context<Self>) {
+        match outcome {
+            WizardParseOutcome::Ready(seed) => {
+                let WizardSeed {
+                    incomplete,
+                    report,
+                    prepared,
+                    plan,
+                    credentials,
+                    expected,
+                    existing_credentials,
+                } = *seed;
+                let source = self
+                    .connection_state
+                    .import_wizard()
+                    .and_then(|wizard| wizard.draft.source);
+                if let Some(wizard) = self.connection_state.import_wizard_mut() {
+                    wizard.attach_parsed(
+                        prepared,
+                        plan,
+                        credentials,
+                        expected,
+                        existing_credentials,
+                        report,
                         incomplete,
-                        skipped,
-                        notice_messages,
-                    ),
-                };
-                let missing = report_view.missing_one_key.len();
-                let one_key_notice = report_view.one_key_state.map(|state| match state {
-                    nyaterm_core::WindtermOneKeyConfigState::Absent => {
-                        t!("savedConnections.windtermOneKeysConfigMissing").to_string()
-                    }
-                    nyaterm_core::WindtermOneKeyConfigState::Unreadable => {
-                        t!("savedConnections.windtermOneKeysConfigUnreadable").to_string()
-                    }
-                    nyaterm_core::WindtermOneKeyConfigState::Readable => String::new(),
-                });
-                let message = match (missing, one_key_notice.filter(|notice| !notice.is_empty())) {
-                    (0, None) => base.to_string(),
-                    (0, Some(notice)) => format!("{base}；{notice}"),
-                    (missing, notice) => {
-                        let missing_message = t!(
-                            "savedConnections.windtermMissingOneKeySummary",
-                            count = missing
-                        );
-                        match notice {
-                            Some(notice) => format!("{base}；{missing_message}；{notice}"),
-                            None => format!("{base}；{missing_message}"),
-                        }
-                    }
-                };
-                self.connection_state.set_import_report(report_view);
-                self.shell.set_status(message.clone());
-                self.settings.update_store_status(message, true);
+                    );
+                }
+                if source.is_some() {
+                    self.shell
+                        .set_status(t!("savedConnections.importWizardStepSessions").to_string());
+                }
             }
-            ConnectionImportResult::Cancelled => {
-                self.shell
-                    .set_status("connection import cancelled".to_string());
-            }
-            ConnectionImportResult::Failed {
-                source,
-                auto_termius,
+            WizardParseOutcome::Failed {
+                password_rejected,
                 error,
             } => {
-                if source == ConnectionImportSource::Termius
-                    && auto_termius
-                    && error.contains("Termius IndexedDB directory was not found")
-                {
-                    self.shell
-                        .set_status("select Termius IndexedDB directory".to_string());
-                    self.prompt_connection_session_import(
-                        ConnectionImportSource::Termius,
-                        window,
-                        cx,
-                    );
-                    return;
+                if let Some(wizard) = self.connection_state.import_wizard_mut() {
+                    wizard.fail_parse(error.clone(), password_rejected);
                 }
-                let message = t!("savedConnections.importFailed", error = error);
+                self.shell.set_status(error);
+            }
+        }
+        cx.notify();
+    }
+
+    fn import_secret(&self, id: &str, cx: &mut Context<Self>) -> Option<SecretString> {
+        let field = self.existing_text_input(id)?;
+        let value = field.read(cx).value(cx).to_string();
+        if value.is_empty() {
+            return None;
+        }
+        Some(SecretString::from(value))
+    }
+
+    // ---- step 4 --------------------------------------------------------
+
+    /// Recompute the plans against the current catalog, keep every decision the
+    /// user already made, then retry the single transaction.
+    pub(in crate::features) fn import_wizard_retry(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(prepared) = self
+            .connection_state
+            .import_wizard()
+            .and_then(|wizard| wizard.commit_input())
+            .map(|(prepared, ..)| prepared)
+        else {
+            return;
+        };
+        let store = self.store_blocking_client();
+        let scheduler = self.blocking_jobs.clone();
+        let window_handle = window.window_handle();
+        self.shell
+            .set_status(t!("savedConnections.importWizardRetrying").to_string());
+        cx.spawn(async move |this, cx| {
+            let task = scheduler.submit_task("connection-import", move |_| {
+                plan_against_catalog(&store, prepared)
+            });
+            let replanned = await_blocking_job(task).await;
+            let _ = window_handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |app, cx| match replanned {
+                    Ok(Ok((plan, credentials, expected))) => {
+                        if let Some(wizard) = app.connection_state.import_wizard_mut() {
+                            wizard.revalidate(plan, credentials, expected);
+                        }
+                        app.submit_import_wizard(window, cx);
+                    }
+                    Ok(Err(error)) | Err(error) => {
+                        if let Some(wizard) = app.connection_state.import_wizard_mut() {
+                            wizard.fail(error.clone());
+                        }
+                        app.shell.set_status(error);
+                        cx.notify();
+                    }
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Copy the visible result table as TSV.
+    pub(in crate::features) fn import_wizard_copy_report(&mut self, cx: &mut Context<Self>) {
+        let Some(wizard) = self.connection_state.import_wizard() else {
+            return;
+        };
+        let text = import_report_tsv(wizard);
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        let message = t!("savedConnections.importWizardCopied").to_string();
+        self.shell.set_status(message.clone());
+        // The wizard owns its own feedback: the status bar lives in the main
+        // window, which is behind this one while the import is being reviewed.
+        if let Some(wizard) = self.connection_state.import_wizard_mut() {
+            wizard.set_report_feedback(Some(message));
+        }
+        cx.notify();
+    }
+
+    /// Write the visible result table next to the user's temporary directory and
+    /// report the path both in the status bar and inside the wizard.
+    pub(in crate::features) fn import_wizard_export_report(&mut self, cx: &mut Context<Self>) {
+        let Some(wizard) = self.connection_state.import_wizard() else {
+            return;
+        };
+        let text = import_report_tsv(wizard);
+        let path = std::env::temp_dir().join("nyaterm-import-report.tsv");
+        let message = match std::fs::write(&path, text) {
+            Ok(()) => t!(
+                "savedConnections.importWizardExported",
+                path = path.display().to_string()
+            )
+            .to_string(),
+            Err(error) => t!(
+                "savedConnections.importWizardExportFailed",
+                error = error.to_string()
+            )
+            .to_string(),
+        };
+        self.shell.set_status(message.clone());
+        if let Some(wizard) = self.connection_state.import_wizard_mut() {
+            wizard.set_report_feedback(Some(message));
+        }
+        cx.notify();
+    }
+
+    /// Write everything the wizard collected. One transaction covers sessions,
+    /// accounts and keys; progress is polled from the UI while it runs.
+    pub(in crate::features) fn submit_import_wizard(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((prepared, plan, credentials, expected)) = self
+            .connection_state
+            .import_wizard_mut()
+            .and_then(|wizard| {
+                let input = wizard.commit_input();
+                wizard.begin_commit();
+                input
+            })
+        else {
+            return;
+        };
+        self.shell
+            .set_status(t!("savedConnections.importInProgress"));
+        let progress = Arc::new(Mutex::new(ImportProgress {
+            phase: ImportProgressPhase::Preparing,
+            done: 0,
+            total: prepared.connections.len(),
+        }));
+        let store = self.store_blocking_client();
+        let scheduler = self.blocking_jobs.clone();
+        let window_handle = window.window_handle();
+
+        {
+            let progress = progress.clone();
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(80))
+                        .await;
+                    let snapshot = progress.lock().map(|slot| *slot).ok();
+                    let still_committing = this
+                        .update(cx, |app, cx| {
+                            let Some(wizard) = app.connection_state.import_wizard_mut() else {
+                                return false;
+                            };
+                            if !wizard.is_committing() {
+                                return false;
+                            }
+                            if let Some(snapshot) = snapshot {
+                                wizard.apply_progress(snapshot);
+                            }
+                            cx.notify();
+                            true
+                        })
+                        .unwrap_or(false);
+                    if !still_committing {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+
+        cx.spawn(async move |this, cx| {
+            let slot = progress.clone();
+            let task = scheduler.submit_task("connection-import", move |_| {
+                let slot = slot.clone();
+                store.request_mutation_fn(StoreDomain::Connections, move |database| {
+                    let mut sink = |update: ImportProgress| {
+                        if let Ok(mut guard) = slot.lock() {
+                            *guard = update;
+                        }
+                    };
+                    database.commit_import_plan(
+                        prepared,
+                        plan,
+                        Some(credentials),
+                        Some(expected),
+                        &mut sink,
+                    )
+                })
+            });
+            let outcome = await_blocking_job(task).await;
+            let _ = window_handle.update(cx, |_, _, cx| {
+                let _ = this.update(cx, |app, cx| app.finish_import_wizard(outcome, cx));
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn finish_import_wizard(
+        &mut self,
+        outcome: Result<Result<ImportCommitReport, nyaterm_store::StoreClientError>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        match outcome {
+            Ok(Ok(report)) => {
+                let summary = report.summary;
+                // Finish first: the banner must read the same rows the wizard's
+                // result page shows, so both counts come from one source.
+                if let Some(wizard) = self.connection_state.import_wizard_mut() {
+                    wizard.finish(report);
+                }
+                let view = self
+                    .connection_state
+                    .import_wizard()
+                    .map(|wizard| import_report_view(wizard, summary));
+                self.refresh_store_from_runtime_and_sync_theme(cx);
+                self.connection_state.expand_all_catalog_groups();
+                if let Some((view, message)) = view {
+                    self.connection_state.set_import_report(view);
+                    self.shell.set_status(message.clone());
+                    self.settings.update_store_status(message, true);
+                }
+            }
+            Ok(Err(error)) => {
+                let message = if error.category() == "stale_import_plan" {
+                    t!("savedConnections.importStalePlan").to_string()
+                } else {
+                    error.to_string()
+                };
+                if let Some(wizard) = self.connection_state.import_wizard_mut() {
+                    wizard.fail(message.clone());
+                }
                 self.shell.set_status(message.clone());
                 self.settings.update_store_status(message, false);
             }
-            ConnectionImportResult::Closed => {
-                self.shell
-                    .set_status("connection import picker closed".to_string());
+            Err(error) => {
+                if let Some(wizard) = self.connection_state.import_wizard_mut() {
+                    wizard.fail(error.clone());
+                }
+                let message = t!("savedConnections.importFailed", error = error).to_string();
+                self.shell.set_status(message.clone());
+                self.settings.update_store_status(message, false);
             }
         }
         cx.notify();
     }
 }
 
-fn connection_import_notice_reason(kind: SessionImportNoticeKind) -> String {
+fn switch_picks_directory(source: ConnectionImportSource) -> bool {
+    source.uses_directory_picker()
+}
+
+/// Parse one draft on the blocking pool. Passwords are zeroized when the job
+/// ends, whether it succeeded or not.
+fn parse_wizard_draft(
+    store: &StoreBlockingClient,
+    request: WizardParseRequest,
+) -> WizardParseOutcome {
+    let WizardParseRequest {
+        source,
+        path,
+        passwords_path,
+        master_password,
+        skip_encrypted_credentials,
+    } = request;
+
+    let password = master_password.as_deref();
+    let password_provided = master_password.is_some();
+    let parsed = if source == ConnectionImportSource::WindTerm {
+        prepare_windterm_source(path.as_deref(), password).map(|prepared| {
+            PreparedConnectionImport {
+                prepared: prepared.prepared,
+                report: prepared.report,
+                unreadable_accounts: prepared.unreadable_accounts,
+            }
+        })
+    } else if source == ConnectionImportSource::MobaXterm {
+        path.as_deref()
+            .ok_or_else(|| {
+                SessionImportError::Config("connection import path was not selected".into())
+            })
+            .and_then(|path| {
+                prepare_mobaxterm_import(
+                    path,
+                    SessionImportOptions {
+                        mobaxterm_passwords_path: passwords_path.as_deref(),
+                        mobaxterm_master_password: password,
+                        mobaxterm_skip_encrypted_credentials: skip_encrypted_credentials,
+                        ..SessionImportOptions::default()
+                    },
+                )
+            })
+            .map(|outcome| PreparedConnectionImport {
+                prepared: outcome.prepared,
+                report: Some(ConnectionImportSourceReport::Mobaxterm(outcome.report)),
+                unreadable_accounts: 0,
+            })
+    } else {
+        prepare_connection_source(source, path.as_deref(), password, passwords_path.as_deref()).map(
+            |prepared| PreparedConnectionImport {
+                prepared,
+                report: None,
+                unreadable_accounts: 0,
+            },
+        )
+    };
+    drop(master_password);
+
+    match parsed {
+        Ok(PreparedConnectionImport {
+            prepared,
+            report,
+            unreadable_accounts,
+        }) => {
+            // A password that decrypts nothing is a wrong password: the parse
+            // succeeds, but every linked session falls back to placeholder
+            // credentials, which would import silently wrong data. Without a
+            // typed password the source simply has no readable credentials, and
+            // the existing "missing credentials" warnings stay in charge.
+            if password_provided && unreadable_accounts > 0 {
+                return WizardParseOutcome::Failed {
+                    password_rejected: true,
+                    error: t!("savedConnections.importWizardPasswordRejected").to_string(),
+                };
+            }
+            let incomplete = prepared.incomplete_credentials_count();
+            match prepare_wizard_seed(store, prepared, report, incomplete) {
+                Ok(seed) => WizardParseOutcome::Ready(Box::new(seed)),
+                Err(error) => WizardParseOutcome::Failed {
+                    password_rejected: false,
+                    error,
+                },
+            }
+        }
+        Err(
+            SessionImportError::WindTermMasterPasswordRequired
+            | SessionImportError::MobaXtermMasterPasswordRequired
+            | SessionImportError::MobaXtermCredentialDecryptionFailed,
+        ) => WizardParseOutcome::Failed {
+            password_rejected: true,
+            error: t!("savedConnections.importWizardPasswordRejected").to_string(),
+        },
+        Err(error) => WizardParseOutcome::Failed {
+            password_rejected: false,
+            error: error.to_string(),
+        },
+    }
+}
+
+/// Plan against the current catalog. Nothing is written until the user confirms
+/// in the result step.
+fn prepare_wizard_seed(
+    store: &StoreBlockingClient,
+    prepared: PreparedSessionImport,
+    report: Option<ConnectionImportSourceReport>,
+    incomplete: usize,
+) -> Result<WizardSeed, String> {
+    let (catalog, existing_credentials) = store
+        .request_fn(StoreDomain::Connections, |database| {
+            let catalog = database.import_catalog()?;
+            // Credentials are written next to the plan, so the wizard needs
+            // their stored names to mark duplicates; no secret leaves the store.
+            let existing = database
+                .list_credentials()?
+                .into_iter()
+                .map(|credential| {
+                    (
+                        credential.name.trim().to_lowercase(),
+                        credential.username.trim().to_lowercase(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            Ok((catalog, existing))
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(build_wizard_seed(
+        prepared,
+        report,
+        incomplete,
+        &catalog,
+        existing_credentials,
+    ))
+}
+
+/// Re-plan an already prepared import, used when the catalog changed under us.
+fn plan_against_catalog(
+    store: &StoreBlockingClient,
+    prepared: PreparedSessionImport,
+) -> Result<(ImportPlan, CredentialPlan, CatalogFingerprint), String> {
+    let catalog = store
+        .request_fn(StoreDomain::Connections, |database| {
+            database.import_catalog()
+        })
+        .map_err(|error| error.to_string())?;
+    Ok((
+        plan_import(&prepared, &catalog),
+        plan_credentials(&prepared, &catalog),
+        catalog.fingerprint(),
+    ))
+}
+
+fn build_wizard_seed(
+    prepared: PreparedSessionImport,
+    report: Option<ConnectionImportSourceReport>,
+    incomplete: usize,
+    catalog: &ImportCatalog,
+    existing_credentials: Vec<(String, String)>,
+) -> WizardSeed {
+    let plan = plan_import(&prepared, catalog);
+    let credentials = plan_credentials(&prepared, catalog);
+    WizardSeed {
+        incomplete,
+        report,
+        prepared,
+        plan,
+        credentials,
+        expected: catalog.fingerprint(),
+        existing_credentials,
+    }
+}
+
+/// Rows of the result step as tab-separated text, for copying and export.
+fn import_report_tsv(wizard: &ImportWizard) -> String {
+    let mut out = String::from("kind\tname\toutcome\treason\n");
+    for row in wizard.result_rows() {
+        let kind = match row.target {
+            nyaterm_store::ImportOutcomeTarget::Connection => "session",
+            nyaterm_store::ImportOutcomeTarget::Account => "account",
+            nyaterm_store::ImportOutcomeTarget::SshKey => "ssh-key",
+        };
+        let outcome = match row.outcome {
+            crate::features::connections::state::import_wizard::WizardOutcomeKind::Written => {
+                "written"
+            }
+            crate::features::connections::state::import_wizard::WizardOutcomeKind::Ignored => {
+                "ignored"
+            }
+            crate::features::connections::state::import_wizard::WizardOutcomeKind::Failed => {
+                "failed"
+            }
+        };
+        out.push_str(&format!(
+            "{kind}\t{}\t{outcome}\t{}\n",
+            row.name,
+            import_reason_text(&row.reason)
+        ));
+    }
+    out
+}
+
+/// Reason column of the exported report, in the user's language.
+fn import_reason_text(
+    reason: &crate::features::connections::state::import_wizard::WizardResultReason,
+) -> String {
+    use crate::features::connections::state::import_wizard::WizardResultReason;
+    match reason {
+        WizardResultReason::None => String::new(),
+        WizardResultReason::UserSkipped => {
+            t!("savedConnections.importWizardReasonSkipped").to_string()
+        }
+        WizardResultReason::DuplicateUnconfirmed => {
+            t!("savedConnections.importWizardReasonUnconfirmed").to_string()
+        }
+        WizardResultReason::ReusedExisting => {
+            t!("savedConnections.importWizardReasonReused").to_string()
+        }
+        WizardResultReason::ParsingNotice(kind) => connection_import_notice_reason(*kind),
+        WizardResultReason::Failed(message) => message.clone(),
+    }
+}
+
+/// Summaries for the status bar and the connection panel's import card.
+fn import_report_view(
+    wizard: &ImportWizard,
+    summary: ImportCommitSummary,
+) -> (ConnectionImportReportView, String) {
+    let ImportCommitSummary {
+        merged,
+        replaced,
+        proxy_downgraded,
+        ..
+    } = summary;
+    let notices = &wizard.notices;
+    let report = wizard.report.as_ref();
+
+    // The wizard's result page and this banner describe one commit, so every
+    // number here is read back from the wizard's own result rows instead of
+    // re-deriving counts from the commit: a reused credential writes nothing and
+    // must never show up as written.
+    let mut written = 0;
+    let mut connections_written = 0;
+    let mut ignored = 0;
+    let mut failed = 0;
+    for row in wizard.result_rows() {
+        match row.outcome {
+            WizardOutcomeKind::Written => {
+                written += 1;
+                if row.target == ImportOutcomeTarget::Connection {
+                    connections_written += 1;
+                }
+            }
+            WizardOutcomeKind::Ignored => ignored += 1,
+            WizardOutcomeKind::Failed => failed += 1,
+        }
+    }
+    let base = t!(
+        "savedConnections.importWizardResultSummary",
+        written = written,
+        ignored = ignored,
+        failed = failed
+    );
+    let mut notice_messages = notices
+        .iter()
+        .map(|notice| {
+            format!(
+                "{} — {}",
+                notice.session_name,
+                connection_import_notice_reason(notice.kind)
+            )
+        })
+        .collect::<Vec<_>>();
+    if let Some(ConnectionImportSourceReport::Mobaxterm(report)) = report {
+        notice_messages.push(
+            t!(
+                "savedConnections.mobaxtermLinkedCredentials",
+                count = report.linked_credentials
+            )
+            .to_string(),
+        );
+        notice_messages.extend(report.diagnostics.iter().map(|diagnostic| {
+            let key = match diagnostic.kind {
+                MobaXtermCredentialDiagnosticKind::RegistryOnly => {
+                    "savedConnections.mobaxtermRegistryOnly"
+                }
+                MobaXtermCredentialDiagnosticKind::SkippedEncrypted => {
+                    "savedConnections.mobaxtermSkippedEncrypted"
+                }
+                MobaXtermCredentialDiagnosticKind::Undecryptable => {
+                    "savedConnections.mobaxtermUndecryptable"
+                }
+                MobaXtermCredentialDiagnosticKind::MissingReference => {
+                    "savedConnections.mobaxtermMissingReference"
+                }
+                MobaXtermCredentialDiagnosticKind::AmbiguousMatch => {
+                    "savedConnections.mobaxtermAmbiguousMatch"
+                }
+                MobaXtermCredentialDiagnosticKind::Unmatched => {
+                    "savedConnections.mobaxtermUnmatched"
+                }
+            };
+            t!(key, count = diagnostic.count).to_string()
+        }));
+    }
+    if proxy_downgraded > 0 {
+        notice_messages.push(
+            t!(
+                "savedConnections.importProxyDowngraded",
+                count = proxy_downgraded
+            )
+            .to_string(),
+        );
+    }
+    let mut report_view = match report {
+        Some(ConnectionImportSourceReport::Windterm(report)) => {
+            ConnectionImportReportView::from_windterm(report)
+        }
+        _ => ConnectionImportReportView::default(),
+    };
+    report_view.summary_line = Some(base.to_string());
+    report_view.imported = connections_written;
+    report_view.merged = merged;
+    report_view.replaced = replaced;
+    report_view.skipped = ignored;
+    report_view.failed = failed;
+    report_view.proxy_downgraded = proxy_downgraded;
+    report_view.notice_messages.splice(0..0, notice_messages);
+    let missing = report_view.missing_one_key.len();
+    let one_key_notice = report_view.one_key_state.map(|state| match state {
+        nyaterm_core::WindtermOneKeyConfigState::Absent => {
+            t!("savedConnections.windtermOneKeysConfigMissing").to_string()
+        }
+        nyaterm_core::WindtermOneKeyConfigState::Unreadable => {
+            t!("savedConnections.windtermOneKeysConfigUnreadable").to_string()
+        }
+        nyaterm_core::WindtermOneKeyConfigState::Readable => String::new(),
+    });
+    let message = match (missing, one_key_notice.filter(|notice| !notice.is_empty())) {
+        (0, None) => base.to_string(),
+        (0, Some(notice)) => format!("{base}；{notice}"),
+        (missing, notice) => {
+            let missing_message = t!(
+                "savedConnections.windtermMissingOneKeySummary",
+                count = missing
+            );
+            match notice {
+                Some(notice) => format!("{base}；{missing_message}；{notice}"),
+                None => format!("{base}；{missing_message}"),
+            }
+        }
+    };
+    (report_view, message)
+}
+
+pub(in crate::features) fn connection_import_notice_reason(
+    kind: SessionImportNoticeKind,
+) -> String {
     match kind {
         SessionImportNoticeKind::SkippedUnsupportedType => {
             t!("savedConnections.importNoticeUnsupportedType").to_string()
@@ -1028,31 +951,30 @@ fn connection_import_notice_reason(kind: SessionImportNoticeKind) -> String {
 }
 
 fn prepare_windterm_source(
-    path: Option<&std::path::Path>,
+    path: Option<&Path>,
     master_password: Option<&str>,
 ) -> Result<PreparedConnectionImport, SessionImportError> {
     let path = path.ok_or_else(|| {
         SessionImportError::Config("connection import path was not selected".to_string())
     })?;
     let preview = prepare_windterm_preview(path, master_password)?;
-    if preview.accounts.is_empty() {
-        // No referenced OneKey account (missing/unreadable config included):
-        // keep the single-step import, but carry the diagnostics with it.
-        Ok(PreparedConnectionImport::Commit {
-            report: Some(ConnectionImportReport::Windterm(preview.report())),
-            prepared: preview.prepared,
-        })
-    } else {
-        Ok(PreparedConnectionImport::WindtermAccounts(preview))
-    }
+    // Referenced OneKey accounts are already folded into the prepared sessions
+    // by the parser, so the wizard edits accounts through the credential plan.
+    let unreadable_accounts = preview.unreadable_account_count;
+    let report = ConnectionImportSourceReport::Windterm(preview.report());
+    Ok(PreparedConnectionImport {
+        prepared: preview.prepared,
+        report: Some(report),
+        unreadable_accounts,
+    })
 }
 
 fn prepare_connection_source(
     source: ConnectionImportSource,
-    path: Option<&std::path::Path>,
+    path: Option<&Path>,
     master_password: Option<&str>,
-    mobaxterm_passwords: Option<&std::path::Path>,
-) -> Result<nyaterm_core::PreparedSessionImport, SessionImportError> {
+    mobaxterm_passwords: Option<&Path>,
+) -> Result<PreparedSessionImport, SessionImportError> {
     match source {
         ConnectionImportSource::Termius => {
             let mut local_key =

@@ -8,6 +8,8 @@ use std::io::Read;
 use std::path::Path;
 use thiserror::Error;
 
+pub mod credential_plan;
+pub mod dedupe;
 mod electerm;
 mod finalshell;
 pub mod mobaxterm;
@@ -127,6 +129,7 @@ struct ImportedSession {
     description: Option<String>,
 }
 
+#[derive(Clone)]
 pub struct PreparedSessionConnection {
     pub saved: Option<crate::models::sessions::SavedConnection>,
     pub name: String,
@@ -138,12 +141,16 @@ pub struct PreparedSessionConnection {
     pub auth: Option<ConnectionAuth>,
 }
 
+#[derive(Clone)]
 pub struct PreparedSessionImport {
     pub warnings: Vec<SessionImportWarning>,
     pub custom_icons: Vec<crate::models::sessions::ConnectionCustomIcon>,
     pub groups: Vec<Vec<String>>,
     pub passwords: Vec<SavedPassword>,
     pub ssh_keys: Vec<SshKey>,
+    /// Autofill credentials that point at an imported account instead of
+    /// carrying their own secret.
+    pub credentials: Vec<crate::models::credentials::SavedCredential>,
     pub connections: Vec<PreparedSessionConnection>,
     /// Entries skipped during parsing, plus entries imported with defaults.
     pub notices: Vec<SessionImportNotice>,
@@ -309,6 +316,7 @@ fn prepare_legacy_sessions(imported: Vec<ImportedSession>) -> PreparedSessionImp
         groups: Vec::new(),
         passwords: Vec::new(),
         ssh_keys: Vec::new(),
+        credentials: Vec::new(),
         connections,
         notices: Vec::new(),
     }

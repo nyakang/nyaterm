@@ -28,8 +28,6 @@ pub enum ConnectionPanelAction {
     },
     Connect(String),
     Edit(String),
-    ToggleImportReport,
-    DismissImportReport,
     SearchKey {
         event: KeyDownEvent,
         restore_focus: FocusHandle,

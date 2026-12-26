@@ -738,7 +738,7 @@ fn transfer_browser_breadcrumb_row(
                 width: available_width,
                 metrics,
             },
-            |panel: &mut TransferPanel, _, window, cx| {
+            |panel: &mut TransferPanel, window, cx| {
                 panel.with_app(cx, |app, cx| {
                     app.begin_transfer_browser_path_edit(window, cx)
                 });

@@ -63,14 +63,29 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
     let account_id = if uses_accounts {
         auth.account_id.clone().or_else(|| auth.password_id.clone())
     } else {
-        auth.account_id.clone()
+        None
     };
-    let password_id = if uses_accounts {
+    // Saved-password-only protocols use `password_id` for both saved-account
+    // and connection-scoped vault references. Select the reference that matches
+    // the active credential source so stale `account_id` values neither take
+    // over a direct password nor replace a valid connection-scoped record.
+    let account_password_selected = if auth.password_source.is_none() && auth.has_password {
+        false
+    } else {
+        auth.uses_account_password()
+    };
+    let saved_password_id = if uses_accounts {
         auth.password_id
             .clone()
             .filter(|id| account_id.as_deref() == Some(id.as_str()))
+    } else if account_password_selected {
+        auth.saved_account_id().map(str::to_string)
     } else {
-        auth.password_id.clone()
+        auth.password_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
     };
     // An explicit connection-password source with no connection secret and an
     // account reference can only be the account, whatever an older record
@@ -79,20 +94,32 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         && !auth.uses_account_password()
         && !has_connection_secret
         && account_id.is_some();
-    let password_source = if stale_connection_password_source {
-        ConnectionEditorPasswordSource::Saved
-    } else if uses_accounts && !auth.uses_account_password()
-        || !uses_accounts && (auth.password.is_some() || auth.has_password)
-    {
-        if auth.password.is_some() || auth.has_password {
+    let password_source = if uses_accounts {
+        if stale_connection_password_source {
+            ConnectionEditorPasswordSource::Saved
+        } else if !auth.uses_account_password() {
+            if auth.password.is_some() || auth.has_password {
+                ConnectionEditorPasswordSource::Direct
+            } else {
+                ConnectionEditorPasswordSource::Ask
+            }
+        } else if account_id.is_some() || saved_password_id.is_some() {
+            ConnectionEditorPasswordSource::Saved
+        } else if auth.password.is_some() || auth.has_password {
             ConnectionEditorPasswordSource::Direct
         } else {
             ConnectionEditorPasswordSource::Ask
         }
-    } else if (uses_accounts && account_id.is_some()) || password_id.is_some() {
-        ConnectionEditorPasswordSource::Saved
+    } else if account_password_selected {
+        if saved_password_id.is_some() {
+            ConnectionEditorPasswordSource::Saved
+        } else {
+            ConnectionEditorPasswordSource::Ask
+        }
     } else if auth.password.is_some() || auth.has_password {
         ConnectionEditorPasswordSource::Direct
+    } else if saved_password_id.is_some() {
+        ConnectionEditorPasswordSource::Saved
     } else {
         ConnectionEditorPasswordSource::Ask
     };
@@ -181,9 +208,7 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         field_errors: Default::default(),
         password_edit: crate::models::ConnectionPasswordEdit::Keep,
         account_id,
-        // At most one reference survives: an explicit account, or the legacy
-        // slot when it is the only one.
-        password_id,
+        password_id: saved_password_id,
         password: if (auth.mode == "password" || connection.config.is_ssh_backed())
             && password_source == ConnectionEditorPasswordSource::Direct
             && !auth.has_password
@@ -192,8 +217,14 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         } else {
             nyaterm_core::SecretString::default()
         },
-        existing_password: auth.password.filter(|value| !value.is_empty()),
-        existing_password_locked: auth.has_password,
+        existing_password: (uses_accounts
+            || password_source == ConnectionEditorPasswordSource::Direct)
+            .then(|| auth.password.clone())
+            .flatten()
+            .filter(|value| !value.is_empty()),
+        existing_password_locked: (uses_accounts
+            || password_source == ConnectionEditorPasswordSource::Direct)
+            && auth.has_password,
         key_id: auth.key_id,
         otp_id: auth.otp_id,
         auto_fill_otp: auth.auto_fill_otp,

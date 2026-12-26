@@ -3,10 +3,6 @@ use gpui::{Context, Window};
 use nyaterm_core::{
     AiExecutionProfile, RestorableOpenTab, RestorablePaneNode, RestorableWorkspacePaneNode,
 };
-use nyaterm_remote_desktop::{
-    VncClipboardConfig, VncDisplayConfig, VncReconnectConfig, VncSecurityConfig, VncSessionConfig,
-    parse_vnc_scale_mode, parse_vnc_security_mode,
-};
 use nyaterm_store::{StoreDomain, store_request};
 use nyaterm_transport::SessionInfo;
 
@@ -737,41 +733,12 @@ impl NyaTermApp {
                 self.settle_remote_desktop_restore(cx);
                 return true;
             }
-            if let nyaterm_core::ConnectionType::Vnc {
-                username,
-                host,
-                port,
-                security,
-                display,
-                clipboard,
-                reconnect,
-                shared,
-                view_only,
-            } = &connection.config
-            {
+            if matches!(&connection.config, nyaterm_core::ConnectionType::Vnc { .. }) {
                 let session_id = nyaterm_core::uuid();
-                let config = VncSessionConfig {
-                    username: username.clone(),
-                    relay: None,
-                    name: connection.name.clone(),
-                    host: host.clone(),
-                    port: *port,
-                    password: None,
-                    security: VncSecurityConfig {
-                        mode: parse_vnc_security_mode(&security.mode),
-                    },
-                    display: VncDisplayConfig {
-                        scale_mode: parse_vnc_scale_mode(&display.scale_mode),
-                    },
-                    clipboard: VncClipboardConfig {
-                        enabled: clipboard.enabled,
-                    },
-                    reconnect: VncReconnectConfig {
-                        enabled: reconnect.enabled,
-                        max_attempts: reconnect.max_attempts,
-                    },
-                    shared: *shared,
-                    view_only: *view_only,
+                let Ok(SessionLaunchConfig::Vnc(config)) =
+                    self.saved_remote_desktop_launch_config(&connection, None)
+                else {
+                    return false;
                 };
                 self.remote_desktop.insert_disconnected(session_id.clone());
                 self.register_session(
@@ -1400,6 +1367,62 @@ mod tests {
             });
         });
     }
+    #[test]
+    fn startup_restore_rejects_account_source_without_an_account_id_for_remote_desktops() {
+        for (protocol, session_type, mut fixture) in [
+            ("rdp", "RDP", serde_json::json!({})),
+            ("vnc", "VNC", serde_json::json!({})),
+            (
+                "spice",
+                "SPICE",
+                serde_json::json!({"endpoint":{"host":"127.0.0.1","port":5930}}),
+            ),
+        ] {
+            let root = TestConfigDir::new("nyaterm-remote-missing-account-restore");
+            let mut cx = TestAppContext::single();
+            let _cleanup = TestAppCleanup::new(&cx);
+            let app = app_with_visible_local_session(&mut cx, root.path(), "existing");
+            fixture["id"] = serde_json::json!("saved");
+            fixture["name"] = serde_json::json!("Saved");
+            fixture["type"] = serde_json::json!(protocol);
+            fixture["username"] = serde_json::json!("user");
+            if protocol != "spice" {
+                fixture["host"] = serde_json::json!("127.0.0.1");
+                fixture["port"] = serde_json::json!(protocol_port(protocol));
+            }
+            fixture["auth"] = serde_json::json!({
+                "mode": "password",
+                "password_source": "account",
+                "password": "stale-fixture"
+            });
+            let saved: SavedConnection = serde_json::from_value(fixture).unwrap();
+            let tab: RestorableOpenTab = serde_json::from_value(serde_json::json!({
+                "connection_id": "saved",
+                "session_type": session_type,
+            }))
+            .unwrap();
+            let cx = session_focus_test_window(&mut cx, &app);
+            cx.update(|window, cx| {
+                app.update(cx, |app, cx| {
+                    app.connection_state.replace_loaded(vec![saved], Vec::new());
+                    assert!(!app.start_restorable_open_tab(&tab, window, cx));
+                    assert_eq!(app.session.session_order(), &["existing"]);
+                    assert!(!app.remote_desktop.has_sessions());
+                    assert!(app.remote_desktop.restore_pending.is_none());
+                    assert!(!app.session.start_has_pending());
+                });
+            });
+        }
+    }
+
+    fn protocol_port(protocol: &str) -> u16 {
+        match protocol {
+            "rdp" => 3389,
+            "vnc" => 5900,
+            _ => 5930,
+        }
+    }
+
     #[test]
     fn specified_startup_waits_for_unlock_skips_unavailable_targets_and_never_replays() {
         use nyaterm_core::models::startup::{StartupMode, StartupTarget};

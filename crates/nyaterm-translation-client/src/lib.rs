@@ -80,21 +80,9 @@ fn translate_google(
     let target = google_translate_lang(target_language);
     let client = endpoints.client()?;
     let response = client
-        .get(endpoints.url(
-            "google",
-            "https://translate.googleapis.com/translate_a/single",
-        ))
-        .query(&[
-            ("client", "gtx"),
-            ("sl", "auto"),
-            ("tl", target),
-            ("hl", target),
-            ("dt", "t"),
-            ("dt", "bd"),
-            ("dj", "1"),
-            ("source", "input"),
-            ("q", text),
-        ])
+        .post(endpoints.url("google", "https://clients5.google.com/translate_a/t"))
+        .query(&[("client", "dict-chrome-ex"), ("sl", "auto"), ("tl", target)])
+        .form(&[("q", text)])
         .send()
         .map_err(map_translation_http_error)?;
     let status = response.status();
@@ -116,33 +104,17 @@ fn translate_microsoft(
     endpoints: &TranslationEndpoints,
 ) -> Result<TranslateResult, String> {
     let client = endpoints.client()?;
-    let auth = client
-        .get(endpoints.url(
-            "microsoft-auth",
-            "https://edge.microsoft.com/translate/auth",
-        ))
-        .send()
-        .map_err(map_translation_http_error)?;
-    let auth_status = auth.status();
-    let token = auth.text().map_err(map_translation_http_error)?;
-    if !auth_status.is_success() {
-        return Err(format!(
-            "Microsoft auth returned {}: {}",
-            status_label(auth_status),
-            token.trim()
-        ));
-    }
     let response = client
         .post(endpoints.url(
             "microsoft",
-            "https://api.cognitive.microsofttranslator.com/translate",
+            "https://edge.microsoft.com/translate/translatetext",
         ))
         .query(&[
-            ("api-version", "3.0"),
+            ("from", ""),
             ("to", microsoft_translate_lang(target_language)),
+            ("isEnterpriseClient", "false"),
         ])
-        .bearer_auth(token.trim())
-        .json(&serde_json::json!([{ "Text": text }]))
+        .json(&[text])
         .send()
         .map_err(map_translation_http_error)?;
     let status = response.status();

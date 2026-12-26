@@ -1,0 +1,948 @@
+use std::collections::{HashMap, HashSet};
+
+use gpui::{
+    AnyElement, App, Context, Entity, ScrollStrategy, SharedString, Subscription,
+    UniformListScrollHandle, Window, div, prelude::*, px, svg, uniform_list,
+};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, ThemeStyled as _, select::Caret};
+
+use super::{NyaSelectEvent, NyaSelectOption, NyaSelectState};
+use crate::{
+    NyaInputEvent, NyaInputState, NyaPopover, NyaPopoverAlign, NyaPopoverPlacement,
+    NyaScrollable as _, NyaSearchInput, NyaTooltip,
+    sizing::{UiMetrics, form_control_size},
+    theme_bridge::input_surface_color,
+    typography::{UI_BODY_REMS, UI_COMPACT_REMS},
+};
+
+/// A folder in display order. Depth zero starts a new top-level branch.
+#[derive(PartialEq, Eq)]
+pub struct NyaSelectGroup {
+    id: String,
+    label: SharedString,
+    depth: usize,
+}
+
+impl NyaSelectGroup {
+    pub fn new(id: String, label: impl Into<SharedString>, depth: usize) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            depth,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Row {
+    Folder(usize),
+    Item(usize),
+}
+
+struct Menu {
+    input: Entity<NyaInputState>,
+    _subscription: Subscription,
+    scroll: UniformListScrollHandle,
+    rows: Vec<Row>,
+    cursor: usize,
+    searching: bool,
+}
+
+pub(super) struct GroupedSelect {
+    tree: GroupTree,
+    menu: Option<Menu>,
+}
+
+impl GroupedSelect {
+    pub(super) fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.menu.as_ref().is_some_and(|menu| {
+            menu.input
+                .read(cx)
+                .component_focus_handle(cx)
+                .is_focused(window)
+        })
+    }
+}
+
+struct GroupTree {
+    groups: Vec<NyaSelectGroup>,
+    paths: Vec<String>,
+    normalized_paths: Vec<String>,
+    parents: Vec<Option<usize>>,
+    by_id: HashMap<String, usize>,
+    collapsed: HashSet<String>,
+}
+
+impl GroupTree {
+    fn new(groups: Vec<NyaSelectGroup>) -> Self {
+        let mut ancestors = Vec::new();
+        let mut paths: Vec<String> = Vec::with_capacity(groups.len());
+        let mut parents = Vec::with_capacity(groups.len());
+        let mut by_id = HashMap::new();
+        for (index, group) in groups.iter().enumerate() {
+            by_id.insert(group.id.clone(), index);
+            ancestors.truncate(group.depth);
+            let parent = ancestors.last().copied();
+            let path = match parent {
+                Some(i) => format!("{} / {}", paths[i], group.label),
+                None => group.label.to_string(),
+            };
+            paths.push(path);
+            parents.push(parent);
+            ancestors.push(index);
+        }
+        Self {
+            normalized_paths: paths.iter().map(|path| path.to_lowercase()).collect(),
+            groups,
+            paths,
+            parents,
+            by_id,
+            collapsed: HashSet::new(),
+        }
+    }
+
+    fn group(&self, option: &NyaSelectOption) -> Option<usize> {
+        self.by_id.get(option.group_id.as_ref()?).copied()
+    }
+
+    fn rows(&self, options: &[NyaSelectOption], query: &str) -> Vec<Row> {
+        let mut rows = Vec::new();
+        let mut root = Vec::new();
+        let mut children = vec![Vec::new(); self.groups.len()];
+        let matched_groups: Vec<_> = self
+            .normalized_paths
+            .iter()
+            .map(|path| !query.is_empty() && path.contains(query))
+            .collect();
+        for (index, option) in options.iter().enumerate() {
+            let group = self.group(option);
+            if !query.is_empty()
+                && !group.is_some_and(|i| matched_groups[i])
+                && !option.matches_query(query)
+            {
+                continue;
+            }
+            match group {
+                Some(i) => children[i].push(Row::Item(index)),
+                None if option.pinned => rows.push(Row::Item(index)),
+                None => root.push(Row::Item(index)),
+            }
+        }
+        // Mark ancestors before applying folds so empty branches disappear even
+        // when the first matching item is several levels below a closed folder.
+        let mut visible: Vec<_> = children.iter().map(|items| !items.is_empty()).collect();
+        for (index, parent) in self.parents.iter().enumerate().rev() {
+            if visible[index]
+                && let Some(parent) = parent
+            {
+                visible[*parent] = true;
+            }
+        }
+        let mut folded = None;
+        for (index, group) in self.groups.iter().enumerate() {
+            if !visible[index] || folded.is_some_and(|depth| group.depth > depth) {
+                continue;
+            }
+            rows.push(Row::Folder(index));
+            folded =
+                (query.is_empty() && self.collapsed.contains(&group.id)).then_some(group.depth);
+            if folded.is_none() {
+                rows.append(&mut children[index]);
+            }
+        }
+        rows.extend(root);
+        rows
+    }
+}
+
+impl NyaSelectState {
+    /// Enable a searchable, two-line menu, including for catalogs with only root items.
+    pub fn set_groups(&mut self, groups: Vec<NyaSelectGroup>, cx: &mut Context<Self>) {
+        if self
+            .grouped
+            .as_ref()
+            .is_some_and(|picker| picker.tree.groups == groups)
+        {
+            return;
+        }
+        if self.state.is_some() {
+            self.dismiss_menu(cx);
+        }
+        let mut tree = GroupTree::new(groups);
+        let menu = self.grouped.take().and_then(|previous| {
+            tree.collapsed = previous.tree.collapsed;
+            tree.collapsed.retain(|id| tree.by_id.contains_key(id));
+            previous.menu
+        });
+        self.grouped = Some(Box::new(GroupedSelect { tree, menu }));
+        self.refresh_groups(cx);
+        cx.notify();
+    }
+
+    pub(super) fn close_groups(&mut self) {
+        if let Some(picker) = self.grouped.as_mut() {
+            picker.menu = None;
+        }
+    }
+
+    pub(super) fn refresh_groups(&mut self, cx: &mut Context<Self>) {
+        let Some(picker) = self.grouped.as_mut() else {
+            return;
+        };
+        let Some(menu) = picker.menu.as_mut() else {
+            return;
+        };
+        let query = menu.input.read(cx).value(cx).trim().to_lowercase();
+        let rows = picker.tree.rows(&self.options, &query);
+        menu.searching = !query.is_empty();
+        menu.cursor = rows
+            .iter()
+            .position(|row| matches!(row, Row::Item(i) if !self.options[*i].disabled))
+            .unwrap_or(0);
+        menu.rows = rows;
+        menu.scroll
+            .scroll_to_item(menu.cursor, ScrollStrategy::Nearest);
+        cx.notify();
+    }
+
+    fn open_groups(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        let selected = self.selected_index().map(|index| index.row);
+        let Some(picker) = self.grouped.as_mut() else {
+            return;
+        };
+        let mut parent = selected.and_then(|i| picker.tree.group(&self.options[i]));
+        while let Some(index) = parent {
+            picker.tree.collapsed.remove(&picker.tree.groups[index].id);
+            parent = picker.tree.parents[index];
+        }
+        let input = cx.new(|cx| {
+            NyaInputState::single_line(cx, "")
+                .placeholder(self.search_placeholder.clone().unwrap_or_default())
+        });
+        let subscription = cx.subscribe(&input, |this, _, event, cx| match event {
+            NyaInputEvent::Changed(_) => this.refresh_groups(cx),
+            NyaInputEvent::Blurred(_) => {
+                this.close_groups();
+                cx.notify();
+            }
+            _ => {}
+        });
+        input.update(cx, |input, cx| input.focus_with_cursor_at_end(window, cx));
+        let rows = picker.tree.rows(&self.options, "");
+        let cursor = selected
+            .and_then(|i| rows.iter().position(|row| *row == Row::Item(i)))
+            .unwrap_or(0);
+        let scroll = UniformListScrollHandle::new();
+        scroll.scroll_to_item(cursor, ScrollStrategy::Nearest);
+        picker.menu = Some(Menu {
+            input,
+            _subscription: subscription,
+            scroll,
+            rows,
+            cursor,
+            searching: false,
+        });
+        cx.notify();
+    }
+
+    fn activate(
+        &mut self,
+        index: usize,
+        target: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(picker) = self.grouped.as_mut() else {
+            return;
+        };
+        let Some(menu) = picker.menu.as_mut() else {
+            return;
+        };
+        let Some(&row) = menu.rows.get(index) else {
+            return;
+        };
+        // A catalog update between pointer down and click can reuse the row index.
+        if target.is_some_and(|id| id != picker.tree.row_target(row, &self.options).as_ref()) {
+            return;
+        }
+        match row {
+            Row::Folder(i) if !menu.searching => {
+                let id = &picker.tree.groups[i].id;
+                if !picker.tree.collapsed.remove(id) {
+                    picker.tree.collapsed.insert(id.clone());
+                }
+                let rows = picker.tree.rows(&self.options, "");
+                menu.rows = rows;
+                menu.cursor = index;
+            }
+            Row::Item(i) if !self.options[i].disabled => {
+                self.selected_value = Some(self.options[i].value.clone());
+                cx.emit(NyaSelectEvent::Changed(self.selected_value.clone()));
+                picker.menu = None;
+                window.focus(&self.focus, cx);
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    fn navigate(&mut self, down: bool, cx: &mut Context<Self>) {
+        let Some(menu) = self
+            .grouped
+            .as_mut()
+            .and_then(|picker| picker.menu.as_mut())
+        else {
+            return;
+        };
+        let mut index = menu.cursor;
+        loop {
+            index = if down {
+                index + 1
+            } else if index > 0 {
+                index - 1
+            } else {
+                return;
+            };
+            let Some(row) = menu.rows.get(index) else {
+                return;
+            };
+            let skip = match row {
+                Row::Folder(_) => menu.searching,
+                Row::Item(i) => self.options[*i].disabled,
+            };
+            if !skip {
+                break;
+            }
+        }
+        menu.cursor = index;
+        menu.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        cx.notify();
+    }
+
+    fn set_folder_expanded(
+        &mut self,
+        index: usize,
+        target: &str,
+        expanded: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(picker) = self.grouped.as_ref() else {
+            return;
+        };
+        let Some(menu) = picker.menu.as_ref() else {
+            return;
+        };
+        let Some(Row::Folder(folder)) = menu.rows.get(index) else {
+            return;
+        };
+        // Expand/Collapse requests are idempotent; Click and Enter toggle.
+        if !menu.searching
+            && picker
+                .tree
+                .collapsed
+                .contains(&picker.tree.groups[*folder].id)
+                == expanded
+        {
+            self.activate(index, Some(target), window, cx);
+        }
+    }
+
+    pub(super) fn render_grouped(
+        &self,
+        picker: &GroupedSelect,
+        metrics: UiMetrics,
+        appearance: bool,
+        custom_placeholder: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open = picker.menu.is_some();
+        let selected = self.selected_index().map(|index| &self.options[index.row]);
+        let label = selected
+            .map(|item| item.label.clone())
+            .unwrap_or_else(|| self.placeholder.clone());
+        let focused = open || self.focus.is_focused(window);
+        let theme = cx.theme();
+        let trigger = div()
+            .id("grouped-trigger")
+            .w_full()
+            .min_w_0()
+            .h(px(metrics.form_control_height()))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px(px(10.))
+            .when(appearance, |el| {
+                el.rounded(theme.radius)
+                    .border_1()
+                    .bg(input_surface_color(cx))
+                    .border_color(if focused { theme.ring } else { theme.input })
+                    .when(focused, |el| el.focus_ring_style(window, cx))
+            })
+            .when(self.disabled, |el| el.opacity(0.5))
+            .when(selected.is_none(), |el| {
+                el.text_color(theme.muted_foreground)
+            })
+            .text_size(UI_BODY_REMS)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(selected.is_some() || !custom_placeholder, |el| {
+                        el.child(label.clone())
+                    }),
+            )
+            .child(Caret::new(form_control_size()))
+            .when_some(selected.filter(|_| !open), |el, item| {
+                let detail = picker.tree.detail(item);
+                el.tooltip(move |window, cx| NyaTooltip::new(detail.clone()).build(window, cx))
+            })
+            .when(!self.disabled && !open, |el| {
+                el.on_click(cx.listener(|this, _, window, cx| this.open_groups(window, cx)))
+            });
+        let content = picker
+            .menu
+            .as_ref()
+            .map(|menu| menu.render(metrics, window, cx));
+        let popover = NyaPopover::new("grouped-popup", trigger, div().children(content))
+            .placement(NyaPopoverPlacement::Bottom)
+            .align(NyaPopoverAlign::Start)
+            .offset(px(4.))
+            .appearance(false)
+            .trigger_click(false)
+            .open(open)
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                if !*open {
+                    this.close_groups();
+                    cx.notify();
+                }
+            }));
+        let owner = cx.entity();
+        gpui_base::Select::new(("grouped-select", owner.entity_id().as_u64()))
+            .w_full()
+            .min_w_0()
+            .open(open)
+            .disabled(self.disabled)
+            .focus_handle(&self.focus)
+            .accessibility_value(label)
+            .on_open_change(move |open, window, cx| {
+                owner.update(cx, |this, cx| {
+                    if open {
+                        this.open_groups(window, cx);
+                    } else {
+                        this.close_groups();
+                        cx.notify();
+                    }
+                })
+            })
+            .child(popover)
+            .into_any_element()
+    }
+}
+
+impl Menu {
+    fn render(
+        &self,
+        metrics: UiMetrics,
+        window: &mut Window,
+        cx: &mut Context<NyaSelectState>,
+    ) -> AnyElement {
+        let size = window.viewport_size();
+        let width = px(metrics.scale_px(500.)).min(size.width - px(20.));
+        let row_height = px(metrics.text_height(46., 2));
+        let height = (row_height * self.rows.len().clamp(1, 7) as f32)
+            .min((size.height * 0.5 - px(76.)).max(row_height));
+        let state = cx.entity();
+        let enter = state.clone();
+        let escape = state.clone();
+        let search = NyaSearchInput::new("grouped-search", &self.input)
+            .metrics(metrics)
+            .bare()
+            .on_vertical_navigation(cx.listener(|this, down, _, cx| this.navigate(*down, cx)))
+            .on_plain_enter(move |window, cx| {
+                enter.update(cx, |this, cx| {
+                    if let Some(menu) = this
+                        .grouped
+                        .as_ref()
+                        .and_then(|picker| picker.menu.as_ref())
+                    {
+                        this.activate(menu.cursor, None, window, cx);
+                    }
+                })
+            })
+            .on_escape(move |window, cx| {
+                escape.update(cx, |this, cx| {
+                    this.close_groups();
+                    window.focus(&this.focus, cx);
+                    cx.notify();
+                })
+            });
+        let list = uniform_list("grouped-rows", self.rows.len(), move |range, _, cx| {
+            let select = state.read(cx);
+            let Some(picker) = select.grouped.as_ref() else {
+                return Vec::new();
+            };
+            let Some(menu) = picker.menu.as_ref() else {
+                return Vec::new();
+            };
+            range
+                .take_while(|&index| index < menu.rows.len())
+                .map(|index| menu.row(index, &picker.tree, &state, row_height, cx))
+                .collect()
+        })
+        .track_scroll(&self.scroll)
+        .size_full();
+        let theme = cx.theme();
+        div()
+            .w(width)
+            .flex()
+            .flex_col()
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.popover)
+            .text_color(theme.popover_foreground)
+            .shadow_md()
+            .child(
+                div()
+                    .w_full()
+                    .px_1()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(search),
+            )
+            .child(
+                div()
+                    .relative()
+                    .m_1()
+                    .h(height)
+                    .when(self.rows.is_empty(), |el| {
+                        el.flex().items_center().justify_center().child(
+                            Icon::new(IconName::Inbox)
+                                .size(px(22.))
+                                .text_color(theme.muted_foreground),
+                        )
+                    })
+                    .when(!self.rows.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .id("grouped-tree")
+                                .role(gpui::Role::Tree)
+                                .size_full()
+                                .child(list),
+                        )
+                        .vertical_scrollbar(&self.scroll)
+                    }),
+            )
+            .into_any_element()
+    }
+
+    fn row(
+        &self,
+        index: usize,
+        picker: &GroupTree,
+        state: &Entity<NyaSelectState>,
+        height: gpui::Pixels,
+        cx: &App,
+    ) -> AnyElement {
+        let select = state.read(cx);
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let (depth, label, subtitle, detail, selected, disabled) = match self.rows[index] {
+            Row::Folder(i) => {
+                let group = &picker.groups[i];
+                (
+                    group.depth,
+                    group.label.clone(),
+                    None,
+                    picker.paths[i].clone(),
+                    false,
+                    self.searching,
+                )
+            }
+            Row::Item(i) => {
+                let option = &select.options[i];
+                let depth = picker
+                    .group(option)
+                    .map_or(0, |g| picker.groups[g].depth + 1);
+                (
+                    depth,
+                    option.label.clone(),
+                    option.subtitle.clone(),
+                    picker.detail(option),
+                    select.selected_value() == Some(&option.value),
+                    option.disabled,
+                )
+            }
+        };
+        let target = picker.row_target(self.rows[index], &select.options);
+        let state = state.clone();
+        div()
+            .id(target.clone())
+            .debug_selector(move || format!("grouped-row-{index}"))
+            .role(gpui::Role::TreeItem)
+            // The row text is rendered by descendants that are intentionally
+            // not separate accessibility nodes. Keep the complete path and
+            // endpoint in one announcement for both folders and candidates.
+            .aria_label(detail.clone())
+            // `aria-selected` describes the value currently chosen in the
+            // control. Keyboard focus is represented by the highlighted row
+            // and must not be announced as a selection change.
+            .aria_selected(selected)
+            .aria_disabled(disabled)
+            .aria_level(depth + 1)
+            .w_full()
+            .h(height)
+            .flex()
+            .items_center()
+            .gap_2()
+            .pl(px(10. + 15. * depth.min(10) as f32))
+            .pr_2()
+            .rounded_sm()
+            .text_size(UI_BODY_REMS)
+            .when(index == self.cursor, |el| el.bg(theme.list_active))
+            .when(!disabled, |el| {
+                let mut el = el;
+                if matches!(self.rows[index], Row::Folder(_)) {
+                    for (action, expanded) in [
+                        (gpui::AccessibleAction::Expand, true),
+                        (gpui::AccessibleAction::Collapse, false),
+                    ] {
+                        let owner = state.clone();
+                        let action_target = target.clone();
+                        el = el.on_a11y_action(action, move |_, window, cx| {
+                            owner.update(cx, |this, cx| {
+                                this.set_folder_expanded(
+                                    index,
+                                    &action_target,
+                                    expanded,
+                                    window,
+                                    cx,
+                                )
+                            })
+                        });
+                    }
+                }
+                let owner = state.clone();
+                let action_target = target.clone();
+                el.cursor_pointer()
+                    .hover(|el| el.bg(theme.list_hover))
+                    .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                        owner.update(cx, |this, cx| {
+                            this.activate(index, Some(&action_target), window, cx)
+                        })
+                    })
+                    .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    })
+                    .on_click(move |_, window, cx| {
+                        state.update(cx, |this, cx| {
+                            this.activate(index, Some(&target), window, cx)
+                        })
+                    })
+            })
+            .tooltip(move |window, cx| NyaTooltip::new(detail.clone()).build(window, cx))
+            .map(|el| match self.rows[index] {
+                Row::Folder(i) => {
+                    let closed = !self.searching && picker.collapsed.contains(&picker.groups[i].id);
+                    el.aria_expanded(!closed)
+                        .child(
+                            svg()
+                                .path(if closed {
+                                    "icons/menu/chevron-right.svg"
+                                } else {
+                                    "icons/chevron-down.svg"
+                                })
+                                .size(px(13.))
+                                .text_color(muted),
+                        )
+                        .child(
+                            svg()
+                                .path("icons/conn/folder.svg")
+                                .size(px(16.))
+                                .text_color(muted),
+                        )
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                }
+                Row::Item(_) => el.when(disabled, |el| el.opacity(0.5)),
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(div().truncate().child(label))
+                    .when_some(subtitle, |el, text| {
+                        el.child(
+                            div()
+                                .truncate()
+                                .text_color(muted)
+                                .text_size(UI_COMPACT_REMS)
+                                .child(text),
+                        )
+                    }),
+            )
+            .when(selected, |el| {
+                el.child(
+                    Icon::new(IconName::Check)
+                        .size(px(16.))
+                        .text_color(theme.primary),
+                )
+            })
+            .into_any_element()
+    }
+}
+
+impl GroupTree {
+    fn row_target(&self, row: Row, options: &[NyaSelectOption]) -> SharedString {
+        match row {
+            Row::Folder(i) => format!("folder-{}", self.groups[i].id).into(),
+            Row::Item(i) => format!("item-{}", options[i].value).into(),
+        }
+    }
+
+    fn detail(&self, item: &NyaSelectOption) -> String {
+        [
+            Some(item.label.as_ref()),
+            self.group(item).map(|i| self.paths[i].as_str()),
+            item.subtitle.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GroupTree, NyaSelectGroup, NyaSelectOption, NyaSelectState, Row};
+    use gpui::accesskit::{ActionRequest, NodeId, TreeId};
+    use gpui::{AccessibleAction, Role, TestAppContext, VisualTestContext, point, px};
+
+    fn accessible_row(visual: &mut VisualTestContext, label: &str) -> NodeId {
+        visual.update(|window, _| {
+            window
+                .last_a11y_tree_update()
+                .expect("accessibility tree")
+                .nodes
+                .iter()
+                .find(|(_, node)| node.role() == Role::TreeItem && node.label() == Some(label))
+                .map(|(id, _)| *id)
+                .expect("accessible row")
+        })
+    }
+
+    fn accessible_action(visual: &mut VisualTestContext, target: NodeId, action: AccessibleAction) {
+        visual.simulate_accessibility_action(ActionRequest {
+            action,
+            target_tree: TreeId::ROOT,
+            target_node: target,
+            data: None,
+        });
+    }
+
+    fn groups() -> Vec<NyaSelectGroup> {
+        vec![
+            NyaSelectGroup::new("a".into(), "Production", 0),
+            NyaSelectGroup::new("b".into(), "Tokyo", 1),
+            NyaSelectGroup::new("empty".into(), "Empty", 1),
+            NyaSelectGroup::new("c".into(), "Tokyo", 0),
+        ]
+    }
+
+    fn options() -> Vec<NyaSelectOption> {
+        vec![
+            NyaSelectOption::new("none", "None").pinned(true),
+            NyaSelectOption::new("first", "Gateway")
+                .group_id(Some("b".into()))
+                .subtitle("admin@one:2222"),
+            NyaSelectOption::new("second", "Gateway")
+                .group_id(Some("c".into()))
+                .subtitle("root@two:22"),
+            NyaSelectOption::new("other", "Local")
+                .group_id(Some("missing".into()))
+                .subtitle("HTTP"),
+        ]
+    }
+
+    #[test]
+    fn search_reveals_only_matching_branches_without_losing_folds_or_orphans() {
+        let mut picker = GroupTree::new(groups());
+        let options = options();
+        picker.collapsed.insert("a".into());
+        let folded = [
+            Row::Item(0),
+            Row::Folder(0),
+            Row::Folder(3),
+            Row::Item(2),
+            Row::Item(3),
+        ];
+        assert_eq!(picker.rows(&options, ""), folded);
+        for query in ["production", "production / tokyo", "admin", "2222"] {
+            assert_eq!(
+                picker.rows(&options, query),
+                [Row::Folder(0), Row::Folder(1), Row::Item(1)]
+            );
+        }
+        assert_eq!(picker.rows(&options, ""), folded);
+        assert!(picker.rows(&options, "missing").is_empty());
+        assert_eq!(
+            picker.detail(&options[1]),
+            "Gateway\nProduction / Tokyo\nadmin@one:2222"
+        );
+    }
+
+    #[gpui::test]
+    fn catalog_refresh_cannot_redirect_a_pending_click(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (select, visual) = cx.add_window_view(|_, cx| {
+            let mut select = NyaSelectState::new(cx, options(), Some("none".into()));
+            select.set_groups(Vec::new(), cx);
+            select
+        });
+        visual.update(|window, cx| {
+            select.update(cx, |select, cx| {
+                select.open_groups(window, cx);
+                let picker = select.grouped.as_ref().unwrap();
+                let target = picker.tree.row_target(Row::Item(1), &select.options);
+                let mut updated = options();
+                updated.swap(1, 2);
+                select.set_options(updated, cx);
+                select.activate(1, Some(&target), window, cx);
+                assert_eq!(select.selected_value(), Some("none"));
+                select.activate(2, Some(&target), window, cx);
+                assert_eq!(select.selected_value(), Some("first"));
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn grouped_select_filters_and_confirms_by_id_then_restores_focus(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (select, visual) = cx.add_window_view(|_, cx| {
+            let mut select = NyaSelectState::new(cx, options(), Some("none".into()));
+            select.set_groups(groups(), cx);
+            select
+        });
+        visual.run_until_parked();
+        visual.simulate_click(point(px(12.), px(12.)), Default::default());
+        visual.run_until_parked();
+        visual.update(|window, cx| assert!(select.read(cx).is_menu_focused(window, cx)));
+        let folder = visual.debug_bounds("grouped-row-1").unwrap();
+        visual.simulate_click(folder.center(), Default::default());
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            assert!(select.read(cx).is_menu_focused(window, cx));
+            assert!(
+                select
+                    .read(cx)
+                    .grouped
+                    .as_ref()
+                    .unwrap()
+                    .tree
+                    .collapsed
+                    .contains("a")
+            );
+        });
+        visual.simulate_keystrokes("g a t e down enter");
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            assert_eq!(select.read(cx).selected_value(), Some("second"));
+            assert!(select.read(cx).is_focused(window, cx));
+        });
+        visual.simulate_keystrokes("enter");
+        visual.run_until_parked();
+        visual.update(|window, cx| assert!(select.read(cx).is_menu_focused(window, cx)));
+        visual.simulate_keystrokes("escape");
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            assert!(select.read(cx).is_focused(window, cx));
+            assert!(select.read(cx).grouped.as_ref().unwrap().menu.is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn grouped_select_exposes_candidates_to_accessibility(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (select, visual) = cx.add_window_view(|_, cx| {
+            let mut select = NyaSelectState::new(cx, options(), Some("none".into()));
+            select.set_groups(groups(), cx);
+            select
+        });
+        assert!(visual.activate_accessibility());
+        visual.run_until_parked();
+        visual.simulate_click(point(px(12.), px(12.)), Default::default());
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            let tree = window.last_a11y_tree_update().expect("accessibility tree");
+            let options = tree
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.role() == gpui::Role::TreeItem)
+                .map(|(_, node)| (node.label(), node.is_selected()))
+                .collect::<Vec<_>>();
+            assert!(options.iter().any(|(label, _)| {
+                *label == Some("Gateway\nProduction / Tokyo\nadmin@one:2222")
+            }));
+            assert!(
+                options
+                    .iter()
+                    .any(|(label, selected)| *label == Some("None") && *selected == Some(true))
+            );
+            assert!(select.read(cx).is_menu_focused(window, cx));
+        });
+        let production = accessible_row(visual, "Production");
+        for _ in 0..2 {
+            accessible_action(visual, production, AccessibleAction::Collapse);
+            visual.update(|window, cx| {
+                let tree = window.last_a11y_tree_update().unwrap();
+                let folder = tree.nodes.iter().find(|(id, _)| *id == production).unwrap();
+                assert_eq!(folder.1.is_expanded(), Some(false));
+                assert!(!tree.nodes.iter().any(|(_, node)| {
+                    node.label() == Some("Gateway\nProduction / Tokyo\nadmin@one:2222")
+                }));
+                assert!(select.read(cx).is_menu_focused(window, cx));
+            });
+        }
+        accessible_action(visual, production, AccessibleAction::Expand);
+        accessible_action(visual, production, AccessibleAction::Expand);
+        accessible_row(visual, "Gateway\nProduction / Tokyo\nadmin@one:2222");
+
+        visual.simulate_keystrokes("g a t e down");
+        visual.run_until_parked();
+        let second = accessible_row(visual, "Gateway\nTokyo\nroot@two:22");
+        visual.update(|window, cx| {
+            let tree = window.last_a11y_tree_update().unwrap();
+            let row = tree.nodes.iter().find(|(id, _)| *id == second).unwrap();
+            // Keyboard navigation highlights the row but does not change the
+            // selected value exposed to assistive technology.
+            assert_eq!(row.1.is_selected(), Some(false));
+            assert_eq!(select.read(cx).selected_value(), Some("none"));
+            assert!(
+                tree.nodes
+                    .iter()
+                    .filter(|(_, node)| {
+                        node.role() == Role::TreeItem && node.is_expanded().is_some()
+                    })
+                    .all(|(_, node)| {
+                        node.is_disabled() && !node.supports_action(AccessibleAction::Click)
+                    })
+            );
+        });
+        accessible_action(visual, second, AccessibleAction::Click);
+        visual.update(|window, cx| {
+            assert_eq!(select.read(cx).selected_value(), Some("second"));
+            assert!(select.read(cx).is_focused(window, cx));
+            assert!(!select.read(cx).is_menu_focused(window, cx));
+        });
+    }
+}

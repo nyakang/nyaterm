@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::{
     AiExecutionProfile, ConnectionAuth, ConnectionPasswordSource, ConnectionType,
-    ConnectionUsernameSource, RdpClipboardSettings, RdpDisplaySettings, RdpReconnectSettings,
-    RdpRedirectionSettings, RdpSecuritySettings, SavedPassword, SecretString, SerialConnectPrompt,
-    SerialFlowControl,
+    ConnectionUsernameSource, CredentialAuthSource, RdpClipboardSettings, RdpDisplaySettings,
+    RdpReconnectSettings, RdpRedirectionSettings, RdpSecuritySettings, SavedCredential,
+    SavedPassword, SecretString, SerialConnectPrompt, SerialFlowControl,
 };
 
 use super::{
@@ -16,7 +16,7 @@ use super::{
 
 mod credentials;
 
-use credentials::{EncryptedCredentials, match_encrypted};
+use credentials::{EncryptedCredentials, PasswordEndpoint, match_encrypted};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MobaXtermCredentialDiagnosticKind {
@@ -92,9 +92,42 @@ pub fn prepare_mobaxterm_import(
             )?;
             parse_stored_passwords(&decode_bytes(&raw))
         }
-        None => Vec::new(),
+        // MobaXterm keeps the plaintext list beside the session file and users
+        // pick only the session file, so the companion is found by name. An
+        // unreadable companion must not block the sessions themselves.
+        None => match sibling_stored_passwords(path).and_then(|path| {
+            read_file_limited(
+                &path,
+                "MobaXterm stored passwords file",
+                SESSION_IMPORT_MAX_BYTES,
+            )
+            .ok()
+        }) {
+            Some(raw) => parse_stored_passwords(&decode_bytes(&raw)),
+            None => Vec::new(),
+        },
     };
     prepare_content(&content, &stored_passwords, &options)
+}
+
+/// `MobaXterm Stored Passwords.txt` is written next to the session file.
+fn sibling_stored_passwords(session_path: &Path) -> Option<PathBuf> {
+    let directory = session_path.parent()?;
+    let mut candidates: Vec<PathBuf> = std::fs::read_dir(directory)
+        .ok()?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    name.to_ascii_lowercase()
+                        .starts_with("mobaxterm stored passwords")
+                })
+        })
+        .collect();
+    candidates.sort();
+    candidates.into_iter().next()
 }
 
 struct MobaSection {
@@ -133,6 +166,21 @@ struct MobaStoredPassword {
     login: String,
     username: String,
     password: SecretString,
+    /// Set when the entry names the endpoint itself, the way MobaXterm writes
+    /// `ssh22:dyq@10.11.1.12 = <password>`.
+    endpoint: Option<PasswordEndpoint>,
+}
+
+impl MobaStoredPassword {
+    /// Name to keep the password under. An endpoint entry is named after its
+    /// login, so an imported account reads `dyq@10.11.1.12` instead of the raw
+    /// `ssh22:dyq@10.11.1.12` key.
+    fn account_name(&self) -> String {
+        match &self.endpoint {
+            Some(endpoint) => format!("{}@{}", endpoint.username(), endpoint.host()),
+            None => self.login.trim().to_string(),
+        }
+    }
 }
 
 impl std::fmt::Debug for MobaStoredPassword {
@@ -313,8 +361,9 @@ fn strip_login_reference(value: &str) -> &str {
         .trim()
 }
 
-/// Stored passwords use `<login>(<username>) = <password>`; the login can be a
-/// host name or the `[credential]` reference from the session file.
+/// Stored passwords use `<login>(<username>) = <password>` or the endpoint form
+/// `ssh22:dyq@10.11.1.12 = <password>`; the login can be a host name, the
+/// `[credential]` reference from the session file, or the endpoint itself.
 fn parse_stored_passwords(content: &str) -> Vec<MobaStoredPassword> {
     let mut entries = Vec::new();
 
@@ -338,14 +387,55 @@ fn parse_stored_passwords(content: &str) -> Vec<MobaStoredPassword> {
         if login.is_empty() {
             continue;
         }
+        // `ssh22:dyq@10.11.1.12` carries the login and the host, so it is matched
+        // on the endpoint instead of being compared to bookmark names.
+        let endpoint = if username.is_empty() {
+            PasswordEndpoint::parse(login)
+        } else {
+            None
+        };
+        let username = match &endpoint {
+            Some(endpoint) => endpoint.username().to_string(),
+            None => username.to_string(),
+        };
         entries.push(MobaStoredPassword {
             login: login.to_string(),
-            username: username.to_string(),
+            username,
             password: SecretString::from(password),
+            endpoint,
         });
     }
 
     entries
+}
+
+/// Score of an endpoint-shaped entry, which names its own protocol, host, login
+/// and port. Every named part has to agree, because the key identifies one
+/// endpoint: `ssh22:dyq@10.11.1.12` is not the RDP session on that host, and a
+/// different port is a different login.
+fn endpoint_match_score(session: &MobaSession, endpoint: &PasswordEndpoint) -> Option<u8> {
+    if endpoint.protocol() != session.protocol || !endpoint.host_matches(session) {
+        return None;
+    }
+    if endpoint.port().is_some_and(|port| port != session.port) {
+        return None;
+    }
+    let endpoint_user = endpoint.username().trim();
+    let session_user = session.username.trim();
+    if !endpoint_user.is_empty()
+        && !session_user.is_empty()
+        && !endpoint_user.eq_ignore_ascii_case(session_user)
+    {
+        return None;
+    }
+    let mut score = 4;
+    if endpoint.port().is_some() {
+        score += 2;
+    }
+    if !endpoint_user.is_empty() && endpoint_user.eq_ignore_ascii_case(session_user) {
+        score += 1;
+    }
+    Some(score)
 }
 
 /// Higher scores are more specific: an explicit login reference beats a
@@ -355,6 +445,9 @@ fn login_match_score(session: &MobaSession, stored: &MobaStoredPassword) -> Opti
     // password by name or host.
     if session.protocol == MobaProtocol::Serial {
         return None;
+    }
+    if let Some(endpoint) = &stored.endpoint {
+        return endpoint_match_score(session, endpoint);
     }
     let login = stored.login.trim();
     if login.is_empty() {
@@ -503,7 +596,8 @@ fn prepare_content(
             continue;
         }
         let stored = all_passwords[*stored_index];
-        let base_name = stored.login.trim();
+        let account_name = stored.account_name();
+        let base_name = account_name.as_str();
         let occurrence = account_names
             .entry(base_name.to_string())
             .and_modify(|count| *count += 1)
@@ -521,6 +615,31 @@ fn prepare_content(
             name,
             username: stored.username.clone(),
             password: Some(stored.password.clone()),
+            has_password: false,
+        });
+    }
+
+    // A saved password whose endpoint is not among the bookmarks still holds a
+    // login the user keeps. It becomes a standalone terminal credential instead
+    // of being dropped, so it shows up in the credentials step and can answer a
+    // login prompt later.
+    let mut credentials: Vec<SavedCredential> = Vec::new();
+    for (index, stored) in stored_passwords.iter().enumerate() {
+        if used_accounts.contains_key(&index) || stored.endpoint.is_none() {
+            continue;
+        }
+        credentials.push(SavedCredential {
+            id: uuid::Uuid::new_v4().to_string(),
+            sort_order: credentials.len() as i32,
+            name: stored.account_name(),
+            username: stored.username.clone(),
+            auth_source: CredentialAuthSource::Direct,
+            account_id: None,
+            account_ids: Vec::new(),
+            password: Some(stored.password.clone()),
+            username_prompt_regex: None,
+            password_prompt_regex: None,
+            enabled: true,
             has_password: false,
         });
     }
@@ -594,6 +713,7 @@ fn prepare_content(
             groups,
             passwords,
             ssh_keys: Vec::new(),
+            credentials,
             connections,
             notices,
         },

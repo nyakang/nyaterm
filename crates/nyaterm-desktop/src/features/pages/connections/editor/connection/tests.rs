@@ -1570,6 +1570,65 @@ fn vnc_credential_manager_blocks_editor_clicks_and_closes(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn network_pickers_commit_to_the_draft_and_escape_keeps_the_editor_open(cx: &mut TestAppContext) {
+    use crate::models::{ConnectionEditorSection, ConnectionEditorSelect};
+    let test_dir = TestConfigDir::new("nyaterm-network-pickers");
+    let (app, vcx) = hosted_editor(cx, test_dir.path(), 900., 680., 14.);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.tunnel_state
+                .commit_proxies(vec![nyaterm_core::ProxyConfig {
+                    id: "office".into(),
+                    name: "Office".into(),
+                    ..Default::default()
+                }]);
+            let jump = serde_json::from_value(serde_json::json!({
+                "id": "bastion", "name": "Bastion", "type": "ssh", "host": "jump.example"
+            }))
+            .unwrap();
+            app.connection_state.replace_loaded(vec![jump], Vec::new());
+            app.set_connection_editor_section(ConnectionEditorSection::Network, cx);
+        });
+    });
+    draw_editor(&app, vcx);
+    for (key, query) in [
+        (ConnectionEditorSelect::Proxy, "o f f i c e"),
+        (ConnectionEditorSelect::ProxyJump, "b a s t i o n"),
+    ] {
+        vcx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                assert!(app.focus_connection_editor_select(key, window, cx))
+            });
+        });
+        draw_editor(&app, vcx);
+        vcx.simulate_keystrokes("enter");
+        draw_editor(&app, vcx);
+        assert!(vcx.update(|window, cx| {
+            app.read(cx)
+                .connection_editor_select_menu_is_focused(window, cx)
+        }));
+        vcx.simulate_keystrokes(query);
+        draw_editor(&app, vcx);
+        let row = vcx.debug_bounds("grouped-row-0").unwrap();
+        assert!(row.size.width > px(320.));
+        vcx.simulate_click(row.center(), Modifiers::default());
+        draw_editor(&app, vcx);
+        vcx.simulate_keystrokes("enter escape");
+        draw_editor(&app, vcx);
+        vcx.update(|window, cx| {
+            let app = app.read(cx);
+            let draft = app.connection_state.active_editor_draft().unwrap();
+            assert_eq!(draft.proxy_id.as_deref(), Some("office"));
+            if key == ConnectionEditorSelect::ProxyJump {
+                assert_eq!(draft.proxy_jump_id.as_deref(), Some("bastion"));
+            }
+            assert!(app.connection_editor_select_is_focused(window, cx));
+            assert!(!app.connection_editor_select_menu_is_focused(window, cx));
+        });
+    }
+}
+
+#[gpui::test]
 fn account_dropdown_escape_closes_the_menu_before_the_connection_editor(cx: &mut TestAppContext) {
     use crate::models::ConnectionEditorSelect;
     let test_dir = TestConfigDir::new("nyaterm-account-dropdown-escape");

@@ -8,6 +8,17 @@ use nyaterm_ui::{NyaButton, NyaDialogWindowExt};
 use rust_i18n::t;
 use std::collections::HashMap;
 
+/// Result of the referenced-tab hide check in `hide_referenced_session_tab`
+/// (#1622 P2): a referenced tab that is hidden keeps its session alive, a
+/// referenced tab whose tree is locked is refused, and anything unreferenced
+/// continues through the normal close path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::features) enum ReferencedTabHide {
+    NotReferenced,
+    Hidden,
+    Locked,
+}
+
 pub(in crate::features) struct PendingWorkspaceClose {
     targets: Vec<String>,
     approved: HashMap<String, EditorCloseApproval>,
@@ -433,7 +444,9 @@ impl NyaTermApp {
                     WorkspaceTabId::FileManager(id) => {
                         self.remove_workspace_file_manager_tab(&id, cx);
                     }
-                    WorkspaceTabId::Session(id) => self.close_session(id, cx),
+                    WorkspaceTabId::Session(id) => {
+                        self.close_session(id, cx);
+                    }
                     // Filtered out in `request_workspace_tabs_close`.
                     WorkspaceTabId::Settings => {}
                     WorkspaceTabId::Assets => self.remove_assets_workspace_tab(cx),
@@ -619,21 +632,23 @@ impl NyaTermApp {
         }
     }
 
+    /// Outcome of a referenced-tab hide attempt for `close_session`
+    /// (#1622 P2): only `Hidden` means the tab actually left the strip.
     pub(in crate::features) fn hide_referenced_session_tab(
         &mut self,
         id: &str,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> ReferencedTabHide {
         let sessions = self.tab_tree_session_ids(id);
         if !sessions
             .iter()
             .any(|id| self.workspace_references_session(id, cx))
         {
-            return false;
+            return ReferencedTabHide::NotReferenced;
         }
         if self.tab_tree_is_locked(id) {
             self.notify_locked_tab_close_blocked(cx);
-            return true;
+            return ReferencedTabHide::Locked;
         }
         let active = self.active_workspace_tab();
         for session in &sessions {
@@ -658,7 +673,7 @@ impl NyaTermApp {
         self.release_unreferenced_hidden_sessions(cx);
         self.persist_open_tabs();
         cx.notify();
-        true
+        ReferencedTabHide::Hidden
     }
 
     pub(in crate::features) fn release_unreferenced_hidden_sessions(

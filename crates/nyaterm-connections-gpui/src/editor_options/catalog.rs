@@ -27,6 +27,7 @@ pub struct OtpOption {
 }
 #[derive(Clone)]
 pub struct ProxyOption {
+    pub group_id: Option<String>,
     pub id: String,
     pub name: String,
     pub subtitle: String,
@@ -38,7 +39,7 @@ pub struct JumpHostOption {
     pub name: String,
     pub host: String,
     pub username: String,
-    pub group_path: String,
+    pub group_id: Option<String>,
     pub port: u16,
 }
 #[derive(Clone)]
@@ -208,6 +209,7 @@ pub fn proxy_choices(
         )
         .search_text(proxy.search_text.clone())
         .subtitle(proxy.subtitle.clone())
+        .group_id(proxy.group_id.clone())
     }));
     choices
 }
@@ -223,20 +225,15 @@ pub fn proxy_jump_choices(
     )];
     choices.extend(connections.iter().map(|connection| {
         let host_port = format!("{}:{}", connection.host, connection.port);
-        let subtitle = [
-            connection.group_path.as_str(),
-            host_port.as_str(),
-            connection.username.as_str(),
-        ]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
+        let subtitle = if connection.username.is_empty() {
+            host_port
+        } else {
+            format!("{}@{host_port}", connection.username)
+        };
         let search_text = [
             connection.name.as_str(),
             connection.host.as_str(),
             connection.username.as_str(),
-            connection.group_path.as_str(),
         ]
         .into_iter()
         .filter(|part| !part.is_empty())
@@ -249,6 +246,7 @@ pub fn proxy_jump_choices(
         )
         .search_text(search_text)
         .subtitle(subtitle)
+        .group_id(connection.group_id.clone())
     }));
     choices
 }

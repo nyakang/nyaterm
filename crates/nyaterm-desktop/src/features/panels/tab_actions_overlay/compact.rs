@@ -921,6 +921,15 @@ impl NyaTermApp {
                                 }),
                             ))
                             .child(rows.enabled_item(
+                                "tab-ctx-close-interrupted",
+                                t!("tabCtx.closeAllInterrupted"),
+                                availability.close_interrupted,
+                                cx.listener(|this, _, window, cx| {
+                                    this.close_tab_actions(cx);
+                                    this.close_all_interrupted_sessions(window, cx);
+                                }),
+                            ))
+                            .child(rows.enabled_item(
                                 "tab-ctx-close-others",
                                 t!("tabCtx.closeInactive"),
                                 availability.close_inactive,

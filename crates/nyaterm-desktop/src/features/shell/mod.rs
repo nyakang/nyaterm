@@ -56,3 +56,4 @@ mod window_state;
 pub(in crate::features) use window_state::TerminalWindowDockResult;
 
 mod editor_tabs;
+pub(in crate::features) use editor_tabs::ReferencedTabHide;
