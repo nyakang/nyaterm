@@ -131,6 +131,10 @@ pub(super) struct TerminalInputState {
 }
 
 impl TerminalFeatureState {
+    pub(in crate::features) fn frame_pipeline(&self) -> TerminalFramePipeline {
+        self.view.frame_pipeline.clone()
+    }
+
     pub(in crate::features) fn observe_macro_output(
         &self,
         session: String,

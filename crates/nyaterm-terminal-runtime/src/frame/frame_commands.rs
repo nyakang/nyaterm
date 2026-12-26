@@ -72,6 +72,7 @@ pub(super) enum TerminalFrameCommand {
         text: String,
     },
     SyntheticOutput {
+        continuation: bool,
         session_id: String,
         text: String,
     },

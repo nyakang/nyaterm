@@ -1088,7 +1088,7 @@ impl NyaTermApp {
                 (meta, body)
             }
             NavItem::Recording => {
-                let model = self.recording_sessions_panel_model();
+                let model = self.recording_sessions_panel_model(cx);
                 let meta = SharedString::from(model.count_label());
                 let body = self.recording_panel(model, cx).into_any_element();
                 (meta, body)

@@ -154,6 +154,10 @@ impl TerminalFramePipeline {
         scrollback_limit: usize,
     ) {
         self.arm_event_wakes();
+        self.recording_writer
+            .write_resize(&session_id, frame.cols, frame.rows);
+        self.recording_writer
+            .write_raw_output(&session_id, &frame.data);
         let _ = self.command_tx.send(TerminalFrameCommand::MoshFrame {
             session_id,
             frame,
@@ -430,8 +434,10 @@ impl TerminalFramePipeline {
     }
 
     pub fn resize_session(&self, session_id: impl Into<String>, cols: u16, rows: u16) {
+        let session_id = session_id.into();
+        self.recording_writer.write_resize(&session_id, cols, rows);
         let _ = self.command_tx.send(TerminalFrameCommand::ResizeSession {
-            session_id: session_id.into(),
+            session_id,
             cols,
             rows,
         });
@@ -467,9 +473,22 @@ impl TerminalFramePipeline {
 
     pub fn submit_synthetic_output(&self, session_id: String, text: String) {
         if !text.is_empty() {
-            let _ = self
-                .command_tx
-                .send(TerminalFrameCommand::SyntheticOutput { session_id, text });
+            let _ = self.command_tx.send(TerminalFrameCommand::SyntheticOutput {
+                session_id,
+                text,
+                continuation: false,
+            });
+        }
+    }
+
+    /// Render a continuous VT stream without publishing live-session effects.
+    pub fn submit_playback_output(&self, session_id: String, text: String) {
+        if !text.is_empty() {
+            let _ = self.command_tx.send(TerminalFrameCommand::SyntheticOutput {
+                session_id,
+                text,
+                continuation: true,
+            });
         }
     }
 

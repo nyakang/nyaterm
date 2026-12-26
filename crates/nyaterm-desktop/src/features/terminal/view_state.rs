@@ -293,6 +293,13 @@ impl TerminalFeatureState {
         }
     }
 
+    pub(in crate::features) fn session_grid_size(&self, session_id: &str) -> Option<(u16, u16)> {
+        self.view
+            .views
+            .get(session_id)
+            .map(|view| (view.screen.cols() as u16, view.screen.rows() as u16))
+    }
+
     pub(in crate::features) fn ensure_frame_session(
         &mut self,
         session_id: String,

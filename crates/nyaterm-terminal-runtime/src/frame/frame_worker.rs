@@ -842,7 +842,11 @@ pub(super) fn run_terminal_frame_processor(
             TerminalFrameCommand::ExecutionRecording { session_id, event } => {
                 recording_writer.write_execution_event(&session_id, event);
             }
-            TerminalFrameCommand::SyntheticOutput { session_id, text } => {
+            TerminalFrameCommand::SyntheticOutput {
+                session_id,
+                text,
+                continuation,
+            } => {
                 if let Some(session) = sessions.get_mut(&session_id) {
                     session.end_output_stream(StreamEndReason::OutputLost);
                     let started_at = Instant::now();
@@ -850,7 +854,10 @@ pub(super) fn run_terminal_frame_processor(
                     // prompt observation, credentials, or transport side effects.
                     session.output_watch = None;
                     session.observed_text = Default::default();
-                    session.screen.reset_stream_state();
+                    // Cast events can split an escape sequence at any byte.
+                    if !continuation {
+                        session.screen.reset_stream_state();
+                    }
                     session.screen.advance_decoded_text(&text);
                     session.screen.take_effects();
                     session.revision = session.revision.saturating_add(1);
@@ -1068,10 +1075,6 @@ pub(super) fn run_terminal_frame_processor(
                 if frame.sequence <= session.mosh_sequence {
                     continue;
                 }
-                // Capture only frames that survive the sequence and retired-session
-                // checks. Capturing in submit_mosh_frame recorded stale retransmits
-                // in Raw logs even though the terminal discarded them.
-                recording_writer.write_raw_output(&session_id, &frame.data);
                 if let Some(stale) = cancel_selected_occurrence_search_job_for_session(
                     &mut selected_occurrence_search_jobs,
                     &session_id,

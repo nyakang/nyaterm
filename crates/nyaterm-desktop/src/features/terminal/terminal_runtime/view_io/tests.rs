@@ -1969,6 +1969,12 @@ fn localized_prompts_filter_recording_without_hiding_ordinary_multilingual_input
 }
 
 fn assert_recording_prompt_isolation(sensitive_prompt: &str, ordinary_prompt: &str) {
+    for cast in [false, true] {
+        check_recording_prompt_isolation(sensitive_prompt, ordinary_prompt, cast);
+    }
+}
+
+fn check_recording_prompt_isolation(sensitive_prompt: &str, ordinary_prompt: &str, cast: bool) {
     use crate::models::SessionLaunchConfig;
     use nyaterm_recording::recording::{
         ExistingFileBehavior, RecordingContext, RecordingMode, RecordingProfile,
@@ -2019,10 +2025,18 @@ fn assert_recording_prompt_isolation(sensitive_prompt: &str, ordinary_prompt: &s
                         host: None,
                         port: None,
                         username: None,
+                        cols: 80,
+                        rows: 24,
+                        term_type: Some("xterm-256color".into()),
+                        encoding: "GBK".into(),
                         started_at: time::OffsetDateTime::now_utc(),
                     },
                     RecordingProfile {
-                        mode: RecordingMode::Raw,
+                        mode: if cast {
+                            RecordingMode::Asciicast
+                        } else {
+                            RecordingMode::Raw
+                        },
                         base_path: root.path().into(),
                         path_template: "unused.log".into(),
                         include_timestamps: false,
@@ -2066,6 +2080,20 @@ fn assert_recording_prompt_isolation(sensitive_prompt: &str, ordinary_prompt: &s
         for (index, id) in ids.iter().enumerate() {
             let completion = app.recording.writer().stop_complete(id.clone()).unwrap();
             assert!(completion.error.is_none());
+            if cast {
+                assert!(completion.input_file_path.is_none());
+                let mut reader =
+                    nyaterm_recording::asciicast::AsciicastReader::open(completion.file_path)
+                        .unwrap();
+                let mut input = String::new();
+                while let Some(event) = reader.next_event().unwrap() {
+                    if event.code == "i" {
+                        input.push_str(&event.data);
+                    }
+                }
+                assert_eq!(input, if index == 0 { "b" } else { "a测试r" });
+                continue;
+            }
             let data = std::fs::read(completion.input_file_path.unwrap()).unwrap();
             assert_eq!(
                 data,
