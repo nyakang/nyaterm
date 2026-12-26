@@ -5131,6 +5131,7 @@
       "duplicateSession": "复制会话",
       "duplicateSessionWithCommand": "复制会话并执行命令",
       "lockScreen": "锁定屏幕",
+      "browserFillCredentials": "填入浏览器登录表单",
       "manageSyncGroups": "管理同步组",
       "multiplexSsh": "复用 SSH 连接",
       "multiplexSshWithCommand": "复用 SSH 连接并执行命令",
@@ -6641,6 +6642,15 @@
     "failureHint": "测试失败。请检查凭据、网络及服务可用性，然后重试。"
   },
   "browser": {
+    "fillCredentials": "填入账号密码",
+    "fillPending": "正在填入…",
+    "fillNoForm": "此页面没有可填写的登录表单",
+    "fillFailed": "填入失败，请重试",
+    "fillDisabledNoPage": "页面尚未运行，无法填入",
+    "fillDisabledPageFailed": "页面加载失败，无法填入",
+    "fillDisabledUnsupported": "当前浏览器组件不支持填入",
+    "fillDisabledNoCredentials": "连接未配置可用的用户名和密码",
+    "fillDisabledForeignOrigin": "当前页面不是连接保存的地址，已拒绝填入",
     "back": "后退",
     "forward": "前进",
     "reload": "重新加载",

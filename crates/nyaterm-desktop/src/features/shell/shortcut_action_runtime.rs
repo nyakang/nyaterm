@@ -1,19 +1,19 @@
 use gpui::{Context, Div, InteractiveElement, Stateful, Window};
 
 use crate::features::NyaTermApp;
-use crate::models::{NavItem, StartupCommandAction};
+use crate::models::{NavItem, StartupCommandAction, WorkspaceTabId};
 use crate::shortcuts::{
-    CloseTab, CommandShortcutTarget, CopySelectedConnections, DownloadFiles, DuplicateSession,
-    DuplicateSessionWithCommand, LockScreen, ManageSyncGroups, MultiplexSsh,
-    MultiplexSshWithCommand, NewLocalTerminal, NewSession, NextTab, NextTerminalGroup, OpenChat,
-    OpenLayoutMenu, OpenNewSessionMenu, OpenSettings, PreviousTab, PreviousTerminalGroup,
-    QuickSwitch, RenameFile, ResetZoom, SetCompactLayout, SetStandardLayout, ShortcutId,
-    ShortcutInvocation, ShowAllCommands, ShowCommandSuggestions, SwitchToTab, TemporarySshLink,
-    TerminalClear, TerminalClearAll, TerminalCommandNext, TerminalCommandPrevious,
-    TerminalCommandSelect, TerminalCopy, TerminalCopyOrInterrupt, TerminalFind, TerminalLocalMode,
-    TerminalPaste, TerminalPasteSelected, TerminalSelectAll, ToggleLeftSidebar,
-    ToggleNativeFullscreen, TogglePaneFocus, ToggleRdpFullscreen, ToggleRecording,
-    ToggleRightSidebar, ToggleWorkspaceFocus, UploadFile, ZoomIn, ZoomOut,
+    BrowserFillCredentials, CloseTab, CommandShortcutTarget, CopySelectedConnections,
+    DownloadFiles, DuplicateSession, DuplicateSessionWithCommand, LockScreen, ManageSyncGroups,
+    MultiplexSsh, MultiplexSshWithCommand, NewLocalTerminal, NewSession, NextTab,
+    NextTerminalGroup, OpenChat, OpenLayoutMenu, OpenNewSessionMenu, OpenSettings, PreviousTab,
+    PreviousTerminalGroup, QuickSwitch, RenameFile, ResetZoom, SetCompactLayout, SetStandardLayout,
+    ShortcutId, ShortcutInvocation, ShowAllCommands, ShowCommandSuggestions, SwitchToTab,
+    TemporarySshLink, TerminalClear, TerminalClearAll, TerminalCommandNext,
+    TerminalCommandPrevious, TerminalCommandSelect, TerminalCopy, TerminalCopyOrInterrupt,
+    TerminalFind, TerminalLocalMode, TerminalPaste, TerminalPasteSelected, TerminalSelectAll,
+    ToggleLeftSidebar, ToggleNativeFullscreen, TogglePaneFocus, ToggleRdpFullscreen,
+    ToggleRecording, ToggleRightSidebar, ToggleWorkspaceFocus, UploadFile, ZoomIn, ZoomOut,
 };
 use nyaterm_core::models::workspace_layout::BaseLayoutMode;
 
@@ -357,6 +357,18 @@ impl NyaTermApp {
             ShortcutId::UploadFile => self.upload_transfer_browser_files_shortcut(cx),
             ShortcutId::DownloadFiles => self.download_transfer_browser_files_shortcut(window, cx),
             ShortcutId::CopySelectedConnections => self.copy_selected_connections(cx),
+            ShortcutId::BrowserFillCredentials => {
+                // The chord exists for the page, so it does nothing anywhere
+                // else instead of falling through to another action.
+                if let Some(id) = self
+                    .active_workspace_tab()
+                    .as_deref()
+                    .and_then(WorkspaceTabId::browser_id)
+                    .map(str::to_string)
+                {
+                    self.fill_browser_credentials(&id, cx);
+                }
+            }
             ShortcutId::LockScreen => self.lock_app(window, cx),
         }
         true
@@ -491,6 +503,10 @@ impl NyaTermApp {
             .on_action(direct_handler!(
                 CopySelectedConnections,
                 CopySelectedConnections
+            ))
+            .on_action(direct_handler!(
+                BrowserFillCredentials,
+                BrowserFillCredentials
             ))
             .on_action(direct_handler!(LockScreen, LockScreen))
     }
