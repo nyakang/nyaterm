@@ -38,6 +38,7 @@ pub enum ConnectionPanelAction {
     TemporarySsh,
     NewGroup,
     NewConnection,
+    CustomizeToolbar,
     ExpandGroup(String),
     RestoreExpandedGroups {
         opened: HashSet<String>,

@@ -6,7 +6,7 @@ use super::helpers::{
 use crate::features::NyaTermApp;
 use crate::models::TransferPathPromptKind;
 use crate::shortcuts::format_label_with_shortcut;
-use gpui::{Context, IntoElement, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, IntoElement, Window, div, prelude::*, px};
 use nyaterm_core::TransferBrowserViewMode;
 use nyaterm_core::models::settings::action_layout::ActionSurface;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
@@ -350,6 +350,102 @@ fn overflow_items(
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn transfer_browser_header_actions(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let panel = self.transfer_panel.clone();
+        let panel_snapshot = panel.read(cx).snapshot()?;
+        let browser = &panel_snapshot.browser;
+        let chrome = panel_snapshot.chrome;
+        let tree = browser.view_mode == TransferBrowserViewMode::Tree;
+        let applicable: Vec<_> = ActionSurface::FileBrowserToolbar
+            .catalog()
+            .iter()
+            .copied()
+            .filter(|id| {
+                Action::from_id(id)
+                    .is_some_and(|action| action.applicable(browser.local_backend, tree))
+            })
+            .collect();
+        let (pinned, overflow_ids) = browser.toolbar_layout.header_toolbar(
+            &applicable,
+            transfer_header_capacity(chrome.panel_width, chrome.metrics),
+        );
+        let overflow: Vec<_> = overflow_ids
+            .into_iter()
+            .filter_map(Action::from_id)
+            .collect();
+        if pinned.is_empty() && overflow.is_empty() {
+            return None;
+        }
+        let palette = chrome.palette;
+        let mut bar = div().flex().items_center().gap_1().flex_none();
+        let target = browser.toolbar_target.clone();
+        for id in pinned {
+            let action = Action::from_id(id).expect("catalog action");
+            let selected = if tree {
+                browser
+                    .tree
+                    .rows
+                    .iter()
+                    .any(|row| !row.root && browser.tree.selected.contains(&row.key))
+            } else if browser.selected_remote_paths.is_empty() {
+                browser.selected_remote_path.is_some()
+            } else {
+                !browser.selected_remote_paths.is_empty()
+            };
+            let (_, icon, label, enabled, active) = action.presentation(browser, selected);
+            if action == Action::Upload {
+                let owner = panel.downgrade();
+                bar = bar.child(
+                    NyaDropdownMenu::new("transfer-browser-header-upload")
+                        .icon(icon)
+                        .icon_size(px(16.))
+                        .tooltip(label)
+                        .items_dynamic(move |_, cx| {
+                            owner
+                                .update(cx, |panel, cx| upload_items(panel, cx))
+                                .unwrap_or_default()
+                        }),
+                );
+                continue;
+            }
+            let action_target = target.clone();
+            let click = cx.listener(move |app, _, window, cx| {
+                app.run_file_toolbar_action(action, &action_target, window, cx);
+            });
+            bar = bar.child(
+                nyaterm_ui::presentation::panel_header_icon_button_with_metrics(
+                    palette,
+                    format!("transfer-browser-header-{}", action_id_suffix(action)),
+                    icon,
+                    label,
+                    active.filter(|active| *active).map(|_| palette.primary),
+                    enabled,
+                    chrome.metrics,
+                    click,
+                ),
+            );
+        }
+        if !overflow.is_empty() {
+            let owner = panel.downgrade();
+            let overflow = overflow;
+            bar = bar.child(
+                NyaDropdownMenu::new("transfer-browser-header-more")
+                    .icon("icons/conn/more.svg")
+                    .icon_size(px(16.))
+                    .tooltip(t!("common.more"))
+                    .items_dynamic(move |_, cx| {
+                        owner
+                            .update(cx, |panel, cx| overflow_items(panel, &overflow, cx))
+                            .unwrap_or_default()
+                    }),
+            );
+        }
+        Some(bar.into_any_element())
+    }
+
     pub(in crate::features::pages::transfers) fn file_toolbar_target_is_current(
         &self,
         target: &ToolbarTarget,
@@ -390,6 +486,27 @@ impl NyaTermApp {
             Action::HiddenFiles => self.toggle_transfer_browser_hidden_files(cx),
             Action::Upload => {} // Upload is always a submenu.
         }
+    }
+}
+
+fn transfer_header_capacity(width: f32, metrics: nyaterm_ui::sizing::UiMetrics) -> usize {
+    let slot = metrics.panel_action_size() + 4.;
+    ((width - 124.).max(0.) / slot).floor().min(4.) as usize
+}
+
+fn action_id_suffix(action: Action) -> &'static str {
+    match action {
+        Action::NewFile => "new-file",
+        Action::NewFolder => "new-folder",
+        Action::Upload => "upload",
+        Action::Download => "download-selected",
+        Action::Delete => "delete-selected",
+        Action::GoUp => "go-up",
+        Action::Refresh => "refresh",
+        Action::Reveal => "reveal-tree-path",
+        Action::View => "toggle-view-mode",
+        Action::Search => "expand-search",
+        Action::HiddenFiles => "toggle-hidden-files",
     }
 }
 
