@@ -3,6 +3,7 @@ use nyaterm_core::{TranslationSettings, baidu_translate_signature, youdao_transl
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 use std::time::Duration;
 
@@ -16,6 +17,13 @@ struct Request {
 fn serve(
     responses: Vec<(u16, &'static str)>,
 ) -> (TranslationEndpoints, thread::JoinHandle<Vec<Request>>) {
+    serve_with_read_signal(responses, None)
+}
+
+fn serve_with_read_signal(
+    responses: Vec<(u16, &'static str)>,
+    read_signal: Option<SyncSender<()>>,
+) -> (TranslationEndpoints, thread::JoinHandle<Vec<Request>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoints = TranslationEndpoints {
         root: Some(format!("http://{}", listener.local_addr().unwrap())),
@@ -23,6 +31,7 @@ fn serve(
     // A missed dispatch must fail the fixture rather than leave a test hanging.
     listener.set_nonblocking(true).unwrap();
     let worker = thread::spawn(move || {
+        let mut read_signal = read_signal;
         let mut requests = Vec::new();
         for (status, body) in responses {
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -50,6 +59,9 @@ fn serve(
                 let count = stream.read(&mut buffer).unwrap();
                 assert!(count > 0, "request ended before its headers");
                 raw.extend_from_slice(&buffer[..count]);
+                if let Some(signal) = read_signal.take() {
+                    signal.send(()).unwrap();
+                }
                 if let Some(end) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
                     break end + 4;
                 }
@@ -87,6 +99,18 @@ fn serve(
     (endpoints, worker)
 }
 
+fn serve_fragmented(
+    responses: Vec<(u16, &'static str)>,
+) -> (
+    TranslationEndpoints,
+    thread::JoinHandle<Vec<Request>>,
+    Receiver<()>,
+) {
+    let (signal, received) = mpsc::sync_channel(1);
+    let (endpoints, worker) = serve_with_read_signal(responses, Some(signal));
+    (endpoints, worker, received)
+}
+
 fn settings() -> TranslationSettings {
     TranslationSettings {
         deepl_api_key: "fixture-key:fx".into(),
@@ -102,7 +126,7 @@ fn settings() -> TranslationSettings {
 
 #[test]
 fn fixture_waits_for_delayed_headers_and_fragmented_request_body() {
-    let (endpoints, worker) = serve(vec![(200, "ok")]);
+    let (endpoints, worker, first_read) = serve_fragmented(vec![(200, "ok")]);
     let address = endpoints
         .root
         .as_deref()
@@ -113,16 +137,16 @@ fn fixture_waits_for_delayed_headers_and_fragmented_request_body() {
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
-    thread::sleep(Duration::from_millis(50));
-    let headers = stream
-        .write_all(b"POST /fixture HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nhe");
-    thread::sleep(Duration::from_millis(50));
-    let body = stream.write_all(b"llo");
+    stream
+        .write_all(b"POST /fixture HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nhe")
+        .unwrap();
+    first_read
+        .recv_timeout(Duration::from_secs(5))
+        .expect("fixture did not consume the first request fragment");
+    stream.write_all(b"llo").unwrap();
     let mut response = String::new();
     let received = stream.read_to_string(&mut response);
     let requests = worker.join().unwrap();
-    headers.unwrap();
-    body.unwrap();
     received.unwrap();
     assert_eq!(requests[0].method, "POST");
     assert_eq!(requests[0].path, "/fixture");

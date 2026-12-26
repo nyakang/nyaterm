@@ -20,12 +20,15 @@ enum Reply {
     Value(Value),
     Error(&'static str),
     Delayed(Duration, Value),
+    Released(Value),
 }
 
 struct Host {
     bridge: BridgeClient,
     requests: Arc<Mutex<Vec<RpcRequest>>>,
     changed: Arc<Notify>,
+    release_delayed: Arc<Notify>,
+    late_response: Arc<Notify>,
     task: Option<JoinHandle<()>>,
 }
 
@@ -37,9 +40,13 @@ impl Host {
         ));
         let requests = Arc::new(Mutex::new(Vec::new()));
         let changed = Arc::new(Notify::new());
+        let release_delayed = Arc::new(Notify::new());
+        let late_response = Arc::new(Notify::new());
         let replies = Arc::new(Mutex::new(VecDeque::from(replies)));
         let seen = requests.clone();
         let notification = changed.clone();
+        let release = release_delayed.clone();
+        let late = late_response.clone();
         let task = tokio::spawn(async move {
             let mut connections = JoinSet::new();
             loop {
@@ -50,6 +57,8 @@ impl Host {
                         let replies = replies.clone();
                         let seen = seen.clone();
                         let notification = notification.clone();
+                        let release = release.clone();
+                        let late = late.clone();
                         connections.spawn(async move {
                             let (reader, mut writer) = stream.into_split();
                             let mut lines = BufReader::new(reader).lines();
@@ -86,11 +95,17 @@ impl Host {
                                 let id = request.id;
                                 seen.lock().unwrap().push(request);
                                 notification.notify_one();
+                                let mut released_reply = false;
                                 let result = match reply {
                                     Reply::Value(value) => Ok(value),
                                     Reply::Error(code) => Err(RpcError {code:code.into(), message:"mock rejection".into()}),
                                     Reply::Delayed(delay, value) => {
                                         tokio::time::sleep(delay).await;
+                                        Ok(value)
+                                    }
+                                    Reply::Released(value) => {
+                                        release.notified().await;
+                                        released_reply = true;
                                         Ok(value)
                                     }
                                 };
@@ -101,7 +116,11 @@ impl Host {
                                 let mut bytes = serde_json::to_vec(&response).unwrap();
                                 bytes.push(b'\n');
                                 // Deadline/cancellation may have already closed this socket.
-                                if writer.write_all(&bytes).await.is_err() {
+                                let write_failed = writer.write_all(&bytes).await.is_err();
+                                if released_reply {
+                                    late.notify_one();
+                                }
+                                if write_failed {
                                     break;
                                 }
                             }
@@ -118,6 +137,8 @@ impl Host {
             bridge,
             requests,
             changed,
+            release_delayed,
+            late_response,
             task: Some(task),
         }
     }
@@ -143,6 +164,13 @@ impl Host {
         })
         .await
         .expect("mock request deadline");
+    }
+
+    async fn release_delayed_response(&self) {
+        self.release_delayed.notify_one();
+        tokio::time::timeout(Duration::from_secs(2), self.late_response.notified())
+            .await
+            .expect("mock late response deadline");
     }
 
     async fn mcp_call(&self, arguments: Value) -> Value {
@@ -566,7 +594,7 @@ async fn slow_poll_uses_remaining_budget_and_next_call_reconnects() {
     let host = Host::new(
         initial.clone(),
         vec![
-            Reply::Delayed(Duration::from_millis(1100), completed.clone()),
+            Reply::Released(completed.clone()),
             Reply::Value(completed.clone()),
             Reply::Value(completed.clone()),
         ],
@@ -593,7 +621,7 @@ async fn slow_poll_uses_remaining_budget_and_next_call_reconnects() {
     assert_eq!(host.count("auth"), 2);
     // Let the abandoned socket produce its late response, then verify that
     // the live connection still reads its own response without another auth.
-    tokio::time::sleep(Duration::from_millis(1200)).await;
+    host.release_delayed_response().await;
     assert_eq!(
         host.bridge
             .call(

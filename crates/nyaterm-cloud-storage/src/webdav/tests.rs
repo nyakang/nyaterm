@@ -62,13 +62,17 @@ impl Reply {
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let mut request = Vec::new();
-        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-            let mut byte = [0];
-            stream.read_exact(&mut byte).unwrap();
-            request.push(byte[0]);
+        let header_end = loop {
+            let mut buffer = [0; 4096];
+            let count = stream.read(&mut buffer).unwrap();
+            assert!(count > 0, "request ended before its headers");
+            request.extend_from_slice(&buffer[..count]);
+            if let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                break end + 4;
+            }
             assert!(request.len() < 16_384, "request headers are too large");
-        }
-        let head = String::from_utf8(request.clone()).unwrap();
+        };
+        let head = String::from_utf8(request[..header_end].to_vec()).unwrap();
         let length = head
             .lines()
             .find_map(|line| {
@@ -77,10 +81,13 @@ impl Reply {
                     .then(|| value.trim().parse::<usize>().unwrap())
             })
             .unwrap_or(0);
-        let mut body = vec![0; length];
-        if length > 0 {
-            stream.read_exact(&mut body).unwrap();
+        let mut body = request[header_end..].to_vec();
+        if body.len() < length {
+            let previous = body.len();
+            body.resize(length, 0);
+            stream.read_exact(&mut body[previous..]).unwrap();
         }
+        body.truncate(length);
         let mut response = format!("HTTP/1.1 {} Fixture\r\n", self.status);
         for (name, value) in &self.headers {
             response.push_str(&format!("{name}: {value}\r\n"));
