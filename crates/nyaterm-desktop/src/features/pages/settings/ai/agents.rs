@@ -130,16 +130,9 @@ impl SettingsPanel {
             permission(&settings.external_mcp.permission_mode)
         );
         let mcp = div()
-            .child(self.mcp_background_tasks_content(cx))
             .flex()
             .flex_col()
             .gap_4()
-            .child(
-                div()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("ai.acp.mcpDirection")),
-            )
             .when(!status.helper_checked, |this| {
                 this.child(
                     div()
