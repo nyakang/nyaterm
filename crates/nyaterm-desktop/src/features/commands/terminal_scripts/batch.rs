@@ -16,6 +16,7 @@ impl NyaTermApp {
         document: TerminalMacro,
         mut bindings: ScriptBindings,
         targets: Vec<ScriptTarget>,
+        batch_alias: String,
         concurrency: usize,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -48,7 +49,7 @@ impl NyaTermApp {
             .into_iter()
             .map(|target| {
                 let mut bindings = bindings.clone();
-                bindings.targets.insert("target".into(), target);
+                bindings.targets.insert(batch_alias.clone(), target);
                 (document.clone(), bindings)
             })
             .collect();
@@ -149,14 +150,21 @@ mod tests {
             let targets = ["a", "b", "c"].into_iter().map(|id| ScriptTarget::Existing {
                 session_id: id.into(), instance: 1,
             }).collect();
-            app.queue_script_batch(document.clone(), ScriptBindings::default(), targets, 1, cx);
+            app.queue_script_batch(
+                document.clone(),
+                ScriptBindings::default(),
+                targets,
+                "console".into(),
+                1,
+                cx,
+            );
             document.set_script_source("fail(\"changed\");".into()).unwrap();
             app.session.clear_active_session();
             let batch = app.commands.scripts.ui.batch.as_ref().unwrap();
             assert_eq!(batch.active.len(), 1);
             assert_eq!(batch.queued.len(), 2);
             assert_eq!(batch.queued[0].0.script_source().unwrap().source, "sleep(60000);");
-            assert!(matches!(batch.queued[0].1.targets.get("target"), Some(ScriptTarget::Existing {session_id,..}) if session_id == "b"));
+            assert!(matches!(batch.queued[0].1.targets.get("console"), Some(ScriptTarget::Existing {session_id,..}) if session_id == "b"));
             app.stop_all_terminal_scripts(cx);
             assert!(app.commands.scripts.ui.batch.is_none());
             assert!(app.commands.scripts.runs.iter().all(|run| run.finished));

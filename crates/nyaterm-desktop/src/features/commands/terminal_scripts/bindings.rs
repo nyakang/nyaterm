@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use gpui::Context;
-use nyaterm_automation_runtime::syntax::{BindingKind, BindingRequirement};
+use nyaterm_automation_runtime::syntax::{BindingKind, BindingRequirement, Program};
 use nyaterm_core::{models::connection::ConnectionType, terminal_macro::TerminalMacro};
 use rust_i18n::t;
 
@@ -19,8 +20,20 @@ impl NyaTermApp {
         &mut self,
         document: TerminalMacro,
         requirements: Vec<BindingRequirement>,
+        program: Arc<Program>,
         cx: &mut Context<Self>,
     ) {
+        let batch_alias = requirements
+            .iter()
+            .find(|requirement| {
+                requirement.alias == "target" && requirement.kind != BindingKind::Secret
+            })
+            .or_else(|| {
+                requirements
+                    .iter()
+                    .find(|requirement| requirement.kind != BindingKind::Secret)
+            })
+            .map(|requirement| requirement.alias.clone());
         let rows = requirements
             .into_iter()
             .map(|requirement| {
@@ -37,6 +50,8 @@ impl NyaTermApp {
             document,
             rows,
             batch: false,
+            batch_alias,
+            program: Some(program),
             concurrency: "4".into(),
             target_query: String::new(),
         });
@@ -129,6 +144,17 @@ impl NyaTermApp {
                 editor.document.category_id = category;
                 editor.dirty = true;
             }
+        } else if field == "batch_alias" {
+            if let Some(prompt) = &mut self.commands.scripts.ui.pending {
+                if prompt.rows.iter().any(|row| {
+                    row.requirement.alias == value && row.requirement.kind != BindingKind::Secret
+                }) {
+                    prompt.batch_alias = Some(value.to_owned());
+                    for row in &mut prompt.rows {
+                        row.batch_selected.clear();
+                    }
+                }
+            }
         } else if let Some(index) = field
             .strip_prefix("binding.")
             .and_then(|s| s.parse::<usize>().ok())
@@ -157,11 +183,13 @@ impl NyaTermApp {
             .parse::<usize>()
             .ok()
             .filter(|n| (1..=16).contains(n));
+        let batch_alias = prompt.batch_alias.clone();
         let mut bindings = ScriptBindings::default();
+        bindings.frozen_program = prompt.program.clone();
         let mut batch = None;
         for row in &prompt.rows {
             if prompt.batch
-                && row.requirement.alias == "target"
+                && prompt.batch_alias.as_deref() == Some(row.requirement.alias.as_str())
                 && row.requirement.kind != BindingKind::Secret
             {
                 let selected = row
@@ -200,14 +228,21 @@ impl NyaTermApp {
                 }
             }
         }
-        if prompt.batch && (batch.is_none() || concurrency.is_none()) {
+        if prompt.batch && (batch.is_none() || batch_alias.is_none() || concurrency.is_none()) {
             self.script_binding_error(cx);
             return;
         }
         let document = prompt.document.clone();
         if let Some(targets) = batch {
             self.commands.scripts.ui.status.clear();
-            if self.queue_script_batch(document, bindings, targets, concurrency.unwrap_or(4), cx) {
+            if self.queue_script_batch(
+                document,
+                bindings,
+                targets,
+                batch_alias.expect("validated batch alias"),
+                concurrency.unwrap_or(4),
+                cx,
+            ) {
                 self.commands.scripts.ui.pending = None;
                 self.close_automation_window(cx);
             }
@@ -235,6 +270,7 @@ mod tests {
     use gpui::{AppContext, TestAppContext};
     use nyaterm_automation_runtime::syntax::{BindingKind, BindingRequirement};
     use nyaterm_core::terminal_macro::TerminalMacro;
+    use std::sync::Arc;
 
     use crate::features::commands::terminal_scripts::{ScriptTarget, ui_state::BindingValue};
     use crate::features::test_support::app_with_visible_local_session;
@@ -248,9 +284,15 @@ mod tests {
         let app = app_with_visible_local_session(&mut cx, dir.path(), "original");
         cx.update_entity(&app, |app, cx| {
             let instance = app.session.input_instance("original").unwrap();
-            app.prepare_script_bindings(TerminalMacro::new_script("script".into(), "Script".into(), "let s = attach(\"target\");".into()),
-                vec![BindingRequirement { alias: "target".into(), kind: BindingKind::Session }], cx);
+            app.prepare_script_bindings(
+                TerminalMacro::new_script("script".into(), "Script".into(), "let s = attach(\"target\");".into()),
+                vec![BindingRequirement { alias: "target".into(), kind: BindingKind::Session }],
+                Arc::new(nyaterm_automation_runtime::syntax::compile("let s = attach(\"target\");").unwrap()),
+                cx,
+            );
             let prompt = app.commands.scripts.ui.pending.as_ref().unwrap();
+            assert!(prompt.program.is_some());
+            assert_eq!(prompt.batch_alias.as_deref(), Some("target"));
             assert!(prompt.rows[0].selected.is_none());
             assert!(matches!(&prompt.rows[0].choices[0].value, BindingValue::Target(ScriptTarget::Existing {session_id,instance: value}) if session_id == "original" && *value == instance));
             app.session.clear_active_session();

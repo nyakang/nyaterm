@@ -343,7 +343,6 @@ impl NyaTermApp {
             .blocking_jobs
             .submit_task("script-editor-compile", move |_| {
                 syntax::compile(snapshot.as_str())
-                    .map(|program| (program.bindings().to_vec(), program.warnings().to_vec()))
             });
         cx.spawn(async move |this, cx| {
             let result = await_blocking_job(job).await;
@@ -360,18 +359,18 @@ impl NyaTermApp {
                 editor.checks.in_flight = None;
                 let current = editor.checks.revision == check.revision
                     && editor.checks.next_request == check.id;
-                let mut bindings = None;
+                let mut checked_program = None;
                 if current {
                     match result {
-                        Ok(Ok((requirements, warnings))) => {
-                            editor.checks.status = if warnings.is_empty() {
+                        Ok(Ok(program)) => {
+                            editor.checks.status = if program.warnings().is_empty() {
                                 t!("script.valid")
                             } else {
                                 t!("script.validWithWarnings")
                             }
                             .into_owned();
-                            editor.diagnostics = warnings;
-                            bindings = Some(requirements);
+                            editor.diagnostics = program.warnings().to_vec();
+                            checked_program = Some(program);
                         }
                         Ok(Err(diagnostics)) => {
                             editor.checks.status = t!("script.checkFailed").into_owned();
@@ -388,10 +387,15 @@ impl NyaTermApp {
                     }
                 }
                 let run_current = check.run_request == Some(this.commands.scripts.ui.generation);
-                if let (true, Some(document), Some(bindings)) =
-                    (current && run_current, check.run, bindings)
+                if let (true, Some(document), Some(program)) =
+                    (current && run_current, check.run, checked_program)
                 {
-                    this.prepare_script_bindings(document, bindings, cx);
+                    this.prepare_script_bindings(
+                        document,
+                        program.bindings().to_vec(),
+                        std::sync::Arc::new(program),
+                        cx,
+                    );
                 }
                 this.pump_script_editor_check(cx);
                 cx.notify();
@@ -423,10 +427,9 @@ impl NyaTermApp {
         let generation = self.commands.scripts.ui.generation;
         self.commands.scripts.ui.busy = true;
         self.commands.scripts.ui.status = t!("script.checking").into_owned();
-        let job = self.blocking_jobs.submit_task("script-compile", move |_| {
-            syntax::compile(&script.source)
-                .map(|program| (program.bindings().to_vec(), program.warnings().to_vec()))
-        });
+        let job = self
+            .blocking_jobs
+            .submit_task("script-compile", move |_| syntax::compile(&script.source));
         cx.spawn(async move |this, cx| {
             let result = await_blocking_job(job).await;
             let _ = this.update(cx, |this, cx| {
@@ -435,18 +438,24 @@ impl NyaTermApp {
                 }
                 this.commands.scripts.ui.busy = false;
                 match result {
-                    Ok(Ok((bindings, warnings))) => {
-                        this.commands.scripts.ui.status = if warnings.is_empty() {
+                    Ok(Ok(program)) => {
+                        this.commands.scripts.ui.status = if program.warnings().is_empty() {
                             t!("script.valid").into_owned()
                         } else {
-                            warnings
+                            program
+                                .warnings()
                                 .iter()
                                 .map(|d| format!("{}:{} {}", d.line, d.column, d.message))
                                 .collect::<Vec<_>>()
                                 .join("\n")
                         };
                         if run {
-                            this.prepare_script_bindings(document, bindings, cx);
+                            this.prepare_script_bindings(
+                                document,
+                                program.bindings().to_vec(),
+                                std::sync::Arc::new(program),
+                                cx,
+                            );
                         }
                     }
                     Ok(Err(diagnostics)) => {

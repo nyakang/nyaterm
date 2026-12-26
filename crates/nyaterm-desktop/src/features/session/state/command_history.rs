@@ -211,6 +211,14 @@ impl SessionCommandHistory {
 }
 
 impl SessionFeatureState {
+    pub(in crate::features) fn command_history_search_draft(&self) -> &str {
+        &self.command_history_search_draft
+    }
+
+    pub(in crate::features) fn set_command_history_search_draft(&mut self, draft: String) {
+        self.command_history_search_draft = draft;
+    }
+
     pub(in crate::features) fn session_history_snapshot(
         &self,
         session_id: &str,
@@ -226,6 +234,18 @@ impl SessionFeatureState {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    pub(in crate::features) fn session_history_search_snapshot(
+        &self,
+        session_id: &str,
+        query: &str,
+    ) -> Vec<SessionHistoryEntry> {
+        let query = query.trim().to_lowercase();
+        self.session_history_snapshot(session_id)
+            .into_iter()
+            .filter(|entry| query.is_empty() || entry.command.to_lowercase().contains(&query))
+            .collect()
     }
 
     pub(in crate::features) fn session_history_entry(

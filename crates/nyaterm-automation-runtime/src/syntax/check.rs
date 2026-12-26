@@ -329,7 +329,7 @@ impl Checker {
                 self.recoverable_error_is_caught = outer_catch;
                 Type::Task
             }
-            ExprKind::Call(name, args) => self.call(name, args, location),
+            ExprKind::Call(name, args, _) => self.call(name, args, location),
         }
     }
     fn call(&mut self, name: &str, args: &[Expr], location: SourceLocation) -> Type {

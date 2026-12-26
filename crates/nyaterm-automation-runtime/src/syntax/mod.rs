@@ -10,6 +10,8 @@ mod tests;
 
 use std::sync::Arc;
 
+use crate::expect::{Pattern, Patterns};
+
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 pub const MAX_NESTING: usize = 64;
 
@@ -82,8 +84,9 @@ pub fn compile(source: &str) -> Result<Program, Vec<Diagnostic>> {
         )]);
     }
     let tokens = lexer::lex(source).map_err(|error| vec![error])?;
-    let statements = parser::parse(tokens).map_err(|error| vec![error])?;
+    let mut statements = parser::parse(tokens).map_err(|error| vec![error])?;
     let checked = check::check(&statements)?;
+    annotate_static_patterns(&mut statements).map_err(|error| vec![error])?;
     Ok(Program {
         statements: Arc::new(statements),
         bindings: checked.bindings,
@@ -125,10 +128,108 @@ pub(crate) enum ExprKind {
     Variable(String),
     Unary(Unary, Box<Expr>),
     Binary(Box<Expr>, Binary, Box<Expr>),
-    Call(String, Vec<Expr>),
+    Call(String, Vec<Expr>, Option<Arc<Patterns>>),
     Field(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),
     Spawn(Block),
+}
+
+fn annotate_static_patterns(block: &mut Block) -> Result<(), Diagnostic> {
+    for statement in block {
+        match &mut statement.kind {
+            StatementKind::Let(_, expression)
+            | StatementKind::Assign(_, expression)
+            | StatementKind::Expression(expression)
+            | StatementKind::Return(Some(expression)) => annotate_expression(expression)?,
+            StatementKind::Return(None) | StatementKind::Break | StatementKind::Continue => {}
+            StatementKind::If(condition, body, alternative) => {
+                annotate_expression(condition)?;
+                annotate_static_patterns(body)?;
+                annotate_static_patterns(alternative)?;
+            }
+            StatementKind::While(condition, body) => {
+                annotate_expression(condition)?;
+                annotate_static_patterns(body)?;
+            }
+            StatementKind::For(_, values, body) => {
+                annotate_expression(values)?;
+                annotate_static_patterns(body)?;
+            }
+            StatementKind::Try(body, _, handler) => {
+                annotate_static_patterns(body)?;
+                annotate_static_patterns(handler)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn annotate_expression(expression: &mut Expr) -> Result<(), Diagnostic> {
+    match &mut expression.kind {
+        ExprKind::Unary(_, inner) | ExprKind::Field(inner, _) => annotate_expression(inner)?,
+        ExprKind::Binary(left, _, right) | ExprKind::Index(left, right) => {
+            annotate_expression(left)?;
+            annotate_expression(right)?;
+        }
+        ExprKind::Call(name, arguments, compiled) => {
+            for argument in arguments.iter_mut() {
+                annotate_expression(argument)?;
+            }
+            let pattern = match (name.as_str(), arguments.first()) {
+                ("text" | "regex", Some(argument)) => match &argument.kind {
+                    ExprKind::String(value) => Some(if name == "text" {
+                        Pattern::Text(value.clone())
+                    } else {
+                        Pattern::Regex(value.clone())
+                    }),
+                    _ => None,
+                },
+                ("wait" | "wait_regex", Some(_)) => match arguments.get(1) {
+                    Some(Expr {
+                        kind: ExprKind::String(value),
+                        ..
+                    }) => Some(if name == "wait" {
+                        Pattern::Text(value.clone())
+                    } else {
+                        Pattern::Regex(value.clone())
+                    }),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(pattern) = pattern {
+                if let Ok(patterns) = Patterns::new(std::slice::from_ref(&pattern)) {
+                    *compiled = Some(Arc::new(patterns));
+                }
+            } else if name == "wait_any"
+                && let Some(Expr {
+                    kind: ExprKind::List(values),
+                    ..
+                }) = arguments.get(1)
+            {
+                let parts = values
+                    .iter()
+                    .filter_map(|value| match &value.kind {
+                        ExprKind::Call(_, _, Some(compiled)) => Some(compiled.as_ref()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                if parts.len() == values.len()
+                    && let Ok(patterns) = Patterns::combine(&parts)
+                {
+                    *compiled = Some(Arc::new(patterns));
+                }
+            }
+        }
+        ExprKind::List(values) => {
+            for value in values {
+                annotate_expression(value)?;
+            }
+        }
+        ExprKind::Spawn(body) => annotate_static_patterns(body)?,
+        ExprKind::String(_) | ExprKind::Integer(_) | ExprKind::Bool(_) | ExprKind::Variable(_) => {}
+    }
+    Ok(())
 }
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Unary {
