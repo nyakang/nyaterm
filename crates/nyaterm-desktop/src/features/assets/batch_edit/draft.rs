@@ -1213,6 +1213,7 @@ impl BatchScopeDraft {
                     edit.recording_mode = match self.value(field).trim() {
                         "raw" => BatchField::Set(RecordingMode::Raw),
                         "transcript" => BatchField::Set(RecordingMode::Transcript),
+                        "asciicast" => BatchField::Set(RecordingMode::Asciicast),
                         _ => return Err(self.invalid_option(field)),
                     };
                 }

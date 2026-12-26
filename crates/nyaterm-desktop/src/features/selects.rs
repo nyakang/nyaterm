@@ -569,6 +569,7 @@ impl NyaTermApp {
                 ),
             "settings.recording.default-mode" => match value {
                 "raw" => self.set_recording_default_mode(RecordingMode::Raw, cx),
+                "asciicast" => self.set_recording_default_mode(RecordingMode::Asciicast, cx),
                 _ => self.set_recording_default_mode(RecordingMode::Transcript, cx),
             },
             "settings.recording.rotation" => match value {

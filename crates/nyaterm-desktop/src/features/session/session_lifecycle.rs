@@ -57,6 +57,12 @@ impl NyaTermApp {
             cx.notify();
             return;
         };
+        if crate::models::is_playback_session_id(&source_session_id) {
+            self.shell
+                .set_status(rust_i18n::t!("recording.readOnly").to_string());
+            cx.notify();
+            return;
+        }
         let Some(metadata) = self.session.metadata(&source_session_id).cloned() else {
             self.shell
                 .set_status("active session cannot be duplicated".to_string());
@@ -353,6 +359,12 @@ impl NyaTermApp {
         session_id: String,
         cx: &mut Context<Self>,
     ) {
+        if crate::models::is_playback_session_id(&session_id) {
+            self.shell
+                .set_status(rust_i18n::t!("recording.readOnly").to_string());
+            cx.notify();
+            return;
+        }
         self.stop_scripts_for_session(&session_id, cx);
         if self.session.session_is_busy(&session_id) {
             self.shell
@@ -500,6 +512,12 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if crate::models::is_playback_session_id(&session_id) {
+            self.shell
+                .set_status(rust_i18n::t!("recording.readOnly").to_string());
+            cx.notify();
+            return;
+        }
         if self.terminal_local_mode_session() == Some(session_id.as_str()) {
             self.exit_terminal_local_mode(cx);
         }
@@ -642,7 +660,9 @@ impl NyaTermApp {
         if self.remote_desktop.is_session(&old_id) {
             let _ = self.close_remote_desktop_runtime(&old_id, cx);
         } else {
-            let _ = self.session.manager().close(&old_id);
+            if !crate::models::is_playback_session_id(&old_id) {
+                let _ = self.session.manager().close(&old_id);
+            }
         }
         self.disconnect_recording_for_session(&old_id);
         self.clear_terminal_mouse_report_for_session(&old_id);

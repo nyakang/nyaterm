@@ -234,10 +234,10 @@ pub(super) fn vnc_scale_select_options(selected: &str) -> Vec<NyaSelectOption> {
 }
 
 pub(super) fn recording_mode_select_options(selected: &str) -> Vec<NyaSelectOption> {
-    let mode = if selected == "raw" {
-        RecordingMode::Raw
-    } else {
-        RecordingMode::Transcript
+    let mode = match selected {
+        "raw" => RecordingMode::Raw,
+        "asciicast" => RecordingMode::Asciicast,
+        _ => RecordingMode::Transcript,
     };
     choice_options(options::recording_mode_choices(mode))
 }

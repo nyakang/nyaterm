@@ -1,12 +1,17 @@
 use crate::features::formatting::{session_kind_label, short_id};
 use crate::features::perf::record_gpui_perf_sample;
 use crate::features::recording::state::RecordingPanelRowLayout;
-use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
+use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};
+
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent, SharedString,
     Window, div, list, prelude::*, px, rgb, rgba, svg,
 };
-use nyaterm_recording::recording::{RecordingMode, RecordingStatus, RecordingStatusState};
+
+use nyaterm_recording::{
+    library::{RecordingFileMetadata, RecordingLibrary, is_cast_path},
+    recording::{RecordingMode, RecordingStatus, RecordingStatusState},
+};
 use nyaterm_transport::SessionInfo;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem, NyaScrollable, NyaSearchInput};
 use rust_i18n::t;
@@ -18,6 +23,7 @@ struct RecordingSessionPanelRow {
     session: SessionInfo,
     display_name: String,
     status: Option<RecordingStatus>,
+    recording_file: Option<Arc<RecordingFileMetadata>>,
 }
 
 pub(in crate::features) struct RecordingSessionsPanelModel {
@@ -34,14 +40,22 @@ impl RecordingSessionsPanelModel {
 
 impl NyaTermApp {
     pub(in crate::features) fn recording_sessions_panel_model(
-        &self,
+        &mut self,
+        cx: &mut Context<Self>,
     ) -> RecordingSessionsPanelModel {
+        self.ensure_recording_library_scan(cx);
         let started_at = Instant::now();
         let sessions = self.sorted_active_sessions();
-        let total_count = sessions.len();
+        let library_files = self.recording.library_files();
+        let active_paths = self.recording.active_recording_paths();
+        let history_files = library_files
+            .iter()
+            .filter(|file| !active_paths.contains(&file.path))
+            .collect::<Vec<_>>();
+        let total_count = sessions.len() + history_files.len();
         let query = self.recording_session_filter_query();
         let query_active = !query.is_empty();
-        let rows = sessions
+        let mut rows = sessions
             .into_iter()
             .filter_map(|session| {
                 let display_name = self.session.display_name_by_info(&session);
@@ -50,10 +64,23 @@ impl NyaTermApp {
                         status: self.recording.status(&session.id),
                         session,
                         display_name,
+                        recording_file: None,
                     },
                 )
             })
             .collect::<Vec<_>>();
+        rows.extend(history_files.into_iter().filter_map(|file| {
+            let display_name = recording_file_display_name(file);
+            let session = recording_file_session_info(file);
+            recording_session_matches_query(&session, &display_name, &query).then_some(
+                RecordingSessionPanelRow {
+                    session,
+                    display_name,
+                    status: None,
+                    recording_file: Some(file.clone()),
+                },
+            )
+        }));
         let model = RecordingSessionsPanelModel {
             total_count,
             rows: Arc::new(rows),
@@ -65,6 +92,62 @@ impl NyaTermApp {
             self.gpui_perf_context(model.rows.len(), None),
         );
         model
+    }
+
+    fn ensure_recording_library_scan(&mut self, cx: &mut Context<Self>) {
+        let configured = self.settings.summary().recording_path.trim().to_owned();
+        let Some(generation) = self.recording.begin_library_scan(configured.clone().into()) else {
+            return;
+        };
+        let config_dir = self.runtime.config_dir().to_path_buf();
+        let task = self
+            .blocking_jobs
+            .submit_task("recording-library-scan", move |_| {
+                let root = Self::recording_base_path(&configured, &config_dir);
+                RecordingLibrary::new(&root)
+                    .scan()
+                    .map(|files| (root, files))
+                    .map_err(|error| error.to_string())
+            });
+        cx.spawn(async move |this, cx| {
+            let result = await_blocking_job(task).await.and_then(|result| result);
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .recording
+                    .finish_library_scan(generation, result)
+                    .is_err()
+                {
+                    this.shell
+                        .set_status(t!("recording.scanFailed").to_string());
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn choose_recording(&mut self, cx: &mut Context<Self>) {
+        let picker = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t!("recording.openLog").into_owned().into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picker.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |this, cx| {
+                    if is_cast_path(&path) {
+                        this.open_recording_playback(path, cx);
+                    } else {
+                        cx.open_with_system(&path);
+                        this.shell.set_status(t!("recording.opened").to_string());
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     pub(in crate::features) fn recording_panel(
@@ -94,11 +177,12 @@ impl NyaTermApp {
             rows.iter()
                 .map(|row| RecordingPanelRowLayout {
                     session_id: row.session.id.clone(),
-                    has_path: row
-                        .status
-                        .as_ref()
-                        .and_then(|status| status.file_path.as_ref())
-                        .is_some_and(|path| !path.as_os_str().is_empty()),
+                    has_path: row.recording_file.is_some()
+                        || row
+                            .status
+                            .as_ref()
+                            .and_then(|status| status.file_path.as_ref())
+                            .is_some_and(|path| !path.as_os_str().is_empty()),
                     has_error: row.status.as_ref().is_some_and(|status| {
                         matches!(
                             status.state,
@@ -180,6 +264,27 @@ impl NyaTermApp {
                                 }
                             }),
                         ),
+                    ))
+                    .child(recording_action_svg_button(
+                        palette,
+                        "recording-open-file",
+                        "icons/session/folder-open.svg",
+                        rgb(palette.text_muted),
+                        t!("recording.openLog"),
+                        true,
+                        cx.listener(|this, _, _, cx| this.choose_recording(cx)),
+                    ))
+                    .child(recording_action_svg_button(
+                        palette,
+                        "recording-refresh",
+                        "icons/fe/refresh.svg",
+                        rgb(palette.text_muted),
+                        t!("common.refresh"),
+                        true,
+                        cx.listener(|this, _, _, cx| {
+                            this.recording.mark_library_dirty();
+                            cx.notify();
+                        }),
                     )),
             )
             .child(
@@ -206,12 +311,19 @@ impl NyaTermApp {
             session,
             display_name,
             status,
+            recording_file,
         } = row;
         let palette = self.theme_palette();
         let session_id = session.id.clone();
         let start_session_id = session.id.clone();
         let select_session_id = session.id.clone();
         let menu_session_id = session.id.clone();
+        let click_recording_file = recording_file.clone();
+        let is_playback =
+            recording_file.is_some() || crate::models::is_playback_session_id(&session.id);
+        let finished = self.recording.playback_finished(&session.id);
+        let paused = self.recording.playback_paused(&session.id);
+        let play_path = recording_file.as_ref().map(|file| file.path.clone());
         let is_current = active_session_id == Some(session.id.as_str());
         let is_recording = status.is_some();
         let is_busy = self.recording.busy_action(&session.id).is_some();
@@ -227,22 +339,49 @@ impl NyaTermApp {
             _ => t!("recording.recording"),
         }
         .to_string();
-        let summary = status.as_ref().map_or_else(
-            || short_id(&session.id).to_string(),
-            |status| {
-                format!(
-                    "{} · {}",
-                    match status.mode {
-                        RecordingMode::Transcript => "Transcript",
-                        RecordingMode::Raw => "Raw",
-                    },
-                    format_recording_bytes(status.written_bytes)
-                )
-            },
-        );
-        let path = status
+        let summary = if let Some(file) = recording_file.as_ref() {
+            let compressed = if file.compressed { " · zstd" } else { "" };
+            let graphics = if file.cast.has_binary_graphics {
+                format!(" · {}", t!("recording.binaryGraphics"))
+            } else {
+                String::new()
+            };
+            format!(
+                "{} · {} · {}{}{}",
+                t!("recording.asciicast"),
+                format_recording_duration(file.cast.duration),
+                format_recording_bytes(file.size_bytes),
+                compressed,
+                graphics
+            )
+        } else if is_playback {
+            if finished {
+                t!("recording.finished").to_string()
+            } else if paused {
+                t!("recording.paused").to_string()
+            } else {
+                t!("recording.readOnly").to_string()
+            }
+        } else {
+            status.as_ref().map_or_else(
+                || short_id(&session.id).to_string(),
+                |status| {
+                    format!(
+                        "{} · {}",
+                        match status.mode {
+                            RecordingMode::Transcript => "Transcript",
+                            RecordingMode::Raw => "Raw",
+                            RecordingMode::Asciicast => "Asciicast",
+                        },
+                        format_recording_bytes(status.written_bytes)
+                    )
+                },
+            )
+        };
+        let path = recording_file
             .as_ref()
-            .and_then(|status| status.file_path.as_ref())
+            .map(|file| file.path.clone())
+            .or_else(|| status.as_ref().and_then(|status| status.file_path.clone()))
             .map(|path| path.display().to_string())
             .unwrap_or_default();
         let error = if is_problem {
@@ -282,7 +421,11 @@ impl NyaTermApp {
             .cursor_pointer()
             .hover(|this| this.bg(rgb(palette.hover)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.select_session(select_session_id.clone(), cx);
+                if let Some(path) = click_recording_file.as_ref().map(|file| file.path.clone()) {
+                    this.open_recording_playback(path, cx);
+                } else {
+                    this.select_session(select_session_id.clone(), cx);
+                }
             }))
             .child(
                 div()
@@ -340,7 +483,11 @@ impl NyaTermApp {
                                     .bg(rgb(palette.hover))
                                     .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .text_color(rgb(palette.text_muted))
-                                    .child(session_kind_label(session.kind).to_ascii_uppercase()),
+                                    .child(if is_playback {
+                                        t!("recording.playbackTitle").to_string()
+                                    } else {
+                                        session_kind_label(session.kind).to_ascii_uppercase()
+                                    }),
                             ),
                     )
                     .child(recording_text_line(
@@ -372,7 +519,13 @@ impl NyaTermApp {
                     .child(recording_action_svg_button(
                         palette,
                         format!("recording-session-toggle-{session_id}"),
-                        if is_recording {
+                        if is_playback {
+                            if play_path.is_some() || finished || paused {
+                                "icons/play.svg"
+                            } else {
+                                "icons/transfer/pause.svg"
+                            }
+                        } else if is_recording {
                             "icons/session/stop.svg"
                         } else {
                             "icons/session/record.svg"
@@ -384,7 +537,13 @@ impl NyaTermApp {
                         } else {
                             palette.text_muted
                         }),
-                        if is_recording {
+                        if play_path.is_some() {
+                            t!("recording.openLog")
+                        } else if finished {
+                            t!("recording.restartPlayback")
+                        } else if is_playback {
+                            t!("recording.pauseResume")
+                        } else if is_recording {
                             t!("recording.stop")
                         } else {
                             t!("recording.start")
@@ -393,7 +552,16 @@ impl NyaTermApp {
                         !is_busy,
                         cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.toggle_recording_for_session(&start_session_id, cx);
+                            if let Some(path) = &play_path {
+                                this.open_recording_playback(path.clone(), cx);
+                            } else if finished {
+                                this.restart_recording_playback(&start_session_id, cx);
+                            } else if is_playback {
+                                this.recording.toggle_playback_pause(&start_session_id);
+                                cx.notify();
+                            } else {
+                                this.toggle_recording_for_session(&start_session_id, cx);
+                            }
                         }),
                     ))
                     .child(
@@ -404,7 +572,11 @@ impl NyaTermApp {
                             .on_trigger(|_, _, cx| cx.stop_propagation())
                             .items_dynamic(move |_, cx| {
                                 app.update(cx, |this, cx| {
-                                    this.recording_panel_menu_items(&menu_session_id, cx)
+                                    this.recording_panel_menu_items(
+                                        &menu_session_id,
+                                        recording_file.clone(),
+                                        cx,
+                                    )
                                 })
                                 .unwrap_or_default()
                             }),
@@ -412,12 +584,102 @@ impl NyaTermApp {
             )
     }
 
-    fn recording_panel_menu_items(
+    pub(in crate::features) fn recording_panel_menu_items(
         &self,
         session_id: &str,
+        recording_file: Option<Arc<RecordingFileMetadata>>,
         cx: &mut Context<Self>,
     ) -> Vec<NyaMenuItem> {
         let mut items = Vec::new();
+        if let Some(file) = recording_file {
+            let path = file.path.clone();
+            let open_path = path.clone();
+            items.push(
+                NyaMenuItem::action(t!("recording.openLog"))
+                    .icon("icons/file/description.svg")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.open_recording_playback(open_path.clone(), cx);
+                    })),
+            );
+            let reveal_path = path.clone();
+            items.push(
+                NyaMenuItem::action(t!("recording.showInFolder"))
+                    .icon("icons/session/folder-open.svg")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        cx.reveal_path(&reveal_path);
+                        this.shell
+                            .set_status(t!("recording.folderRevealed").to_string());
+                    })),
+            );
+            let rename_path = path.clone();
+            items.push(
+                NyaMenuItem::action(t!("recording.rename"))
+                    .icon("icons/edit.svg")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_recording_rename_dialog(rename_path.clone(), window, cx);
+                    })),
+            );
+            let delete_path = path;
+            items.push(
+                NyaMenuItem::action(t!("common.delete"))
+                    .icon("icons/settings/trash.svg")
+                    .danger()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_recording_delete_dialog(delete_path.clone(), window, cx);
+                    })),
+            );
+            return items;
+        }
+        if crate::models::is_playback_session_id(session_id) {
+            let pause_session_id = session_id.to_string();
+            items.push(
+                NyaMenuItem::action(t!("recording.pauseResume"))
+                    .disabled(self.recording.playback_finished(session_id))
+                    .icon("icons/transfer/pause.svg")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(paused) =
+                            this.recording.toggle_playback_pause(&pause_session_id)
+                        {
+                            this.shell.set_status(if paused {
+                                t!("recording.paused").to_string()
+                            } else {
+                                t!("recording.resumed").to_string()
+                            });
+                            cx.notify();
+                        }
+                    })),
+            );
+            let restart_session_id = session_id.to_string();
+            items.push(
+                NyaMenuItem::action(t!("recording.restartPlayback"))
+                    .icon("icons/fe/refresh.svg")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.restart_recording_playback(&restart_session_id, cx);
+                    })),
+            );
+            for (label, speed) in [("0.5×", 0.5), ("1×", 1.0), ("2×", 2.0)] {
+                let speed_session_id = session_id.to_string();
+                items.push(
+                    NyaMenuItem::action(t!("recording.speed", speed = label)).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if this.recording.set_playback_speed(&speed_session_id, speed) {
+                                this.shell
+                                    .set_status(t!("recording.speed", speed = label).to_string());
+                                cx.notify();
+                            }
+                        }),
+                    ),
+                );
+            }
+            return items;
+        }
         if let Some(status) = self.recording.status(session_id) {
             let open_path = status.file_path.clone();
             let reveal_path = status.file_path;
@@ -428,8 +690,12 @@ impl NyaTermApp {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         if let Some(path) = &open_path {
-                            cx.open_with_system(path);
-                            this.shell.set_status(t!("recording.opened").to_string());
+                            if is_cast_path(path) {
+                                this.open_recording_playback(path.clone(), cx);
+                            } else {
+                                cx.open_with_system(path);
+                                this.shell.set_status(t!("recording.opened").to_string());
+                            }
                         }
                     })),
             );
@@ -458,6 +724,11 @@ impl NyaTermApp {
                     RecordingMode::Raw,
                     "icons/session/record.svg",
                 ),
+                (
+                    t!("recording.startAsciicast"),
+                    RecordingMode::Asciicast,
+                    "icons/record.svg",
+                ),
             ] {
                 let session_id = session_id.to_string();
                 items.push(NyaMenuItem::action(label).icon(icon).on_click(cx.listener(
@@ -467,6 +738,15 @@ impl NyaTermApp {
                     },
                 )));
             }
+            let id = session_id.to_string();
+            items.push(
+                NyaMenuItem::action(t!("recording.startZstd"))
+                    .icon("icons/session/record.svg")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.start_compressed_cast(&id, cx);
+                    })),
+            );
         }
         let save_session_id = session_id.to_string();
         items.extend([
@@ -488,6 +768,213 @@ impl NyaTermApp {
 
     fn recording_session_filter_query(&self) -> String {
         self.recording.search_draft().trim().to_lowercase()
+    }
+}
+
+fn recording_file_display_name(file: &RecordingFileMetadata) -> String {
+    file.header
+        .title
+        .as_deref()
+        .filter(|title| !title.trim().is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            file.path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| t!("recording.asciicast").into_owned())
+}
+
+fn recording_file_session_info(file: &RecordingFileMetadata) -> SessionInfo {
+    SessionInfo {
+        id: format!("recording-file:{}", file.path.display()),
+        name: recording_file_display_name(file),
+        kind: nyaterm_transport::SessionKind::LocalPty,
+        working_dir: file.path.parent().map(std::path::Path::to_path_buf),
+        cols: file.header.term.cols,
+        rows: file.header.term.rows,
+    }
+}
+
+fn format_recording_duration(duration: std::time::Duration) -> String {
+    let total_seconds = duration.as_secs();
+    if total_seconds >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            total_seconds / 3600,
+            (total_seconds / 60) % 60,
+            total_seconds % 60
+        )
+    } else {
+        format!(
+            "{}:{:02}.{:03}",
+            total_seconds / 60,
+            total_seconds % 60,
+            duration.subsec_millis()
+        )
+    }
+}
+
+impl NyaTermApp {
+    fn open_recording_rename_dialog(
+        &mut self,
+        path: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(initial_name) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
+            self.shell
+                .set_status(t!("recording.renameEmpty").to_string());
+            return;
+        };
+        let input_id = "recording.rename";
+        self.forget_text_inputs(input_id);
+        let initial_for_render = initial_name.clone();
+        self.open_form_dialog(
+            (
+                t!("recording.renameTitle").to_string(),
+                420.,
+                t!("recording.rename").to_string(),
+                move |app, _, cx| {
+                    div()
+                        .p_3()
+                        .child(app.text_input_box(
+                            input_id,
+                            &initial_for_render,
+                            TextInputSetup::default().submit_on_enter(),
+                            cx,
+                        ))
+                        .into_any_element()
+                },
+                move |app, _, cx| {
+                    let value = app
+                        .existing_text_input(input_id)
+                        .map(|field| field.read(cx).value(cx))
+                        .unwrap_or_else(|| initial_name.clone())
+                        .trim()
+                        .to_owned();
+                    if value.is_empty() {
+                        app.shell
+                            .set_status(t!("recording.renameEmpty").to_string());
+                        return false;
+                    }
+                    app.forget_text_inputs(input_id);
+                    app.rename_recording(path.clone(), value, cx);
+                    true
+                },
+                move |app, _| {
+                    app.forget_text_inputs(input_id);
+                },
+            ),
+            window,
+            cx,
+        );
+    }
+
+    fn open_recording_delete_dialog(
+        &mut self,
+        path: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let display = path.display().to_string();
+        self.open_confirm_dialog(
+            (
+                t!("recording.deleteTitle").to_string(),
+                t!("recording.deleteConfirm", path = display).to_string(),
+                t!("common.delete").to_string(),
+                crate::features::view_widgets::dialogs::ConfirmationOptions::default_action(true),
+                move |app, _, cx| {
+                    app.delete_recording(path.clone(), cx);
+                    true
+                },
+            ),
+            window,
+            cx,
+        );
+    }
+
+    fn rename_recording(
+        &mut self,
+        source: std::path::PathBuf,
+        requested_name: String,
+        cx: &mut Context<Self>,
+    ) {
+        let mut destination_name =
+            nyaterm_recording::recording::safe_recording_name(&requested_name);
+        let source_name = source
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        if source_name.ends_with(".cast.zst") && !destination_name.ends_with(".cast.zst") {
+            if destination_name.ends_with(".cast") {
+                destination_name.push_str(".zst");
+            } else {
+                destination_name.push_str(".cast.zst");
+            }
+        } else if source_name.ends_with(".cast") && !destination_name.ends_with(".cast") {
+            destination_name.push_str(".cast");
+        }
+        let Some(root) = self.recording.library_root() else {
+            return;
+        };
+        let active_paths = self.recording.active_recording_paths();
+        let task = self
+            .blocking_jobs
+            .submit_task("recording-rename", move |_| {
+                RecordingLibrary::new(root).rename(source, &destination_name, active_paths)
+            });
+        cx.spawn(async move |this, cx| {
+            let result = await_blocking_job(task)
+                .await
+                .and_then(|result| result.map_err(|error| error.to_string()));
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(path) => this
+                        .shell
+                        .set_status(t!("recording.renamed", path = path.display()).to_string()),
+                    Err(error) => this
+                        .shell
+                        .set_status(t!("recording.renameFailed", error = error).to_string()),
+                }
+                this.recording.mark_library_dirty();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn delete_recording(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
+        let Some(root) = self.recording.library_root() else {
+            return;
+        };
+        let active_paths = self.recording.active_recording_paths();
+        let task = self
+            .blocking_jobs
+            .submit_task("recording-delete", move |_| {
+                RecordingLibrary::new(root).delete(path, active_paths)
+            });
+        cx.spawn(async move |this, cx| {
+            let result = await_blocking_job(task)
+                .await
+                .and_then(|result| result.map_err(|error| error.to_string()));
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(()) => this.shell.set_status(t!("recording.deleted").to_string()),
+                    Err(error) => this
+                        .shell
+                        .set_status(t!("recording.deleteFailed", error = error).to_string()),
+                }
+                this.recording.mark_library_dirty();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 

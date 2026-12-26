@@ -1,8 +1,11 @@
+use super::playback::PlaybackState;
 use crate::models::{RecordingEventReceiver, RecordingWriteHandle, RecordingWritePipeline};
 use gpui::{ListAlignment, ListState, px};
-use nyaterm_recording::recording::RecordingStatus;
+use nyaterm_recording::{library::RecordingFileMetadata, recording::RecordingStatus};
 use nyaterm_terminal::recording_sanitizer::RecordingSanitizer;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 pub(in crate::features) struct RecordingFeatureState {
     active_count: usize,
@@ -15,6 +18,13 @@ pub(in crate::features) struct RecordingFeatureState {
     rekeyed_sessions: HashMap<String, String>,
     statuses: HashMap<String, RecordingStatus>,
     prompts: HashMap<String, RecordingPrompt>,
+    pub(super) playbacks: HashMap<String, PlaybackState>,
+    library_root: Option<PathBuf>,
+    library_files: Arc<Vec<Arc<RecordingFileMetadata>>>,
+    library_scan_pending: bool,
+    library_dirty: bool,
+    library_generation: u64,
+    resolved_root: Option<PathBuf>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -44,6 +54,13 @@ impl RecordingFeatureState {
             rekeyed_sessions: HashMap::new(),
             statuses: HashMap::new(),
             prompts: HashMap::new(),
+            playbacks: HashMap::new(),
+            library_root: None,
+            library_files: Arc::new(Vec::new()),
+            library_scan_pending: false,
+            library_dirty: true,
+            library_generation: 0,
+            resolved_root: None,
         }
     }
 
@@ -125,6 +142,20 @@ impl RecordingFeatureState {
         self.statuses.get(session_id).cloned()
     }
 
+    pub(in crate::features) fn active_recording_paths(&self) -> HashSet<PathBuf> {
+        self.statuses
+            .values()
+            .flat_map(|status| {
+                status
+                    .file_path
+                    .iter()
+                    .chain(status.input_file_path.iter())
+                    .cloned()
+            })
+            .chain(self.playbacks.values().map(|state| state.path.clone()))
+            .collect()
+    }
+
     pub(in crate::features) fn apply_status(&mut self, status: RecordingStatus) {
         if matches!(
             status.state,
@@ -182,6 +213,56 @@ impl RecordingFeatureState {
         self.search_draft.clear();
     }
 
+    pub(in crate::features) fn library_files(&self) -> Arc<Vec<Arc<RecordingFileMetadata>>> {
+        Arc::clone(&self.library_files)
+    }
+
+    #[cfg(test)]
+    pub(in crate::features) fn is_playback_path(&self, path: &std::path::Path) -> bool {
+        self.playbacks
+            .values()
+            .any(|playback| playback.path == path)
+    }
+
+    pub(in crate::features) fn begin_library_scan(&mut self, root: PathBuf) -> Option<u64> {
+        if self.library_root.as_ref() == Some(&root) {
+            if self.library_scan_pending || !self.library_dirty {
+                return None;
+            }
+        } else {
+            self.library_files = Arc::default();
+            self.resolved_root = None;
+        }
+        self.library_root = Some(root);
+        self.library_scan_pending = true;
+        self.library_dirty = false;
+        self.library_generation += 1;
+        Some(self.library_generation)
+    }
+
+    pub(in crate::features) fn finish_library_scan(
+        &mut self,
+        generation: u64,
+        files: Result<(PathBuf, Vec<RecordingFileMetadata>), String>,
+    ) -> Result<(), String> {
+        if self.library_generation != generation {
+            return Ok(());
+        }
+        self.library_scan_pending = false;
+        let (root, files) = files?;
+        self.resolved_root = Some(root);
+        self.library_files = Arc::new(files.into_iter().map(Arc::new).collect());
+        Ok(())
+    }
+
+    pub(in crate::features) fn library_root(&self) -> Option<PathBuf> {
+        self.resolved_root.clone()
+    }
+
+    pub(in crate::features) fn mark_library_dirty(&mut self) {
+        self.library_dirty = true;
+    }
+
     pub(in crate::features) fn set_history_include_input(&self, enabled: bool) {
         self.pipeline.set_history_include_input(enabled);
     }
@@ -189,11 +270,16 @@ impl RecordingFeatureState {
     pub(in crate::features) fn take_shutdown(
         &mut self,
     ) -> Option<impl FnOnce() -> Vec<String> + Send + 'static> {
+        self.playbacks.clear();
         self.pipeline.take_shutdown()
     }
 
     pub(in crate::features) fn cleanup_writer_session(&self, session_id: &str) {
         self.pipeline.cleanup_session(session_id.to_string());
+    }
+
+    pub(in crate::features) fn stop_playback(&mut self, session_id: &str) {
+        self.playbacks.remove(session_id);
     }
 
     pub(in crate::features) fn write_local_message(
@@ -242,6 +328,7 @@ impl RecordingFeatureState {
     }
 
     pub(in crate::features) fn cleanup_session(&mut self, session_id: &str) {
+        self.stop_playback(session_id);
         self.prompts.remove(session_id);
         self.busy_actions.remove(session_id);
         self.statuses.remove(session_id);

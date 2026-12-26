@@ -1396,6 +1396,9 @@ impl NyaTermApp {
         if self.recorded_terminal_surface_bounds_for_session(session_id) != Some(bounds) {
             return false;
         }
+        if session_id.is_some_and(crate::models::is_playback_session_id) {
+            return true;
+        }
         let TerminalResizeGeometry {
             cols,
             rows,
@@ -1643,6 +1646,12 @@ impl NyaTermApp {
         session_id: Option<&str>,
         bounds: gpui::Bounds<gpui::Pixels>,
     ) -> bool {
+        // Cast playback owns its recorded geometry. Resizing it to the live
+        // pane would alter wrapping and make the replay diverge from the
+        // captured screen. The initial header/resize events set its grid.
+        if session_id.is_some_and(crate::models::is_playback_session_id) {
+            return false;
+        }
         let (cell_width, cell_height) = self.terminal_cell_size();
         let snapped_cell_height =
             terminal_snapped_cell_height(cell_height, self.terminal.layout.scale_factor);

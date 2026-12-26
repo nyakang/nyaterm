@@ -800,6 +800,7 @@ impl NyaTermApp {
             }
             RecordingWriteEvent::StatusRemoved { session_id } => {
                 self.recording.remove_status(&session_id);
+                self.recording.mark_library_dirty();
                 true
             }
         }

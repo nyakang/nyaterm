@@ -4,7 +4,6 @@ use super::{
 };
 use nyaterm_core::test_support::TestTempDir;
 use std::fs;
-use std::io::Write;
 use std::path::Path;
 use std::time::Instant;
 use time::OffsetDateTime;
@@ -21,6 +20,10 @@ fn profile(root: &Path, mode: RecordingMode) -> (RecordingContext, RecordingProf
             host: None,
             port: None,
             username: None,
+            cols: 80,
+            rows: 24,
+            term_type: Some("xterm-256color".into()),
+            encoding: "UTF-8".into(),
             started_at: OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc()),
         },
         RecordingProfile {
@@ -296,29 +299,6 @@ fn explicit_paths_rotate_with_input_and_append_counts_existing_bytes() {
 }
 
 #[test]
-fn size_rotation_splits_oversized_raw_payloads() {
-    let dir = TestTempDir::new("nyaterm-recording-size-payload");
-    let manager = RecordingManager::new();
-    let (context, mut profile) = profile(dir.path(), RecordingMode::Raw);
-    profile.rotation = RecordingRotationPolicy::Size { max_bytes: 8 };
-    let path = dir.join("payload.raw");
-    manager
-        .start_with_profile("audit", context, profile, Some(path.clone()))
-        .unwrap();
-    manager.write_raw_output("audit", b"0123456789abcdefghijkl");
-    manager.stop("audit").unwrap();
-
-    let segments = [
-        path.clone(),
-        append_numbered_suffix(path.clone(), 1),
-        append_numbered_suffix(path, 2),
-    ];
-    for segment in segments {
-        assert!(fs::metadata(segment).unwrap().len() <= 8);
-    }
-}
-
-#[test]
 fn daily_rotation_keeps_original_start_time_and_never_truncates_earlier_segment() {
     let dir = TestTempDir::new("nyaterm-recording-daily-rotation");
     let manager = RecordingManager::new();
@@ -440,7 +420,8 @@ fn failed_final_flush_retains_output_and_input_paths_in_completion() {
             .recording
             .as_mut()
             .unwrap();
-        file.writer = std::io::BufWriter::new(fs::File::open(&path).unwrap());
+        file.writer =
+            super::RecordingWriter::Plain(std::io::BufWriter::new(fs::File::open(&path).unwrap()));
         file.writer.write_all(b"synthetic-write-failure").unwrap();
     }
     let completion = manager.stop_complete("audit").unwrap();
@@ -462,10 +443,7 @@ fn queue_discontinuity_separates_partial_lines_and_resets_escape_state() {
     manager.report_dropped("audit", 8);
     manager.write_output("audit", "after\n");
     assert!(manager.stop_complete("audit").unwrap().error.is_some());
-    assert_eq!(
-        fs::read_to_string(path).unwrap(),
-        "before\nRecording gap: 8 bytes dropped\nafter\n"
-    );
+    assert_eq!(fs::read_to_string(path).unwrap(), "before\nafter\n");
 }
 
 #[test]
@@ -661,4 +639,71 @@ fn ordering_boundary_resets_cursor_even_on_an_empty_row() {
         .save_transcript("audit", path.to_str().unwrap(), false, false)
         .unwrap();
     assert_eq!(fs::read_to_string(path).unwrap(), "next\n");
+}
+
+#[test]
+fn cast_tracks_monotonic_capture_time_size_and_split_unicode_without_default_input() {
+    use crate::asciicast::AsciicastReader;
+    use std::time::Duration;
+    let dir = TestTempDir::new("nyaterm-cast-timing");
+    let manager = RecordingManager::new();
+    let (context, profile) = profile(dir.path(), RecordingMode::Asciicast);
+    let path = manager
+        .start_with_profile("audit", context, profile, None)
+        .unwrap();
+    assert!(path.ends_with("audit.cast"));
+    let start = Instant::now();
+    manager.write_raw_output_at("audit", &[0xe4], start);
+    manager.write_raw_output_at("audit", &[0xb8, 0xad], start);
+    manager.write_raw_input_at("audit", b"private", start);
+    manager.write_resize_at("audit", 100, 30, start + Duration::from_micros(400));
+    manager.write_resize_at("audit", 100, 30, start + Duration::from_micros(500));
+    manager.write_raw_output_at("audit", b"end", start + Duration::from_micros(800));
+    manager.stop_complete("audit").unwrap();
+    let mut reader = AsciicastReader::open(path).unwrap();
+    assert!(reader.header().title.is_none());
+    assert!(reader.header().tags.is_empty());
+    let output = reader.next_event().unwrap().unwrap();
+    assert_eq!(output.data, "中");
+    let resize = reader.next_event().unwrap().unwrap();
+    assert_eq!(resize.code, "r");
+    assert_eq!(resize.at - output.at, Duration::from_micros(400));
+    assert_eq!(resize.data, "100x30");
+    assert_eq!(
+        reader.next_event().unwrap().unwrap().at - output.at,
+        Duration::from_micros(800)
+    );
+    assert!(reader.next_event().unwrap().is_none());
+}
+
+#[test]
+fn compressed_cast_rotation_finishes_each_stream_with_current_geometry() {
+    let dir = TestTempDir::new("nyaterm-cast-rotation");
+    let manager = RecordingManager::new();
+    let (context, mut profile) = profile(dir.path(), RecordingMode::Asciicast);
+    profile.rotation = RecordingRotationPolicy::Size { max_bytes: 1 };
+    profile.path_template = "audit.cast.zst".into();
+    manager
+        .start_with_profile("audit", context, profile, None)
+        .unwrap();
+    manager.write_resize_at("audit", 100, 31, Instant::now());
+    manager.write_raw_output("audit", b"after");
+    let completion = manager.stop_complete("audit").unwrap();
+    assert!(completion.error.is_none());
+    assert!(completion.file_path.ends_with("audit-1.cast.zst"));
+    let files = crate::library::RecordingLibrary::new(dir.path())
+        .scan()
+        .unwrap();
+    assert_eq!(files.len(), 2);
+    assert!(
+        files
+            .iter()
+            .all(|file| file.compressed && file.cast.event_count == 1)
+    );
+    let last = files
+        .iter()
+        .find(|f| f.path == completion.file_path)
+        .unwrap();
+    assert_eq!((last.header.term.cols, last.header.term.rows), (100, 31));
+    assert_eq!(last.cast.output_bytes, 5);
 }

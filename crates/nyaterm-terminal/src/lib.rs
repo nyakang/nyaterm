@@ -34,6 +34,7 @@ pub mod logical_lines;
 pub mod navigation;
 pub mod observed_text;
 pub mod output;
+pub mod playback;
 pub mod prediction;
 pub mod protocol;
 pub mod recording_sanitizer;

@@ -166,6 +166,9 @@ impl NyaTermApp {
         &self,
         session_id: &str,
     ) -> Result<(), TerminalInputBlockReason> {
+        if crate::models::is_playback_session_id(session_id) {
+            return Err(TerminalInputBlockReason::ReadingMode);
+        }
         if self.session.encoding_change_is_pending(session_id) {
             return Err(TerminalInputBlockReason::EncodingChange);
         }
@@ -179,6 +182,13 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn active_terminal_input_blocked(&self) -> bool {
+        if self
+            .session
+            .active_id()
+            .is_some_and(crate::models::is_playback_session_id)
+        {
+            return true;
+        }
         if self
             .session
             .active_id()
@@ -1364,7 +1374,11 @@ impl NyaTermApp {
         }
         let policy = self.recording.writer().capture_policy(session_id);
         if let Some(command) = command {
-            if policy.mode == nyaterm_recording::recording::RecordingMode::Raw {
+            if matches!(
+                policy.mode,
+                nyaterm_recording::recording::RecordingMode::Raw
+                    | nyaterm_recording::recording::RecordingMode::Asciicast
+            ) {
                 if policy.include_input && !sensitive {
                     self.recording
                         .write_raw_input(session_id, encoded.into_owned());
@@ -1375,7 +1389,11 @@ impl NyaTermApp {
             return Ok(());
         }
         if disposition.record_logical_input && policy.include_input && !sensitive {
-            if policy.mode == nyaterm_recording::recording::RecordingMode::Raw {
+            if matches!(
+                policy.mode,
+                nyaterm_recording::recording::RecordingMode::Raw
+                    | nyaterm_recording::recording::RecordingMode::Asciicast
+            ) {
                 self.recording
                     .write_raw_input(session_id, encoded.into_owned());
                 return Ok(());
@@ -1659,7 +1677,11 @@ impl NyaTermApp {
         {
             let policy = self.recording.writer().capture_policy(session_id);
             if policy.include_input {
-                if policy.mode == nyaterm_recording::recording::RecordingMode::Raw {
+                if matches!(
+                    policy.mode,
+                    nyaterm_recording::recording::RecordingMode::Raw
+                        | nyaterm_recording::recording::RecordingMode::Asciicast
+                ) {
                     self.recording
                         .write_raw_input(session_id, wire_bytes.to_vec());
                 } else {

@@ -487,6 +487,9 @@ impl SessionFeatureState {
     }
     /// A plain local shell: host tools run on this machine, no SSH involved.
     pub(in crate::features) fn is_local_pty(&self, session_id: &str) -> bool {
+        if crate::models::is_playback_session_id(session_id) {
+            return false;
+        }
         self.metadata.get(session_id).is_some_and(|metadata| {
             metadata.ssh_config.is_none()
                 && matches!(metadata.launch_config, SessionLaunchConfig::Local(_))
@@ -535,6 +538,9 @@ impl SessionFeatureState {
         &self,
         session_id: &str,
     ) -> Option<FileBrowserBackendKind> {
+        if crate::models::is_playback_session_id(session_id) {
+            return None;
+        }
         match self.session_info(session_id)?.kind {
             SessionKind::AdbShell | SessionKind::AdbFiles | SessionKind::AdbScreen => Some(
                 if self.metadata(session_id).is_some_and(

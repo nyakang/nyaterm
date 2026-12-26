@@ -9300,6 +9300,12 @@ fn recording_input_opt_in_preserves_legacy_unknown_fields_sync_and_backup() {
         .unwrap();
     let mut settings = source.load_app_settings_summary().unwrap();
     assert!(!settings.recording_include_input);
+    assert_eq!(
+        settings.recording_default_mode,
+        nyaterm_core::RecordingMode::Transcript
+    );
+    settings.recording_default_mode = nyaterm_core::RecordingMode::Asciicast;
+    settings.recording_path_template = "{session}.cast.zst".to_string();
     settings.recording_include_input = true;
     source.save_recording_settings(&settings).unwrap();
     assert_eq!(
@@ -9314,6 +9320,12 @@ fn recording_input_opt_in_preserves_legacy_unknown_fields_sync_and_backup() {
         snapshot.recalculate_hash().unwrap();
         let target = ConnectionStore::open(&target_dir).unwrap();
         target.apply_raw_portable_snapshot(&snapshot).unwrap();
+        let restored = target.load_app_settings_summary().unwrap();
+        assert_eq!(
+            restored.recording_default_mode,
+            nyaterm_core::RecordingMode::Asciicast
+        );
+        assert_eq!(restored.recording_path_template, "{session}.cast.zst");
         assert!(
             target
                 .load_app_settings_summary()

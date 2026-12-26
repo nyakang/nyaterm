@@ -81,6 +81,10 @@ impl Fixture {
                             host: None,
                             port: None,
                             username: None,
+                            cols: 80,
+                            rows: 24,
+                            term_type: Some("xterm-256color".into()),
+                            encoding: "UTF-8".into(),
                             started_at: time::OffsetDateTime::now_utc(),
                         },
                         RecordingProfile {

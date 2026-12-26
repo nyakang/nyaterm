@@ -283,6 +283,7 @@ pub fn recording_mode_choices(mode: RecordingMode) -> Vec<ConnectionEditorChoice
     [
         ("transcript", t!("dialog.recordingModeTranscript")),
         ("raw", t!("dialog.recordingModeRaw")),
+        ("asciicast", "Asciicast".into()),
     ]
     .into_iter()
     .map(|(value, label)| {
@@ -291,7 +292,9 @@ pub fn recording_mode_choices(mode: RecordingMode) -> Vec<ConnectionEditorChoice
             label,
             matches!(
                 (mode, value),
-                (RecordingMode::Transcript, "transcript") | (RecordingMode::Raw, "raw")
+                (RecordingMode::Transcript, "transcript")
+                    | (RecordingMode::Raw, "raw")
+                    | (RecordingMode::Asciicast, "asciicast")
             ),
         )
     })

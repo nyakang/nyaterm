@@ -2905,6 +2905,7 @@ fn normalize_recording_path_template(template: &str) -> String {
 fn load_recording_mode(value: &serde_json::Value) -> RecordingMode {
     match json_string(value, &["recording", "default_mode"], "transcript").as_str() {
         "raw" => RecordingMode::Raw,
+        "asciicast" => RecordingMode::Asciicast,
         _ => RecordingMode::Transcript,
     }
 }
@@ -2913,6 +2914,7 @@ fn recording_mode_value(mode: RecordingMode) -> &'static str {
     match mode {
         RecordingMode::Transcript => "transcript",
         RecordingMode::Raw => "raw",
+        RecordingMode::Asciicast => "asciicast",
     }
 }
 

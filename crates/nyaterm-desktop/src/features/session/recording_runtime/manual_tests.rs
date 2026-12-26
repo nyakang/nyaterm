@@ -251,3 +251,68 @@ fn transcript_export_keeps_existing_destination_and_reserves_unique_name(cx: &mu
     );
     assert_terminal_unchanged(cx, &app);
 }
+
+#[gpui::test]
+fn cast_opens_a_read_only_tab_and_renders_at_recorded_size(cx: &mut TestAppContext) {
+    let root = TestTempDir::new("nyaterm-playback");
+    let app = fixture(cx, &root);
+    let path = root.join("example.cast");
+    fs::write(
+        &path,
+        concat!(
+            "{\"version\":3,\"term\":{\"cols\":90,\"rows\":26}}\n",
+            "[0,\"o\",\"\\u001b[3\"]\n",
+            "[0,\"o\",\"1mhello\\u001b[0m\"]\n",
+            "[0,\"i\",\"ignored-input\"]\n",
+            "[0,\"r\",\"100x31\"]\n",
+            "[0,\"o\",\" world\"]\n"
+        ),
+    )
+    .unwrap();
+    cx.update_entity(&app, |app, cx| {
+        app.open_recording_playback(path.clone(), cx)
+    });
+    wait_for(cx, &app, |app| {
+        app.session
+            .active_id()
+            .is_some_and(|id| app.recording.playback_finished(id))
+    });
+    let id = cx.update_entity(&app, |app, cx| {
+        let id = app.session.active_id_owned().unwrap();
+        assert!(crate::models::is_playback_session_id(&id));
+        assert!(app.ordered_tab_sessions().iter().any(|s| s.id == id));
+        assert!(
+            app.session
+                .manager()
+                .list_sessions()
+                .unwrap()
+                .iter()
+                .all(|s| s.id != id)
+        );
+        assert!(app.active_terminal_input_blocked());
+        assert!(app.recording_profile_for_session(&id).is_none());
+        app.flush_terminal_frames_for_test(cx);
+        assert_eq!(app.terminal.session_grid_size(&id), Some((100, 31)));
+        let text = futures::executor::block_on(app.terminal.request_frame_text_for_test(&id))
+            .unwrap()
+            .unwrap();
+        assert!(text.contains("hello world"));
+        assert!(!text.contains("ignored-input"));
+        app.restart_recording_playback(&id, cx);
+        id
+    });
+    wait_for(cx, &app, |app| {
+        app.recording.playback_finished(&id)
+            && app
+                .shell
+                .status()
+                .contains(&rust_i18n::t!("recording.restarted").to_string())
+    });
+    cx.update_entity(&app, |app, cx| {
+        app.flush_terminal_frames_for_test(cx);
+        assert_eq!(app.terminal.session_grid_size(&id), Some((100, 31)));
+        app.close_session(id.clone(), cx);
+        assert!(!app.session.has_session(&id));
+        assert!(!app.recording.is_playback_path(&path));
+    });
+}

@@ -1110,6 +1110,7 @@ pub(in crate::features) fn field_display_value(
                 .and_then(|recording| recording.mode)
             {
                 Some(nyaterm_core::RecordingMode::Raw) => "raw",
+                Some(nyaterm_core::RecordingMode::Asciicast) => "asciicast",
                 _ => "transcript",
             }
             .to_string(),

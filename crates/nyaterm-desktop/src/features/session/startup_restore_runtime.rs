@@ -14,6 +14,9 @@ mod specified;
 
 impl NyaTermApp {
     fn session_allows_restore(&self, id: &str) -> bool {
+        if crate::models::is_playback_session_id(id) {
+            return false;
+        }
         !self.session.metadata(id).is_some_and(|metadata| matches!(
             &metadata.launch_config,
             SessionLaunchConfig::Spice(config)
