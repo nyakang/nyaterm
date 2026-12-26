@@ -222,7 +222,7 @@ mod tests {
             app.ensure_terminal_surface("s1", cx)
         });
         let color = cx.update_entity(&app, |app, _| app.terminal_theme_palette().terminal_bg);
-        let (host, vcx) = cx.add_window_view(|_, _| ImeSurfaceHost {
+        let (host, ref mut vcx) = cx.add_window_view(|_, _| ImeSurfaceHost {
             surface: surface.clone(),
             background: ShellBackground {
                 native_transparent: false,
@@ -321,7 +321,7 @@ mod tests {
             count: 0,
             _subscription: cx.observe(&surface, |observer, _, _| observer.count += 1),
         });
-        let (_, vcx) = cx.add_window_view(|_, _| ImeHost(app.clone()));
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| ImeHost(app.clone()));
         for text in ["z", "zh", "zhong"] {
             let before = vcx.update(|_, cx| observer.read(cx).count);
             vcx.update(|window, cx| {
@@ -345,7 +345,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, dir.path(), "s1");
-        let (_, vcx) = cx.add_window_view(|_, _| ImeHost(app.clone()));
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| ImeHost(app.clone()));
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 let mut settings = app.settings.summary().clone();
@@ -411,7 +411,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, dir.path(), "s1");
-        let (_, vcx) = cx.add_window_view(|_, _| ImeHost(app.clone()));
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| ImeHost(app.clone()));
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 window.focus(&app.terminal.input.focus, cx);

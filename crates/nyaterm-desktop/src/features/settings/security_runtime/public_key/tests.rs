@@ -14,16 +14,16 @@ impl Render for Workspace {
     }
 }
 
-fn hosted<'a>(
-    cx: &'a mut TestAppContext,
+fn hosted(
+    cx: &mut TestAppContext,
     root: &std::path::Path,
-) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+) -> (Entity<NyaTermApp>, VisualTestContext) {
     let app = app_with_visible_local_session(cx, root, "pkcs8-copy");
     app.update(cx, |app, cx| {
         app.sync_component_theme(cx);
         app.security.complete_unlock();
     });
-    let (_, cx) = cx.add_window_view(|window, cx| {
+    let (_, mut cx) = cx.add_window_view(|window, cx| {
         let workspace = cx.new(|_| Workspace);
         nya_root(workspace, window, cx)
     });
@@ -39,7 +39,7 @@ fn hosted<'a>(
 #[gpui::test]
 fn pkcs8_copy_prompt_is_masked_retries_and_copies_only_after_success(cx: &mut TestAppContext) {
     let root = TestTempDir::new("nyaterm-pkcs8-copy-prompt");
-    let (app, cx) = hosted(cx, &root);
+    let (app, ref mut cx) = hosted(cx, &root);
     let request = cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             let request = app.security.begin_public_key_request("key".into());
@@ -103,7 +103,7 @@ fn pkcs8_copy_prompt_is_masked_retries_and_copies_only_after_success(cx: &mut Te
 #[gpui::test]
 fn cancelled_locked_or_superseded_copy_cannot_change_clipboard(cx: &mut TestAppContext) {
     let root = TestTempDir::new("nyaterm-pkcs8-copy-cancel");
-    let (app, cx) = hosted(cx, &root);
+    let (app, ref mut cx) = hosted(cx, &root);
     let request = cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             let request = app.security.begin_public_key_request("key".into());

@@ -51,7 +51,7 @@ fn quick_font_drags_preserve_off_center_grips_in_scrolled_and_narrow_panes() {
         let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
         let body = cx.new(|_| SettingsBodyHost { panel, width });
         let scroll = ScrollHandle::new();
-        let (_, vcx) = cx.add_window_view(|_, _| ScrollHost {
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| ScrollHost {
             body,
             scroll: scroll.clone(),
             width,
@@ -131,7 +131,7 @@ fn scrolling_during_a_font_drag_keeps_the_grip_and_updates_the_drop_without_a_mo
     let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
     let body = cx.new(|_| SettingsBodyHost { panel, width: 760. });
     let scroll = ScrollHandle::new();
-    let (_, vcx) = cx.add_window_view(|_, _| ScrollHost {
+    let (_, ref mut vcx) = cx.add_window_view(|_, _| ScrollHost {
         body,
         scroll: scroll.clone(),
         width: 760.,

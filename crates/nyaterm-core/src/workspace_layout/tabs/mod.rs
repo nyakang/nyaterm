@@ -62,25 +62,57 @@ pub enum TabDockZone {
 }
 
 impl TabDockZone {
-    /// Map local pointer position within a leaf's bounds to a dock zone.
+    // Fractions of the full width and height reserved for a center drop.
+    const MERGE_RATIO: f32 = 0.20;
+    const SOURCE_GROUP_RATIO: f32 = 0.01;
+
+    /// Detect the target for a tab arriving from another group or window.
     pub fn detect(local_x: f32, local_y: f32, width: f32, height: f32) -> Self {
+        Self::detect_with_center_ratio(local_x, local_y, width, height, Self::MERGE_RATIO)
+    }
+
+    /// Within the source group the center only needs a small buffer for pointer jitter.
+    pub fn detect_in_source_group(local_x: f32, local_y: f32, width: f32, height: f32) -> Self {
+        Self::detect_with_center_ratio(local_x, local_y, width, height, Self::SOURCE_GROUP_RATIO)
+    }
+
+    fn detect_with_center_ratio(
+        local_x: f32,
+        local_y: f32,
+        width: f32,
+        height: f32,
+        center_ratio: f32,
+    ) -> Self {
         if width <= 1.0 || height <= 1.0 {
             return Self::Center;
         }
-        let h_thresh = (width * 0.38).clamp(48.0, 180.0);
-        let v_thresh = (height * 0.34).clamp(40.0, 140.0);
-        let mut edges = [
-            (TabDockEdge::Left, local_x, h_thresh),
-            (TabDockEdge::Right, width - local_x, h_thresh),
-            (TabDockEdge::Top, local_y, v_thresh),
-            (TabDockEdge::Bottom, height - local_y, v_thresh),
-        ];
-        edges.sort_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((edge, distance, threshold)) = edges.first().copied()
-            && distance <= threshold
-        {
-            return Self::Edge(edge);
+
+        // Normalize to [-1, 1] so both diagonals reach the corners at any
+        // aspect ratio. An invalid coordinate leaves the other axis usable.
+        let offset = |position: f32, size: f32| {
+            if position.is_finite() && size.is_finite() {
+                (position - size * 0.5) / (size * 0.5)
+            } else {
+                0.0
+            }
+        };
+        let dx = offset(local_x, width);
+        let dy = offset(local_y, height);
+        if dx.abs() <= center_ratio && dy.abs() <= center_ratio {
+            return Self::Center;
         }
-        Self::Center
+
+        let edge = if dx.abs() >= dy.abs() {
+            if dx < 0.0 {
+                TabDockEdge::Left
+            } else {
+                TabDockEdge::Right
+            }
+        } else if dy < 0.0 {
+            TabDockEdge::Top
+        } else {
+            TabDockEdge::Bottom
+        };
+        Self::Edge(edge)
     }
 }

@@ -203,6 +203,19 @@ fn local_shell_and_serial_port_are_not_portable() {
 }
 
 #[test]
+fn serial_color_preference_stays_local_when_serial_settings_sync() {
+    let local = json!({
+        "type":"serial", "name":"Serial", "baud_rate":9600, "disable_raw_colors":true
+    });
+    let mut projected = project_record("connection", &local).unwrap();
+    assert!(projected["serial"].get("disable_raw_colors").is_none());
+    projected["serial"]["baud_rate"] = json!(115200);
+    let applied = apply_record("connection", &local, &projected).unwrap();
+    assert_eq!(applied["baud_rate"], 115200);
+    assert_eq!(applied["disable_raw_colors"], true);
+}
+
+#[test]
 fn serial_connect_prompt_sync_preserves_flags_and_local_extensions() {
     let original = json!({
         "type":"serial", "name":"Serial", "port_name":"COM9", "baud_rate":115200,
@@ -815,4 +828,22 @@ fn post_login_escape_preference_syncs_and_clears_without_losing_local_fields() {
     assert_eq!(project_record("connection", &enabled).unwrap(), updated);
     let cleared = apply_record("connection", &enabled, &legacy).unwrap();
     assert_eq!(cleared["post_login"], original["post_login"]);
+}
+
+#[test]
+fn quake_mode_stays_local_even_with_preference_and_keybinding_sync() {
+    let scope = SyncScope {
+        preferences: true,
+        keybindings: true,
+        ..Default::default()
+    };
+    let project = |keys: &str| {
+        let settings = json!({"general": {"quake_mode_hotkey": keys}});
+        project_entities(
+            &BTreeMap::from([("settings".into(), settings.to_string())]),
+            &scope,
+        )
+        .unwrap()
+    };
+    assert_eq!(project(""), project("ctrl+alt+backquote"));
 }

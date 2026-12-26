@@ -4,11 +4,13 @@ use crate::features::file_manager::workspace::FileManagerWorkspace;
 use crate::features::transfers::file_open::FileOpenMode;
 use crate::features::transfers::file_operations::{FileTransferIntent, FileTransferOperation};
 use gpui::{Context, KeyDownEvent, Modifiers, Render, Window, div, prelude::*};
+use nyaterm_core::FileExplorerTypingMode;
 use nyaterm_files::file_browser::file_browser_copy_destination_invalid;
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry};
 use rust_i18n::t;
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Instant;
 
 #[derive(Clone)]
 pub(super) struct FileManagerDragPayload {
@@ -71,6 +73,57 @@ pub(super) fn accepts_drop(
 }
 
 impl FileManagerWorkspace {
+    fn handle_typeahead_text(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let selecting = self.read_app(cx, |app| {
+            app.settings.summary().ui_file_explorer_typing_mode == FileExplorerTypingMode::Select
+        });
+        if !selecting {
+            return false;
+        }
+
+        let visible = self.current_visible(self.active, cx);
+        let now = Instant::now();
+        let restarted = self.pane_mut(self.active).typeahead.push(text, now);
+        let query = self.pane(self.active).typeahead.query().to_string();
+        let current = self
+            .active_pane()
+            .selected_path
+            .as_deref()
+            .and_then(|key| visible.iter().position(|entry| entry.matches_identity(key)));
+        let start = if restarted {
+            0
+        } else {
+            current.map(|index| index + 1).unwrap_or(0)
+        };
+        let match_index = (0..visible.len()).find_map(|offset| {
+            let index = (start + offset) % visible.len().max(1);
+            visible
+                .get(index)
+                .filter(|entry| {
+                    crate::features::file_typeahead::name_matches_prefix(&entry.name, &query)
+                })
+                .map(|_| index)
+        });
+        if let Some(index) = match_index {
+            let identity = visible[index].identity_key();
+            let pane = self.pane_mut(self.active);
+            pane.select_visible(identity, false, false, &visible);
+            pane.list_scroll
+                .scroll_to_item(index + 1, gpui::ScrollStrategy::Nearest);
+            window.focus(&pane.focus, cx);
+        } else if !restarted {
+            self.pane_mut(self.active).typeahead.clear();
+            let _ = self.pane_mut(self.active).typeahead.push(text, now);
+        }
+        cx.notify();
+        true
+    }
+
     /// Hand a keystroke back to an open path editor whose field lost focus.
     ///
     /// Without this the key would fall through to the list shortcuts and a
@@ -212,9 +265,13 @@ impl FileManagerWorkspace {
                                 !text.is_empty() && !text.chars().any(char::is_control)
                             })
                     {
-                        self.focus_search(self.active, Some(text.to_string()), window, cx);
+                        if !self.handle_typeahead_text(text, window, cx) {
+                            self.focus_search(self.active, Some(text.to_string()), window, cx);
+                        }
                     } else if key == "space" {
-                        self.focus_search(self.active, Some(" ".into()), window, cx);
+                        if !self.handle_typeahead_text(" ", window, cx) {
+                            self.focus_search(self.active, Some(" ".into()), window, cx);
+                        }
                     } else {
                         return;
                     }

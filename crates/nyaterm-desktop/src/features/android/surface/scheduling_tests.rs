@@ -95,7 +95,10 @@ fn receive_schedules_before_render_and_hidden_owner_releases_credit_without_draw
             .any(|c| matches!(c, Control::FrameAck { .. }))
     );
 
-    cx.simulate_window_visibility_change(owner.into(), WindowVisibility::Hidden);
+    cx.platform()
+        .window(owner.into())
+        .expect("owner window")
+        .simulate_visibility_change(WindowVisibility::Hidden);
     cx.run_until_parked();
     app.read_with(&cx, |app, _| {
         let screen = &app.android.screens["screen"];
@@ -145,7 +148,10 @@ fn receive_schedules_before_render_and_hidden_owner_releases_credit_without_draw
         assert_eq!(surface.bound_attempt, Some(2));
         assert!(surface.presentation.pending.is_none());
     });
-    cx.simulate_window_visibility_change(owner.into(), WindowVisibility::Visible);
+    cx.platform()
+        .window(owner.into())
+        .expect("owner window")
+        .simulate_visibility_change(WindowVisibility::Visible);
     cx.run_until_parked();
     peer.frame(frame(4, generation));
     cx.run_until_parked();

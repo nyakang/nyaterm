@@ -59,7 +59,7 @@ fn activating_a_password_prompt_focuses_the_secret_field_without_a_click() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let state = authentication(root.path());
-    let (app, cx) = hosted(&mut cx, root.path(), state, (900., 900.));
+    let (app, ref mut cx) = hosted(&mut cx, root.path(), state, (900., 900.));
     // The prompt activation only requests focus; drawing the overlay must honour
     // it so the keyboard reaches the password field without a mouse click.
     cx.update(|window, cx| {
@@ -91,7 +91,7 @@ fn key_editor_above_authentication_owns_pointer_keyboard_and_cancel() {
     state.authentication.as_mut().unwrap().method = AuthMethod::Key;
     let (sender, responses) = mpsc::channel();
     state.response_tx = CredentialResponseSender::Authentication(sender);
-    let (app, cx) = hosted(&mut cx, root.path(), state, (960., 800.));
+    let (app, ref mut cx) = hosted(&mut cx, root.path(), state, (960., 800.));
     install_key(&app, cx);
     click(cx, "ssh-auth-manage-action");
     draw(&app, cx);
@@ -175,7 +175,7 @@ fn key_editor_save_failure_keeps_draft_and_success_refreshes_authentication_choi
     state.authentication.as_mut().unwrap().method = AuthMethod::Key;
     let (sender, responses) = mpsc::channel();
     state.response_tx = CredentialResponseSender::Authentication(sender);
-    let (app, cx) = hosted(&mut cx, root.path(), state, (960., 800.));
+    let (app, ref mut cx) = hosted(&mut cx, root.path(), state, (960., 800.));
     click(cx, "ssh-auth-manage-action");
     draw(&app, cx);
     click(cx, "security.editor.key-name");
@@ -263,7 +263,7 @@ fn unlock_above_authentication_resumes_editing_without_restoring_an_expired_prom
     let form = state.authentication.as_mut().unwrap();
     form.method = AuthMethod::Key;
     form.key_id = Some("saved-key".into());
-    let (app, cx) = hosted(&mut cx, root.path(), state, (960., 800.));
+    let (app, ref mut cx) = hosted(&mut cx, root.path(), state, (960., 800.));
     install_key(&app, cx);
     app.update(cx, |app, _| {
         let mut summary = app.settings.summary().clone();

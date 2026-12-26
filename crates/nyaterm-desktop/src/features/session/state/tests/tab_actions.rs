@@ -192,7 +192,7 @@ fn start_tab_rename_follows_retry_and_success_without_changing_the_active_other_
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "other");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, cx| {
             let config = SessionLaunchConfig::Local(LocalSessionConfig::default());
@@ -260,7 +260,7 @@ fn start_tab_actions_follow_state_and_configuration_and_never_fall_back_to_anoth
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "other");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             failed_start(
@@ -360,7 +360,7 @@ fn start_tab_mouse_buttons_open_and_dismiss_menus_and_middle_click_can_close() {
         app.sync_component_theme(cx);
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         let focus = fixture_app.read(cx).terminal.input_focus().clone();
         window.focus(&focus, cx);
@@ -433,7 +433,7 @@ fn start_tab_duplicate_and_retry_keep_the_source_group_while_a_sibling_is_connec
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "other");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.reconcile_terminal_windows();
@@ -519,7 +519,7 @@ fn start_tab_double_click_respects_settings_and_close_buttons_stop_propagation()
             app.sync_component_theme(cx);
         });
         let fixture_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
             cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
             StartTabActionsHost { app: fixture_app }
         });
@@ -574,7 +574,7 @@ fn tab_context_submenus_close_over_plain_rows_and_remain_usable_when_entered() {
     let app = app_with_visible_local_session(&mut cx, root.path(), "target");
     app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         StartTabActionsHost { app: fixture_app }
     });
@@ -663,7 +663,7 @@ fn tab_rename_dialog_focuses_and_selects_all_once_when_opened_from_the_context_m
         app.sync_component_theme(cx);
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         let content = cx.new(move |cx| {
             cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
             StartTabActionsHost { app: fixture_app }
@@ -763,7 +763,7 @@ fn tab_rename_deferred_focus_skips_closed_inputs_and_dialogs_covered_by_another_
     let app = app_with_visible_local_session(&mut cx, root.path(), "target");
     app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         let content = cx.new(move |cx| {
             cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
             StartTabActionsHost { app: fixture_app }
@@ -832,7 +832,7 @@ fn start_tab_rename_dialog_dismisses_itself_when_its_target_is_closed() {
         app.session.start_request_target("target").unwrap()
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         let content = cx.new(move |cx| {
             cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
             StartTabActionsHost { app: fixture_app }
@@ -871,7 +871,7 @@ fn batch_close_actions_enable_around_failed_start_tabs() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     let baseline = cx
         .update(|_, cx| app.update(cx, |app, _| app.tab_action_policy_for("alpha", "alpha")))
         .expect("local tab policy");
@@ -895,7 +895,7 @@ fn close_right_stays_disabled_when_the_only_start_tab_is_on_the_left() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, _| {
             failed_start(app, "left", 0, None);
@@ -915,7 +915,7 @@ fn close_all_sessions_covers_failed_and_pending_start_tabs() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, _| {
             failed_start(app, "failed", 1, None);
@@ -943,7 +943,7 @@ fn close_inactive_sessions_covers_start_tabs_and_keeps_the_anchor() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, _| {
             failed_start(app, "failed", 1, None);
@@ -969,7 +969,7 @@ fn close_sessions_to_right_covers_right_side_start_tabs_only() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, _| {
             failed_start(app, "left", 0, None);
@@ -1004,7 +1004,7 @@ fn tab_action_policy_follows_the_group_strip_of_the_anchored_tab() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, _| {
             let metadata = app.session.metadata("alpha").unwrap().clone();
@@ -1056,7 +1056,7 @@ fn close_right_from_a_real_tab_sees_the_attempt_on_its_right() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, _| {
             failed_start(app, "failed", 1, None);
@@ -1077,7 +1077,7 @@ fn close_sessions_to_right_with_a_stale_anchor_closes_nothing() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, _| {
             failed_start(app, "right", 1, None);
@@ -1110,7 +1110,7 @@ fn close_all_confirm_clears_an_attempt_only_state_without_a_dialog() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, _| {
             failed_start(app, "failed", 1, None);
@@ -1176,7 +1176,7 @@ fn close_all_interrupted_closes_attempts_and_confirms_for_disconnected_sessions(
         })
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -1228,7 +1228,7 @@ fn close_all_interrupted_excludes_pending_attempts() {
         })
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -1291,7 +1291,7 @@ fn close_all_interrupted_preserves_pending_reconnects_before_and_after_dialog_op
                 }
             });
             let fixture = cx.new(|_| DialogHost);
-            let (_, wcx) = cx.add_window_view(move |window, cx| {
+            let (_, ref mut wcx) = cx.add_window_view(move |window, cx| {
                 nyaterm_ui::nya_root(fixture.clone(), window, cx)
             });
             wcx.update(|window, cx| {
@@ -1392,7 +1392,7 @@ fn close_all_interrupted_keeps_connected_sibling_pane_of_split_tab() {
         })
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -1474,7 +1474,7 @@ fn close_all_interrupted_counts_referenced_split_pane_as_hidden() {
         });
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -1533,7 +1533,7 @@ fn close_all_interrupted_confirm_skips_sessions_recovered_while_dialog_open() {
         })
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -1578,7 +1578,7 @@ fn close_inactive_sessions_only_touches_the_anchors_terminal_group() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "alpha");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, _| {
             let metadata = app.session.metadata("alpha").unwrap().clone();
@@ -1680,7 +1680,7 @@ fn close_all_interrupted_includes_remote_desktop_interrupted_views() {
         })
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -1744,7 +1744,7 @@ fn close_all_interrupted_reports_locked_tabs_instead_of_promising_a_full_close()
         })
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -1847,7 +1847,7 @@ fn close_all_interrupted_keeps_close_failed_status_when_a_target_remains_open() 
         })
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -1919,7 +1919,7 @@ fn close_all_interrupted_hidden_referenced_session_counts_as_closed() {
         })
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -1988,7 +1988,7 @@ fn close_all_interrupted_hidden_and_removed_sessions_report_all_closed() {
         })
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -2056,7 +2056,7 @@ fn close_all_interrupted_confirm_skips_remote_view_recovered_while_dialog_open()
         })
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -2130,7 +2130,7 @@ fn close_all_interrupted_hidden_referenced_session_does_not_reenable_the_entry()
         })
     });
     let fixture = cx.new(|_| DialogHost);
-    let (_, wcx) =
+    let (_, ref mut wcx) =
         cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     wcx.update(|window, cx| {
         let _ = window.draw(cx);
@@ -2204,7 +2204,7 @@ fn failure_page_right_click_menu_keeps_baseline_rows_then_close_all_interrupted(
         app.sync_component_theme(cx);
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         StartTabActionsHost { app: fixture_app }
     });

@@ -1623,6 +1623,7 @@ fn launch_config_for_session_info(info: &SessionInfo) -> SessionLaunchConfig {
             stop_bits: "1".to_string(),
             backspace_mode: "delete".to_string(),
             encoding: "UTF-8".to_string(),
+            disable_raw_colors: false,
         }),
         SessionKind::Rdp | SessionKind::Vnc | SessionKind::Spice => {
             unreachable!("remote desktop session metadata does not originate from SessionManager")
@@ -1658,7 +1659,7 @@ mod focus_tests {
             let mut cx = TestAppContext::single();
             let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
             let app = app_with_visible_local_session(&mut cx, root.path(), "source");
-            let cx = session_focus_test_window(&mut cx, &app);
+            let cx = &mut session_focus_test_window(&mut cx, &app);
             cx.update(|window, cx| {
                 app.update(cx, |app, cx| {
                     // The completion is synthetic: retain a browser cache so

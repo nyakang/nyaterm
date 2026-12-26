@@ -4,6 +4,7 @@ use crate::features::session::remote_files::tests::{Connection, connection};
 use crate::features::session::remote_files::{FileAccessPurpose, FilePrivilegeStatus};
 use crate::features::test_support::app_with_visible_ssh_session;
 use crate::models::{TransferJobKind, TransferJobState, TransferJobStatus};
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{
     AppContext as _, Context, Entity, IntoElement as _, Render, TestAppContext, VisualTestContext,
     Window, div,
@@ -17,11 +18,11 @@ impl Render for Host {
         div()
     }
 }
-fn hosted<'a>(
-    cx: &'a mut TestAppContext,
+fn hosted(
+    cx: &mut TestAppContext,
     root: &std::path::Path,
     connection: &Connection,
-) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+) -> (Entity<NyaTermApp>, VisualTestContext) {
     // This fixture drives real SSH and blocking directory workers.
     cx.executor().allow_parking();
     let app = app_with_visible_ssh_session(cx, root, "sudo-test");
@@ -56,7 +57,7 @@ fn cancelling_sudo_prompt_clears_password_and_restores_the_underlying_field(
 ) {
     let root = TestTempDir::new("nyaterm-sudo-prompt");
     let connection = connection();
-    let (app, cx) = hosted(cx, root.path(), &connection);
+    let (app, ref mut cx) = hosted(cx, root.path(), &connection);
     let original = cx.update(|window, cx| {
         let field = cx.new(|cx| NyaInputState::new(cx, "unsaved draft"));
         let input = field.clone();
@@ -118,7 +119,7 @@ fn cancelling_sudo_prompt_clears_password_and_restores_the_underlying_field(
 fn active_queued_paused_and_cancelling_file_jobs_block_privilege_changes(cx: &mut TestAppContext) {
     let root = TestTempDir::new("nyaterm-sudo-busy");
     let connection = connection();
-    let (app, cx) = hosted(cx, root.path(), &connection);
+    let (app, ref mut cx) = hosted(cx, root.path(), &connection);
     cx.update(|_, cx| {
         app.update(cx, |app, _| {
             app.transfer.enqueue_transfer_job(TransferJobState {
@@ -165,7 +166,7 @@ fn locking_cancels_inflight_file_authorization_and_late_success_is_ignored(
 ) {
     let root = TestTempDir::new("nyaterm-sudo-lock");
     let connection = connection();
-    let (app, cx) = hosted(cx, root.path(), &connection);
+    let (app, ref mut cx) = hosted(cx, root.path(), &connection);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.toggle_file_sudo("sudo-test".into(), window, cx);
@@ -213,7 +214,7 @@ fn privilege_switch_retires_both_panes_and_preserves_dirty_document_revision(
     use nyaterm_files::remote_file::{RemoteTextMetadata, RemoteTextRevision};
     let root = TestTempDir::new("nyaterm-sudo-pane-cache");
     let connection = connection();
-    let (app, cx) = hosted(cx, root.path(), &connection);
+    let (app, ref mut cx) = hosted(cx, root.path(), &connection);
     cx.update(|_, cx| {
         let manager = cx.new(|cx| {
             FileManagerWorkspace::new(

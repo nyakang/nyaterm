@@ -231,7 +231,7 @@ mod tests {
             })
         });
 
-        let (_, window_cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut window_cx) = cx.add_window_view(|window, cx| {
             let content = cx.new(|_| EmptyView);
             nyaterm_ui::nya_root(content, window, cx)
         });

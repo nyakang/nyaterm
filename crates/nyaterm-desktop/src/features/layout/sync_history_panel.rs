@@ -582,7 +582,7 @@ mod tests {
         let app = test_app(&mut cx, test_dir.path());
         cx.update_entity(&app, |app, _| app.cloud_sync.toggle_enabled());
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| SidebarHost { app: host_app });
             nya_root(host, window, cx)
         });
@@ -652,7 +652,7 @@ mod tests {
                 .unwrap();
         });
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| SidebarHost { app: host_app });
             nya_root(host, window, cx)
         });
@@ -688,11 +688,10 @@ mod tests {
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = test_app(&mut cx, test_dir.path());
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| SidebarHost { app: host_app });
             nya_root(host, window, cx)
         });
-        let cx: &mut VisualTestContext = cx;
 
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
@@ -705,7 +704,7 @@ mod tests {
             assert!(app.read(cx).settings.config_path_prompt_active());
             assert!(!app.read(cx).settings.snapshot_password_prompt_active());
         });
-        cx.simulate_path_prompt_response(|options| {
+        cx.platform().simulate_path_prompt_response(|options| {
             assert!(options.files);
             assert!(!options.directories);
             assert!(!options.multiple);
@@ -725,7 +724,8 @@ mod tests {
         });
         draw(cx);
         let path = std::path::PathBuf::from("C:/backups/config.nya");
-        cx.simulate_path_prompt_response(move |_| Some(vec![path.clone()]));
+        cx.platform()
+            .simulate_path_prompt_response(move |_| Some(vec![path.clone()]));
         draw(cx);
         assert!(
             cx.debug_bounds("snapshot-password-dialog-content")
@@ -761,11 +761,10 @@ mod tests {
                 .replace_settings(settings, Default::default());
         });
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| SidebarHost { app: host_app });
             nya_root(host, window, cx)
         });
-        let cx: &mut VisualTestContext = cx;
         click_action(cx, "sync-history-push-now");
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
@@ -800,11 +799,10 @@ mod tests {
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = test_app(&mut cx, test_dir.path());
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| SidebarHost { app: host_app });
             nya_root(host, window, cx)
         });
-        let cx: &mut VisualTestContext = cx;
         for (id, trigger) in [
             ("sync-history-push-now", "manual_provider_push"),
             ("sync-history-pull-now", "manual_provider_pull"),
@@ -869,11 +867,10 @@ mod tests {
             app.apply_auto_cloud_sync_result(&Err(CloudSyncError::Conflict(Box::new(preview))), cx);
         });
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| SidebarHost { app: host_app });
             nya_root(host, window, cx)
         });
-        let cx: &mut VisualTestContext = cx;
         draw(cx);
         let viewport = cx
             .debug_bounds("cloud-sync-branch-scroll")
@@ -919,7 +916,7 @@ mod tests {
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = test_app(&mut cx, dir.path());
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| SidebarHost { app: host_app });
             nya_root(host, window, cx)
         });
@@ -948,7 +945,7 @@ mod tests {
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = test_app(&mut cx, dir.path());
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| SidebarHost { app: host_app });
             nya_root(host, window, cx)
         });
@@ -996,7 +993,7 @@ mod tests {
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = test_app(&mut cx, dir.path());
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| SidebarHost { app: host_app });
             nya_root(host, window, cx)
         });
@@ -1051,7 +1048,7 @@ mod tests {
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = test_app(&mut cx, dir.path());
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| SidebarHost { app: host_app });
             nya_root(host, window, cx)
         });

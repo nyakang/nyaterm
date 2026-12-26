@@ -49,8 +49,8 @@ mod path_codec;
 pub use path_codec::SftpPathCodec;
 mod contracts;
 pub use contracts::{
-    RemoteBinaryFile, RemoteFilePath, SftpAttributeUpdate, SftpFileEntry, SftpFileProperties,
-    SftpFileType, SftpRemoteIdentity, SftpRemoteTextFile, SftpTransferControl,
+    RemoteBinaryFile, RemoteFilePath, RemoteFilePrefix, SftpAttributeUpdate, SftpFileEntry,
+    SftpFileProperties, SftpFileType, SftpRemoteIdentity, SftpRemoteTextFile, SftpTransferControl,
     SftpUploadDestinationExists, SftpWriteTextResult,
 };
 mod remote_metadata;
@@ -1663,6 +1663,45 @@ impl SftpService {
             .await;
             close_sftp_session(session).await;
             result
+        })
+    }
+
+    pub(crate) fn read_file_prefix_path(
+        &self,
+        remote_path: &RemoteFilePath,
+        max_bytes: u64,
+        control: SftpTransferControl,
+    ) -> anyhow::Result<RemoteFilePrefix> {
+        let remote_path = remote_path.clone();
+        let config = self.config.clone();
+        let factory = self.session_factory();
+        self.run_operation("read_prefix", async move {
+            let codec = SftpPathCodec::from_ssh_config(&config)?;
+            let path = remote_file_path_bytes(&codec, &remote_path)?;
+            let session = control.until_cancelled(factory.open()).await??;
+            let result = control
+                .until_cancelled(async {
+                    let attrs = session.sftp.metadata_bytes(path.clone()).await?;
+                    anyhow::ensure!(
+                        attrs.file_type() != russh_sftp::protocol::FileType::Dir,
+                        "cannot inspect a directory"
+                    );
+                    let size = attrs
+                        .size
+                        .ok_or_else(|| anyhow::anyhow!("missing file size"))?;
+                    let mut file = session.sftp.open_bytes(path).await?;
+                    let mut prefix = Vec::new();
+                    (&mut file).take(max_bytes).read_to_end(&mut prefix).await?;
+                    file.shutdown().await?;
+                    Ok(RemoteFilePrefix {
+                        prefix,
+                        size,
+                        modified_at: attrs.mtime.map(u64::from),
+                    })
+                })
+                .await;
+            close_sftp_session(session).await;
+            result?
         })
     }
 

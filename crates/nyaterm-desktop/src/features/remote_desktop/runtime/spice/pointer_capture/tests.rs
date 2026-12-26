@@ -68,7 +68,7 @@ fn spice_pointer_capture_releases_on_shortcut_revocation_and_session_changes() {
         );
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         window.activate_window();
         let focus = fixture_app.read(cx).remote_desktop.focus().clone();
         window.focus(&focus, cx);

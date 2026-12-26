@@ -942,8 +942,7 @@ mod tests {
         let app = test_app(&mut cx, test_dir.path());
         cx.update_entity(&app, |app, cx| app.sync_component_theme(cx));
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
-        let cx: &mut VisualTestContext = cx;
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
         draw(&app, cx);
 
         let entry_center = gpui::point(gpui::px(20.), gpui::px(22.));
@@ -992,8 +991,7 @@ mod tests {
         let app = test_app(&mut cx, test_dir.path());
         cx.update_entity(&app, |app, cx| app.sync_component_theme(cx));
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
-        let cx: &mut VisualTestContext = cx;
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
         draw(&app, cx);
 
         // Optional tools start hidden, so the default layout has recovery items.
@@ -1096,7 +1094,7 @@ mod tests {
         let app = test_app(&mut cx, test_dir.path());
         app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
         draw(&app, cx);
         let zones = [
             ActivityBarZone::LeftTop,
@@ -1131,7 +1129,7 @@ mod tests {
         let app = test_app(&mut cx, test_dir.path());
         app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
         draw(&app, cx);
 
         app.read_with(cx, |app, _| {

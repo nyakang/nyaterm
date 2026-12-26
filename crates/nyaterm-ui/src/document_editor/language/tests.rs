@@ -89,7 +89,7 @@ fn diagnostic_locations_use_scalar_columns_and_clamp_at_line_boundaries() {
 fn custom_highlights_apply_after_debounce_with_valid_utf8_and_fold_ranges(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let source = "猫\nline\n}";
-    let (document, cx) = cx.add_window_view(|window, cx| {
+    let (document, ref mut cx) = cx.add_window_view(|window, cx| {
         NyaDocumentEditorState::new_source(window, cx, source, "fake")
     });
     let language = Arc::new(FakeLanguage::default());
@@ -101,11 +101,11 @@ fn custom_highlights_apply_after_debounce_with_valid_utf8_and_fold_ranges(cx: &m
         });
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(149));
+    cx.advance_clock(Duration::from_millis(149));
     cx.run_until_parked();
     assert!(language.analyzed.lock().unwrap().is_empty());
     assert!(highlighter.analysis.borrow().spans.is_empty());
-    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
     assert_eq!(*language.analyzed.lock().unwrap(), [source]);
     assert_eq!(highlighter.analysis.borrow().spans.len(), 1);
@@ -123,7 +123,7 @@ fn custom_highlights_apply_after_debounce_with_valid_utf8_and_fold_ranges(cx: &m
 #[gpui::test]
 fn edits_clear_old_styles_and_late_results_cannot_style_another_snapshot(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
-    let (document, cx) = cx.add_window_view(|window, cx| {
+    let (document, ref mut cx) = cx.add_window_view(|window, cx| {
         NyaDocumentEditorState::new_source(window, cx, "猫\nold\n}", "fake")
     });
     let language = Arc::new(FakeLanguage::default());
@@ -135,7 +135,7 @@ fn edits_clear_old_styles_and_late_results_cannot_style_another_snapshot(cx: &mu
         });
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.advance_clock(Duration::from_millis(150));
     cx.run_until_parked();
     assert!(!highlighter.analysis.borrow().spans.is_empty());
 
@@ -161,7 +161,7 @@ fn edits_clear_old_styles_and_late_results_cannot_style_another_snapshot(cx: &mu
             editor.set_value("🙂\nnewest\n}", window, cx);
         });
     });
-    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.advance_clock(Duration::from_millis(150));
     cx.run_until_parked();
     assert!(highlighter.analysis.borrow().spans.is_empty());
     assert_eq!(language.analyzed.lock().unwrap().len(), 2);
@@ -173,7 +173,7 @@ fn edits_clear_old_styles_and_late_results_cannot_style_another_snapshot(cx: &mu
         });
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.advance_clock(Duration::from_millis(150));
     cx.run_until_parked();
     assert_eq!(highlighter.analysis.borrow().spans[0].range, 0.."🙂".len());
 }
@@ -181,7 +181,7 @@ fn edits_clear_old_styles_and_late_results_cannot_style_another_snapshot(cx: &mu
 #[gpui::test]
 fn replacing_a_pending_highlight_cancels_the_previous_debounce(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
-    let (document, cx) = cx.add_window_view(|window, cx| {
+    let (document, ref mut cx) = cx.add_window_view(|window, cx| {
         NyaDocumentEditorState::new_source(window, cx, "猫\nold\n}", "fake")
     });
     let language = Arc::new(FakeLanguage::default());
@@ -192,7 +192,7 @@ fn replacing_a_pending_highlight_cancels_the_previous_debounce(cx: &mut TestAppC
         });
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(75));
+    cx.advance_clock(Duration::from_millis(75));
     cx.update(|window, cx| {
         document.read(cx).editor.clone().update(cx, |editor, cx| {
             editor.set_value("狗\nnew\n}", window, cx);
@@ -200,10 +200,10 @@ fn replacing_a_pending_highlight_cancels_the_previous_debounce(cx: &mut TestAppC
         });
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(75));
+    cx.advance_clock(Duration::from_millis(75));
     cx.run_until_parked();
     assert!(language.analyzed.lock().unwrap().is_empty());
-    cx.executor().advance_clock(Duration::from_millis(75));
+    cx.advance_clock(Duration::from_millis(75));
     cx.run_until_parked();
     assert_eq!(*language.analyzed.lock().unwrap(), ["狗\nnew\n}"]);
 }
@@ -214,7 +214,7 @@ fn reveal_location_unfolds_unicode_target_and_focuses_read_only_document_without
 ) {
     cx.update(gpui_kit::init);
     let source = "{\r\n中🙂x\r\n}";
-    let (document, cx) = cx.add_window_view(|window, cx| {
+    let (document, ref mut cx) = cx.add_window_view(|window, cx| {
         let mut document = NyaDocumentEditorState::new_source(window, cx, source, "fake");
         document.set_read_only(true, cx);
         document

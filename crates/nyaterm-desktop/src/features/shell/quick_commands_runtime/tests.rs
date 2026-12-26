@@ -53,20 +53,20 @@ impl Render for QuickCommandsHost {
     }
 }
 
-fn window<'a>(
-    cx: &'a mut TestAppContext,
+fn window(
+    cx: &mut TestAppContext,
     app: &Entity<NyaTermApp>,
     welcome: bool,
     intercept: bool,
     overrides: HashMap<String, String>,
-) -> &'a mut VisualTestContext {
+) -> VisualTestContext {
     app.update(cx, |app, cx| {
         app.sync_component_theme(cx);
         app.settings.set_keybindings(overrides.clone());
         rebuild_keymap(&overrides, cx);
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         let host = cx.new(|_| QuickCommandsHost {
             app: fixture_app,
@@ -75,7 +75,7 @@ fn window<'a>(
         nya_root(host, window, cx)
     });
     let handle = cx.update(|window, _| window.window_handle().downcast().unwrap());
-    app.update(cx, |app, cx| {
+    app.update(&mut cx, |app, cx| {
         app.shell.remember_main_window(handle);
         if intercept {
             app.ensure_shortcut_interceptor(cx);
@@ -84,7 +84,7 @@ fn window<'a>(
     cx.update(|window, cx| {
         app.update(cx, |app, cx| app.focus_active_workspace_surface(window, cx));
     });
-    draw(cx);
+    draw(&mut cx);
     cx
 }
 
@@ -125,7 +125,7 @@ fn quick_commands_shortcut_toggles_once_from_search_and_preserves_filters_and_fo
             } else {
                 HashMap::new()
             };
-            let cx = window(&mut cx, &app, false, intercept, overrides);
+            let cx = &mut window(&mut cx, &app, false, intercept, overrides);
 
             cx.simulate_keystrokes(shortcut);
             draw(cx);
@@ -221,7 +221,7 @@ fn welcome_quick_commands_action_keeps_the_panel_open_on_repeated_clicks() {
         app.start_workspace.set_mode(StartWorkspaceMode::Workbench);
         app.set_bottom_panel_mode(BottomPanelMode::Hidden);
     });
-    let cx = window(&mut cx, &app, true, true, HashMap::new());
+    let cx = &mut window(&mut cx, &app, true, true, HashMap::new());
     for _ in 0..2 {
         let action = cx.debug_bounds("empty-workspace-quick-commands").unwrap();
         cx.simulate_click(action.center(), Modifiers::default());
@@ -276,7 +276,7 @@ fn activity_bar_quick_commands_toggle_replaces_command_send_then_hides() {
     app.update(&mut cx, |app, _| {
         app.set_bottom_panel_mode(BottomPanelMode::CommandSend)
     });
-    let cx = window(&mut cx, &app, false, true, HashMap::new());
+    let cx = &mut window(&mut cx, &app, false, true, HashMap::new());
     for expected in [BottomPanelMode::QuickCommands, BottomPanelMode::Hidden] {
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
@@ -304,7 +304,7 @@ fn quick_commands_hide_restores_settings_workspace_focus_and_allows_reopening() 
         app.open_page(NavItem::Settings, cx);
         app.set_bottom_panel_mode(BottomPanelMode::Hidden);
     });
-    let cx = window(&mut cx, &app, false, true, HashMap::new());
+    let cx = &mut window(&mut cx, &app, false, true, HashMap::new());
     let shortcut = if cfg!(target_os = "macos") {
         "cmd-shift-p"
     } else {
@@ -401,7 +401,7 @@ fn command_bar_coexists_below_command_send_and_keeps_terminal_focus() {
         app.set_quick_command_view_mode(QuickCommandViewMode::CommandBar, cx);
         app.shell.set_command_bar_visible(false);
     });
-    let cx = window(&mut cx, &app, false, true, HashMap::new());
+    let cx = &mut window(&mut cx, &app, false, true, HashMap::new());
 
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
@@ -459,7 +459,7 @@ fn switching_across_all_five_modes_preserves_state_and_prevents_duplicate_mounts
         app.commands.set_quick_sort_mode(QuickCommandSortMode::Name);
         app.set_bottom_panel_mode(BottomPanelMode::QuickCommands);
     });
-    let cx = window(&mut cx, &app, false, true, HashMap::new());
+    let cx = &mut window(&mut cx, &app, false, true, HashMap::new());
 
     // Switch List/Tile -> CommandBar -> Sidebar -> Compact while visible.
     for mode in [
@@ -550,7 +550,7 @@ fn overflow_popup_hover_card_copy_button_copies_script_without_closing_popup() {
         app.shell.set_command_bar_visible(true);
     });
 
-    let cx = window(&mut test_cx, &app, false, true, HashMap::new());
+    let cx = &mut window(&mut test_cx, &app, false, true, HashMap::new());
     cx.update(|window, _| window.activate_window());
     draw(cx);
 
@@ -588,8 +588,7 @@ fn overflow_popup_hover_card_copy_button_copies_script_without_closing_popup() {
         .expect("at least one overflow row rendered");
 
     cx.simulate_mouse_move(row_bounds.center(), None, Modifiers::default());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(360));
+    cx.advance_clock(std::time::Duration::from_millis(360));
     cx.run_until_parked();
     draw(cx);
     draw(cx);
@@ -610,7 +609,7 @@ fn overflow_popup_hover_card_copy_button_copies_script_without_closing_popup() {
     draw(cx);
 
     assert_eq!(
-        cx.read_clipboard(gpui::ClipboardKind::Standard)
+        cx.read(|app| app.read_clipboard(gpui::ClipboardKind::Standard))
             .and_then(|item| item.text()),
         Some(expected_script)
     );
@@ -802,7 +801,7 @@ fn workspace_layout_shortcuts_move_focus_out_of_the_hidden_panel_search() {
                 ),
                 (action.as_str().into(), "ctrl+alt+f8".into()),
             ]);
-            let cx = window(&mut cx, &app, false, intercept, overrides);
+            let cx = &mut window(&mut cx, &app, false, intercept, overrides);
             cx.simulate_keystrokes("ctrl-alt-f7");
             draw(cx);
             let search = app.read_with(cx, |app, _| {

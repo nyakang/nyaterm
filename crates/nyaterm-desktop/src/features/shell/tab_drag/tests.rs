@@ -126,7 +126,7 @@ fn tab_drag_escape_cancels_before_release_and_unrelated_drags_stay_unrelated() {
         app.desktop_controller = Some(controller.downgrade())
     });
     let fixture_controller = controller.clone();
-    let (_, cx) = cx.add_window_view(move |_, _| DragFixture {
+    let (_, ref mut cx) = cx.add_window_view(move |_, _| DragFixture {
         app,
         controller: fixture_controller,
         is_target: false,
@@ -204,7 +204,7 @@ fn pointer_cancel_clears_hover_and_resize_without_detaching_or_removing_the_tab(
         });
         let fixture_app = app.clone();
         let fixture_controller = controller.clone();
-        let (_, cx) = cx.add_window_view(move |_, _| DragFixture {
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| DragFixture {
             app: fixture_app,
             controller: fixture_controller,
             is_target: false,
@@ -277,7 +277,7 @@ fn tab_drag_target_drop_observes_release_candidate_then_prevents_detach() {
         });
     }
     let first_controller = controller.clone();
-    let (source_window, source_cx) = cx.add_window_view(move |_, _| DragFixture {
+    let (source_window, ref mut source_cx) = cx.add_window_view(move |_, _| DragFixture {
         app: source,
         controller: first_controller,
         is_target: false,
@@ -300,7 +300,7 @@ fn tab_drag_target_drop_observes_release_candidate_then_prevents_detach() {
     let release_seen = Rc::new(Cell::new(None));
     let observed = release_seen.clone();
     let second_controller = controller.clone();
-    let (_, target_cx) = cx.add_window_view(move |_, _| DragFixture {
+    let (_, ref mut target_cx) = cx.add_window_view(move |_, _| DragFixture {
         app: target,
         controller: second_controller,
         is_target: true,
@@ -370,7 +370,7 @@ fn real_strip_previews_bidirectionally_and_commits_only_on_release_or_cancels_on
             app.sync_component_theme(cx);
         });
         let fixture_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
             cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
             StripDragFixture { app: fixture_app }
         });
@@ -499,7 +499,7 @@ fn tab_drag_into_empty_workspace_moves_session_without_opening_another_window() 
             });
             let workspace_id = app.read_with(&cx, |app, _| app.workspace_id);
             let fixture_app = app.clone();
-            let (_, visual_cx) = cx.add_window_view(move |_, cx| {
+            let (_, ref mut visual_cx) = cx.add_window_view(move |_, cx| {
                 cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
                 WorkspaceDragFixture { app: fixture_app }
             });

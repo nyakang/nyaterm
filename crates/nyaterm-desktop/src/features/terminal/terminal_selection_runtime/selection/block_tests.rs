@@ -76,7 +76,7 @@ fn block_canvas_click_bubbles_release_and_keeps_stationary_alt_link_menu(cx: &mu
         settings.interaction_copy_on_select = true;
         app.settings.replace_summary(settings);
     });
-    let (_, vcx) = cx.add_window_view({
+    let (_, ref mut vcx) = cx.add_window_view({
         let app = app.clone();
         move |window, cx| {
             let host = cx.new(|_| BlockCanvasHost { app });
@@ -558,7 +558,7 @@ fn reading_drag_rejects_old_painted_geometry_until_scrolled_frame_arrives(cx: &m
         view.output_burst_bytes = 0;
         app.toggle_terminal_local_mode(cx);
     });
-    let (_, vcx) = cx.add_window_view({
+    let (_, ref mut vcx) = cx.add_window_view({
         let app = app.clone();
         move |window, cx| {
             let host = cx.new(|_| BlockCanvasHost { app });

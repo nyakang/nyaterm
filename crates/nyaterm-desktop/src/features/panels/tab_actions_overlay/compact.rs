@@ -1151,7 +1151,7 @@ mod shared_row_tests {
     fn submenu_visual_sharing_preserves_disabled_hover_and_clicks(cx: &mut TestAppContext) {
         let clicks = Rc::new(Cell::new(0));
         let hovers = Rc::new(Cell::new(0));
-        let (_, cx) = cx.add_window_view(|_, _| SubmenuFixture {
+        let (_, ref mut cx) = cx.add_window_view(|_, _| SubmenuFixture {
             clicks: clicks.clone(),
             hovers: hovers.clone(),
         });

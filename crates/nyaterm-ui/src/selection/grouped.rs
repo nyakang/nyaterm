@@ -804,7 +804,7 @@ mod tests {
     #[gpui::test]
     fn catalog_refresh_cannot_redirect_a_pending_click(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (select, visual) = cx.add_window_view(|_, cx| {
+        let (select, ref mut visual) = cx.add_window_view(|_, cx| {
             let mut select = NyaSelectState::new(cx, options(), Some("none".into()));
             select.set_groups(Vec::new(), cx);
             select
@@ -828,18 +828,18 @@ mod tests {
     #[gpui::test]
     fn grouped_select_filters_and_confirms_by_id_then_restores_focus(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (select, visual) = cx.add_window_view(|_, cx| {
+        let (select, ref mut visual) = cx.add_window_view(|_, cx| {
             let mut select = NyaSelectState::new(cx, options(), Some("none".into()));
             select.set_groups(groups(), cx);
             select
         });
-        visual.run_until_parked();
+        visual.run_until_parked_with_frame();
         visual.simulate_click(point(px(12.), px(12.)), Default::default());
-        visual.run_until_parked();
+        visual.run_until_parked_with_frame();
         visual.update(|window, cx| assert!(select.read(cx).is_menu_focused(window, cx)));
         let folder = visual.debug_bounds("grouped-row-1").unwrap();
         visual.simulate_click(folder.center(), Default::default());
-        visual.run_until_parked();
+        visual.run_until_parked_with_frame();
         visual.update(|window, cx| {
             assert!(select.read(cx).is_menu_focused(window, cx));
             assert!(
@@ -854,16 +854,16 @@ mod tests {
             );
         });
         visual.simulate_keystrokes("g a t e down enter");
-        visual.run_until_parked();
+        visual.run_until_parked_with_frame();
         visual.update(|window, cx| {
             assert_eq!(select.read(cx).selected_value(), Some("second"));
             assert!(select.read(cx).is_focused(window, cx));
         });
         visual.simulate_keystrokes("enter");
-        visual.run_until_parked();
+        visual.run_until_parked_with_frame();
         visual.update(|window, cx| assert!(select.read(cx).is_menu_focused(window, cx)));
         visual.simulate_keystrokes("escape");
-        visual.run_until_parked();
+        visual.run_until_parked_with_frame();
         visual.update(|window, cx| {
             assert!(select.read(cx).is_focused(window, cx));
             assert!(select.read(cx).grouped.as_ref().unwrap().menu.is_none());
@@ -873,15 +873,15 @@ mod tests {
     #[gpui::test]
     fn grouped_select_exposes_candidates_to_accessibility(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (select, visual) = cx.add_window_view(|_, cx| {
+        let (select, ref mut visual) = cx.add_window_view(|_, cx| {
             let mut select = NyaSelectState::new(cx, options(), Some("none".into()));
             select.set_groups(groups(), cx);
             select
         });
         assert!(visual.activate_accessibility());
-        visual.run_until_parked();
+        visual.run_until_parked_with_frame();
         visual.simulate_click(point(px(12.), px(12.)), Default::default());
-        visual.run_until_parked();
+        visual.run_until_parked_with_frame();
         visual.update(|window, cx| {
             let tree = window.last_a11y_tree_update().expect("accessibility tree");
             let options = tree
@@ -918,7 +918,7 @@ mod tests {
         accessible_row(visual, "Gateway\nProduction / Tokyo\nadmin@one:2222");
 
         visual.simulate_keystrokes("g a t e down");
-        visual.run_until_parked();
+        visual.run_until_parked_with_frame();
         let second = accessible_row(visual, "Gateway\nTokyo\nroot@two:22");
         visual.update(|window, cx| {
             let tree = window.last_a11y_tree_update().unwrap();

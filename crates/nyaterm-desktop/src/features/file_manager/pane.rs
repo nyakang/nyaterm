@@ -73,6 +73,7 @@ pub(in crate::features) struct BrowserPaneState {
     pub disconnected: bool,
     pub search: String,
     pub search_expanded: bool,
+    pub(super) typeahead: crate::features::file_typeahead::FileTypeaheadState,
     pub(super) path_menu: Option<PanePathMenu>,
     pub(super) menu_request: u64,
     pub(super) menu_selection: usize,
@@ -128,6 +129,7 @@ impl BrowserPaneState {
             disconnected: false,
             search: String::new(),
             search_expanded: false,
+            typeahead: Default::default(),
             path_menu: None,
             menu_request: 0,
             menu_selection: 0,
@@ -275,6 +277,7 @@ impl BrowserPaneState {
             .as_ref()
             .is_some_and(|previous| previous != &visibility)
         {
+            self.typeahead.clear();
             self.clear_selection();
         }
         self.visibility_filter = Some(visibility);
@@ -335,6 +338,7 @@ impl BrowserPaneState {
         self.generation = self.generation.wrapping_add(1);
         self.path_menu = None;
         self.path_editing = false;
+        self.typeahead.clear();
         self.completion.reset();
         // All navigation entry points share this intent, including breadcrumbs and history.
         let select_after_load = (self.endpoint.kind() == FileBrowserBackendKind::Remote

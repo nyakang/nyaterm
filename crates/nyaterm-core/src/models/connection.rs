@@ -680,6 +680,10 @@ pub enum ConnectionType {
         backspace_mode: String,
         #[serde(default)]
         encoding: String,
+        /// Ignore remote ANSI foreground/background colors and inverse video
+        /// while keeping the rest of the terminal control sequences active.
+        #[serde(default, skip_serializing_if = "is_false")]
+        disable_raw_colors: bool,
     },
     Rdp {
         host: String,

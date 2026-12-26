@@ -8,6 +8,7 @@ use nyaterm_files::file_browser::{
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry, SftpFileType};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
+use std::time::Instant;
 
 mod navigation;
 mod projection;
@@ -59,6 +60,7 @@ struct TreeSession {
     interaction_version: u64,
     reveal_chain: Vec<String>,
     manual_requests: VecDeque<String>,
+    typeahead: crate::features::file_typeahead::FileTypeaheadState,
 }
 
 #[derive(Default)]
@@ -458,6 +460,45 @@ impl TransferTreeState {
         state.scroll.scroll_to_item(next, ScrollStrategy::Top);
     }
 
+    pub(super) fn typeahead_select(&mut self, session: &str, text: &str, now: Instant) -> bool {
+        let Some(state) = self.sessions.get_mut(session) else {
+            return false;
+        };
+        let restarted = state.typeahead.push(text, now);
+        let query = state.typeahead.query().to_string();
+        let current = state
+            .focused
+            .as_deref()
+            .and_then(|key| state.rows.iter().position(|row| row.key == key));
+        let start = if restarted {
+            0
+        } else {
+            current.map(|index| index + 1).unwrap_or(0)
+        };
+        let Some(index) = (0..state.rows.len()).find(|offset| {
+            let index = (start + offset) % state.rows.len().max(1);
+            let row = &state.rows[index];
+            !row.root && crate::features::file_typeahead::name_matches_prefix(&row.label, &query)
+        }) else {
+            if !restarted {
+                state.typeahead.clear();
+                let _ = state.typeahead.push(text, now);
+            }
+            return true;
+        };
+        let index = (start + index) % state.rows.len().max(1);
+        let id = state.rows[index].key.clone();
+        state.interaction_version = state.interaction_version.wrapping_add(1);
+        state.scroll_to_selection = false;
+        state.scroll.0.borrow_mut().deferred_scroll_to_item = None;
+        state.focused = Some(id.clone());
+        state.selected.clear();
+        state.selected.insert(id.clone());
+        state.anchor = Some(id);
+        state.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        true
+    }
+
     pub(super) fn selected_row(&self, session: &str) -> Option<TransferTreeRow> {
         let state = self.sessions.get(session)?;
         state
@@ -609,6 +650,7 @@ impl TreeSession {
 
     fn apply_projected_rows(&mut self, rows: Arc<[TransferTreeRow]>, show_hidden: bool) {
         projection::preserve_anchor(&self.scroll, &self.rows, &rows);
+        self.typeahead.clear();
         self.rows = rows;
         self.show_hidden = show_hidden;
         let visible: HashSet<&str> = self.rows.iter().map(|row| row.key.as_str()).collect();
@@ -754,6 +796,14 @@ impl super::TransferFeatureState {
     }
     pub(in crate::features) fn move_tree_selection(&mut self, session: &str, delta: isize) {
         self.tree.move_selection(session, delta);
+    }
+    pub(in crate::features) fn typeahead_select_tree(
+        &mut self,
+        session: &str,
+        text: &str,
+        now: Instant,
+    ) -> bool {
+        self.tree.typeahead_select(session, text, now)
     }
     pub(in crate::features) fn selected_tree_row(&self, session: &str) -> Option<TransferTreeRow> {
         self.tree.selected_row(session)

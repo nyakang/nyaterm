@@ -39,7 +39,8 @@ use crate::keywords::{
 };
 use crate::paint::{
     apply_search_ranges, line_strike_color, push_col_range_bg, terminal_cell_text_at_col,
-    terminal_highlight_spans_compiled, terminal_highlight_spans_with_keyword_ranges_and_options,
+    terminal_highlight_spans_compiled_with_policy,
+    terminal_highlight_spans_with_keyword_ranges_and_options_with_policy,
     terminal_keyword_exclusion_ranges, terminal_run_font,
 };
 use crate::paint_mask::paint_outside;
@@ -448,6 +449,7 @@ pub struct NyaTerminalElement {
     normal_weight: f32,
     bold_weight: f32,
     bold_default_foreground: bool,
+    disable_remote_colors: bool,
     minimum_contrast_ratio: f32,
     visual_y_offset: f32,
     unwrapped: Option<Arc<TerminalUnwrappedLayout>>,
@@ -572,6 +574,7 @@ impl NyaTerminalElement {
             normal_weight,
             bold_weight,
             bold_default_foreground: false,
+            disable_remote_colors: false,
             minimum_contrast_ratio: 1.0,
             visual_y_offset: 0.0,
             unwrapped: None,
@@ -618,6 +621,11 @@ impl NyaTerminalElement {
 
     pub fn with_bold_default_foreground(mut self, enabled: bool) -> Self {
         self.bold_default_foreground = enabled;
+        self
+    }
+
+    pub fn with_disable_remote_colors(mut self, enabled: bool) -> Self {
+        self.disable_remote_colors = enabled;
         self
     }
 
@@ -854,6 +862,7 @@ impl NyaTerminalElement {
         self.normal_weight.to_bits().hash(&mut hasher);
         self.bold_weight.to_bits().hash(&mut hasher);
         self.bold_default_foreground.hash(&mut hasher);
+        self.disable_remote_colors.hash(&mut hasher);
         self.minimum_contrast_ratio.to_bits().hash(&mut hasher);
         self.cell_width.max(1.0).to_bits().hash(&mut hasher);
         #[cfg(feature = "renderer-bench")]
@@ -1308,12 +1317,25 @@ pub(super) fn terminal_background_ranges_for_spans(
     out
 }
 
+#[cfg(test)]
 pub(super) fn terminal_background_ranges_for_cells(
     cells: &[nyaterm_terminal::RenderCell],
     palette: nyaterm_ui::ThemePalette,
     bold_default_foreground: bool,
 ) -> Vec<TerminalRowBackgroundRange> {
+    terminal_background_ranges_for_cells_with_policy(cells, palette, bold_default_foreground, false)
+}
+
+pub(super) fn terminal_background_ranges_for_cells_with_policy(
+    cells: &[nyaterm_terminal::RenderCell],
+    palette: nyaterm_ui::ThemePalette,
+    bold_default_foreground: bool,
+    disable_remote_colors: bool,
+) -> Vec<TerminalRowBackgroundRange> {
     let mut out: Vec<TerminalRowBackgroundRange> = Vec::new();
+    if disable_remote_colors {
+        return out;
+    }
     // Include spacer cells and trailing blanks: text length is not a paint boundary.
     for (col, cell) in cells.iter().enumerate() {
         let Some(bg) = crate::resolve_cell_bg(palette, cell.style, bold_default_foreground) else {
@@ -1398,6 +1420,7 @@ fn append_terminal_decoration_range(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 fn terminal_text_decorations_for_row(
     spans: &[TerminalHighlightSpan],
     cells: Option<&[nyaterm_terminal::RenderCell]>,
@@ -1406,6 +1429,29 @@ fn terminal_text_decorations_for_row(
     minimum_contrast_ratio: f32,
     overlays: &TerminalContrastOverlays<'_>,
     contrast_cache: &mut TerminalContrastCache,
+) -> TerminalRowTextDecorations {
+    terminal_text_decorations_for_row_with_policy(
+        spans,
+        cells,
+        palette,
+        bold_default_foreground,
+        minimum_contrast_ratio,
+        overlays,
+        contrast_cache,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn terminal_text_decorations_for_row_with_policy(
+    spans: &[TerminalHighlightSpan],
+    cells: Option<&[nyaterm_terminal::RenderCell]>,
+    palette: nyaterm_ui::ThemePalette,
+    bold_default_foreground: bool,
+    minimum_contrast_ratio: f32,
+    overlays: &TerminalContrastOverlays<'_>,
+    contrast_cache: &mut TerminalContrastCache,
+    disable_remote_colors: bool,
 ) -> TerminalRowTextDecorations {
     let mut out = TerminalRowTextDecorations::default();
     let mut col = 0usize;
@@ -1429,22 +1475,24 @@ fn terminal_text_decorations_for_row(
         }
         col += span_cols;
     }
+    let bold_default_foreground = bold_default_foreground && !disable_remote_colors;
     // Highlight/search colors apply within shaped text. Full cells remain the
     // authority for decorated blanks beyond that trimmed text boundary.
     for (col, cell) in cells.unwrap_or_default().iter().enumerate().skip(col) {
         if !cell.style.underline && !cell.style.strikeout {
             continue;
         }
+        let source_style = crate::effective_cell_style(cell.style, disable_remote_colors);
         let color = if cell.style.hidden {
-            crate::resolve_cell_bg(palette, cell.style, bold_default_foreground)
+            crate::resolve_cell_bg(palette, source_style, bold_default_foreground)
                 .unwrap_or(palette.terminal_bg)
         } else {
-            crate::resolve_cell_fg(palette, cell.style, bold_default_foreground)
+            crate::resolve_cell_fg(palette, source_style, bold_default_foreground)
         };
         let color = if minimum_contrast_ratio > 1.0 {
             let bg = overlays.background(
                 col,
-                crate::resolve_cell_bg(palette, cell.style, bold_default_foreground)
+                crate::resolve_cell_bg(palette, source_style, bold_default_foreground)
                     .unwrap_or(palette.terminal_bg),
                 palette,
             );
@@ -2179,18 +2227,19 @@ impl Element for NyaTerminalElement {
                 // Base spans drive explicit terminal cell backgrounds only (under images).
                 let background_spans = keyword_ranges
                     .map(|ranges| {
-                        terminal_highlight_spans_with_keyword_ranges_and_options(
+                        terminal_highlight_spans_with_keyword_ranges_and_options_with_policy(
                             display_line,
                             ansi,
                             Some(ranges),
                             &keyword_excluded_ranges,
                             self.palette,
                             self.bold_default_foreground,
+                            self.disable_remote_colors,
                         )
                     })
                     .unwrap_or_else(|| {
                         // Use ANSI until background parsing publishes this row.
-                        terminal_highlight_spans_compiled(
+                        terminal_highlight_spans_compiled_with_policy(
                             display_line,
                             ansi,
                             &[],
@@ -2201,6 +2250,7 @@ impl Element for NyaTerminalElement {
                             &keyword_excluded_ranges,
                             self.palette,
                             self.bold_default_foreground,
+                            self.disable_remote_colors,
                         )
                     });
                 // Off mode keeps dynamic overlays out of shaped rows. Contrast mode
@@ -2232,10 +2282,11 @@ impl Element for NyaTerminalElement {
                 };
                 let mut background_ranges = snapshot_row
                     .map(|row| {
-                        terminal_background_ranges_for_cells(
+                        terminal_background_ranges_for_cells_with_policy(
                             &row.cells,
                             self.palette,
                             self.bold_default_foreground,
+                            self.disable_remote_colors,
                         )
                     })
                     .unwrap_or_else(|| terminal_background_ranges_for_spans(&background_spans));
@@ -2244,7 +2295,7 @@ impl Element for NyaTerminalElement {
                 // background when it carries one, so a cleared background stays
                 // transparent. It paints below the shaped text.
                 background_ranges.extend(terminal_keyword_background_ranges(&background_spans));
-                let text_decorations = terminal_text_decorations_for_row(
+                let text_decorations = terminal_text_decorations_for_row_with_policy(
                     glyph_spans,
                     snapshot_row.map(|row| row.cells.as_ref()),
                     self.palette,
@@ -2252,6 +2303,7 @@ impl Element for NyaTerminalElement {
                     self.minimum_contrast_ratio,
                     &self.contrast_overlays(row, decorations),
                     &mut contrast_cache.borrow_mut(),
+                    self.disable_remote_colors,
                 );
 
                 let mut text =

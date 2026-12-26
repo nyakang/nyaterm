@@ -2,6 +2,8 @@ use super::{HttpMcpView, HttpPhase};
 use crate::app_shell::{AppShellStartup, DesktopController};
 use crate::features::test_support::app_with_visible_local_session;
 use crate::test_support::{TestAppCleanup, TestConfigDir};
+use gpui::TestBackgroundExecutorExt as _;
+use gpui::TestForegroundExecutorExt as _;
 use gpui::{AppContext, TestAppContext};
 use nyaterm_core::{
     AppRuntime, ExternalMcpSettings, RuntimeMode, WorkspaceId, ai::mcp_http::McpTransport,

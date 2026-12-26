@@ -11,25 +11,20 @@ use crate::features::NyaTermApp;
 use crate::features::ai::panel::{AiPanel, AiTargetSession};
 use crate::test_support::{TestAppCleanup, TestConfigDir};
 
-fn host<'a>(
-    cx: &'a mut TestAppContext,
+fn host(
+    cx: &mut TestAppContext,
     root: &Path,
     width: f32,
     height: f32,
-) -> (
-    Entity<NyaTermApp>,
-    Entity<CompactAiHost>,
-    &'a mut VisualTestContext,
-) {
+) -> (Entity<NyaTermApp>, Entity<CompactAiHost>, VisualTestContext) {
     let app = compact_app(cx, root);
     let panel = app.read_with(cx, |app, _| app.ai_panel.clone());
-    let (host, vcx) = cx.add_window_view(move |_, _| CompactAiHost {
+    let (host, mut vcx) = cx.add_window_view(move |_, _| CompactAiHost {
         panel,
         width,
         height,
     });
-    let vcx: &mut VisualTestContext = vcx;
-    settle(&app, vcx);
+    settle(&app, &mut vcx);
     (app, host, vcx)
 }
 
@@ -89,7 +84,7 @@ fn small_panels_cap_the_prompt_and_keep_transcript_and_controls_visible() {
         let root = TestConfigDir::new("nyaterm-ai-height-cap");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let (app, _, vcx) = host(&mut cx, root.path(), width, 300.);
+        let (app, _, ref mut vcx) = host(&mut cx, root.path(), width, 300.);
         resize(&app, vcx, px(1000.));
         assert_controls_visible(vcx);
         let transcript = vcx.debug_bounds("ai-transcript-viewport").unwrap();
@@ -125,7 +120,7 @@ fn resizing_the_panel_restores_the_runtime_floor_without_a_second_drag_jump() {
     let root = TestConfigDir::new("nyaterm-ai-height-restore");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, host, vcx) = host(&mut cx, root.path(), 309., 800.);
+    let (app, host, ref mut vcx) = host(&mut cx, root.path(), 309., 800.);
     resize(&app, vcx, px(1000.));
     assert_eq!(vcx.debug_bounds("ai-prompt").unwrap().size.height, px(480.));
     host.update(vcx, |host, cx| {
@@ -165,7 +160,7 @@ fn prompt_growth_above_a_manual_floor_and_a_second_drag_are_continuous() {
     let root = TestConfigDir::new("nyaterm-ai-height-natural");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, _, vcx) = host(&mut cx, root.path(), 309., 800.);
+    let (app, _, ref mut vcx) = host(&mut cx, root.path(), 309., 800.);
     let initial = vcx.debug_bounds("ai-prompt").unwrap().size.height;
     resize(&app, vcx, px(110.) - initial);
     assert_eq!(vcx.debug_bounds("ai-prompt").unwrap().size.height, px(110.));
@@ -194,7 +189,7 @@ fn wrapped_context_and_quotes_scroll_before_the_footer_can_be_clipped() {
     let root = TestConfigDir::new("nyaterm-ai-height-context");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, host, vcx) = host(&mut cx, root.path(), 309., 400.);
+    let (app, host, ref mut vcx) = host(&mut cx, root.path(), 309., 400.);
     // Render a presentation fixture independently of the app's asynchronous
     // snapshot publisher, which correctly replaces synthetic target sessions.
     let panel = vcx.update(|_, cx| {
@@ -258,7 +253,7 @@ fn a_small_panel_can_shrink_below_the_natural_six_row_height() {
     let root = TestConfigDir::new("nyaterm-ai-height-six-rows");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
-    let (app, _, vcx) = host(&mut cx, root.path(), 309., 200.);
+    let (app, _, ref mut vcx) = host(&mut cx, root.path(), 309., 200.);
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.set_ai_prompt_draft(vec!["line"; 30].join("\n"), cx)

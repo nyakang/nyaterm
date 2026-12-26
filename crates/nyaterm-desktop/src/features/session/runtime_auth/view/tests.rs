@@ -101,12 +101,12 @@ fn authentication(root: &Path) -> CredentialPromptState {
     }
 }
 
-fn hosted<'a>(
-    cx: &'a mut TestAppContext,
+fn hosted(
+    cx: &mut TestAppContext,
     root: &Path,
     state: CredentialPromptState,
     dimensions: (f32, f32),
-) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+) -> (Entity<NyaTermApp>, VisualTestContext) {
     cx.update(|cx| cx.set_reduce_motion(true));
     let app = app_with_visible_local_session(cx, root, "terminal");
     app.update(cx, |app, cx| {
@@ -114,7 +114,7 @@ fn hosted<'a>(
         app.session.prompts.activate_credential(state);
     });
     let host_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, mut cx) = cx.add_window_view(move |window, cx| {
         let host = cx.new(|cx| PromptHost {
             _app_subscription: cx.observe(&host_app, |_, _, cx| cx.notify()),
             app: host_app,
@@ -122,7 +122,7 @@ fn hosted<'a>(
         nya_root(host, window, cx)
     });
     cx.simulate_resize(size(px(dimensions.0), px(dimensions.1)));
-    draw(&app, cx);
+    draw(&app, &mut cx);
     (app, cx)
 }
 
@@ -171,7 +171,7 @@ fn password_prompt_grows_with_its_fields_at_each_windows_scale() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let state = authentication(root.path());
-    let (app, cx) = hosted(&mut cx, root.path(), state, (900., 900.));
+    let (app, ref mut cx) = hosted(&mut cx, root.path(), state, (900., 900.));
     for scale in [1., 1.25, 1.5] {
         cx.simulate_scale_factor_change(scale);
         draw(&app, cx);
@@ -202,7 +202,7 @@ fn server_explanation_is_above_the_password_and_keeps_the_footer_accessible() {
     form.request.server.instructions = "Password expired".into();
     let text = super::server_message_text(&form.request.server);
     assert!(text.find("Password expired").unwrap() < text.find("Authorized users only").unwrap());
-    let (app, cx) = hosted(&mut cx, root.path(), state, (600., 580.));
+    let (app, ref mut cx) = hosted(&mut cx, root.path(), state, (600., 580.));
     draw(&app, cx);
     assert_card_fits(cx);
     assert!(
@@ -224,7 +224,7 @@ fn additional_password_prompt_keeps_input_and_hides_all_save_controls() {
     form.request.available_methods = vec![SshAuthenticationMethod::Password];
     form.remember = true;
     form.destination = SaveDestination::NewAccount;
-    let (app, cx) = hosted(&mut cx, root.path(), state, (600., 400.));
+    let (app, ref mut cx) = hosted(&mut cx, root.path(), state, (600., 400.));
     draw(&app, cx);
     assert_card_fits(cx);
     assert!(cx.debug_bounds("ssh-auth-secret-field").is_some());
@@ -242,7 +242,7 @@ fn expanded_form_scrolls_without_moving_footer_and_reflows_on_resize() {
     form.remember = true;
     form.destination = SaveDestination::NewAccount;
     form.error = Some("Credential unavailable.\n".repeat(8));
-    let (app, cx) = hosted(&mut cx, root.path(), state, (600., 400.));
+    let (app, ref mut cx) = hosted(&mut cx, root.path(), state, (600., 400.));
     assert_card_fits(cx);
     let footer = bounds(cx, "ssh-auth-footer");
     let content_top = bounds(cx, "ssh-auth-content").top();
@@ -270,7 +270,7 @@ fn changing_authentication_sources_keeps_the_card_inside_a_small_window() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let state = authentication(root.path());
-    let (app, cx) = hosted(&mut cx, root.path(), state, (420., 400.));
+    let (app, ref mut cx) = hosted(&mut cx, root.path(), state, (420., 400.));
     for (method, source) in [(true, 1), (true, 0), (false, 1), (false, 0)] {
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
@@ -307,7 +307,7 @@ fn password_field_keeps_focus_when_revealed_and_supports_cancel_and_submit() {
     let mut state = authentication(root.path());
     let (sender, cancelled) = mpsc::channel();
     state.response_tx = CredentialResponseSender::Authentication(sender);
-    let (app, cx) = hosted(&mut cx, root.path(), state, (900., 900.));
+    let (app, ref mut cx) = hosted(&mut cx, root.path(), state, (900., 900.));
     let field_bounds = bounds(cx, "ssh-auth-secret-field");
     cx.simulate_click(field_bounds.center(), Default::default());
     draw(&app, cx);
@@ -384,7 +384,7 @@ fn legacy_password_and_keyboard_interactive_prompts_keep_their_content_height() 
         authentication: None,
         value: String::new(),
     };
-    let (app, cx) = hosted(&mut cx, root.path(), state, (900., 900.));
+    let (app, ref mut cx) = hosted(&mut cx, root.path(), state, (900., 900.));
     let legacy = bounds(cx, "ssh-credential-card");
     assert!(legacy.size.height > px(100.));
     assert!(legacy.top() >= px(12.) && legacy.bottom() <= px(888.));

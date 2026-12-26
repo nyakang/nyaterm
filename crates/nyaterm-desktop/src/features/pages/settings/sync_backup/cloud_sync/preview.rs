@@ -70,6 +70,21 @@ fn truncated(label: &str, max: usize) -> String {
     format!("{}…", label.chars().take(max).collect::<String>())
 }
 
+fn candidate_source(conflict: &ConflictSummary, candidate_index: usize) -> String {
+    if conflict.local_candidate == Some(candidate_index) {
+        return t!("settings.syncCandidateLocal").to_string();
+    }
+    let remote_index = conflict
+        .candidate_ids
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| Some(*index) != conflict.local_candidate)
+        .position(|(index, _)| index == candidate_index)
+        .map(|index| index + 1)
+        .unwrap_or(1);
+    t!("settings.syncCandidateRemote", index = remote_index).to_string()
+}
+
 /// Tooltip that reveals a complete sync value or field path on hover. The
 /// content wraps inside a fixed maximum width instead of rendering as one
 /// extremely wide line.
@@ -256,11 +271,11 @@ impl SettingsPanel {
                                 if !this.cloud_sync_conflict_selection.contains(&conflict.index) {
                                     continue;
                                 }
-                                // Any candidate other than the proven local one
-                                // is a remote value; deleted candidates qualify.
-                                if let Some(candidate) = (0..conflict.choices.len())
-                                    .find(|index| Some(*index) != conflict.local_candidate)
-                                {
+                                let remote_candidates = (0..conflict.choices.len())
+                                    .filter(|index| Some(*index) != conflict.local_candidate)
+                                    .collect::<Vec<_>>();
+                                if remote_candidates.len() == 1 {
+                                    let candidate = remote_candidates[0];
                                     this.cloud_sync_conflict_choices
                                         .insert(conflict.index, candidate);
                                 }
@@ -391,7 +406,21 @@ impl SettingsPanel {
                                     .text_ellipsis()
                                     .text_xs()
                                     .text_color(rgb(palette.text_muted))
-                                    .child(truncated(label, CANDIDATE_CHARS))
+                                    .child(format!(
+                                        "{} · {}",
+                                        truncated(label, CANDIDATE_CHARS),
+                                        group
+                                            .conflicts
+                                            .iter()
+                                            .find_map(|conflict| {
+                                                conflict
+                                                    .candidate_ids
+                                                    .iter()
+                                                    .position(|id| id == selected_id)
+                                                    .map(|index| candidate_source(conflict, index))
+                                            })
+                                            .unwrap_or_default()
+                                    ))
                                     .tooltip(full_text_tooltip(label.clone())),
                             )
                             .child(settings_button(
@@ -467,7 +496,11 @@ impl SettingsPanel {
                         };
                         row = row.child(settings_button(
                             format!("sync-conflict-choice-{index}-{candidate_index}"),
-                            format!("{staged_mark}{}", truncated(label, CANDIDATE_CHARS)),
+                            format!(
+                                "{staged_mark}{} · {}",
+                                truncated(label, CANDIDATE_CHARS),
+                                candidate_source(conflict, candidate_index)
+                            ),
                             cx.listener(move |this, _, _, cx| {
                                 // Clicking the staged candidate again clears the
                                 // choice so a mistake is reversible without a job.

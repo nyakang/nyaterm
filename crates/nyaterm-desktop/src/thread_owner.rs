@@ -78,12 +78,13 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use gpui::TestAppContext;
+    use gpui::TestForegroundExecutorExt as _;
 
     use super::BackgroundCleanup;
 
     #[gpui::test]
     fn shutdown_drains_cleanup_submitted_by_a_dropped_clone(cx: &mut TestAppContext) {
-        let cleanup = BackgroundCleanup::new(cx.background_executor.clone());
+        let cleanup = BackgroundCleanup::new(cx.executor());
         let finished = Arc::new(AtomicBool::new(false));
         let worker_finished = Arc::clone(&finished);
         let other_owner = cleanup.clone();
@@ -97,7 +98,7 @@ mod tests {
 
     #[gpui::test]
     fn dropping_the_last_owner_keeps_pending_cleanup_running(cx: &mut TestAppContext) {
-        let cleanup = BackgroundCleanup::new(cx.background_executor.clone());
+        let cleanup = BackgroundCleanup::new(cx.executor());
         let finished = Arc::new(AtomicBool::new(false));
         let worker_finished = Arc::clone(&finished);
         cleanup.submit(move || worker_finished.store(true, Ordering::Release));

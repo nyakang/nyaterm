@@ -253,6 +253,7 @@ mod visibility_tests {
     use crate::models::{SettingsTab, WorkspaceTabId};
     use crate::test_support::{TestAppCleanup, TestConfigDir};
     use gpui::TestAppContext;
+    use gpui::TestForegroundExecutorExt as _;
     use nyaterm_core::workspace_layout::tabs::TerminalWindowNode;
 
     #[test]

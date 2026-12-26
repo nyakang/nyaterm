@@ -467,7 +467,7 @@ mod tests {
             .iter()
             .find(|item| item.test_label() == rust_i18n::t!("savedConnections.duplicate"))
             .unwrap();
-        let (_, vcx) = cx.add_window_view(|_, _| MenuHost);
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| MenuHost);
         vcx.update(|window, cx| {
             original[0].test_on_click().unwrap()(&Default::default(), window, cx);
             copy.test_on_click().unwrap()(&Default::default(), window, cx);

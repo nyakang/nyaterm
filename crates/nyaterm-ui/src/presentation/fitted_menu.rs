@@ -197,12 +197,12 @@ mod tests {
             );
             cx.observe_new::<Tooltip>(move |_, _, _| count.set(count.get() + 1))
         });
-        let (_, cx) = cx.add_window_view(|_, _| Menu);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| Menu);
         cx.run_until_parked();
         for (id, expected) in [("short", 0), ("long", 1), ("submenu", 2)] {
             let row = cx.debug_bounds(id).unwrap();
             cx.simulate_mouse_move(row.center(), None, Default::default());
-            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.advance_clock(Duration::from_secs(1));
             cx.run_until_parked();
             assert_eq!(shown.get(), expected, "{id}");
         }

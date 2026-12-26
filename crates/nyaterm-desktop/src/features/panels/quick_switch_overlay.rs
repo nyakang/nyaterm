@@ -423,7 +423,7 @@ mod tests {
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, root.path(), "local");
         app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
-        let (host, vcx) = cx.add_window_view(|window, cx| {
+        let (host, ref mut vcx) = cx.add_window_view(|window, cx| {
             let command = cx.new(|cx| NyaCommandState::new(window, cx));
             let view = app.update(cx, |app, cx| app.new_quick_switch_view(command, cx));
             Host(view.downcast::<QuickSwitchView>().ok().unwrap())

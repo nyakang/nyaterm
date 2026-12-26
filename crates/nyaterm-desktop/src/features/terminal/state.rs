@@ -76,6 +76,13 @@ pub(in crate::features) struct TerminalFeatureFocus {
     pub terminal: FocusHandle,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum TerminalSearchMode {
+    #[default]
+    Buffer,
+    Notes,
+}
+
 /// In-terminal find bar. Inactive panes retain their query when switching tabs.
 pub(super) struct TerminalSearchState {
     pub(super) open: bool,
@@ -83,6 +90,8 @@ pub(super) struct TerminalSearchState {
     pub(super) case_sensitive: bool,
     pub(super) regex: bool,
     pub(super) whole_word: bool,
+    pub(super) mode: TerminalSearchMode,
+    pub(super) note_pattern: Result<Option<regex::Regex>, ()>,
     pub(super) scope: Option<(String, nyaterm_terminal::search::TerminalSearchSelection)>,
     pub(super) active_index: usize,
     pub(super) inactive_queries: HashMap<String, String>,
@@ -515,6 +524,8 @@ impl TerminalFeatureState {
                 case_sensitive: false,
                 regex: false,
                 whole_word: false,
+                mode: TerminalSearchMode::Buffer,
+                note_pattern: Ok(None),
                 scope: None,
                 active_index: 0,
                 inactive_queries: HashMap::new(),

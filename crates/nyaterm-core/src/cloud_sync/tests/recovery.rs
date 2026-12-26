@@ -9,6 +9,22 @@ use crate::cloud_sync::{
 };
 use crate::portable_snapshot::SnapshotSyncClock;
 
+fn snapshot_bytes(
+    store: &OptionsTestLocalStore<'_>,
+    revision: &str,
+    device: &str,
+    counters: &[(&str, u64)],
+) -> Vec<u8> {
+    let mut snapshot = crate::portable_snapshot::RawPortableSnapshot::sync(device, "test");
+    snapshot.meta.revision_id = revision.into();
+    snapshot.meta.sync_clock = Some(SnapshotSyncClock {
+        counters: counters.iter().map(|(id, n)| ((*id).into(), *n)).collect(),
+        ..Default::default()
+    });
+    snapshot.recalculate_hash().unwrap();
+    store.encode_sync_snapshot(&snapshot, "secret").unwrap()
+}
+
 fn pointer(device: &str, revision: &str, counters: &[(&str, u64)]) -> RemoteSyncPointer {
     RemoteSyncPointer {
         schema_version: 1,
@@ -139,10 +155,10 @@ fn pointer_verification_retries_corrupt_reads_without_repeating_put_and_propagat
     let options = options(&dir, &dir, "local");
     let store = OptionsTestLocalStore(&options);
     let pointer = pointer("a", "revision", &[("a", 1)]);
-    for (faults, network, expected_reads, success) in [
-        (1, false, 2, true),
-        (4, false, 3, false),
-        (4, true, 1, false),
+    for (faults, network, expected_reads, expected_writes, success) in [
+        (1, false, 2, 1, true),
+        (4, false, 3, 1, false),
+        (4, true, 1, 1, false),
     ] {
         let remote = ReadbackRemote {
             inner: MemoryRemote::default(),
@@ -155,7 +171,7 @@ fn pointer_verification_retries_corrupt_reads_without_repeating_put_and_propagat
             write_sync_pointer(&store, &remote, &options.remote_root, &pointer).is_ok(),
             success
         );
-        assert_eq!(remote.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(remote.writes.load(Ordering::Relaxed), expected_writes);
         assert_eq!(remote.reads.load(Ordering::Relaxed), expected_reads);
     }
     // A valid device head does not turn I/O/authentication errors into emptiness.
@@ -179,4 +195,99 @@ fn pointer_verification_retries_corrupt_reads_without_repeating_put_and_propagat
     );
     assert_eq!(remote.writes.load(Ordering::Relaxed), 0);
     assert!(!store.encode_sync_pointer(&pointer).unwrap().is_empty());
+}
+
+#[test]
+fn damaged_pointer_is_rebuilt_from_the_unique_maximal_snapshot_branch() {
+    let dir = unique_temp_dir("repair-unique-maximal");
+    let options = options(&dir, &dir, "device");
+    let store = OptionsTestLocalStore(&options);
+    let remote = MemoryRemote::default();
+    for (revision, counters) in [("base", vec![("a", 1)]), ("tip", vec![("a", 1), ("b", 1)])] {
+        remote
+            .write(
+                &remote_path(
+                    &options.remote_root,
+                    &format!("sync/snapshots/{revision}.redb.enc"),
+                ),
+                &snapshot_bytes(&store, revision, "device", &counters),
+            )
+            .unwrap();
+    }
+    remote
+        .write(
+            &remote_path(&options.remote_root, SYNC_LATEST_FILE),
+            b"truncated",
+        )
+        .unwrap();
+    let repaired =
+        heads::read_with_password(&store, &remote, &options.remote_root, "secret").unwrap();
+    assert_eq!(repaired.selected.unwrap().revision_id, "tip");
+    assert_eq!(
+        crate::cloud_sync::load_sync_pointer_from_remote(&store, &remote, &options.remote_root)
+            .unwrap()
+            .unwrap()
+            .revision_id,
+        "tip"
+    );
+}
+
+#[test]
+fn damaged_pointer_reports_multiple_maximal_snapshot_branches_for_repair() {
+    let dir = unique_temp_dir("repair-multiple-maximal");
+    let options = options(&dir, &dir, "device");
+    let store = OptionsTestLocalStore(&options);
+    let remote = MemoryRemote::default();
+    for (revision, device) in [("left", "a"), ("right", "b")] {
+        remote
+            .write(
+                &remote_path(
+                    &options.remote_root,
+                    &format!("sync/snapshots/{revision}.redb.enc"),
+                ),
+                &snapshot_bytes(&store, revision, device, &[(device, 1)]),
+            )
+            .unwrap();
+    }
+    remote
+        .write(
+            &remote_path(&options.remote_root, SYNC_LATEST_FILE),
+            b"truncated",
+        )
+        .unwrap();
+    let error = match heads::read_with_password(&store, &remote, &options.remote_root, "secret") {
+        Ok(_) => panic!("concurrent maximal branches require explicit repair"),
+        Err(error) => error,
+    };
+    assert!(matches!(
+        error,
+        CloudSyncError::CompatibilityPointerNeedsRepair { candidates: 2, .. }
+    ));
+    assert_eq!(
+        crate::cloud_sync::scan_compatibility_pointer_candidates(
+            &store,
+            &remote,
+            &options.remote_root,
+            "secret"
+        )
+        .unwrap()
+        .len(),
+        2
+    );
+    let repaired = crate::cloud_sync::repair_compatibility_pointer(
+        &store,
+        &remote,
+        &options.remote_root,
+        "secret",
+        "right",
+    )
+    .unwrap();
+    assert_eq!(repaired.revision_id, "right");
+    assert_eq!(
+        crate::cloud_sync::load_sync_pointer_from_remote(&store, &remote, &options.remote_root)
+            .unwrap()
+            .unwrap()
+            .revision_id,
+        "right"
+    );
 }

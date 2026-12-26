@@ -12,52 +12,17 @@ use crate::models::{
     TransferJobResult, TransferJobState, TransferJobStatus, TransferPreviewState,
 };
 use gpui::{Context, Window};
-use nyaterm_core::{PreviewCategory, classify_preview, preview_within_limit};
+use nyaterm_core::{PreviewCategory, preview_within_limit};
 use nyaterm_files::remote_file::RemoteTextGeneration;
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry};
 use rust_i18n::t;
 
 impl NyaTermApp {
-    /// Whether the entry menu should offer a Preview action for `entry`.
-    ///
-    /// Every non-directory file gets a Preview action, matching the Tauri
-    /// client. Unrenderable formats still open the window and show the
-    /// unsupported message; only directories are excluded.
-    pub(in crate::features) fn show_transfer_preview_menu_entry(
-        &self,
-        entry: &SftpFileEntry,
-    ) -> bool {
-        !entry.is_directory()
-    }
-
-    pub(in crate::features) fn open_selected_transfer_preview(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(entry) = self.selected_transfer_entry() else {
-            self.shell
-                .set_status(t!("filePreview.statusSelectFile").to_string());
-            cx.notify();
-            return;
-        };
-        self.open_transfer_preview(entry, window, cx);
-    }
-
-    pub(in crate::features) fn open_transfer_preview(
-        &mut self,
-        entry: SftpFileEntry,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let session_id = self.session.active_id_owned();
-        self.open_transfer_preview_for_session(entry, session_id, window, cx);
-    }
-
     pub(in crate::features) fn open_transfer_preview_for_session(
         &mut self,
         entry: SftpFileEntry,
         session_id: Option<String>,
+        category: PreviewCategory,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -67,35 +32,31 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        // Every non-directory file resolves to a category; an unrenderable
-        // format maps to `Unsupported`, which opens the window and shows the
-        // unsupported message without fetching any bytes.
-        let category = classify_preview(&entry.name);
-
         let remote_file_path = entry.remote_path();
         let tab_id =
             TransferPreviewState::tab_id_for_remote_path(session_id.as_deref(), &remote_file_path);
 
         // Already open: focus it, and re-run the load so a stale preview is
         // refreshed rather than shown as-is.
-        if self
-            .transfer
-            .preview_workspace()
-            .is_some_and(|workspace| workspace.tabs.iter().any(|tab| tab.id == tab_id))
-        {
-            self.transfer.activate_preview_tab(&tab_id);
-            self.open_remote_file_preview_window(cx);
-            if !self.transfer.preview_window_is_open()
-                && !self.transfer.preview_window_open_is_pending()
-            {
-                window.focus(self.transfer.preview_focus(), cx);
+        if let Some(previous) = self.transfer.preview_tab_snapshot(&tab_id) {
+            if previous.category != category {
+                self.transfer.close_preview_tab(&tab_id);
+            } else {
+                self.transfer.activate_preview_tab(&tab_id);
+                self.open_remote_file_preview_window(cx);
+                if !self.transfer.preview_window_is_open()
+                    && !self.transfer.preview_window_open_is_pending()
+                {
+                    window.focus(self.transfer.preview_focus(), cx);
+                }
+                let status =
+                    t!("filePreview.statusAlreadyOpen", path = entry.path.clone()).to_string();
+                self.transfer.set_browser_status(status.clone());
+                self.shell.set_status(status);
+                self.refresh_transfer_preview_tab(&tab_id, window, cx);
+                cx.notify();
+                return;
             }
-            let status = t!("filePreview.statusAlreadyOpen", path = entry.path.clone()).to_string();
-            self.transfer.set_browser_status(status.clone());
-            self.shell.set_status(status);
-            self.refresh_transfer_preview_tab(&tab_id, window, cx);
-            cx.notify();
-            return;
         }
 
         let generation = RemoteTextGeneration::next();
@@ -220,7 +181,7 @@ impl NyaTermApp {
         }
     }
 
-    /// Open the currently previewed file in the external editor as a fallback.
+    /// Explicitly leave read-only preview to open the file externally.
     ///
     /// Uses the tab's own session/config, not the active session, so opening a
     /// preview that belongs to a background session's tab does not accidentally
@@ -246,7 +207,14 @@ impl NyaTermApp {
             raw_path_token: tab.raw_path_token,
             symlink_target_is_directory: false,
         };
-        self.open_transfer_external_for_session(entry, tab.session_id, cx);
+        if tab.session_id.as_deref().is_some_and(|id| {
+            self.session.file_browser_backend_support_for_session(id)
+                == Some(nyaterm_files::file_browser::FileBrowserBackendKind::Remote)
+        }) {
+            self.open_transfer_system_for_session(entry, tab.session_id, cx);
+        } else {
+            self.open_transfer_external_for_session(entry, tab.session_id, cx);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -1476,7 +1476,7 @@ mod tests {
                 cx,
             );
         });
-        let (_, vcx) = cx.add_window_view(|_, cx| {
+        let (_, ref mut vcx) = cx.add_window_view(|_, cx| {
             cx.observe(&app, |_, _, cx| cx.notify()).detach();
             Host(app.clone())
         });

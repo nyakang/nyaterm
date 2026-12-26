@@ -784,12 +784,67 @@ impl SettingsPanel {
                                     cx.listener(|this, _, window, cx| {
                                         this.prompt_provider_cloud_sync_pull(window, cx);
                                     }),
+                                ))
+                                .child(cloud_sync_action_button(
+                                    palette,
+                                    "settings-provider-cloud-sync-repair",
+                                    t!("settings.syncRepairScan"),
+                                    can_run_enabled_actions,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.with_app(cx, |app, cx| {
+                                            app.scan_cloud_sync_pointer_repair(cx);
+                                        });
+                                    }),
                                 )),
                         ),
                 )
                 .into_any_element(),
                 cx,
             ))
+            .when_some(
+                self.cloud_sync.compatibility_repair_candidates.clone(),
+                |page, candidates| {
+                    page.child(settings_search_item(
+                        "settings.syncPointerRepairCandidates",
+                        settings_form_section(
+                            palette,
+                            Some(t!(
+                                "settings.syncRepairMultipleCandidates",
+                                count = candidates.len()
+                            )),
+                            None,
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .children(candidates.iter().map(|candidate| {
+                                    let pointer = candidate.pointer.clone();
+                                    let revision = pointer.revision_id.clone();
+                                    let label = format!(
+                                        "{} · {} · {} · {} · {} bytes",
+                                        pointer.revision_id,
+                                        pointer.device_id,
+                                        pointer.created_at_ms,
+                                        pointer.payload_hash.chars().take(12).collect::<String>(),
+                                        candidate.bytes
+                                    );
+                                    settings_button(
+                                        format!("settings-sync-repair-{}", revision),
+                                        label,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.with_app(cx, |app, cx| {
+                                                app.repair_cloud_sync_pointer(revision.clone(), cx);
+                                            });
+                                        }),
+                                    )
+                                    .disabled(!can_run_enabled_actions)
+                                })),
+                        )
+                        .into_any_element(),
+                        cx,
+                    ))
+                },
+            )
             .child(settings_search_item(
                 "settings.syncConflictSection",
                 settings_form_section(

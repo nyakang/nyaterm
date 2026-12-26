@@ -750,7 +750,7 @@ mod tests {
     #[gpui::test]
     fn menu_ids_height_and_disabled_clicks_remain_stable(cx: &mut TestAppContext) {
         let clicks = Rc::new(Cell::new(0));
-        let (_, vcx) = cx.add_window_view(|_, _| MenuFixture(clicks.clone()));
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| MenuFixture(clicks.clone()));
         vcx.run_until_parked();
         for (id, expected_clicks) in [("enabled", 1), ("disabled", 1), ("shortcut", 2)] {
             let bounds = vcx.debug_bounds(id).unwrap();
@@ -810,7 +810,7 @@ mod tests {
             );
         });
         let clicks = Rc::new(Cell::new(0));
-        let (_, vcx) = cx.add_window_view(|_, _| ButtonFixture(clicks.clone()));
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| ButtonFixture(clicks.clone()));
         vcx.run_until_parked();
         for (id, expected_clicks) in [("action-enabled", 1), ("action-disabled", 1)] {
             let bounds = vcx.debug_bounds(id).unwrap();
@@ -866,7 +866,7 @@ mod shared_shortcut_tests {
     #[gpui::test]
     fn shortcuts_accept_empty_and_spaced_key_sequences_and_keep_actions(cx: &mut TestAppContext) {
         let clicks = Rc::new(Cell::new(0));
-        let (_, cx) = cx.add_window_view(|_, _| ShortcutsFixture(clicks.clone()));
+        let (_, ref mut cx) = cx.add_window_view(|_, _| ShortcutsFixture(clicks.clone()));
         cx.run_until_parked();
         for (id, expected) in [("shortcut-keys", 1), ("shortcut-empty", 2)] {
             let bounds = cx.debug_bounds(id).unwrap();

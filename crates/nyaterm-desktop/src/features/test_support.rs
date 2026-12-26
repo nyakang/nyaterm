@@ -29,12 +29,12 @@ impl Render for SessionFocusHost {
     }
 }
 
-pub(crate) fn session_focus_test_window<'a>(
-    cx: &'a mut TestAppContext,
+pub(crate) fn session_focus_test_window(
+    cx: &mut TestAppContext,
     app: &Entity<NyaTermApp>,
-) -> &'a mut VisualTestContext {
+) -> VisualTestContext {
     let app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, _| SessionFocusHost { app });
+    let (_, mut cx) = cx.add_window_view(move |_, _| SessionFocusHost { app });
     cx.update(|window, cx| {
         let _ = window.draw(cx);
     });

@@ -37,7 +37,7 @@ fn with_browser(test: impl FnOnce(&Entity<NyaTermApp>, &mut VisualTestContext, &
         app.session.update_cwd(SESSION, path(root.path(), "shell"));
         app.open_panel(NavItem::Transfers, cx);
     });
-    let vcx = session_focus_test_window(&mut cx, &app);
+    let vcx = &mut session_focus_test_window(&mut cx, &app);
     let id = latest_request(&app, vcx);
     finish(&app, vcx, &id, Ok("initial"));
     test(&app, vcx, root.path());
@@ -283,7 +283,7 @@ fn manual_browsing_survives_time_and_repeated_cwd_reports_then_follows_a_real_ch
         });
         let count = request_count(app, cx);
         for _ in 0..4 {
-            cx.executor().advance_clock(Duration::from_secs(3));
+            cx.advance_clock(Duration::from_secs(3));
             cx.run_until_parked();
             report(app, cx, path(root, "shell"));
         }
@@ -1026,7 +1026,7 @@ fn tree_mode_follows_cwd_and_seeds_the_target_directory_listing() {
 }
 
 #[test]
-fn double_clicking_a_cached_tree_directory_toggles_in_place_and_only_links_navigate() {
+fn double_clicking_a_tree_directory_navigates_and_links_still_navigate() {
     with_browser(|app, cx, root| {
         let target = root.join("tree").to_string_lossy().into_owned();
         let child = root
@@ -1062,19 +1062,15 @@ fn double_clicking_a_cached_tree_directory_toggles_in_place_and_only_links_navig
             })
         });
         let baseline = request_count(app, cx);
-        let path_before = browser_path(app, cx);
         let (tree_key, expanded) = tree_row(app, cx, &target);
         assert!(!expanded);
         select_tree_row(app, cx, tree_key);
         double_click_tree_row(app, cx);
-        assert!(tree_row(app, cx, &target).1);
-        double_click_tree_row(app, cx);
-        assert!(!tree_row(app, cx, &target).1);
-        double_click_tree_row(app, cx);
-        assert!(tree_row(app, cx, &target).1);
-        // Cached expand/collapse neither navigates nor refetches.
-        assert_eq!(request_count(app, cx), baseline);
-        assert_eq!(browser_path(app, cx), path_before);
+        assert_eq!(browser_path(app, cx), target);
+        assert_eq!(request_count(app, cx), baseline + 1);
+        let id = latest_request(app, cx);
+        finish(app, cx, &id, Ok("child"));
+        assert_directory(app, cx, &target, "child");
 
         // A directory symlink is not expandable, so double click still navigates.
         let (link_key, _) = tree_row(app, cx, &link);

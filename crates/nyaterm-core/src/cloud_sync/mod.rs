@@ -129,6 +129,10 @@ pub enum CloudSyncError {
     #[error("remote sync snapshot {revision} could not be decoded: {detail}")]
     CorruptedSnapshot { revision: String, detail: String },
     #[error(
+        "remote sync compatibility pointer at '{path}' needs repair; {candidates} candidate branches remain"
+    )]
+    CompatibilityPointerNeedsRepair { path: String, candidates: usize },
+    #[error(
         "cannot read remote sync snapshot {revision} at '{path}' ({bytes} bytes, sha256 {digest}): {cause}; decoder reported: {source}"
     )]
     RemoteSnapshotUnreadable {
@@ -282,6 +286,7 @@ impl CloudSyncError {
             Self::Io(_) => "io",
             Self::LocalStore(_) => "store",
             Self::PortableSnapshot(_) => "snapshot",
+            Self::CompatibilityPointerNeedsRepair { .. } => "snapshot",
             _ => "sync",
         }
     }
@@ -324,6 +329,36 @@ pub struct RemoteSyncPointer {
     pub app_version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sync_clock: Option<crate::portable_snapshot::SnapshotSyncClock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompatibilityPointerCandidate {
+    pub pointer: RemoteSyncPointer,
+    pub bytes: usize,
+}
+
+/// Return the causally maximal valid snapshots that can repair a damaged
+/// compatibility pointer. The caller can present these branches for explicit
+/// selection when more than one remains.
+pub fn scan_compatibility_pointer_candidates(
+    local_store: &dyn CloudLocalStore,
+    remote: &dyn CloudSyncRemote,
+    root: &str,
+    password: &str,
+) -> Result<Vec<CompatibilityPointerCandidate>, CloudSyncError> {
+    heads::scan_compatibility_pointer_candidates(local_store, remote, root, password)
+}
+
+/// Rebuild the compatibility pointer from one previously scanned maximal
+/// branch and verify the replacement through the remote read path.
+pub fn repair_compatibility_pointer(
+    local_store: &dyn CloudLocalStore,
+    remote: &dyn CloudSyncRemote,
+    root: &str,
+    password: &str,
+    revision: &str,
+) -> Result<RemoteSyncPointer, CloudSyncError> {
+    heads::repair_compatibility_pointer(local_store, remote, root, password, revision)
 }
 
 fn default_remote_sync_pointer_schema_version() -> u32 {
@@ -613,6 +648,12 @@ pub trait CloudSyncRemote {
     fn write_sync_file(&self, path: &str, bytes: &[u8]) -> Result<(), CloudSyncError> {
         self.write(path, bytes)
     }
+    /// Replace a mutable metadata object. Providers that support an atomic
+    /// replacement should override this method. The default keeps older
+    /// providers compatible and lets callers verify the complete read-back.
+    fn replace_file(&self, path: &str, bytes: &[u8]) -> Result<(), CloudSyncError> {
+        self.write(path, bytes)
+    }
     /// Uncached listing for the V4 registry and immutable publication objects.
     fn list_sync_files(&self, path: &str) -> Result<Vec<String>, CloudSyncError> {
         self.list_files(path)
@@ -658,7 +699,12 @@ pub fn read_legacy_sync_branches(
     remote: &dyn CloudSyncRemote,
     options: &LocalCloudSyncOptions,
 ) -> Result<Vec<RawPortableSnapshot>, CloudSyncError> {
-    let heads = heads::read(store, remote, &options.remote_root)?;
+    let heads = heads::read_with_password(
+        store,
+        remote,
+        &options.remote_root,
+        options.master_password.expose_secret(),
+    )?;
     let mut pointers = heads.maximal();
     if pointers.is_empty()
         && let Some(pointer) = heads.selected
@@ -697,7 +743,12 @@ pub fn publish_merged_sync_snapshot(
 ) -> Result<CloudSyncResult, CloudSyncError> {
     control.checkpoint()?;
     ensure_enabled(options)?;
-    let heads = heads::read(store, remote, &options.remote_root)?;
+    let heads = heads::read_with_password(
+        store,
+        remote,
+        &options.remote_root,
+        options.master_password.expose_secret(),
+    )?;
     let mut pointers = heads.maximal();
     if pointers.is_empty()
         && let Some(pointer) = &heads.selected
@@ -763,7 +814,7 @@ pub fn publish_merged_sync_snapshot(
     control.begin_commit()?;
     let pointer = protocol::pointer_from_snapshot(&snapshot);
     heads::publish(remote, &options.remote_root, &pointer)?;
-    let _ = write_sync_pointer(store, remote, &options.remote_root, &pointer);
+    write_sync_pointer(store, remote, &options.remote_root, &pointer)?;
     let _ = remote.write(
         &remote_path(&options.remote_root, SYNC_CURRENT_FILE),
         &uploaded,
@@ -1755,19 +1806,17 @@ fn write_sync_pointer(
 ) -> Result<(), CloudSyncError> {
     let bytes = local_store.encode_sync_pointer(pointer)?;
     let path = remote_path(remote_root, SYNC_LATEST_FILE);
-    // As with snapshot uploads, retry reads after an accepted PUT so repeated
-    // writes do not restart eventual-consistency delays. File-slot stores keep
-    // their write retry and capacity verdict.
+    // Publish once, then retry only the read-back. Repeating a successful
+    // mutation can restart eventual-consistency delays and can create extra
+    // objects on providers that implement replacement with staging.
     let capacity_limited = remote.file_capacity()?.is_some();
     let attempts = if capacity_limited {
         2
     } else {
         protocol::READBACK_VERIFY_ATTEMPTS
     };
+    remote.replace_file(&path, &bytes)?;
     for attempt in 0..attempts {
-        if capacity_limited || attempt == 0 {
-            remote.write(&path, &bytes)?;
-        }
         let verified = match load_sync_pointer_from_remote(local_store, remote, remote_root) {
             Ok(readback) => readback.as_ref() == Some(pointer),
             // A corrupt readback is an unverified read, not a terminal error:

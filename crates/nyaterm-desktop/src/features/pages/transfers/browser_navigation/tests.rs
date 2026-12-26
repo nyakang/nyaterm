@@ -83,7 +83,7 @@ fn with_browser(test: impl FnOnce(&Entity<NyaTermApp>, &mut VisualTestContext)) 
         summary.ui_file_explorer_show_hidden_files = false;
         app.settings.replace_summary(summary);
     });
-    let vcx = session_focus_test_window(&mut cx, &app);
+    let vcx = &mut session_focus_test_window(&mut cx, &app);
     vcx.update(|_, cx| app.update(cx, |app, cx| app.start_transfer_event_drain(cx)));
     vcx.run_until_parked();
     let id = navigate(&app, vcx, "/a");
@@ -501,7 +501,7 @@ fn typed_android_background_failure_restores_device_context_without_rewinding_ac
         app.reset_transfer_browser_for_active_session();
         app.load_transfer_browser_for_active_session_if_needed(cx);
     });
-    let vcx = session_focus_test_window(&mut cx, &app);
+    let vcx = &mut session_focus_test_window(&mut cx, &app);
     vcx.update(|_, cx| app.update(cx, |app, cx| app.start_transfer_event_drain(cx)));
     let id = request(&app, vcx).0;
     vcx.update(|_, cx| {
@@ -578,7 +578,7 @@ fn typed_android_directory_failure_is_localized_at_the_event_boundary() {
         app.reset_transfer_browser_for_active_session();
         app.load_transfer_browser_for_active_session_if_needed(cx);
     });
-    let vcx = session_focus_test_window(&mut cx, &app);
+    let vcx = &mut session_focus_test_window(&mut cx, &app);
     vcx.update(|_, cx| app.update(cx, |app, cx| app.start_transfer_event_drain(cx)));
     let id = request(&app, vcx).0;
     vcx.update(|_, cx| {

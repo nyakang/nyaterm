@@ -1,13 +1,31 @@
 use crate::keywords::{CompiledKeywordRule, keyword_highlight_spans_compiled};
 use crate::types::TerminalHighlightSpan;
-use crate::{resolve_cell_bg, resolve_cell_fg};
+use crate::{effective_cell_style, resolve_cell_bg, resolve_cell_fg};
 
+#[cfg(test)]
 pub(super) fn ansi_to_highlight_spans_compiled(
     ansi: &[nyaterm_terminal::StyledSpan],
     palette: nyaterm_ui::ThemePalette,
     compiled_keyword_rules: &[CompiledKeywordRule],
     bold_default_foreground: bool,
 ) -> Vec<TerminalHighlightSpan> {
+    ansi_to_highlight_spans_compiled_with_policy(
+        ansi,
+        palette,
+        compiled_keyword_rules,
+        bold_default_foreground,
+        false,
+    )
+}
+
+pub(super) fn ansi_to_highlight_spans_compiled_with_policy(
+    ansi: &[nyaterm_terminal::StyledSpan],
+    palette: nyaterm_ui::ThemePalette,
+    compiled_keyword_rules: &[CompiledKeywordRule],
+    bold_default_foreground: bool,
+    disable_remote_colors: bool,
+) -> Vec<TerminalHighlightSpan> {
+    let bold_default_foreground = bold_default_foreground && !disable_remote_colors;
     // Build plain line for keyword overlay, then prefer keyword fg over default ANSI fg.
     let line: String = ansi.iter().map(|s| s.text.as_str()).collect();
     let keyword = keyword_highlight_spans_compiled(&line, compiled_keyword_rules);
@@ -16,13 +34,14 @@ pub(super) fn ansi_to_highlight_spans_compiled(
             .iter()
             .filter(|s| !s.text.is_empty())
             .map(|s| {
-                let bg = resolve_cell_bg(palette, s.style, bold_default_foreground);
+                let source_style = effective_cell_style(s.style, disable_remote_colors);
+                let bg = resolve_cell_bg(palette, source_style, bold_default_foreground);
                 TerminalHighlightSpan {
                     text: s.text.clone(),
                     color: Some(if s.style.hidden {
                         bg.unwrap_or(palette.terminal_bg)
                     } else {
-                        resolve_cell_fg(palette, s.style, bold_default_foreground)
+                        resolve_cell_fg(palette, source_style, bold_default_foreground)
                     }),
                     bg,
                     keyword: false,
@@ -61,8 +80,9 @@ pub(super) fn ansi_to_highlight_spans_compiled(
         let start = cursor;
         let end = cursor + s.text.len();
         cursor = end;
-        let bg = resolve_cell_bg(palette, s.style, bold_default_foreground);
-        let color = resolve_cell_fg(palette, s.style, bold_default_foreground);
+        let source_style = effective_cell_style(s.style, disable_remote_colors);
+        let bg = resolve_cell_bg(palette, source_style, bold_default_foreground);
+        let color = resolve_cell_fg(palette, source_style, bold_default_foreground);
         if s.style.hidden {
             push_ansi_segment(
                 &mut out,
@@ -75,7 +95,7 @@ pub(super) fn ansi_to_highlight_spans_compiled(
             );
             continue;
         }
-        if s.style.reverse || s.style.fg.is_some() || s.style.fg_rgb.is_some() {
+        if source_style.reverse || source_style.fg.is_some() || source_style.fg_rgb.is_some() {
             push_ansi_segment(&mut out, &s.text, color, None, None, bg, s.style);
             continue;
         }

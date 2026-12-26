@@ -516,11 +516,11 @@ mod tests {
     fn close_key_window(
         cx: &mut gpui::TestAppContext,
         escape_closes: bool,
-    ) -> (Rc<Cell<usize>>, &mut gpui::VisualTestContext) {
+    ) -> (Rc<Cell<usize>>, gpui::VisualTestContext) {
         cx.update(super::init_key_bindings);
         let closes = Rc::new(Cell::new(0usize));
         let fixture_closes = closes.clone();
-        let (_, cx) = cx.add_window_view(move |_, cx| CloseKeyFixture {
+        let (_, mut cx) = cx.add_window_view(move |_, cx| CloseKeyFixture {
             focus: cx.focus_handle(),
             escape_closes,
             closes: fixture_closes,
@@ -537,7 +537,7 @@ mod tests {
     /// so a child window only responds because of this key context.
     #[gpui::test]
     fn ctrl_w_closes_a_child_window(cx: &mut gpui::TestAppContext) {
-        let (closes, cx) = close_key_window(cx, false);
+        let (closes, ref mut cx) = close_key_window(cx, false);
         cx.simulate_keystrokes("ctrl-w");
         cx.run_until_parked();
         assert_eq!(closes.get(), 1);
@@ -547,7 +547,7 @@ mod tests {
     /// to discard a long edit. Long-edit surfaces opt out.
     #[gpui::test]
     fn escape_closes_only_the_windows_that_opt_in(cx: &mut gpui::TestAppContext) {
-        let (closes, cx) = close_key_window(cx, false);
+        let (closes, ref mut cx) = close_key_window(cx, false);
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         assert_eq!(closes.get(), 0, "escape must not close an opted-out window");
@@ -555,7 +555,7 @@ mod tests {
 
     #[gpui::test]
     fn escape_closes_a_window_that_opts_in(cx: &mut gpui::TestAppContext) {
-        let (closes, cx) = close_key_window(cx, true);
+        let (closes, ref mut cx) = close_key_window(cx, true);
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         assert_eq!(closes.get(), 1);

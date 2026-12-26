@@ -131,6 +131,10 @@ impl NyaTermApp {
                 live_state: self.cloud_sync.live_state(),
                 conflict: self.cloud_sync.conflict().cloned(),
                 github_auth: self.cloud_sync.github_auth().clone(),
+                compatibility_repair_candidates: self
+                    .cloud_sync
+                    .compatibility_repair_candidates()
+                    .map(|candidates| candidates.to_vec()),
             },
             translation: self.translation.settings_view(
                 self.settings

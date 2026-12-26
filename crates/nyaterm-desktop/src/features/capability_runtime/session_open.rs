@@ -511,6 +511,7 @@ fn supports_command_capture(profile: AiExecutionProfile) -> bool {
 mod tests {
     use super::super::idempotency::Lookup;
     use super::{CapabilityRuntimeState, OpenOperation, Waiter};
+    use gpui::TestBackgroundExecutorExt as _;
     use nyaterm_core::capabilities::CapabilityScope;
     use nyaterm_core::models::sessions::SavedConnection;
     use serde_json::json;

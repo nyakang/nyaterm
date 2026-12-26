@@ -7,5 +7,6 @@ impl TestAppCleanup {
 impl Drop for TestAppCleanup {
     fn drop(&mut self) {
         self.0.quit();
+        self.0.run_until_parked();
     }
 }

@@ -536,16 +536,16 @@ mod tests {
         }
     }
 
-    fn number_fixture<'a>(
-        cx: &'a mut TestAppContext,
+    fn number_fixture(
+        cx: &mut TestAppContext,
         value: &str,
         options: NyaNumberInputOptions,
-    ) -> (gpui::Entity<NyaNumberInputState>, &'a mut VisualTestContext) {
+    ) -> (gpui::Entity<NyaNumberInputState>, VisualTestContext) {
         cx.update(gpui_kit::init);
-        let (fixture, cx) = cx.add_window_view(|_, cx| NumberBehaviorFixture {
+        let (fixture, mut cx) = cx.add_window_view(|_, cx| NumberBehaviorFixture {
             field: cx.new(|cx| NyaNumberInputState::new(cx, value.to_string(), options)),
         });
-        let field = fixture.read_with(cx, |fixture, _| fixture.field.clone());
+        let field = fixture.read_with(&cx, |fixture, _| fixture.field.clone());
         cx.update(|window, cx| {
             window.activate_window();
             _ = window.draw(cx);
@@ -559,7 +559,7 @@ mod tests {
     fn scrollback_number_selection_keeps_editor_focus_with_accessibility_active(
         cx: &mut TestAppContext,
     ) {
-        let (field, cx) = number_fixture(
+        let (field, ref mut cx) = number_fixture(
             cx,
             "10000",
             NyaNumberInputOptions::default()
@@ -597,7 +597,7 @@ mod tests {
     fn native_keyboard_and_button_steps_report_one_change_and_respect_bounds(
         cx: &mut TestAppContext,
     ) {
-        let (field, cx) = number_fixture(
+        let (field, ref mut cx) = number_fixture(
             cx,
             "500",
             NyaNumberInputOptions::default()
@@ -649,7 +649,7 @@ mod tests {
     fn number_input_rejects_excess_digits_and_values_while_typing_and_pasting(
         cx: &mut TestAppContext,
     ) {
-        let (field, cx) = number_fixture(
+        let (field, ref mut cx) = number_fixture(
             cx,
             "",
             NyaNumberInputOptions::default()
@@ -730,7 +730,7 @@ mod tests {
 
     #[gpui::test]
     fn number_commit_and_native_blur_write_back_out_of_range_drafts(cx: &mut TestAppContext) {
-        let (field, cx) = number_fixture(
+        let (field, ref mut cx) = number_fixture(
             cx,
             "999999",
             NyaNumberInputOptions::default()
@@ -785,7 +785,7 @@ mod tests {
 
     #[gpui::test]
     fn shift_enter_does_not_submit(cx: &mut TestAppContext) {
-        let (field, cx) = number_fixture(cx, "100", NyaNumberInputOptions::default());
+        let (field, ref mut cx) = number_fixture(cx, "100", NyaNumberInputOptions::default());
         let events = Rc::new(RefCell::new(Vec::new()));
         let _subscription = cx.update(|_, cx| {
             let events = events.clone();
@@ -816,7 +816,7 @@ mod tests {
 
     #[gpui::test]
     fn decrement_button_at_minimum_enters_infinity(cx: &mut TestAppContext) {
-        let (field, cx) = number_fixture(
+        let (field, ref mut cx) = number_fixture(
             cx,
             "1",
             NyaNumberInputOptions::default()
@@ -833,7 +833,7 @@ mod tests {
 
     #[gpui::test]
     fn infinity_cycle_survives_keyboard_buttons_and_blur(cx: &mut TestAppContext) {
-        let (field, cx) = number_fixture(
+        let (field, ref mut cx) = number_fixture(
             cx,
             "1",
             NyaNumberInputOptions::default()
@@ -874,7 +874,7 @@ mod tests {
 
     #[gpui::test]
     fn native_decimal_steps_preserve_precision(cx: &mut TestAppContext) {
-        let (field, cx) = number_fixture(
+        let (field, ref mut cx) = number_fixture(
             cx,
             "1.00",
             NyaNumberInputOptions::default()
@@ -921,7 +921,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(gpui_kit::init);
-        let (fixture, cx) = cx.add_window_view(|_, cx| NumberLayoutFixture {
+        let (fixture, ref mut cx) = cx.add_window_view(|_, cx| NumberLayoutFixture {
             count: cx.new(|cx| {
                 NyaNumberInputState::new(
                     cx,

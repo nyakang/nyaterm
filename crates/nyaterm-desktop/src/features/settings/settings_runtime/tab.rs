@@ -221,16 +221,15 @@ mod tests {
             app.open_page(NavItem::Settings, cx);
         });
         let host_app = app.clone();
-        let (_, vcx) = cx
+        let (_, ref mut vcx) = cx
             .add_window_view(move |window, cx| nyaterm_ui::nya_root(host_app.clone(), window, cx));
-        let vcx: &mut gpui::VisualTestContext = vcx;
         let draw = |vcx: &mut gpui::VisualTestContext| {
             // Tab activation queues panel snapshots and scroll updates. Flush
             // their frames before reading bounds for the next pointer action.
             for _ in 0..3 {
                 vcx.run_until_parked();
                 vcx.update(|window, cx| {
-                    window.simulate_next_frame(cx);
+                    window.run_next_frame_callbacks(cx);
                     window.refresh();
                     _ = window.draw(cx);
                 });
@@ -372,9 +371,8 @@ mod tests {
             );
         });
         let host_app = app.clone();
-        let (_, vcx) = cx
+        let (_, ref mut vcx) = cx
             .add_window_view(move |window, cx| nyaterm_ui::nya_root(host_app.clone(), window, cx));
-        let vcx: &mut gpui::VisualTestContext = vcx;
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 app.request_settings_tab_close(window, cx);
@@ -411,9 +409,8 @@ mod tests {
             app.update_ui_font_family("Noto Sans", cx);
         });
         let host_app = app.clone();
-        let (_, vcx) = cx
+        let (_, ref mut vcx) = cx
             .add_window_view(move |window, cx| nyaterm_ui::nya_root(host_app.clone(), window, cx));
-        let vcx: &mut gpui::VisualTestContext = vcx;
         let draw = |vcx: &mut gpui::VisualTestContext| {
             vcx.run_until_parked();
             vcx.update(|window, cx| {
@@ -454,9 +451,8 @@ mod tests {
         let key = WorkspaceTabId::settings_key();
         cx.update_entity(&app, |app, cx| app.sync_component_theme(cx));
         let host_app = app.clone();
-        let (_, vcx) = cx
+        let (_, ref mut vcx) = cx
             .add_window_view(move |window, cx| nyaterm_ui::nya_root(host_app.clone(), window, cx));
-        let vcx: &mut gpui::VisualTestContext = vcx;
 
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| {

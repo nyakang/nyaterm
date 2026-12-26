@@ -59,10 +59,10 @@ fn install(app: &mut NyaTermApp, connection: SavedConnection, error: &str) {
     );
 }
 
-fn window<'a>(cx: &'a mut TestAppContext, app: &Entity<NyaTermApp>) -> &'a mut VisualTestContext {
+fn window(cx: &mut TestAppContext, app: &Entity<NyaTermApp>) -> VisualTestContext {
     let fixture_app = app.clone();
     app.update(cx, |app, cx| app.sync_component_theme(cx));
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, mut cx) = cx.add_window_view(move |window, cx| {
         let view = cx.new(|_| RecoveryView(fixture_app));
         nya_root(view, window, cx)
     });
@@ -86,7 +86,7 @@ fn failure_button_replaces_rejected_password_only_for_the_prepared_launch() {
     app.update(&mut cx, |app, _| {
         install(app, saved("builtin", "password"), "STATUS_LOGON_FAILURE")
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     let button = cx.debug_bounds("rdp-retry-rdp").unwrap();
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
@@ -133,7 +133,7 @@ fn passwordless_network_failure_button_retries_without_a_password_dialog() {
     app.update(&mut cx, |app, _| {
         install(app, saved("builtin", "none"), "connection refused")
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     let button = cx.debug_bounds("rdp-retry-rdp").unwrap();
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
@@ -158,7 +158,7 @@ fn backend_button_applies_override_after_resolving_the_saved_target() {
     app.update(&mut cx, |app, _| {
         install(app, saved("windows", "password"), "native failure")
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     let button = cx.debug_bounds("rdp-builtin-rdp").unwrap();
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
@@ -188,7 +188,7 @@ fn native_backend_button_preserves_system_authentication_without_a_password_prom
         }
         install(app, connection, "HYBRID_REQUIRED_BY_SERVER");
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     let button = cx.debug_bounds("rdp-native-rdp").unwrap();
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
@@ -224,7 +224,7 @@ fn nla_recovery_restarts_once_and_does_not_restore_the_old_failure() {
         };
         config.session.use_nla = false;
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             let event = || RdpRuntimeEvent::Error {
@@ -290,7 +290,7 @@ fn logon_failure_never_automatically_retries_or_prompts() {
     app.update(&mut cx, |app, _| {
         install(app, saved("builtin", "password"), "initial")
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.apply_rdp_control_event(
@@ -341,7 +341,7 @@ fn forced_password_recovery_rejects_a_lost_route_before_prompting() {
             .into(),
         );
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     cx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.recover_remote_desktop("rdp", RemoteDesktopRecovery::RdpPassword, cx);
@@ -406,7 +406,7 @@ fn first_nla_start_waits_for_password_and_rejects_cancelled_or_closed_prompts() 
         let _cleanup = TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, root.path(), "existing");
         app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             let view = cx.new(|_| EmptyView);
             nya_root(view, window, cx)
         });
@@ -523,7 +523,7 @@ fn close_button_on_a_failed_session_returns_to_the_workspace() {
     app.update(&mut cx, |app, _| {
         install(app, saved("builtin", "password"), "Negotiation failure");
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     let button = cx
         .debug_bounds("rdp-close-rdp")
         .expect("close button visible");
@@ -563,19 +563,16 @@ impl Render for WorkspaceViewHost {
     }
 }
 
-fn workspace_window<'a>(
-    cx: &'a mut TestAppContext,
-    app: &Entity<NyaTermApp>,
-) -> &'a mut VisualTestContext {
+fn workspace_window(cx: &mut TestAppContext, app: &Entity<NyaTermApp>) -> VisualTestContext {
     let fixture_app = app.clone();
     app.update(cx, |app, cx| app.sync_component_theme(cx));
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, mut cx) = cx.add_window_view(move |window, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         let host = cx.new(|_| WorkspaceViewHost(fixture_app.clone()));
         nya_root(host, window, cx)
     });
     let handle = cx.update(|window, _| window.window_handle().downcast().unwrap());
-    app.update(cx, |app, _| {
+    app.update(&mut cx, |app, _| {
         app.shell.remember_main_window(handle);
     });
     cx.update(|window, cx| {
@@ -603,7 +600,7 @@ fn orphaned_remote_desktop_tab_renders_the_workspace_empty_state() {
         app.start_workspace
             .set_mode(nyaterm_core::StartWorkspaceMode::Workbench);
     });
-    let cx = workspace_window(&mut cx, &app);
+    let cx = &mut workspace_window(&mut cx, &app);
     assert!(
         cx.debug_bounds("empty-workspace-quick-commands").is_some(),
         "orphaned remote-desktop tab must fall back to the workspace empty state"
@@ -637,7 +634,7 @@ fn single_failed_rdp_tab_close_returns_to_the_workbench() {
                 Some("rdp".into()),
             )));
     });
-    let cx = workspace_window(&mut cx, &app);
+    let cx = &mut workspace_window(&mut cx, &app);
     assert!(
         cx.debug_bounds("rdp-close-rdp").is_some(),
         "close button must be rendered in the workspace"
@@ -680,7 +677,7 @@ fn copy_error_button_copies_guidance_and_protocol_reason() {
     app.update(&mut cx, |app, _| {
         install(app, saved("builtin", "password"), RAW)
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     let button = cx.debug_bounds("rdp-copy-error-rdp").unwrap();
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
@@ -713,7 +710,7 @@ fn standard_security_failure_offers_native_backend_only_on_windows() {
             STANDARD_SECURITY_MISMATCH,
         )
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     assert_eq!(cx.debug_bounds("rdp-native-rdp").is_some(), cfg!(windows));
     #[cfg(windows)]
     {
@@ -744,7 +741,7 @@ fn negotiation_failures_preserve_nla_and_never_automatically_downgrade() {
         app.update(&mut cx, |app, _| {
             install(app, saved("builtin", "password"), message);
         });
-        let cx = window(&mut cx, &app);
+        let cx = &mut window(&mut cx, &app);
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 app.apply_rdp_control_event(
@@ -842,7 +839,7 @@ fn standard_security_error_event_fails_without_nla_restart() {
         };
         config.session.use_nla = false;
     });
-    let cx = window(&mut cx, &app);
+    let cx = &mut window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             let event = || RdpRuntimeEvent::Error {

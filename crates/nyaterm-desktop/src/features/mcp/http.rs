@@ -202,6 +202,7 @@ mod tests {
     use crate::features::test_support::app_with_visible_local_session;
     use crate::test_support::{TestAppCleanup, TestConfigDir};
     use gpui::TestAppContext;
+    use gpui::TestForegroundExecutorExt as _;
     use nyaterm_core::ai::mcp_client::McpClient;
 
     #[test]

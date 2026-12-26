@@ -172,6 +172,10 @@ impl CloudSyncRemote for CachedMetadataRemote<'_> {
         self.invalidate(path);
         self.inner.write_sync_file(path, bytes)
     }
+    fn replace_file(&self, path: &str, bytes: &[u8]) -> Result<(), CloudSyncError> {
+        self.invalidate(path);
+        self.inner.replace_file(path, bytes)
+    }
     fn delete(&self, path: &str) -> Result<(), CloudSyncError> {
         self.invalidate(path);
         self.inner.delete(path)

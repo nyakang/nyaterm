@@ -226,10 +226,10 @@ fn opted_in_serial_reconnect_wake_is_delayed_once_and_never_broadcast() {
         app.schedule_serial_reconnect_enter(id.clone(), cx);
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(299));
+    cx.advance_clock(Duration::from_millis(299));
     cx.run_until_parked();
     assert_no_bytes(&mut peer);
-    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
     assert_next_byte(&mut peer, b'\r');
     assert_no_bytes(&mut peer);
@@ -267,7 +267,7 @@ fn serial_reconnect_wake_is_cancelled_by_all_user_and_script_input_paths() {
         });
         assert_next_byte(&mut peer, b'x');
         cx.run_until_parked();
-        cx.executor().advance_clock(Duration::from_millis(400));
+        cx.advance_clock(Duration::from_millis(400));
         cx.run_until_parked();
         assert_no_bytes(&mut peer);
     }
@@ -315,7 +315,7 @@ fn serial_reconnect_wake_rechecks_settings_and_session_lifetime() {
             });
         });
         cx.run_until_parked();
-        cx.executor().advance_clock(Duration::from_millis(400));
+        cx.advance_clock(Duration::from_millis(400));
         cx.run_until_parked();
         assert_no_bytes(&mut peer);
     }
@@ -377,7 +377,7 @@ fn first_serial_connect_does_not_send_a_reconnect_wake() {
         );
     });
     cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.advance_clock(Duration::from_millis(400));
     cx.run_until_parked();
     assert_no_bytes(&mut peer);
 }
@@ -455,7 +455,7 @@ fn serial_reconnect_wakes_only_after_an_accepted_history_handoff() {
             });
         });
         cx.run_until_parked();
-        cx.executor().advance_clock(Duration::from_millis(400));
+        cx.advance_clock(Duration::from_millis(400));
         cx.run_until_parked();
         if accepted && enabled {
             assert_next_byte(&mut peer, b'\r');

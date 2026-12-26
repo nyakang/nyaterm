@@ -193,6 +193,7 @@ impl FileManagerWorkspace {
         cx: &mut Context<Self>,
     ) {
         self.active = pane;
+        self.pane_mut(pane).typeahead.clear();
         self.pane_mut(pane).path_editing = false;
         self.pane_mut(pane).completion.reset();
         self.pane_mut(pane).path_menu = None;

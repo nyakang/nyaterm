@@ -40,7 +40,7 @@ fn host_key_prompt_accept_and_reject_restore_terminal_input_focus() {
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "terminal");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
 
     for choice in [HostKeyPromptChoice::Accept, HostKeyPromptChoice::Reject] {
         let (response_tx, response_rx) = mpsc::channel();
@@ -82,9 +82,7 @@ fn host_key_prompt_accept_and_reject_restore_terminal_input_focus() {
 #[test]
 fn host_key_prompt_overlay_keeps_its_content_height() {
     use crate::features::NyaTermApp;
-    use gpui::{
-        Context, Entity, IntoElement, Render, VisualTestContext, Window, div, prelude::*, px,
-    };
+    use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
 
     struct HostKeyHost(Entity<NyaTermApp>);
 
@@ -118,8 +116,7 @@ fn host_key_prompt_overlay_keeps_its_content_height() {
             response_tx,
         });
     });
-    let (_, cx) = cx.add_window_view(|_, _| HostKeyHost(app));
-    let cx: &mut VisualTestContext = cx;
+    let (_, ref mut cx) = cx.add_window_view(|_, _| HostKeyHost(app));
     cx.run_until_parked();
     cx.update(|window, cx| {
         _ = window.draw(cx);
@@ -252,7 +249,7 @@ fn failed_ftp_retry_uses_edited_parameters_without_a_protocol_change() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "source");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             record_ftp_failure(
@@ -303,7 +300,7 @@ fn failed_ftp_retry_still_rejects_a_real_protocol_change() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "source");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             record_ftp_failure(
@@ -342,7 +339,7 @@ fn saved_failed_retry_rejects_deleted_and_changed_sources_without_a_built_config
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, root.path(), "source");
-        let cx = session_focus_test_window(&mut cx, &app);
+        let cx = &mut session_focus_test_window(&mut cx, &app);
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 let mut request = pending("failed");
@@ -374,7 +371,7 @@ fn failed_retry_keeps_one_tab_and_preserves_presentation_on_preparation_failure(
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "source");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             let placement = failed_start(
@@ -422,7 +419,7 @@ fn failed_retry_replaces_the_moved_tab_on_success_with_a_fresh_attempt() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "source");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             let config = SessionLaunchConfig::Local(LocalSessionConfig {
@@ -495,7 +492,7 @@ fn failed_retry_uses_current_saved_configuration_and_retains_deleted_sources() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "source");
-    let cx = session_focus_test_window(&mut cx, &app);
+    let cx = &mut session_focus_test_window(&mut cx, &app);
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             failed_start(app, "deleted", 1, None);
@@ -599,7 +596,7 @@ fn grouped_connection_failure_and_retry_fill_and_center_in_the_content_area() {
             .reserve_terminal_start_group(placement.request_sequence, group);
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         StartupWorkspaceHost { app: fixture_app }
     });
@@ -715,7 +712,7 @@ fn switching_tabs_moves_the_highlight_without_shifting_tab_bounds() {
             (tab, highlight)
         });
         let fixture_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
             cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
             StartupWorkspaceHost { app: fixture_app }
         });
@@ -800,7 +797,7 @@ fn failure_view_reconnect_button_retries_the_selected_request() {
         app.sync_component_theme(cx);
     });
     let fixture_app = app.clone();
-    let (_, cx) = cx.add_window_view(move |_, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
         cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
         FailureViewHost {
             app: fixture_app,
@@ -859,7 +856,7 @@ fn real_failed_tabs_drag_both_directions_cancel_and_never_detach() {
             .layout_key()
         });
         let fixture_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, cx| {
+        let (_, ref mut cx) = cx.add_window_view(move |_, cx| {
             cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
             FailureViewHost {
                 app: fixture_app,
@@ -910,8 +907,7 @@ fn real_failed_tabs_drag_both_directions_cancel_and_never_detach() {
         cx.simulate_mouse_up(end, MouseButton::Left, Default::default());
         cx.run_until_parked();
         // Releases outside a drop target are cleaned by the existing hover clock.
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(20));
+        cx.advance_clock(std::time::Duration::from_millis(20));
         cx.run_until_parked();
         app.update(cx, |app, _| {
             let expected: Vec<String> = match (failed_source, action) {

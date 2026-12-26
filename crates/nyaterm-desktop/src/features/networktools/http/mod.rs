@@ -309,8 +309,7 @@ mod tests {
             cx.run_until_parked();
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
-                cx.executor()
-                    .advance_clock(crate::features::networktools::PUMP_INTERVAL);
+                cx.advance_clock(crate::features::networktools::PUMP_INTERVAL);
                 cx.run_until_parked();
                 if cx.update_entity(&app, |app, _| !app.networktools.is_busy(KIND)) {
                     break;

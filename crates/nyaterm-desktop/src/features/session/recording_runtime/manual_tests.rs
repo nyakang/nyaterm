@@ -1,5 +1,6 @@
 use crate::features::NyaTermApp;
 use crate::features::test_support::app_with_visible_local_session;
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use nyaterm_core::test_support::TestTempDir;
 use nyaterm_core::{

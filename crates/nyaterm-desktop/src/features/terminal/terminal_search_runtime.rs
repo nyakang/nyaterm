@@ -1,3 +1,4 @@
+use crate::features::terminal::state::TerminalSearchMode;
 use crate::features::terminal::terminal_surface::{
     TerminalOverviewMarker, TerminalOverviewMarkerKind,
 };
@@ -9,6 +10,7 @@ use crate::models::{
 use crate::terminal::TerminalBufferMatch;
 use futures::StreamExt as _;
 use gpui::{Context, KeyDownEvent, Window};
+use nyaterm_terminal::command_blocks::CommandBlockId;
 use nyaterm_terminal::search::TerminalSearchSelection;
 use rust_i18n::t;
 use std::hash::{Hash, Hasher};
@@ -152,6 +154,8 @@ impl NyaTermApp {
             }
         }
         self.terminal.search.open = false;
+        self.terminal.search.mode = TerminalSearchMode::Buffer;
+        self.terminal.search.note_pattern = Ok(None);
         self.terminal.search.scope = None;
         self.terminal.search.active_index = 0;
         self.forget_text_inputs("terminal.search.");
@@ -190,6 +194,38 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn refresh_terminal_search_state(&mut self, cx: &mut Context<Self>) {
+        self.terminal.search.generation = self.terminal.search.generation.wrapping_add(1);
+        if self.terminal.search.mode == TerminalSearchMode::Notes {
+            let search = &mut self.terminal.search;
+            search.initial_anchor = None;
+            search.refresh_task = None;
+            search.note_pattern = nyaterm_core::document_edit::SearchOptions {
+                case_sensitive: search.case_sensitive,
+                whole_word: search.whole_word,
+                regex: search.regex,
+            }
+            .compile(&search.query)
+            .map_err(|_| ());
+            if let Some(session_id) = self.session.active_id_owned() {
+                self.terminal
+                    .view
+                    .frame_pipeline
+                    .cancel_find_search(session_id);
+            }
+            if let Ok(matches) = self.terminal_note_search_matches() {
+                self.terminal.search.active_index = self
+                    .terminal
+                    .search
+                    .active_index
+                    .min(matches.len().saturating_sub(1));
+                if let Some(&id) = matches.get(self.terminal.search.active_index) {
+                    self.reveal_terminal_note_block(id, cx);
+                }
+            }
+            self.notify_active_terminal_surface(cx);
+            cx.notify();
+            return;
+        }
         self.terminal.search.initial_anchor = self.session.active_id().and_then(|id| {
             if let Some((_, scope)) = self.terminal.search.scope.as_ref() {
                 let history = self.terminal.view.views.get(id)?.history_state();
@@ -211,7 +247,6 @@ impl NyaTermApp {
                 0,
             ))
         });
-        self.terminal.search.generation = self.terminal.search.generation.wrapping_add(1);
         self.terminal.search.full_search_ready_at = Instant::now() + Duration::from_millis(100);
         if self.terminal_search_key().is_none()
             && let Some(session_id) = self.session.active_id_owned()
@@ -246,6 +281,9 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn terminal_search_key(&self) -> Option<TerminalFrameSearchKey> {
+        if self.terminal.search.mode == TerminalSearchMode::Notes {
+            return None;
+        }
         let query = self.terminal.search.query.as_str();
         if query.is_empty() {
             return None;
@@ -264,6 +302,43 @@ impl NyaTermApp {
             limit: 1000,
             request_generation: self.terminal.search.generation,
         })
+    }
+
+    pub(super) fn terminal_note_search_matches(&self) -> Result<Vec<CommandBlockId>, ()> {
+        let Some(pattern) = self.terminal.search.note_pattern.as_ref().map_err(|_| ())? else {
+            return Ok(Vec::new());
+        };
+        let Some(view) = self
+            .session
+            .active_id()
+            .and_then(|id| self.terminal.view.views.get(id))
+        else {
+            return Ok(Vec::new());
+        };
+        if view.protocol_state.alternate_screen {
+            return Ok(Vec::new());
+        }
+        Ok(view.command_blocks.matching_notes(pattern).collect())
+    }
+
+    pub(super) fn toggle_terminal_note_search(&mut self, cx: &mut Context<Self>) {
+        let search = &mut self.terminal.search;
+        search.mode = match search.mode {
+            TerminalSearchMode::Buffer => TerminalSearchMode::Notes,
+            TerminalSearchMode::Notes => TerminalSearchMode::Buffer,
+        };
+        search.scope = None;
+        search.note_pattern = Ok(None);
+        search.active_index = 0;
+        let placeholder = if search.mode == TerminalSearchMode::Notes {
+            t!("terminalCtx.searchNotes")
+        } else {
+            t!("terminalCtx.find")
+        };
+        if let Some(input) = self.existing_text_input("terminal.search.query") {
+            input.update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+        }
+        self.refresh_terminal_search_state(cx);
     }
 
     pub(in crate::features) fn request_active_terminal_buffer_search(&mut self) -> bool {
@@ -581,6 +656,30 @@ impl NyaTermApp {
         hasher.finish()
     }
 
+    pub(in crate::features) fn terminal_search_hit_visible(&self, line: usize) -> bool {
+        let Some(view) = self
+            .session
+            .active_id()
+            .and_then(|id| self.terminal.view.views.get(id))
+        else {
+            return false;
+        };
+        let rows = view.viewport_rows_for_ui();
+        if let Some(snapshot) = &view.frame_snapshot {
+            if let Some(index) = &snapshot.display_rows {
+                let top = index.top(view.scroll_offset, rows);
+                return !index.hidden(line) && (top..top + rows).contains(&index.display_row(line));
+            }
+            if let Some(index) = &snapshot.logical_lines {
+                let (offset, max) = index.scroll_metrics(view.scroll_offset, rows);
+                let top = max.saturating_sub(offset);
+                return (top..top + rows).contains(&index.logical_row(line));
+            }
+        }
+        let bottom = view.total_rows_for_ui().saturating_sub(view.scroll_offset);
+        (bottom.saturating_sub(rows)..bottom).contains(&line)
+    }
+
     /// Ensure the absolute buffer line is visible by adjusting scroll_offset.
     pub(in crate::features) fn reveal_terminal_absolute_line(
         &mut self,
@@ -589,15 +688,13 @@ impl NyaTermApp {
     ) {
         if let Some(session_id) = self.session.active_id_owned() {
             let hidden = self.terminal.view.views.get(&session_id).and_then(|view| {
-                view.frame_snapshot
-                    .as_ref()?
-                    .command_blocks
-                    .iter()
-                    .find(|block| {
-                        block.output.contains(&abs_line)
-                            && view.command_blocks.collapsed.contains(&block.id)
-                    })
-                    .map(|block| block.id)
+                let snapshot = view.frame_snapshot.as_ref()?;
+                let blocks = &snapshot.command_blocks;
+                let i = blocks.partition_point(|block| block.rows.start <= abs_line);
+                let block = blocks.get(i.checked_sub(1)?)?;
+                (block.output.contains(&abs_line)
+                    && view.command_blocks.collapsed.contains(&block.id))
+                .then_some(block.id)
             });
             if let Some(id) = hidden {
                 self.terminal_command_block_action(
@@ -714,21 +811,23 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         self.terminal.search.initial_anchor = None;
-        let count = self.terminal_buffer_occurrence_ranges().len();
+        let note_matches = (self.terminal.search.mode == TerminalSearchMode::Notes)
+            .then(|| self.terminal_note_search_matches().unwrap_or_default());
+        let count = note_matches
+            .as_ref()
+            .map_or_else(|| self.terminal_buffer_occurrence_ranges().len(), Vec::len);
         if count == 0 {
             self.terminal.search.active_index = 0;
-            self.shell
-                .set_status("terminal search has no matches".to_string());
             self.notify_active_terminal_surface(cx);
             cx.notify();
             return;
         }
-        self.terminal.search.active_index =
-            terminal_search_next_index(self.terminal.search.active_index, direction, count);
-        if let Ok(matches) = self.terminal_buffer_matches()
-            && let Some(range) = self
-                .terminal_buffer_occurrence_ranges()
-                .get(self.terminal.search.active_index)
+        let index = terminal_search_next_index(self.terminal.search.active_index, direction, count);
+        self.terminal.search.active_index = index;
+        if let Some(notes) = note_matches {
+            self.reveal_terminal_note_block(notes[index], cx);
+        } else if let Ok(matches) = self.terminal_buffer_matches()
+            && let Some(range) = self.terminal_buffer_occurrence_ranges().get(index)
             && let Some(m) = matches.get(range.start)
         {
             self.reveal_terminal_absolute_line(m.line_index, cx);
@@ -743,6 +842,40 @@ impl NyaTermApp {
         );
         self.notify_active_terminal_surface(cx);
         cx.notify();
+    }
+
+    fn reveal_terminal_note_block(&mut self, id: CommandBlockId, cx: &mut Context<Self>) {
+        let Some(session_id) = self.session.active_id_owned() else {
+            return;
+        };
+        let line = {
+            let Some(view) = self.terminal.view.views.get_mut(&session_id) else {
+                return;
+            };
+            let line = view
+                .frame_snapshot
+                .as_ref()
+                .and_then(|snapshot| {
+                    snapshot
+                        .command_blocks
+                        .binary_search_by_key(&id, |block| block.id)
+                        .ok()
+                        .map(|index| {
+                            let source_start = snapshot
+                                .total_rows
+                                .saturating_sub(snapshot.display_offset)
+                                .saturating_sub(snapshot.row_count());
+                            source_start.saturating_add(snapshot.command_blocks[index].rows.start)
+                        })
+                })
+                .or_else(|| view.command_blocks.known_start(id));
+            let Some(line) = line else {
+                return;
+            };
+            view.command_blocks.selected = Some(id);
+            line
+        };
+        self.reveal_terminal_absolute_line(line, cx);
     }
 
     pub(in crate::features) fn handle_terminal_search_key_down(
@@ -860,6 +993,68 @@ mod tests {
     use crate::terminal::TerminalBufferMatch;
     use std::collections::HashMap;
 
+    #[gpui::test]
+    fn note_search_navigates_retained_commands_without_expanding_them(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::features::test_support::app_with_visible_local_session;
+        use crate::test_support::{TestAppCleanup, TestConfigDir};
+        use nyaterm_terminal::TerminalScreen;
+        use std::sync::Arc;
+
+        let dir = TestConfigDir::new("nyaterm-command-note-search");
+        let _cleanup = TestAppCleanup::new(cx);
+        cx.update(nyaterm_ui::init_components);
+        let app = app_with_visible_local_session(cx, dir.path(), "s1");
+        app.update(cx, |app, cx| {
+            let mut screen = TerminalScreen::new(80, 6);
+            let command = b"$ \x1b]133;B\x07run\r\n\x1b]133;C\x07one\r\ntwo\r\n\x1b]133;D;0\x07\x1b]133;A\x07";
+            screen.advance(command);
+            screen.advance(b"\r\n\r\n\r\n\r\n\r\n\r\n");
+            screen.advance(command);
+            screen.advance(b"$ ");
+            let blocks = screen.snapshot().command_blocks;
+            let (first, second) = (blocks[0].id, blocks[1].id);
+            screen.set_collapsed_commands([first, second].into());
+            let view = app.terminal.view.views.get_mut("s1").unwrap();
+            view.frame_snapshot = Some(Arc::new(screen.viewport_snapshot(0)));
+            view.command_blocks
+                .observe_snapshot(view.frame_snapshot.as_ref().unwrap());
+            view.command_blocks.collapsed = [first, second].into();
+            view.command_blocks.set_note(second, "Release 2");
+            view.command_blocks.set_note(first, "release release 1");
+            let max = view.scrollback_len_for_ui();
+            assert!(max > 0);
+            app.terminal.search.open = true;
+            app.terminal.search.query = "release".into();
+            app.toggle_terminal_note_search(cx);
+            assert!(app.terminal_search_key().is_none());
+            assert_eq!(app.terminal_note_search_matches().unwrap(), [first, second]);
+            assert_eq!(app.terminal.view.views["s1"].scroll_offset, max);
+            app.navigate_terminal_search(1, cx);
+            let view = &app.terminal.view.views["s1"];
+            assert_eq!(view.command_blocks.selected, Some(second));
+            assert_eq!(view.scroll_offset, 0);
+            assert_eq!(view.command_blocks.collapsed.len(), 2);
+            app.navigate_terminal_search(-1, cx);
+            assert_eq!(app.terminal.view.views["s1"].command_blocks.selected, Some(first));
+
+            app.terminal.search.whole_word = true;
+            app.terminal.search.case_sensitive = true;
+            app.apply_terminal_search_query("Release".into(), cx);
+            assert_eq!(app.terminal_note_search_matches().unwrap(), [second]);
+            app.apply_terminal_search_query("Rele".into(), cx);
+            assert!(app.terminal_note_search_matches().unwrap().is_empty());
+            app.terminal.search.regex = true;
+            app.apply_terminal_search_query("[".into(), cx);
+            assert!(app.terminal_note_search_matches().is_err());
+            app.apply_terminal_search_query("release.*1".into(), cx);
+            assert_eq!(app.terminal_note_search_matches().unwrap(), [first]);
+            app.toggle_terminal_note_search(cx);
+            assert_eq!(app.terminal_search_key().unwrap().query, "release.*1");
+        });
+    }
+
     #[test]
     fn terminal_search_keyboard_navigates_without_restarting_and_restores_focus() {
         use crate::features::{NyaTermApp, test_support::app_with_visible_local_session};
@@ -891,7 +1086,7 @@ mod tests {
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         cx.update(nyaterm_ui::init_components);
         let app = app_with_visible_local_session(&mut cx, root.path(), "s1");
-        let (_, window) = cx.add_window_view(|window, cx| {
+        let (_, ref mut window) = cx.add_window_view(|window, cx| {
             let content = cx.new(|_| FindWindow(app.clone()));
             nyaterm_ui::nya_root(content, window, cx)
         });

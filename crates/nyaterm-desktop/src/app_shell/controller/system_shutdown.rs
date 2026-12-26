@@ -97,6 +97,7 @@ impl DesktopController {
             return Vec::new();
         }
         self.process_quitting = true;
+        self.hide_for_process_quit(cx);
         self.system_shutdown.publish(true, cx);
         self.idle_lock.suspend();
         self.auto_sync.operations.pause_and_cancel();

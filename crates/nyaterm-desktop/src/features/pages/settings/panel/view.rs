@@ -76,7 +76,7 @@ impl Render for SettingsPanel {
         let chrome = snapshot.chrome;
 
         root.bg(chrome.surface)
-            .child(self.settings_layout(&snapshot, cx))
+            .child(self.settings_layout(&snapshot, self.quake_focus.is_focused(window), cx))
             .child(self.settings_action_footer(&snapshot, cx))
             .into_any_element()
     }
@@ -86,6 +86,7 @@ impl SettingsPanel {
     fn settings_layout(
         &mut self,
         snapshot: &SettingsSnapshot,
+        recording_quake: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let active_item_id = settings_tab_nav_id(snapshot.active_tab);
@@ -109,7 +110,7 @@ impl SettingsPanel {
                 self.search.results_scroll.clone(),
             )
         } else {
-            let content = self.settings_tab_content(snapshot, cx);
+            let content = self.settings_tab_content(snapshot, recording_quake, cx);
             (
                 active_item_id,
                 active_label,
@@ -220,10 +221,13 @@ impl SettingsPanel {
     pub(super) fn settings_tab_content(
         &mut self,
         snapshot: &SettingsSnapshot,
+        recording_quake: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match snapshot.active_tab {
-            SettingsTab::General => self.general_settings_section(cx).into_any_element(),
+            SettingsTab::General => self
+                .general_settings_section(recording_quake, cx)
+                .into_any_element(),
             SettingsTab::Appearance => self.appearance_settings_section(cx).into_any_element(),
             SettingsTab::Interaction => self.interaction_settings_section(cx).into_any_element(),
             SettingsTab::Keybindings => self.keybindings_settings_section(cx).into_any_element(),
