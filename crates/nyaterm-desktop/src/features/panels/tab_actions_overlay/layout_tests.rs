@@ -4,9 +4,12 @@ use gpui::{
     Bounds, Context, Entity, IntoElement, Pixels, Render, TestAppContext, VisualTestContext,
     Window, div, prelude::*, px, size,
 };
+use nyaterm_core::models::workspace_layout::BaseLayoutMode;
+use nyaterm_remote_desktop::{RdpBackend, RdpSessionConfig};
 use rust_i18n::t;
 
 use crate::features::{NyaTermApp, test_support::app_with_visible_local_session};
+use crate::models::SessionLaunchConfig;
 use crate::test_support::{TestAppCleanup, TestConfigDir};
 
 struct MenuHost(Entity<NyaTermApp>);
@@ -120,6 +123,89 @@ fn painted_line(
         (painted.size.width.as_f32() / scale, f32::from(full_width))
     });
     (row, painted_width, full_width)
+}
+
+fn rdp_fixture(app: &Entity<NyaTermApp>, cx: &mut VisualTestContext, layout: BaseLayoutMode) {
+    app.update(cx, |app, cx| {
+        let mut metadata = app.session.metadata("target").unwrap().clone();
+        metadata.launch_config = SessionLaunchConfig::Rdp(rdp_config().into());
+        metadata.ssh_config = None;
+        metadata.disconnected = true;
+        app.session
+            .register_session_metadata("target".into(), metadata);
+        app.remote_desktop.insert_disconnected("target".into());
+        app.set_workspace_layout_mode(layout, cx);
+        app.close_tab_actions(cx);
+    });
+}
+
+fn rdp_config() -> RdpSessionConfig {
+    RdpSessionConfig {
+        relay: None,
+        backend: RdpBackend::Builtin,
+        windows_authentication: None,
+        name: "RDP fixture".into(),
+        host: "127.0.0.1".into(),
+        port: 3389,
+        username: String::new(),
+        domain: String::new(),
+        password: None,
+        use_nla: false,
+        certificate_policy: Default::default(),
+        administrative_session: false,
+        display: Default::default(),
+        clipboard: Default::default(),
+        reconnect: Default::default(),
+        redirection: Default::default(),
+    }
+}
+
+#[test]
+fn compact_rdp_tab_menu_exposes_remote_desktop_actions() {
+    with_menu(
+        "compact_rdp_tab_menu_exposes_remote_desktop_actions",
+        "en",
+        720.,
+        |cx, app| {
+            rdp_fixture(app, cx, BaseLayoutMode::Compact);
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                app.update(cx, |app, cx| {
+                    app.open_tab_actions_at("target".into(), Some((718., 20.)), window, cx);
+                });
+                let _ = window.draw(cx);
+            });
+
+            assert!(cx.debug_bounds("tab-ctx-rdp-fullscreen").is_some());
+            assert!(cx.debug_bounds("tab-ctx-rdp-refit").is_some());
+            assert!(
+                cx.debug_bounds("tab-ctx-rdp-fullscreen").unwrap().origin.y
+                    < cx.debug_bounds("tab-ctx-close").unwrap().origin.y
+            );
+        },
+    );
+}
+
+#[test]
+fn separate_rdp_toolbar_does_not_duplicate_remote_desktop_actions_in_tab_menu() {
+    with_menu(
+        "separate_rdp_toolbar_does_not_duplicate_remote_desktop_actions_in_tab_menu",
+        "en",
+        720.,
+        |cx, app| {
+            rdp_fixture(app, cx, BaseLayoutMode::Standard);
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                app.update(cx, |app, cx| {
+                    app.open_tab_actions_at("target".into(), Some((718., 20.)), window, cx);
+                });
+                let _ = window.draw(cx);
+            });
+
+            assert!(cx.debug_bounds("tab-ctx-rdp-fullscreen").is_none());
+            assert!(cx.debug_bounds("tab-ctx-rdp-refit").is_none());
+        },
+    );
 }
 
 #[test]

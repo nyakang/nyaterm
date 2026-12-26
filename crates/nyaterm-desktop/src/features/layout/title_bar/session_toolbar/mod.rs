@@ -12,9 +12,35 @@ use crate::features::NyaTermApp;
 use crate::models::{HeaderStatusMode, SessionLaunchConfig, WorkspaceTabId};
 
 pub(crate) use policy::SessionToolbarAction;
-use policy::{SessionToolbarContext, ToolbarCapabilities};
+use policy::{RdpSessionActions, SessionToolbarContext, ToolbarCapabilities};
 
 impl NyaTermApp {
+    pub(in crate::features) fn rdp_session_actions(
+        &self,
+        session_id: &str,
+        pending: bool,
+    ) -> Option<RdpSessionActions> {
+        let metadata = self.session.metadata(session_id)?;
+        let SessionLaunchConfig::Rdp(config) = &metadata.launch_config else {
+            return None;
+        };
+        let state = self.remote_desktop.session_view_state(session_id);
+        let fullscreen_active = self.is_remote_desktop_fullscreen(session_id);
+        let fullscreen = Some(
+            fullscreen_active
+                || (self.remote_desktop_fullscreen_supported(session_id)
+                    && state == Some(RemoteDesktopViewState::Connected)
+                    && !pending),
+        );
+        let refit = matches!(config.session.display.mode, RdpDisplayMode::FitWindow)
+            .then(|| state == Some(RemoteDesktopViewState::Connected) && !pending);
+        Some(RdpSessionActions {
+            fullscreen,
+            fullscreen_active,
+            refit,
+        })
+    }
+
     /// Derive from the focused pane, never from the tab root or a cached toolbar owner.
     pub(in crate::features) fn session_toolbar_context(&self) -> SessionToolbarContext {
         let mut context = SessionToolbarContext {
@@ -60,23 +86,10 @@ impl NyaTermApp {
         context.capabilities.accelerators = host && !(local && cfg!(windows));
         context.capabilities.host_available = host && !metadata.disconnected && !pending;
         if matches!(metadata.launch_config, SessionLaunchConfig::Rdp(_)) {
-            let state = self.remote_desktop.session_view_state(id);
-            context.fullscreen_active = self.is_remote_desktop_fullscreen(id);
-            context.capabilities.fullscreen = Some(
-                context.fullscreen_active
-                    || (self.remote_desktop_fullscreen_supported(id)
-                        && state == Some(RemoteDesktopViewState::Connected)
-                        && !pending),
-            );
-            // A manual refit only makes sense when the desktop is negotiated to
-            // follow the panel; fixed-size sessions hide the action entirely.
-            if matches!(
-                &metadata.launch_config,
-                SessionLaunchConfig::Rdp(config)
-                    if config.session.display.mode == RdpDisplayMode::FitWindow
-            ) {
-                context.capabilities.refit =
-                    Some(state == Some(RemoteDesktopViewState::Connected) && !pending);
+            if let Some(actions) = self.rdp_session_actions(id, pending) {
+                context.fullscreen_active = actions.fullscreen_active;
+                context.capabilities.fullscreen = actions.fullscreen;
+                context.capabilities.refit = actions.refit;
             }
         }
         context
