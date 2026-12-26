@@ -1,5 +1,6 @@
 use rust_i18n::t;
 
+use crate::app_shell::idle_lock::ScreenLockReason;
 use crate::window_chrome::WindowChrome;
 use gpui::{
     Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, SharedString, Window,
@@ -8,14 +9,20 @@ use gpui::{
 use nyaterm_ui::window_chrome::title_drag_region;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaInput};
 
+use crate::features::NyaTermApp;
 use crate::features::view_widgets::{nyaterm_app_icon, window_control_button};
-use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 
 const LOCK_SCREEN_TITLE_BAR_HEIGHT: f32 = 40.;
-const LOCK_SCREEN_FORM_WIDTH: f32 = 320.;
-const LOCK_SCREEN_CARD_PADDING: f32 = 24.;
-const LOCK_SCREEN_CARD_WIDTH: f32 = LOCK_SCREEN_FORM_WIDTH + LOCK_SCREEN_CARD_PADDING * 2.;
+const LOCK_SCREEN_FORM_WIDTH: f32 = 324.;
+const LOCK_SCREEN_CARD_PADDING_X: f32 = 28.;
+const LOCK_SCREEN_CARD_PADDING_TOP: f32 = 32.;
+const LOCK_SCREEN_CARD_PADDING_BOTTOM: f32 = 28.;
+const LOCK_SCREEN_CARD_WIDTH: f32 = LOCK_SCREEN_FORM_WIDTH + LOCK_SCREEN_CARD_PADDING_X * 2.;
 const LOCK_SCREEN_CONTROL_HEIGHT: f32 = 44.;
+const LOCK_SCREEN_SECTION_GAP: f32 = 28.;
+const LOCK_SCREEN_STATUS_GAP: f32 = 2.;
+const LOCK_SCREEN_ICON_SIZE: f32 = 64.;
+const LOCK_SCREEN_ICON_RADIUS: f32 = LOCK_SCREEN_ICON_SIZE * 0.1875;
 
 impl NyaTermApp {
     pub(in crate::features) fn lock_screen_overlay(
@@ -32,39 +39,36 @@ impl NyaTermApp {
         let on_primary_text = palette.lock_screen_on_primary();
         let chrome_palette = palette.lock_screen_chrome_palette();
         let chrome = WindowChrome::main(window);
+        let has_master_password = self.settings.summary().has_master_password;
         let unlock_busy = self.security.screen_lock_unlock_busy();
         let password_draft = self.security.screen_lock_password_draft().to_string();
-        let password_input = self.text_input(
-            "lock-screen.password",
-            &password_draft,
-            TextInputSetup {
-                placeholder: t!("settings.masterPassword").into(),
-                ..TextInputSetup::masked()
-            },
-            cx,
-        );
+        let password_empty = has_master_password && password_draft.is_empty();
+        let unlock_disabled = unlock_busy || password_empty;
+        let password_input = self.lock_password_input(&password_draft, cx);
         password_input.update(cx, |input, cx| {
-            input.set_placeholder(t!("settings.masterPassword"), cx);
+            input.set_placeholder(t!("lockScreen.passwordPlaceholder"), cx);
             input.set_disabled(unlock_busy, cx);
         });
         let password_focus = password_input.read(cx).focus_handle();
-        let password_focused = password_focus.is_focused(window)
-            || password_input
-                .read(cx)
-                .component_focus_handle(cx)
-                .is_focused(window);
-        let overlay_focus = if self.settings.summary().has_master_password {
-            password_focus.clone()
+        let password_target_focus = password_input.read(cx).component_focus_handle(cx);
+        let password_focused =
+            password_focus.is_focused(window) || password_target_focus.is_focused(window);
+        let overlay_focus = if has_master_password {
+            password_target_focus.clone()
         } else {
             self.security.screen_lock_focus().clone()
         };
-        let lock_status = if self.security.screen_lock_status().trim().is_empty()
-            && !self.settings.summary().has_master_password
-        {
-            t!("settings.masterPasswordRequired").to_string()
-        } else {
-            self.security.screen_lock_status().to_string()
+        let reason_message = match self.security.screen_lock_reason() {
+            ScreenLockReason::Idle => t!("lockScreen.message"),
+            ScreenLockReason::Manual => t!("lockScreen.manualMessage"),
+            ScreenLockReason::Startup => t!("lockScreen.startupMessage"),
         };
+        let lock_status =
+            if self.security.screen_lock_status().trim().is_empty() && !has_master_password {
+                t!("settings.masterPasswordRequired").to_string()
+            } else {
+                self.security.screen_lock_status().to_string()
+            };
         let status_is_error = lock_status == t!("lockScreen.wrongPassword")
             || lock_status.starts_with(t!("lockScreen.unlockFailed").as_ref());
 
@@ -72,7 +76,7 @@ impl NyaTermApp {
             .w_full()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap(px(LOCK_SCREEN_STATUS_GAP))
             .child(
                 div()
                     .id("lock-password-input")
@@ -98,7 +102,7 @@ impl NyaTermApp {
                     .cursor_text()
                     .on_click(move |_, window, cx| {
                         if !unlock_busy {
-                            window.focus(&password_focus, cx);
+                            window.focus(&password_target_focus, cx);
                         }
                     })
                     .child(
@@ -110,13 +114,15 @@ impl NyaTermApp {
                             .child(NyaInput::new(&password_input)),
                     ),
             )
-            // Reserve one line so rejection does not shift the form.
+            // Reserve one compact status line so rejection does not shift the
+            // form while keeping input and submit tighter than section gaps.
             .child(
                 div()
                     .debug_selector(|| "lock-screen-status".to_string())
-                    .min_h(px(18.))
-                    .line_height(gpui::rems(1.125))
-                    .text_xs()
+                    .min_h(nyaterm_ui::typography::UI_MICRO_LINE)
+                    .line_height(nyaterm_ui::typography::UI_MICRO_LINE)
+                    .px(px(2.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(if status_is_error {
                         danger_text
                     } else {
@@ -128,18 +134,21 @@ impl NyaTermApp {
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(2.))
-            .when(self.settings.summary().has_master_password, |this| {
-                this.child(password_field)
+            .when(has_master_password, |this| {
+                this.gap(px(LOCK_SCREEN_STATUS_GAP)).child(password_field)
             })
-            .when(!self.settings.summary().has_master_password, |this| {
-                this.child(
-                    div()
-                        .text_center()
-                        .text_xs()
-                        .text_color(rgb(muted_text))
-                        .child(lock_status),
-                )
+            .when(!has_master_password, |this| {
+                this.gap_3().when(!lock_status.trim().is_empty(), |this| {
+                    this.child(
+                        div()
+                            .debug_selector(|| "lock-screen-status".to_string())
+                            .text_center()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                            .line_height(nyaterm_ui::typography::UI_CAPTION_LINE)
+                            .text_color(rgb(muted_text))
+                            .child(lock_status),
+                    )
+                })
             })
             .child(
                 div()
@@ -158,14 +167,16 @@ impl NyaTermApp {
                         .variant(NyaButtonVariant::Primary)
                         .full_width()
                         .height(px(LOCK_SCREEN_CONTROL_HEIGHT))
-                        .text_color(rgb(on_primary_text))
+                        .when(!password_empty, |button| {
+                            button.text_color(rgb(on_primary_text))
+                        })
                         .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                         .font_weight(FontWeight(600.))
                         .when(unlock_busy, |button| {
                             button.icon("icons/conn/spinner-arc.svg")
                         })
                         .loading(unlock_busy)
-                        .disabled(unlock_busy)
+                        .disabled(unlock_disabled)
                         .on_click(cx.listener(|this, _, _, cx| this.submit_lock_unlock(cx))),
                     ),
             );
@@ -202,8 +213,8 @@ impl NyaTermApp {
             .on_mouse_up(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_mouse_move(|_, _, cx| cx.stop_propagation())
             .on_click(move |_, window, cx| window.focus(&overlay_focus, cx))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                if this.handle_lock_key_down(event, cx) {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.handle_lock_key_down(event, window, cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -278,10 +289,13 @@ impl NyaTermApp {
                     .child(
                         div()
                             .id("lock-screen-card")
+                            .debug_selector(|| "lock-screen-card".to_string())
                             .w(px(LOCK_SCREEN_CARD_WIDTH))
                             .max_w_full()
-                            .p(px(LOCK_SCREEN_CARD_PADDING))
-                            .rounded_lg()
+                            .pt(px(LOCK_SCREEN_CARD_PADDING_TOP))
+                            .px(px(LOCK_SCREEN_CARD_PADDING_X))
+                            .pb(px(LOCK_SCREEN_CARD_PADDING_BOTTOM))
+                            .rounded_xl()
                             .border_1()
                             .border_color(rgb(palette.border))
                             .bg(rgb(card))
@@ -294,76 +308,89 @@ impl NyaTermApp {
                                     .flex()
                                     .flex_col()
                                     .items_center()
-                                    .gap_6()
+                                    .gap(px(LOCK_SCREEN_SECTION_GAP))
                                     .on_click(|_, _, cx| cx.stop_propagation())
                                     .child(
                                         div()
-                                            .relative()
-                                            .child(
-                                                div()
-                                                    .size(px(72.))
-                                                    .rounded_lg()
-                                                    .shadow_lg()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .child(nyaterm_app_icon(
-                                                        palette,
-                                                        &self.settings.summary().app_icon_color,
-                                                        72.,
-                                                    )),
-                                            )
-                                            .child(
-                                                div()
-                                                    .absolute()
-                                                    .right(px(-4.))
-                                                    .bottom(px(-4.))
-                                                    .size(px(24.))
-                                                    .rounded_full()
-                                                    .border_2()
-                                                    .border_color(rgb(card))
-                                                    .bg(rgb(palette.surface))
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .child(
-                                                        svg()
-                                                            .size(px(14.))
-                                                            .path("icons/lock.svg")
-                                                            .text_color(rgb(palette.text)),
-                                                    ),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
+                                            .debug_selector(|| "lock-screen-header".to_string())
                                             .w_full()
                                             .flex()
                                             .flex_col()
-                                            .gap_2()
-                                            .text_center()
+                                            .items_center()
+                                            .gap_4()
                                             .child(
                                                 div()
-                                                    .text_size(
-                                                        nyaterm_ui::typography::UI_PAGE_TITLE_REMS,
+                                                    .relative()
+                                                    .child(
+                                                        div()
+                                                            .size(px(LOCK_SCREEN_ICON_SIZE))
+                                                            .rounded(px(LOCK_SCREEN_ICON_RADIUS))
+                                                            .shadow_md()
+                                                            .flex()
+                                                            .items_center()
+                                                            .justify_center()
+                                                            .child(nyaterm_app_icon(
+                                                                palette,
+                                                                &self
+                                                                    .settings
+                                                                    .summary()
+                                                                    .app_icon_color,
+                                                                LOCK_SCREEN_ICON_SIZE,
+                                                            )),
                                                     )
-                                                    .font_weight(FontWeight(600.))
-                                                    .text_color(rgb(palette.text))
-                                                    .child(t!("lockScreen.title")),
+                                                    .child(
+                                                        div()
+                                                            .absolute()
+                                                            .right(px(-4.))
+                                                            .bottom(px(-4.))
+                                                            .size(px(24.))
+                                                            .rounded_full()
+                                                            .border_2()
+                                                            .border_color(rgb(card))
+                                                            .bg(rgb(palette.surface))
+                                                            .flex()
+                                                            .items_center()
+                                                            .justify_center()
+                                                            .child(
+                                                                svg()
+                                                                    .size(px(13.))
+                                                                    .path("icons/lock.svg")
+                                                                    .text_color(rgb(palette.text)),
+                                                            ),
+                                                    ),
                                             )
-                                            .when(self.security.screen_lock_is_idle(), |this| {
-                                                this.child(
-                                                    div()
-                                                        .debug_selector(|| {
-                                                            "lock-screen-idle-message".to_string()
-                                                        })
-                                                        .text_size(
-                                                            nyaterm_ui::typography::UI_BODY_REMS,
-                                                        )
-                                                        .line_height(gpui::rems(1.25))
-                                                        .text_color(rgb(muted_text))
-                                                        .child(t!("lockScreen.message")),
-                                                )
-                                            }),
+                                            .child(
+                                                div()
+                                                    .w_full()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .gap_1_5()
+                                                    .text_center()
+                                                    .child(
+                                                        div()
+                                                            .text_size(
+                                                                nyaterm_ui::typography::UI_PAGE_TITLE_REMS,
+                                                            )
+                                                            .font_weight(FontWeight(600.))
+                                                            .text_color(rgb(palette.text))
+                                                            .child(t!("lockScreen.title")),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .debug_selector(|| {
+                                                                "lock-screen-reason-message"
+                                                                    .to_string()
+                                                            })
+                                                            .text_size(
+                                                                nyaterm_ui::typography::UI_COMPACT_REMS,
+                                                            )
+                                                            .line_height(
+                                                                nyaterm_ui::typography::UI_READING_LINE,
+                                                            )
+                                                            .text_color(rgb(muted_text))
+                                                            .child(reason_message),
+                                                    ),
+                                            ),
                                     )
                                     .child(unlock_form),
                             ),
@@ -386,10 +413,12 @@ mod tests {
     use nyaterm_core::{AppRuntime, RuntimeMode, test_support::TestTempDir};
     use nyaterm_ui::nya_root;
 
+    use crate::app_shell::idle_lock::ScreenLockReason;
     use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
     use crate::features::NyaTermApp;
-    use crate::features::text_inputs::TextInputSetup;
     use crate::features::view_widgets::modal_overlay_layer;
+
+    use super::LOCK_SCREEN_SECTION_GAP;
 
     struct LockScreenFixture {
         app: Entity<NyaTermApp>,
@@ -507,12 +536,37 @@ mod tests {
         });
         let cx: &mut VisualTestContext = cx;
         draw(cx);
+        let header_bounds = cx.debug_bounds("lock-screen-header").unwrap();
         let input_bounds = cx.debug_bounds("lock-password-input").unwrap();
         let button_bounds = cx.debug_bounds("lock-screen-unlock").unwrap();
+        let reason_bounds = cx.debug_bounds("lock-screen-reason-message").unwrap();
+        assert!(reason_bounds.size.height > px(0.));
         assert_eq!(input_bounds.size, button_bounds.size);
         assert_eq!(input_bounds.origin.x, button_bounds.origin.x);
-        assert_eq!(button_bounds.origin.y - input_bounds.bottom(), px(24.));
-        assert!(cx.debug_bounds("lock-screen-idle-message").is_none());
+        let section_gap = input_bounds.origin.y - header_bounds.bottom();
+        let form_gap = button_bounds.origin.y - input_bounds.bottom();
+        assert_eq!(section_gap, px(LOCK_SCREEN_SECTION_GAP));
+        assert!(
+            form_gap < section_gap,
+            "input and submit must stay grouped tighter than the header section gap"
+        );
+
+        // Empty password disables unlock submission from both button clicks and Enter.
+        cx.simulate_click(button_bounds.center(), Modifiers::default());
+        draw(cx);
+        assert!(!app.read_with(cx, |app, _| app.security.screen_lock_unlock_busy()));
+        cx.update(|window, cx| {
+            let input = app
+                .read(cx)
+                .existing_text_input("lock-screen.password")
+                .unwrap();
+            window.focus(&input.read(cx).component_focus_handle(cx), cx);
+        });
+        draw(cx);
+        cx.simulate_keystrokes("enter");
+        draw(cx);
+        assert!(!app.read_with(cx, |app, _| app.security.screen_lock_unlock_busy()));
+        assert!(app.read_with(cx, |app, _| app.security.screen_lock_status().is_empty()));
 
         let assert_input_border = |cx: &mut VisualTestContext, color| {
             cx.update(|window, _| {
@@ -528,6 +582,8 @@ mod tests {
             });
         };
         let palette = app.read_with(cx, |app, _| app.theme_palette());
+        cx.update(|window, cx| window.blur(cx));
+        draw(cx);
         assert_input_border(cx, palette.border);
         cx.simulate_click(input_bounds.center(), Modifiers::default());
         draw(cx);
@@ -543,22 +599,33 @@ mod tests {
         draw(cx);
         assert_input_border(cx, palette.border);
 
+        // Unmasking the password and blurring (as when clicking Unlock) must
+        // re-mask and re-focus the field on rejection without shifting bounds.
         let input = app.update(cx, |app, cx| {
             app.security
                 .set_screen_lock_password_draft("draft".to_string(), String::new());
-            app.text_input("lock-screen.password", "", TextInputSetup::masked(), cx)
+            app.lock_password_input("", cx)
         });
-        input.update(cx, |input, cx| input.set_content_silent("draft", cx));
+        input.update(cx, |input, cx| {
+            input.set_content_silent("draft", cx);
+            input.set_masked(false, cx);
+        });
         draw(cx);
+        assert!(!input.read_with(cx, |input, _| input.is_masked()));
         app.update(cx, |app, cx| {
             app.security.clear_screen_lock_password_with_status(
                 rust_i18n::t!("lockScreen.wrongPassword").to_string(),
             );
             app.clear_lock_password_input(cx);
+            app.request_lock_password_focus(cx);
             cx.notify();
         });
         draw(cx);
         assert!(input.read_with(cx, |input, cx| input.value(cx)).is_empty());
+        assert!(input.read_with(cx, |input, _| input.is_masked()));
+        cx.update(|window, cx| {
+            assert!(input.read(cx).component_focus_handle(cx).is_focused(window));
+        });
         assert!(app.read_with(cx, |app, _| {
             app.security.screen_lock_status() == rust_i18n::t!("lockScreen.wrongPassword")
         }));
@@ -573,6 +640,8 @@ mod tests {
         );
 
         let request_id = app.update(cx, |app, cx| {
+            app.security
+                .set_screen_lock_password_draft("retry".to_string(), String::new());
             let (request_id, _) = app.security.begin_screen_lock_unlock().unwrap();
             cx.notify();
             request_id
@@ -595,11 +664,26 @@ mod tests {
             app.security.finish_screen_lock_unlock(request_id)
         }));
 
-        app.update(cx, |app, cx| {
-            app.security.activate_idle_screen_lock();
-            cx.notify();
-        });
-        draw(cx);
-        assert!(cx.debug_bounds("lock-screen-idle-message").is_some());
+        for reason in [
+            ScreenLockReason::Idle,
+            ScreenLockReason::Startup,
+            ScreenLockReason::Manual,
+        ] {
+            app.update(cx, |app, cx| {
+                app.security
+                    .activate_screen_lock_for_reason(reason, String::new());
+                cx.notify();
+            });
+            draw(cx);
+            assert!(cx.debug_bounds("lock-screen-reason-message").is_some());
+            assert_eq!(
+                cx.debug_bounds("lock-password-input").unwrap(),
+                input_bounds
+            );
+            assert_eq!(
+                cx.debug_bounds("lock-screen-unlock").unwrap(),
+                button_bounds
+            );
+        }
     }
 }

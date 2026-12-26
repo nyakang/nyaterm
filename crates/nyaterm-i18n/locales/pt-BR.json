@@ -2348,8 +2348,10 @@
     "errorSend": "Falha no envio: %{error}"
   },
   "lockScreen": {
-    "message": "Bloqueado por inatividade",
-    "passwordPlaceholder": "Desbloquear senha",
+    "manualMessage": "Espaço de trabalho oculto e bloqueado. As sessões em segundo plano permanecem ativas.",
+    "message": "Bloqueado por inatividade. As sessões em segundo plano permanecem ativas.",
+    "passwordPlaceholder": "Digite a senha mestra",
+    "startupMessage": "Bloqueado na inicialização. Desbloqueie para abrir seu espaço de trabalho.",
     "title": "Bloqueado",
     "unlock": "Desbloquear",
     "unlocking": "Desbloqueando…",

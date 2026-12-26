@@ -2348,8 +2348,10 @@
     "errorSend": "Échec de l'envoi : %{error}"
   },
   "lockScreen": {
-    "message": "Verrouillé pour cause d'inactivité",
-    "passwordPlaceholder": "Mot de passe de déverrouillage",
+    "manualMessage": "Espace de travail masqué et verrouillé. Les sessions en arrière-plan restent actives.",
+    "message": "Verrouillé pour cause d'inactivité. Les sessions en arrière-plan restent actives.",
+    "passwordPlaceholder": "Saisissez le mot de passe maître",
+    "startupMessage": "Verrouillé au démarrage. Déverrouillez pour ouvrir votre espace de travail.",
     "title": "Verrouillé",
     "unlock": "Déverrouiller",
     "unlocking": "Déverrouillage…",
