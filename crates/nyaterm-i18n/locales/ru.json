@@ -1305,6 +1305,7 @@
     "serialFlowControlNone": "Нет",
     "serialFlowControlSoftware": "Программное (XON/XOFF)",
     "serialFlowControlHardware": "Аппаратное (RTS/CTS)",
+    "serialDisableRawColors": "Отключить исходные цвета последовательного порта",
     "tags": "Метки",
     "newTag": "Новая метка",
     "tagsPlaceholder": "Введите метку и нажмите Enter",

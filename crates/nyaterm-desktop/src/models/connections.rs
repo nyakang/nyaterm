@@ -480,6 +480,8 @@ pub(crate) struct ConnectionEditorState {
     pub(crate) parity: String,
     pub(crate) flow_control: nyaterm_core::models::connection::SerialFlowControl,
     pub(crate) stop_bits: String,
+    /// Hide remote ANSI colors and inverse video for serial sessions.
+    pub(crate) disable_raw_colors: bool,
     pub(crate) raw_tcp_cli: bool,
     pub(crate) telnet_enter_mode: String,
     pub(crate) local_echo: bool,

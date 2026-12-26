@@ -74,6 +74,7 @@ const SAMPLE_JSON: &str = r#"
       "data_bits": 8,
       "parity": "none",
       "stop_bits": "1",
+      "disable_raw_colors": true,
       "backspace_mode": "ctrl_h"
     },
     {
@@ -615,6 +616,13 @@ fn nyaterm_json_sample_import_prepares_supported_shapes() {
     assert_eq!(key_auth.mode, "key");
     assert!(key_auth.key_id.is_some());
 
+    assert!(matches!(
+        &prepared.connections[4].config,
+        ConnectionType::Serial {
+            disable_raw_colors: true,
+            ..
+        }
+    ));
     let local_config = &prepared.connections[5].config;
     assert!(matches!(
         local_config,

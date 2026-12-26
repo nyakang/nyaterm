@@ -1304,6 +1304,7 @@
     "serialFlowControlNone": "None",
     "serialFlowControlSoftware": "Software (XON/XOFF)",
     "serialFlowControlHardware": "Hardware (RTS/CTS)",
+    "serialDisableRawColors": "Désactiver les couleurs brutes du port série",
     "tags": "Étiquettes",
     "newTag": "Nouvelle étiquette",
     "tagsPlaceholder": "Saisissez une étiquette et appuyez sur Entrée pour l'ajouter",

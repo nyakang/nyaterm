@@ -168,6 +168,19 @@ fn connection_editor_saves_telnet_username_password_and_encoding() {
         Some("secret")
     );
 }
+#[test]
+fn serial_editor_preserves_the_raw_color_switch() {
+    let original: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id":"serial", "name":"Board", "type":"serial", "port_name":"COM7"
+    }))
+    .unwrap();
+    let mut editor = connection_editor_from_saved(original, false);
+    assert!(!editor.disable_raw_colors);
+    editor.disable_raw_colors = true;
+    let saved = build_saved_connection_from_editor(&editor).unwrap();
+    assert!(connection_editor_from_saved(saved, false).disable_raw_colors);
+}
+
 /// A serial connection may defer its device to connect time, and only then
 /// may the saved port be empty.
 #[test]

@@ -65,6 +65,7 @@ pub(super) fn restore(editor: &mut ConnectionEditorState, config: ConnectionType
             connect_prompt,
             backspace_mode,
             encoding,
+            disable_raw_colors,
             ..
         } => {
             editor.serial_port = port_name;
@@ -77,6 +78,7 @@ pub(super) fn restore(editor: &mut ConnectionEditorState, config: ConnectionType
             editor.stop_bits = stop_bits;
             editor.backspace_mode = backspace_mode;
             editor.encoding = encoding_to_editor_value(&encoding);
+            editor.disable_raw_colors = disable_raw_colors;
         }
         _ => unreachable!("conversion dispatcher selects the protocol"),
     }
@@ -195,6 +197,7 @@ pub(super) fn build(
                 .persistence_id()
                 .to_string(),
                 encoding: editor_encoding_to_saved(&editor.encoding),
+                disable_raw_colors: editor.disable_raw_colors,
             }
         }
         _ => unreachable!("conversion dispatcher selects the protocol"),

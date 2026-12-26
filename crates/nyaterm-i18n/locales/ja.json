@@ -1304,6 +1304,7 @@
     "serialFlowControlNone": "None",
     "serialFlowControlSoftware": "Software (XON/XOFF)",
     "serialFlowControlHardware": "Hardware (RTS/CTS)",
+    "serialDisableRawColors": "シリアルの元の色を無効化",
     "tags": "タグ",
     "newTag": "新しいタグ",
     "tagsPlaceholder": "タグを入力し、Enter キーで追加",
