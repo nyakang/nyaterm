@@ -303,6 +303,17 @@ impl AndroidSessionConfig {
 }
 
 impl SessionLaunchConfig {
+    pub(crate) fn post_login(&self) -> Option<&nyaterm_core::ConnectionPostLogin> {
+        match self {
+            Self::Mosh(config) => config.ssh.post_login.as_ref(),
+            Self::Et(config) => config.ssh.post_login.as_ref(),
+            Self::Local(config) => config.post_login.as_ref(),
+            Self::Ssh(config) => config.post_login.as_ref(),
+            Self::Sftp(_) => None,
+            _ => None,
+        }
+    }
+
     /// Session kind produced by this launch configuration.
     pub(crate) fn session_kind(&self) -> SessionKind {
         match self {

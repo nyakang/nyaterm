@@ -217,6 +217,9 @@ impl ConnectionEditorValidationError {
             ConnectionEditorValidationError::PostLoginDelayInvalid => {
                 ConnectionEditorField::PostLoginDelay
             }
+            ConnectionEditorValidationError::PostLoginRulesInvalid => {
+                ConnectionEditorField::PostLoginCommand
+            }
             ConnectionEditorValidationError::SftpShellDetectionTimeoutInvalid => {
                 ConnectionEditorField::SftpShellDetectionTimeout
             }
@@ -342,6 +345,11 @@ mod tests {
                 ConnectionEditorValidationError::PostLoginDelayInvalid,
                 ConnectionEditorSection::PostLogin,
                 ConnectionEditorField::PostLoginDelay,
+            ),
+            (
+                ConnectionEditorValidationError::PostLoginRulesInvalid,
+                ConnectionEditorSection::PostLogin,
+                ConnectionEditorField::PostLoginCommand,
             ),
             (
                 ConnectionEditorValidationError::SftpShellDetectionTimeoutInvalid,

@@ -67,6 +67,8 @@ pub(in crate::features) struct ConnectionEditorFields {
     selects: HashMap<ConnectionEditorSelect, Entity<NyaSelectState>>,
     forwarding_endpoint_selects: HashMap<usize, Entity<NyaSelectState>>,
     forwarding_endpoint_fields: HashMap<(usize, ConnectionEditorField), Entity<NyaInputState>>,
+    post_login_fields: HashMap<String, Entity<NyaInputState>>,
+    post_login_selects: HashMap<String, Entity<NyaSelectState>>,
 }
 
 impl ConnectionEditorFields {
@@ -77,6 +79,8 @@ impl ConnectionEditorFields {
         selects: HashMap<ConnectionEditorSelect, Entity<NyaSelectState>>,
         forwarding_endpoint_selects: HashMap<usize, Entity<NyaSelectState>>,
         forwarding_endpoint_fields: HashMap<(usize, ConnectionEditorField), Entity<NyaInputState>>,
+        post_login_fields: HashMap<String, Entity<NyaInputState>>,
+        post_login_selects: HashMap<String, Entity<NyaSelectState>>,
     ) -> Self {
         Self {
             control_height: metrics.form_control_height(),
@@ -89,6 +93,8 @@ impl ConnectionEditorFields {
             selects,
             forwarding_endpoint_selects,
             forwarding_endpoint_fields,
+            post_login_fields,
+            post_login_selects,
         }
     }
 
@@ -126,6 +132,14 @@ impl ConnectionEditorFields {
             .get(&(index, field))
             .cloned()
             .expect("forwarding endpoint field registered before rendering")
+    }
+
+    pub(super) fn post_login_field(&self, key: &str) -> Option<Entity<NyaInputState>> {
+        self.post_login_fields.get(key).cloned()
+    }
+
+    pub(super) fn post_login_select(&self, key: &str) -> Option<Entity<NyaSelectState>> {
+        self.post_login_selects.get(key).cloned()
     }
 }
 

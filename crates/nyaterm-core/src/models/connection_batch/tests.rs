@@ -43,6 +43,8 @@ fn ssh_connection() -> SavedConnection {
             enabled: true,
             command: "uptime".to_string(),
             delay_ms: 1000,
+            interactive_enabled: false,
+            steps: Vec::new(),
         }),
         recording: None,
         ssh_algorithms: Some(SshAlgorithmPreferences {

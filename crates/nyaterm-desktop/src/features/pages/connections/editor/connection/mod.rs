@@ -688,6 +688,68 @@ impl NyaTermApp {
                 (index, select)
             })
             .collect();
+        let mut post_login_selects = HashMap::new();
+        for (step_index, step) in editor.post_login_steps.iter().enumerate() {
+            for (candidate_index, candidate) in step.candidates.iter().enumerate() {
+                let key =
+                    format!("post-login-step-{step_index}-candidate-{candidate_index}-credential");
+                let (options, selected) = match &candidate.send {
+                    nyaterm_core::PostLoginSend::Password {
+                        credential_id,
+                        account_id,
+                    } => {
+                        let options = self
+                            .security
+                            .credentials()
+                            .iter()
+                            .flat_map(|entry| entry.prompt_candidates(self.security.passwords()))
+                            .map(|entry| {
+                                NyaSelectOption::new(
+                                    format!(
+                                        "password:{}|{}",
+                                        entry.id,
+                                        entry.account_id.clone().unwrap_or_default()
+                                    ),
+                                    if entry.username.is_empty() {
+                                        entry.name.clone()
+                                    } else {
+                                        format!("{} ({})", entry.name, entry.username)
+                                    },
+                                )
+                            })
+                            .collect::<Vec<_>>();
+                        let selected = account_id
+                            .as_ref()
+                            .map(|id| format!("password:{credential_id}|{id}"))
+                            .or_else(|| Some(format!("password:{credential_id}|")));
+                        (options, selected)
+                    }
+                    nyaterm_core::PostLoginSend::Otp { otp_id } => {
+                        let options = self
+                            .security
+                            .otp_entries()
+                            .iter()
+                            .map(|entry| {
+                                NyaSelectOption::new(
+                                    format!("otp:{}", entry.id),
+                                    if entry.username.is_empty() {
+                                        entry.issuer.clone()
+                                    } else {
+                                        format!("{} ({})", entry.issuer, entry.username)
+                                    },
+                                )
+                            })
+                            .collect::<Vec<_>>();
+                        (options, Some(format!("otp:{otp_id}")))
+                    }
+                    nyaterm_core::PostLoginSend::Literal(_) => (Vec::new(), None),
+                };
+                if !options.is_empty() {
+                    let select = self.select_entity(key.clone(), options, selected, false, cx);
+                    post_login_selects.insert(key, select);
+                }
+            }
+        }
         let forwarding_endpoint_fields = self
             .connection_state
             .editor_forwarding_endpoint_fields()
@@ -699,6 +761,8 @@ impl NyaTermApp {
             selects,
             forwarding_endpoint_selects,
             forwarding_endpoint_fields,
+            self.connection_state.editor_post_login_fields().clone(),
+            post_login_selects,
         );
         let targets = self
             .connection_state

@@ -356,6 +356,24 @@ impl NyaTermApp {
             return;
         }
 
+        if let Some(rest) = id.strip_prefix("connection-editor-post-login-step-") {
+            let mut parts = rest.split('-');
+            if let (Ok(step_index), Some("candidate"), Ok(candidate_index), Some("credential")) = (
+                parts.next().unwrap_or_default().parse::<usize>(),
+                parts.next(),
+                parts.next().unwrap_or_default().parse::<usize>(),
+                parts.next(),
+            ) {
+                self.set_connection_editor_post_login_credential(
+                    step_index,
+                    candidate_index,
+                    value,
+                    cx,
+                );
+            }
+            return;
+        }
+
         if let Some(index) = id
             .strip_prefix("connection-editor-ssh-agent-forwarding-endpoint-")
             .and_then(|index| index.parse::<usize>().ok())

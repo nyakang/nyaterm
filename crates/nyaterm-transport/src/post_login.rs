@@ -46,6 +46,8 @@ mod tests {
             command: command.into(),
             delay_ms: 500,
             interpret_escapes,
+            interactive_enabled: false,
+            steps: Vec::new(),
         }))
     }
 
