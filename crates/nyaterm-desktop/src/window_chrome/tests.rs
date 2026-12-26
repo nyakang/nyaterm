@@ -26,6 +26,7 @@ fn input(platform: Platform) -> WindowChromeInput {
             tiling: Tiling::default(),
         },
         controls: WindowControls::default(),
+        controls_confirmed: true,
         minimizable: true,
         resizable: true,
         maximized: false,
@@ -101,6 +102,12 @@ fn window_flags_and_platform_capabilities_both_gate_controls() {
             can_maximize: false
         }
     );
+
+    let policy = WindowChrome::derive(WindowChromeInput {
+        controls_confirmed: false,
+        ..input(Platform::Linux)
+    });
+    assert!(!policy.minimize);
 }
 
 #[test]

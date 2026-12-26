@@ -84,6 +84,7 @@ impl DesktopController {
             }
         } else {
             self.privacy_lock.release(cx);
+            self.restore_tray_hidden_after_unlock(cx);
         }
     }
 

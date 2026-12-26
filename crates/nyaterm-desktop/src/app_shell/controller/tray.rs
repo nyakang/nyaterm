@@ -4,6 +4,7 @@ use crate::features::shell::tray::model::TrayAction;
 use crate::features::shell::tray::model::TraySnapshot;
 use crate::features::shell::tray::model::TraySyncState;
 use crate::features::shell::tray::show_window as show_tray_window;
+use gpui::AnyWindowHandle;
 use gpui::AppContext as _;
 use gpui::Context;
 use nyaterm_core::OpenWorkspaceRequest;
@@ -29,6 +30,8 @@ enum TrayEvent {
     Action(TrayAction),
     #[cfg(target_os = "linux")]
     Installed,
+    #[cfg(target_os = "linux")]
+    HostAvailability(bool),
 }
 
 // tray-icon and muda install their process-wide handlers only once. Route
@@ -64,7 +67,99 @@ fn install_tray_handlers(sender: &std::sync::Arc<TraySender>) {
     });
 }
 
+#[cfg(target_os = "linux")]
+async fn status_notifier_host_available() -> bool {
+    let Ok(connection) = zbus::Connection::session().await else {
+        return false;
+    };
+    let Ok(proxy) = zbus::Proxy::new(
+        &connection,
+        "org.kde.StatusNotifierWatcher",
+        "/StatusNotifierWatcher",
+        "org.kde.StatusNotifierWatcher",
+    )
+    .await
+    else {
+        return false;
+    };
+    proxy
+        .get_property::<bool>("IsStatusNotifierHostRegistered")
+        .await
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn start_status_notifier_monitor(
+    sender: std::sync::Arc<TraySender>,
+    cx: &mut Context<DesktopController>,
+) {
+    cx.spawn(async move |_, cx| {
+        loop {
+            let available = cx.background_spawn(status_notifier_host_available()).await;
+            if sender
+                .unbounded_send(TrayEvent::HostAvailability(available))
+                .is_err()
+            {
+                return;
+            }
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+        }
+    })
+    .detach();
+}
+
 impl DesktopController {
+    #[cfg(target_os = "linux")]
+    fn handle_tray_host_availability(&mut self, available: bool, cx: &mut Context<Self>) {
+        let was_available = self.tray_host_available;
+        self.tray_host_available = available;
+        if was_available && !available {
+            let controller = cx.weak_entity();
+            cx.spawn(async move |_, cx| {
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+                let _ = controller.update(cx, |controller, cx| {
+                    if !controller.tray_host_available {
+                        controller.restore_tray_hidden_windows(cx);
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
+    pub(crate) fn remember_tray_hidden(&mut self, handle: AnyWindowHandle) {
+        if let Some((workspace_id, _)) = self
+            .windows
+            .iter()
+            .find(|(_, entry)| entry.handle == handle)
+        {
+            self.tray_hidden_workspaces.insert(*workspace_id);
+        }
+    }
+
+    fn restore_tray_hidden_windows(&mut self, cx: &mut Context<Self>) {
+        let pending = std::mem::take(&mut self.tray_hidden_workspaces);
+        let lock_host = self.privacy_lock.lock_window();
+        for workspace_id in pending {
+            let Some(entry) = self.windows.get(&workspace_id) else {
+                continue;
+            };
+            if self.screen_locked && Some(entry.handle) != lock_host {
+                self.tray_hidden_workspaces.insert(workspace_id);
+                continue;
+            }
+            let _ = entry
+                .handle
+                .update(cx, |_, window, cx| show_tray_window(window, cx));
+        }
+    }
+
+    pub(super) fn restore_tray_hidden_after_unlock(&mut self, cx: &mut Context<Self>) {
+        if !self.tray_hidden_workspaces.is_empty() {
+            self.restore_tray_hidden_windows(cx);
+        }
+    }
+
     pub(super) fn start_tray(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let image = cx
@@ -92,6 +187,8 @@ impl DesktopController {
                 .update(cx, |controller, cx| {
                     let snapshot = controller.tray_snapshot(cx);
                     install_tray_handlers(&sender);
+                    #[cfg(target_os = "linux")]
+                    let monitor_sender = sender.clone();
                     cx.on_release(move |_, _| drop(sender)).detach();
                     controller.tray = SystemTray::new(
                         snapshot,
@@ -102,6 +199,8 @@ impl DesktopController {
                         || send_tray_event(TrayEvent::Installed),
                     )
                     .ok();
+                    #[cfg(target_os = "linux")]
+                    start_status_notifier_monitor(monitor_sender, cx);
                     #[cfg(not(target_os = "macos"))]
                     controller.refresh_tray_icon();
                     controller.tray.is_some()
@@ -124,6 +223,10 @@ impl DesktopController {
                             }
                             #[cfg(target_os = "linux")]
                             TrayEvent::Installed => {}
+                            #[cfg(target_os = "linux")]
+                            TrayEvent::HostAvailability(available) => {
+                                controller.handle_tray_host_availability(available, cx);
+                            }
                         }
                         controller.refresh_tray(cx);
                     })
@@ -390,6 +493,15 @@ impl DesktopController {
     }
 
     pub fn tray_available(&self) -> bool {
-        self.tray.as_ref().is_some_and(SystemTray::available)
+        self.tray.as_ref().is_some_and(SystemTray::available) && {
+            #[cfg(target_os = "linux")]
+            {
+                self.tray_host_available
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                true
+            }
+        }
     }
 }
