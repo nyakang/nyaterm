@@ -38,6 +38,7 @@ pub(in crate::features::connections::connection_runtime) enum ConnectionEditorVa
     VncPasswordTooLong,
     VncUsernameTooLong,
     PostLoginCommandRequired,
+    PostLoginRulesInvalid,
     PostLoginDelayInvalid,
     SftpShellDetectionTimeoutInvalid,
     FtpAuthModeUnsupported,
@@ -78,6 +79,9 @@ impl From<ConnectionValidationError> for ConnectionEditorValidationError {
             ConnectionValidationError::VncPasswordTooLong => Self::VncPasswordTooLong,
             ConnectionValidationError::PostLoginCommandRequired => Self::PostLoginCommandRequired,
             ConnectionValidationError::PostLoginDelayInvalid => Self::PostLoginDelayInvalid,
+            ConnectionValidationError::PostLoginInteractiveRulesInvalid => {
+                Self::PostLoginRulesInvalid
+            }
             ConnectionValidationError::SftpShellDetectionTimeoutInvalid => {
                 Self::SftpShellDetectionTimeoutInvalid
             }

@@ -57,6 +57,8 @@ fn directory_inheritance_requires_an_ordinary_known_shell_without_post_login_com
         enabled: true,
         command: "tmux attach".into(),
         delay_ms: 0,
+        interactive_enabled: false,
+        steps: Vec::new(),
     });
     assert!(!supports_directory_inheritance(&config, ShellDialect::Bash));
     config.post_login.as_mut().unwrap().enabled = false;
@@ -112,6 +114,8 @@ fn duplicate_and_multiplex_freeze_source_directory_and_keep_explicit_commands() 
                                 enabled: true,
                                 command: "sudo -i".into(),
                                 delay_ms: 0,
+                                interactive_enabled: false,
+                                steps: Vec::new(),
                             });
                         }
                         _ => {}

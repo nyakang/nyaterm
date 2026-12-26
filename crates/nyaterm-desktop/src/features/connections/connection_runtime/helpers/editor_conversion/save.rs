@@ -198,25 +198,35 @@ pub(in crate::features::connections::connection_runtime) fn build_saved_connecti
         editor.kind,
         ConnectionKindTab::Ssh | ConnectionKindTab::Local
     ) && (editor.post_login_enabled
+        || editor.post_login_interactive_enabled
         || editor.post_login_interpret_escapes
-        || !editor.post_login_command.trim().is_empty())
+        || !editor.post_login_command.trim().is_empty()
+        || !editor.post_login_steps.is_empty())
     {
         use nyaterm_core::models::connection::validation;
-        validation::validate_post_login_command(
-            editor.post_login_enabled,
-            &editor.post_login_command,
-        )?;
+        if !editor.post_login_interactive_enabled {
+            validation::validate_post_login_command(
+                editor.post_login_enabled,
+                &editor.post_login_command,
+            )?;
+        }
         let delay_ms = editor
             .post_login_delay_ms
             .trim()
             .parse::<u64>()
             .map_err(|_| ConnectionEditorValidationError::PostLoginDelayInvalid)?;
         validation::validate_post_login_delay(delay_ms)?;
+        validation::validate_post_login_steps(
+            editor.post_login_interactive_enabled,
+            &editor.post_login_steps,
+        )?;
         Some(ConnectionPostLogin {
             interpret_escapes: editor.post_login_interpret_escapes,
-            enabled: editor.post_login_enabled,
+            enabled: editor.post_login_enabled && !editor.post_login_interactive_enabled,
             command: editor.post_login_command.clone(),
             delay_ms,
+            interactive_enabled: editor.post_login_interactive_enabled,
+            steps: editor.post_login_steps.clone(),
         })
     } else {
         None

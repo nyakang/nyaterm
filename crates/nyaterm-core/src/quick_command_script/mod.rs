@@ -20,7 +20,7 @@ pub struct QuickCommandChunk {
 
 /// Use the same delay and literal newline rules for local and remote shells.
 pub fn plan_post_login(config: &crate::ConnectionPostLogin) -> Vec<QuickCommandChunk> {
-    if !config.enabled || config.command.trim().is_empty() {
+    if config.interactive_enabled || !config.enabled || config.command.trim().is_empty() {
         return Vec::new();
     }
     let mut chunks = if config.interpret_escapes {

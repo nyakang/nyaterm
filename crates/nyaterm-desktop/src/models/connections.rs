@@ -497,9 +497,11 @@ pub(crate) struct ConnectionEditorState {
     pub(crate) telnet_auto_login_failure_prompt_regex: String,
     pub(crate) telnet_auto_login_max_retries: String,
     pub(crate) post_login_enabled: bool,
+    pub(crate) post_login_interactive_enabled: bool,
     pub(crate) post_login_interpret_escapes: bool,
     pub(crate) post_login_command: String,
     pub(crate) post_login_delay_ms: String,
+    pub(crate) post_login_steps: Vec<nyaterm_core::PostLoginStep>,
     pub(crate) recording: Option<nyaterm_core::ConnectionRecordingSettings>,
 
     pub(crate) forwarding_tab: ConnectionEditorForwardingTab,

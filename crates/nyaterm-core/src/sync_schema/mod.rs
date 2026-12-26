@@ -791,7 +791,14 @@ fn overlay_classified(original: &Value, before: &Value, after: &Value) -> Value 
 
 const SERIAL_CONNECT_PROMPT_FIELDS: &[&str] = &["port", "baud_rate"];
 
-const POST_LOGIN_FIELDS: &[&str] = &["enabled", "command", "delay_ms", "interpret_escapes"];
+const POST_LOGIN_FIELDS: &[&str] = &[
+    "enabled",
+    "command",
+    "delay_ms",
+    "interpret_escapes",
+    "interactive_enabled",
+    "steps",
+];
 
 fn connection_fields(field: &str) -> &'static [&'static str] {
     match field {

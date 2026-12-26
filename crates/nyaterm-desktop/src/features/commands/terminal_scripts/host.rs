@@ -673,9 +673,36 @@ impl NyaTermApp {
             let _ = reply.send(Err(unavailable()));
             return;
         }
-        let Some(CredentialAutofillTarget::Vault(expected)) =
-            active.bindings.secrets.get(alias).cloned()
-        else {
+        let Some(target) = active.bindings.secrets.get(alias).cloned() else {
+            let _ = reply.send(Err(unavailable()));
+            return;
+        };
+        if let CredentialAutofillTarget::Otp(otp) = target {
+            let result: Option<nyaterm_core::SecretBytes> = self
+                .session
+                .prompt_otp_provider()
+                .preview_otp_code(&otp.id)
+                .ok()
+                .flatten()
+                .map(|preview| preview.code.into_bytes().into());
+            if let Some(mut value) = result {
+                if enter {
+                    value.expose_secret_mut().push(b'\r');
+                }
+                self.deliver_script_payload(
+                    run,
+                    session,
+                    value,
+                    true,
+                    reply,
+                    std::time::Instant::now(),
+                );
+            } else {
+                let _ = reply.send(Err(unavailable()));
+            }
+            return;
+        }
+        let CredentialAutofillTarget::Vault(expected) = target else {
             let _ = reply.send(Err(unavailable()));
             return;
         };

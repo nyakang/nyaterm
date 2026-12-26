@@ -888,6 +888,9 @@ pub(super) fn toggle_connection_editor_flag(
         ConnectionEditorToggle::PostLogin => {
             editor.post_login_enabled = !editor.post_login_enabled;
         }
+        ConnectionEditorToggle::PostLoginInteractive => {
+            editor.post_login_interactive_enabled = !editor.post_login_interactive_enabled;
+        }
         ConnectionEditorToggle::RdpUseNla => {
             editor.rdp_security.use_nla = !editor.rdp_security.use_nla;
         }
@@ -1773,4 +1776,238 @@ pub(super) fn set_connection_editor_field_text(
             }
         }
     }
+}
+
+pub(super) fn set_connection_editor_post_login_field(
+    draft: &mut Option<ConnectionEditorState>,
+    key: &str,
+    text: String,
+) -> bool {
+    let Some(editor) = draft.as_mut() else {
+        return false;
+    };
+    let Some(rest) = key.strip_prefix("post-login-step-") else {
+        return false;
+    };
+    let mut parts = rest.split('-');
+    let Ok(step_index) = parts.next().unwrap_or_default().parse::<usize>() else {
+        return false;
+    };
+    let kind = parts.next();
+    if kind != Some("candidate") {
+        if kind == Some("timeout") {
+            let Some(step) = editor.post_login_steps.get_mut(step_index) else {
+                return false;
+            };
+            let Ok(value) = text.trim().parse::<u64>() else {
+                return false;
+            };
+            step.timeout_ms = value.min(86_400_000);
+            editor.error = None;
+            editor.field_errors.clear();
+            return true;
+        }
+        return false;
+    }
+    let Ok(candidate_index) = parts.next().unwrap_or_default().parse::<usize>() else {
+        return false;
+    };
+    let Some(step) = editor.post_login_steps.get_mut(step_index) else {
+        return false;
+    };
+    let Some(candidate) = step.candidates.get_mut(candidate_index) else {
+        return false;
+    };
+    match parts.next() {
+        Some("pattern") => candidate.pattern = text,
+        Some("send") => {
+            if let nyaterm_core::PostLoginSend::Literal(value) = &mut candidate.send {
+                *value = text;
+            } else {
+                return false;
+            }
+        }
+        _ => return false,
+    }
+    editor.error = None;
+    editor.field_errors.clear();
+    true
+}
+
+pub(super) fn add_connection_editor_post_login_step(
+    draft: &mut Option<ConnectionEditorState>,
+) -> bool {
+    let Some(editor) = draft.as_mut() else {
+        return false;
+    };
+    editor.post_login_steps.push(nyaterm_core::PostLoginStep {
+        candidates: vec![nyaterm_core::PostLoginCandidate::default()],
+        timeout_ms: 30_000,
+        optional: false,
+    });
+    true
+}
+
+pub(super) fn remove_connection_editor_post_login_step(
+    draft: &mut Option<ConnectionEditorState>,
+    index: usize,
+) -> bool {
+    let Some(editor) = draft.as_mut() else {
+        return false;
+    };
+    if index >= editor.post_login_steps.len() {
+        return false;
+    }
+    editor.post_login_steps.remove(index);
+    true
+}
+
+pub(super) fn add_connection_editor_post_login_candidate(
+    draft: &mut Option<ConnectionEditorState>,
+    step_index: usize,
+) -> bool {
+    let Some(editor) = draft.as_mut() else {
+        return false;
+    };
+    let Some(step) = editor.post_login_steps.get_mut(step_index) else {
+        return false;
+    };
+    step.candidates
+        .push(nyaterm_core::PostLoginCandidate::default());
+    true
+}
+
+pub(super) fn remove_connection_editor_post_login_candidate(
+    draft: &mut Option<ConnectionEditorState>,
+    step_index: usize,
+    candidate_index: usize,
+) -> bool {
+    let Some(editor) = draft.as_mut() else {
+        return false;
+    };
+    let Some(step) = editor.post_login_steps.get_mut(step_index) else {
+        return false;
+    };
+    if candidate_index >= step.candidates.len() {
+        return false;
+    }
+    step.candidates.remove(candidate_index);
+    true
+}
+
+pub(super) fn set_connection_editor_post_login_candidate_mode(
+    draft: &mut Option<ConnectionEditorState>,
+    step_index: usize,
+    candidate_index: usize,
+    mode: nyaterm_core::PostLoginMatchMode,
+) -> bool {
+    let Some(editor) = draft.as_mut() else {
+        return false;
+    };
+    let Some(candidate) = editor
+        .post_login_steps
+        .get_mut(step_index)
+        .and_then(|step| step.candidates.get_mut(candidate_index))
+    else {
+        return false;
+    };
+    candidate.match_mode = mode;
+    true
+}
+
+pub(super) fn set_connection_editor_post_login_credential(
+    draft: &mut Option<ConnectionEditorState>,
+    step_index: usize,
+    candidate_index: usize,
+    value: &str,
+) -> bool {
+    let Some(editor) = draft.as_mut() else {
+        return false;
+    };
+    let Some(candidate) = editor
+        .post_login_steps
+        .get_mut(step_index)
+        .and_then(|step| step.candidates.get_mut(candidate_index))
+    else {
+        return false;
+    };
+    candidate.send = if let Some(value) = value.strip_prefix("password:") {
+        let Some((credential_id, account_id)) = value.split_once('|') else {
+            return false;
+        };
+        nyaterm_core::PostLoginSend::Password {
+            credential_id: credential_id.to_string(),
+            account_id: (!account_id.is_empty()).then(|| account_id.to_string()),
+        }
+    } else if let Some(id) = value.strip_prefix("otp:") {
+        nyaterm_core::PostLoginSend::Otp {
+            otp_id: id.to_string(),
+        }
+    } else {
+        return false;
+    };
+    true
+}
+
+pub(super) fn set_connection_editor_post_login_send_kind(
+    draft: &mut Option<ConnectionEditorState>,
+    step_index: usize,
+    candidate_index: usize,
+    kind: &str,
+) -> bool {
+    let Some(editor) = draft.as_mut() else {
+        return false;
+    };
+    let Some(candidate) = editor
+        .post_login_steps
+        .get_mut(step_index)
+        .and_then(|step| step.candidates.get_mut(candidate_index))
+    else {
+        return false;
+    };
+    candidate.send = match kind {
+        "literal" => nyaterm_core::PostLoginSend::Literal(String::new()),
+        "password" => nyaterm_core::PostLoginSend::Password {
+            credential_id: String::new(),
+            account_id: None,
+        },
+        "otp" => nyaterm_core::PostLoginSend::Otp {
+            otp_id: String::new(),
+        },
+        _ => return false,
+    };
+    true
+}
+
+pub(super) fn toggle_connection_editor_post_login_append_enter(
+    draft: &mut Option<ConnectionEditorState>,
+    step_index: usize,
+    candidate_index: usize,
+) -> bool {
+    let Some(editor) = draft.as_mut() else {
+        return false;
+    };
+    let Some(candidate) = editor
+        .post_login_steps
+        .get_mut(step_index)
+        .and_then(|step| step.candidates.get_mut(candidate_index))
+    else {
+        return false;
+    };
+    candidate.append_enter = !candidate.append_enter;
+    true
+}
+
+pub(super) fn set_connection_editor_post_login_optional(
+    draft: &mut Option<ConnectionEditorState>,
+    step_index: usize,
+) -> bool {
+    let Some(editor) = draft.as_mut() else {
+        return false;
+    };
+    let Some(step) = editor.post_login_steps.get_mut(step_index) else {
+        return false;
+    };
+    step.optional = !step.optional;
+    true
 }

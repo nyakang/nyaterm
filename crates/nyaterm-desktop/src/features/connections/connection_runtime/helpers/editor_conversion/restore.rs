@@ -45,6 +45,8 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
             enabled: false,
             command: String::new(),
             delay_ms: 1000,
+            interactive_enabled: false,
+            steps: Vec::new(),
         });
     let sftp = connection.sftp.clone();
     let ssh_algorithms = connection.ssh_algorithms.clone().unwrap_or_default();
@@ -296,10 +298,12 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
             .failure_prompt_regex
             .unwrap_or_default(),
         telnet_auto_login_max_retries: telnet_auto_login.max_retries.to_string(),
-        post_login_enabled: post_login.enabled,
+        post_login_enabled: post_login.enabled || post_login.interactive_enabled,
+        post_login_interactive_enabled: post_login.interactive_enabled,
         post_login_interpret_escapes: post_login.interpret_escapes,
         post_login_command: post_login.command,
         post_login_delay_ms: post_login.delay_ms.to_string(),
+        post_login_steps: post_login.steps,
         recording: connection.recording.clone(),
 
         forwarding_tab: ConnectionEditorForwardingTab::Agent,

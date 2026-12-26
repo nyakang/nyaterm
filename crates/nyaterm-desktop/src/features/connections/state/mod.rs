@@ -54,20 +54,25 @@ use self::password::EditorPasswordState;
 
 use self::editor_logic::{
     ConnectionEditorPlaceholder, add_connection_editor_agent_endpoint,
+    add_connection_editor_post_login_candidate, add_connection_editor_post_login_step,
     apply_connection_editor_custom_drive_path, apply_connection_editor_shell_path,
     apply_connection_editor_working_dir, clear_connection_editor_runtime_state,
     commit_connection_editor_new_group, connection_editor_inline_panel_draft, editor_field_seeds,
     forwarding_endpoint_field_seeds, insert_connection_editor_description_newline,
     move_connection_editor_agent_endpoint, move_connection_editor_ssh_algorithm,
-    remove_connection_editor_agent_endpoint, select_connection_editor_agent_endpoint,
+    remove_connection_editor_agent_endpoint, remove_connection_editor_post_login_candidate,
+    remove_connection_editor_post_login_step, select_connection_editor_agent_endpoint,
     select_saved_connection_after_editor_save, set_connection_editor_agent_endpoint_type,
     set_connection_editor_error, set_connection_editor_field_text,
     set_connection_editor_forwarding_endpoint_field, set_connection_editor_icon,
     set_connection_editor_icon_auto_detect, set_connection_editor_kind,
-    set_connection_editor_password_source, set_connection_editor_select_value,
-    set_connection_editor_serial_prompt_baud_rate, set_connection_editor_ssh_algorithm_enabled,
-    set_connection_editor_ssh_algorithm_tab, set_connection_group_editor_error,
-    toggle_connection_editor_agent_allowlist_fingerprint, toggle_connection_editor_flag,
+    set_connection_editor_password_source, set_connection_editor_post_login_candidate_mode,
+    set_connection_editor_post_login_credential, set_connection_editor_post_login_field,
+    set_connection_editor_post_login_optional, set_connection_editor_post_login_send_kind,
+    set_connection_editor_select_value, set_connection_editor_serial_prompt_baud_rate,
+    set_connection_editor_ssh_algorithm_enabled, set_connection_editor_ssh_algorithm_tab,
+    set_connection_group_editor_error, toggle_connection_editor_agent_allowlist_fingerprint,
+    toggle_connection_editor_flag, toggle_connection_editor_post_login_append_enter,
 };
 use self::import::ConnectionImportState;
 use self::list_logic::{
@@ -187,8 +192,10 @@ struct ConnectionEditorFeatureState {
     /// subscriptions. Keeping them out of `ConnectionEditorState` keeps that
     /// model a plain value the runtime can clone.
     fields: HashMap<ConnectionEditorField, Entity<NyaInputState>>,
+    post_login_fields: HashMap<String, Entity<NyaInputState>>,
     number_fields: HashMap<ConnectionEditorField, Entity<NyaNumberInputState>>,
     field_subscriptions: Vec<Subscription>,
+    post_login_field_subscriptions: Vec<Subscription>,
     number_field_subscriptions: Vec<Subscription>,
     forwarding_endpoint_fields: HashMap<(usize, ConnectionEditorField), Entity<NyaInputState>>,
     forwarding_endpoint_field_subscriptions: Vec<Subscription>,
@@ -302,8 +309,10 @@ impl ConnectionFeatureState {
                 draft: None,
                 password: EditorPasswordState::default(),
                 fields: HashMap::new(),
+                post_login_fields: HashMap::new(),
                 number_fields: HashMap::new(),
                 field_subscriptions: Vec::new(),
+                post_login_field_subscriptions: Vec::new(),
                 number_field_subscriptions: Vec::new(),
                 forwarding_endpoint_fields: HashMap::new(),
                 forwarding_endpoint_field_subscriptions: Vec::new(),
@@ -750,6 +759,10 @@ impl ConnectionFeatureState {
         &self.editor.fields
     }
 
+    pub fn editor_post_login_fields(&self) -> &HashMap<String, Entity<NyaInputState>> {
+        &self.editor.post_login_fields
+    }
+
     pub fn editor_number_fields(
         &self,
     ) -> &HashMap<ConnectionEditorField, Entity<NyaNumberInputState>> {
@@ -768,14 +781,55 @@ impl ConnectionFeatureState {
     /// draft they mirror and never leak between edits.
     pub fn build_editor_fields(&mut self, cx: &mut Context<NyaTermApp>) {
         self.editor.fields.clear();
+        self.editor.post_login_fields.clear();
         self.editor.number_fields.clear();
         self.editor.field_subscriptions.clear();
+        self.editor.post_login_field_subscriptions.clear();
         self.editor.number_field_subscriptions.clear();
         self.editor.forwarding_endpoint_fields.clear();
         self.editor.forwarding_endpoint_field_subscriptions.clear();
         let Some(draft) = self.editor.draft.as_ref() else {
             return;
         };
+        let post_login_seeds = draft
+            .post_login_steps
+            .iter()
+            .enumerate()
+            .flat_map(|(step_index, step)| {
+                let timeout = (step.timeout_ms as u64).to_string();
+                let mut values = vec![(format!("post-login-step-{step_index}-timeout"), timeout)];
+                for (candidate_index, candidate) in step.candidates.iter().enumerate() {
+                    values.push((
+                        format!("post-login-step-{step_index}-candidate-{candidate_index}-pattern"),
+                        candidate.pattern.clone(),
+                    ));
+                    if let nyaterm_core::PostLoginSend::Literal(value) = &candidate.send {
+                        values.push((
+                            format!(
+                                "post-login-step-{step_index}-candidate-{candidate_index}-send"
+                            ),
+                            value.clone(),
+                        ));
+                    }
+                }
+                values
+            })
+            .collect::<Vec<_>>();
+        for (key, value) in post_login_seeds {
+            let entity = cx.new(|cx| NyaInputState::new(cx, value));
+            let subscription = cx.subscribe(&entity, {
+                let key = key.clone();
+                move |app: &mut NyaTermApp, _, event, cx| {
+                    if let NyaInputEvent::Changed(text) | NyaInputEvent::Submitted(text) = event {
+                        app.apply_connection_editor_post_login_field(&key, text.clone(), cx);
+                    }
+                }
+            });
+            self.editor.post_login_fields.insert(key, entity);
+            self.editor
+                .post_login_field_subscriptions
+                .push(subscription);
+        }
         for (field, value, masked, placeholder) in editor_field_seeds(draft) {
             let placeholder = placeholder.resolve();
             if let Some(options) = connection_editor_number_options(field) {
@@ -993,6 +1047,95 @@ impl ConnectionFeatureState {
         if let Some(draft) = self.editor.draft.as_mut() {
             set_connection_editor_field_text(draft, field, text);
         }
+    }
+
+    pub fn set_editor_post_login_field(&mut self, key: &str, text: String) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
+        set_connection_editor_post_login_field(&mut self.editor.draft, key, text)
+    }
+
+    pub fn add_editor_post_login_step(&mut self) -> bool {
+        add_connection_editor_post_login_step(&mut self.editor.draft)
+    }
+
+    pub fn remove_editor_post_login_step(&mut self, index: usize) -> bool {
+        remove_connection_editor_post_login_step(&mut self.editor.draft, index)
+    }
+
+    pub fn add_editor_post_login_candidate(&mut self, step_index: usize) -> bool {
+        add_connection_editor_post_login_candidate(&mut self.editor.draft, step_index)
+    }
+
+    pub fn remove_editor_post_login_candidate(
+        &mut self,
+        step_index: usize,
+        candidate_index: usize,
+    ) -> bool {
+        remove_connection_editor_post_login_candidate(
+            &mut self.editor.draft,
+            step_index,
+            candidate_index,
+        )
+    }
+
+    pub fn set_editor_post_login_candidate_mode(
+        &mut self,
+        step_index: usize,
+        candidate_index: usize,
+        mode: nyaterm_core::PostLoginMatchMode,
+    ) -> bool {
+        set_connection_editor_post_login_candidate_mode(
+            &mut self.editor.draft,
+            step_index,
+            candidate_index,
+            mode,
+        )
+    }
+
+    pub fn set_editor_post_login_credential(
+        &mut self,
+        step_index: usize,
+        candidate_index: usize,
+        value: &str,
+    ) -> bool {
+        set_connection_editor_post_login_credential(
+            &mut self.editor.draft,
+            step_index,
+            candidate_index,
+            value,
+        )
+    }
+
+    pub fn set_editor_post_login_send_kind(
+        &mut self,
+        step_index: usize,
+        candidate_index: usize,
+        kind: &str,
+    ) -> bool {
+        set_connection_editor_post_login_send_kind(
+            &mut self.editor.draft,
+            step_index,
+            candidate_index,
+            kind,
+        )
+    }
+
+    pub fn toggle_editor_post_login_append_enter(
+        &mut self,
+        step_index: usize,
+        candidate_index: usize,
+    ) -> bool {
+        toggle_connection_editor_post_login_append_enter(
+            &mut self.editor.draft,
+            step_index,
+            candidate_index,
+        )
+    }
+
+    pub fn toggle_editor_post_login_optional(&mut self, step_index: usize) -> bool {
+        set_connection_editor_post_login_optional(&mut self.editor.draft, step_index)
     }
 
     pub fn set_editor_agent_endpoint_field(

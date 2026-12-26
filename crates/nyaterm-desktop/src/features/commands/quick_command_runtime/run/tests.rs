@@ -1902,6 +1902,8 @@ fn local_post_login_waits_for_each_delay_and_yields_to_manual_or_explicit_input(
                         command: r"first\r\psecond".into(),
                         interpret_escapes: true,
                         delay_ms: 1000,
+                        interactive_enabled: false,
+                        steps: Vec::new(),
                     }),
                     ..Default::default()
                 });
