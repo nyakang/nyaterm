@@ -52,6 +52,8 @@ fn linux_locale_environment_precedence() {
         (&[("LANGUAGE", "zh_CN"), ("LANG", "C.UTF-8")], "zh-CN"),
         (&[("LANG", "C.UTF-8")], "en"),
         (&[("LANG", "zh_TW.UTF-8")], "zh-TW"),
+        (&[("LANG", "ru_RU.UTF-8")], "ru"),
+        (&[("LANGUAGE", "de:ru_RU:en")], "ru"),
         (&[], "en"),
     ];
     for (variables, expected) in cases {

@@ -1408,6 +1408,7 @@ mod tests {
             ("ko", "2026-07-27 09:05 월"),
             ("fr", "lun. 2026-07-27 09:05"),
             ("pt-BR", "seg., 2026-07-27 09:05"),
+            ("ru", "Пн, 2026-07-27 09:05"),
         ] {
             assert_eq!(
                 format_header_datetime(datetime, locale),
@@ -1419,7 +1420,10 @@ mod tests {
 
     #[test]
     fn localizes_every_weekday_without_falling_back() {
-        for locale in ["en", "zh-CN", "zh-TW", "ja", "ko", "fr", "pt-BR"] {
+        for locale in nyaterm_i18n::available_locales()
+            .iter()
+            .map(|id| id.as_ref())
+        {
             for weekday in [
                 time::Weekday::Monday,
                 time::Weekday::Tuesday,

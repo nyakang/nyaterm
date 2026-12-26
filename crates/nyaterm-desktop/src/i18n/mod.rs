@@ -52,6 +52,15 @@ mod tests {
             .collect()
     }
     #[test]
+    fn settings_offer_russian_once_under_its_native_name() {
+        crate::preload_i18n().unwrap();
+        let options = super::language_options();
+        let mut russian = options.iter().filter(|option| option.value() == "ru");
+        assert_eq!(russian.next().unwrap().label().as_ref(), "Русский");
+        assert!(russian.next().is_none());
+    }
+
+    #[test]
     fn shortcut_registry_translation_keys_exist_in_every_catalog() {
         for (locale, catalog) in catalogs() {
             for category in SHORTCUT_CATEGORIES {
