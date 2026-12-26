@@ -632,6 +632,9 @@ impl NyaTermApp {
                 WorkspaceTabId::Assets => {
                     Some(("icons/resources.svg", t!("assets.title").to_string()))
                 }
+                WorkspaceTabId::Monitoring => {
+                    Some(("icons/resources.svg", t!("monitoring.title").to_string()))
+                }
                 WorkspaceTabId::Browser(id) => Some((
                     crate::features::browser::BROWSER_TAB_ICON,
                     self.browser_tab_title(&id),

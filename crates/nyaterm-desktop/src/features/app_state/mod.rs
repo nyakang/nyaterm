@@ -9,6 +9,7 @@ use super::connections::ConnectionFeatureState;
 use super::file_manager::FileManagerFeatureState;
 use super::ftp::FtpFeatureState;
 use super::mcp::McpHostFeatureState;
+use super::monitoring::MonitoringFeatureState;
 use super::networktools::NetworkToolsFeatureState;
 use super::notes::{NotesCatalogEvent, NotesFeatureState, NotesPanel};
 use super::pages::connections::panel::ConnectionPanel;
@@ -113,6 +114,7 @@ pub struct NyaTermApp {
     pub(in crate::features) settings: SettingsFeatureState,
     pub(in crate::features) ai: AiFeatureState,
     pub(in crate::features) mcp: McpHostFeatureState,
+    pub(in crate::features) monitoring: MonitoringFeatureState,
     pub(in crate::features) ai_panel: gpui::Entity<AiPanel>,
     pub(in crate::features) terminal: TerminalFeatureState,
     pub(in crate::features) send_command: SendCommandFeatureState,

@@ -821,6 +821,8 @@ impl NyaTermApp {
         self.settings.rebase_master_password();
         self.cloud_sync
             .replace_loaded(snapshot.cloud_sync_settings, snapshot.cloud_sync_state);
+        self.monitoring
+            .replace_document(snapshot.monitoring_dashboards, cx);
         self.transfer
             .set_duplicate_policy(SftpDuplicatePolicy::from_legacy_value(
                 &self.settings.summary().transfer_duplicate_strategy,
@@ -934,6 +936,8 @@ impl NyaTermApp {
             );
             self.settings
                 .replace_keyword_config(snapshot.keyword_highlights.clone());
+            self.monitoring
+                .replace_document(snapshot.monitoring_dashboards.clone(), cx);
             self.apply_gpui_settings(settings, cx);
             self.recording
                 .set_memory_limit(self.settings.summary().recording_memory_limit_bytes as usize);

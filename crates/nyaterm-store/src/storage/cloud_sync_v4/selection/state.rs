@@ -75,6 +75,10 @@ impl ConnectionStore {
             .iter()
             .map(|(key, raw)| Ok((key.clone(), serde_json::from_str::<Value>(raw)?)))
             .collect::<Result<BTreeMap<_, _>, StorageError>>()?;
+        // Compatibility snapshots use the historical fixed entity set. The
+        // monitoring collection remains in the regular V4 sync stream and in
+        // full backups, but must not change this legacy wire contract.
+        entities.remove("monitoring_dashboards");
         reconstruct(
             &mut entities,
             values,

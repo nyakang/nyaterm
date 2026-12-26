@@ -24,10 +24,11 @@ use super::notes::{replace_notes_snapshot_in_txn, validate_notes_snapshot};
 use super::{
     CONNECTION_PASSWORD_PREFIX, CONNECTION_PREFIX, CONNECTIONS_TABLE, CREDENTIALS_TABLE,
     ConnectionStore, GROUP_PREFIX, GROUPS_TABLE, META_TABLE, PROXIES_TABLE, PROXY_PREFIX,
-    PreparedConnectionForStorage, SETTINGS_DEFAULT, SETTINGS_PROXY_GROUPS, SETTINGS_QUICK_COMMANDS,
-    SETTINGS_TABLE, SETTINGS_TUNNEL_GROUPS, StorageError, TUNNEL_PREFIX, TUNNELS_TABLE,
-    current_time_ms, entity_key, remove_connection_indexes_for_ids,
-    save_connection_with_clean_indexes_in_txn, save_group_in_txn, write_json_in_txn,
+    PreparedConnectionForStorage, SETTINGS_DEFAULT, SETTINGS_MONITORING_DASHBOARDS,
+    SETTINGS_PROXY_GROUPS, SETTINGS_QUICK_COMMANDS, SETTINGS_TABLE, SETTINGS_TUNNEL_GROUPS,
+    StorageError, TUNNEL_PREFIX, TUNNELS_TABLE, current_time_ms, entity_key,
+    remove_connection_indexes_for_ids, save_connection_with_clean_indexes_in_txn,
+    save_group_in_txn, write_json_in_txn,
 };
 use crate::sync_v4::{LocalReplica, LocalView, PreparedApply};
 
@@ -163,6 +164,7 @@ fn project_entry(key: &str, bytes: Option<&[u8]>) -> Result<SyncProjection, Stor
             source.get("groups").cloned().unwrap_or_else(|| json!([])),
         ),
         SETTINGS_QUICK_COMMANDS => ("quick_commands", source),
+        SETTINGS_MONITORING_DASHBOARDS => ("monitoring_dashboards", source),
         _ => return Ok(SyncProjection::default()),
     };
     project_entities(
@@ -426,6 +428,11 @@ impl ConnectionStore {
     ) -> Result<nyaterm_core::RawPortableSnapshot, StorageError> {
         let mut source = nyaterm_core::RawPortableSnapshot::sync(device_id, app_version);
         source.entities = self.v4_entities()?;
+        // The fixed snapshot is the legacy compatibility wire format. Keep
+        // its entity set stable so older readers can continue to consume it.
+        // Monitoring dashboards are carried by the V4 replica stream and
+        // full portable backups instead.
+        source.entities.remove("monitoring_dashboards");
         Ok(nyaterm_core::portable_snapshot::project_fixed_sync_snapshot(&source)?)
     }
 
@@ -614,6 +621,10 @@ impl ConnectionStore {
                 json!({"commands":[],"categories":[]}),
             )?
             .to_string(),
+        );
+        entities.insert(
+            "monitoring_dashboards".into(),
+            serde_json::to_string(&self.load_monitoring_dashboards()?)?,
         );
         entities.insert(
             "notes".into(),
@@ -1025,6 +1036,23 @@ fn write_sync_business(
             write_json_in_txn(txn, SETTINGS_TABLE, key, &next)?;
         }
     }
+    if let Some(next) = entities.get("monitoring_dashboards") {
+        let old = snapshot
+            .get("monitoring_dashboards")
+            .cloned()
+            .unwrap_or_else(|| json!({"version": 1, "dashboards": []}).to_string());
+        if old != *next {
+            let document: nyaterm_core::MonitoringDashboardsDocument =
+                serde_json::from_value(next.clone()).map_err(|_| invalid())?;
+            document.validate().map_err(|_| invalid())?;
+            write_json_in_txn(
+                txn,
+                SETTINGS_TABLE,
+                SETTINGS_MONITORING_DASHBOARDS,
+                &document,
+            )?;
+        }
+    }
     observe(ApplyPoint::Collections);
     let old_notes: Value = serde_json::from_str(&snapshot["notes"])?;
     if old_notes != entities["notes"] {
@@ -1433,6 +1461,11 @@ fn reconstruct(
         ("tunnel_groups", "", "tunnel_group"),
         ("quick_commands", "commands", "command"),
         ("quick_commands", "categories", "command_category"),
+        (
+            "monitoring_dashboards",
+            "dashboards",
+            "monitoring_dashboard",
+        ),
         ("notes", "notes", "note"),
         ("notes", "folders", "note_folder"),
     ] {

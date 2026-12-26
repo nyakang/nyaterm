@@ -112,6 +112,7 @@ impl NyaTermApp {
             WorkspaceTabId::FileManager(_)
             | WorkspaceTabId::Settings
             | WorkspaceTabId::Assets
+            | WorkspaceTabId::Monitoring
             | WorkspaceTabId::Plugin(_)
             | WorkspaceTabId::Note(_)
             | WorkspaceTabId::Browser(_) => None,
@@ -171,6 +172,7 @@ impl NyaTermApp {
             WorkspaceTabId::FileManager(id) => self.activate_file_manager_tab(&id, cx),
             WorkspaceTabId::Settings => self.activate_settings_workspace_tab(cx),
             WorkspaceTabId::Assets => self.activate_assets_workspace_tab(cx),
+            WorkspaceTabId::Monitoring => self.activate_monitoring_workspace_tab(cx),
             WorkspaceTabId::Plugin(id) => self.activate_plugin_tab(&id, cx),
             WorkspaceTabId::Note(id) => self.activate_note_tab(&id, cx),
             WorkspaceTabId::Browser(id) => self.activate_browser_tab(&id, cx),
@@ -450,6 +452,7 @@ impl NyaTermApp {
                     // Filtered out in `request_workspace_tabs_close`.
                     WorkspaceTabId::Settings => {}
                     WorkspaceTabId::Assets => self.remove_assets_workspace_tab(cx),
+                    WorkspaceTabId::Monitoring => self.remove_monitoring_workspace_tab(cx),
                     WorkspaceTabId::Plugin(id) => self.close_plugin_details(&id, cx),
                     WorkspaceTabId::Note(id) => self.remove_note_editor(&id, cx),
                     WorkspaceTabId::Browser(id) => self.close_browser_tab(&id, cx),
