@@ -4,7 +4,6 @@ pub(crate) mod approval_notifications;
 mod discovery;
 mod http;
 pub(in crate::features) mod server;
-pub(in crate::features) mod tasks;
 
 use self::server::{McpHostEvent, McpHostRuntime, rpc_failure};
 use super::NyaTermApp;
@@ -39,7 +38,6 @@ pub(in crate::features) struct McpHostFeatureState {
     approval_dialog: approval_dialog::McpApprovalPresentation,
     approval_notifications: approval_notifications::McpApprovalNotificationState,
     pub(in crate::features) activity: activity::McpActivityState,
-    pub(in crate::features) background_tasks: tasks::BackgroundTaskPresentation,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,7 +141,6 @@ impl McpHostFeatureState {
                     approval_dialog: Default::default(),
                     approval_notifications: Default::default(),
                     activity: Default::default(),
-                    background_tasks: Default::default(),
                 }
             }
             Err(error) => {
@@ -172,7 +169,6 @@ impl McpHostFeatureState {
             approval_dialog: Default::default(),
             approval_notifications: Default::default(),
             activity: Default::default(),
-            background_tasks: Default::default(),
         }
     }
 

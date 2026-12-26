@@ -2,7 +2,6 @@ mod agents;
 mod general;
 mod mcp_activity;
 mod mcp_setup;
-mod mcp_tasks;
 mod models;
 pub(super) mod rules;
 mod section;

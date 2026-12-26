@@ -119,7 +119,6 @@ fn revoking_http_credentials_stops_only_their_jobs_and_pending_starts() {
             None,
             "pwd".into(),
             "fixture".into(),
-            "saved".into(),
         );
         tokens.push((opening.clone(), job.interrupt.clone()));
         state.terminal_executions.jobs.insert(owner.into(), job);

@@ -331,7 +331,6 @@ pub(in crate::features) struct AiSettingsPresentation {
     pub(in crate::features) agent_management: AgentManagementView,
     pub(in crate::features) agent_editor: crate::features::ai::agent_settings::AgentEditorView,
     pub(in crate::features) mcp_activity: crate::features::mcp::activity::McpActivityView,
-    pub(in crate::features) background_tasks: crate::features::mcp::tasks::BackgroundTasksView,
 }
 
 impl AiSettingsPresentation {
@@ -346,7 +345,6 @@ impl AiSettingsPresentation {
             agent_management: AgentManagementView::default(),
             agent_editor: Default::default(),
             mcp_activity: Default::default(),
-            background_tasks: Default::default(),
         }
     }
 }
