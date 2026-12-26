@@ -90,7 +90,7 @@ const LEGACY_JSON_ACTION: &str = r#"{"thought":"","action":"execute_command","co
 {"thought":"","action":"final_answer","answer":""}"#;
 
 pub(super) fn catalog(language: &str) -> &'static Catalog {
-    static CATALOGS: OnceLock<[Catalog; 7]> = OnceLock::new();
+    static CATALOGS: OnceLock<[Catalog; 8]> = OnceLock::new();
     let catalogs = CATALOGS.get_or_init(|| {
         [
             include_str!("en.json"),
@@ -100,6 +100,7 @@ pub(super) fn catalog(language: &str) -> &'static Catalog {
             include_str!("ko.json"),
             include_str!("fr.json"),
             include_str!("pt-BR.json"),
+            include_str!("ru.json"),
         ]
         .map(|source| {
             let mut c: Catalog = serde_json::from_str(source).expect("bundled AI prompt catalog");
@@ -151,6 +152,7 @@ fn locale_index(language: &str) -> usize {
         "ko" => 4,
         "fr" => 5,
         "pt" => 6,
+        "ru" => 7,
         _ => 0,
     }
 }
