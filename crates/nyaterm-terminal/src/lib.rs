@@ -1448,7 +1448,30 @@ impl TerminalCore {
         self.stamp_changed_lines();
     }
 
+    /// Upper bound on the memory the scrollback ring may keep resident.
+    ///
+    /// Every retained line costs one full grid row, so a line count alone lets a wide terminal
+    /// pin gigabytes and keeps the ring growing (fresh buffer per line) through the whole flood.
+    /// Bounding the bytes keeps retention bounded and lets the ring reach its reuse steady state
+    /// early, which is worth more than twice the throughput on plain-text floods.
+    pub(crate) const SCROLLBACK_MEMORY_BUDGET: usize = 256 * 1024 * 1024;
+
+    /// Retained rows allowed by [`Self::SCROLLBACK_MEMORY_BUDGET`] for the current width.
+    fn scrollback_rows_for_budget(&self, requested: usize) -> usize {
+        let row_cost = self
+            .term
+            .columns()
+            .saturating_mul(std::mem::size_of::<alacritty_terminal::term::cell::Cell>());
+        if row_cost == 0 {
+            return requested;
+        }
+
+        let budget_rows = (Self::SCROLLBACK_MEMORY_BUDGET / row_cost).max(1_000);
+        requested.min(budget_rows)
+    }
+
     pub fn set_scrollback_limit(&mut self, limit: usize) {
+        let limit = self.scrollback_rows_for_budget(limit);
         if self.scrollback_limit == limit {
             return;
         }
