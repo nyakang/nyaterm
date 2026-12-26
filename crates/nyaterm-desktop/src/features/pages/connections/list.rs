@@ -50,6 +50,11 @@ pub(in crate::features) fn connection_editor_select(
 
 pub(in crate::features) use nyaterm_connections_gpui::forms::editor_switch_row;
 
+pub(super) struct PostLoginControls {
+    pub(super) fields: HashMap<String, Entity<NyaInputState>>,
+    pub(super) selects: HashMap<String, Entity<NyaSelectState>>,
+}
+
 /// What the editor's inputs and selects need from the app, resolved once per
 /// render.
 ///
@@ -67,6 +72,7 @@ pub(in crate::features) struct ConnectionEditorFields {
     selects: HashMap<ConnectionEditorSelect, Entity<NyaSelectState>>,
     forwarding_endpoint_selects: HashMap<usize, Entity<NyaSelectState>>,
     forwarding_endpoint_fields: HashMap<(usize, ConnectionEditorField), Entity<NyaInputState>>,
+    post_login: PostLoginControls,
 }
 
 impl ConnectionEditorFields {
@@ -77,6 +83,7 @@ impl ConnectionEditorFields {
         selects: HashMap<ConnectionEditorSelect, Entity<NyaSelectState>>,
         forwarding_endpoint_selects: HashMap<usize, Entity<NyaSelectState>>,
         forwarding_endpoint_fields: HashMap<(usize, ConnectionEditorField), Entity<NyaInputState>>,
+        post_login: PostLoginControls,
     ) -> Self {
         Self {
             control_height: metrics.form_control_height(),
@@ -89,6 +96,7 @@ impl ConnectionEditorFields {
             selects,
             forwarding_endpoint_selects,
             forwarding_endpoint_fields,
+            post_login,
         }
     }
 
@@ -126,6 +134,14 @@ impl ConnectionEditorFields {
             .get(&(index, field))
             .cloned()
             .expect("forwarding endpoint field registered before rendering")
+    }
+
+    pub(super) fn post_login_field(&self, key: &str) -> Option<Entity<NyaInputState>> {
+        self.post_login.fields.get(key).cloned()
+    }
+
+    pub(super) fn post_login_select(&self, key: &str) -> Option<Entity<NyaSelectState>> {
+        self.post_login.selects.get(key).cloned()
     }
 }
 

@@ -1,9 +1,12 @@
 //! NyaScript language data adapted to the shared document editor boundary.
-use std::{ops::Range, sync::Arc};
+use std::{
+    ops::Range,
+    sync::{Arc, Mutex},
+};
 
 use nyaterm_automation_runtime::syntax::{
     Diagnostic, DiagnosticSeverity,
-    editor::{BUILTINS, KEYWORDS, SemanticKind, analyze},
+    editor::{BUILTINS, EditorAnalysis, KEYWORDS, SemanticKind, analyze as analyze_source},
 };
 use nyaterm_ui::document_editor::language::{
     DocumentLanguageSupport, SourceAnalysis, SourceCompletion, SourceDiagnostic, SourceHover,
@@ -11,7 +14,7 @@ use nyaterm_ui::document_editor::language::{
 };
 
 pub(super) fn script_language_support() -> Arc<dyn DocumentLanguageSupport> {
-    Arc::new(ScriptLanguage)
+    Arc::new(ScriptLanguage::default())
 }
 
 pub(super) fn source_diagnostics(diagnostics: &[Diagnostic]) -> Vec<SourceDiagnostic> {
@@ -26,11 +29,39 @@ pub(super) fn source_diagnostics(diagnostics: &[Diagnostic]) -> Vec<SourceDiagno
         .collect()
 }
 
-struct ScriptLanguage;
+#[derive(Default)]
+struct ScriptLanguage {
+    analysis_cache: Mutex<Option<AnalysisCache>>,
+}
+
+struct AnalysisCache {
+    source: String,
+    analysis: Arc<EditorAnalysis>,
+}
+
+impl ScriptLanguage {
+    fn analysis_for(&self, source: &str) -> Arc<EditorAnalysis> {
+        let mut cache = self
+            .analysis_cache
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(entry) = cache.as_ref()
+            && entry.source == source
+        {
+            return entry.analysis.clone();
+        }
+        let analysis = Arc::new(analyze_source(source));
+        *cache = Some(AnalysisCache {
+            source: source.to_owned(),
+            analysis: analysis.clone(),
+        });
+        analysis
+    }
+}
 
 impl DocumentLanguageSupport for ScriptLanguage {
     fn analyze(&self, source: &str) -> SourceAnalysis {
-        let analysis = analyze(source);
+        let analysis = self.analysis_for(source);
         let starts: Vec<_> = std::iter::once(0)
             .chain(
                 source
@@ -42,7 +73,8 @@ impl DocumentLanguageSupport for ScriptLanguage {
         SourceAnalysis {
             spans: analysis
                 .spans
-                .into_iter()
+                .iter()
+                .cloned()
                 .map(|span| SourceSpan {
                     range: span.range,
                     style: match span.kind {
@@ -56,7 +88,8 @@ impl DocumentLanguageSupport for ScriptLanguage {
                 .collect(),
             folds: analysis
                 .fold_ranges
-                .into_iter()
+                .iter()
+                .cloned()
                 .map(|range| {
                     starts
                         .partition_point(|start| *start <= range.start)
@@ -73,7 +106,8 @@ impl DocumentLanguageSupport for ScriptLanguage {
         let Some(range) = identifier_range(source, offset) else {
             return Vec::new();
         };
-        if in_text(source, offset.saturating_sub(1))
+        let analysis = self.analysis_for(source);
+        if in_text(&analysis, offset.saturating_sub(1))
             || source[..range.start].trim_end().ends_with('.')
         {
             return Vec::new();
@@ -108,7 +142,8 @@ impl DocumentLanguageSupport for ScriptLanguage {
 
     fn hover(&self, source: &str, offset: usize) -> Option<SourceHover> {
         let range = identifier_range(source, offset)?;
-        if in_text(source, range.start) || source[..range.start].trim_end().ends_with('.') {
+        let analysis = self.analysis_for(source);
+        if in_text(&analysis, range.start) || source[..range.start].trim_end().ends_with('.') {
             return None;
         }
         let builtin = BUILTINS
@@ -121,8 +156,8 @@ impl DocumentLanguageSupport for ScriptLanguage {
     }
 }
 
-fn in_text(source: &str, offset: usize) -> bool {
-    analyze(source).spans.iter().any(|span| {
+fn in_text(analysis: &EditorAnalysis, offset: usize) -> bool {
+    analysis.spans.iter().any(|span| {
         matches!(span.kind, SemanticKind::String | SemanticKind::Comment)
             && span.range.contains(&offset)
     })
@@ -152,18 +187,19 @@ mod tests {
 
     #[test]
     fn completion_replaces_the_identifier_and_ignores_comments_and_strings() {
-        let items = ScriptLanguage.completions("wait_regex", 4);
+        let language = ScriptLanguage::default();
+        let items = language.completions("wait_regex", 4);
         let item = items.iter().find(|item| item.label == "wait_any").unwrap();
         assert_eq!(item.range, 0..10);
         for source in ["// wait", "log(\"wait", "log(r\"wait"] {
-            assert!(ScriptLanguage.completions(source, source.len()).is_empty());
+            assert!(language.completions(source, source.len()).is_empty());
         }
-        assert!(ScriptLanguage.completions("result.", 7).is_empty());
-        assert!(ScriptLanguage.completions("result. wait", 12).is_empty());
-        assert!(ScriptLanguage.hover("// wait", 5).is_none());
-        assert!(ScriptLanguage.hover("result. wait", 10).is_none());
+        assert!(language.completions("result.", 7).is_empty());
+        assert!(language.completions("result. wait", 12).is_empty());
+        assert!(language.hover("// wait", 5).is_none());
+        assert!(language.hover("result. wait", 10).is_none());
         assert!(
-            ScriptLanguage
+            language
                 .hover("wait(s, \"ready\");", 2)
                 .unwrap()
                 .description
@@ -173,7 +209,8 @@ mod tests {
 
     #[test]
     fn highlight_folds_are_projected_to_lines_with_unicode_and_crlf() {
-        let analysis = ScriptLanguage.analyze("// 猫\r\nif true {\r\n log(\"🙂\");\r\n}\r\n");
+        let analysis =
+            ScriptLanguage::default().analyze("// 猫\r\nif true {\r\n log(\"🙂\");\r\n}\r\n");
         assert_eq!(analysis.folds, vec![1..3]);
     }
 }

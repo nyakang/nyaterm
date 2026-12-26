@@ -275,7 +275,10 @@ impl NyaTermApp {
         self.ensure_terminal_selection_text(cx);
         match &self.terminal.selection.text.status {
             TerminalSelectionTextStatus::Ready(Some(text)) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    ClipboardItem::new_string(text.clone()),
+                );
                 self.shell
                     .set_status("copied terminal selection".to_string());
                 self.terminal.menus.actions_open = false;

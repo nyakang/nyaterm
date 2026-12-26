@@ -132,33 +132,33 @@ mod tests {
             .select_list_connection(id.to_string(), &visible, false, false);
     }
 
-    fn hosted<'a>(
-        cx: &'a mut TestAppContext,
+    fn hosted(
+        cx: &mut TestAppContext,
         root: &Path,
         connections: Vec<SavedConnection>,
         groups: Vec<Group>,
-    ) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+    ) -> (Entity<NyaTermApp>, VisualTestContext) {
         hosted_with_layout(cx, root, connections, groups, 280., true)
     }
 
-    fn hosted_at_width<'a>(
-        cx: &'a mut TestAppContext,
+    fn hosted_at_width(
+        cx: &mut TestAppContext,
         root: &Path,
         connections: Vec<SavedConnection>,
         groups: Vec<Group>,
         width: f32,
-    ) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+    ) -> (Entity<NyaTermApp>, VisualTestContext) {
         hosted_with_layout(cx, root, connections, groups, width, false)
     }
 
-    fn hosted_with_layout<'a>(
-        cx: &'a mut TestAppContext,
+    fn hosted_with_layout(
+        cx: &mut TestAppContext,
         root: &Path,
         connections: Vec<SavedConnection>,
         groups: Vec<Group>,
         width: f32,
         cached: bool,
-    ) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+    ) -> (Entity<NyaTermApp>, VisualTestContext) {
         let app = app(cx, root);
         cx.update_entity(&app, |app, cx| {
             app.sync_component_theme(cx);
@@ -167,12 +167,11 @@ mod tests {
             app.flush_connection_panel_snapshot(cx);
         });
         let host_app = app.clone();
-        let (_, vcx) = cx.add_window_view(move |_, _| AppHost {
+        let (_, mut vcx) = cx.add_window_view(move |_, _| AppHost {
             app: host_app,
             width,
             cached,
         });
-        let vcx: &mut VisualTestContext = vcx;
         vcx.run_until_parked();
         for _ in 0..3 {
             vcx.update(|window, cx| {
@@ -201,7 +200,7 @@ mod tests {
         drop(store);
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, cx) = hosted(&mut cx, root.path(), saved.connections, saved.groups);
+        let (app, ref mut cx) = hosted(&mut cx, root.path(), saved.connections, saved.groups);
         let open = |source, cx: &mut VisualTestContext| {
             cx.update(|window, cx| {
                 app.update(cx, |app, cx| {
@@ -292,7 +291,7 @@ mod tests {
         drop(store);
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, cx) = hosted(&mut cx, directory.path(), saved.connections, saved.groups);
+        let (app, ref mut cx) = hosted(&mut cx, directory.path(), saved.connections, saved.groups);
         let source = cx.debug_bounds("connection-row-b").unwrap().center();
         cx.simulate_mouse_down(source, MouseButton::Left, Modifiers::none());
         cx.simulate_mouse_move(
@@ -372,7 +371,7 @@ mod tests {
         let directory = TestConfigDir::new("nyaterm-tree-drag-leave");
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, cx) = hosted(
+        let (app, ref mut cx) = hosted(
             &mut cx,
             directory.path(),
             vec![connection("a", "A", None), connection("b", "B", None)],
@@ -416,7 +415,7 @@ mod tests {
             let directory = TestConfigDir::new("nyaterm-tree-drag-filter");
             let mut cx = TestAppContext::single();
             let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-            let (app, cx) = hosted(
+            let (app, ref mut cx) = hosted(
                 &mut cx,
                 directory.path(),
                 vec![
@@ -462,8 +461,7 @@ mod tests {
                 MouseButton::Left,
                 Modifiers::none(),
             );
-            cx.executor()
-                .advance_clock(std::time::Duration::from_millis(20));
+            cx.advance_clock(std::time::Duration::from_millis(20));
             cx.run_until_parked();
         }
     }
@@ -475,7 +473,7 @@ mod tests {
         let directory = TestConfigDir::new("nyaterm-tree-drag-dwell");
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, cx) = hosted(
+        let (app, ref mut cx) = hosted(
             &mut cx,
             directory.path(),
             vec![
@@ -509,7 +507,7 @@ mod tests {
             )
         });
         std::thread::sleep(Duration::from_millis(460));
-        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.advance_clock(Duration::from_millis(20));
         cx.run_until_parked();
         cx.read(|cx| {
             assert!(
@@ -522,7 +520,7 @@ mod tests {
         let outside = point(px(500.), source.y);
         cx.simulate_mouse_move(outside, MouseButton::Left, Modifiers::none());
         cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
-        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.advance_clock(Duration::from_millis(20));
         cx.run_until_parked();
         cx.read(|cx| {
             assert!(
@@ -552,7 +550,7 @@ mod tests {
         store.save_connections_atomic(&connections).unwrap();
         let saved = store.load_sessions().unwrap();
         drop(store);
-        let (app, cx) = hosted(&mut cx, directory.path(), saved.connections, saved.groups);
+        let (app, ref mut cx) = hosted(&mut cx, directory.path(), saved.connections, saved.groups);
         app.update(cx, |app, cx| {
             app.connection_state.set_all_catalog_groups_expanded(true);
             app.flush_connection_panel_snapshot(cx);
@@ -627,7 +625,7 @@ mod tests {
         let connections = (0..100)
             .map(|i| connection(&format!("c-{i:03}"), &format!("Connection {i:03}"), None))
             .collect();
-        let (app, cx) = hosted(&mut cx, directory.path(), connections, Vec::new());
+        let (app, ref mut cx) = hosted(&mut cx, directory.path(), connections, Vec::new());
         cx.update(|_, cx| cx.set_reduce_motion(true));
         let source = cx.debug_bounds("connection-row-c-000").unwrap().center();
         cx.simulate_mouse_down(source, MouseButton::Left, Modifiers::none());
@@ -641,7 +639,7 @@ mod tests {
         let target = point(source.x, bounds.bottom() - px(8.));
         cx.simulate_mouse_move(target, MouseButton::Left, Modifiers::none());
         for _ in 0..4 {
-            cx.executor().advance_clock(Duration::from_millis(20));
+            cx.advance_clock(Duration::from_millis(20));
             cx.run_until_parked();
             draw(&app, cx);
         }
@@ -662,7 +660,7 @@ mod tests {
             ..Default::default()
         });
         draw(&app, cx);
-        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.advance_clock(Duration::from_millis(20));
         cx.run_until_parked();
         cx.read(|cx| {
             let panel = app.read(cx).connection_panel.read(cx);
@@ -671,7 +669,7 @@ mod tests {
         let outside = point(px(500.), source.y);
         cx.simulate_mouse_move(outside, MouseButton::Left, Modifiers::none());
         cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
-        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.advance_clock(Duration::from_millis(20));
         cx.run_until_parked();
     }
 
@@ -693,7 +691,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-connection-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(
+        let (app, ref mut vcx) = hosted(
             &mut cx,
             test_dir.path(),
             vec![connection("a", "Alpha", None)],
@@ -722,7 +720,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-connection-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(
+        let (app, ref mut vcx) = hosted(
             &mut cx,
             test_dir.path(),
             vec![connection("a", "Alpha", None)],
@@ -757,7 +755,7 @@ mod tests {
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let mut child = group("child", "Child");
         child.parent_id = Some("parent".to_string());
-        let (app, vcx) = hosted(
+        let (app, ref mut vcx) = hosted(
             &mut cx,
             test_dir.path(),
             vec![connection("a", "Alpha", Some("child"))],
@@ -806,7 +804,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-connection-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(
+        let (app, ref mut vcx) = hosted(
             &mut cx,
             test_dir.path(),
             vec![connection("a", "prod-one", Some("g1"))],
@@ -852,7 +850,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-connection-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(
+        let (app, ref mut vcx) = hosted(
             &mut cx,
             test_dir.path(),
             vec![connection("a", "Alpha", None)],
@@ -916,7 +914,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-connection-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(
+        let (app, ref mut vcx) = hosted(
             &mut cx,
             test_dir.path(),
             vec![connection("a", "Alpha", None)],
@@ -961,7 +959,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-connection-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(
+        let (app, ref mut vcx) = hosted(
             &mut cx,
             test_dir.path(),
             vec![connection("a", "Alpha", None)],
@@ -1000,7 +998,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-connection-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(
+        let (app, ref mut vcx) = hosted(
             &mut cx,
             test_dir.path(),
             vec![connection("a", "Alpha", None)],
@@ -1047,7 +1045,7 @@ mod tests {
         let connections = (0..500)
             .map(|index| connection(&format!("c{index}"), &format!("Host {index}"), None))
             .collect();
-        let (app, vcx) = hosted(&mut cx, test_dir.path(), connections, Vec::new());
+        let (app, ref mut vcx) = hosted(&mut cx, test_dir.path(), connections, Vec::new());
 
         let built = vcx.update(|_, cx| rows_built(&app, cx));
         assert!(
@@ -1068,7 +1066,7 @@ mod tests {
         let test_dir = TestConfigDir::new("nyaterm-connection-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(
+        let (app, ref mut vcx) = hosted(
             &mut cx,
             test_dir.path(),
             vec![
@@ -1159,7 +1157,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let long_name = "生产环境-一段非常长且必须完整显示的-connection-name-0123456789";
-        let (app, vcx) = hosted_at_width(
+        let (app, ref mut vcx) = hosted_at_width(
             &mut cx,
             test_dir.path(),
             vec![connection("long", long_name, None)],

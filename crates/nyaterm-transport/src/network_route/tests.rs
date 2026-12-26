@@ -296,18 +296,17 @@ async fn jump(reject: bool) -> (SshSessionConfig, JoinHandle<()>, Arc<Mutex<Vec<
     let seen = forwards.clone();
     let task = tokio::spawn(async move {
         let (stream, _) = listener.accept().await.unwrap();
-        let config = Arc::new(server::Config {
-            keys: vec![
-                russh::keys::PrivateKey::new(
-                    KeypairData::Ed25519(Ed25519Keypair::from_seed(&[29; 32])),
-                    "route-test",
-                )
-                .unwrap(),
-            ],
-            auth_rejection_time: Duration::ZERO,
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![
+            russh::keys::PrivateKey::new(
+                KeypairData::Ed25519(Ed25519Keypair::from_seed(&[29; 32])),
+                "route-test",
+            )
+            .unwrap(),
+        ];
+        config.auth_rejection_time = Duration::ZERO;
+        config.auth_rejection_time_initial = Some(Duration::ZERO);
+        let config = Arc::new(config);
         if let Ok(session) = server::run_stream(
             config,
             stream,

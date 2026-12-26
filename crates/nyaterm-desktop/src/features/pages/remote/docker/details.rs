@@ -619,7 +619,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
         let app = app(&mut cx, &dir);
-        let (_, vcx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut vcx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| Host { app });
             nyaterm_ui::nya_root(host, window, cx)
         });
@@ -647,7 +647,7 @@ mod tests {
         let _cleanup = TestAppCleanup::new(&cx);
         let app = app(&mut cx, &dir);
         let host_app = app.clone();
-        let (_, vcx) = cx.add_window_view(move |window, cx| {
+        let (_, ref mut vcx) = cx.add_window_view(move |window, cx| {
             let host = cx.new(|_| Host { app: host_app });
             nyaterm_ui::nya_root(host, window, cx)
         });

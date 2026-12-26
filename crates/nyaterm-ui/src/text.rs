@@ -583,7 +583,10 @@ impl NyaTextScope {
                 }
                 let text = scope.selected_text(window, cx);
                 if !text.is_empty() {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        gpui::ClipboardItem::new_string(text),
+                    );
                 }
                 cx.stop_propagation();
             })
@@ -659,7 +662,10 @@ impl NyaTextScope {
                 }
                 let text = scope.selected_text(window, cx);
                 if !text.is_empty() {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        gpui::ClipboardItem::new_string(text),
+                    );
                 }
                 cx.stop_propagation();
             })

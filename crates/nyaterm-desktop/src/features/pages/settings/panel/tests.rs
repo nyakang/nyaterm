@@ -44,7 +44,7 @@ fn agent_executable_picker_updates_draft_and_input_and_ignores_cancelled_or_stal
         cx.update_entity(&app, |app, cx| {
             app.choose_acp_executable("builtin-codex".into(), cx);
         });
-        cx.simulate_path_prompt_response(|options| {
+        cx.platform().simulate_path_prompt_response(|options| {
             assert!(options.files);
             assert!(!options.directories && !options.multiple);
             response
@@ -82,7 +82,8 @@ fn agent_executable_picker_updates_draft_and_input_and_ignores_cancelled_or_stal
             }
         });
         let expected = app.read_with(&cx, |app, _| app.ai.pending_settings());
-        cx.simulate_path_prompt_response(|_| Some(vec![dir.path().join("late-choice")]));
+        cx.platform()
+            .simulate_path_prompt_response(|_| Some(vec![dir.path().join("late-choice")]));
         cx.run_until_parked();
         app.read_with(&cx, |app, _| {
             assert_eq!(app.ai.pending_settings(), expected)
@@ -140,7 +141,7 @@ impl Render for SettingsBodyHost {
             // Exercise provider cards without opening the credential editor.
             panel.ai.providers.selected_id = None;
             let snapshot = panel.snapshot.clone().unwrap();
-            panel.settings_tab_content(&snapshot, cx)
+            panel.settings_tab_content(&snapshot, false, cx)
         });
         div().w(px(self.width)).child(body)
     }
@@ -184,7 +185,7 @@ fn mcp_setup_and_activity_controls_fit_narrow_settings_panes() {
         app.flush_settings_panel_snapshots(cx);
     });
     let panel = cx.update_entity(&app, |app, _| app.settings_panel.clone());
-    let (host, vcx) = cx.add_window_view(|_, _| McpSetupHost { panel, width: 280. });
+    let (host, ref mut vcx) = cx.add_window_view(|_, _| McpSetupHost { panel, width: 280. });
     vcx.simulate_resize(gpui::size(px(1200.), px(3000.)));
     for width in [280., 519., 1050.] {
         host.update(vcx, |host, cx| {
@@ -232,7 +233,7 @@ fn translation_settings_fit_narrow_panes_and_only_render_the_expanded_editor() {
         app.flush_settings_panel_snapshots(cx);
     });
     let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
-    let (host, vcx) = cx.add_window_view(|_, _| SettingsBodyHost {
+    let (host, ref mut vcx) = cx.add_window_view(|_, _| SettingsBodyHost {
         panel: panel.clone(),
         width: 640.,
     });
@@ -357,7 +358,7 @@ fn agent_cards_keep_switches_independent_and_restore_focus_when_collapsing_input
         app.flush_settings_panel_snapshots(cx);
     });
     let panel = cx.update_entity(&app, |app, _| app.settings_panel.clone());
-    let (_, vcx) = cx.add_window_view(|_, _| SettingsBodyHost {
+    let (_, ref mut vcx) = cx.add_window_view(|_, _| SettingsBodyHost {
         panel: panel.clone(),
         width: 640.,
     });
@@ -461,7 +462,7 @@ fn ai_settings_grids_follow_body_width_in_a_large_window() {
             })
             .collect()
     });
-    let (host, vcx) = cx.add_window_view(|_, _| SettingsBodyHost {
+    let (host, ref mut vcx) = cx.add_window_view(|_, _| SettingsBodyHost {
         panel: panel.clone(),
         width: 519.,
     });
@@ -549,7 +550,7 @@ fn cached_settings_responds_to_pane_resize_without_window_resize() {
         app.open_page(NavItem::Settings, cx);
         app.flush_settings_panel_snapshots(cx);
     });
-    let (host, vcx) = cx.add_window_view(|_, _| ResizablePanelHost {
+    let (host, ref mut vcx) = cx.add_window_view(|_, _| ResizablePanelHost {
         app: app.clone(),
         width: 395.,
     });
@@ -602,10 +603,7 @@ impl Render for PanelHost {
     }
 }
 
-fn hosted<'a>(
-    cx: &'a mut TestAppContext,
-    root: &Path,
-) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+fn hosted(cx: &mut TestAppContext, root: &Path) -> (Entity<NyaTermApp>, VisualTestContext) {
     let app = app(cx, root);
     cx.update_entity(&app, |app, cx| {
         app.sync_component_theme(cx);
@@ -613,14 +611,13 @@ fn hosted<'a>(
         app.flush_settings_panel_snapshots(cx);
     });
     let host_app = app.clone();
-    let (_, vcx) = cx.add_window_view(move |_, _| MainHost {
+    let (_, mut vcx) = cx.add_window_view(move |_, _| MainHost {
         app: host_app.clone(),
         fill: false,
     });
-    let vcx: &mut VisualTestContext = vcx;
     vcx.run_until_parked();
     for _ in 0..3 {
-        draw(&app, vcx);
+        draw(&app, &mut vcx);
     }
     (app, vcx)
 }
@@ -666,7 +663,7 @@ fn settings_footer_wraps_validation_and_keeps_actions_inside_narrow_panes() {
         app.toggle_settings_master_password(cx);
         app.flush_settings_panel_snapshots(cx);
     });
-    let (host, vcx) = cx.add_window_view(|_, _| ResizablePanelHost {
+    let (host, ref mut vcx) = cx.add_window_view(|_, _| ResizablePanelHost {
         app: app.clone(),
         width: 395.,
     });
@@ -793,7 +790,7 @@ fn dragging_font_handles_reorders_only_the_target_stack_and_saves_on_apply() {
         app.flush_settings_panel_snapshots(cx);
     });
     let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
-    let (_, vcx) = cx.add_window_view(|_, _| SettingsBodyHost { panel, width: 760. });
+    let (_, ref mut vcx) = cx.add_window_view(|_, _| SettingsBodyHost { panel, width: 760. });
     vcx.simulate_resize(gpui::size(px(900.), px(3000.)));
     for _ in 0..4 {
         draw(&app, vcx);
@@ -857,7 +854,7 @@ fn dragging_font_handles_reorders_only_the_target_stack_and_saves_on_apply() {
                 "{source} must move to {target} before release"
             );
             assert!((vcx.debug_bounds(handle).unwrap().center().y - from_y).abs() < px(1.));
-            vcx.executor().advance_clock(Duration::from_millis(55));
+            vcx.advance_clock(Duration::from_millis(55));
             draw(&app, vcx);
             let sliding_y = vcx.debug_bounds(handle).unwrap().center().y;
             assert!(
@@ -879,7 +876,7 @@ fn dragging_font_handles_reorders_only_the_target_stack_and_saves_on_apply() {
         vcx.simulate_mouse_up(release_at, MouseButton::Left, modifiers);
         draw(&app, vcx);
         if cancel {
-            vcx.executor().advance_clock(Duration::from_millis(600));
+            vcx.advance_clock(Duration::from_millis(600));
             draw(&app, vcx);
             assert_eq!(vcx.debug_bounds(source).unwrap().center(), start);
             app.read_with(vcx, |app, _| assert_eq!(stacks(app), initial));
@@ -946,7 +943,7 @@ fn icon_color_cards_update_the_appearance_draft() {
     let dir = TestConfigDir::new("nyaterm-icon-cards");
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
     activate(&app, vcx, SettingsTab::Appearance);
     draw(&app, vcx);
     for (name, color) in [
@@ -1006,7 +1003,7 @@ fn system_theme_mode_controls_update_cached_settings_and_can_return_to_manual() 
     let dir = TestConfigDir::new("nyaterm-system-theme-controls");
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.focus_settings_tab(SettingsTab::Appearance, cx)
@@ -1044,7 +1041,7 @@ fn settings_segmented_choice_and_select_fallback_share_draft_and_cancel() {
         app.flush_settings_panel_snapshots(cx);
     });
     let host_app = app.clone();
-    let (host, vcx) = cx.add_window_view(move |_, _| ResizablePanelHost {
+    let (host, ref mut vcx) = cx.add_window_view(move |_, _| ResizablePanelHost {
         app: host_app,
         width: 1280.,
     });
@@ -1130,7 +1127,7 @@ fn enabled_cloud_sync_switch_can_be_clicked_without_a_master_password() {
     let dir = TestConfigDir::new("nyaterm-settings-cloud-sync-recovery");
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             assert!(!app.settings.summary().has_master_password);
@@ -1161,7 +1158,7 @@ fn invalid_draft_footer_buttons_report_validation_and_keep_settings_open() {
     let dir = TestConfigDir::new("nyaterm-settings-footer-invalid");
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
     let error = vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.settings
@@ -1253,7 +1250,7 @@ fn keyword_highlights_keep_all_rules_visible_and_disable_dependent_controls() {
             app.flush_settings_panel_snapshots(cx);
             app.settings_panel.clone()
         });
-        let (_, vcx) = cx.add_window_view(|_, _| KeywordHighlightsHost { panel });
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| KeywordHighlightsHost { panel });
         for width in [360., 720.] {
             vcx.simulate_resize(gpui::size(px(width), px(1800.)));
             draw(&app, vcx);
@@ -1387,7 +1384,7 @@ fn keyword_pattern_box_exposes_the_three_matching_options() {
         app.flush_settings_panel_snapshots(cx);
         app.settings_panel.clone()
     });
-    let (_, vcx) = cx.add_window_view(|_, _| KeywordRuleHost { panel });
+    let (_, ref mut vcx) = cx.add_window_view(|_, _| KeywordRuleHost { panel });
     vcx.simulate_resize(gpui::size(px(720.), px(1800.)));
     draw(&app, vcx);
 
@@ -1436,7 +1433,7 @@ fn row_stripes_subswitch_follows_main_switch_and_keeps_its_preference() {
     let dir = TestConfigDir::new("nyaterm-settings-row-stripes");
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.focus_settings_tab(SettingsTab::TerminalGeneral, cx);
@@ -1464,7 +1461,7 @@ fn clean_footer_disables_apply_and_allows_confirm_even_with_a_validation_error()
         let dir = TestConfigDir::new("nyaterm-settings-footer-clean");
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(&mut cx, dir.path());
+        let (app, ref mut vcx) = hosted(&mut cx, dir.path());
         vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
                 if invalid_baseline {
@@ -1513,11 +1510,10 @@ fn theme_manager_can_render_browsing_editing_and_unsaved_navigation() {
         app.flush_settings_panel_snapshots(cx);
     });
     let host_app = app.clone();
-    let (_, vcx) = cx.add_window_view(move |_, _| MainHost {
+    let (_, ref mut vcx) = cx.add_window_view(move |_, _| MainHost {
         app: host_app,
         fill: true,
     });
-    let vcx: &mut VisualTestContext = vcx;
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.focus_settings_tab(SettingsTab::Appearance, cx);
@@ -1577,6 +1573,7 @@ fn theme_manager_can_render_browsing_editing_and_unsaved_navigation() {
 fn assert_theme_manager_stays_side_by_side(app: &Entity<NyaTermApp>, vcx: &mut VisualTestContext) {
     for width in [640., 849., 850., 1000., 640.] {
         vcx.simulate_resize(gpui::size(px(width), px(480.)));
+        vcx.run_until_parked_with_frame();
         draw(app, vcx);
         let list = vcx.debug_bounds("theme-designer-list").unwrap();
         let editor = vcx.debug_bounds("theme-designer-editor").unwrap();
@@ -1643,10 +1640,9 @@ fn panel_lease_callback_does_not_double_lease() {
     });
     let panel = cx.update_entity(&app, |app, _| app.settings_panel.clone());
     let host_panel = panel.clone();
-    let (_, vcx) = cx.add_window_view(move |_, _| PanelHost {
+    let (_, ref mut vcx) = cx.add_window_view(move |_, _| PanelHost {
         panel: host_panel.clone(),
     });
-    let vcx: &mut VisualTestContext = vcx;
     vcx.run_until_parked();
 
     let mut before = false;
@@ -1699,7 +1695,7 @@ fn startup_settings_render_long_lists_and_publish_reordered_selections() {
     let root = TestConfigDir::new("nyaterm-startup-settings-view");
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, root.path());
+    let (app, ref mut vcx) = hosted(&mut cx, root.path());
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             app.set_startup_mode(StartupMode::Specified, cx);
@@ -1749,7 +1745,7 @@ fn repeated_refresh_requests_coalesce_and_clear_for_next_cycle() {
     let test_dir = TestConfigDir::new("nyaterm-settings-panel");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
     let panel = vcx.update(|_, cx| main_panel(&app, cx));
     let initial = vcx.update(|_, cx| rebuilds(&panel, cx));
 
@@ -1786,7 +1782,7 @@ fn unrelated_app_notify_does_not_repaint_cached_settings_panel() {
     let test_dir = TestConfigDir::new("nyaterm-settings-panel");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
     let before = vcx.update(|_, cx| paints(&app, cx));
     assert!(
         before > 0,
@@ -1809,7 +1805,7 @@ fn keyword_swatches_follow_independent_terminal_themes_in_the_cached_panel() {
     let dir = TestConfigDir::new("nyaterm-settings-keyword-palette");
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
     let panel = vcx.update(|_, cx| main_panel(&app, cx));
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
@@ -1863,7 +1859,7 @@ fn inactive_cloud_sync_state_does_not_rebuild_settings_snapshot() {
     let test_dir = TestConfigDir::new("nyaterm-settings-panel");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
     let panel = vcx.update(|_, cx| main_panel(&app, cx));
     let (initial_rebuilds, initial_status) = vcx.update(|_, cx| {
         let panel = panel.read(cx);
@@ -1965,7 +1961,7 @@ fn every_settings_surface_draws_only_inputs_it_built() {
     let test_dir = TestConfigDir::new("nyaterm-settings-panel");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
 
     // First, before the loop below has visited Security: enabling cloud sync
     // without a master password redirects there, and that jump is not the tab
@@ -2084,7 +2080,7 @@ fn settings_action_menus_support_keyboard_selection_and_cancel_restores_the_draf
         app.settings.summary().connection_type_layout.clone()
     });
     let initial_agents = app.read_with(&cx, |app, _| profiles(&app.ai.pending_settings()).len());
-    let (_, vcx) = cx.add_window_view(|_, _| SettingsBodyHost { panel, width: 760. });
+    let (_, ref mut vcx) = cx.add_window_view(|_, _| SettingsBodyHost { panel, width: 760. });
     vcx.simulate_resize(gpui::size(px(900.), px(1200.)));
     for _ in 0..4 {
         draw(&app, vcx);
@@ -2148,7 +2144,7 @@ fn cloud_provider_fields_fill_their_columns_and_stack_in_narrow_panes() {
         app.flush_settings_panel_snapshots(cx);
     });
     let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
-    let (host, vcx) = cx.add_window_view(|_, _| SettingsBodyHost { panel, width: 760. });
+    let (host, ref mut vcx) = cx.add_window_view(|_, _| SettingsBodyHost { panel, width: 760. });
     vcx.simulate_resize(gpui::size(px(1100.), px(1600.)));
     for width in [1024., 760., 619., 307.] {
         host.update(vcx, |host, cx| {
@@ -2207,7 +2203,7 @@ fn workspace_layout_cards_switch_immediately_and_paint_one_selection_in_both_the
         app.flush_settings_panel_snapshots(cx);
     });
     let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
-    let (host, vcx) = cx.add_window_view(|_, _| WorkspaceLayoutHost { panel, width: 900. });
+    let (host, ref mut vcx) = cx.add_window_view(|_, _| WorkspaceLayoutHost { panel, width: 900. });
     vcx.simulate_resize(gpui::size(px(1200.), px(4000.)));
     let draw = |vcx: &mut VisualTestContext| {
         for _ in 0..3 {
@@ -2334,7 +2330,7 @@ fn ai_rules_disclosure_keeps_input_drafts_and_keyboard_focus_and_fits_narrow_pan
     let second_id = baseline.terminal_ai_actions[1].id.clone();
     let file_id = baseline.file_ai_actions[0].id.clone();
     let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
-    let (host, vcx) = cx.add_window_view(|_, _| SettingsBodyHost {
+    let (host, ref mut vcx) = cx.add_window_view(|_, _| SettingsBodyHost {
         panel: panel.clone(),
         width: 760.,
     });

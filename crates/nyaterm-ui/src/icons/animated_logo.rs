@@ -677,13 +677,9 @@ pub(in crate::icons::animated_logo) fn ease_out_cubic(t: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::time::Duration;
 
-    use gpui::{
-        AppContext as _, Context, HeadlessAppContext, NoopTextSystem, Render, Window, font, point,
-        px, size,
-    };
+    use gpui::{AppContext as _, Context, Render, TestAppContext, Window, font, point, px, size};
     use nyaterm_core::themes::appearance::AppIconColor;
 
     use crate::icons::animated_logo::{
@@ -820,23 +816,20 @@ mod tests {
     #[test]
     fn animated_icon_draws_across_entrance_blink_and_reduced_motion() {
         for reduce_motion in [false, true] {
-            let mut cx = HeadlessAppContext::new(Arc::new(NoopTextSystem::new()));
+            let mut cx = TestAppContext::single();
             cx.update(|cx| {
                 gpui_kit::init(cx);
                 apply_component_theme(theme_palette("github-dark"), font("Arial"), px(12.), cx);
                 cx.set_reduce_motion(reduce_motion);
             });
-            let view = cx.new(|_| LogoFixture {
+            let window = cx.open_window(size(px(120.), px(120.)), |_, _| LogoFixture {
                 playback: AboutLogoPlayback::Entrance,
             });
-            let window = cx
-                .open_window(size(px(120.), px(120.)), |_, _| view.clone())
-                .unwrap();
+            let view = window.entity(&cx).expect("test window root");
 
             for step in [0, 300, 500, 400] {
                 if step > 0 {
-                    cx.background_executor()
-                        .advance_clock(Duration::from_millis(step));
+                    cx.advance_clock(Duration::from_millis(step));
                 }
                 cx.update_window(window.into(), |_, window, cx| {
                     window.draw(cx).clear(cx);
@@ -853,8 +846,7 @@ mod tests {
             });
             for step in [0, 120, 200] {
                 if step > 0 {
-                    cx.background_executor()
-                        .advance_clock(Duration::from_millis(step));
+                    cx.advance_clock(Duration::from_millis(step));
                 }
                 cx.update_window(window.into(), |_, window, cx| {
                     window.draw(cx).clear(cx);

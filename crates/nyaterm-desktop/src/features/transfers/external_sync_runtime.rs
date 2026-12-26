@@ -78,10 +78,11 @@ impl Drop for ExternalEditorWatcher {
 #[cfg(test)]
 mod tests {
     use super::ExternalEditorWatcher;
+    use gpui::TestForegroundExecutorExt as _;
     use std::{sync::mpsc, time::Duration};
     #[gpui::test]
     fn dropping_a_watcher_signals_stop_and_registers_its_join(cx: &mut gpui::TestAppContext) {
-        let cleanup = crate::thread_owner::BackgroundCleanup::new(cx.background_executor.clone());
+        let cleanup = crate::thread_owner::BackgroundCleanup::new(cx.executor());
         let (stop_tx, stop_rx) = mpsc::channel();
         let (finished_tx, finished_rx) = mpsc::channel();
         let worker = crate::thread_owner::spawn_joinable("watch-drop-test", move || {

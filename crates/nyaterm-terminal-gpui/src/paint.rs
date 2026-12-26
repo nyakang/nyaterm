@@ -7,7 +7,6 @@ use nyaterm_terminal::{
     terminal_char_cell_width, terminal_is_zero_width_mark,
 };
 
-use crate::ansi::ansi_to_highlight_spans_compiled;
 use crate::keywords::{CompiledKeywordRule, keyword_matches_compiled};
 use crate::types::{TerminalHighlightSpan, TerminalKeywordRange, TerminalPaintGeometry};
 
@@ -83,6 +82,7 @@ pub(super) fn line_strike_color(color: Hsla) -> StrikethroughStyle {
     }
 }
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(super) fn terminal_highlight_spans_compiled(
     line: &str,
     ansi_spans: Option<&[nyaterm_terminal::StyledSpan]>,
@@ -94,6 +94,35 @@ pub(super) fn terminal_highlight_spans_compiled(
     keyword_excluded_ranges: &[(usize, usize)],
     palette: nyaterm_ui::ThemePalette,
     bold_default_foreground: bool,
+) -> Vec<TerminalHighlightSpan> {
+    terminal_highlight_spans_compiled_with_policy(
+        line,
+        ansi_spans,
+        compiled_keyword_rules,
+        selected_occurrence_ranges,
+        search_ranges,
+        active_search_ranges,
+        link_ranges,
+        keyword_excluded_ranges,
+        palette,
+        bold_default_foreground,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn terminal_highlight_spans_compiled_with_policy(
+    line: &str,
+    ansi_spans: Option<&[nyaterm_terminal::StyledSpan]>,
+    compiled_keyword_rules: &[CompiledKeywordRule],
+    selected_occurrence_ranges: &[(usize, usize)],
+    search_ranges: &[(usize, usize)],
+    active_search_ranges: &[(usize, usize)],
+    link_ranges: &[(usize, usize)],
+    keyword_excluded_ranges: &[(usize, usize)],
+    palette: nyaterm_ui::ThemePalette,
+    bold_default_foreground: bool,
+    disable_remote_colors: bool,
 ) -> Vec<TerminalHighlightSpan> {
     let keyword_ranges = (!compiled_keyword_rules.is_empty() && !line.is_empty()).then(|| {
         keyword_matches_compiled(line, compiled_keyword_rules)
@@ -113,26 +142,34 @@ pub(super) fn terminal_highlight_spans_compiled(
         .as_ref()
         .is_some_and(|ranges| !ranges.is_empty())
     {
-        terminal_highlight_spans_with_keyword_ranges_and_options(
+        terminal_highlight_spans_with_keyword_ranges_and_options_with_policy(
             line,
             ansi_spans,
             keyword_ranges.as_deref(),
             keyword_excluded_ranges,
             palette,
             bold_default_foreground,
+            disable_remote_colors,
         )
     } else if let Some(ansi) = ansi_spans
         && !(ansi.is_empty() || (ansi.len() == 1 && ansi[0].text.is_empty()))
     {
-        ansi_to_highlight_spans_compiled(ansi, palette, &[], bold_default_foreground)
+        crate::ansi::ansi_to_highlight_spans_compiled_with_policy(
+            ansi,
+            palette,
+            &[],
+            bold_default_foreground,
+            disable_remote_colors,
+        )
     } else {
-        terminal_highlight_spans_with_keyword_ranges_and_options(
+        terminal_highlight_spans_with_keyword_ranges_and_options_with_policy(
             line,
             ansi_spans,
             None,
             keyword_excluded_ranges,
             palette,
             bold_default_foreground,
+            disable_remote_colors,
         )
     };
     if !link_ranges.is_empty() {
@@ -261,7 +298,7 @@ pub(super) fn apply_selected_occurrence_ranges(
     compress_flat_cells(flat)
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(super) fn terminal_highlight_spans_with_keyword_ranges(
     line: &str,
     ansi_spans: Option<&[nyaterm_terminal::StyledSpan]>,
@@ -279,6 +316,7 @@ pub(super) fn terminal_highlight_spans_with_keyword_ranges(
     )
 }
 
+#[cfg(test)]
 pub(super) fn terminal_highlight_spans_with_keyword_ranges_and_options(
     line: &str,
     ansi_spans: Option<&[nyaterm_terminal::StyledSpan]>,
@@ -287,13 +325,39 @@ pub(super) fn terminal_highlight_spans_with_keyword_ranges_and_options(
     palette: nyaterm_ui::ThemePalette,
     bold_default_foreground: bool,
 ) -> Vec<TerminalHighlightSpan> {
+    terminal_highlight_spans_with_keyword_ranges_and_options_with_policy(
+        line,
+        ansi_spans,
+        keyword_ranges,
+        keyword_excluded_ranges,
+        palette,
+        bold_default_foreground,
+        false,
+    )
+}
+
+pub(super) fn terminal_highlight_spans_with_keyword_ranges_and_options_with_policy(
+    line: &str,
+    ansi_spans: Option<&[nyaterm_terminal::StyledSpan]>,
+    keyword_ranges: Option<&[TerminalKeywordRange]>,
+    keyword_excluded_ranges: &[(usize, usize)],
+    palette: nyaterm_ui::ThemePalette,
+    bold_default_foreground: bool,
+    disable_remote_colors: bool,
+) -> Vec<TerminalHighlightSpan> {
     let text = if line.is_empty() { " " } else { line };
     let total_cols = terminal_cell_count(text);
     if total_cols == 0 {
         return vec![plain_terminal_span(" ")];
     }
 
-    let base_runs = terminal_base_style_runs(text, ansi_spans, palette, bold_default_foreground);
+    let base_runs = terminal_base_style_runs(
+        text,
+        ansi_spans,
+        palette,
+        bold_default_foreground,
+        disable_remote_colors,
+    );
     let mut boundaries = Vec::with_capacity(
         2 + base_runs.len().saturating_mul(2)
             + keyword_ranges.map_or(0, |ranges| ranges.len().saturating_mul(2))
@@ -431,6 +495,7 @@ fn terminal_base_style_runs(
     ansi_spans: Option<&[nyaterm_terminal::StyledSpan]>,
     palette: nyaterm_ui::ThemePalette,
     bold_default_foreground: bool,
+    disable_remote_colors: bool,
 ) -> Vec<TerminalStyleRun> {
     let default_style = TerminalSpanStyle {
         color: None,
@@ -459,6 +524,7 @@ fn terminal_base_style_runs(
         }];
     }
 
+    let bold_default_foreground = bold_default_foreground && !disable_remote_colors;
     let mut runs = Vec::new();
     let mut cursor = 0usize;
     for span in ansi {
@@ -471,11 +537,12 @@ fn terminal_base_style_runs(
         if end <= start {
             continue;
         }
-        let bg = crate::resolve_cell_bg(palette, span.style, bold_default_foreground);
+        let source_style = crate::effective_cell_style(span.style, disable_remote_colors);
+        let bg = crate::resolve_cell_bg(palette, source_style, bold_default_foreground);
         let color = if span.style.hidden {
             bg.unwrap_or(palette.terminal_bg)
         } else {
-            crate::resolve_cell_fg(palette, span.style, bold_default_foreground)
+            crate::resolve_cell_fg(palette, source_style, bold_default_foreground)
         };
         let style = TerminalSpanStyle {
             color: Some(color),
@@ -486,11 +553,11 @@ fn terminal_base_style_runs(
             bold: span.style.bold,
             italic: span.style.italic,
             hidden: span.style.hidden,
-            keyword_block: if span.style.hidden {
+            keyword_block: if source_style.hidden {
                 KeywordBlock::Hidden
-            } else if span.style.reverse {
+            } else if source_style.reverse {
                 KeywordBlock::Reverse
-            } else if span.style.fg.is_some() || span.style.fg_rgb.is_some() {
+            } else if source_style.fg.is_some() || source_style.fg_rgb.is_some() {
                 KeywordBlock::ExplicitForeground
             } else {
                 KeywordBlock::None
@@ -884,7 +951,9 @@ mod tests {
         apply_action_link_ranges, apply_selection_range, flatten_highlight_spans,
         terminal_cell_text_at_col, terminal_highlight_spans_compiled,
         terminal_highlight_spans_have_distinct_neighbors,
-        terminal_highlight_spans_with_keyword_ranges, terminal_keyword_exclusion_ranges,
+        terminal_highlight_spans_with_keyword_ranges,
+        terminal_highlight_spans_with_keyword_ranges_and_options_with_policy,
+        terminal_keyword_exclusion_ranges,
     };
     use crate::keywords::{CompiledKeywordRule, compile_keyword_rules};
     use crate::types::{TerminalHighlightSpan, TerminalKeywordRange};
@@ -1057,6 +1126,72 @@ mod tests {
         assert!(spans[0].keyword);
         assert!(spans[0].underline);
         assert_eq!(spans[0].color, Some(0xff2244));
+    }
+
+    #[test]
+    fn disabling_remote_colors_keeps_text_styles_but_removes_ansi_colors() {
+        let palette = nyaterm_ui::theme_palette("github-dark");
+        let style = nyaterm_terminal::CellStyle {
+            fg: Some(1),
+            bg: Some(4),
+            fg_rgb: Some(0x12_3456),
+            bg_rgb: Some(0x65_4321),
+            reverse: true,
+            bold: true,
+            italic: true,
+            underline: true,
+            ..nyaterm_terminal::CellStyle::default()
+        };
+        let ansi = styled_span("colored", style);
+        let spans = terminal_highlight_spans_with_keyword_ranges_and_options_with_policy(
+            "colored",
+            Some(&ansi),
+            None,
+            &[],
+            palette,
+            true,
+            true,
+        );
+
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].color, Some(palette.terminal_fg));
+        assert_eq!(spans[0].bg, None);
+        assert!(spans[0].bold);
+        assert!(spans[0].italic);
+        assert!(spans[0].underline);
+    }
+
+    #[test]
+    fn disabling_remote_colors_still_allows_keyword_colors() {
+        let palette = nyaterm_ui::theme_palette("github-dark");
+        let style = nyaterm_terminal::CellStyle {
+            fg_rgb: Some(0x12_3456),
+            bg_rgb: Some(0x65_4321),
+            reverse: true,
+            ..nyaterm_terminal::CellStyle::default()
+        };
+        let ansi = styled_span("ERROR", style);
+        let ranges = [TerminalKeywordRange {
+            start_col: 0,
+            end_col: 5,
+            color: 0xff_2244,
+            background: Some(0x11_2233),
+            user: true,
+        }];
+        let spans = terminal_highlight_spans_with_keyword_ranges_and_options_with_policy(
+            "ERROR",
+            Some(&ansi),
+            Some(&ranges),
+            &[],
+            palette,
+            false,
+            true,
+        );
+
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].color, Some(0xff_2244));
+        assert_eq!(spans[0].bg, Some(0x11_2233));
+        assert!(spans[0].keyword);
     }
 
     #[test]

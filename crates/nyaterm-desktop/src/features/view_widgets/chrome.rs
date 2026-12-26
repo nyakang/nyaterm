@@ -278,8 +278,7 @@ mod tests {
             mouse_downs: mouse_downs.clone(),
             hover: ResizeHandleHoverState::default(),
         };
-        let (_, cx) = cx.add_window_view(|_, _| fixture);
-        let cx: &mut VisualTestContext = cx;
+        let (_, ref mut cx) = cx.add_window_view(|_, _| fixture);
         draw(cx);
 
         let left = cx.debug_bounds("resize-left-content").unwrap();
@@ -300,7 +299,7 @@ mod tests {
         assert!(!rendered_highlight.load(Ordering::SeqCst));
         assert_eq!(hover_paints.load(Ordering::SeqCst), 0);
 
-        cx.executor().advance_clock(Duration::from_millis(249));
+        cx.advance_clock(Duration::from_millis(249));
         cx.run_until_parked();
         draw(cx);
         assert_eq!(hover_paints.load(Ordering::SeqCst), 0);
@@ -310,7 +309,7 @@ mod tests {
             None,
             Modifiers::default(),
         );
-        cx.executor().advance_clock(Duration::from_millis(1));
+        cx.advance_clock(Duration::from_millis(1));
         cx.run_until_parked();
         draw(cx);
         assert!(rendered_highlight.load(Ordering::SeqCst));
@@ -323,10 +322,10 @@ mod tests {
 
         let paints_after_exit = hover_paints.load(Ordering::SeqCst);
         cx.simulate_mouse_move(vertical.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(249));
+        cx.advance_clock(Duration::from_millis(249));
         cx.run_until_parked();
         cx.simulate_mouse_move(point(px(100.), px(100.)), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(1));
+        cx.advance_clock(Duration::from_millis(1));
         cx.run_until_parked();
         draw(cx);
         assert_eq!(hover_paints.load(Ordering::SeqCst), paints_after_exit);

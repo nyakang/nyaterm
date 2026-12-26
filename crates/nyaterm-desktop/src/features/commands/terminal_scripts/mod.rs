@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use futures::channel::oneshot;
 use nyaterm_automation_runtime::host::{AutomationError, HostRequest, HostResponse};
+use nyaterm_automation_runtime::syntax::Program;
 use nyaterm_core::automation::{SessionHandle, stream::StreamId};
 
 use crate::models::CredentialAutofillTarget;
@@ -37,6 +38,7 @@ pub(in crate::features) struct ScriptBindings {
     pub secrets: BTreeMap<String, CredentialAutofillTarget>,
     frozen_source: Option<std::sync::Arc<str>>,
     frozen_connections: Option<std::sync::Arc<BTreeMap<String, nyaterm_core::SavedConnection>>>,
+    frozen_program: Option<std::sync::Arc<Program>>,
 }
 
 use run_history::{ScriptLogBuffer, ScriptRunView};

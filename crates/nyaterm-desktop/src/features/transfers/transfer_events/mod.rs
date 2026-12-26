@@ -408,6 +408,7 @@ impl NyaTermApp {
                 TransferJobKind::Upload { .. }
                     | TransferJobKind::Download { .. }
                     | TransferJobKind::DragExport { .. }
+                    | TransferJobKind::OpenExternal { .. }
             )
             && error != SFTP_TRANSFER_CANCELLED
         {
@@ -461,7 +462,8 @@ impl NyaTermApp {
             TransferJobEvent::ExternalWorkspacePrepared { .. }
             | TransferJobEvent::ExternalModified { .. }
             | TransferJobEvent::Finished(Ok(
-                TransferJobOutput::ExternalOpened { .. }
+                TransferJobOutput::SystemOpened { .. }
+                | TransferJobOutput::ExternalOpened { .. }
                 | TransferJobOutput::ExternalConflict { .. },
             )) => self.apply_transfer_external_edit_event(
                 event.event,

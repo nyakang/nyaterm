@@ -77,9 +77,10 @@ impl RenderOnce for ConnectionDetailsHoverCard {
                             .tooltip(t!("savedConnections.copy").to_string())
                             .on_click(move |_, window, cx| {
                                 cx.stop_propagation();
-                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                    copy_value.clone(),
-                                ));
+                                cx.write_clipboard(
+                                    gpui::ClipboardKind::Standard,
+                                    ClipboardItem::new_string(copy_value.clone()),
+                                );
                                 window.notify_operation(
                                     "copy-connection-detail",
                                     NyaNotificationKind::Success,
@@ -109,9 +110,10 @@ impl RenderOnce for ConnectionDetailsHoverCard {
                             .tooltip(t!("savedConnections.share").to_string())
                             .on_click(move |_, window, cx| {
                                 cx.stop_propagation();
-                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                    share_text.clone(),
-                                ));
+                                cx.write_clipboard(
+                                    gpui::ClipboardKind::Standard,
+                                    ClipboardItem::new_string(share_text.clone()),
+                                );
                                 window.notify_operation(
                                     "share-connection-detail",
                                     NyaNotificationKind::Success,
@@ -253,7 +255,7 @@ mod hover_card_tests {
             )
         });
         let parent_clicks = Rc::new(Cell::new(0));
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             window.activate_window();
             let view = cx.new(|_| HoverCardHarness {
                 parent_clicks: parent_clicks.clone(),
@@ -267,7 +269,7 @@ mod hover_card_tests {
             .debug_bounds("connection-details-hover-card-trigger-test")
             .expect("hover-card trigger");
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.advance_clock(Duration::from_millis(10));
         cx.run_until_parked();
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
@@ -301,7 +303,7 @@ mod hover_card_tests {
         assert_eq!(content.center().y, trigger.center().y);
 
         cx.simulate_mouse_move(content.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(120));
+        cx.advance_clock(Duration::from_millis(120));
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(
@@ -310,7 +312,10 @@ mod hover_card_tests {
         );
 
         cx.update(|window, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(String::new()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string(String::new()),
+            );
             window.blur(cx);
             window.focus_next(cx);
             window.focus_next(cx);
@@ -325,7 +330,7 @@ mod hover_card_tests {
         });
         cx.simulate_event(KeyUpEvent { keystroke });
         let keyboard_clipboard = cx.update(|_, cx| {
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .unwrap_or_default()
         });
@@ -337,7 +342,7 @@ mod hover_card_tests {
             .expect("copy button target");
         cx.simulate_click(copy.center(), Modifiers::default());
         let clipboard = cx.update(|_, cx| {
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .unwrap_or_default()
         });
@@ -350,7 +355,7 @@ mod hover_card_tests {
         assert!(share.top() >= content.top() && share.bottom() <= content.bottom());
         cx.simulate_click(share.center(), Modifiers::default());
         let clipboard = cx.update(|_, cx| {
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .unwrap_or_default()
         });
@@ -372,7 +377,7 @@ mod hover_card_tests {
                 cx,
             )
         });
-        let (_, cx) = cx.add_window_view(|window, cx| {
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
             window.activate_window();
             let view = cx.new(|_| HoverCardHarness {
                 parent_clicks: Rc::new(Cell::new(0)),
@@ -385,7 +390,7 @@ mod hover_card_tests {
             .debug_bounds("connection-details-hover-card-trigger-test")
             .expect("trigger");
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.advance_clock(Duration::from_millis(10));
         cx.run_until_parked();
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);

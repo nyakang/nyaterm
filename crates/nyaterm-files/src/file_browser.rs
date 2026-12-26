@@ -16,7 +16,7 @@ use crate::remote_file::{
 };
 use crate::sftp::{
     RemoteBinaryFile, RemoteFilePath, SftpAttributeUpdate, SftpFileEntry, SftpFileProperties,
-    SftpFileType, SftpRemoteTextFile, SftpTransferControl,
+    SftpFileType, SftpRemoteIdentity, SftpRemoteTextFile, SftpTransferControl,
 };
 use crate::sftp_transfer_types::{
     SftpPathTransferOptions, SftpTransferProgress, SftpTransferSummary,
@@ -764,6 +764,16 @@ impl FileBrowserService {
         }
     }
 
+    pub fn list_sftp_identities(
+        &self,
+        database: &'static str,
+    ) -> anyhow::Result<Vec<SftpRemoteIdentity>> {
+        match self {
+            Self::Remote(service) => service.list_sftp_identities(database),
+            _ => bail!("remote identity catalogs require SFTP"),
+        }
+    }
+
     pub fn update_remote_path_attributes(
         &self,
         path: &RemoteFilePath,
@@ -932,6 +942,40 @@ impl FileBrowserService {
                 })
             }
         }
+    }
+
+    /// Read only the file-type sample, even when the file is larger than the budget.
+    pub fn read_file_prefix_path(
+        &self,
+        path: &RemoteFilePath,
+        control: &SftpTransferControl,
+    ) -> anyhow::Result<crate::sftp::RemoteFilePrefix> {
+        let limit = nyaterm_core::remote_preview::REMOTE_FILE_PROBE_BYTES;
+        control.check_cancelled()?;
+        let sample = match self {
+            Self::Mtp(_) | Self::Adb(_) => {
+                return Err(FileTransferEntryError::UnsupportedBackend.into());
+            }
+            Self::Local(service) => {
+                service.read_file_prefix(resolve_local_path(&path.display_path), limit)?
+            }
+            Self::Remote(service) => service.read_file_prefix_path(path, limit, control)?,
+            Self::Ftp(service) => {
+                let stat = service.stat_with_control(&path.display_path, control)?;
+                anyhow::ensure!(!stat.is_directory(), "cannot inspect a directory");
+                crate::sftp::RemoteFilePrefix {
+                    prefix: service.read_file_prefix(&path.display_path, limit, control)?,
+                    size: stat.size,
+                    modified_at: stat.modified.and_then(system_time_secs),
+                }
+            }
+        };
+        control.check_cancelled()?;
+        anyhow::ensure!(
+            sample.prefix.len() as u64 == sample.size.min(limit),
+            FileTransferEntryError::SourceChanged
+        );
+        Ok(sample)
     }
 
     pub fn transfer_endpoint(&self, path: &RemoteFilePath) -> FileTransferEndpoint {

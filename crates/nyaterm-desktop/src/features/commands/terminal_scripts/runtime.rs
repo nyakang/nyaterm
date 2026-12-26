@@ -99,6 +99,7 @@ impl NyaTermApp {
             deliveries: deliveries.clone(),
         });
         let access_stamp = self.credential_access_stamp();
+        let frozen_program = bindings.frozen_program.clone();
         self.commands.scripts.active.insert(
             id,
             ActiveRun {
@@ -121,22 +122,27 @@ impl NyaTermApp {
             started,
         ));
         self.commands.scripts.trim_run_history();
-        let compile = self
-            .blocking_jobs
-            .submit_task("script-compile", move |_| syntax::compile(&source));
+        let compile = frozen_program.is_none().then(|| {
+            self.blocking_jobs
+                .submit_task("script-compile", move |_| syntax::compile(&source))
+        });
         cx.spawn(async move |this, cx| {
-            let compiled = match await_blocking_job(compile).await {
-                Ok(Ok(program)) => Ok(program),
-                Ok(Err(diagnostics)) => {
-                    let mut error = AutomationError::new(ErrorKind::Compile, "Script compilation failed");
-                    if let Some(diagnostic) = diagnostics.into_iter().next() {
-                        error.message = diagnostic.message;
-                        error.line = diagnostic.line;
-                        error.column = diagnostic.column;
+            let compiled = if let Some(program) = frozen_program {
+                Ok((*program).clone())
+            } else {
+                match await_blocking_job(compile.expect("compile task")).await {
+                    Ok(Ok(program)) => Ok(program),
+                    Ok(Err(diagnostics)) => {
+                        let mut error = AutomationError::new(ErrorKind::Compile, "Script compilation failed");
+                        if let Some(diagnostic) = diagnostics.into_iter().next() {
+                            error.message = diagnostic.message;
+                            error.line = diagnostic.line;
+                            error.column = diagnostic.column;
+                        }
+                        Err(error)
                     }
-                    Err(error)
+                    Err(_) => Err(AutomationError::new(ErrorKind::Host, "Unable to check script")),
                 }
-                Err(_) => Err(AutomationError::new(ErrorKind::Host, "Unable to check script")),
             };
             let program = match compiled {
                 Ok(program) => program,

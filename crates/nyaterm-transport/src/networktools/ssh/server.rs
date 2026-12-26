@@ -91,18 +91,17 @@ impl SshServer {
         let mut methods = MethodSet::empty();
         methods.push(MethodKind::Password);
         methods.push(MethodKind::PublicKey);
-        let config = russh::server::Config {
-            keys: vec![host_key],
-            methods,
-            max_auth_attempts: usize::from(settings.max_auth_attempts),
-            inactivity_timeout: Some(Duration::from_secs(u64::from(settings.idle_timeout_secs))),
-            keepalive_interval: (settings.keepalive_interval_secs > 0)
-                .then(|| Duration::from_secs(u64::from(settings.keepalive_interval_secs))),
-            nodelay: true,
-            auth_rejection_time: AUTH_REJECTION_TIME,
-            auth_rejection_time_initial: Some(AUTH_REJECTION_TIME_INITIAL),
-            ..Default::default()
-        };
+        let mut config = russh::server::Config::default();
+        config.keys = vec![host_key];
+        config.methods = methods;
+        config.max_auth_attempts = usize::from(settings.max_auth_attempts);
+        config.inactivity_timeout =
+            Some(Duration::from_secs(u64::from(settings.idle_timeout_secs)));
+        config.keepalive_interval = (settings.keepalive_interval_secs > 0)
+            .then(|| Duration::from_secs(u64::from(settings.keepalive_interval_secs)));
+        config.nodelay = true;
+        config.auth_rejection_time = AUTH_REJECTION_TIME;
+        config.auth_rejection_time_initial = Some(AUTH_REJECTION_TIME_INITIAL);
 
         let listener = TcpListener::bind(SocketAddr::new(ip, settings.port))
             .map_err(|error| NetworkToolError::Bind(error.to_string()))?;

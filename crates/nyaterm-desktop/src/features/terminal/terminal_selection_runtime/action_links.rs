@@ -610,7 +610,10 @@ impl NyaTermApp {
             }
             ActionLinkTarget::OpenUrl(url) => self.open_external_url_for_ui(&url, cx),
             ActionLinkTarget::CopyText(text) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    ClipboardItem::new_string(text),
+                );
                 self.shell
                     .set_status(rust_i18n::t!("terminal.macCopied").to_string());
                 cx.notify();

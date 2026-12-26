@@ -90,6 +90,10 @@ impl NyaTermApp {
                     A::TemporarySsh => self.open_temporary_ssh_link_dialog(window, cx),
                     A::NewGroup => self.open_connection_group_editor(None, None, window, cx),
                     A::NewConnection => self.open_connection_editor(None, None, false, window, cx),
+                    A::CustomizeToolbar => self.open_action_layout_settings(
+                        nyaterm_core::models::settings::action_layout::ActionSurface::ConnectionsToolbar,
+                        cx,
+                    ),
                     _ => unreachable!("actions without a window are handled above"),
                 }
             }

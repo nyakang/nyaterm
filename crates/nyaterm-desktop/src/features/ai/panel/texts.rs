@@ -436,9 +436,10 @@ impl AiPanel {
                                         .color(rgb(palette.text).opacity(0.8))
                                         .tooltip(t!("ai.copyCode"))
                                         .on_click(move |_, window, cx| {
-                                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                                code.clone(),
-                                            ));
+                                            cx.write_clipboard(
+                                                gpui::ClipboardKind::Standard,
+                                                gpui::ClipboardItem::new_string(code.clone()),
+                                            );
                                             window.notify_operation(
                                                 "copy-ai-code-block",
                                                 NyaNotificationKind::Success,
@@ -500,7 +501,10 @@ impl AiPanel {
                     .icon("icons/copy.svg")
                     .disabled(copy.is_empty())
                     .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
+                        cx.write_clipboard(
+                            gpui::ClipboardKind::Standard,
+                            gpui::ClipboardItem::new_string(copy.clone()),
+                        );
                     }),
             ]
         })

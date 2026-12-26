@@ -1125,7 +1125,7 @@ mod tests {
     ) {
         use gpui::{point, px};
         cx.update(gpui_kit::init);
-        let (checkbox, visual) = cx.add_window_view(|_, _| MixedCheckboxFixture {
+        let (checkbox, ref mut visual) = cx.add_window_view(|_, _| MixedCheckboxFixture {
             focus_events: Vec::new(),
             checked: false,
             mixed: true,
@@ -1175,7 +1175,7 @@ mod tests {
         use crate::menu::nya_popup_is_active;
         use gpui::{point, px};
         cx.update(gpui_kit::init);
-        let (select, first) = cx.add_window_view(|_, cx| {
+        let (select, ref mut first) = cx.add_window_view(|_, cx| {
             NyaSelectState::new(cx, vec![NyaSelectOption::new("one", "One")], None)
         });
         first.run_until_parked();
@@ -1278,7 +1278,7 @@ mod tests {
     #[gpui::test]
     fn selected_value_sync_only_runs_when_dirty(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let cx = cx.add_empty_window();
+        let cx = &mut cx.add_empty_window();
         cx.update(|window, cx| {
             let select = cx.new(|cx| {
                 NyaSelectState::new(

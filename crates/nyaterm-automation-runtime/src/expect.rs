@@ -21,7 +21,9 @@ impl std::fmt::Debug for Pattern {
     }
 }
 
+#[derive(Clone)]
 pub struct Patterns(Vec<CompiledPattern>);
+#[derive(Clone)]
 enum CompiledPattern {
     Text(String),
     Regex(Regex),
@@ -82,6 +84,16 @@ impl Patterns {
             });
         }
         Ok(Self(compiled))
+    }
+    pub(crate) fn combine(patterns: &[&Self]) -> Result<Self, AutomationError> {
+        let count = patterns.iter().map(|patterns| patterns.0.len()).sum();
+        validate_pattern_count(count)?;
+        Ok(Self(
+            patterns
+                .iter()
+                .flat_map(|patterns| patterns.0.iter().cloned())
+                .collect(),
+        ))
     }
     fn find(&self, text: &str) -> Result<Option<(usize, MatchResult)>, AutomationError> {
         let mut best: Option<(usize, usize, MatchResult)> = None;
@@ -163,6 +175,7 @@ pub struct ReceiveBuffer {
     consumed: u64,
     discard_watermark: u64,
     text: String,
+    head: usize,
     ended: Option<AutomationError>,
 }
 impl ReceiveBuffer {
@@ -177,7 +190,7 @@ impl ReceiveBuffer {
         }
     }
     pub fn pending_bytes(&self) -> usize {
-        self.text.len()
+        self.text.len().saturating_sub(self.head)
     }
     pub fn received_cursor(&self) -> u64 {
         self.received
@@ -223,7 +236,8 @@ impl ReceiveBuffer {
                     if !text.is_char_boundary(dropped) {
                         return Err(lost());
                     }
-                    if self.text.len().saturating_add(text.len() - dropped) > MAX_RECEIVE_BYTES {
+                    if self.pending_bytes().saturating_add(text.len() - dropped) > MAX_RECEIVE_BYTES
+                    {
                         return Err(AutomationError::new(
                             ErrorKind::Limit,
                             "Session receive buffer exceeded 1 MiB",
@@ -265,7 +279,7 @@ impl ReceiveBuffer {
         if let Some(error) = &self.ended {
             return Err(error.clone());
         }
-        let Some((end, result)) = patterns.find(&self.text)? else {
+        let Some((end, result)) = patterns.find(&self.text[self.head..])? else {
             return Ok(None);
         };
         self.consume(end);
@@ -282,15 +296,24 @@ impl ReceiveBuffer {
         }
         let count =
             usize::try_from(cursor.min(self.received) - self.consumed).map_err(|_| lost())?;
-        if count > self.text.len() || !self.text.is_char_boundary(count) {
+        let pending = &self.text[self.head..];
+        if count > pending.len() || !pending.is_char_boundary(count) {
             return Err(lost());
         }
         self.consume(count);
         Ok(self.received >= cursor)
     }
     fn consume(&mut self, bytes: usize) {
-        self.text.drain(..bytes);
+        debug_assert!(bytes <= self.pending_bytes());
+        self.head += bytes;
         self.consumed += bytes as u64;
+        if self.head == self.text.len() {
+            self.text.clear();
+            self.head = 0;
+        } else if self.head >= 64 * 1024 && self.head.saturating_mul(2) >= self.text.len() {
+            self.text.drain(..self.head);
+            self.head = 0;
+        }
     }
 }
 fn lost() -> AutomationError {

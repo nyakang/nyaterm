@@ -17,6 +17,7 @@ pub enum ConnectionValidationError {
     VncPasswordTooLong,
     PostLoginCommandRequired,
     PostLoginDelayInvalid,
+    PostLoginInteractiveRulesInvalid,
     SftpShellDetectionTimeoutInvalid,
 }
 
@@ -138,6 +139,62 @@ pub fn validate_post_login_delay(delay: u64) -> Result<(), ConnectionValidationE
         Ok(())
     }
 }
+
+pub fn validate_post_login_steps(
+    enabled: bool,
+    steps: &[crate::models::PostLoginStep],
+) -> Result<(), ConnectionValidationError> {
+    if !enabled {
+        return Ok(());
+    }
+    if steps.is_empty() {
+        return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
+    }
+    for step in steps {
+        if step.candidates.is_empty() {
+            return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
+        }
+        if step.timeout_ms > 86_400_000 {
+            return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
+        }
+        let immediate_count = step
+            .candidates
+            .iter()
+            .filter(|candidate| {
+                matches!(
+                    candidate.match_mode,
+                    crate::models::PostLoginMatchMode::Immediate
+                )
+            })
+            .count();
+        if immediate_count > 0 && step.candidates.len() != 1 {
+            return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
+        }
+        for candidate in &step.candidates {
+            if !matches!(
+                candidate.match_mode,
+                crate::models::PostLoginMatchMode::Immediate
+            ) && candidate.pattern.trim().is_empty()
+            {
+                return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
+            }
+            match &candidate.send {
+                crate::models::PostLoginSend::Literal(_) => {}
+                crate::models::PostLoginSend::Password { credential_id, .. } => {
+                    if credential_id.trim().is_empty() {
+                        return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
+                    }
+                }
+                crate::models::PostLoginSend::Otp { otp_id } => {
+                    if otp_id.trim().is_empty() {
+                        return Err(ConnectionValidationError::PostLoginInteractiveRulesInvalid);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
 pub fn validate_sftp_detection_timeout(timeout: u64) -> Result<(), ConnectionValidationError> {
     if (100..=60_000).contains(&timeout) {
         Ok(())
@@ -151,11 +208,45 @@ mod tests {
     use super::{
         AccountSelection, ConnectionValidationError, parse_port, validate_account_selection,
         validate_baud_rate, validate_native_rdp, validate_post_login_command,
-        validate_post_login_delay, validate_rdp_display, validate_rdp_reconnect,
-        validate_sftp_detection_timeout, validate_vnc_password_length, validate_vnc_reconnect,
-        validate_vnc_username,
+        validate_post_login_delay, validate_post_login_steps, validate_rdp_display,
+        validate_rdp_reconnect, validate_sftp_detection_timeout, validate_vnc_password_length,
+        validate_vnc_reconnect, validate_vnc_username,
     };
     use crate::models::{ConnectionUsernameSource, RdpDisplaySettings, SavedPassword};
+
+    #[test]
+    fn interactive_post_login_rules_require_bounded_candidates() {
+        assert!(validate_post_login_steps(true, &[]).is_err());
+        let mut step = crate::models::PostLoginStep::default();
+        step.candidates
+            .push(crate::models::PostLoginCandidate::default());
+        assert!(validate_post_login_steps(true, &[step.clone()]).is_err());
+        step.candidates[0].match_mode = crate::models::PostLoginMatchMode::Immediate;
+        assert!(validate_post_login_steps(true, &[step.clone()]).is_ok());
+
+        let mut mixed_step = step.clone();
+        mixed_step
+            .candidates
+            .push(crate::models::PostLoginCandidate {
+                pattern: "$ ".into(),
+                ..Default::default()
+            });
+        assert!(validate_post_login_steps(true, &[mixed_step]).is_err());
+
+        let mut empty_secret_step = step.clone();
+        empty_secret_step.candidates[0].send = crate::models::PostLoginSend::Password {
+            credential_id: " ".into(),
+            account_id: None,
+        };
+        assert!(validate_post_login_steps(true, &[empty_secret_step.clone()]).is_err());
+        empty_secret_step.candidates[0].send = crate::models::PostLoginSend::Otp {
+            otp_id: String::new(),
+        };
+        assert!(validate_post_login_steps(true, &[empty_secret_step]).is_err());
+
+        step.timeout_ms = 86_400_001;
+        assert!(validate_post_login_steps(true, &[step]).is_err());
+    }
 
     #[test]
     fn account_identity_falls_back_without_requiring_a_secret_to_be_loaded() {

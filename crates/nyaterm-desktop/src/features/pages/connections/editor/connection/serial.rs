@@ -15,7 +15,7 @@ use crate::models::{ConnectionEditorField, ConnectionEditorSelect};
 
 use super::super::super::list::{
     ConnectionEditorRenderContext, FieldLabel, connection_editor_select,
-    connection_editor_select_on_open, editor_stepper_field, required,
+    connection_editor_select_on_open, editor_stepper_field, editor_switch_row, required,
 };
 use super::{ConnectionEditorSectionContext, recording::connection_editor_recording_section};
 
@@ -411,6 +411,7 @@ fn serial_terminal(
 ) -> gpui::Div {
     let ConnectionEditorSectionContext {
         palette,
+        editor,
         fields,
         narrow,
         ..
@@ -463,6 +464,18 @@ fn serial_terminal(
                             )),
                     ),
             )
+            .child(editor_switch_row(
+                palette,
+                "connection-editor-serial-disable-raw-colors",
+                t!("dialog.serialDisableRawColors"),
+                editor.disable_raw_colors,
+                cx.listener(|app, _, _, cx| {
+                    app.toggle_connection_editor_flag(
+                        crate::features::connections::ConnectionEditorToggle::DisableSerialRawColors,
+                        cx,
+                    )
+                }),
+            ))
             .child(connection_editor_recording_section(section, cx)),
     )
 }

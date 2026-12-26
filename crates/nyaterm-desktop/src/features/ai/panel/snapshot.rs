@@ -170,6 +170,7 @@ impl NyaTermApp {
             })
             .collect::<Vec<_>>()
             .into();
+        let session_labels = self.ai_session_display_labels();
         let target_session_ids = self.ai.chat_target_session_ids().to_vec();
         let target_sessions = target_session_ids
             .iter()
@@ -178,7 +179,10 @@ impl NyaTermApp {
                     .session_info(session_id)
                     .map(|session| AiTargetSession {
                         session_id: session_id.clone(),
-                        label: self.session.display_name_by_info(&session),
+                        label: session_labels
+                            .get(session_id)
+                            .cloned()
+                            .unwrap_or_else(|| self.session.display_name_by_info(&session)),
                     })
             })
             .collect::<Vec<_>>()
@@ -217,7 +221,10 @@ impl NyaTermApp {
                         .iter()
                         .any(|session_id| session_id == &session.id),
                     kind: crate::features::formatting::session_kind_label(session.kind).to_string(),
-                    label: self.session.display_name_by_info(&session),
+                    label: session_labels
+                        .get(&session.id)
+                        .cloned()
+                        .unwrap_or_else(|| self.session.display_name_by_info(&session)),
                     session_id: session.id,
                 })
                 .collect::<Vec<_>>()

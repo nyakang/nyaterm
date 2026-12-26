@@ -295,9 +295,14 @@ impl NyaTermApp {
             return div().into_any_element();
         };
         let batch = prompt.batch;
-        let has_batch_target = prompt.rows.iter().any(|row| {
-            row.requirement.alias == "target" && row.requirement.kind != BindingKind::Secret
-        });
+        let batch_aliases = prompt
+            .rows
+            .iter()
+            .filter(|row| row.requirement.kind != BindingKind::Secret)
+            .map(|row| row.requirement.alias.clone())
+            .collect::<Vec<_>>();
+        let has_batch_target = !batch_aliases.is_empty();
+        let batch_alias = prompt.batch_alias.clone();
         let concurrency = prompt.concurrency.clone();
         let query = prompt.target_query.clone();
         let document_name = prompt.document.name.clone();
@@ -355,6 +360,32 @@ impl NyaTermApp {
                         cx.notify();
                     })),
             );
+            if batch && batch_aliases.len() > 1 {
+                form = form.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(div().flex_1().child(t!("script.batchTarget")))
+                        .child(
+                            div().w(px(220.)).child(
+                                self.form_select_control_with_search(
+                                    "script.batch_alias",
+                                    batch_aliases
+                                        .iter()
+                                        .map(|alias| {
+                                            NyaSelectOption::new(alias.clone(), alias.clone())
+                                        })
+                                        .collect(),
+                                    batch_alias.clone(),
+                                    false,
+                                    None,
+                                    cx,
+                                ),
+                            ),
+                        ),
+                );
+            }
         }
         for (index, (requirement, labels, selected, selected_many)) in rows.into_iter().enumerate()
         {
@@ -372,7 +403,10 @@ impl NyaTermApp {
                 .flex_col()
                 .gap_2()
                 .child(div().text_sm().child(caption));
-            if batch && requirement.alias == "target" && requirement.kind != BindingKind::Secret {
+            if batch
+                && batch_alias.as_deref() == Some(requirement.alias.as_str())
+                && requirement.kind != BindingKind::Secret
+            {
                 let search = self.text_input_box(
                     "script.target_query",
                     &query,
@@ -1009,8 +1043,10 @@ impl NyaTermApp {
 }
 
 fn script_bindings_are_complete(prompt: &ScriptRunPrompt) -> bool {
-    let has_batch_target = prompt.rows.iter().any(|row| {
-        row.requirement.alias == "target" && row.requirement.kind != BindingKind::Secret
+    let has_batch_target = prompt.batch_alias.as_ref().is_some_and(|alias| {
+        prompt.rows.iter().any(|row| {
+            row.requirement.alias == *alias && row.requirement.kind != BindingKind::Secret
+        })
     });
     (!prompt.batch
         || (has_batch_target
@@ -1020,7 +1056,7 @@ fn script_bindings_are_complete(prompt: &ScriptRunPrompt) -> bool {
                 .is_ok_and(|n| (1..=16).contains(&n))))
         && prompt.rows.iter().all(|row| {
             if prompt.batch
-                && row.requirement.alias == "target"
+                && prompt.batch_alias.as_deref() == Some(row.requirement.alias.as_str())
                 && row.requirement.kind != BindingKind::Secret
             {
                 !row.batch_selected.is_empty()
@@ -1077,6 +1113,8 @@ mod tests {
             document: TerminalMacro::new_script("script".into(), "Test".into(), "sleep(1);".into()),
             rows: Vec::new(),
             batch: false,
+            batch_alias: None,
+            program: None,
             concurrency: "4".into(),
             target_query: String::new(),
         };
@@ -1104,6 +1142,7 @@ mod tests {
         prompt.rows[0].selected = Some(2);
         assert!(!script_bindings_are_complete(&prompt));
         prompt.batch = true;
+        prompt.batch_alias = Some("target".into());
         assert!(!script_bindings_are_complete(&prompt));
         prompt.rows[0].batch_selected.insert(1);
         assert!(script_bindings_are_complete(&prompt));

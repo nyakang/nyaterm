@@ -117,6 +117,16 @@ fn connect_surface(app: &Entity<NyaTermApp>, host: NyaWindowHandle, cx: &mut Tes
     cx.run_until_parked();
 }
 
+// The mapper records a repeat only while the key is held. A simulated
+// keystroke includes key-up, so dispatch just the press before probing it.
+fn press_key(visual: &mut VisualTestContext, key: &'static str) {
+    visual.simulate_event(gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse(key).unwrap(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+}
+
 fn press_shortcut(visual: &mut VisualTestContext, shortcut: &'static str) {
     // Match the platform's modifier-before-key ordering. This fixture has no
     // helper to acknowledge a modifier transition during the subsequent keydown.
@@ -124,7 +134,7 @@ fn press_shortcut(visual: &mut VisualTestContext, shortcut: &'static str) {
         modifiers: gpui::Keystroke::parse(shortcut).unwrap().modifiers,
         capslock: Default::default(),
     });
-    visual.simulate_keystrokes(shortcut);
+    press_key(visual, shortcut);
 }
 
 #[test]
@@ -194,7 +204,7 @@ fn toolbar_blocks_remote_mouse_input_without_resizing_or_stealing_hover_focus() 
         );
     });
     visual.simulate_mouse_move(remote_point, None, Modifiers::default());
-    cx.executor().advance_clock(HIDE_DELAY);
+    cx.advance_clock(HIDE_DELAY);
     cx.run_until_parked();
     assert!(!view.read_with(&cx, |view, _| view.toolbar.visible));
     visual.update(|window, cx| {
@@ -227,7 +237,8 @@ fn fullscreen_shortcut_exits_but_escape_and_f11_reach_remote_keys() {
     let (app, _view, host) = fixture(&mut cx, root.path());
     connect_surface(&app, host, &mut cx);
     let mut visual = VisualTestContext::from_window(host.into(), &cx);
-    visual.simulate_keystrokes("escape f11");
+    press_key(&mut visual, "escape");
+    press_key(&mut visual, "f11");
     app.update(&mut cx, |app, _| {
         assert!(app.has_remote_desktop_fullscreen());
         let session = app.remote_desktop.sessions.get_mut("remote").unwrap();
@@ -356,7 +367,7 @@ fn toolbar_clock_hides_then_pointer_reveals_and_holds_it_open() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, view, host) = fixture(&mut cx, root.path());
-    cx.executor().advance_clock(INITIAL_DISPLAY);
+    cx.advance_clock(INITIAL_DISPLAY);
     cx.run_until_parked();
     assert!(!view.read_with(&cx, |view, _| view.toolbar.visible));
     cx.update_window(host.into(), |_, window, cx| {
@@ -373,7 +384,7 @@ fn toolbar_clock_hides_then_pointer_reveals_and_holds_it_open() {
     .unwrap();
     cx.run_until_parked();
     assert!(view.read_with(&cx, |view, _| view.toolbar.visible));
-    cx.executor().advance_clock(INITIAL_DISPLAY);
+    cx.advance_clock(INITIAL_DISPLAY);
     cx.run_until_parked();
     assert!(view.read_with(&cx, |view, _| view.toolbar.visible));
     cx.update_window(host.into(), |_, window, cx| {
@@ -388,7 +399,7 @@ fn toolbar_clock_hides_then_pointer_reveals_and_holds_it_open() {
     })
     .unwrap();
     cx.run_until_parked();
-    cx.executor().advance_clock(HIDE_DELAY);
+    cx.advance_clock(HIDE_DELAY);
     cx.run_until_parked();
     assert!(!view.read_with(&cx, |view, _| view.toolbar.visible));
 }

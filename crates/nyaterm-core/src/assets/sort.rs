@@ -19,13 +19,13 @@ use crate::assets::groups::{
 use crate::models::{Group, SavedConnection};
 use crate::natural_order::natural_compare;
 
-/// Which start-workspace surface opens: the classic workbench or the asset
-/// table. Matches the Tauri `StartWorkspaceMode`.
+/// Which start-workspace surface opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StartWorkspaceMode {
     #[default]
     Workbench,
     Assets,
+    Monitoring,
 }
 
 impl StartWorkspaceMode {
@@ -33,6 +33,7 @@ impl StartWorkspaceMode {
         match self {
             Self::Workbench => "workbench",
             Self::Assets => "assets",
+            Self::Monitoring => "monitoring",
         }
     }
 }
@@ -41,6 +42,7 @@ impl StartWorkspaceMode {
 pub fn parse_start_workspace_mode(value: &str) -> StartWorkspaceMode {
     match value {
         "assets" => StartWorkspaceMode::Assets,
+        "monitoring" => StartWorkspaceMode::Monitoring,
         _ => StartWorkspaceMode::Workbench,
     }
 }

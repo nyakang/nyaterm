@@ -431,7 +431,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(crate::init_components);
-        let (fixture, cx) = cx.add_window_view(|_, cx| {
+        let (fixture, ref mut cx) = cx.add_window_view(|_, cx| {
             let state = cx.new(|cx| {
                 NyaQuestionnaireState::new(
                     vec![

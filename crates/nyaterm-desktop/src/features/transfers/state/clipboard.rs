@@ -17,7 +17,7 @@ impl TransferFileClipboard {
         if let Some(revision) = self.os_revision {
             return cx.clipboard_revision() == Some(revision);
         }
-        self.os_item.is_some() && self.os_item == cx.read_from_clipboard()
+        self.os_item.is_some() && self.os_item == cx.read_clipboard(gpui::ClipboardKind::Standard)
     }
 }
 

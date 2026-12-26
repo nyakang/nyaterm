@@ -21,6 +21,7 @@ struct Gate {
     entered: Notify,
     release: Notify,
     received: Notify,
+    closed: Notify,
 }
 
 struct ReleaseGate(Arc<Gate>);
@@ -86,6 +87,15 @@ impl server::Handler for Peer {
         session.channel_success(channel)
     }
 
+    async fn channel_close(
+        &mut self,
+        _: ChannelId,
+        _: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        self.gate.closed.notify_one();
+        Ok(())
+    }
+
     async fn data(
         &mut self,
         channel: ChannelId,
@@ -112,14 +122,13 @@ async fn server(gate: Arc<Gate>) -> (SshSessionConfig, tokio::task::JoinHandle<(
     .unwrap();
     let task = tokio::spawn(async move {
         let mut peers = tokio::task::JoinSet::new();
-        let config = Arc::new(server::Config {
-            keys: vec![key],
-            auth_rejection_time: Duration::ZERO,
-            // Exercise callback-only handling even when one unread message
-            // would backpressure the session before its next request.
-            channel_buffer_size: 1,
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key];
+        config.auth_rejection_time = Duration::ZERO;
+        // Exercise callback-only handling even when one unread message
+        // would backpressure the session before its next request.
+        config.channel_buffer_size = 1;
+        let config = Arc::new(config);
         loop {
             let (socket, _) = listener.accept().await.unwrap();
             let config = config.clone();
@@ -167,6 +176,38 @@ async fn completed(
         .await
         .expect("independent start must finish")
         .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_an_idle_shell_closes_the_channel_without_further_input() {
+    let gate = Arc::new(Gate::default());
+    let (config, peer) = server(gate.clone()).await;
+    let attempt = config.attempt.clone();
+    tokio::task::spawn_blocking(move || {
+        let manager = SessionManager::new();
+        // Keep the shared connection alive so only shell cancellation closes the channel.
+        let connection = open_ssh_multiplex_handle(config.clone()).unwrap();
+        let session = manager
+            .create_ssh_session_with_multiplex(config, connection.clone())
+            .unwrap();
+        manager
+            .write(&session.id, b"existing-session-input")
+            .unwrap();
+        tokio::runtime::Handle::current().block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), gate.received.notified())
+                .await
+                .unwrap();
+            attempt.cancel();
+            tokio::time::timeout(Duration::from_secs(5), gate.closed.notified())
+                .await
+                .expect("cancellation alone must close the SSH channel");
+        });
+        manager.close(&session.id).unwrap();
+        connection.disconnect().unwrap();
+    })
+    .await
+    .unwrap();
+    peer.abort();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

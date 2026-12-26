@@ -105,6 +105,28 @@ impl SettingsPanel {
                             cx,
                         ))
                         .child(settings_search_item(
+                            "settings.fileExplorerTypingMode",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.fileExplorerTypingMode"),
+                                Some(SharedString::from(t!(
+                                    "settings.fileExplorerTypingModeDesc"
+                                ))),
+                                settings_switch(
+                                    palette,
+                                    "file-explorer-typing-mode",
+                                    self.settings.summary().ui_file_explorer_typing_mode
+                                        == nyaterm_core::FileExplorerTypingMode::Select,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_file_explorer_typing_mode(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
                             "settings.duplicateStrategy",
                             settings_preference_row(
                                 palette,

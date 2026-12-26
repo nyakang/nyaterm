@@ -427,6 +427,21 @@ fn discard_barrier_ahead_of_receiver_drops_queued_old_data_and_keeps_suffix() {
         "new"
     );
 }
+
+#[test]
+fn receive_buffer_compacts_consumed_prefix_without_changing_matching_or_cursor() {
+    let mut buffer = buffer();
+    let text = "x".repeat(70 * 1024);
+    feed(&mut buffer, &text);
+    let pattern = Patterns::new(&[Pattern::Text("x".into())]).unwrap();
+    for _ in 0..(65 * 1024) {
+        assert_eq!(buffer.expect(&pattern).unwrap().unwrap().text, "x");
+    }
+    assert_eq!(buffer.pending_bytes(), 5 * 1024);
+    assert_eq!(buffer.received_cursor(), 70 * 1024);
+    assert!(buffer.discard_through(70 * 1024).unwrap());
+    assert_eq!(buffer.pending_bytes(), 0);
+}
 #[test]
 fn stream_loss_and_overflow_are_fatal_and_never_match_queued_stale_data() {
     let mut buffer = buffer();

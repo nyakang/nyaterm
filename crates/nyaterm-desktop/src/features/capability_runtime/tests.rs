@@ -1,5 +1,7 @@
 use super::{CapabilityCaller, CapabilityRequest, CapabilityRuntimeState, mcp_grant_key};
 use gpui::AppContext as _;
+use gpui::TestBackgroundExecutorExt as _;
+use gpui::TestForegroundExecutorExt as _;
 use nyaterm_core::{AiPermissionMode, CapabilityScope};
 use nyaterm_mcp_protocol::{MAX_INLINE_OUTPUT_BYTES, OutputReadArgs, tool};
 use serde_json::json;

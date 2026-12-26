@@ -331,7 +331,6 @@ pub(in crate::features) struct AiSettingsPresentation {
     pub(in crate::features) agent_management: AgentManagementView,
     pub(in crate::features) agent_editor: crate::features::ai::agent_settings::AgentEditorView,
     pub(in crate::features) mcp_activity: crate::features::mcp::activity::McpActivityView,
-    pub(in crate::features) background_tasks: crate::features::mcp::tasks::BackgroundTasksView,
 }
 
 impl AiSettingsPresentation {
@@ -346,7 +345,6 @@ impl AiSettingsPresentation {
             agent_management: AgentManagementView::default(),
             agent_editor: Default::default(),
             mcp_activity: Default::default(),
-            background_tasks: Default::default(),
         }
     }
 }
@@ -374,6 +372,8 @@ pub(in crate::features) struct CloudSyncPresentation {
     pub(in crate::features) live_state: CloudSyncLiveState,
     pub(in crate::features) conflict: Option<CloudSyncConflictState>,
     pub(in crate::features) github_auth: GithubGistAuthState,
+    pub(in crate::features) compatibility_repair_candidates:
+        Option<Vec<nyaterm_core::cloud_sync::CompatibilityPointerCandidate>>,
 }
 
 impl Default for CloudSyncPresentation {
@@ -390,6 +390,7 @@ impl Default for CloudSyncPresentation {
             live_state: CloudSyncLiveState::Idle,
             conflict: None,
             github_auth: GithubGistAuthState::default(),
+            compatibility_repair_candidates: None,
         }
     }
 }

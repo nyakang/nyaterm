@@ -5,7 +5,9 @@ use crate::features::pages::settings::{
 };
 use gpui::{Context, IntoElement, SharedString, div, prelude::*};
 use nyaterm_core::models::settings::action_layout::ActionSurface;
-use nyaterm_ui::action_layout::{LayoutEditorLabels, LayoutRow, layout_editor};
+use nyaterm_ui::action_layout::{
+    DualLayoutEditorLabels, LayoutEditorLabels, LayoutRow, dual_layout_editor, layout_editor,
+};
 use rust_i18n::t;
 
 fn action_label(id: &str) -> String {
@@ -80,8 +82,53 @@ impl SettingsPanel {
         &self,
         surface: ActionSurface,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> gpui::AnyElement {
         let layout = self.settings.summary().action_layouts.get(surface);
+        if surface != ActionSurface::TerminalMenu {
+            let header_rows = layout
+                .header_ordered(surface.catalog())
+                .into_iter()
+                .map(|id| LayoutRow {
+                    id,
+                    label: action_label(id).into(),
+                    visible: layout.is_visible(id),
+                })
+                .collect();
+            let toolbar_rows = layout
+                .toolbar_ordered(surface.catalog())
+                .into_iter()
+                .map(|id| LayoutRow {
+                    id,
+                    label: action_label(id).into(),
+                    visible: layout.is_visible(id),
+                })
+                .collect();
+            let panel = cx.weak_entity();
+            return dual_layout_editor(
+                surface.id(),
+                self.theme_palette(),
+                header_rows,
+                toolbar_rows,
+                layout.is_default_for(surface.catalog()),
+                DualLayoutEditorLabels {
+                    hint: t!("settings.actionLayoutDualHint").into(),
+                    reset: t!("settings.connectionTypesReset").into(),
+                    header: t!("settings.actionLayoutHeader").into(),
+                    toolbar: t!("settings.actionLayoutToolbar").into(),
+                    up: t!("settings.startupMoveUp").into(),
+                    down: t!("settings.startupMoveDown").into(),
+                    visibility: t!("settings.actionLayoutPin").into(),
+                    move_to_header: t!("settings.actionLayoutMoveToHeader").into(),
+                    move_to_toolbar: t!("settings.actionLayoutMoveToToolbar").into(),
+                },
+                move |edit, _, cx| {
+                    let _ = panel.update(cx, |panel, cx| {
+                        panel.with_app(cx, |app, cx| app.edit_action_layout(surface, edit, cx))
+                    });
+                },
+            )
+            .into_any_element();
+        }
         let rows = layout
             .ordered(surface.catalog())
             .into_iter()
@@ -120,5 +167,6 @@ impl SettingsPanel {
                 });
             },
         )
+        .into_any_element()
     }
 }

@@ -252,7 +252,7 @@ fn tooltip_wraps_within_window_edges_and_passes_modifier_clicks_through(cx: &mut
         clicks: Vec::new(),
     });
     let hosted = host.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
         let focus = hosted.read(cx).focus.clone();
         window.focus(&focus, cx);
         nya_root(hosted, window, cx)

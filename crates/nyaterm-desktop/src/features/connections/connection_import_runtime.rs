@@ -394,7 +394,10 @@ impl NyaTermApp {
             return;
         };
         let text = import_report_tsv(wizard);
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            gpui::ClipboardItem::new_string(text),
+        );
         let message = t!("savedConnections.importWizardCopied").to_string();
         self.shell.set_status(message.clone());
         // The wizard owns its own feedback: the status bar lives in the main

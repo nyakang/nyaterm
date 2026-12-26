@@ -155,6 +155,93 @@ pub struct RecordingCompletion {
     pub error: Option<String>,
 }
 
+pub(crate) struct TranscriptExport {
+    records: Vec<TranscriptRecord>,
+    path: PathBuf,
+    include_io_labels: bool,
+    include_timestamps: bool,
+    unique: bool,
+    reserved_paths: Vec<PathBuf>,
+    active_paths: Arc<Mutex<HashSet<PathBuf>>>,
+}
+
+impl TranscriptExport {
+    pub(crate) fn write(mut self) -> Result<String, RecordingError> {
+        let parent = self
+            .path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+        for record in &self.records {
+            temporary.write_all(
+                record
+                    .format(self.include_io_labels, self.include_timestamps)
+                    .as_bytes(),
+            )?;
+        }
+        temporary.flush()?;
+        temporary.as_file().sync_all()?;
+
+        let mut candidate = self.path.clone();
+        for index in 0..10_000 {
+            if self.unique {
+                if candidate != self.path && !self.reserve_candidate(&candidate) {
+                    candidate = append_numbered_suffix(self.path.clone(), index + 1);
+                    continue;
+                }
+                match temporary.persist_noclobber(&candidate) {
+                    Ok(_) => return Ok(candidate.to_string_lossy().into_owned()),
+                    Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                        if candidate != self.path {
+                            self.release_candidate(&candidate);
+                        }
+                        temporary = error.file;
+                        candidate = append_numbered_suffix(self.path.clone(), index + 1);
+                    }
+                    Err(error) => return Err(error.error.into()),
+                }
+            } else {
+                temporary.persist(&candidate).map_err(|error| error.error)?;
+                return Ok(candidate.to_string_lossy().into_owned());
+            }
+        }
+        Err(RecordingError::Config(
+            "too many transcript file collisions".into(),
+        ))
+    }
+
+    fn reserve_candidate(&mut self, candidate: &Path) -> bool {
+        let mut active = lock_recover(&self.active_paths);
+        if active.contains(candidate) {
+            return false;
+        }
+        active.insert(candidate.to_path_buf());
+        self.reserved_paths.push(candidate.to_path_buf());
+        true
+    }
+
+    fn release_candidate(&mut self, candidate: &Path) {
+        if let Some(index) = self
+            .reserved_paths
+            .iter()
+            .position(|path| path == candidate)
+        {
+            self.reserved_paths.swap_remove(index);
+            lock_recover(&self.active_paths).remove(candidate);
+        }
+    }
+}
+
+impl Drop for TranscriptExport {
+    fn drop(&mut self) {
+        let mut active = lock_recover(&self.active_paths);
+        for path in &self.reserved_paths {
+            active.remove(path);
+        }
+    }
+}
+
 struct FileRecording {
     writer: BufWriter<File>,
     input_writer: Option<BufWriter<File>>,
@@ -238,12 +325,7 @@ impl FileRecording {
         if self.input_writer.is_none() || data.is_empty() {
             return Ok(());
         }
-        self.maybe_rotate(data.len() as u64)?;
-        if let Some(writer) = self.input_writer.as_mut() {
-            writer.write_all(data)?;
-            self.note_written(data.len());
-        }
-        Ok(())
+        self.write_rotating_bytes(data, true)
     }
 
     fn flush(&mut self) -> Result<(), RecordingError> {
@@ -275,9 +357,55 @@ impl FileRecording {
     }
 
     fn write_bytes(&mut self, data: &[u8]) -> Result<(), RecordingError> {
-        self.maybe_rotate(data.len() as u64)?;
-        self.writer.write_all(data)?;
-        self.note_written(data.len());
+        self.write_rotating_bytes(data, false)
+    }
+
+    /// Write a payload in size-bounded pieces so a single large terminal read
+    /// cannot make a size-rotated segment exceed its configured limit.
+    fn write_rotating_bytes(&mut self, data: &[u8], input: bool) -> Result<(), RecordingError> {
+        let max_bytes = match self.profile.rotation {
+            RecordingRotationPolicy::Size { max_bytes } if max_bytes > 0 => max_bytes,
+            _ => {
+                self.maybe_rotate(data.len() as u64)?;
+                if input {
+                    if let Some(writer) = self.input_writer.as_mut() {
+                        writer.write_all(data)?;
+                    }
+                } else {
+                    self.writer.write_all(data)?;
+                }
+                self.note_written(data.len());
+                return Ok(());
+            }
+        };
+
+        let mut remaining = data;
+        while !remaining.is_empty() {
+            if self.segment_bytes >= max_bytes {
+                self.maybe_rotate(1)?;
+                continue;
+            }
+            let available = usize::try_from(max_bytes - self.segment_bytes)
+                .unwrap_or(usize::MAX)
+                .min(remaining.len());
+            if available == 0 {
+                self.maybe_rotate(1)?;
+                continue;
+            }
+            let chunk = &remaining[..available];
+            if input {
+                if let Some(writer) = self.input_writer.as_mut() {
+                    writer.write_all(chunk)?;
+                }
+            } else {
+                self.writer.write_all(chunk)?;
+            }
+            self.note_written(chunk.len());
+            remaining = &remaining[available..];
+            if !remaining.is_empty() {
+                self.maybe_rotate(1)?;
+            }
+        }
         Ok(())
     }
 
@@ -289,10 +417,7 @@ impl FileRecording {
         {
             self.finished = true;
             let footer = format_session_footer(&self.context, "Stopped").into_bytes();
-            footer_result = self.writer.write_all(&footer);
-            if footer_result.is_ok() {
-                self.note_written(footer.len());
-            }
+            footer_result = self.write_bytes(&footer);
         }
         let flush_result = self.flush();
         footer_result?;
@@ -572,6 +697,8 @@ impl SessionCaptureState {
         self.submitted_echo_start = None;
         self.input_echo_start = None;
         self.input_echo_observed = false;
+        self.batch_timestamp = chrono_timestamp();
+        self.append_record("SYSTEM", format!("Recording gap: {bytes} bytes dropped"));
         if self.recording_state != RecordingStatusState::Failed {
             self.recording_state = RecordingStatusState::Degraded;
             self.last_error = Some("recording writer queue overflowed".to_string());
@@ -1296,6 +1423,7 @@ impl RecordingManager {
             Some(path) => path,
             None => resolve_recording_path(&profile, &context, None)?,
         };
+        self.reject_reserved_path(&requested_path)?;
         if profile.existing_file_behavior != ExistingFileBehavior::Unique {
             reject_active_path(&sessions, &requested_path)?;
         }
@@ -1395,46 +1523,56 @@ impl RecordingManager {
         include_timestamps: bool,
         unique: bool,
     ) -> Result<String, RecordingError> {
+        self.prepare_transcript_export(
+            session_id,
+            file_path,
+            include_io_labels,
+            include_timestamps,
+            unique,
+        )?
+        .write()
+    }
+
+    pub(crate) fn prepare_transcript_export(
+        &self,
+        session_id: &str,
+        file_path: &str,
+        include_io_labels: bool,
+        include_timestamps: bool,
+        unique: bool,
+    ) -> Result<TranscriptExport, RecordingError> {
         let sessions = lock_recover(&self.sessions);
         let path = prepare_output_file_path(file_path)?;
         reject_active_path(&sessions, &path)?;
+        self.reject_reserved_path(&path)?;
         let records = sessions
             .get(session_id)
             .map(SessionCaptureState::snapshot_records)
             .unwrap_or_default();
-        let parent = path
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-        for record in &records {
-            temporary.write_all(
-                record
-                    .format(include_io_labels, include_timestamps)
-                    .as_bytes(),
-            )?;
-        }
-        temporary.flush()?;
-        temporary.as_file().sync_all()?;
-        let mut candidate = path.clone();
-        for index in 0..10_000 {
-            if unique {
-                match temporary.persist_noclobber(&candidate) {
-                    Ok(_) => return Ok(candidate.to_string_lossy().into_owned()),
-                    Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                        temporary = error.file;
-                        candidate = append_numbered_suffix(path.clone(), index + 1);
-                    }
-                    Err(error) => return Err(error.error.into()),
-                }
-            } else {
-                temporary.persist(&candidate).map_err(|error| error.error)?;
-                return Ok(candidate.to_string_lossy().into_owned());
+        lock_recover(&self.active_paths).insert(path.clone());
+        Ok(TranscriptExport {
+            records,
+            path: path.clone(),
+            include_io_labels,
+            include_timestamps,
+            unique,
+            reserved_paths: vec![path],
+            active_paths: Arc::clone(&self.active_paths),
+        })
+    }
+
+    fn reject_reserved_path(&self, path: &Path) -> Result<(), RecordingError> {
+        let active = lock_recover(&self.active_paths);
+        for reserved in active.iter() {
+            if path == reserved
+                || (path.exists() && reserved.exists() && same_file::is_same_file(path, reserved)?)
+            {
+                return Err(RecordingError::Config(
+                    "destination is reserved by an active recording operation".into(),
+                ));
             }
         }
-        Err(RecordingError::Config(
-            "too many transcript file collisions".into(),
-        ))
+        Ok(())
     }
 
     pub fn set_memory_limit(&self, max_bytes: usize) {

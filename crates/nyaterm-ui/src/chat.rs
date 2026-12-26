@@ -7,7 +7,7 @@ pub use gpui_kit::component::shimmer::ShimmerText as NyaShimmerText;
 
 use gpui::{
     Animation, AnimationExt, App, ClickEvent, Hsla, IntoElement, RenderOnce, SharedString,
-    SpringAnimation, SpringConfig, Transformation, Window, div, percentage, prelude::*, px, svg,
+    SpringAnimation, SpringConfig, Transformation, Window, div, prelude::*, px, svg, turns,
 };
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
@@ -59,7 +59,7 @@ impl RenderOnce for NyaDisclosure {
                 SpringAnimation::new(SpringConfig::new(2500., 100., 1.))
                     .to(if self.open { 0.25_f32 } else { 0. })
                     .with_epsilon(0.01),
-                |icon, angle| icon.with_transformation(Transformation::rotate(percentage(angle))),
+                |icon, angle| icon.with_transformation(Transformation::rotate(turns(angle))),
             );
         let mut button = Button::new(self.id)
             .accessibility_label(self.label.clone())
@@ -97,7 +97,7 @@ pub fn running_indicator(id: impl Into<SharedString>, color: impl Into<Hsla>) ->
         .with_animation(
             id.into(),
             Animation::new(Duration::from_secs(2)).repeat(),
-            |icon, progress| icon.with_transformation(Transformation::rotate(percentage(progress))),
+            |icon, progress| icon.with_transformation(Transformation::rotate(turns(progress))),
         )
 }
 
@@ -110,10 +110,9 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use gpui::{
-        AppContext, AssetSource, Bounds, Context, HeadlessAppContext, IntoElement, KeyDownEvent,
-        KeyUpEvent, Keystroke, ListAlignment, ListOffset, ListState, Modifiers, NoopTextSystem,
-        Render, SharedString, TestAppContext, Window, div, font, list, point, prelude::*, px, rgb,
-        size,
+        AppContext, AssetSource, Bounds, Context, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke,
+        ListAlignment, ListOffset, ListState, Modifiers, Render, SharedString, TestAppContext,
+        Window, div, font, list, point, prelude::*, px, rgb, size,
     };
     use gpui_base::ElementExt as _;
 
@@ -216,7 +215,7 @@ mod tests {
         state.scroll_to(offset);
         let request = Rc::new(Cell::new(false));
         let activations = Rc::new(Cell::new(0));
-        let (_, vcx) = cx.add_window_view(|_, _| DisclosureListFixture {
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| DisclosureListFixture {
             state: state.clone(),
             request: request.clone(),
             activations: activations.clone(),
@@ -261,18 +260,15 @@ mod tests {
         for theme in ["github-dark", "solarized-light"] {
             for reduce_motion in [false, true] {
                 let assets = Arc::new(IconAssets::default());
-                let mut cx = HeadlessAppContext::with_asset_source(
-                    Arc::new(NoopTextSystem::new()),
-                    assets.clone(),
-                );
+                let mut cx = TestAppContext::builder()
+                    .with_assets(assets.clone())
+                    .build();
                 cx.update(|cx| {
                     gpui_kit::init(cx);
                     apply_component_theme(theme_palette(theme), font("Arial"), px(12.), cx);
                     cx.set_reduce_motion(reduce_motion);
                 });
-                let window = cx
-                    .open_window(size(px(200.), px(40.)), |_, cx| cx.new(|_| IconsFixture))
-                    .unwrap();
+                let window = cx.open_window(size(px(200.), px(40.)), |_, _| IconsFixture);
                 cx.update_window(window.into(), |_, window, cx| {
                     _ = window.draw(cx);
                 })

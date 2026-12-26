@@ -143,14 +143,12 @@ async fn sm4_cbc_client_rekeys_preserve_exec_channels() {
         .unwrap()
         .to_owned();
     let key = russh::keys::decode_secret_key(imported("plain.der").expose_secret(), None).unwrap();
-    let config = client::Config {
-        preferred: Preferred {
-            kex: Cow::Owned(vec![kex::SM2_SM3]),
-            key: Cow::Owned(vec![Algorithm::Sm2]),
-            cipher: Cow::Owned(vec![cipher::SM4_CBC]),
-            mac: Cow::Owned(vec![mac::HMAC_SM3]),
-            ..Default::default()
-        },
+    let mut config = client::Config::default();
+    config.preferred = Preferred {
+        kex: Cow::Owned(vec![kex::SM2_SM3]),
+        key: Cow::Owned(vec![Algorithm::Sm2]),
+        cipher: Cow::Owned(vec![cipher::SM4_CBC]),
+        mac: Cow::Owned(vec![mac::HMAC_SM3]),
         ..Default::default()
     };
     tokio::time::timeout(Duration::from_secs(90), async {

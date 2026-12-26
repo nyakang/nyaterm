@@ -438,7 +438,7 @@ mod tests {
     #[gpui::test]
     fn command_state_exposes_query_and_selection_without_component_types(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (fixture, cx) = cx.add_window_view(|window, cx| CommandFixture {
+        let (fixture, ref mut cx) = cx.add_window_view(|window, cx| CommandFixture {
             state: cx.new(|cx| NyaCommandState::new(window, cx)),
         });
         let state = fixture.read_with(cx, |fixture, _| fixture.state.clone());
@@ -477,7 +477,7 @@ mod tests {
         let propagated_cancel_count = Rc::new(Cell::new(0));
         let raw_keydown_count = Rc::new(Cell::new(0));
         let confirmed = Rc::new(RefCell::new(Vec::new()));
-        let (fixture, cx) = cx.add_window_view({
+        let (fixture, ref mut cx) = cx.add_window_view({
             let cancel_count = Rc::clone(&cancel_count);
             let propagated_cancel_count = Rc::clone(&propagated_cancel_count);
             let raw_keydown_count = Rc::clone(&raw_keydown_count);
@@ -604,7 +604,7 @@ mod tests {
     #[gpui::test]
     fn selection_wash_covers_the_command_row_and_follows_the_keyboard(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let (fixture, cx) = cx.add_window_view(|window, cx| SelectionWashFixture {
+        let (fixture, ref mut cx) = cx.add_window_view(|window, cx| SelectionWashFixture {
             state: cx.new(|cx| NyaCommandState::new(window, cx)),
             highlight: 0,
         });

@@ -181,11 +181,10 @@ async fn ssh_compatibility_shared_connection_blocks_all_resource_execs_but_allow
             "compatibility-test",
         )
         .unwrap();
-        let config = Arc::new(server::Config {
-            keys: vec![key],
-            auth_rejection_time: Duration::ZERO,
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key];
+        config.auth_rejection_time = Duration::ZERO;
+        let config = Arc::new(config);
         let (socket, _) = listener.accept().await.unwrap();
         let _ = server::run_stream(
             config,

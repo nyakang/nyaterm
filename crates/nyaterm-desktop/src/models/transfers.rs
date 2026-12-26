@@ -685,6 +685,9 @@ pub(crate) enum TransferJobOutput {
         generation: RemoteTextGeneration,
         result: RemoteTextWriteResult,
     },
+    SystemOpened {
+        local_path: PathBuf,
+    },
     ExternalOpened {
         target:
             Option<std::sync::Arc<nyaterm_files::file_browser::external_edit::ExternalEditTarget>>,

@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn dock_zone_orders_nan_distances_after_finite_edges() {
+    fn dock_zone_ignores_invalid_pointer_axis() {
         assert_eq!(
             TabDockZone::detect(f32::NAN, 10., 800., 600.),
             TabDockZone::Edge(TabDockEdge::Top)
@@ -274,6 +274,41 @@ mod tests {
             TabDockZone::detect(10., f32::NAN, 800., 600.),
             TabDockZone::Edge(TabDockEdge::Left)
         );
+    }
+
+    #[test]
+    fn dock_zone_uses_a_smaller_center_in_the_source_group() {
+        let same = TabDockZone::detect_in_source_group;
+        let incoming = TabDockZone::detect;
+        for (x, y, edge) in [
+            (759., 400., TabDockEdge::Left),
+            (841., 400., TabDockEdge::Right),
+            (800., 379., TabDockEdge::Top),
+            (800., 421., TabDockEdge::Bottom),
+        ] {
+            assert_eq!(same(x, y, 1600., 800.), TabDockZone::Edge(edge));
+            assert_eq!(incoming(x, y, 1600., 800.), TabDockZone::Center);
+        }
+        assert_eq!(same(808., 404., 1600., 800.), TabDockZone::Center);
+        assert_eq!(incoming(960., 480., 1600., 800.), TabDockZone::Center);
+        assert_eq!(
+            incoming(961., 400., 1600., 800.),
+            TabDockZone::Edge(TabDockEdge::Right)
+        );
+    }
+
+    #[test]
+    fn dock_zone_compares_relative_offsets_in_wide_and_tall_groups() {
+        for (width, height) in [(3200., 800.), (800., 3200.)] {
+            assert_eq!(
+                TabDockZone::detect(width * 0.75, height * 0.625, width, height),
+                TabDockZone::Edge(TabDockEdge::Right)
+            );
+            assert_eq!(
+                TabDockZone::detect(width * 0.625, height * 0.75, width, height),
+                TabDockZone::Edge(TabDockEdge::Bottom)
+            );
+        }
     }
 
     fn assert_leaf_sizes(tree: &TerminalWindowNode, width: f32, height: f32) {

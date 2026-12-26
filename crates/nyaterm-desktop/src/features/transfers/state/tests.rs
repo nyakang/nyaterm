@@ -8,9 +8,10 @@ use crate::models::{
     TransferBrowserSessionCacheState, TransferEditorField, TransferEditorState,
     TransferExternalSyncPromptState, TransferJobEvent, TransferJobKind, TransferJobResult,
     TransferJobState, TransferJobStatus, TransferNewFolderState, TransferPathPromptKind,
-    TransferPropertiesState, TransferRenameState,
+    TransferPropertiesField, TransferPropertiesState, TransferRenameState,
 };
 use futures::channel::mpsc::unbounded;
+use gpui::TestForegroundExecutorExt as _;
 use gpui::{ScrollHandle, ScrollStrategy, TestAppContext, UniformListScrollHandle, point, px};
 use nyaterm_files::file_browser::listing::FileBrowserSortColumn;
 use nyaterm_files::remote_file::{
@@ -49,7 +50,7 @@ fn transfer_state(cx: &TestAppContext) -> TransferFeatureState {
         SftpDuplicatePolicy::Ask,
         180.,
         transfer_focus(cx),
-        cx.background_executor.clone(),
+        cx.executor(),
     )
 }
 
@@ -1584,6 +1585,18 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         mode_value: "0640".to_string(),
         owner_value: String::new(),
         group_value: String::new(),
+        owner_candidates: Vec::new(),
+        group_candidates: Vec::new(),
+        owner_picker_open: false,
+        group_picker_open: false,
+        owner_picker_filtering: false,
+        group_picker_filtering: false,
+        owner_catalog_loaded: false,
+        group_catalog_loaded: false,
+        owner_catalog_loading: false,
+        group_catalog_loading: false,
+        owner_catalog_generation: 0,
+        group_catalog_generation: 0,
         recursive: false,
         saving: false,
         error: None,
@@ -1650,6 +1663,18 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         mode_value: "0600".to_string(),
         owner_value: "updated-owner".to_string(),
         group_value: "updated-group".to_string(),
+        owner_candidates: Vec::new(),
+        group_candidates: Vec::new(),
+        owner_picker_open: false,
+        group_picker_open: false,
+        owner_picker_filtering: false,
+        group_picker_filtering: false,
+        owner_catalog_loaded: false,
+        group_catalog_loaded: false,
+        owner_catalog_loading: false,
+        group_catalog_loading: false,
+        owner_catalog_generation: 0,
+        group_catalog_generation: 0,
         recursive: false,
         saving: true,
         error: None,
@@ -1665,6 +1690,88 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         file_properties("/srv/file.txt"),
     ));
     assert!(transfer.properties_dialog().is_none());
+}
+
+#[test]
+fn transfer_properties_identity_catalog_keeps_current_id_and_selects_names() {
+    let cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut transfer = transfer_state(&cx);
+    transfer.open_properties_dialog(TransferPropertiesState {
+        symlink_target_value: String::new(),
+        session_id: Some("session-a".to_string()),
+        entry: file_entry("/srv/file.txt"),
+        properties: Some(file_properties("/srv/file.txt")),
+        mode_value: "0600".to_string(),
+        owner_value: "updated-owner".to_string(),
+        group_value: "updated-group".to_string(),
+        owner_candidates: Vec::new(),
+        group_candidates: Vec::new(),
+        owner_picker_open: false,
+        group_picker_open: false,
+        owner_picker_filtering: false,
+        group_picker_filtering: false,
+        owner_catalog_loaded: false,
+        group_catalog_loaded: false,
+        owner_catalog_loading: false,
+        group_catalog_loading: false,
+        owner_catalog_generation: 0,
+        group_catalog_generation: 0,
+        recursive: false,
+        saving: false,
+        error: None,
+    });
+
+    assert_eq!(
+        transfer.begin_properties_identity_catalog(TransferPropertiesField::Owner),
+        Some(1)
+    );
+    assert_eq!(
+        transfer.begin_properties_identity_catalog(TransferPropertiesField::Group),
+        Some(1)
+    );
+    assert!(transfer.complete_properties_identity_catalog(
+        TransferPropertiesField::Owner,
+        1,
+        vec![nyaterm_files::sftp::SftpRemoteIdentity {
+            id: 0,
+            name: "root".into(),
+        }],
+    ));
+    let state = transfer.properties_dialog().unwrap();
+    assert!(
+        state
+            .owner_candidates
+            .iter()
+            .any(|identity| identity.id == 1000)
+    );
+    assert!(transfer.complete_properties_identity_catalog(
+        TransferPropertiesField::Group,
+        1,
+        Vec::new(),
+    ));
+    assert!(transfer.select_properties_identity(
+        TransferPropertiesField::Owner,
+        &nyaterm_files::sftp::SftpRemoteIdentity {
+            id: 0,
+            name: "root".into(),
+        },
+    ));
+    assert_eq!(transfer.properties_dialog().unwrap().owner_value, "root");
+
+    // Opening one identity picker resets live filtering and closes the sibling picker.
+    assert!(transfer.set_properties_picker_open(TransferPropertiesField::Owner, true));
+    assert!(transfer.properties_dialog().unwrap().owner_picker_open);
+    assert!(!transfer.properties_dialog().unwrap().owner_picker_filtering);
+    assert!(transfer.set_properties_input(TransferPropertiesField::Owner, "ub".into()));
+    assert!(transfer.properties_dialog().unwrap().owner_picker_filtering);
+
+    assert!(transfer.set_properties_picker_open(TransferPropertiesField::Group, true));
+    let state = transfer.properties_dialog().unwrap();
+    assert!(!state.owner_picker_open);
+    assert!(!state.owner_picker_filtering);
+    assert!(state.group_picker_open);
+    assert!(!state.group_picker_filtering);
 }
 
 #[test]
@@ -1684,6 +1791,18 @@ fn sidebar_property_results_cannot_overwrite_a_manager_dialog_for_the_same_sessi
         mode_value: "0640".into(),
         owner_value: String::new(),
         group_value: String::new(),
+        owner_candidates: Vec::new(),
+        group_candidates: Vec::new(),
+        owner_picker_open: false,
+        group_picker_open: false,
+        owner_picker_filtering: false,
+        group_picker_filtering: false,
+        owner_catalog_loaded: false,
+        group_catalog_loaded: false,
+        owner_catalog_loading: false,
+        group_catalog_loading: false,
+        owner_catalog_generation: 0,
+        group_catalog_generation: 0,
         recursive: false,
         saving: false,
         error: None,
@@ -2581,4 +2700,24 @@ fn external_editor_saves_coalesce_into_one_followup_per_document() {
     assert!(transfer.finish_external_upload("document-a"));
     assert!(transfer.begin_external_upload("document-a"));
     assert!(!transfer.finish_external_upload("document-a"));
+}
+
+#[test]
+fn file_probes_are_replaced_per_identity_and_revoked_per_session() {
+    let cx = TestAppContext::single();
+    let mut state = transfer_state(&cx);
+    let key = ("a".to_string(), "/file".to_string());
+    let first = SftpTransferControl::new();
+    let replacement = SftpTransferControl::new();
+    let other = SftpTransferControl::new();
+    state.replace_file_probe(key.clone(), Some(first.clone()));
+    state.replace_file_probe(("b".into(), key.1.clone()), Some(other.clone()));
+    state.replace_file_probe(key, Some(replacement.clone()));
+    assert!(first.is_cancelled());
+    assert!(!replacement.is_cancelled());
+    state.invalidate_file_readers(&["a".into()]);
+    assert!(replacement.is_cancelled());
+    assert!(!other.is_cancelled());
+    state.cancel_session_jobs("b", false);
+    assert!(other.is_cancelled());
 }

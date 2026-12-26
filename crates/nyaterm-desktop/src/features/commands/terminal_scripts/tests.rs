@@ -378,7 +378,14 @@ fn batch_keeps_the_connection_snapshot_when_a_queued_target_is_edited() {
         app.connection_state.replace_loaded(vec![connection.clone()], vec![]);
         let document = nyaterm_core::terminal_macro::TerminalMacro::new_script("batch".into(), "Batch".into(), "sleep(60000);".into());
         let target = super::ScriptTarget::Saved { connection_id: "saved".into() };
-        app.queue_script_batch(document, ScriptBindings::default(), vec![target.clone(), target], 1, cx);
+        app.queue_script_batch(
+            document,
+            ScriptBindings::default(),
+            vec![target.clone(), target],
+            "target".into(),
+            1,
+            cx,
+        );
         connection.name = "After".into();
         if let nyaterm_core::ConnectionType::Telnet { host, .. } = &mut connection.config {
             *host = "after.example".into();
@@ -471,10 +478,7 @@ fn pause_during_compile_survives_worker_start_and_completion_releases_an_attache
         app.pause_terminal_script(run, false, cx)
     });
     loop {
-        fixture
-            .cx
-            .executor()
-            .advance_clock(Duration::from_millis(25));
+        fixture.cx.advance_clock(Duration::from_millis(25));
         fixture.cx.run_until_parked();
         let finished = fixture.cx.update_entity(&fixture.app, |app, cx| {
             app.drain_session_events(cx);

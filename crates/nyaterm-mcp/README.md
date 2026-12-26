@@ -153,9 +153,8 @@ Exec and SFTP share cached background transports by saved identity, effective
 configuration and authentication revision. Active operations retain a lease;
 idle transports are released after 120 seconds. No shell or PTY is created.
 
-The AI / MCP settings page provides the current window's background task list,
-retained output, exit evidence and stop controls. Opening a related terminal
-starts an independent interactive session. Jobs and bounded output stay in
+Use `terminal_poll` to check background output and exit status, and
+`terminal_stop` to request cancellation. Jobs and bounded output stay in
 memory; completed jobs expire after ten minutes. Locking the app, revoking MCP
 access or closing the workspace requests bounded shutdown, retaining unknown
 remote state when exit cannot be confirmed.

@@ -31,7 +31,7 @@ impl NyaTermApp {
         {
             return;
         }
-        let clipboard = cx.read_from_clipboard();
+        let clipboard = cx.read_clipboard(gpui::ClipboardKind::Standard);
         let entries = clipboard
             .as_ref()
             .map(|item| item.entries())
@@ -225,7 +225,10 @@ impl NyaTermApp {
         if !self.security.screen_locked()
             && let Some(text) = self.multi_line_paste_text(cx)
         {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string(text),
+            );
         }
     }
 
@@ -899,7 +902,7 @@ mod tests {
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, dir.path(), "session-a");
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
 
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
@@ -959,7 +962,7 @@ mod tests {
             .set_read_timeout(Some(std::time::Duration::from_secs(3)))
             .unwrap();
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
 
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
@@ -1007,7 +1010,7 @@ mod tests {
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, dir.path(), "session-a");
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
 
         for action in ["cancel", "direct", "line-by-line"] {
             cx.update(|window, cx| {
@@ -1047,7 +1050,7 @@ mod tests {
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, dir.path(), "session-a");
         let host_app = app.clone();
-        let (_, cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
                 app.paste_terminal_text("first\nsecond".into(), window, cx);

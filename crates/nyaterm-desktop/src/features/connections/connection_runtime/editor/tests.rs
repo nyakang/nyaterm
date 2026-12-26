@@ -749,7 +749,8 @@ fn saving_defaults_with_inactive_agent_all_opens_confirmation_before_submitting(
     });
     app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
     let host = gpui::AppContext::new(&mut cx, |_| gpui::EmptyView);
-    let (_, cx) = cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
+    let (_, ref mut cx) =
+        cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
     cx.update(|window, cx| {
         app.update(cx, |app, cx| app.save_connection_editor(window, cx));
         assert!(window.has_active_nya_dialog(cx));
@@ -941,7 +942,8 @@ fn saving_defaults_reveals_an_invalid_inactive_protocol_without_submitting() {
         );
     });
     let host = gpui::AppContext::new(&mut cx, |_| gpui::EmptyView);
-    let (_, cx) = cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
+    let (_, ref mut cx) =
+        cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.save_connection_editor(window, cx);
@@ -982,7 +984,8 @@ fn saving_default_sessions_persists_all_modified_protocols_before_closing() {
         app.store_blocking_client()
     });
     let host = gpui::AppContext::new(&mut cx, |_| gpui::EmptyView);
-    let (_, cx) = cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
+    let (_, ref mut cx) =
+        cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(host, window, cx));
     cx.update(|window, cx| app.update(cx, |app, cx| app.save_connection_editor(window, cx)));
     // The worker barrier makes the persistence result available before pumping GPUI.
     let saved = store
@@ -1330,4 +1333,50 @@ fn local_post_login_validates_and_round_trips_legacy_and_disabled_connections() 
         assert!(draft.post_login_interpret_escapes);
         assert_eq!(draft.post_login_command, r"echo first\r\pecho second");
     }
+}
+
+#[test]
+fn disabling_master_post_login_switch_deactivates_interactive_rules_without_losing_steps() {
+    let legacy: SavedConnection = serde_json::from_value(json!({
+        "id": "interactive-ssh",
+        "name": "Interactive SSH",
+        "type": "ssh",
+        "host": "example.test",
+        "username": "root"
+    }))
+    .unwrap();
+    let mut draft = connection_editor_from_saved(legacy, false);
+    draft.post_login_enabled = true;
+    draft.post_login_interactive_enabled = true;
+    draft.post_login_steps = vec![nyaterm_core::PostLoginStep {
+        candidates: vec![nyaterm_core::PostLoginCandidate {
+            match_mode: nyaterm_core::PostLoginMatchMode::Text,
+            pattern: "$ ".into(),
+            send: nyaterm_core::PostLoginSend::Literal("sudo -i".into()),
+            append_enter: true,
+            interpret_escapes: true,
+        }],
+        timeout_ms: 15_000,
+        optional: true,
+    }];
+
+    let active_saved = build_saved_connection_from_editor(&draft).unwrap();
+    let active_post_login = active_saved.post_login.as_ref().unwrap();
+    assert!(!active_post_login.enabled);
+    assert!(active_post_login.interactive_enabled);
+    assert_eq!(active_post_login.steps.len(), 1);
+
+    // Turning off the master switch must deactivate interactive execution on
+    // save while preserving the configured steps for re-enabling later.
+    draft.post_login_enabled = false;
+    let disabled_saved = build_saved_connection_from_editor(&draft).unwrap();
+    let disabled_post_login = disabled_saved.post_login.as_ref().unwrap();
+    assert!(!disabled_post_login.enabled);
+    assert!(!disabled_post_login.interactive_enabled);
+    assert_eq!(disabled_post_login.steps.len(), 1);
+
+    let reopened = connection_editor_from_saved(disabled_saved, false);
+    assert!(!reopened.post_login_enabled);
+    assert!(reopened.post_login_interactive_enabled);
+    assert_eq!(reopened.post_login_steps.len(), 1);
 }
