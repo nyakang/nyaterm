@@ -110,11 +110,11 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "q
 same-file = "1"
 tempfile = "3"
 glob = "0.3.4"
-gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "b8b2fd24" }
-gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "fbfcd39c" }
-gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "fbfcd39c" }
-gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "fbfcd39c" }
-gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "b8b2fd24" }
+gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "8a815091" }
+gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "329b6a29" }
+gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "329b6a29" }
+gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "329b6a29" }
+gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "8a815091" }
 # Pure-Rust, `#![forbid(unsafe)]` PDF rasterizer (MIT OR Apache-2.0). Pinned
 # exactly: the crate is pre-1.0 and explicitly experimental, so a caret range
 # could pull in a breaking 0.8 without review. `embed-fonts` bundles the 14
