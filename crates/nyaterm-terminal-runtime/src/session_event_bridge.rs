@@ -393,6 +393,32 @@ impl SessionEventBridge {
         self.state.complete_ui_drain(pending_sessions);
     }
 
+    /// Release a UI handoff that is only waiting for queued bytes to leave the
+    /// queue.
+    ///
+    /// The caller must run this on the UI drain thread with no output of its own
+    /// still in flight for the session: it takes that session's queued output so
+    /// the caller can submit it to the frame pipeline, then drops the handoff.
+    /// Without it a session whose backlog never reaches zero stays on the UI
+    /// drain path for as long as the flood lasts, because the handoff is only
+    /// released once its queue is empty while the bridge keeps refilling it.
+    pub fn take_ui_handoff_for_direct_output(&self, session_id: &str) -> Vec<Vec<u8>> {
+        let Ok(mut control) = self.state.control.lock() else {
+            return Vec::new();
+        };
+        if !control.pending_ui_sessions.contains(session_id)
+            || control.ui_routed_sessions.contains(session_id)
+            || !control.session_encodings.contains_key(session_id)
+        {
+            return Vec::new();
+        }
+        let Some(payloads) = self.state.ui_queue.take_output_only_session(session_id) else {
+            return Vec::new();
+        };
+        control.pending_ui_sessions.remove(session_id);
+        payloads
+    }
+
     pub fn clear_session(&self, session_id: &str) {
         self.resume_session_direct_output(session_id);
     }
@@ -566,6 +592,42 @@ fn bridge_event_session_id(event: &SessionEvent) -> &str {
 }
 
 impl SessionEventBridgeQueue {
+    /// Remove one session's queued output, refusing when that session also has a
+    /// non-output event queued: those carry ordering semantics the caller cannot
+    /// reproduce, so the handoff has to stay with the UI in that case.
+    fn take_output_only_session(&self, session_id: &str) -> Option<Vec<Vec<u8>>> {
+        let Ok(mut inner) = self.inner.lock() else {
+            return None;
+        };
+        let mut removed_output_bytes = 0usize;
+        for event in &inner.events {
+            if bridge_event_session_id(event) != session_id {
+                continue;
+            }
+            match event {
+                SessionEvent::Output { data, .. } => {
+                    removed_output_bytes = removed_output_bytes.saturating_add(data.len());
+                }
+                _ => return None,
+            }
+        }
+        let mut payloads = Vec::new();
+        let mut retained = VecDeque::with_capacity(inner.events.len());
+        while let Some(event) = inner.events.pop_front() {
+            match event {
+                SessionEvent::Output { session_id: owner, data } if owner == session_id => {
+                    payloads.push(data);
+                }
+                other => retained.push_back(other),
+            }
+        }
+        inner.events = retained;
+        inner.queued_output_bytes = inner
+            .queued_output_bytes
+            .saturating_sub(removed_output_bytes);
+        Some(payloads)
+    }
+
     fn take_sessions(&self, session_ids: &[String]) -> VecDeque<SessionEvent> {
         let selected = session_ids
             .iter()

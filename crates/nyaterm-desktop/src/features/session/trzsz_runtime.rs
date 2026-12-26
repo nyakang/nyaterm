@@ -619,11 +619,16 @@ impl NyaTermApp {
         data: &[u8],
     ) -> bool {
         let state_is_idle = self.session.trzsz_state(session_id).is_none_or(|state| {
+            // A retained partial trigger prefix (`:` / `::`) is normal output,
+            // not a running transfer: the bridge already re-routes any chunk whose
+            // bytes may complete a trigger back through the UI-side detector.
+            // Treating that retained prefix as "busy" forced every flooding
+            // session onto the UI-routed output path for the whole session, which
+            // capped throughput far below the frame worker's parse rate.
             !state.protocol_active
                 && state.download_worker.is_none()
                 && state.upload.is_none()
                 && state.upload_worker.is_none()
-                && state.detector.is_idle()
         });
         state_is_idle && !TrzszDetector::output_may_contain_trigger(data)
     }

@@ -575,6 +575,55 @@ impl NyaTermApp {
             }
         }
         self.flush_pending_session_frame_outputs(&mut pending_frame_outputs, &mut drain_timings);
+        // A finished handoff must not pin a plain-text session to the UI drain
+        // path for as long as its backlog lasts: the bridge only releases the
+        // handoff once its queue reaches zero, which a sustained flood never
+        // does. Take the remaining queued bytes here, on the UI thread and with
+        // nothing of ours in flight, so they stay ahead of the direct output that
+        // follows them.
+        let mut handoff_sessions = self
+            .session
+            .session_ids()
+            .map(ToOwned::to_owned)
+            .collect::<Vec<_>>();
+        if let Some(active_session_id) = self.session.active_id_owned()
+            && !handoff_sessions.contains(&active_session_id)
+        {
+            handoff_sessions.push(active_session_id);
+        }
+        for session_id in handoff_sessions {
+            if self.session.encoding_change_is_pending(&session_id)
+                || self.session_has_active_ai_capture(&session_id)
+                || !self.session_sideband_detectors_idle(&session_id)
+            {
+                continue;
+            }
+            let handoff_outputs = self
+                .session
+                .take_event_bridge_ui_handoff_for_direct(&session_id);
+            for data in handoff_outputs {
+                output_event_count += 1;
+                processed_output_bytes = processed_output_bytes.saturating_add(data.len());
+                let mut chunk_timings = SessionEventDrainTimings::default();
+                let writer = self.recording.writer();
+                if !writer
+                    .capture_policy(&session_id)
+                    .include_binary_transfer_payloads
+                {
+                    writer.write_raw_output(&session_id, &data);
+                }
+                self.handle_session_output_after_sideband(
+                    &session_id,
+                    data,
+                    &mut pending_frame_outputs,
+                    &mut drain_timings,
+                    &mut chunk_timings,
+                    cx,
+                );
+            }
+            self.flush_pending_session_frame_outputs(&mut pending_frame_outputs, &mut drain_timings);
+            self.sync_session_event_bridge_session_policy(&session_id);
+        }
         self.session.complete_event_bridge_ui_drain();
 
         let queued_events =

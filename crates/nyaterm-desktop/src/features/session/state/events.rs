@@ -70,6 +70,15 @@ impl SessionFeatureState {
             .collect();
         self.event_bridge.complete_ui_drain(&pending_sessions);
     }
+    /// Take a UI handoff that only waits on queued bytes, so the caller can
+    /// submit them itself and let the session resume direct output.
+    pub(in crate::features) fn take_event_bridge_ui_handoff_for_direct(
+        &self,
+        session_id: &str,
+    ) -> Vec<Vec<u8>> {
+        self.event_bridge
+            .take_ui_handoff_for_direct_output(session_id)
+    }
     pub(in crate::features) fn clear_event_bridge_session(&mut self, session_id: &str) {
         self.clear_encoding_change(session_id);
         self.event_bridge.clear_session(session_id);
