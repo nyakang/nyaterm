@@ -4493,6 +4493,7 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
             "quick_cmd_view_mode": "compact",
             "quick_cmd_sort_mode": "useCount",
             "file_explorer_view_mode": "tree",
+            "file_explorer_typing_mode": "select",
             "file_explorer_show_hidden_files": false,
             "file_explorer_auto_sync_cwd_connection_ids": ["conn-1", "conn-1", " ", "conn-2"],
             "file_explorer_favorite_dirs_by_connection_id": {
@@ -4570,6 +4571,10 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
     assert_eq!(
         summary.ui_file_explorer_view_mode,
         nyaterm_core::TransferBrowserViewMode::Tree
+    );
+    assert_eq!(
+        summary.ui_file_explorer_typing_mode,
+        nyaterm_core::FileExplorerTypingMode::Select
     );
     assert!(!summary.ui_file_explorer_show_hidden_files);
     assert_eq!(
@@ -4815,6 +4820,7 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
 
     let mut favorite_update = summary.clone();
     favorite_update.ui_file_explorer_view_mode = nyaterm_core::TransferBrowserViewMode::List;
+    favorite_update.ui_file_explorer_typing_mode = nyaterm_core::FileExplorerTypingMode::Search;
     favorite_update.ui_file_explorer_show_hidden_files = true;
     favorite_update.ui_file_explorer_auto_sync_cwd_connection_ids = vec![
         "conn-3".to_string(),
@@ -4846,6 +4852,10 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
         nyaterm_core::TransferBrowserViewMode::List
     );
     assert_eq!(
+        updated.ui_file_explorer_typing_mode,
+        nyaterm_core::FileExplorerTypingMode::Search
+    );
+    assert_eq!(
         updated
             .ui_file_explorer_favorite_dirs_by_connection_id
             .get("conn-2"),
@@ -4860,6 +4870,10 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
     assert_eq!(
         json_path(&stored, &["ui", "file_explorer_view_mode"]).and_then(|value| value.as_str()),
         Some("list")
+    );
+    assert_eq!(
+        json_path(&stored, &["ui", "file_explorer_typing_mode"]).and_then(|value| value.as_str()),
+        Some("search")
     );
     assert_eq!(
         json_path(

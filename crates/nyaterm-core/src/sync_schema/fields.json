@@ -434,6 +434,7 @@
       "ui_highlight_line_roles": "local",
       "ui_file_explorer_show_hidden_files": "local",
       "ui_file_explorer_view_mode": "local",
+      "ui_file_explorer_typing_mode": "local",
       "ui_file_explorer_auto_sync_cwd_connection_ids": "local",
       "ui_file_explorer_favorite_dirs_by_connection_id": "local",
       "ui_file_manager": "local",

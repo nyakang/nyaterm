@@ -1,6 +1,7 @@
 use super::general_interaction::SettingsSaveKind;
 use crate::features::{NyaTermApp, transfers::duplicate_policy_label};
 use gpui::Context;
+use nyaterm_core::FileExplorerTypingMode;
 use nyaterm_core::{ExistingFileBehavior, RecordingMode, RecordingRotationPolicy};
 use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
 
@@ -232,6 +233,16 @@ impl NyaTermApp {
     ) {
         self.settings.toggle_file_manager_auto_collapse();
         self.queue_settings_save(SettingsSaveKind::FileExplorer, cx);
+    }
+
+    pub(in crate::features) fn toggle_file_explorer_typing_mode(&mut self, cx: &mut Context<Self>) {
+        let mode = self.settings.toggle_file_explorer_typing_mode();
+        self.queue_settings_save(SettingsSaveKind::FileExplorer, cx);
+        self.shell.set_status(match mode {
+            FileExplorerTypingMode::Search => "file explorer typing opens search".to_string(),
+            FileExplorerTypingMode::Select => "file explorer typing selects files".to_string(),
+        });
+        cx.notify();
     }
 
     pub(in crate::features) fn toggle_transfer_preserve_timestamps(

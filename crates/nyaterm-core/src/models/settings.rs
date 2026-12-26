@@ -61,6 +61,31 @@ impl TransferBrowserViewMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum FileExplorerTypingMode {
+    #[default]
+    Search,
+    Select,
+}
+
+impl FileExplorerTypingMode {
+    pub fn from_compat_value(value: &str) -> Self {
+        if value.trim().eq_ignore_ascii_case("select") {
+            Self::Select
+        } else {
+            Self::Search
+        }
+    }
+
+    pub const fn compat_value(self) -> &'static str {
+        match self {
+            Self::Search => "search",
+            Self::Select => "select",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FileManagerUiSettings {
     #[serde(default)]
@@ -598,6 +623,8 @@ pub struct AppSettingsSummary {
     #[serde(default)]
     pub ui_file_explorer_view_mode: TransferBrowserViewMode,
     #[serde(default)]
+    pub ui_file_explorer_typing_mode: FileExplorerTypingMode,
+    #[serde(default)]
     pub ui_file_explorer_auto_sync_cwd_connection_ids: Vec<String>,
     /// Highlight recognised command output (ip addr / ls -l / ps aux / git status /
     /// docker ps / systemctl) by parsing fields instead of running generic rules.
@@ -997,6 +1024,7 @@ impl Default for AppSettingsSummary {
             ui_header_status_visible: true,
             ui_file_explorer_show_hidden_files: true,
             ui_file_explorer_view_mode: TransferBrowserViewMode::List,
+            ui_file_explorer_typing_mode: FileExplorerTypingMode::Search,
             ui_file_explorer_auto_sync_cwd_connection_ids: Vec::new(),
             ui_highlight_line_roles: true,
             ui_file_explorer_favorite_dirs_by_connection_id: HashMap::new(),
@@ -1335,8 +1363,8 @@ mod tests {
     }
 
     use super::{
-        AppSettingsSummary, TransferBrowserViewMode, default_panel_open_mode,
-        normalize_panel_open_mode,
+        AppSettingsSummary, FileExplorerTypingMode, TransferBrowserViewMode,
+        default_panel_open_mode, normalize_panel_open_mode,
     };
 
     #[test]
@@ -1355,6 +1383,23 @@ mod tests {
         );
         assert_eq!(TransferBrowserViewMode::Tree.compat_value(), "tree");
         assert_eq!(TransferBrowserViewMode::List.compat_value(), "list");
+    }
+
+    #[test]
+    fn file_explorer_typing_mode_defaults_to_search_and_accepts_compat_values() {
+        assert_eq!(
+            FileExplorerTypingMode::from_compat_value(" SELECT "),
+            FileExplorerTypingMode::Select
+        );
+        assert_eq!(
+            FileExplorerTypingMode::from_compat_value("unknown"),
+            FileExplorerTypingMode::Search
+        );
+        assert_eq!(FileExplorerTypingMode::Select.compat_value(), "select");
+        assert_eq!(
+            AppSettingsSummary::default().ui_file_explorer_typing_mode,
+            FileExplorerTypingMode::Search
+        );
     }
 
     #[test]

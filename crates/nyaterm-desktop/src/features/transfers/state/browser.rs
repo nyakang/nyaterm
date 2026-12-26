@@ -5,6 +5,7 @@ use gpui::{Pixels, ScrollHandle, ScrollStrategy};
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry};
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
+use std::time::Instant;
 
 use super::browser_logic::BrowserFilterKey;
 use super::{TransferBrowserState, TransferBrowserView, TransferFeatureState};
@@ -423,6 +424,7 @@ impl TransferFeatureState {
 
     pub(in crate::features) fn set_browser_search(&mut self, search: String) {
         self.browser.deferred_navigation_selection = None;
+        self.browser.typeahead.clear();
         self.browser.search = search;
         self.browser
             .list_scroll
@@ -442,6 +444,7 @@ impl TransferFeatureState {
 
     pub(in crate::features) fn clear_browser_search(&mut self) {
         self.browser.deferred_navigation_selection = None;
+        self.browser.typeahead.clear();
         self.browser.search.clear();
         self.browser
             .list_scroll
@@ -455,6 +458,7 @@ impl TransferFeatureState {
         &mut self,
         column: FileBrowserSortColumn,
     ) -> String {
+        self.browser.typeahead.clear();
         if self.browser.sort_column == column {
             self.browser.sort_direction = self.browser.sort_direction.toggled();
         } else {
@@ -620,6 +624,7 @@ impl TransferFeatureState {
 
     pub(in crate::features) fn begin_browser_directory_load_path(&mut self, path: RemoteFilePath) {
         self.browser.deferred_navigation_selection = None;
+        self.browser.typeahead.clear();
         if self.browser.path != path.display_path
             || self.browser.raw_path_token != path.raw_path_token
         {
@@ -777,6 +782,18 @@ impl TransferFeatureState {
         self.browser.selected_remote_path = Some(path.clone());
         self.browser.selected_remote_paths.clear();
         self.browser.selected_remote_paths.insert(path);
+    }
+
+    pub(in crate::features) fn push_browser_typeahead(&mut self, text: &str, now: Instant) -> bool {
+        self.browser.typeahead.push(text, now)
+    }
+
+    pub(in crate::features) fn browser_typeahead_query(&self) -> &str {
+        self.browser.typeahead.query()
+    }
+
+    pub(in crate::features) fn clear_browser_typeahead(&mut self) {
+        self.browser.typeahead.clear();
     }
 
     pub(in crate::features) fn replace_browser_selection(
@@ -960,6 +977,7 @@ impl TransferFeatureState {
 /// other app state; the page-level handlers are forwarders that own the redraw.
 impl TransferBrowserState {
     fn clear_interaction(&mut self) {
+        self.typeahead.clear();
         self.pending_selection_click = None;
         self.selected_remote_path = None;
         self.selected_remote_paths.clear();
