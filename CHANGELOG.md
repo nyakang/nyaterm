@@ -13,6 +13,12 @@ The documentation site builds its changelog page from this file. The Simplified
 Chinese edition is `docs-site/i18n/CHANGELOG.zh-CN.md`; update both files when
 preparing a release and keep their releases and sections in step.
 
+## [Unreleased]
+
+### Fixed
+
+- With the terminal right-click action set to Paste, right-click now pastes in terminal apps that capture the mouse, such as OpenCode. Hold Alt to send that right-click to the app instead (#1649).
+
 ## [2.1.9] - 2026-12-25
 
 ### Added
