@@ -11,8 +11,10 @@ use std::sync::atomic::AtomicBool;
 
 /// Composer, in-flight request and the visible transcript.
 pub(super) struct AiChatState {
+    pub(super) codex_choices: HashMap<String, nyaterm_core::ai::external_agents::CodexSelection>,
     pub(super) references: super::references::References,
     pub(super) attachments: attachments::AttachmentState,
+    pub(super) acp_questions: Vec<super::acp::PendingQuestions>,
     pub(super) acp_approvals: Vec<nyaterm_agent_client::acp::permissions::AgentPermissionRequest>,
     pub(super) native_task: Option<crate::ai_runtime::AiTask>,
     pub(super) response_metadata: HashMap<String, nyaterm_core::ai::completion::AiResponseMetadata>,
@@ -61,7 +63,9 @@ impl AiChatState {
         Self {
             tx,
             rx: None,
+            codex_choices: HashMap::new(),
             acp_approvals: Vec::new(),
+            acp_questions: Vec::new(),
             native_task: None,
             response_metadata: HashMap::new(),
             provider_session: None,
@@ -279,6 +283,7 @@ impl AiFeatureState {
         };
         self.settings.config.default_mode = mode.clone();
         self.settings.config.default_agent_kind = kind.clone();
+        self.close_execution_menu();
         self.chat.run_mode = mode;
         self.chat.agent_kind = kind;
         true

@@ -1,9 +1,12 @@
 use std::rc::Rc;
 
+use crate::features::ai::state::acp::{PendingQuestions, QuestionView};
 use gpui::{Context, Entity, IntoElement, div, prelude::*, rgb};
+use nyaterm_agent_client::acp::questions::AgentQuestions;
 use nyaterm_core::ai::harness::{AgentRunStatus, AgentVerificationStatus};
+use nyaterm_ui::NyaScrollable as _;
 use nyaterm_ui::questionnaire::{
-    NyaQuestionnaireEvent, NyaQuestionnaireItem, NyaQuestionnaireState,
+    NyaQuestionnaireEvent, NyaQuestionnaireItem, NyaQuestionnaireOption, NyaQuestionnaireState,
 };
 use rust_i18n::t;
 
@@ -13,6 +16,60 @@ use crate::features::NyaTermApp;
 use crate::features::ai::state::harness::{NativeQuestionnaire, NativeRunView};
 
 impl NyaTermApp {
+    pub(in crate::features::ai) fn receive_acp_questions(
+        &mut self,
+        job_id: u64,
+        request: AgentQuestions,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let items = request
+            .questions()
+            .iter()
+            .map(|question| NyaQuestionnaireItem {
+                name: question.name.clone(),
+                title: question.title.clone(),
+                options: question
+                    .choices
+                    .iter()
+                    .map(|choice| NyaQuestionnaireOption {
+                        label: choice.label.clone(),
+                        description: choice.description.clone(),
+                    })
+                    .collect(),
+                required: !request.asynchronous(),
+                allow_text: question.allows_text(),
+            })
+            .collect();
+        let state =
+            cx.new(|cx| NyaQuestionnaireState::new(items, t!("ai.harness.customAnswer"), cx));
+        let id = request.id().to_owned();
+        let subscription = cx.subscribe(&state, move |app, _, event, cx| {
+            if let NyaQuestionnaireEvent::Submitted(answers) = event {
+                app.answer_acp_questions(&id, answers, cx);
+            }
+        });
+        self.ai.add_acp_questions(
+            job_id,
+            PendingQuestions {
+                request,
+                state,
+                _subscription: subscription,
+            },
+        )
+    }
+
+    fn answer_acp_questions(
+        &mut self,
+        id: &str,
+        answers: &[(String, String)],
+        cx: &mut Context<Self>,
+    ) {
+        if self.ai.answer_acp_questions(id, answers) {
+            self.defer_ai_panel_snapshot_flush(cx);
+            cx.notify();
+        }
+    }
+
     pub(super) fn prepare_native_questionnaire(
         &mut self,
         view: Option<&NativeRunView>,
@@ -29,7 +86,15 @@ impl NyaTermApp {
             .map(|question| NyaQuestionnaireItem {
                 name: question.id.clone(),
                 title: question.question.clone(),
-                options: question.options.clone().unwrap_or_default(),
+                options: question
+                    .options
+                    .clone()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(Into::into)
+                    .collect(),
+                required: true,
+                allow_text: true,
             })
             .collect();
         let state =
@@ -49,6 +114,30 @@ impl NyaTermApp {
 }
 
 impl AiPanel {
+    pub(super) fn acp_questions_card(
+        &self,
+        snapshot: &AiPanelSnapshot,
+        view: &QuestionView,
+    ) -> impl IntoElement {
+        let app = self.app.clone();
+        let id = view.id.clone();
+        div()
+            .id(("ai-codex-questions", view.state.entity_id()))
+            .w_full()
+            .min_w_0()
+            .min_h_0()
+            .max_h(gpui::relative(0.45))
+            .child(nyaterm_ai_gpui::questionnaire::codex_questionnaire_card(
+                snapshot.chrome.palette,
+                &view.state,
+                view.asynchronous,
+                Rc::new(move |_, cx| {
+                    let _ = app.update(cx, |app, cx| app.answer_acp_questions(&id, &[], cx));
+                }),
+            ))
+            .overflow_y_scrollbar()
+    }
+
     pub(super) fn native_run_card(
         &self,
         snapshot: &AiPanelSnapshot,

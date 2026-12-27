@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 impl AiFeatureState {
     pub(in crate::features) fn begin_chat_job(&mut self) -> AiChatLaunch {
-        self.clear_acp_approvals();
+        self.clear_acp_requests();
         self.visible_scope_epoch.fetch_add(1, Ordering::AcqRel);
         self.chat.job_id = self.chat.job_id.wrapping_add(1).max(1);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -185,7 +185,7 @@ impl AiFeatureState {
             cancel.store(true, Ordering::Relaxed);
         }
         self.chat.job_id = self.chat.job_id.wrapping_add(1).max(1);
-        self.clear_acp_approvals();
+        self.clear_acp_requests();
         self.chat.pending = false;
         self.chat.response_phase = AiResponsePhase::Ended;
         self.chat.cancel = None;
@@ -382,7 +382,7 @@ impl AiFeatureState {
         if job_id != self.chat.job_id || session_id != self.chat.session_id || !self.chat.pending {
             return None;
         }
-        self.clear_acp_approvals();
+        self.clear_acp_requests();
         self.chat.pending = false;
         self.chat.response_phase = AiResponsePhase::Ended;
         self.chat.cancel = None;

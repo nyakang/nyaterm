@@ -151,6 +151,236 @@ fn start_execution_recording(
 }
 
 #[gpui::test]
+fn unfinished_input_blocks_all_inline_callers_until_the_user_clears_the_line(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::models::SessionLaunchConfig;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::models::connection::AiExecutionProfile;
+    use nyaterm_transport::TelnetSessionConfig;
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    cx.executor().allow_parking();
+    let dir = TestConfigDir::new("nyaterm-draft-guard");
+    let app = app_with_visible_local_session(cx, dir.path(), "other");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = TelnetSessionConfig {
+        host: "127.0.0.1".into(),
+        port: listener.local_addr().unwrap().port(),
+        raw_tcp: true,
+        ..Default::default()
+    };
+    let (manager, id) = cx.update_entity(&app, |app, _| {
+        let manager = app.session.manager_handle();
+        let info = manager.create_telnet_session(config.clone()).unwrap();
+        let mut metadata = app.session.metadata("other").unwrap().clone();
+        metadata.launch_config = SessionLaunchConfig::Telnet(config);
+        metadata.ai_execution_profile = AiExecutionProfile::Posix;
+        app.session.register_session_metadata(&info.id, metadata);
+        app.terminal
+            .seed_session_view(info.id.clone(), String::new(), "UTF-8");
+        (manager, info.id)
+    });
+    let (mut stream, _) = listener.accept().unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    cx.update_entity(&app, |app, cx| {
+        app.write_session_input_recorded(&id, b"draft").unwrap();
+        app.terminal.invalidate_shell_editing_session(&id);
+        assert!(app.terminal.has_unsubmitted_input(&id));
+        assert!(!app.terminal.has_unsubmitted_input("other"));
+        for (i, (mcp, asynchronous)) in [(false, false), (true, false), (true, true)]
+            .into_iter()
+            .enumerate()
+        {
+            let (mut request, mut rx) =
+                execution_request(&format!("draft-{i}"), "agent", &id, false);
+            request.mcp_owned = mcp;
+            request.async_job = asynchronous;
+            app.start_terminal_execution(request, cx);
+            assert_eq!(rx.try_recv().unwrap().unwrap_err().code, "target_busy");
+            assert!(!app.mcp.capabilities.terminal_executions.busy(&id));
+        }
+        assert!(
+            app.write_automated_terminal_input(&id, b"pwd\r", None)
+                .is_err()
+        );
+        app.write_session_input_recorded(&id, b"-more\x03").unwrap();
+        assert!(!app.terminal.has_unsubmitted_input(&id));
+        app.write_session_wire_input_recorded_as(&id, b"\x1b[200~a\n\x1b[201~", b"a\n")
+            .unwrap();
+        assert!(app.terminal.has_unsubmitted_input(&id));
+        app.write_session_input_recorded(&id, b"\r").unwrap();
+        assert!(!app.terminal.has_unsubmitted_input(&id));
+    });
+    // The test transport normalizes the pasted newline to its default Enter (CR).
+    let expected = b"draft-more\x03\x1b[200~a\r\x1b[201~\r";
+    let mut actual = vec![0; expected.len()];
+    stream.read_exact(&mut actual).unwrap();
+    assert_eq!(actual, expected);
+    manager.close(&id).unwrap();
+}
+
+#[gpui::test]
+fn background_ssh_preserves_draft_records_full_stream_once_and_keeps_poll_output(
+    cx: &mut gpui::TestAppContext,
+) {
+    use super::jobs::TerminalJob;
+    use crate::features::terminal::ai_execution::{AutomatedCommand, CommandDisplay};
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_recording::recording::RecordingMode;
+    use nyaterm_transport::ssh_execution::streaming::SshExecEvent;
+    cx.executor().allow_parking();
+    let dir = TestConfigDir::new("nyaterm-background-ssh-interleaved");
+    for (i, (mode, input, visible)) in [
+        (RecordingMode::Transcript, false, true),
+        (RecordingMode::Transcript, true, true),
+        (RecordingMode::Transcript, false, false),
+        (RecordingMode::Raw, false, true),
+        (RecordingMode::Asciicast, false, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let app = app_with_visible_ssh_session(cx, dir.path(), "ssh");
+        let path = dir.path().join(format!("case-{i}.log"));
+        let screen = cx.update_entity(&app, |app, cx| {
+            app.terminal
+                .seed_session_view("ssh".into(), String::new(), "UTF-8");
+            start_execution_recording(app, "ssh", &path, mode, input);
+            app.observe_recording_prompt_output("ssh", "$ ");
+            app.submit_terminal_decoded_output("ssh", "host$ part".into());
+            let (mut request, _reply) = execution_request("ssh-job", "codex", "ssh", true);
+            request.command = "pwd".into();
+            let mut job = TerminalJob::from_request(&request);
+            job.enable_background_presentation(u16::from(visible), 0);
+            let (tx, rx) = tokio::sync::mpsc::channel(10);
+            job.receiver = Some(rx);
+            app.mcp
+                .capabilities
+                .terminal_executions
+                .jobs
+                .insert("ssh-job".into(), job);
+            app.record_automated_terminal_command(
+                "ssh",
+                AutomatedCommand {
+                    text: &request.command,
+                    display: if visible {
+                        CommandDisplay::BackgroundSsh
+                    } else {
+                        CommandDisplay::Silent
+                    },
+                },
+            );
+            tx.try_send(SshExecEvent::Started).unwrap();
+            tx.try_send(SshExecEvent::Output {
+                data: b"first\x1b]2;hide".to_vec(),
+                stderr: false,
+            })
+            .unwrap();
+            app.poll_terminal_jobs(cx);
+            tx.try_send(SshExecEvent::Output {
+                data: b"me\x07\nsecond".to_vec(),
+                stderr: true,
+            })
+            .unwrap();
+            tx.try_send(SshExecEvent::ExitStatus(0)).unwrap();
+            tx.try_send(SshExecEvent::Finished {
+                confirmed: true,
+                interrupted: false,
+            })
+            .unwrap();
+            drop(tx);
+            app.poll_terminal_jobs(cx);
+            app.poll_terminal_jobs(cx);
+            let job = &app.mcp.capabilities.terminal_executions.jobs["ssh-job"];
+            assert_eq!(job.output.read(0, 100).unwrap().data, "first\nsecond");
+            app.submit_terminal_decoded_output("ssh", "ial".into());
+            app.terminal.recording_output_fence()().unwrap();
+            app.recording.writer().stop_complete("ssh".into()).unwrap();
+            futures::executor::block_on(app.terminal.request_frame_text_for_test("ssh"))
+                .unwrap()
+                .unwrap()
+        });
+        assert!(screen.contains("host$ partial"));
+        assert_eq!(
+            screen.matches("Background SSH").count(),
+            usize::from(visible)
+        );
+        if visible {
+            assert!(screen.find("│ $ pwd").unwrap() < screen.find("host$ partial").unwrap());
+            assert!(screen.contains("│ first"));
+            assert!(screen.contains("│ …"));
+            assert!(!screen.contains("second"));
+        }
+        let text = std::fs::read_to_string(path).unwrap();
+        let recorded = visible && mode == RecordingMode::Transcript;
+        for line in ["[AI:SSH] pwd", "first", "second"] {
+            assert_eq!(text.matches(line).count(), usize::from(recorded));
+        }
+        assert!(!text.contains("hideme") && !text.contains("┌ AI"));
+    }
+}
+
+#[gpui::test]
+fn background_ssh_records_commands_without_stdout_in_order_even_when_redacted(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::terminal::ai_execution::{AutomatedCommand, CommandDisplay};
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::models::recording::ExecutionRecordingEvent;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_recording::recording::RecordingMode;
+
+    cx.executor().allow_parking();
+    let dir = TestConfigDir::new("nyaterm-ssh-transcript");
+    let command = "sudo -n systemctl --no-ask-password --no-block reboot";
+    for (include_input, label) in [(false, "OUTPUT"), (true, "INPUT")] {
+        let app = app_with_visible_ssh_session(cx, dir.path(), "ssh");
+        let path = dir.path().join(format!("{label}.log"));
+        cx.update_entity(&app, |app, _| {
+            app.terminal
+                .seed_session_view("ssh".into(), String::new(), "UTF-8");
+            start_execution_recording(app, "ssh", &path, RecordingMode::Transcript, include_input);
+            app.observe_recording_prompt_output("ssh", "$ ");
+            app.submit_terminal_decoded_output("ssh", "host$ draft".into());
+            // Exercise the recording path only. Neither command goes to a transport.
+            for text in [command, "systemctl --no-ask-password --password fixture"] {
+                app.record_automated_terminal_command(
+                    "ssh",
+                    AutomatedCommand {
+                        text,
+                        display: CommandDisplay::BackgroundSsh,
+                    },
+                );
+                if text == command {
+                    app.submit_terminal_decoded_output("ssh", "Broadcast message\r\n".into());
+                }
+                app.terminal.submit_execution_recording(
+                    "ssh",
+                    ExecutionRecordingEvent::Boundary { command: None },
+                );
+            }
+            app.terminal.recording_output_fence()().unwrap();
+            app.recording.writer().stop_complete("ssh".into()).unwrap();
+        });
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            format!(
+                "[OUTPUT] host$ draft\n\
+                 [{label}] [AI:SSH] {command}\n\
+                 [OUTPUT] Broadcast message\n\
+                 [{label}] [AI:SSH] [REDACTED]\n"
+            )
+        );
+    }
+}
+
+#[gpui::test]
 fn automatic_execution_records_logical_commands_and_streamed_output_without_changing_raw(
     cx: &mut gpui::TestAppContext,
 ) {
@@ -166,12 +396,13 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
     cx.executor().allow_parking();
     let directory = TestConfigDir::new("nyaterm-execution-recording");
     let app = app_with_visible_local_session(cx, directory.path(), "fixture");
-    for (index, (profile, mode, include_input, sensitive, ending)) in [
+    for (index, (profile, mode, include_input, sensitive, max_lines, ending)) in [
         (
             AiExecutionProfile::Posix,
             RecordingMode::Transcript,
             true,
             false,
+            5,
             "complete",
         ),
         (
@@ -179,6 +410,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             false,
+            0,
             "complete",
         ),
         (
@@ -186,6 +418,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             false,
+            0,
             "complete",
         ),
         (
@@ -193,6 +426,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             false,
             false,
+            5,
             "complete",
         ),
         (
@@ -200,6 +434,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             true,
+            5,
             "complete",
         ),
         (
@@ -207,6 +442,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Raw,
             true,
             false,
+            5,
             "complete",
         ),
         (
@@ -214,6 +450,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             false,
+            5,
             "cancel",
         ),
         (
@@ -221,6 +458,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             false,
+            0,
             "timeout",
         ),
         (
@@ -228,12 +466,38 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             false,
+            0,
             "complete",
+        ),
+        (
+            AiExecutionProfile::Posix,
+            RecordingMode::Asciicast,
+            true,
+            false,
+            5,
+            "complete",
+        ),
+        (
+            AiExecutionProfile::Posix,
+            RecordingMode::Transcript,
+            true,
+            false,
+            5,
+            "manual",
+        ),
+        (
+            AiExecutionProfile::Posix,
+            RecordingMode::Transcript,
+            true,
+            false,
+            5,
+            "manual-raw",
         ),
     ]
     .into_iter()
     .enumerate()
     {
+        let visible = max_lines > 0;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let config = TelnetSessionConfig {
             host: "127.0.0.1".into(),
@@ -278,7 +542,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             let (mut request, receiver) = execution_request("audit", "external", &id, false);
             request.command = "echo fixture".into();
             request.mcp_owned = index % 2 == 0;
-            request.policy.max_lines = 0;
+            request.policy.max_lines = max_lines;
             let cancellation = request.cancellation.clone();
             app.start_terminal_execution(request, cx);
             let marker = app.mcp.capabilities.terminal_executions.tasks[&id]
@@ -356,17 +620,22 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             ]);
             app.drain_session_events(cx);
             if ending != "complete" {
-                if ending == "cancel" {
-                    cancellation.cancel();
-                } else {
-                    app.mcp
-                        .capabilities
-                        .terminal_executions
-                        .tasks
-                        .get_mut(&id)
-                        .unwrap()
-                        .started -= Duration::from_secs(31);
+                match ending {
+                    "cancel" => cancellation.cancel(),
+                    "manual" => app.write_session_input_recorded(&id, b"\x03").unwrap(),
+                    "manual-raw" => app.write_session_raw_input_recorded(&id, b"\x03").unwrap(),
+                    "timeout" => {
+                        app.mcp
+                            .capabilities
+                            .terminal_executions
+                            .tasks
+                            .get_mut(&id)
+                            .unwrap()
+                            .started -= Duration::from_secs(31);
+                    }
+                    _ => unreachable!(),
                 }
+                assert_eq!(cancellation.is_cancelled(), ending != "timeout");
                 app.poll_terminal_executions(cx);
                 app.session.extend_pending_events([SessionEvent::Output {
                     session_id: id.clone(),
@@ -389,8 +658,8 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             app.recording.writer().stop_complete(id.clone()).unwrap()
         });
         let result = receiver.try_recv().unwrap();
-        if ending == "cancel" {
-            assert!(result.is_err());
+        if matches!(ending, "cancel" | "manual" | "manual-raw") {
+            assert_eq!(result.unwrap_err().code, "cancelled");
         } else {
             assert_eq!(
                 result.unwrap()["timedOut"],
@@ -406,6 +675,18 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
                 std::fs::read(completion.input_file_path.unwrap()).unwrap(),
                 input.as_bytes()
             );
+        } else if mode == RecordingMode::Asciicast {
+            let mut cast = nyaterm_recording::asciicast::AsciicastReader::open(&path).unwrap();
+            let (mut sent, mut shown) = (String::new(), String::new());
+            while let Some(event) = cast.next_event().unwrap() {
+                match event.code.as_str() {
+                    "i" => sent.push_str(&event.data),
+                    "o" => shown.push_str(&event.data),
+                    _ => {}
+                }
+            }
+            assert_eq!(sent, input);
+            assert_eq!(shown, output);
         } else {
             let text = std::fs::read_to_string(&path).unwrap();
             assert!(!text.contains("__DF_CMD_"), "case {index}");
@@ -419,9 +700,30 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             }
             assert_eq!(
                 text.matches("[INPUT] echo fixture").count(),
-                usize::from(include_input && !sensitive),
+                usize::from(!visible && include_input && !sensitive),
                 "case {index}"
             );
+            assert_eq!(
+                text.matches("[AI] echo fixture").count(),
+                usize::from(visible && !sensitive)
+            );
+            if visible && !sensitive {
+                let label = if include_input { "INPUT" } else { "OUTPUT" };
+                let position = text
+                    .find(&format!("[{label}] [AI] echo fixture\n"))
+                    .unwrap();
+                assert!(text.find("before>").unwrap() < position);
+                assert!(
+                    position
+                        < text
+                            .find(if ending == "complete" {
+                                "[OUTPUT] echo fixture"
+                            } else {
+                                "[OUTPUT] partial"
+                            })
+                            .unwrap()
+                );
+            }
             if ending == "complete" {
                 let expected = if profile == AiExecutionProfile::SendOnly {
                     "fixture"
@@ -526,8 +828,7 @@ fn shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_termin
             }, session.id.clone(), cx);
             assert_eq!(app.mcp.capabilities.terminal_executions.tasks[&session.id].request.policy.background, background);
             if !background {
-                assert!(app.write_session_input_recorded(&session.id, b"interference\r").is_err());
-                assert!(app.write_session_raw_input_recorded(&session.id, b"interference\r").is_err());
+                assert!(app.mcp.capabilities.terminal_executions.capturing(&session.id));
             }
             app.ai.switch_scope("terminal:unrelated");
             receiver
@@ -585,7 +886,7 @@ fn shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_termin
     assert!(!transcript.contains("┌ AI #"));
     assert_eq!(
         transcript
-            .matches("[INPUT] echo %NYATERM_CAPTURE_FIXTURE%")
+            .matches("[INPUT] [AI] echo %NYATERM_CAPTURE_FIXTURE%")
             .count(),
         3
     );
@@ -1011,6 +1312,101 @@ fn unbounded_inline_jobs_are_cancelled_when_their_owner_is_lost() {
             "{session}",
         );
     }
+}
+
+#[test]
+fn inline_streaming_job_previews_sanitized_output_without_consuming_the_poll_stream() {
+    for (max_lines, body) in [
+        (2, "first\nsecond".to_string()),
+        (0, "hidden".to_string()),
+        (2, "界".repeat(30_000)),
+        (2, String::new()),
+    ] {
+        let mut state = TerminalExecutionState::default();
+        let (mut request, _) = execution_request("job", "agent", "a", false);
+        request.async_job = true;
+        request.return_job = true;
+        request.policy.max_lines = max_lines;
+        let mut capture = AgentOutputCaptureProcessor::new();
+        capture.register_streaming("job".into(), true);
+        assert!(state.insert(request, Some(capture)).is_ok());
+        state.begin_capture("a", "job").unwrap();
+        state.process_output("a", None, "__DF_CMD_START_job__\n\x1b[32m");
+        state.process_output("a", None, &body);
+        let captured = state.process_output("a", None, "\x1b[0m\n__DF_CMD_END_job_0__\n");
+        let captured = captured.completed.into_iter().next().unwrap();
+        assert!(captured.output.is_empty());
+        let completion = state
+            .finish(
+                "a",
+                "job",
+                Ok(TerminalExecuteResult {
+                    output: captured.output,
+                    exit_code: captured.exit_code,
+                    ..result()
+                }),
+                TerminalExecutionStatus::Completed,
+            )
+            .unwrap();
+        let Some(TerminalExecutionEvent::Finished {
+            output,
+            source_truncated,
+            exit_code,
+            max_lines: limit,
+            ..
+        }) = completion.event
+        else {
+            panic!("missing inline terminal summary");
+        };
+        assert_eq!(exit_code, Some(0));
+        assert_eq!(limit, max_lines);
+        if max_lines == 0 {
+            assert!(output.is_empty());
+        } else if body.len() > 64 * 1024 {
+            assert!(source_truncated && !output.is_empty() && output.len() <= 64 * 1024);
+            assert!(body.starts_with(&output));
+        } else {
+            assert!(!source_truncated);
+            assert_eq!(output, body);
+        }
+        let job = &state.jobs["job"];
+        assert_eq!(job.output.retained_bytes(), body.len());
+        let page = job.output.read(0, 64 * 1024).unwrap();
+        assert!(!page.source_truncated);
+        let tail = job.output.read(page.next_offset, 64 * 1024).unwrap();
+        assert_eq!(page.data + &tail.data, body);
+        assert_eq!(completion.result.unwrap()["output"], "");
+    }
+}
+
+#[test]
+fn cancelled_inline_streaming_job_keeps_partial_preview_and_failure_reason() {
+    let mut state = TerminalExecutionState::default();
+    let (mut request, _) = execution_request("job", "agent", "a", false);
+    request.async_job = true;
+    let mut capture = AgentOutputCaptureProcessor::new();
+    capture.register_streaming("job".into(), true);
+    assert!(state.insert(request, Some(capture)).is_ok());
+    state.begin_capture("a", "job").unwrap();
+    state.process_output("a", None, "__DF_CMD_START_job__\npartial\n");
+    let completion = state
+        .finish(
+            "a",
+            "job",
+            Err(RpcError {
+                code: "cancelled".into(),
+                message: "Stopped waiting".into(),
+            }),
+            TerminalExecutionStatus::Cancelled,
+        )
+        .unwrap();
+    assert!(matches!(completion.event,
+        Some(TerminalExecutionEvent::Finished {output, status: TerminalExecutionStatus::Cancelled, ..})
+            if output == "partial\nStopped waiting"));
+    assert_eq!(
+        state.jobs["job"].output.read(0, 1024).unwrap().data,
+        "partial\n"
+    );
 }
 
 #[test]
@@ -2621,6 +3017,13 @@ fn inline_job_returns_before_completion_survives_request_cancellation_and_stops_
         assert_eq!(result["stopState"], "confirmed_ended");
         assert_eq!(result["processState"], "exit_confirmed");
     });
+    let frame = cx.update_entity(&app, |app, _| {
+        app.terminal.request_frame_text_for_test(&session)
+    });
+    let text = futures::executor::block_on(frame).unwrap().unwrap();
+    assert_eq!(text.matches("│ running").count(), 1);
+    assert_eq!(text.matches("│ tail").count(), 1);
+    assert!(!text.contains("__DF_CMD_"));
     stream
         .set_read_timeout(Some(Duration::from_millis(100)))
         .unwrap();

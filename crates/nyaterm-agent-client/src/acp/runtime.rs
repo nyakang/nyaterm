@@ -8,8 +8,9 @@ use std::time::Duration;
 
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
-    AuthStatusRequest, AuthenticateRequest, CancelNotification, InitializeRequest,
-    LoadSessionRequest, LogoutRequest, NewSessionRequest, PermissionOptionKind, PromptRequest,
+    AuthStatusRequest, AuthenticateRequest, CancelNotification, CreateElicitationRequest,
+    CreateElicitationResponse, ElicitationAction, InitializeRequest, LoadSessionRequest,
+    LogoutRequest, NewSessionRequest, PermissionOptionKind, PromptRequest,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
     ResumeSessionRequest, SelectedPermissionOutcome, SessionNotification,
     SetSessionConfigOptionRequest, SetSessionModeRequest,
@@ -22,6 +23,8 @@ use serde_json::{Value, json};
 
 use crate::acp::{AgentError, discovery, policy};
 use crate::external_process::{ExternalAgentChild, spawn_reader};
+
+mod updates;
 
 const MAX_FRAME_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -37,6 +40,7 @@ pub enum AgentOperation {
         attachments: Vec<nyaterm_core::ai::AiAttachment>,
         text: String,
         model: Option<String>,
+        effort: Option<String>,
         binding: Option<Box<ExternalSessionBinding>>,
         legacy_session_id: Option<String>,
     },
@@ -45,6 +49,8 @@ pub enum AgentOperation {
 #[derive(Clone)]
 pub enum AgentEvent {
     Permission(super::permissions::AgentPermissionRequest),
+    Questions(super::questions::AgentQuestions),
+    QuestionsClosed(String),
     Capabilities {
         auth_methods: Vec<(String, String)>,
         logout: bool,
@@ -93,6 +99,30 @@ pub fn run(
     on_event: &mut dyn FnMut(AgentEvent) -> Result<(), String>,
     on_cancel: &mut dyn FnMut(),
 ) -> Result<AgentRunResult, AgentError> {
+    let (executable, engine) = resolve_agent(
+        profile,
+        cancel,
+        matches!(operation, AgentOperation::Prompt { .. }),
+    )?;
+    run_resolved(
+        profile,
+        &executable,
+        engine.as_deref(),
+        operation,
+        helper,
+        mcp_environment,
+        cancel,
+        setup_timeout,
+        on_event,
+        on_cancel,
+    )
+}
+
+fn resolve_agent(
+    profile: &ExternalAgentProfile,
+    cancel: &AtomicBool,
+    execution: bool,
+) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), AgentError> {
     if !policy::platform_supported(profile) {
         return Err(AgentError::UnsupportedPlatform);
     }
@@ -100,7 +130,7 @@ pub fn run(
         return Err(AgentError::Cancelled);
     }
     profile.validate().map_err(AgentError::Configuration)?;
-    if matches!(operation, AgentOperation::Prompt { .. }) {
+    if execution {
         if !profile.enabled {
             return Err(AgentError::Configuration("Agent is disabled"));
         }
@@ -120,17 +150,53 @@ pub fn run(
     } else {
         None
     };
-    run_resolved(
+    Ok((executable, engine))
+}
+
+fn working_directory(
+    profile: &ExternalAgentProfile,
+) -> Result<(std::path::PathBuf, String), AgentError> {
+    let cwd = match &profile.working_directory {
+        Some(directory) => std::fs::canonicalize(directory)
+            .map_err(|_| AgentError::Configuration("Working directory does not exist"))?,
+        None => {
+            let directory = std::env::temp_dir()
+                .join("nyaterm-acp-workspaces")
+                .join(&profile.id);
+            std::fs::create_dir_all(&directory)
+                .map_err(|_| AgentError::Configuration("Cannot create Agent workspace"))?;
+            std::fs::canonicalize(directory)
+                .map_err(|_| AgentError::Configuration("Invalid Agent workspace"))?
+        }
+    };
+    // Keep the canonical spelling in saved session bindings, even when Codex
+    // needs a Win32 path for config discovery and ACP project trust.
+    let binding_cwd = cwd.to_string_lossy().into_owned();
+    #[cfg(windows)]
+    let cwd = if profile.strategy.0 == "codex" {
+        std::path::PathBuf::from(super::codex_policy::windows_path(&binding_cwd)?)
+    } else {
+        cwd
+    };
+    Ok((cwd, binding_cwd))
+}
+
+/// Read the verified engine's catalog without creating a chat, sending a prompt
+/// or issuing terminal credentials. The ACP session remains authoritative at send time.
+pub fn codex_models(
+    profile: &ExternalAgentProfile,
+    cancel: &AtomicBool,
+) -> Result<super::CodexCatalog, AgentError> {
+    if profile.strategy.0 != "codex" {
+        return Err(AgentError::UnsupportedStrategy);
+    }
+    let (_, engine) = resolve_agent(profile, cancel, true)?;
+    let (cwd, _) = working_directory(profile)?;
+    super::codex_policy::catalog(
         profile,
-        &executable,
-        engine.as_deref(),
-        operation,
-        helper,
-        mcp_environment,
+        &engine.ok_or(AgentError::UnsupportedVersion)?,
+        &cwd,
         cancel,
-        setup_timeout,
-        on_event,
-        on_cancel,
     )
 }
 
@@ -147,19 +213,7 @@ fn run_resolved(
     on_event: &mut dyn FnMut(AgentEvent) -> Result<(), String>,
     on_cancel: &mut dyn FnMut(),
 ) -> Result<AgentRunResult, AgentError> {
-    let cwd = match &profile.working_directory {
-        Some(directory) => std::fs::canonicalize(directory)
-            .map_err(|_| AgentError::Configuration("Working directory does not exist"))?,
-        None => {
-            let directory = std::env::temp_dir()
-                .join("nyaterm-acp-workspaces")
-                .join(&profile.id);
-            std::fs::create_dir_all(&directory)
-                .map_err(|_| AgentError::Configuration("Cannot create Agent workspace"))?;
-            std::fs::canonicalize(directory)
-                .map_err(|_| AgentError::Configuration("Invalid Agent workspace"))?
-        }
-    };
+    let (cwd, binding_cwd) = working_directory(profile)?;
     let codex_launch = if profile.strategy.0 == "codex" {
         Some(super::codex_policy::CodexLaunch::prepare(
             profile,
@@ -247,13 +301,12 @@ fn run_resolved(
     let prompt_started = Arc::new(AtomicBool::new(false));
     let exchange_prompt_started = prompt_started.clone();
     let profile = profile.clone();
-    let cwd = cwd.to_string_lossy().into_owned();
-    let server = helper.map(|helper| {
+    let setup = helper.map(|helper| {
         let mut server = policy::mcp_server(helper, &mcp_environment);
         if profile.strategy.0 == "codex" {
             server["name"] = json!(super::codex_policy::SERVER_NAME);
         }
-        server
+        json!({"cwd":cwd.to_string_lossy(), "mcpServers":[server], "_meta":policy::session_metadata(&profile)})
     });
     let codex_permissions = Arc::new(Mutex::new(super::policy::CodexPermissions::default()));
     let notify_permissions = codex_permissions.clone();
@@ -263,8 +316,15 @@ fn run_resolved(
     let permission_events = event_tx.clone();
     let permission_slots = Arc::new(tokio::sync::Semaphore::new(32));
     let mut notify_events = event_tx.clone();
+    let mut updates = updates::SessionUpdates::default();
     let stopped = Arc::new(AtomicBool::new(false));
     let permission_stopped = stopped.clone();
+    let question_session = active_session.clone();
+    let question_profile = profile.id.clone();
+    let question_started = prompt_started.clone();
+    let question_stopped = stopped.clone();
+    let question_events = event_tx.clone();
+    let question_slots = Arc::new(tokio::sync::Semaphore::new(super::questions::MAX_PENDING));
     let connection = agent_client_protocol::Client
         .v1()
         .on_receive_notification(
@@ -277,7 +337,7 @@ fn run_resolved(
                     if is_codex {
                         notify_permissions.lock().unwrap().observe(&update);
                     }
-                    if let Some(event) = update_event(&update) {
+                    if let Some(event) = updates.event(&update) {
                         notify_events
                             .send(event)
                             .await
@@ -287,6 +347,46 @@ fn run_resolved(
                 Ok(())
             },
             agent_client_protocol::on_receive_notification!(),
+        )
+        .on_receive_request(
+            async move |request: CreateElicitationRequest, responder, cx| {
+                if is_codex
+                    && question_started.load(Ordering::Acquire)
+                    && !question_stopped.load(Ordering::Acquire)
+                    && let Ok(slot) = question_slots.clone().try_acquire_owned()
+                    && let Some((questions, reply)) = super::questions::AgentQuestions::from_codex(
+                        request,
+                        question_session.lock().unwrap().as_deref(),
+                        &question_profile,
+                        question_stopped.clone(),
+                    )
+                {
+                    let mut events = question_events.clone();
+                    let stopped = question_stopped.clone();
+                    // Waiting inside the handler would also stall streaming and tool dispatch.
+                    return cx.spawn(async move {
+                        let _slot = slot;
+                        let id = questions.id().to_owned();
+                        let cancellation = responder.cancellation();
+                        let _ = events.send(AgentEvent::Questions(questions)).await;
+                        let response = tokio::select! {
+                            _ = cancellation.cancelled() => None,
+                            response = reply => response.ok(),
+                        };
+                        if cancellation.is_cancelled() || stopped.load(Ordering::Acquire) {
+                            let _ = events.send(AgentEvent::QuestionsClosed(id)).await;
+                            return responder.respond(CreateElicitationResponse::new(
+                                ElicitationAction::Cancel,
+                            ));
+                        }
+                        responder.respond(response.unwrap_or_else(|| {
+                            CreateElicitationResponse::new(ElicitationAction::Decline)
+                        }))
+                    });
+                }
+                responder.respond(CreateElicitationResponse::new(ElicitationAction::Decline))
+            },
+            agent_client_protocol::on_receive_request!(),
         )
         .on_receive_request(
             async move |request: RequestPermissionRequest, responder, cx| {
@@ -338,8 +438,8 @@ fn run_resolved(
                     &connection,
                     &profile,
                     operation,
-                    &cwd,
-                    server,
+                    &binding_cwd,
+                    setup,
                     event_tx,
                     shared_session,
                     exchange_prompt_started,
@@ -427,31 +527,6 @@ fn apply_event(
     sink(event).map_err(|_| AgentError::Protocol("event delivery"))
 }
 
-fn update_event(update: &Value) -> Option<AgentEvent> {
-    match update["sessionUpdate"].as_str()? {
-        "agent_message_chunk" | "agent_thought_chunk" => {
-            let text = update["content"]["text"].as_str()?.to_owned();
-            Some(if update["sessionUpdate"] == "agent_thought_chunk" {
-                AgentEvent::Delta {
-                    text: String::new(),
-                    reasoning: Some(text),
-                }
-            } else {
-                AgentEvent::Delta {
-                    text,
-                    reasoning: None,
-                }
-            })
-        }
-        "tool_call" | "tool_call_update" => Some(AgentEvent::Tool {
-            id: update["toolCallId"].as_str()?.into(),
-            title: update["title"].as_str().unwrap_or_default().into(),
-            status: update["status"].as_str().unwrap_or("pending").into(),
-        }),
-        _ => None,
-    }
-}
-
 fn permission_response(
     request: &RequestPermissionRequest,
     allow: bool,
@@ -490,15 +565,21 @@ async fn exchange(
     peer: &ConnectionTo<Agent>,
     profile: &ExternalAgentProfile,
     operation: AgentOperation,
-    cwd: &str,
-    server: Option<Value>,
+    binding_cwd: &str,
+    setup: Option<Value>,
     mut events: futures::channel::mpsc::Sender<AgentEvent>,
     active_session: Arc<Mutex<Option<String>>>,
     prompt_started: Arc<AtomicBool>,
 ) -> Result<(), AgentError> {
+    let capabilities =
+        if profile.strategy.0 == "codex" && matches!(operation, AgentOperation::Prompt { .. }) {
+            json!({"elicitation":{"form":{}}})
+        } else {
+            json!({})
+        };
     let init = peer.send_request(decode::<InitializeRequest>(json!({
         "protocolVersion":1, "clientInfo":{"name":"nyaterm","version":env!("CARGO_PKG_VERSION")},
-        "clientCapabilities":{}
+        "clientCapabilities":capabilities
     }))?).block_task().await.map_err(|_| AgentError::Protocol("initialize"))?;
     let init = serde_json::to_value(init).map_err(|_| AgentError::Protocol("initialize"))?;
     if init["protocolVersion"] != 1 {
@@ -551,7 +632,7 @@ async fn exchange(
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
     }
-    let (text, attachments, history, model, binding, legacy_session_id) = match operation {
+    let (text, attachments, history, model, effort, binding, legacy_session_id) = match operation {
         AgentOperation::Inspect => return Ok(()),
         AgentOperation::Authenticate { method } => {
             peer.send_request(decode::<AuthenticateRequest>(json!({"methodId":method}))?)
@@ -575,6 +656,7 @@ async fn exchange(
             attachments,
             text,
             model,
+            effort,
             binding,
             legacy_session_id,
         } => (
@@ -582,6 +664,7 @@ async fn exchange(
             attachments,
             history,
             model,
+            effort,
             binding,
             legacy_session_id,
         ),
@@ -616,7 +699,7 @@ async fn exchange(
             "attachment history exceeds ACP message limit; start a new conversation",
         ));
     }
-    let server = server.ok_or(AgentError::Configuration("NyaTerm MCP is required"))?;
+    let mut setup = setup.ok_or(AgentError::Configuration("NyaTerm MCP is required"))?;
     // Private-protocol histories have no evidence of strict launch policy. Preserve them
     // as readable transcripts and require an explicit new conversation from their text.
     if legacy_session_id.is_some() {
@@ -625,15 +708,13 @@ async fn exchange(
 
     if binding
         .as_ref()
-        .is_some_and(|binding| !binding.can_resume(profile, cwd))
+        .is_some_and(|binding| !binding.can_resume(profile, binding_cwd))
     {
         return Err(AgentError::Resume);
     }
     let existing = binding
         .map(|binding| binding.external_id)
         .or(legacy_session_id);
-    let mut setup =
-        json!({"cwd":cwd, "mcpServers":[server], "_meta":policy::session_metadata(profile)});
     let (session_id, options) = if let Some(id) = existing {
         setup["sessionId"] = json!(id);
         // Publish no active session until restore succeeds, so replay cannot duplicate local history.
@@ -702,7 +783,7 @@ async fn exchange(
         profile_id: profile.id.clone(),
         protocol: "acp_v1".into(),
         external_id: session_id.clone(),
-        working_directory: cwd.into(),
+        working_directory: binding_cwd.into(),
         config_directory: profile.config_directory.clone(),
         source_session_id: None,
         revision: profile.revision,
@@ -735,6 +816,7 @@ async fn exchange(
         .send(AgentEvent::Models(models.clone()))
         .await
         .map_err(|_| AgentError::Transport)?;
+    let mut updated_options = None;
     if let Some(model) = model
         .or_else(|| profile.default_model.clone())
         .filter(|value| !value.is_empty())
@@ -743,12 +825,19 @@ async fn exchange(
             return Err(AgentError::Protocol("model is not available"));
         }
         if let Some(config_id) = model_config.and_then(|c| c["id"].as_str()) {
-            peer.send_request(decode::<SetSessionConfigOptionRequest>(
-                json!({"sessionId":session_id,"configId":config_id,"value":model}),
-            )?)
-            .block_task()
-            .await
-            .map_err(|_| AgentError::Protocol("model selection"))?;
+            let changed = peer
+                .send_request(decode::<SetSessionConfigOptionRequest>(
+                    json!({"sessionId":session_id,"configId":config_id,"value":model}),
+                )?)
+                .block_task()
+                .await
+                .map_err(|_| AgentError::Protocol("model selection"))?;
+            if effort.is_some() {
+                updated_options = Some(
+                    serde_json::to_value(changed)
+                        .map_err(|_| AgentError::Protocol("model options"))?,
+                );
+            }
         } else {
             peer.send_request(
                 UntypedMessage::new(
@@ -760,6 +849,29 @@ async fn exchange(
             .block_task()
             .await
             .map_err(|_| AgentError::Protocol("model selection"))?;
+        }
+    }
+
+    if let Some(effort) = effort {
+        // Changing the model can replace both the list and the active effort.
+        // Validate against the live session on every turn, including resume.
+        let config_id = effort_config_id(updated_options.as_ref().unwrap_or(&options), &effort)?;
+        let changed = peer
+            .send_request(decode::<SetSessionConfigOptionRequest>(
+                json!({"sessionId":session_id,"configId":config_id,"value":effort}),
+            )?)
+            .block_task()
+            .await
+            .map_err(|_| AgentError::Protocol("reasoning effort selection"))?;
+        let confirmed = serde_json::to_value(changed)
+            .map_err(|_| AgentError::Protocol("reasoning effort response"))?;
+        if !confirmed["configOptions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|o| o["id"] == config_id && o["currentValue"] == effort)
+        {
+            return Err(AgentError::Protocol("reasoning effort was not applied"));
         }
     }
 
@@ -778,6 +890,38 @@ async fn exchange(
         Some("cancelled") => Err(AgentError::Cancelled),
         _ => Err(AgentError::Incomplete),
     }
+}
+
+fn effort_config_id<'a>(options: &'a Value, effort: &str) -> Result<&'a str, AgentError> {
+    options["configOptions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|option| option["id"] == "reasoning_effort" || option["category"] == "thought_level")
+        .filter(|option| {
+            !effort.is_empty()
+                && model_choices(option)
+                    .iter()
+                    .any(|(value, _)| value == effort)
+        })
+        .and_then(|option| option["id"].as_str())
+        .ok_or(AgentError::Protocol(
+            "reasoning effort is unavailable for this model",
+        ))
+}
+
+#[test]
+fn effort_must_be_offered_by_the_active_model() {
+    let options = json!({"configOptions":[
+        {"id":"model","options":[{"value":"low","name":"Low"}]},
+        {"id":"reasoning_effort","category":"thought_level","options":[{"value":"high","name":"High"}]}
+    ]});
+    assert_eq!(
+        effort_config_id(&options, "high").unwrap(),
+        "reasoning_effort"
+    );
+    assert!(effort_config_id(&options, "low").is_err());
+    assert!(effort_config_id(&json!({}), "high").is_err());
 }
 
 fn model_choices(config: &Value) -> Vec<(String, String)> {

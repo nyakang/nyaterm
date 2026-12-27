@@ -43,7 +43,9 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         let before = self.ai_header_presentation();
-        self.ai.set_settings_command_mode(mode);
+        if !self.ai.set_settings_command_mode(mode) {
+            return;
+        }
         self.persist_ai_settings_now(cx);
         self.notify_root_if_ai_header_changed(before, cx);
     }

@@ -492,6 +492,14 @@ impl TerminalFramePipeline {
         }
     }
 
+    pub fn submit_local_block(&self, session_id: String, text: String) {
+        if !text.is_empty() {
+            let _ = self
+                .command_tx
+                .send(TerminalFrameCommand::LocalBlock { session_id, text });
+        }
+    }
+
     pub fn submit_local_progress(
         &self,
         session_id: String,
