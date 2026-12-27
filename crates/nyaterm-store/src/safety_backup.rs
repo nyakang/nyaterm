@@ -42,7 +42,12 @@ impl StoreBlockingClient {
 }
 
 fn verify_file(path: &Path, password: &str) -> Result<(), VerifiedBackupError> {
-    fs::File::open(path)
+    // Windows requires a write-capable handle for `sync_all`/FlushFileBuffers.
+    // The file is only flushed here and its contents remain read-only below.
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
         .and_then(|file| file.sync_all())
         .map_err(VerifiedBackupError::Sync)?;
     let bytes = read_bounded_config_backup(path, CONFIG_BACKUP_MAX_BYTES, || false)
