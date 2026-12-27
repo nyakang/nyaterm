@@ -2,8 +2,10 @@
 //! touches GPUI windows or operating system UI objects.
 use gpui::{App, WindowOptions};
 use nyaterm_core::themes::appearance::AppIconColors;
+#[cfg(not(target_os = "macos"))]
 use nyaterm_preview::icons::render_app_icon;
 
+#[cfg(not(target_os = "macos"))]
 const MARK: &str = include_str!("../../../nyaterm-app/assets/icons/logo.svg");
 
 pub(crate) struct Artwork {
@@ -15,8 +17,6 @@ pub(crate) struct Artwork {
     property: Vec<u32>,
     #[cfg(target_os = "linux")]
     atom: Option<u32>,
-    #[cfg(target_os = "macos")]
-    dock: Vec<u8>,
     #[cfg(windows)]
     windows: [Vec<u8>; 2],
     #[cfg(windows)]
@@ -28,9 +28,9 @@ struct WindowIcon(std::sync::Arc<gpui::BgraImage>);
 #[cfg(target_os = "linux")]
 impl gpui::Global for WindowIcon {}
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 fn png(colors: AppIconColors, size: u32) -> Option<Vec<u8>> {
-    let image = render_app_icon(MARK, colors, size, cfg!(target_os = "macos"))?;
+    let image = render_app_icon(MARK, colors, size, false)?;
     let mut out = std::io::Cursor::new(Vec::new());
     image.write_to(&mut out, image::ImageFormat::Png).ok()?;
     Some(out.into_inner())
@@ -41,6 +41,13 @@ impl Artwork {
         colors: AppIconColors,
         #[cfg(windows)] directory: &std::path::Path,
     ) -> Option<Self> {
+        #[cfg(target_os = "macos")]
+        {
+            // macOS restores the bundle icon when the process exits. The
+            // bundle contains the authoritative Dock artwork, so do not create
+            // a second runtime icon that would differ while the app is open.
+            let _ = colors;
+        }
         #[cfg(target_os = "linux")]
         let (window, property) = {
             let mut pixels = render_app_icon(MARK, colors, 128, false)?.into_raw();
@@ -61,8 +68,6 @@ impl Artwork {
             property,
             #[cfg(target_os = "linux")]
             atom: super::linux::window_icon_atom(),
-            #[cfg(target_os = "macos")]
-            dock: png(colors, 512)?,
             #[cfg(windows)]
             windows: [png(colors, 32)?, png(colors, 64)?],
             #[cfg(windows)]
@@ -85,22 +90,10 @@ impl Artwork {
         }
         #[cfg(windows)]
         windows::install(&self.windows, self.resource.as_deref(), installed, cx);
-        #[cfg(target_os = "macos")]
-        {
-            use objc2::{AnyThread, MainThreadMarker};
-            use objc2_app_kit::{NSApplication, NSImage};
-            use objc2_foundation::NSData;
-            let _ = cx;
-            if let Some(marker) = MainThreadMarker::new()
-                && let Some(image) =
-                    NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(&self.dock))
-            {
-                // AppKit requires a non-null image on the main thread.
-                unsafe {
-                    NSApplication::sharedApplication(marker).setApplicationIconImage(Some(&image))
-                };
-            }
-        }
+        // macOS deliberately keeps the bundle's CFBundleIconFile as the Dock
+        // icon. Setting a generated NSApplication icon here makes the running
+        // and stopped states use different artwork.
+        let _ = cx;
     }
 }
 
@@ -119,7 +112,7 @@ pub(crate) fn window_options(options: WindowOptions, cx: &mut App) -> WindowOpti
     options
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(test, not(target_os = "macos"))))]
 mod resource;
 #[cfg(windows)]
 mod windows;
