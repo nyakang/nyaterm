@@ -618,6 +618,23 @@ impl NyaTermApp {
                 return TerminalFrameApplyResult::default();
             };
             view.complete_snapshot_request(frame.offset);
+            // A replay's recorded resize events are authoritative. Adopt only
+            // fresh live snapshots so a late scrollback reply cannot resize it.
+            if crate::models::is_playback_session_id(&frame.session_id)
+                && frame.offset == 0
+                && frame.revision >= view.screen_revision
+                && !terminal_snapshot_matches_grid_geometry(
+                    &frame.snapshot,
+                    view.screen.cols(),
+                    view.screen.rows(),
+                )
+            {
+                view.screen.resize(
+                    frame.snapshot.cols as u16,
+                    frame.snapshot.viewport_rows as u16,
+                );
+                view.clear_scrollback_query_caches();
+            }
             if !terminal_snapshot_matches_grid_geometry(
                 frame.snapshot.as_ref(),
                 view.screen.cols(),

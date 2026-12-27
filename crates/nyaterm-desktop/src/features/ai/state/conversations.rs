@@ -207,6 +207,7 @@ impl AiFeatureState {
     pub(in crate::features) fn start_new_chat(&mut self) {
         self.visible_scope_epoch.fetch_add(1, Ordering::AcqRel);
         self.archive_current_session();
+        self.chat.codex_choices.clear();
         self.chat.prompt_draft.clear();
         self.chat.references = Default::default();
         self.chat.attachments = Default::default();
@@ -249,7 +250,7 @@ impl AiFeatureState {
         self.discovery.index = 0;
 
         self.panel.detected_error = None;
-        self.panel.execution_menu_open = false;
+        self.close_execution_menu();
         self.panel.reasoning_menu_open = false;
         self.panel.status = "new AI chat".to_string();
     }

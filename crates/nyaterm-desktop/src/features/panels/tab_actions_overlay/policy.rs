@@ -60,6 +60,8 @@ pub(in crate::features) struct TabActionSupport {
     pub android_screen: bool,
     pub split: bool,
     pub session_info: bool,
+    pub rdp_fullscreen: bool,
+    pub rdp_refit: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +77,8 @@ pub(in crate::features) struct TabActionAvailability {
     pub close_inactive: bool,
     pub close_right: bool,
     pub close_interrupted: bool,
+    pub rdp_fullscreen: bool,
+    pub rdp_refit: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +100,8 @@ pub(in crate::features) struct TabActionPolicyInput {
     pub tab_count: usize,
     pub tab_index: Option<usize>,
     pub has_interrupted_sessions: bool,
+    pub rdp_fullscreen: Option<bool>,
+    pub rdp_refit: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,6 +141,9 @@ impl TabActionPolicy {
                     TabSessionCapability::AdbView | TabSessionCapability::MtpFiles
                 ),
             session_info: input.has_source_connection,
+            rdp_fullscreen: input.session == TabSessionCapability::Rdp
+                && input.rdp_fullscreen.is_some(),
+            rdp_refit: input.session == TabSessionCapability::Rdp && input.rdp_refit.is_some(),
         };
         let availability = TabActionAvailability {
             // GPUI duplicate/split can recreate a disconnected terminal from its retained
@@ -160,6 +169,8 @@ impl TabActionPolicy {
                 .tab_index
                 .is_some_and(|index| index + 1 < input.tab_count),
             close_interrupted: input.has_interrupted_sessions,
+            rdp_fullscreen: support.rdp_fullscreen && input.rdp_fullscreen == Some(true),
+            rdp_refit: support.rdp_refit && input.rdp_refit == Some(true),
         };
         Self {
             support,
@@ -185,6 +196,8 @@ impl TabActionPolicy {
             || self.support.reconnect
             || self.support.disconnect
             || self.support.ai
+            || self.support.rdp_fullscreen
+            || self.support.rdp_refit
     }
 
     pub(in crate::features) fn supports_submenu(self, submenu: TabActionsSubmenu) -> bool {
@@ -214,6 +227,8 @@ mod tests {
             tab_count: 1,
             tab_index: Some(0),
             has_interrupted_sessions: false,
+            rdp_fullscreen: None,
+            rdp_refit: None,
         }
     }
 
@@ -274,12 +289,27 @@ mod tests {
     }
 
     #[test]
-    fn remote_desktop_tabs_omit_session_actions_moved_to_the_toolbar() {
-        for session in [
-            TabSessionCapability::Rdp,
-            TabSessionCapability::Vnc,
-            TabSessionCapability::Spice,
-        ] {
+    fn remote_desktop_tabs_keep_protocol_specific_actions_separate() {
+        let mut context = input(TabSessionCapability::Rdp);
+        context.has_source_connection = true;
+        context.rdp_fullscreen = Some(true);
+        context.rdp_refit = Some(false);
+        let policy = TabActionPolicy::from_input(context);
+
+        assert!(policy.support.rdp_fullscreen);
+        assert!(policy.support.rdp_refit);
+        assert!(policy.availability.rdp_fullscreen);
+        assert!(!policy.availability.rdp_refit);
+        assert_eq!(
+            policy.menu_groups(),
+            vec![
+                TabActionMenuGroup::General,
+                TabActionMenuGroup::Session,
+                TabActionMenuGroup::Close,
+            ]
+        );
+
+        for session in [TabSessionCapability::Vnc, TabSessionCapability::Spice] {
             let mut context = input(session);
             context.has_source_connection = true;
             let policy = TabActionPolicy::from_input(context);
@@ -291,11 +321,24 @@ mod tests {
             assert!(!policy.support.ai);
             assert!(!policy.support.split);
             assert!(policy.support.session_info);
+            assert!(!policy.support.rdp_fullscreen);
+            assert!(!policy.support.rdp_refit);
             assert_eq!(
                 policy.menu_groups(),
                 vec![TabActionMenuGroup::General, TabActionMenuGroup::Close]
             );
         }
+    }
+
+    #[test]
+    fn rdp_actions_are_hidden_without_compact_menu_capabilities() {
+        let policy = TabActionPolicy::from_input(input(TabSessionCapability::Rdp));
+        assert!(!policy.support.rdp_fullscreen);
+        assert!(!policy.support.rdp_refit);
+        assert_eq!(
+            policy.menu_groups(),
+            vec![TabActionMenuGroup::General, TabActionMenuGroup::Close]
+        );
     }
 
     #[test]

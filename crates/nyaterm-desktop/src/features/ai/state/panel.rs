@@ -8,6 +8,7 @@ use std::time::Instant;
 /// Panel chrome: status line, focus routing and the detected-error banner.
 pub(super) struct AiPanelState {
     pub(super) execution_menu_open: bool,
+    pub(super) permission_edit: Option<super::PermissionEdit>,
     pub(super) reasoning_menu_open: bool,
     /// Agent runtime restored when the composer switches from Ask back to
     /// Agent. Ask persists `Nyaterm` as the default kind, so this choice is
@@ -168,6 +169,7 @@ impl AiFeatureState {
         self.history.open = false;
         self.history.query.clear();
         self.panel.reasoning_menu_open = false;
+        self.panel.permission_edit = None;
         self.panel.execution_menu_open = !self.panel.execution_menu_open;
         if self.panel.execution_menu_open {
             self.discovery.menu_open = false;
@@ -177,6 +179,7 @@ impl AiFeatureState {
 
     pub(in crate::features) fn close_execution_menu(&mut self) {
         self.panel.execution_menu_open = false;
+        self.panel.permission_edit = None;
     }
 
     pub(in crate::features) fn panel_detected_error(&self) -> Option<&AiDetectedErrorState> {
@@ -215,6 +218,7 @@ impl AiFeatureState {
         self.history.open = false;
         self.discovery.menu_open = false;
         self.panel.execution_menu_open = false;
+        self.panel.permission_edit = None;
         self.panel.reasoning_menu_open = false;
     }
 

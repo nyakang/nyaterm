@@ -133,7 +133,17 @@ pub(super) fn run_external(
             history: prompt_history,
             attachments: request.attachments.clone(),
             text: nyaterm_core::ai::build_agent_prompt(request, settings),
-            model: request.model_name.clone(),
+            model: request
+                .options
+                .codex_selection
+                .as_ref()
+                .and_then(|s| s.model.clone())
+                .or_else(|| request.model_name.clone()),
+            effort: request
+                .options
+                .codex_selection
+                .as_ref()
+                .and_then(|s| s.effort.clone()),
             binding: binding.map(Box::new),
             legacy_session_id,
         },
@@ -146,6 +156,30 @@ pub(super) fn run_external(
                 return Ok(());
             }
             match event {
+                AgentEvent::Questions(questions) => {
+                    if let Some(stream) = stream {
+                        stream
+                            .unbounded_send(AiChatWorkerEvent::AcpQuestions {
+                                job_id,
+                                session_id: session_id.to_owned(),
+                                questions,
+                            })
+                            .map_err(|_| "AI event receiver closed".to_owned())?;
+                    } else {
+                        questions.skip();
+                    }
+                }
+                AgentEvent::QuestionsClosed(id) => {
+                    if let Some(stream) = stream {
+                        stream
+                            .unbounded_send(AiChatWorkerEvent::AcpQuestionsClosed {
+                                job_id,
+                                session_id: session_id.to_owned(),
+                                id,
+                            })
+                            .map_err(|_| "AI event receiver closed".to_owned())?;
+                    }
+                }
                 AgentEvent::Permission(approval) => {
                     if let Some(stream) = stream {
                         stream

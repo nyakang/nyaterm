@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 
 use nyaterm_core::{PortableSnapshotError, SecretString};
 
-use crate::{ConfigBackupInfo, StoreBlockingClient, StoreClientError, StoreDomain};
+use crate::{
+    ConfigBackupInfo, StoreBlockingClient, StoreClientError, StoreDomain,
+    storage::{CONFIG_BACKUP_MAX_BYTES, read_bounded_config_backup},
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum VerifiedBackupError {
@@ -39,13 +42,16 @@ impl StoreBlockingClient {
 }
 
 fn verify_file(path: &Path, password: &str) -> Result<(), VerifiedBackupError> {
+    // Windows requires a write-capable handle for `sync_all`/FlushFileBuffers.
+    // The file is only flushed here and its contents remain read-only below.
     fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open(path)
         .and_then(|file| file.sync_all())
         .map_err(VerifiedBackupError::Sync)?;
-    let bytes = fs::read(path).map_err(VerifiedBackupError::Read)?;
+    let bytes = read_bounded_config_backup(path, CONFIG_BACKUP_MAX_BYTES, || false)
+        .map_err(|error| VerifiedBackupError::Read(std::io::Error::other(error.to_string())))?;
     crate::decode_encrypted_raw_portable_snapshot(&bytes, password)
         .map_err(VerifiedBackupError::Decode)?;
     Ok(())

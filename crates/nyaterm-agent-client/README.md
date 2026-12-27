@@ -51,6 +51,10 @@ Codex admission pins both adapter 2.10.0 and engine 0.171.0. Before each launch,
 
 A private, temporary launcher applies native-tool, plugin, hook and notification restrictions before app-server initialization, as well as at session setup. It contains only the verified engine path and static restrictions. Read-only mode is explicitly selected on both new and resumed sessions. Configuration is resolved again on each launch; this adapter policy is not an OS sandbox against another process concurrently modifying the user's configuration.
 
+Some Codex models require Code Mode even for MCP calls. NyaTerm enables the Code Mode host when it finds `codex-code-mode-host` (`.exe` on Windows) beside the pinned engine. The model still selects its tool format. Direct-tool models can run without that helper. Code Mode calls to NyaTerm use the same MCP approvals as direct calls. The pinned engine can list `apply_patch` in Code Mode, but NyaTerm rejects native edit approvals.
+
+On Windows, the launcher and Codex session use ordinary drive or UNC paths after checking that they resolve to the original canonical paths. This lets Codex match project configuration on both new and resumed sessions. Saved session bindings retain their canonical spelling.
+
 Codex permission requests reference partial tool updates. The client records pending calls only from structured notifications identifying `nyaterm_embedded`, requires the adapter's `is_mcp_tool_approval` marker, and consumes the matching ID once. Only `allow_once` is selected. Native approvals, unknown IDs, completed calls and foreign sessions are rejected. This permits the call to reach the NyaTerm MCP host, whose Confirm/Observer/session-scope policy remains authoritative; it does not grant terminal execution itself. Codex's three resource-list/read tools remain available but can only address the enabled NyaTerm server.
 
 The retained private app-server client also accepts only current-thread NyaTerm MCP tool confirmations with an empty form schema. Resuming refreshes the MCP credential and approval policy, fixing #1318 for backports to the pre-ACP integration.
@@ -121,7 +125,12 @@ Before deleting legacy clients or making this a complete replacement release, re
 cargo build -p nyaterm-agent-client --examples
 python scripts/tests/codex_acp_acceptance.py /path/to/codex-acp
 python scripts/tests/codex_acp_acceptance.py /path/to/codex-acp --native
+python scripts/tests/codex_acp_acceptance.py /path/to/codex-acp --code-mode
+python scripts/tests/codex_acp_acceptance.py /path/to/codex-acp --code-mode --native
+python scripts/tests/codex_acp_acceptance.py /path/to/codex-acp --patch
 ```
+
+The Code Mode cases use a model from the pinned engine's bundled catalog. They check the tools exposed inside `exec` and exercise both a fresh and a resumed session. The separate `--patch` case expects the adapter to cancel the first turn and verifies that the file was never created.
 
 The probe uses an isolated configuration, loopback Responses API and synthetic MCP tool. It verifies a real tool call, fresh credentials on a fresh-process resume, rejection of a forced native command, and that inherited public/project MCP servers and a startup hook do not execute. It checks that source configuration files are unchanged. `CARGO_TARGET_DIR` selects examples built outside the workspace target directory. The validated npm adapter resolves its own Codex 0.171.0 dependency; another global Codex version is not substituted. Windows end-to-end UI verification remains required.
 

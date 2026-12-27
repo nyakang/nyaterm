@@ -1,11 +1,13 @@
-//! Persisted external-agent identities and policy-neutral ACP contracts.
+//! Persisted external-agent identities and ACP contracts.
+pub mod permissions;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::SecretString;
-use crate::ai::{AiAgentKind, AiSettings, CodexThreadMode};
+use crate::ai::{AgentCommandExecutionMode, AiAgentKind, AiSettings, CodexThreadMode};
 
 pub const CODEX_PROFILE_ID: &str = "builtin-codex";
 pub const CLAUDE_PROFILE_ID: &str = "builtin-claude";
@@ -132,6 +134,13 @@ pub struct ExternalAgentProfile {
     pub config_directory: Option<String>,
     #[serde(default)]
     pub default_model: Option<String>,
+    /// NyaTerm terminal commands only. Older profiles inherit the external agent permission.
+    // Persist null on reset. The store preserves omitted fields from earlier saves.
+    #[serde(default)]
+    pub terminal_command_policy: Option<AgentCommandExecutionMode>,
+    /// Overrides the legacy combination of shared and command-only settings.
+    #[serde(default)]
+    pub tool_permissions: Option<permissions::AgentPermissions>,
     #[serde(default = "persistent_default")]
     pub persistent: bool,
     /// A legacy engine path is not an ACP executable and must never be launched as one.
@@ -174,6 +183,8 @@ impl ExternalAgentProfile {
             working_directory: None,
             config_directory: None,
             default_model: None,
+            terminal_command_policy: None,
+            tool_permissions: None,
             persistent: true,
             legacy_engine_path: None,
             extra: BTreeMap::new(),
@@ -282,6 +293,21 @@ pub fn resolve_profile<'a>(
     profiles(settings).iter().find(|profile| profile.id == id)
 }
 
+/// Observer is a write prohibition, not a command approval mode.
+pub fn command_execution_mode(
+    settings: &AiSettings,
+    kind: &AiAgentKind,
+) -> Option<AgentCommandExecutionMode> {
+    if kind == &AiAgentKind::Nyaterm {
+        return Some(settings.agent_command_execution_mode.clone());
+    }
+    let profile = resolve_profile(settings, kind)?;
+    profile
+        .permissions(&settings.external_agent_permission_mode)
+        .commands
+        .command_mode()
+}
+
 pub fn display_name(settings: &AiSettings, kind: &AiAgentKind) -> String {
     resolve_profile(settings, kind)
         .map(|p| p.name.clone())
@@ -332,6 +358,15 @@ pub struct ExternalSessionBinding {
     pub extra: BTreeMap<String, Value>,
 }
 
+/// Per-conversation overrides. Absent values leave the profile and Codex defaults in control.
+/// Effort identifiers are model-specific and may be added by Codex independently of NyaTerm.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CodexSelection {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
 impl ExternalSessionBinding {
     pub fn can_resume(&self, profile: &ExternalAgentProfile, cwd: &str) -> bool {
         self.protocol == "acp_v1"
@@ -345,8 +380,49 @@ impl ExternalSessionBinding {
 
 #[cfg(test)]
 mod tests {
-    use crate::ai::external_agents::{ExternalAgentProfile, migrate_profiles, same_agent};
-    use crate::ai::{AiAgentKind, AiSettings};
+    use crate::ai::external_agents::{
+        ExternalAgentProfile, command_execution_mode, migrate_profiles, same_agent,
+    };
+    use crate::ai::{AgentCommandExecutionMode as Mode, AiAgentKind, AiPermissionMode, AiSettings};
+
+    #[test]
+    fn terminal_command_policy_is_optional_local_to_one_profile_and_respects_observer() {
+        let mut settings: AiSettings = serde_json::from_value(serde_json::json!({
+            "agent_command_execution_mode":"auto",
+            "external_agent_permission_mode":"confirm",
+            "external_agents":[
+                {"id":"builtin-codex","name":"Codex","strategy":"codex","executable":"codex-acp","futureFlag":true},
+                {"id":"second","name":"Other","strategy":"codex","executable":"codex-acp"}
+            ]
+        })).unwrap();
+        let codex = AiAgentKind::Acp("builtin-codex".into());
+        assert_eq!(
+            command_execution_mode(&settings, &codex),
+            Some(Mode::ConfirmEach)
+        );
+        assert_eq!(
+            command_execution_mode(&settings, &AiAgentKind::Nyaterm),
+            Some(Mode::Auto)
+        );
+        settings.external_agents.as_mut().unwrap()[0].terminal_command_policy = Some(Mode::Auto);
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(saved["external_agents"][0]["futureFlag"], true);
+        assert_eq!(
+            saved["external_agents"][1].get("terminal_command_policy"),
+            Some(&serde_json::Value::Null)
+        );
+        let mut restored: AiSettings = serde_json::from_value(saved).unwrap();
+        assert_eq!(
+            command_execution_mode(&restored, &AiAgentKind::Codex),
+            Some(Mode::Auto)
+        );
+        assert_eq!(
+            command_execution_mode(&restored, &AiAgentKind::Acp("second".into())),
+            Some(Mode::ConfirmEach)
+        );
+        restored.external_agent_permission_mode = AiPermissionMode::Observer;
+        assert_eq!(command_execution_mode(&restored, &codex), None);
+    }
 
     #[test]
     fn generic_presets_round_trip_with_arguments_secrets_and_future_fields() {

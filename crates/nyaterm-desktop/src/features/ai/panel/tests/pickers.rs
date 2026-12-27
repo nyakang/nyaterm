@@ -440,7 +440,7 @@ fn narrow_composer_keeps_permissions_and_send_visible_with_a_long_model_name() {
         super::edit_panel_snapshot(&app, vcx, |snapshot| {
             snapshot.chrome.metrics = snapshot.chrome.metrics.with_ui_font_size(font_size);
             snapshot.model_label = "long-model-name-".repeat(20);
-            snapshot.command_execution_mode = mode;
+            snapshot.command_execution_mode = Some(mode);
         });
         let card = vcx.debug_bounds("ai-composer-card").unwrap();
         let chip = vcx.debug_bounds("ai-execution-mode-chip").unwrap();

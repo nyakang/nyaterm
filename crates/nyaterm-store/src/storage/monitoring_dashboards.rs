@@ -56,8 +56,11 @@ impl ConnectionStore {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use nyaterm_core::{MonitoringDashboardLayout, MonitoringDashboardMetrics};
+    use super::ConnectionStore;
+    use nyaterm_core::{
+        MonitoringDashboard, MonitoringDashboardLayout, MonitoringDashboardMetrics,
+        MonitoringDashboardsDocument,
+    };
     use serde_json::json;
 
     #[test]

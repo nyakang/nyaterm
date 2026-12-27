@@ -368,7 +368,8 @@ fn mcp_approval_allow_buttons_dispatch_once_and_only_session_choice_adds_a_grant
                     TerminalExecutionPolicy {
                         background: false,
                         max_lines: 100,
-                    },
+                    }
+                    .into(),
                 );
                 let pending = app
                     .mcp
@@ -533,7 +534,8 @@ fn mcp_approval_waits_for_modal_children_and_withdraws_revoked_credentials() {
                 TerminalExecutionPolicy {
                     background: false,
                     max_lines: 100,
-                },
+                }
+                .into(),
             );
             let pending = app
                 .mcp

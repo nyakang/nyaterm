@@ -141,23 +141,10 @@ pub fn configure(command: &mut Command, profile: &ExternalAgentProfile) -> Resul
     match profile.strategy.0.as_str() {
         "codex" => {
             command.env("INITIAL_AGENT_MODE", "read-only");
-            command.env("CODEX_CONFIG", json!({
-                "sandbox_mode": "read-only", "approval_policy": "on-request",
-                "approvals_reviewer": "user", "web_search": "disabled",
-                "tools": {"experimental_request_user_input": {"enabled": false}, "update_plan": {"enabled": false}},
-                "features": {
-                    "shell_tool": false, "unified_exec": false, "apply_patch_freeform": false,
-                    "js_repl": false, "code_mode": false, "code_mode_host": false,
-                    "multi_agent": false, "multi_agent_v2": false, "collab": false,
-                    "apps": false, "connectors": false, "plugins": false,
-                    "hooks": false, "codex_hooks": false, "plugin_hooks": false,
-                    "browser_use": false, "computer_use": false, "image_generation": false,
-                    "view_image": false, "memory_tool": false, "memories": false,
-                    "shell_snapshot": false, "shell_snapshot_v2": false,
-                    "goals": false, "default_mode_request_user_input": false, "collaboration_modes": false,
-                    "request_permissions": false, "request_permissions_tool": false
-                }
-            }).to_string());
+            command.env(
+                "CODEX_CONFIG",
+                super::codex_policy::config(false).to_string(),
+            );
             if let Some(directory) = &profile.config_directory {
                 command.env("CODEX_HOME", directory);
             }

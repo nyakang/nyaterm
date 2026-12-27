@@ -32,8 +32,13 @@ fn execution_context_is_hidden_for_prose_and_non_executable_examples() {
     }
 }
 
+fn preload_catalog() {
+    nyaterm_i18n::preload().expect("catalog");
+}
+
 #[gpui::test]
 fn unavailable_default_keeps_temporary_run_and_insert_actions(cx: &mut TestAppContext) {
+    preload_catalog();
     cx.update(nyaterm_ui::init_components);
     let fixture = cx.new(|cx| CodeFixture {
         text: NyaTextState::new(NyaTextFormat::Markdown, "", cx),
@@ -132,6 +137,7 @@ impl Render for CodeFixture {
 
 #[gpui::test]
 fn code_actions_have_their_own_lane_at_narrow_and_wide_widths(cx: &mut TestAppContext) {
+    preload_catalog();
     cx.update(nyaterm_ui::init_components);
     let fixture = cx.new(|cx| CodeFixture {
         text: NyaTextState::new(
@@ -174,6 +180,7 @@ fn code_actions_have_their_own_lane_at_narrow_and_wide_widths(cx: &mut TestAppCo
 
 #[gpui::test]
 fn command_icons_execute_exact_groups_and_body_selection_never_runs(cx: &mut TestAppContext) {
+    preload_catalog();
     cx.update(nyaterm_ui::init_components);
     let sent = Arc::new(Mutex::new(Vec::new()));
     let received = sent.clone();
@@ -279,6 +286,7 @@ fn command_icons_execute_exact_groups_and_body_selection_never_runs(cx: &mut Tes
 
 #[gpui::test]
 fn complex_and_other_language_blocks_keep_header_without_command_buttons(cx: &mut TestAppContext) {
+    preload_catalog();
     cx.update(nyaterm_ui::init_components);
     let fixture = cx.new(|cx| CodeFixture {
         text: NyaTextState::new(NyaTextFormat::Markdown, "", cx),

@@ -29,6 +29,254 @@ fn request(owner: &str, caller: CapabilityCaller, command: &str) -> CapabilityRe
 }
 
 #[gpui::test]
+fn profile_permissions_cover_direct_tools_without_expanding_host_or_session_scope(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::mcp::AgentToolPolicy;
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::AiSettings;
+    use nyaterm_core::ai::external_agents::{
+        ExternalAgentProfile,
+        permissions::{AgentPermissions, Rule},
+    };
+
+    cx.executor().allow_parking();
+    let dir = TestConfigDir::new("nyaterm-profile-permissions");
+    let app = app_with_visible_ssh_session(cx, dir.path(), "s");
+    cx.update_entity(&app, |app, cx| {
+        let turn = |strategy: &str, permissions| {
+            let mut profile = ExternalAgentProfile::new(strategy.into(), strategy);
+            profile.enabled = true;
+            profile.tool_permissions = permissions;
+            let kind = profile.agent_kind();
+            let settings = AiSettings {
+                external_agents: Some(vec![profile]),
+                ..Default::default()
+            };
+            let credential = app
+                .create_ephemeral_mcp_credential(
+                    vec!["s".into()],
+                    Some("s".into()),
+                    AiPermissionMode::Confirm,
+                    AgentToolPolicy::for_agent(&settings, &kind),
+                )
+                .unwrap();
+            let generation = credential
+                .environment()
+                .remove("NYATERM_MCP_GENERATION")
+                .unwrap();
+            (credential, generation)
+        };
+        let full = AgentPermissions::preset(&AiPermissionMode::FullAccess);
+        let (_full, full) = turn("codex", Some(full));
+        let (_observer, observer) = turn(
+            "codex",
+            Some(AgentPermissions::preset(&AiPermissionMode::Observer)),
+        );
+        let (_smart, smart) = turn(
+            "codex",
+            Some(AgentPermissions::preset(&AiPermissionMode::Auto)),
+        );
+        let custom = AgentPermissions {
+            commands: Rule::Allow,
+            read_files: Rule::Allow,
+            output: Rule::Deny,
+            delete_files: Rule::Deny,
+            ..AgentPermissions::preset(&AiPermissionMode::Confirm)
+        };
+        let (_custom, custom) = turn("codex", Some(custom));
+        let (_claude, claude) = turn("claude", None);
+        let (_generic, generic) = turn("custom_acp", None);
+        let public = app.mcp.enable_public_for_test();
+        let file = json!({"sessionId":"s","path":"fixture"});
+        let output = json!({"sessionId":"s","lines":20});
+        let write = json!({"sessionId":"s","path":"example.txt","content":"test"});
+        let force = json!({"sessionId":"s","path":"example.txt","content":"test","force":true});
+        let open = json!({"connectionId":"fixture"});
+        let command = json!({"sessionId":"s","command":"pwd"});
+        let other = json!({"sessionId":"different","path":"fixture"});
+        let transfer = json!({"sessionId":"s","remotePath":"/test","localPath":"/host"});
+        // Stop at authorization without dispatching operations to any host.
+        for (index, (generation, name, args, expected)) in [
+            (&full, tool::SFTP_LIST, &file, "allow"),
+            (&full, tool::SFTP_READ_TEXT, &file, "allow"),
+            (&full, tool::SFTP_WRITE_TEXT, &force, "allow"),
+            (&full, tool::SFTP_DELETE, &file, "allow"),
+            (&full, tool::SESSION_OPEN, &open, "allow"),
+            (&full, tool::TERMINAL_RECENT_OUTPUT, &output, "allow"),
+            (&full, tool::SFTP_LIST, &other, "scope_denied"),
+            (&full, tool::SFTP_UPLOAD, &transfer, "scope_denied"),
+            (&full, tool::SFTP_DOWNLOAD, &transfer, "scope_denied"),
+            (&observer, tool::SFTP_LIST, &file, "ask"),
+            (
+                &observer,
+                tool::SFTP_WRITE_TEXT,
+                &write,
+                "permission_denied",
+            ),
+            (&observer, tool::SESSION_OPEN, &open, "permission_denied"),
+            (
+                &observer,
+                tool::TERMINAL_EXECUTE,
+                &command,
+                "permission_denied",
+            ),
+            (&smart, tool::SFTP_LIST, &file, "allow"),
+            (&smart, tool::SFTP_READ_TEXT, &file, "allow"),
+            (&smart, tool::SFTP_WRITE_TEXT, &write, "allow"),
+            (&smart, tool::SFTP_WRITE_TEXT, &force, "once"),
+            (&smart, tool::SFTP_DELETE, &file, "once"),
+            (&custom, tool::SFTP_LIST, &file, "allow"),
+            (&custom, tool::SFTP_READ_TEXT, &file, "allow"),
+            (&custom, tool::SFTP_WRITE_TEXT, &write, "ask"),
+            (&custom, tool::SFTP_DELETE, &file, "permission_denied"),
+            (
+                &custom,
+                tool::TERMINAL_RECENT_OUTPUT,
+                &output,
+                "permission_denied",
+            ),
+            (&claude, tool::SFTP_LIST, &file, "ask"),
+            (&generic, tool::SFTP_LIST, &file, "ask"),
+            (&public, tool::SFTP_LIST, &file, "ask"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut invocation = request(&format!("profile-{index}"), CapabilityCaller::Mcp, "");
+            let id = invocation.request_id.clone();
+            invocation.generation = generation.clone();
+            invocation.tool = name.into();
+            invocation.arguments = args.clone();
+            invocation.scope = CapabilityScope::explicit(vec!["s".into()], Some("s".into()));
+            let (reply, mut rx) = tokio::sync::oneshot::channel();
+            invocation.reply = reply;
+            let granted = app.authorize_capability_request(invocation, cx);
+            let approvals = app.mcp.capabilities.pending_approval_requests();
+            let actual = if granted.is_some() {
+                "allow".into()
+            } else if let Some(approval) = approvals.iter().find(|p| p.request_id == id) {
+                if approval.allow_session {
+                    "ask".to_string()
+                } else {
+                    "once".into()
+                }
+            } else {
+                rx.try_recv().unwrap().unwrap_err().code
+            };
+            assert_eq!(actual, expected, "case {index} {name}");
+        }
+    });
+}
+#[gpui::test]
+fn embedded_agent_command_policy_follows_the_turn_and_only_authorizes_terminal_commands(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::mcp::AgentToolPolicy;
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::ai::external_agents::ExternalAgentProfile;
+    use nyaterm_core::{AgentCommandExecutionMode as Mode, AiAgentKind, AiSettings};
+
+    cx.executor().allow_parking();
+    let dir = TestConfigDir::new("nyaterm-agent-command-policy");
+    let app = app_with_visible_ssh_session(cx, dir.path(), "s");
+    cx.update_entity(&app, |app, cx| {
+        let kind = AiAgentKind::Acp("codex-test".into());
+        let mut profile = ExternalAgentProfile::new("codex-test".into(), "codex");
+        profile.enabled = true;
+        let mut settings = AiSettings {
+            agent_command_execution_mode: Mode::Auto,
+            external_agents: Some(vec![profile]),
+            ..Default::default()
+        };
+        let turn = |settings: &AiSettings| {
+            let credential = app
+                .create_ephemeral_mcp_credential(
+                    vec!["s".into()],
+                    Some("s".into()),
+                    settings.external_agent_permission_mode.clone(),
+                    AgentToolPolicy::for_agent(settings, &kind),
+                )
+                .unwrap();
+            let generation = credential
+                .environment()
+                .remove("NYATERM_MCP_GENERATION")
+                .unwrap();
+            (credential, generation)
+        };
+        let (_default, default) = turn(&settings);
+        settings.external_agents.as_mut().unwrap()[0].terminal_command_policy = Some(Mode::Auto);
+        let (_auto, auto) = turn(&settings);
+        settings.external_agents.as_mut().unwrap()[0].terminal_command_policy = Some(Mode::Smart);
+        let (_smart, smart) = turn(&settings);
+        settings.external_agents.as_mut().unwrap()[0].terminal_command_policy =
+            Some(Mode::ConfirmEach);
+        let (_confirm, confirm) = turn(&settings);
+        let public = app.mcp.enable_public_for_test();
+        // Stop at authorization. No terminal command or SFTP operation is dispatched.
+        for (index, (generation, name, command, expected)) in [
+            (&default, tool::TERMINAL_START, "pwd", None),
+            (
+                &auto,
+                tool::TERMINAL_START,
+                "sudo reboot",
+                Some(AiPermissionMode::FullAccess),
+            ),
+            (
+                &auto,
+                tool::TERMINAL_EXECUTE,
+                "custom-tool",
+                Some(AiPermissionMode::FullAccess),
+            ),
+            (
+                &smart,
+                tool::TERMINAL_START,
+                "pwd",
+                Some(AiPermissionMode::Auto),
+            ),
+            (&smart, tool::TERMINAL_EXECUTE, "custom-tool", None),
+            (&smart, tool::TERMINAL_START, "sudo reboot", None),
+            (&confirm, tool::TERMINAL_EXECUTE, "pwd", None),
+            (&auto, tool::SFTP_WRITE_TEXT, "", None),
+            (&public, tool::TERMINAL_START, "pwd", None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut invocation = request(&format!("turn-{index}"), CapabilityCaller::Mcp, command);
+            let id = invocation.request_id.clone();
+            invocation.generation = generation.clone();
+            invocation.tool = name.into();
+            if name == tool::TERMINAL_START {
+                invocation.arguments["backend"] = json!("ssh_exec");
+            } else if name == tool::SFTP_WRITE_TEXT {
+                invocation.arguments = json!({"sessionId":"s","path":"fixture","content":"test"});
+            }
+            let granted = app.authorize_capability_request(invocation, cx);
+            assert_eq!(
+                granted.map(|auth| auth.request.permission_mode),
+                expected,
+                "case {index}"
+            );
+            if expected.is_none() {
+                let approvals = app.mcp.capabilities.pending_approval_requests();
+                let approval = approvals
+                    .iter()
+                    .find(|approval| approval.request_id == id)
+                    .expect("must prompt");
+                assert_eq!(
+                    approval.allow_session,
+                    name == tool::SFTP_WRITE_TEXT || *generation == public,
+                    "case {index}"
+                );
+            }
+        }
+    });
+}
+
+#[gpui::test]
 fn descriptor_copy_risk_tracks_the_executor_and_rechecks_execution_mode(
     cx: &mut gpui::TestAppContext,
 ) {

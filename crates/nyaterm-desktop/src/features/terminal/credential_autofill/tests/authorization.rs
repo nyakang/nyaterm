@@ -500,6 +500,10 @@ fn credential_fills_skip_sync_peers_history_and_recording_without_prompt_detecti
                         host: None,
                         port: None,
                         username: None,
+                        cols: 80,
+                        rows: 24,
+                        term_type: Some("xterm-256color".into()),
+                        encoding: "UTF-8".into(),
                         started_at: time::OffsetDateTime::now_utc(),
                     },
                     RecordingProfile {

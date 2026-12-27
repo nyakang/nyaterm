@@ -4,10 +4,16 @@ use crate::features::ai::agent_management::{AgentCommand, AgentJobEvent, AgentMa
 use crate::features::ai::presentation::AiAgentStepKind;
 use crate::features::runtime_jobs::{AiAgentLoopState, AiAgentStepStatus, AiAgentStepView};
 use futures::channel::mpsc::UnboundedReceiver;
-use nyaterm_core::{AgentCommandExecutionMode, AiMessage, AiMessageRole, uuid};
+use nyaterm_core::{AgentCommandExecutionMode, AiAgentKind, AiMessage, AiMessageRole, uuid};
 use rust_i18n::t;
 use std::collections::HashSet;
 use std::sync::Arc;
+
+#[derive(PartialEq, Eq)]
+pub(in crate::features::ai) struct AgentAutoConfirmation {
+    kind: AiAgentKind,
+    previous: AgentCommandExecutionMode,
+}
 
 /// Agent loop: the running task, its steps and their disclosure state.
 pub(super) struct AiAgentState {
@@ -192,14 +198,32 @@ impl AiFeatureState {
         self.agent.output_expanded.contains(&step_index)
     }
 
-    pub(in crate::features) fn request_agent_auto_confirm(&mut self) {
-        self.close_transient_menus();
+    fn auto_confirmation_target(&self) -> Option<AgentAutoConfirmation> {
+        let kind = self.chat_agent_kind();
+        if kind != AiAgentKind::Nyaterm {
+            return None;
+        }
+        Some(AgentAutoConfirmation {
+            kind,
+            previous: self.command_execution_mode()?,
+        })
     }
 
-    pub(in crate::features) fn confirm_agent_auto_execution(&mut self) -> bool {
-        self.settings.config.agent_command_execution_mode = AgentCommandExecutionMode::Auto;
-        self.panel.status = t!("ai.status.agentModeAuto").to_string();
-        true
+    pub(in crate::features::ai) fn request_agent_auto_confirm(
+        &mut self,
+    ) -> Option<AgentAutoConfirmation> {
+        self.close_transient_menus();
+        self.auto_confirmation_target()
+    }
+
+    pub(in crate::features::ai) fn confirm_agent_auto_execution(
+        &mut self,
+        target: &AgentAutoConfirmation,
+    ) -> bool {
+        if self.auto_confirmation_target().as_ref() != Some(target) {
+            return false;
+        }
+        self.set_settings_command_mode(AgentCommandExecutionMode::Auto)
     }
 
     pub(in crate::features) fn last_agent_step_index(&self) -> u16 {

@@ -265,15 +265,27 @@ impl Server {
                     Reply::new(204, "")
                 }
                 "MOVE" => {
-                    assert_eq!(
-                        request.headers.get("overwrite").map(String::as_str),
-                        Some("F")
-                    );
+                    let overwrite = request
+                        .headers
+                        .get("overwrite")
+                        .map(String::as_str)
+                        .unwrap_or("T");
+                    assert!(matches!(overwrite, "F" | "T"));
+                    // Immutable sync publications use create-if-absent
+                    // semantics, while the mutable legacy pointer is
+                    // intentionally replaced in place. Keep the fixture
+                    // aligned with both WebDAV contracts.
+                    let expected_overwrite = if path.contains("/.sync-pointer-staging/") {
+                        "T"
+                    } else {
+                        "F"
+                    };
+                    assert_eq!(overwrite, expected_overwrite);
                     let target = url::Url::parse(request.headers.get("destination").unwrap())
                         .unwrap()
                         .path()
                         .to_owned();
-                    if files.contains_key(&target) {
+                    if overwrite == "F" && files.contains_key(&target) {
                         return Reply::new(412, "");
                     }
                     match files.remove(&path) {

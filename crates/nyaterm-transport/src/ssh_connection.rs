@@ -40,6 +40,12 @@ pub(crate) type SharedSshHandle = Arc<tokio::sync::Mutex<client::Handle<SshClien
 
 pub(crate) type ForwardedTcpIpRegistry = Arc<tokio::sync::Mutex<ForwardedTcpIpDispatch>>;
 
+/// A remote peer can open forwarded channels independently of local tunnel
+/// progress. Keep the handoff bounded so a stalled target cannot retain an
+/// unbounded number of channel objects and spawned connection tasks.
+pub(crate) const FORWARDED_TCPIP_QUEUE_CAPACITY: usize = 128;
+pub(crate) const FORWARDED_TCPIP_ACTIVE_LIMIT: usize = 128;
+
 pub(crate) type X11Registry = Arc<tokio::sync::Mutex<Option<X11Registration>>>;
 
 pub(crate) struct SshMultiplexInner {
@@ -60,9 +66,8 @@ pub(crate) struct SshMultiplexInner {
 
 #[derive(Default)]
 pub(crate) struct ForwardedTcpIpDispatch {
-    pub(crate) fallback: Option<tokio_mpsc::UnboundedSender<ForwardedTcpIpChannel>>,
-    pub(crate) by_listener:
-        HashMap<(String, u32), tokio_mpsc::UnboundedSender<ForwardedTcpIpChannel>>,
+    pub(crate) fallback: Option<tokio_mpsc::Sender<ForwardedTcpIpChannel>>,
+    pub(crate) by_listener: HashMap<(String, u32), tokio_mpsc::Sender<ForwardedTcpIpChannel>>,
 }
 
 pub(crate) struct X11Registration {
@@ -372,7 +377,7 @@ pub(crate) fn forwarded_tcpip_sender_for(
     dispatch: &ForwardedTcpIpDispatch,
     connected_address: &str,
     connected_port: u32,
-) -> Option<tokio_mpsc::UnboundedSender<ForwardedTcpIpChannel>> {
+) -> Option<tokio_mpsc::Sender<ForwardedTcpIpChannel>> {
     dispatch
         .by_listener
         .get(&(connected_address.to_string(), connected_port))
@@ -498,7 +503,7 @@ pub(crate) fn open_authenticated_ssh_handle(
 
 pub(crate) fn open_authenticated_ssh_handle_with_forwarded_tx(
     config: &SshSessionConfig,
-    forwarded_tcpip_tx: Option<tokio_mpsc::UnboundedSender<ForwardedTcpIpChannel>>,
+    forwarded_tcpip_tx: Option<tokio_mpsc::Sender<ForwardedTcpIpChannel>>,
 ) -> Pin<Box<dyn Future<Output = anyhow::Result<SshHandleChain>> + Send + '_>> {
     open_authenticated_ssh_handle_with_channel_senders(
         config,
@@ -510,7 +515,7 @@ pub(crate) fn open_authenticated_ssh_handle_with_forwarded_tx(
 
 pub(crate) fn open_authenticated_ssh_handle_with_channel_senders(
     config: &SshSessionConfig,
-    forwarded_tcpip_tx: Option<tokio_mpsc::UnboundedSender<ForwardedTcpIpChannel>>,
+    forwarded_tcpip_tx: Option<tokio_mpsc::Sender<ForwardedTcpIpChannel>>,
     x11_tx: Option<tokio_mpsc::Sender<X11ChannelOpen>>,
     shell_environment: Arc<ShellEnvironmentCache>,
 ) -> Pin<Box<dyn Future<Output = anyhow::Result<SshHandleChain>> + Send + '_>> {
@@ -984,7 +989,7 @@ impl client::Handler for SshClientHandler {
             return Ok(());
         };
         if tx
-            .send(ForwardedTcpIpChannel {
+            .try_send(ForwardedTcpIpChannel {
                 channel,
                 connected_address: connected_address.to_string(),
                 connected_port,

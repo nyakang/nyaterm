@@ -5,6 +5,10 @@ use nyaterm_transport::{
 };
 use std::borrow::Cow;
 
+pub(crate) fn is_playback_session_id(session_id: &str) -> bool {
+    session_id.starts_with("playback:")
+}
+
 #[derive(Clone)]
 pub(crate) struct SessionRuntimeMetadata {
     /// Memory-only charset override; launch configuration remains the restart baseline.

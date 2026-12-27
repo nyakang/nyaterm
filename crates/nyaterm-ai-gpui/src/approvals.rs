@@ -113,7 +113,15 @@ pub fn native_approval_card(
         )
         .child(div().child(format!("{}: {}", t!("ai.mcp.capability"), capability)))
         .when_some(request.has_target.then_some(()), |card, _target| {
-            card.child(div().child(target.expect("approval target")))
+            // The target is optional at the presentation boundary. A stale
+            // approval snapshot can outlive its target projection while the
+            // request is being reconciled, so keep the card renderable instead
+            // of panicking on the UI thread.
+            if let Some(target) = target {
+                card.child(div().child(target))
+            } else {
+                card
+            }
         });
     if request.has_command {
         card = card.child(

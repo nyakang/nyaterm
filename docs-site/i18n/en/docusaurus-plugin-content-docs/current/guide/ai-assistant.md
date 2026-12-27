@@ -25,9 +25,13 @@ Agent mode characteristics:
 - Shows each command's state: running, completed, failed, timed out, needs approval, or blocked by policy
 - Configurable maximum steps and per-step timeout in **Settings → AI → Agent Settings**
 - Uses `Terminal Output Lines` to control how much AI-executed command output is shown inline near the terminal
-- High-risk commands still require manual approval before execution
+- The selected agent’s permissions determine when NyaTerm asks for approval
 
 ## Agent tools, plans and questions
+
+When Codex asks a structured question, a card appears above the chat input. Choose an option or type a custom answer when offered. For a group of questions, use **Previous** and **Next** to review your answers. **Skip** dismisses the request without cancelling the task. Command and file approvals remain separate.
+
+The card tells you whether Codex is waiting or still working. Answer a background question before the current turn ends. Switching terminals keeps the draft with its original task. The pending requests menu takes you back to it. The model decides when to use a question card. Answer ordinary text questions in chat as usual.
 
 Native Agent and external MCP share capability contracts, scope, risk checks, approvals, output paging and redacted audits. Native does not need the MCP service or helper. Claude/Codex continue to access capabilities exclusively through MCP.
 
@@ -82,21 +86,35 @@ Commands you type manually go through the same rules — see [Terminal Features 
 
 ### Command execution policy
 
-The effective level decides whether a command may run, together with **Command execution policy** in **Settings → AI → Agent Settings**:
+For the built-in NyaTerm agent, open **Command execution policy** in the chat toolbar.
 
 | Policy | Behavior |
 |--------|----------|
-| Confirm before execution | Every command needs your confirmation |
-| Fully automatic | Ordinary and sensitive reads are allowed; only explicitly classified commands below High run automatically |
-| Smart approval | Further tightens automatic execution using the **Smart mode auto-execute ceiling** |
+| Confirm first | Approve each command individually |
+| Smart allow | Run recognized commands within the configured risk limit and ask about the rest |
+| Auto | Run all commands without individual approval, including high-risk commands |
 
-Every Native mode requires approval for unknown, High and Critical commands. Confirm mode offers only per-call command approval. Other Native session grants cover only the current run, target, tool and identical arguments. Critical and destructive operations always require per-call approval. Approval is followed by another scope, live-session and execution-disabled check.
+When approval is required, a session grant cannot cover critical or destructive operations. NyaTerm rechecks the target, live session and execution restrictions after approval.
 
 **Settings → AI** also configures:
 
 - **Smart mode auto-execute ceiling**
 - Whether command risk checking is enabled
 - Whether generated commands may be saved as quick commands
+
+### External agent permissions
+
+Select Codex, Claude Code or another external agent in **Agent** mode and open **Agent permissions** in the chat toolbar. The choice applies to future requests from that profile. The built-in agent, other profiles, public MCP clients and the agent's own local tools keep their separate settings.
+
+| Selection | What the agent can do through NyaTerm |
+|---|---|
+| Observer | Inspect session metadata and request access to files and output. Commands and changes are blocked. |
+| Confirm | Request approval for commands, sensitive reads and changes. |
+| Smart | Read files and output, run recognized low-risk commands, open sessions, interrupt its own jobs and make routine file changes. Higher-risk actions and deletion require approval. |
+| Full Access | After one warning, use all available tools without individual approvals, including remote deletion. Session scope and host file transfer restrictions still apply. |
+| Custom | Choose rules separately for commands, output, job interruption, opening sessions, file reads, file changes and deletion. |
+
+If you previously selected **Auto** for commands while other actions required confirmation, the toolbar shows **Custom**. To stop prompts for directory listings and file reads, choose **Custom → Browse and read files → Allow** and click **Apply**. Leave file changes and deletion on **Ask** to review those direct operations. Shell commands can also read, change or delete files, so choose **Ask** or **Deny** for commands if you need to review or block those effects.
 
 ### Safer alternatives
 

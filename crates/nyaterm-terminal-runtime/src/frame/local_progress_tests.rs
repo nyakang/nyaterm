@@ -3,6 +3,18 @@ use super::frame_commands::{TerminalFrameCommand, push_terminal_frame_command};
 use nyaterm_terminal::local_progress::{LocalProgressCommand, LocalProgressFrame};
 use std::collections::VecDeque;
 
+#[test]
+fn local_block_preserves_pending_input_and_later_shell_echo() {
+    let pipe = TerminalFramePipeline::default();
+    pipe.submit_output("s", b"host$ pending".to_vec(), "UTF-8", 100);
+    pipe.submit_local_block("s".into(), "Background SSH\nresult".into());
+    pipe.submit_output("s", b"-more".to_vec(), "UTF-8", 100);
+    let text = futures::executor::block_on(pipe.request_all_text("s".into()))
+        .unwrap()
+        .unwrap();
+    assert!(text.contains("Background SSH\nresult\nhost$ pending-more"));
+}
+
 fn frame(ratio: f64) -> LocalProgressFrame {
     LocalProgressFrame {
         title: "local file".into(),

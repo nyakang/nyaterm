@@ -9,6 +9,7 @@ use std::io::{BufWriter, Write};
 use std::mem;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 use thiserror::Error;
 use time::OffsetDateTime;
 
@@ -24,6 +25,7 @@ pub enum RecordingMode {
     #[default]
     Transcript,
     Raw,
+    Asciicast,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -55,6 +57,10 @@ pub struct RecordingContext {
     pub host: Option<String>,
     pub port: Option<u16>,
     pub username: Option<String>,
+    pub cols: u16,
+    pub rows: u16,
+    pub term_type: Option<String>,
+    pub encoding: String,
     pub started_at: OffsetDateTime,
 }
 
@@ -155,95 +161,9 @@ pub struct RecordingCompletion {
     pub error: Option<String>,
 }
 
-pub(crate) struct TranscriptExport {
-    records: Vec<TranscriptRecord>,
-    path: PathBuf,
-    include_io_labels: bool,
-    include_timestamps: bool,
-    unique: bool,
-    reserved_paths: Vec<PathBuf>,
-    active_paths: Arc<Mutex<HashSet<PathBuf>>>,
-}
-
-impl TranscriptExport {
-    pub(crate) fn write(mut self) -> Result<String, RecordingError> {
-        let parent = self
-            .path
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-        for record in &self.records {
-            temporary.write_all(
-                record
-                    .format(self.include_io_labels, self.include_timestamps)
-                    .as_bytes(),
-            )?;
-        }
-        temporary.flush()?;
-        temporary.as_file().sync_all()?;
-
-        let mut candidate = self.path.clone();
-        for index in 0..10_000 {
-            if self.unique {
-                if candidate != self.path && !self.reserve_candidate(&candidate) {
-                    candidate = append_numbered_suffix(self.path.clone(), index + 1);
-                    continue;
-                }
-                match temporary.persist_noclobber(&candidate) {
-                    Ok(_) => return Ok(candidate.to_string_lossy().into_owned()),
-                    Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                        if candidate != self.path {
-                            self.release_candidate(&candidate);
-                        }
-                        temporary = error.file;
-                        candidate = append_numbered_suffix(self.path.clone(), index + 1);
-                    }
-                    Err(error) => return Err(error.error.into()),
-                }
-            } else {
-                temporary.persist(&candidate).map_err(|error| error.error)?;
-                return Ok(candidate.to_string_lossy().into_owned());
-            }
-        }
-        Err(RecordingError::Config(
-            "too many transcript file collisions".into(),
-        ))
-    }
-
-    fn reserve_candidate(&mut self, candidate: &Path) -> bool {
-        let mut active = lock_recover(&self.active_paths);
-        if active.contains(candidate) {
-            return false;
-        }
-        active.insert(candidate.to_path_buf());
-        self.reserved_paths.push(candidate.to_path_buf());
-        true
-    }
-
-    fn release_candidate(&mut self, candidate: &Path) {
-        if let Some(index) = self
-            .reserved_paths
-            .iter()
-            .position(|path| path == candidate)
-        {
-            self.reserved_paths.swap_remove(index);
-            lock_recover(&self.active_paths).remove(candidate);
-        }
-    }
-}
-
-impl Drop for TranscriptExport {
-    fn drop(&mut self) {
-        let mut active = lock_recover(&self.active_paths);
-        for path in &self.reserved_paths {
-            active.remove(path);
-        }
-    }
-}
-
 struct FileRecording {
-    writer: BufWriter<File>,
+    writer: RecordingWriter,
+    asciicast: Option<Box<CastState>>,
     input_writer: Option<BufWriter<File>>,
     input_file_path: Option<PathBuf>,
     file_path: PathBuf,
@@ -258,6 +178,83 @@ struct FileRecording {
     daily_key: String,
     finished: bool,
     active_paths: Arc<Mutex<HashSet<PathBuf>>>,
+}
+
+struct CastState {
+    output: nyaterm_terminal::SessionEncoding,
+    input: nyaterm_terminal::SessionEncoding,
+    started: Instant,
+    elapsed_micros: u128,
+    has_events: bool,
+}
+
+enum RecordingWriter {
+    Plain(BufWriter<File>),
+    Zstd(Option<zstd::stream::write::Encoder<'static, BufWriter<File>>>),
+}
+
+impl RecordingWriter {
+    fn new(file: File, path: &Path, mode: RecordingMode) -> Result<Self, RecordingError> {
+        let writer = BufWriter::new(file);
+        if mode == RecordingMode::Asciicast && path.extension().is_some_and(|ext| ext == "zst") {
+            Ok(Self::Zstd(Some(zstd::stream::write::Encoder::new(
+                writer, 3,
+            )?)))
+        } else {
+            Ok(Self::Plain(writer))
+        }
+    }
+
+    fn stream(&mut self) -> std::io::Result<&mut dyn Write> {
+        match self {
+            Self::Plain(writer) => Ok(writer),
+            Self::Zstd(Some(writer)) => Ok(writer),
+            Self::Zstd(None) => Err(std::io::Error::other("recording already finished")),
+        }
+    }
+
+    fn write_all(&mut self, data: &[u8]) -> std::io::Result<()> {
+        self.stream()?.write_all(data)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.stream()?.flush()
+    }
+
+    fn finish(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Plain(writer) => writer.flush(),
+            Self::Zstd(encoder) => {
+                if let Some(writer) = encoder.take() {
+                    writer.finish()?.flush()?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+fn cast_header(
+    context: &RecordingContext,
+    include_metadata: bool,
+) -> Result<Vec<u8>, RecordingError> {
+    let mut header = serde_json::json!({
+        "version": 3,
+        "term": {
+            "cols": context.cols.max(1),
+            "rows": context.rows.max(1),
+            "type": context.term_type.as_deref().unwrap_or("xterm-256color"),
+        },
+        "timestamp": context.started_at.unix_timestamp(),
+    });
+    if include_metadata {
+        header["title"] = serde_json::json!(context.session_name);
+        header["tags"] = serde_json::json!([context.protocol]);
+    }
+    let mut bytes =
+        serde_json::to_vec(&header).map_err(|error| RecordingError::Runtime(error.to_string()))?;
+    bytes.push(b'\n');
+    Ok(bytes)
 }
 
 impl FileRecording {
@@ -284,7 +281,18 @@ impl FileRecording {
             .chain(input_file_path.iter().cloned())
             .collect();
         let mut recording = Self {
-            writer: BufWriter::new(file),
+            writer: RecordingWriter::new(file, &file_path, profile.mode)?,
+            asciicast: (profile.mode == RecordingMode::Asciicast).then(|| {
+                let output = nyaterm_terminal::SessionEncoding::from_label(&context.encoding)
+                    .unwrap_or_default();
+                Box::new(CastState {
+                    input: output.clone(),
+                    output,
+                    started: Instant::now(),
+                    elapsed_micros: 0,
+                    has_events: false,
+                })
+            }),
             input_writer: input_file.map(BufWriter::new),
             input_file_path,
             original_path: file_path.clone(),
@@ -308,6 +316,11 @@ impl FileRecording {
     }
 
     fn write_header(&mut self) -> Result<(), RecordingError> {
+        if self.profile.mode == RecordingMode::Asciicast {
+            let header = cast_header(&self.context, self.profile.include_session_metadata)?;
+            self.writer.write_all(&header)?;
+            self.note_written(header.len());
+        }
         if self.profile.mode == RecordingMode::Transcript && self.profile.include_session_metadata {
             let header = format_session_header(&self.context);
             self.writer.write_all(header.as_bytes())?;
@@ -325,7 +338,12 @@ impl FileRecording {
         if self.input_writer.is_none() || data.is_empty() {
             return Ok(());
         }
-        self.write_rotating_bytes(data, true)
+        self.maybe_rotate(data.len() as u64)?;
+        if let Some(writer) = self.input_writer.as_mut() {
+            writer.write_all(data)?;
+            self.note_written(data.len());
+        }
+        Ok(())
     }
 
     fn flush(&mut self) -> Result<(), RecordingError> {
@@ -349,67 +367,102 @@ impl FileRecording {
         self.write_bytes(&data)
     }
 
-    fn write_raw(&mut self, data: &[u8]) -> Result<(), RecordingError> {
-        if self.profile.mode != RecordingMode::Raw || data.is_empty() {
+    fn write_raw_at(&mut self, data: &[u8], at: Instant) -> Result<(), RecordingError> {
+        if data.is_empty() {
             return Ok(());
         }
-        self.write_bytes(data)
-    }
-
-    fn write_bytes(&mut self, data: &[u8]) -> Result<(), RecordingError> {
-        self.write_rotating_bytes(data, false)
-    }
-
-    /// Write a payload in size-bounded pieces so a single large terminal read
-    /// cannot make a size-rotated segment exceed its configured limit.
-    fn write_rotating_bytes(&mut self, data: &[u8], input: bool) -> Result<(), RecordingError> {
-        let max_bytes = match self.profile.rotation {
-            RecordingRotationPolicy::Size { max_bytes } if max_bytes > 0 => max_bytes,
-            _ => {
-                self.maybe_rotate(data.len() as u64)?;
-                if input {
-                    if let Some(writer) = self.input_writer.as_mut() {
-                        writer.write_all(data)?;
-                    }
-                } else {
-                    self.writer.write_all(data)?;
-                }
-                self.note_written(data.len());
-                return Ok(());
-            }
-        };
-
-        let mut remaining = data;
-        while !remaining.is_empty() {
-            if self.segment_bytes >= max_bytes {
-                self.maybe_rotate(1)?;
-                continue;
-            }
-            let available = usize::try_from(max_bytes - self.segment_bytes)
-                .unwrap_or(usize::MAX)
-                .min(remaining.len());
-            if available == 0 {
-                self.maybe_rotate(1)?;
-                continue;
-            }
-            let chunk = &remaining[..available];
-            if input {
-                if let Some(writer) = self.input_writer.as_mut() {
-                    writer.write_all(chunk)?;
-                }
-            } else {
-                self.writer.write_all(chunk)?;
-            }
-            self.note_written(chunk.len());
-            remaining = &remaining[available..];
-            if !remaining.is_empty() {
-                self.maybe_rotate(1)?;
-            }
+        if let Some(cast) = self.asciicast.as_mut() {
+            let text = cast.output.decode_output_text(data);
+            self.write_cast_event(at, "o", &text)?;
+        } else if self.profile.mode == RecordingMode::Raw {
+            self.write_bytes(data)?;
         }
         Ok(())
     }
 
+    fn write_raw(&mut self, data: &[u8]) -> Result<(), RecordingError> {
+        self.write_raw_at(data, Instant::now())
+    }
+
+    fn write_input_event(&mut self, data: &[u8], at: Instant) -> Result<(), RecordingError> {
+        if let Some(cast) = self.asciicast.as_mut() {
+            let text = cast.input.decode_output_text(data);
+            self.write_cast_event(at, "i", &text)?;
+        }
+        Ok(())
+    }
+
+    fn write_resize(&mut self, cols: u16, rows: u16, at: Instant) -> Result<(), RecordingError> {
+        if self.asciicast.is_none()
+            || cols == 0
+            || rows == 0
+            || (cols, rows) == (self.context.cols, self.context.rows)
+        {
+            return Ok(());
+        }
+        self.write_cast_event(at, "r", &format!("{cols}x{rows}"))?;
+        self.context.cols = cols;
+        self.context.rows = rows;
+        Ok(())
+    }
+
+    fn write_cast_event(
+        &mut self,
+        at: Instant,
+        code: &str,
+        data: &str,
+    ) -> Result<(), RecordingError> {
+        // Keep event lines within the streaming reader's bound even after JSON escaping.
+        for text in utf8_fragments(data, 1024 * 1024) {
+            let Some(cast) = self.asciicast.as_ref() else {
+                return Ok(());
+            };
+            let elapsed = at
+                .saturating_duration_since(cast.started)
+                .as_micros()
+                .max(cast.elapsed_micros);
+            let delta = elapsed - cast.elapsed_micros;
+            let serialize = |micros: u128| -> Result<Vec<u8>, RecordingError> {
+                let mut line = serde_json::to_vec(&(micros as f64 / 1_000_000.0, code, text))
+                    .map_err(|error| RecordingError::Runtime(error.to_string()))?;
+                line.push(b'\n');
+                Ok(line)
+            };
+            let mut line = serialize(delta)?;
+            let had_events = cast.has_events;
+            if had_events {
+                self.maybe_rotate(line.len() as u64)?;
+            }
+            let cast = self
+                .asciicast
+                .as_mut()
+                .expect("cast state survives rotation");
+            if had_events && !cast.has_events {
+                line = serialize(0)?;
+                cast.started = at;
+                cast.elapsed_micros = 0;
+            } else {
+                cast.elapsed_micros = elapsed;
+            }
+            cast.has_events = true;
+            self.writer.write_all(&line)?;
+            self.note_written(line.len());
+        }
+        Ok(())
+    }
+
+    fn write_bytes(&mut self, data: &[u8]) -> Result<(), RecordingError> {
+        self.maybe_rotate(data.len() as u64)?;
+        self.writer.write_all(data)?;
+        self.note_written(data.len());
+        Ok(())
+    }
+
     fn finish(&mut self) -> Result<(), RecordingError> {
+        if self.profile.mode == RecordingMode::Asciicast {
+            self.writer.finish()?;
+            return Ok(());
+        }
         let mut footer_result = Ok(());
         if !self.finished
             && self.profile.mode == RecordingMode::Transcript
@@ -417,7 +470,10 @@ impl FileRecording {
         {
             self.finished = true;
             let footer = format_session_footer(&self.context, "Stopped").into_bytes();
-            footer_result = self.write_bytes(&footer);
+            footer_result = self.writer.write_all(&footer);
+            if footer_result.is_ok() {
+                self.note_written(footer.len());
+            }
         }
         let flush_result = self.flush();
         footer_result?;
@@ -499,14 +555,21 @@ impl FileRecording {
             self.writer.write_all(footer.as_bytes())?;
             self.note_written(footer.len());
         }
-        self.flush()?;
-        let mut next_writer = BufWriter::new(file);
-        let mut segment_bytes = next_writer.get_ref().metadata()?.len()
+        self.writer.finish()?;
+        let mut segment_bytes = file.metadata()?.len()
             + input_file
                 .as_ref()
                 .map(|file| file.metadata().map(|meta| meta.len()))
                 .transpose()?
                 .unwrap_or(0);
+        let mut next_writer = RecordingWriter::new(file, &path, self.profile.mode)?;
+        if let Some(cast) = self.asciicast.as_mut() {
+            let header = cast_header(&rotation_context, self.profile.include_session_metadata)?;
+            next_writer.write_all(&header)?;
+            self.written_bytes += header.len() as u64;
+            segment_bytes += header.len() as u64;
+            cast.has_events = false;
+        }
         if self.profile.mode == RecordingMode::Transcript && self.profile.include_session_metadata {
             let header = format_session_header(&self.context).into_bytes();
             next_writer.write_all(&header)?;
@@ -697,8 +760,6 @@ impl SessionCaptureState {
         self.submitted_echo_start = None;
         self.input_echo_start = None;
         self.input_echo_observed = false;
-        self.batch_timestamp = chrono_timestamp();
-        self.append_record("SYSTEM", format!("Recording gap: {bytes} bytes dropped"));
         if self.recording_state != RecordingStatusState::Failed {
             self.recording_state = RecordingStatusState::Degraded;
             self.last_error = Some("recording writer queue overflowed".to_string());
@@ -789,12 +850,27 @@ impl SessionCaptureState {
         }
     }
 
-    fn write_raw_input(&mut self, data: &[u8]) {
+    fn write_raw_input_at(&mut self, data: &[u8], at: Instant) {
         self.batch_timestamp = chrono_timestamp();
         if !self.includes_input() {
             return;
         }
         if data.is_empty() {
+            return;
+        }
+        if self
+            .recording
+            .as_ref()
+            .is_some_and(|recording| recording.profile.mode == RecordingMode::Asciicast)
+        {
+            let result = self
+                .recording
+                .as_mut()
+                .expect("recording checked above")
+                .write_input_event(data, at);
+            if let Err(error) = result {
+                self.mark_failed(error.to_string());
+            }
             return;
         }
         if self
@@ -856,11 +932,11 @@ impl SessionCaptureState {
             })
     }
 
-    fn write_raw_output(&mut self, data: &[u8]) {
+    fn write_raw_output_at(&mut self, data: &[u8], at: Instant) {
         let data = self.file_context_filter.filter(data);
         if let Some(recording) = self.recording.as_mut() {
             if self.recording_state != RecordingStatusState::Failed
-                && let Err(error) = recording.write_raw(&data)
+                && let Err(error) = recording.write_raw_at(&data, at)
             {
                 self.mark_failed(error.to_string());
             }
@@ -1042,7 +1118,10 @@ impl SessionCaptureState {
         early.commit_partial_input();
         early.release_pending_output_lines();
         if let Some(recording) = self.recording.as_mut()
-            && recording.profile.mode == RecordingMode::Raw
+            && matches!(
+                recording.profile.mode,
+                RecordingMode::Raw | RecordingMode::Asciicast
+            )
             && let Err(error) = recording.write_raw(early.provisional_raw_output.make_contiguous())
         {
             self.mark_failed(error.to_string());
@@ -1318,13 +1397,21 @@ impl RecordingManager {
         }
     }
 
+    pub fn active_recording_paths(&self) -> HashSet<PathBuf> {
+        lock_recover(&self.active_paths).clone()
+    }
+
     pub fn write_raw_output(&self, session_id: &str, data: &[u8]) {
+        self.write_raw_output_at(session_id, data, Instant::now());
+    }
+
+    pub fn write_raw_output_at(&self, session_id: &str, data: &[u8], at: Instant) {
         let memory_limit = *lock_recover(&self.memory_limit_bytes);
         let mut sessions = lock_recover(&self.sessions);
         let state = sessions
             .entry(session_id.to_string())
             .or_insert_with(|| SessionCaptureState::new(memory_limit));
-        state.write_raw_output(data);
+        state.write_raw_output_at(data, at);
     }
 
     pub fn flush_recordings(&self) {
@@ -1396,6 +1483,10 @@ impl RecordingManager {
             host: None,
             port: None,
             username: None,
+            cols: 80,
+            rows: 24,
+            term_type: Some("xterm-256color".into()),
+            encoding: "UTF-8".into(),
             started_at: local_now(),
         };
         self.start_with_profile(session_id, context, profile, Some(path))
@@ -1409,6 +1500,13 @@ impl RecordingManager {
         profile: RecordingProfile,
         explicit_path: Option<PathBuf>,
     ) -> Result<String, RecordingError> {
+        if profile.mode == RecordingMode::Asciicast
+            && profile.existing_file_behavior == ExistingFileBehavior::Append
+        {
+            return Err(RecordingError::Config(
+                "Asciicast recordings cannot append to an existing header".into(),
+            ));
+        }
         let mut sessions = lock_recover(&self.sessions);
         if sessions
             .get(session_id)
@@ -1423,7 +1521,6 @@ impl RecordingManager {
             Some(path) => path,
             None => resolve_recording_path(&profile, &context, None)?,
         };
-        self.reject_reserved_path(&requested_path)?;
         if profile.existing_file_behavior != ExistingFileBehavior::Unique {
             reject_active_path(&sessions, &requested_path)?;
         }
@@ -1523,56 +1620,46 @@ impl RecordingManager {
         include_timestamps: bool,
         unique: bool,
     ) -> Result<String, RecordingError> {
-        self.prepare_transcript_export(
-            session_id,
-            file_path,
-            include_io_labels,
-            include_timestamps,
-            unique,
-        )?
-        .write()
-    }
-
-    pub(crate) fn prepare_transcript_export(
-        &self,
-        session_id: &str,
-        file_path: &str,
-        include_io_labels: bool,
-        include_timestamps: bool,
-        unique: bool,
-    ) -> Result<TranscriptExport, RecordingError> {
         let sessions = lock_recover(&self.sessions);
         let path = prepare_output_file_path(file_path)?;
         reject_active_path(&sessions, &path)?;
-        self.reject_reserved_path(&path)?;
         let records = sessions
             .get(session_id)
             .map(SessionCaptureState::snapshot_records)
             .unwrap_or_default();
-        lock_recover(&self.active_paths).insert(path.clone());
-        Ok(TranscriptExport {
-            records,
-            path: path.clone(),
-            include_io_labels,
-            include_timestamps,
-            unique,
-            reserved_paths: vec![path],
-            active_paths: Arc::clone(&self.active_paths),
-        })
-    }
-
-    fn reject_reserved_path(&self, path: &Path) -> Result<(), RecordingError> {
-        let active = lock_recover(&self.active_paths);
-        for reserved in active.iter() {
-            if path == reserved
-                || (path.exists() && reserved.exists() && same_file::is_same_file(path, reserved)?)
-            {
-                return Err(RecordingError::Config(
-                    "destination is reserved by an active recording operation".into(),
-                ));
+        let parent = path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+        for record in &records {
+            temporary.write_all(
+                record
+                    .format(include_io_labels, include_timestamps)
+                    .as_bytes(),
+            )?;
+        }
+        temporary.flush()?;
+        temporary.as_file().sync_all()?;
+        let mut candidate = path.clone();
+        for index in 0..10_000 {
+            if unique {
+                match temporary.persist_noclobber(&candidate) {
+                    Ok(_) => return Ok(candidate.to_string_lossy().into_owned()),
+                    Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                        temporary = error.file;
+                        candidate = append_numbered_suffix(path.clone(), index + 1);
+                    }
+                    Err(error) => return Err(error.error.into()),
+                }
+            } else {
+                temporary.persist(&candidate).map_err(|error| error.error)?;
+                return Ok(candidate.to_string_lossy().into_owned());
             }
         }
-        Ok(())
+        Err(RecordingError::Config(
+            "too many transcript file collisions".into(),
+        ))
     }
 
     pub fn set_memory_limit(&self, max_bytes: usize) {
@@ -1665,6 +1752,10 @@ impl RecordingManager {
     }
 
     pub fn write_raw_input(&self, session_id: &str, data: &[u8]) {
+        self.write_raw_input_at(session_id, data, Instant::now());
+    }
+
+    pub fn write_raw_input_at(&self, session_id: &str, data: &[u8], at: Instant) {
         let memory_limit_bytes = *lock_recover(&self.memory_limit_bytes);
         let mut sessions = lock_recover(&self.sessions);
         let state = sessions
@@ -1672,7 +1763,20 @@ impl RecordingManager {
             .or_insert_with(|| SessionCaptureState::new(memory_limit_bytes));
         state.history_include_input = *lock_recover(&self.history_include_input);
         state.set_memory_limit(memory_limit_bytes);
-        state.write_raw_input(data);
+        state.write_raw_input_at(data, at);
+    }
+
+    pub fn write_resize_at(&self, session_id: &str, cols: u16, rows: u16, at: Instant) {
+        let mut sessions = lock_recover(&self.sessions);
+        let Some(state) = sessions.get_mut(session_id) else {
+            return;
+        };
+        let Some(recording) = state.recording.as_mut() else {
+            return;
+        };
+        if let Err(error) = recording.write_resize(cols, rows, at) {
+            state.mark_failed(error.to_string());
+        }
     }
 
     pub fn report_dropped(&self, session_id: &str, bytes: usize) {
@@ -1772,6 +1876,13 @@ fn input_recording_path(path: &Path) -> PathBuf {
 }
 
 fn append_named_suffix(path: &Path, suffix: &str) -> PathBuf {
+    if let Some(stem) = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix(".cast.zst"))
+    {
+        return path.with_file_name(format!("{stem}-{suffix}.cast.zst"));
+    }
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let name = match path.extension() {
         Some(extension) => format!("{stem}-{suffix}.{}", extension.to_string_lossy()),
@@ -1991,6 +2102,15 @@ fn expand_recording_template(
         expanded.truncate(expanded.len() - ".log".len());
         expanded.push_str(".raw.log");
     }
+    if mode == RecordingMode::Asciicast
+        && !expanded.ends_with(".cast")
+        && !expanded.ends_with(".cast.zst")
+    {
+        expanded = format!(
+            "{}.cast",
+            expanded.strip_suffix(".log").unwrap_or(&expanded)
+        );
+    }
     expanded
 }
 
@@ -1999,6 +2119,10 @@ fn default_template_for_mode(mode: RecordingMode) -> String {
         RecordingMode::Transcript => DEFAULT_RECORDING_PATH_TEMPLATE.to_string(),
         RecordingMode::Raw => {
             "{group}/{session}/{yyyy}-{MM}-{dd}/{HH}-{mm}-{ss}-{SSS}-{session_short_id}.raw.log"
+                .to_string()
+        }
+        RecordingMode::Asciicast => {
+            "{group}/{session}/{yyyy}-{MM}-{dd}/{HH}-{mm}-{ss}-{SSS}-{session_short_id}.cast"
                 .to_string()
         }
     }
@@ -2053,23 +2177,8 @@ fn open_recording_file(
     options.open(path).map_err(RecordingError::Io)
 }
 
-fn append_numbered_suffix(mut path: PathBuf, index: u64) -> PathBuf {
-    let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let stem = path
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().to_string())
-        .unwrap_or_else(|| "recording".to_string());
-    let extension = path
-        .extension()
-        .map(|ext| ext.to_string_lossy().to_string());
-    let mut filename = format!("{stem}-{index}");
-    if let Some(extension) = extension {
-        filename.push('.');
-        filename.push_str(&extension);
-    }
-    path = parent;
-    path.push(filename);
-    path
+fn append_numbered_suffix(path: PathBuf, index: u64) -> PathBuf {
+    append_named_suffix(&path, &index.to_string())
 }
 
 fn format_record_parts(
@@ -2291,7 +2400,10 @@ fn strip_terminal_control_sequences(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::strip_terminal_control_sequences;
-    use crate::recording::{RecordingManager, safe_recording_name};
+    use crate::recording::{
+        ExistingFileBehavior, RecordingContext, RecordingManager, RecordingMode, RecordingProfile,
+        RecordingRotationPolicy, safe_recording_name,
+    };
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -2310,6 +2422,59 @@ mod tests {
             .join(format!("nyaterm-recording-{name}-{nanos}.log"))
             .to_string_lossy()
             .to_string()
+    }
+
+    #[test]
+    fn asciicast_zstd_round_trip_is_a_real_compressed_stream() {
+        let manager = RecordingManager::new();
+        let path = std::env::temp_dir().join(format!(
+            "nyaterm-recording-asciicast-{}.cast.zst",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let context = RecordingContext {
+            session_id: "cast".into(),
+            session_name: "cast".into(),
+            connection_id: None,
+            connection_name: None,
+            group_path: None,
+            protocol: "local".into(),
+            host: None,
+            port: None,
+            username: None,
+            cols: 80,
+            rows: 24,
+            term_type: Some("xterm-256color".into()),
+            encoding: "UTF-8".into(),
+            started_at: time::OffsetDateTime::now_utc(),
+        };
+        let profile = RecordingProfile {
+            mode: RecordingMode::Asciicast,
+            base_path: path.parent().unwrap().to_path_buf(),
+            path_template: "cast.cast.zst".into(),
+            include_timestamps: false,
+            include_io_labels: false,
+            include_session_metadata: true,
+            rotation: RecordingRotationPolicy::Session,
+            existing_file_behavior: ExistingFileBehavior::Overwrite,
+            include_binary_transfer_payloads: false,
+            include_input: true,
+        };
+        manager
+            .start_with_profile("cast", context, profile, Some(path.clone()))
+            .unwrap();
+        manager.write_raw_output("cast", b"hello\r\n");
+        manager.write_raw_input("cast", b"echo hello\r");
+        manager.finish_all();
+        let mut reader = crate::asciicast::AsciicastReader::open(&path).unwrap();
+        assert_eq!(reader.header().version, 3);
+        assert_eq!(reader.next_event().unwrap().unwrap().data, "hello\r\n");
+        assert_eq!(reader.next_event().unwrap().unwrap().code, "i");
+        let bytes = fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"\x28\xb5\x2f\xfd"));
+        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -2441,6 +2606,10 @@ mod tests {
             host: None,
             port: None,
             username: None,
+            cols: 80,
+            rows: 24,
+            term_type: Some("xterm-256color".into()),
+            encoding: "UTF-8".into(),
             started_at: time::OffsetDateTime::now_utc(),
         };
         manager
@@ -2681,6 +2850,10 @@ mod tests {
             host: None,
             port: None,
             username: None,
+            cols: 80,
+            rows: 24,
+            term_type: Some("xterm-256color".into()),
+            encoding: "UTF-8".into(),
             started_at: time::OffsetDateTime::now_utc(),
         };
         manager
@@ -2730,6 +2903,10 @@ mod tests {
             host: None,
             port: None,
             username: None,
+            cols: 80,
+            rows: 24,
+            term_type: Some("xterm-256color".into()),
+            encoding: "UTF-8".into(),
             started_at: time::OffsetDateTime::now_utc(),
         };
         manager
@@ -2929,6 +3106,10 @@ mod tests {
             host: None,
             port: None,
             username: None,
+            cols: 80,
+            rows: 24,
+            term_type: Some("xterm-256color".into()),
+            encoding: "UTF-8".into(),
             started_at: time::OffsetDateTime::now_utc(),
         };
         let profile = super::RecordingProfile {

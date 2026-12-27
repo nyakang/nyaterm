@@ -11,7 +11,7 @@ use futures::{
 
 use crate::recording::{
     RecordingCapturePolicy, RecordingCompletion, RecordingContext, RecordingManager, RecordingMode,
-    RecordingProfile, RecordingStatus, TranscriptExport,
+    RecordingProfile, RecordingStatus,
 };
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -26,7 +26,6 @@ use std::time::{Duration, Instant};
 
 const RECORDING_WRITE_QUEUE_BYTE_LIMIT: u64 = 4 * 1024 * 1024;
 const RECORDING_WRITE_QUEUE_COMMAND_LIMIT: u64 = 4096;
-const TRANSCRIPT_EXPORT_QUEUE_LIMIT: usize = 2;
 const STATUS_INTERVAL: Duration = Duration::from_millis(250);
 const FLUSH_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -189,6 +188,9 @@ impl RecordingWritePipeline {
     }
     pub fn write_raw_input(&self, session_id: impl Into<String>, data: impl Into<Vec<u8>>) {
         self.handle.write_raw_input(session_id, data);
+    }
+    pub fn write_resize(&self, session_id: impl Into<String>, cols: u16, rows: u16) {
+        self.handle.write_resize(session_id, cols, rows);
     }
     pub fn resync_input_line(&self, session_id: impl Into<String>, line: String) {
         self.handle.resync_input_line(session_id, line);
@@ -357,7 +359,12 @@ impl RecordingWriteHandle {
         }
     }
     pub fn write_raw_output(&self, session_id: &str, data: &[u8]) {
-        if data.is_empty() || self.capture_policy(session_id).mode != RecordingMode::Raw {
+        if data.is_empty()
+            || !matches!(
+                self.capture_policy(session_id).mode,
+                RecordingMode::Raw | RecordingMode::Asciicast
+            )
+        {
             return;
         }
         self.enqueue_payload(
@@ -366,13 +373,16 @@ impl RecordingWriteHandle {
             RecordingWriteCommand::WriteRawOutput {
                 session_id: session_id.into(),
                 data: data.to_vec(),
+                captured_at: Instant::now(),
             },
         );
     }
     pub fn write_input(&self, session_id: impl Into<String>, data: impl Into<Vec<u8>>) {
         let session_id = session_id.into();
         let policy = self.capture_policy(&session_id);
-        if !policy.include_input || policy.mode == RecordingMode::Raw {
+        if !policy.include_input
+            || matches!(policy.mode, RecordingMode::Raw | RecordingMode::Asciicast)
+        {
             return;
         }
         let data = data.into();
@@ -389,7 +399,10 @@ impl RecordingWriteHandle {
     }
     pub fn write_raw_input(&self, session_id: impl Into<String>, data: impl Into<Vec<u8>>) {
         let session_id = session_id.into();
-        if !self.capture_policy(&session_id).include_input {
+        let policy = self.capture_policy(&session_id);
+        if !policy.include_input
+            || !matches!(policy.mode, RecordingMode::Raw | RecordingMode::Asciicast)
+        {
             return;
         }
         let data = data.into();
@@ -400,9 +413,27 @@ impl RecordingWriteHandle {
                 RecordingWriteCommand::WriteRawInput {
                     session_id: session_id.clone(),
                     data,
+                    captured_at: Instant::now(),
                 },
             );
         }
+    }
+
+    pub fn write_resize(&self, session_id: impl Into<String>, cols: u16, rows: u16) {
+        let session_id = session_id.into();
+        if self.capture_policy(&session_id).mode != RecordingMode::Asciicast {
+            return;
+        }
+        self.enqueue_payload(
+            &session_id,
+            8,
+            RecordingWriteCommand::Resize {
+                session_id: session_id.clone(),
+                cols,
+                rows,
+                captured_at: Instant::now(),
+            },
+        );
     }
     pub fn resync_input_line(&self, session_id: impl Into<String>, line: String) {
         let session_id = session_id.into();
@@ -693,6 +724,7 @@ enum RecordingWriteCommand {
     WriteRawOutput {
         session_id: String,
         data: Vec<u8>,
+        captured_at: Instant,
     },
     WriteInput {
         session_id: String,
@@ -701,6 +733,13 @@ enum RecordingWriteCommand {
     WriteRawInput {
         session_id: String,
         data: Vec<u8>,
+        captured_at: Instant,
+    },
+    Resize {
+        session_id: String,
+        cols: u16,
+        rows: u16,
+        captured_at: Instant,
     },
     ResyncInputLine {
         session_id: String,
@@ -819,18 +858,6 @@ fn run_recording_writer(
     };
     let mut last_flush = Instant::now();
     let mut last_status = Instant::now();
-    // Keep export snapshots bounded. A burst of export requests must not turn
-    // the recording worker into an unbounded memory queue.
-    let (export_tx, export_rx) =
-        mpsc::sync_channel::<(TranscriptExport, ReplySender)>(TRANSCRIPT_EXPORT_QUEUE_LIMIT);
-    let export_worker = thread::Builder::new()
-        .name("nyaterm-recording-export".into())
-        .spawn(move || {
-            while let Ok((export, reply)) = export_rx.recv() {
-                reply.send(export.write().map_err(|error| error.to_string()));
-            }
-        })
-        .expect("failed to spawn recording export worker");
     loop {
         // Every start/rekey publishes a status, and stop removes it. With no
         // recordings there is no status or flush deadline to service.
@@ -874,9 +901,7 @@ fn run_recording_writer(
                 }
                 handle.release_payload(&session_id, event.payload_bytes());
             }
-            RecordingWriteCommand::Shutdown => {
-                break;
-            }
+            RecordingWriteCommand::Shutdown => break,
             RecordingWriteCommand::Start {
                 session_id,
                 mut context,
@@ -970,27 +995,12 @@ fn run_recording_writer(
             } => {
                 manager.set_memory_limit(memory_limit_bytes);
                 let id = current_recording_id(&session_id, &rekeyed).unwrap_or(&session_id);
-                let export = manager.prepare_transcript_export(
-                    id,
-                    &path,
-                    include_io_labels,
-                    include_timestamps,
-                    unique,
-                );
-                match export {
-                    Ok(export) => match export_tx.try_send((export, reply_tx)) {
-                        Ok(()) => {}
-                        Err(error) => {
-                            let (export, reply) = match error {
-                                mpsc::TrySendError::Full(value)
-                                | mpsc::TrySendError::Disconnected(value) => value,
-                            };
-                            drop(export);
-                            reply.send(Err("recording export queue is full or stopped".into()));
-                        }
-                    },
-                    Err(error) => reply_tx.send(Err(error.to_string())),
-                }
+                let result = if unique {
+                    manager.save_transcript_unique(id, &path, include_io_labels, include_timestamps)
+                } else {
+                    manager.save_transcript(id, &path, include_io_labels, include_timestamps)
+                };
+                reply_tx.send(result.map_err(|error| error.to_string()));
             }
             RecordingWriteCommand::WriteOutput { session_id, text } => {
                 if let Some(id) = current_recording_id(&session_id, &rekeyed) {
@@ -1006,9 +1016,13 @@ fn run_recording_writer(
                 }
                 handle.release_payload(&session_id, text.len());
             }
-            RecordingWriteCommand::WriteRawOutput { session_id, data } => {
+            RecordingWriteCommand::WriteRawOutput {
+                session_id,
+                data,
+                captured_at,
+            } => {
                 if let Some(id) = current_recording_id(&session_id, &rekeyed) {
-                    manager.write_raw_output(id, &data);
+                    manager.write_raw_output_at(id, &data, captured_at);
                     publisher.status(&manager, &handle, id, false);
                 }
                 handle.release_payload(&session_id, data.len());
@@ -1020,12 +1034,28 @@ fn run_recording_writer(
                 }
                 handle.release_payload(&session_id, data.len());
             }
-            RecordingWriteCommand::WriteRawInput { session_id, data } => {
+            RecordingWriteCommand::WriteRawInput {
+                session_id,
+                data,
+                captured_at,
+            } => {
                 if let Some(id) = current_recording_id(&session_id, &rekeyed) {
-                    manager.write_raw_input(id, &data);
+                    manager.write_raw_input_at(id, &data, captured_at);
                     publisher.status(&manager, &handle, id, false);
                 }
                 handle.release_payload(&session_id, data.len());
+            }
+            RecordingWriteCommand::Resize {
+                session_id,
+                cols,
+                rows,
+                captured_at,
+            } => {
+                if let Some(id) = current_recording_id(&session_id, &rekeyed) {
+                    manager.write_resize_at(id, cols, rows, captured_at);
+                    publisher.status(&manager, &handle, id, false);
+                }
+                handle.release_payload(&session_id, 8);
             }
             RecordingWriteCommand::ResyncInputLine { session_id, line } => {
                 if let Some(id) = current_recording_id(&session_id, &rekeyed) {
@@ -1090,8 +1120,6 @@ fn run_recording_writer(
             }
         }
     }
-    drop(export_tx);
-    let _ = export_worker.join();
     manager
         .finish_all()
         .into_iter()
@@ -1674,6 +1702,10 @@ mod tests {
             host: None,
             port: None,
             username: None,
+            cols: 80,
+            rows: 24,
+            term_type: Some("xterm-256color".into()),
+            encoding: "UTF-8".into(),
             started_at: OffsetDateTime::now_utc(),
         }
     }

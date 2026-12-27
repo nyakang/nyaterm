@@ -6889,6 +6889,74 @@ fn ai_settings_encrypt_and_merge_masked_provider_secrets() {
 }
 
 #[test]
+fn ai_settings_profile_command_policy_survives_reopen_and_can_be_cleared() {
+    use nyaterm_core::ai::external_agents::command_execution_mode;
+    use nyaterm_core::{AgentCommandExecutionMode as Mode, AiAgentKind};
+
+    let dir = unique_temp_dir("ai-command-policy");
+    let store = ConnectionStore::open(&dir).unwrap();
+    let mut raw = default_settings_value();
+    raw["ai"] = serde_json::json!({
+        "schema_version": 8,
+        "agent_command_execution_mode": "auto",
+        "external_agent_permission_mode": "confirm",
+        "external_agents": [{
+            "id": "builtin-codex", "name": "Codex", "strategy": "codex",
+            "executable": "codex-acp", "enabled": true, "futureField": 123
+        }]
+    });
+    store.save_settings_value(&raw).unwrap();
+    let mut settings = store.load_ai_settings().unwrap();
+    assert_eq!(
+        command_execution_mode(&settings, &AiAgentKind::Codex),
+        Some(Mode::ConfirmEach)
+    );
+    settings.external_agents.as_mut().unwrap()[0].terminal_command_policy = Some(Mode::Auto);
+    store.save_ai_settings(settings).unwrap();
+    drop(store);
+
+    let store = ConnectionStore::open(&dir).unwrap();
+    let mut settings = store.load_ai_settings().unwrap();
+    assert_eq!(
+        command_execution_mode(&settings, &AiAgentKind::Codex),
+        Some(Mode::Auto)
+    );
+    use nyaterm_core::ai::external_agents::permissions::Rule;
+    let profile = &mut settings.external_agents.as_mut().unwrap()[0];
+    let mut permissions = profile.permissions(&settings.external_agent_permission_mode);
+    assert_eq!(permissions.matching_preset(), None);
+    assert_eq!(permissions.read_files, Rule::Ask);
+    permissions.read_files = Rule::Allow;
+    permissions.delete_files = Rule::Deny;
+    profile.terminal_command_policy = None;
+    profile.tool_permissions = Some(permissions);
+    store.save_ai_settings(settings).unwrap();
+    drop(store);
+
+    let store = ConnectionStore::open(&dir).unwrap();
+    let mut settings = store.load_ai_settings().unwrap();
+    let profile = &mut settings.external_agents.as_mut().unwrap()[0];
+    assert_eq!(profile.tool_permissions, Some(permissions));
+    assert_eq!(profile.extra["futureField"], 123);
+    profile.reset_permissions();
+    store.save_ai_settings(settings).unwrap();
+    drop(store);
+
+    let store = ConnectionStore::open(&dir).unwrap();
+    let settings = store.load_ai_settings().unwrap();
+    assert_eq!(
+        command_execution_mode(&settings, &AiAgentKind::Codex),
+        Some(Mode::ConfirmEach)
+    );
+    assert_eq!(
+        settings.external_agents.unwrap()[0].extra["futureField"],
+        123
+    );
+    drop(store);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn ai_settings_loads_and_normalizes_legacy_embedded_settings() {
     let dir = unique_temp_dir("ai-settings-legacy");
     let store = ConnectionStore::open(&dir).expect("store");
@@ -9300,6 +9368,12 @@ fn recording_input_opt_in_preserves_legacy_unknown_fields_sync_and_backup() {
         .unwrap();
     let mut settings = source.load_app_settings_summary().unwrap();
     assert!(!settings.recording_include_input);
+    assert_eq!(
+        settings.recording_default_mode,
+        nyaterm_core::RecordingMode::Transcript
+    );
+    settings.recording_default_mode = nyaterm_core::RecordingMode::Asciicast;
+    settings.recording_path_template = "{session}.cast.zst".to_string();
     settings.recording_include_input = true;
     source.save_recording_settings(&settings).unwrap();
     assert_eq!(
@@ -9314,6 +9388,12 @@ fn recording_input_opt_in_preserves_legacy_unknown_fields_sync_and_backup() {
         snapshot.recalculate_hash().unwrap();
         let target = ConnectionStore::open(&target_dir).unwrap();
         target.apply_raw_portable_snapshot(&snapshot).unwrap();
+        let restored = target.load_app_settings_summary().unwrap();
+        assert_eq!(
+            restored.recording_default_mode,
+            nyaterm_core::RecordingMode::Asciicast
+        );
+        assert_eq!(restored.recording_path_template, "{session}.cast.zst");
         assert!(
             target
                 .load_app_settings_summary()

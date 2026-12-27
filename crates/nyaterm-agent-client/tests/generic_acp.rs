@@ -22,6 +22,7 @@ fn prompt(binding: Option<ExternalSessionBinding>) -> AgentOperation {
         attachments: Vec::new(),
         text: "fixture".into(),
         model: None,
+        effort: None,
         binding: binding.map(Box::new),
         legacy_session_id: None,
     }
@@ -261,6 +262,7 @@ fn image_prompt_reaches_capable_agent_and_is_rejected_before_incapable_agent_tur
             history: Vec::new(),
             text: "question".into(),
             model: None,
+            effort: None,
             binding: None,
             legacy_session_id: None,
             attachments: vec![

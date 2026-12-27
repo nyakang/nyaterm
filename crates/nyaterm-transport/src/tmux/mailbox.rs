@@ -161,6 +161,11 @@ impl Sender {
                 match command {
                     SshCommand::TmuxDetach => state.detach = true,
                     SshCommand::TmuxPaneClose { pane } => {
+                        if !state.close_panes.contains(&pane)
+                            && state.close_panes.len() >= ITEM_LIMIT
+                        {
+                            return Err(io::ErrorKind::WouldBlock.into());
+                        }
                         state.close_panes.insert(pane);
                     }
                     _ => unreachable!(),
@@ -334,6 +339,28 @@ mod tests {
             tx.write("%2", b"x").unwrap_err().kind(),
             ErrorKind::BrokenPipe
         );
+    }
+
+    #[tokio::test]
+    async fn distinct_pane_close_controls_are_bounded() {
+        let (tx, _rx) = channel();
+        for index in 0..ITEM_LIMIT {
+            tx.send(SshCommand::TmuxPaneClose {
+                pane: format!("%{index}"),
+            })
+            .unwrap();
+        }
+        assert_eq!(
+            tx.send(SshCommand::TmuxPaneClose {
+                pane: format!("%{ITEM_LIMIT}"),
+            })
+            .unwrap_err()
+            .kind(),
+            ErrorKind::WouldBlock
+        );
+        // Repeating an already pending close is idempotent and remains cheap.
+        tx.send(SshCommand::TmuxPaneClose { pane: "%0".into() })
+            .unwrap();
     }
 
     #[tokio::test]

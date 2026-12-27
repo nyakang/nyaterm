@@ -35,6 +35,8 @@ const SESSION_EVENT_BRIDGE_BUSY_SLEEP: Duration = Duration::from_millis(1);
 const SESSION_EVENT_BRIDGE_UI_OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
 const SESSION_EVENT_BRIDGE_UI_OUTPUT_LOW_WATERMARK: usize =
     SESSION_EVENT_BRIDGE_UI_OUTPUT_LIMIT / 2;
+const SESSION_EVENT_BRIDGE_UI_EVENT_LIMIT: usize = 8192;
+const SESSION_EVENT_BRIDGE_UI_EVENT_LOW_WATERMARK: usize = SESSION_EVENT_BRIDGE_UI_EVENT_LIMIT / 2;
 const SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_BACKPRESSURE: usize = 8 * 1024 * 1024;
 const SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_LOW_WATERMARK: usize =
     SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_BACKPRESSURE / 2;
@@ -358,20 +360,29 @@ impl SessionEventBridge {
         }
     }
 
-    pub fn begin_output_boundary(&self, session_id: &str, token: &str) {
-        // The worker holds this gate through direct-frame submission, so its
-        // previous batch cannot overtake the boundary or the synthetic header.
+    pub fn begin_output_boundary(&self, session_id: &str, token: &str) -> bool {
+        // The bridge only holds this gate while draining and routing one
+        // bounded batch. Waiting briefly preserves the output fence ordering
+        // without making normal producer contention look like a failed
+        // terminal command.
         let Ok(_gate) = self.state.transfer_gate.lock() else {
-            return;
+            return false;
         };
         let Ok(mut control) = self.state.control.lock() else {
-            return;
+            return false;
         };
+        let was_ui_routed = control.ui_routed_sessions.contains(session_id);
         control.ui_routed_sessions.insert(session_id.to_string());
-        // Use the source queue: bytes not yet dequeued by the worker must also
-        // precede the fence, including a backlog larger than one worker batch.
-        self.session_manager
-            .enqueue_output_boundary(session_id, token);
+        if !self
+            .session_manager
+            .enqueue_output_boundary(session_id, token)
+        {
+            if !was_ui_routed {
+                control.ui_routed_sessions.remove(session_id);
+            }
+            return false;
+        }
+        true
     }
 
     pub fn resume_session_direct_output(&self, session_id: &str) {
@@ -535,11 +546,14 @@ impl Drop for SessionEventBridge {
 }
 
 impl SessionEventBridgeState {
-    fn push_ui_event(&self, control: &mut SessionEventBridgeControl, event: SessionEvent) {
-        control
-            .pending_ui_sessions
-            .insert(bridge_event_session_id(&event).to_string());
-        self.ui_queue.push(event);
+    fn push_ui_event(&self, control: &mut SessionEventBridgeControl, event: SessionEvent) -> bool {
+        let session_id = bridge_event_session_id(&event).to_string();
+        if self.ui_queue.push(event) {
+            control.pending_ui_sessions.insert(session_id);
+            true
+        } else {
+            false
+        }
     }
 
     fn complete_ui_drain(&self, pending_sessions: &HashSet<String>) {
@@ -705,18 +719,21 @@ impl SessionEventBridgeQueue {
     /// enqueues without waking. `ANY_INTEREST` because the consumer treats every
     /// entry the same; the interest gate is what turns a flood into one wake per
     /// drain cycle instead of one per event.
-    fn push(&self, event: SessionEvent) {
+    fn push(&self, event: SessionEvent) -> bool {
         {
             let Ok(mut inner) = self.inner.lock() else {
-                return;
+                return false;
             };
-            inner.push(event);
+            if !inner.push(event) {
+                return false;
+            }
         }
         // Signalled outside the lock: nothing here needs it, and the consumer may
         // start draining the moment it is woken.
         if let Some(wake) = &self.wake {
             wake.signal(ANY_INTEREST);
         }
+        true
     }
 
     fn drain_with_output_budget(
@@ -746,9 +763,9 @@ impl SessionEventBridgeQueue {
 }
 
 impl SessionEventBridgeQueueInner {
-    fn push(&mut self, event: SessionEvent) {
+    fn push(&mut self, event: SessionEvent) -> bool {
         match &event {
-            SessionEvent::Output { data, .. } if data.is_empty() => return,
+            SessionEvent::Output { data, .. } if data.is_empty() => return false,
             SessionEvent::Output { data, .. } => {
                 self.queued_output_bytes = self.queued_output_bytes.saturating_add(data.len());
             }
@@ -766,6 +783,7 @@ impl SessionEventBridgeQueueInner {
             | SessionEvent::Error { .. } => {}
         }
         self.events.push_back(event);
+        true
     }
 
     fn drain(&mut self, max_events: usize, max_output_bytes: usize) -> SessionEventBridgeDrain {
@@ -782,7 +800,6 @@ impl SessionEventBridgeQueueInner {
             }
             let remaining_output_budget = max_output_bytes.saturating_sub(drained_output_bytes);
             if remaining_output_budget == 0
-                && drained_events > 0
                 && matches!(self.events.front(), Some(SessionEvent::Output { .. }))
             {
                 break;
@@ -851,6 +868,7 @@ fn run_session_event_bridge(
         source_drain_backpressured = bridge_should_pause_source_drain(
             frame_pipeline.queued_output_bytes(),
             state.ui_queue.queued_output_bytes(),
+            state.ui_queue.len(),
             source_drain_backpressured,
         );
         if source_drain_backpressured {
@@ -989,11 +1007,13 @@ fn bridge_route_event(
             }
             flush_bridge_direct_outputs(frame_pipeline, pending_direct_outputs);
             sideband_probe_sessions.remove(&session_id);
-            control.ui_routed_sessions.insert(session_id.clone());
-            state.push_ui_event(
+            let routed_session_id = session_id.clone();
+            if state.push_ui_event(
                 &mut control,
                 SessionEvent::OutputDropped { session_id, bytes },
-            );
+            ) {
+                control.ui_routed_sessions.insert(routed_session_id);
+            }
         }
         event @ SessionEvent::OutputBoundary { .. } => {
             flush_bridge_direct_outputs(frame_pipeline, pending_direct_outputs);
@@ -1057,14 +1077,17 @@ fn bridge_route_event(
 fn bridge_should_pause_source_drain(
     frame_pipeline_queued_output_bytes: usize,
     ui_queued_output_bytes: usize,
+    ui_queued_events: usize,
     currently_backpressured: bool,
 ) -> bool {
     if currently_backpressured {
         frame_pipeline_queued_output_bytes > SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_LOW_WATERMARK
             || ui_queued_output_bytes > SESSION_EVENT_BRIDGE_UI_OUTPUT_LOW_WATERMARK
+            || ui_queued_events > SESSION_EVENT_BRIDGE_UI_EVENT_LOW_WATERMARK
     } else {
         frame_pipeline_queued_output_bytes >= SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_BACKPRESSURE
             || ui_queued_output_bytes >= SESSION_EVENT_BRIDGE_UI_OUTPUT_LIMIT
+            || ui_queued_events >= SESSION_EVENT_BRIDGE_UI_EVENT_LIMIT
     }
 }
 
@@ -1161,6 +1184,7 @@ mod tests {
         SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_BACKPRESSURE,
         SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_LOW_WATERMARK,
         SESSION_EVENT_BRIDGE_SIDEBAND_PROBE_EVENTS, SESSION_EVENT_BRIDGE_SIDEBAND_PROBE_WINDOW,
+        SESSION_EVENT_BRIDGE_UI_EVENT_LIMIT, SESSION_EVENT_BRIDGE_UI_EVENT_LOW_WATERMARK,
         SESSION_EVENT_BRIDGE_UI_OUTPUT_LIMIT, SESSION_EVENT_BRIDGE_UI_OUTPUT_LOW_WATERMARK,
         SessionEventBridge, SessionEventBridgeControl, SessionEventBridgeQueue,
         SessionEventBridgeSidebandProbe, SessionEventBridgeState, bridge_arm_sideband_probe,
@@ -1866,6 +1890,22 @@ mod tests {
     }
 
     #[test]
+    fn bridge_ui_queue_preserves_critical_controls_when_metadata_is_busy() {
+        let queue = SessionEventBridgeQueue::new();
+        for _ in 0..SESSION_EVENT_BRIDGE_UI_EVENT_LIMIT {
+            assert!(queue.push(SessionEvent::Notice {
+                session_id: "s1".into(),
+                notice: nyaterm_transport::session_notice::SessionNotice::TmuxControlUnconfirmed,
+            }));
+        }
+        assert!(queue.push(SessionEvent::Error {
+            session_id: "s1".into(),
+            message: "critical failure".into(),
+        }));
+        assert_eq!(queue.len(), SESSION_EVENT_BRIDGE_UI_EVENT_LIMIT + 1);
+    }
+
+    #[test]
     fn bridge_ui_queue_without_a_wake_still_queues() {
         let queue = SessionEventBridgeQueue::new();
         queue.arm_wake();
@@ -1927,26 +1967,65 @@ mod tests {
     }
 
     #[test]
+    fn bridge_ui_queue_zero_output_budget_does_not_emit_empty_output() {
+        let queue = SessionEventBridgeQueue::new();
+        queue.push(SessionEvent::Output {
+            session_id: "s1".to_string(),
+            data: b"preserve all bytes".to_vec(),
+        });
+        let drain = queue.drain_with_output_budget(8, 0);
+        assert!(drain.events.is_empty());
+        assert_eq!(queue.queued_output_bytes(), b"preserve all bytes".len());
+        let drain = queue.drain_with_output_budget(8, usize::MAX);
+        assert!(matches!(
+            drain.events.as_slice(),
+            [SessionEvent::Output { data, .. }] if data == b"preserve all bytes"
+        ));
+    }
+
+    #[test]
     fn bridge_pauses_source_drain_with_high_low_watermark_hysteresis() {
         assert!(bridge_should_pause_source_drain(
             SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_BACKPRESSURE,
+            0,
             0,
             false,
         ));
         assert!(bridge_should_pause_source_drain(
             SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_LOW_WATERMARK + 1,
             0,
+            0,
             true,
         ));
         assert!(!bridge_should_pause_source_drain(
             SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_LOW_WATERMARK,
             SESSION_EVENT_BRIDGE_UI_OUTPUT_LOW_WATERMARK,
+            0,
             true,
         ));
         assert!(bridge_should_pause_source_drain(
             0,
             SESSION_EVENT_BRIDGE_UI_OUTPUT_LIMIT,
+            0,
             false,
+        ));
+        assert!(bridge_should_pause_source_drain(
+            0,
+            0,
+            SESSION_EVENT_BRIDGE_UI_EVENT_LIMIT,
+            false,
+        ));
+        assert!(bridge_should_pause_source_drain(
+            0,
+            0,
+            SESSION_EVENT_BRIDGE_UI_EVENT_LOW_WATERMARK + 1,
+            true,
+        ));
+        assert!(!bridge_should_pause_source_drain(
+            0,
+            0,
+            SESSION_EVENT_BRIDGE_UI_EVENT_LOW_WATERMARK,
+            true,
         ));
     }
 

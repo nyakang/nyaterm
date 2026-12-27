@@ -160,7 +160,10 @@ fn large_preview_replacements_parse_asynchronously_and_notify_layout(cx: &mut Te
     cx.update(gpui_kit::init);
     let fixture = cx.new(|cx| PreviewFixture::new("old document", cx));
     cx.run_until_parked();
-    for bytes in [100_000, 1_000_000] {
+    // Keep the fixture large enough to exercise the asynchronous replacement
+    // path without turning the normal UI test suite into a full-size parser
+    // benchmark. The 1 MiB workload belongs in a dedicated benchmark.
+    for bytes in [100_000, 256_000] {
         let source = format!(
             "# Document {bytes}\n\n{}",
             "paragraph 中文\n\n".repeat(bytes / 18)

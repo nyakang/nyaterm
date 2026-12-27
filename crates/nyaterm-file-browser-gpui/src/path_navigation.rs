@@ -74,8 +74,13 @@ mod tests {
     use nyaterm_files::file_browser::FileBrowserBackendKind;
     use nyaterm_files::sftp::RemoteFilePath;
 
+    fn preload_catalog() {
+        nyaterm_i18n::preload().expect("catalog");
+    }
+
     #[test]
     fn absolute_breadcrumbs_stop_at_the_posix_root() {
+        preload_catalog();
         for kind in [FileBrowserBackendKind::Remote, FileBrowserBackendKind::Adb] {
             for (path, labels) in [
                 ("/", vec!["/"]),
@@ -100,6 +105,7 @@ mod tests {
 
     #[test]
     fn remote_breadcrumb_targets_preserve_raw_bytes_including_the_root() {
+        preload_catalog();
         let path = RemoteFilePath::from_raw("/data/�/work", b"/data/\xff/work");
         let segments = breadcrumbs(FileBrowserBackendKind::Remote, &path);
         let targets = segments
@@ -122,6 +128,7 @@ mod tests {
 
     #[test]
     fn relative_breadcrumbs_keep_the_current_directory_root() {
+        preload_catalog();
         let segments = breadcrumbs(
             FileBrowserBackendKind::Remote,
             &RemoteFilePath::new("work/src"),

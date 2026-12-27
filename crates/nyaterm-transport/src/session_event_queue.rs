@@ -9,6 +9,13 @@ pub(super) const SESSION_EVENT_QUEUE_OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
 pub(super) const SESSION_EVENT_QUEUE_OUTPUT_LOW_WATERMARK: usize =
     SESSION_EVENT_QUEUE_OUTPUT_LIMIT / 2;
 pub(super) const SESSION_EVENT_QUEUE_OUTPUT_EVENT_LIMIT: usize = 1024 * 1024;
+/// Control events do not contribute to the byte budget. Keep a separate hard
+/// cap so a stalled consumer cannot retain an unbounded stream of metadata.
+pub(super) const SESSION_EVENT_QUEUE_EVENT_LIMIT: usize = 8192;
+/// Session ids are usually UUIDs and can churn for the lifetime of the app.
+/// Keep enough tombstones to reject late producers without retaining every id
+/// ever closed by the transport manager.
+pub(super) const SESSION_EVENT_QUEUE_CANCELLED_SESSION_LIMIT: usize = 8192;
 
 #[derive(Clone)]
 pub(super) struct SessionEventQueue {
@@ -32,12 +39,14 @@ struct SessionEventQueueShared {
 #[derive(Default)]
 struct SessionEventQueueInner {
     events: VecDeque<SessionEvent>,
+    control_event_count: usize,
     queued_output_bytes: usize,
     peak_output_bytes: usize,
     output_backpressured: bool,
     producer_active: bool,
     closed: bool,
     cancelled_sessions: HashSet<String>,
+    cancelled_session_order: VecDeque<String>,
     consumers: HashMap<String, SessionEventConsumerId>,
     #[cfg(test)]
     waiting_output_producers: usize,
@@ -115,8 +124,9 @@ impl SessionEventQueue {
         if inner.closed {
             return;
         }
-        // At most one bounded diagnostic per failed cleanup operation. No user
-        // output is retained after cancellation.
+        // Cleanup can run immediately after its session is cancelled. Bypass
+        // `accepts` so the diagnostic remains visible to its dedicated cleanup
+        // consumer, while retaining a per-queue bound.
         if inner
             .events
             .iter()
@@ -126,8 +136,15 @@ impl SessionEventQueue {
         {
             return;
         }
-        inner.events.push_back(event);
+        if let Err(event) = push_control_event(&mut inner, event) {
+            // The 256-item cleanup cap keeps this exceptional path bounded
+            // even when actionable controls already fill the normal budget.
+            inner.control_event_count = inner.control_event_count.saturating_add(1);
+            inner.events.push_back(event);
+        }
+        drop(inner);
         self.shared.ready.notify_all();
+        self.shared.async_changed.notify_waiters();
     }
 
     pub(crate) fn push_mosh_frame(
@@ -162,21 +179,51 @@ impl SessionEventQueue {
                 self.shared.ready.notify_all();
                 return true;
             }
+            inner.output_backpressured = true;
+            inner.output_wait_started();
             let Ok(waited) = self.shared.output_space.wait(inner) else {
                 return false;
             };
+            let mut waited = waited;
+            waited.output_wait_finished();
             inner = waited;
         }
     }
 
-    pub(super) fn push(&self, event: SessionEvent) {
+    /// Try to append a presentation fence without waiting on a producer or
+    /// consumer. The bridge holds its transfer gate while placing a fence, and
+    /// blocking here would prevent the bridge worker from draining the queue
+    /// that can unblock the producer.
+    pub(super) fn try_push_output_boundary(&self, session_id: &str, token: &str) -> bool {
+        let Ok(mut inner) = self.shared.inner.lock() else {
+            return false;
+        };
+        if !inner.accepts(session_id) {
+            return false;
+        }
+        let event = SessionEvent::OutputBoundary {
+            session_id: session_id.to_owned(),
+            token: token.to_owned(),
+        };
+        if inner.producer_active {
+            return false;
+        }
+        if push_control_event(&mut inner, event).is_err() {
+            return false;
+        }
+        drop(inner);
+        self.shared.ready.notify_all();
+        self.shared.async_changed.notify_waiters();
+        true
+    }
+
+    pub(super) fn push(&self, event: SessionEvent) -> bool {
         if let SessionEvent::MoshFrame { session_id, frame } = event {
-            self.push_mosh_frame(session_id, frame);
-            return;
+            return self.push_mosh_frame(session_id, frame);
         }
         let session_id = event_session_id(&event).to_string();
         let Some(_producer_order) = self.begin_push(&session_id) else {
-            return;
+            return false;
         };
         match event {
             SessionEvent::Output { session_id, data } => {
@@ -185,20 +232,38 @@ impl SessionEventQueue {
                         continue;
                     }
                     if !self.push_output_chunk(session_id.clone(), chunk.to_vec()) {
-                        return;
+                        return false;
                     }
                 }
+                true
             }
             other => {
                 let Ok(mut inner) = self.shared.inner.lock() else {
-                    return;
+                    return false;
                 };
                 if !inner.accepts(&session_id) {
-                    return;
+                    return false;
                 }
-                inner.events.push_back(other);
-                drop(inner);
-                self.shared.ready.notify_all();
+                let mut event = other;
+                loop {
+                    if !inner.accepts(&session_id) {
+                        return false;
+                    }
+                    match push_control_event(&mut inner, event) {
+                        Ok(()) => {
+                            drop(inner);
+                            self.shared.ready.notify_all();
+                            return true;
+                        }
+                        Err(rejected) => {
+                            event = rejected;
+                            let Ok(waited) = self.shared.ready.wait(inner) else {
+                                return false;
+                            };
+                            inner = waited;
+                        }
+                    }
+                }
             }
         }
     }
@@ -231,6 +296,49 @@ impl SessionEventQueue {
             changed.await;
         };
         match event {
+            SessionEvent::MoshFrame { session_id, frame } => {
+                // Mosh frames carry the same untrusted byte payload as normal
+                // output. Keep them inside the byte budget even when they
+                // arrive through the asynchronous SSH receive task.
+                let bytes = frame.byte_len();
+                let mut frame = Some(frame);
+                loop {
+                    let changed = self.shared.async_changed.notified();
+                    tokio::pin!(changed);
+                    changed.as_mut().enable();
+                    let pushed = {
+                        let mut inner = self.shared.inner.lock().unwrap_or_else(|p| p.into_inner());
+                        if !inner.accepts(&session_id) {
+                            return;
+                        }
+                        if inner.queued_output_bytes == 0
+                            || (!inner.output_backpressured
+                                && inner.queued_output_bytes.saturating_add(bytes)
+                                    <= SESSION_EVENT_QUEUE_OUTPUT_LIMIT)
+                        {
+                            inner.queued_output_bytes =
+                                inner.queued_output_bytes.saturating_add(bytes);
+                            inner.peak_output_bytes =
+                                inner.peak_output_bytes.max(inner.queued_output_bytes);
+                            inner.output_backpressured =
+                                inner.queued_output_bytes >= SESSION_EVENT_QUEUE_OUTPUT_LIMIT;
+                            inner.events.push_back(SessionEvent::MoshFrame {
+                                session_id: session_id.clone(),
+                                frame: frame.take().expect("Mosh frame must be pending"),
+                            });
+                            true
+                        } else {
+                            inner.output_backpressured = true;
+                            false
+                        }
+                    };
+                    if pushed {
+                        self.shared.ready.notify_all();
+                        break;
+                    }
+                    changed.await;
+                }
+            }
             SessionEvent::Output { session_id, data } => {
                 for chunk in data.chunks(SESSION_EVENT_QUEUE_OUTPUT_EVENT_LIMIT) {
                     if chunk.is_empty() {
@@ -273,12 +381,38 @@ impl SessionEventQueue {
                 }
             }
             other => {
-                let mut inner = self.shared.inner.lock().unwrap_or_else(|p| p.into_inner());
-                if inner.accepts(&session_id) {
-                    inner.events.push_back(other);
+                let mut pending = Some(other);
+                loop {
+                    // Register before checking the queue predicate. A drain or
+                    // cancellation may notify immediately after releasing the
+                    // mutex, and registering afterwards would lose that wakeup
+                    // while this producer still owns `producer_active`.
+                    let changed = self.shared.async_changed.notified();
+                    tokio::pin!(changed);
+                    changed.as_mut().enable();
+                    let should_wait = {
+                        let mut inner = self.shared.inner.lock().unwrap_or_else(|p| p.into_inner());
+                        if !inner.accepts(&session_id) {
+                            return;
+                        }
+                        let event = pending.take().expect("pending control event");
+                        match push_control_event(&mut inner, event) {
+                            Ok(()) => {
+                                drop(inner);
+                                self.shared.ready.notify_all();
+                                false
+                            }
+                            Err(rejected) => {
+                                pending = Some(rejected);
+                                true
+                            }
+                        }
+                    };
+                    if !should_wait {
+                        break;
+                    }
+                    changed.await;
                 }
-                drop(inner);
-                self.shared.ready.notify_all();
             }
         }
     }
@@ -319,20 +453,25 @@ impl SessionEventQueue {
             if !inner.accepts(session_id) || cancelled.load(Ordering::Acquire) {
                 return false;
             }
-            if !inner.producer_active {
-                inner.events.push_back(SessionEvent::OutputBoundary {
-                    session_id: session_id.to_owned(),
-                    token: token.to_owned(),
-                });
+            if !inner.producer_active
+                && let Ok(()) = push_control_event(
+                    &mut inner,
+                    SessionEvent::OutputBoundary {
+                        session_id: session_id.to_owned(),
+                        token: token.to_owned(),
+                    },
+                )
+            {
                 drop(inner);
                 self.shared.ready.notify_all();
                 return true;
             }
-            let Ok((waited, _)) = self
-                .shared
-                .producer_order
-                .wait_timeout(inner, Duration::from_millis(10))
-            else {
+            let condition = if inner.producer_active {
+                &self.shared.producer_order
+            } else {
+                &self.shared.ready
+            };
+            let Ok((waited, _)) = condition.wait_timeout(inner, Duration::from_millis(10)) else {
                 return false;
             };
             inner = waited;
@@ -377,7 +516,18 @@ impl SessionEventQueue {
         let Ok(mut inner) = self.shared.inner.lock() else {
             return;
         };
-        inner.cancelled_sessions.insert(session_id.to_string());
+        if inner.cancelled_sessions.insert(session_id.to_string()) {
+            inner
+                .cancelled_session_order
+                .push_back(session_id.to_string());
+            while inner.cancelled_session_order.len() > SESSION_EVENT_QUEUE_CANCELLED_SESSION_LIMIT
+            {
+                let Some(expired) = inner.cancelled_session_order.pop_front() else {
+                    break;
+                };
+                inner.cancelled_sessions.remove(&expired);
+            }
+        }
         inner.consumers.remove(session_id);
         let removed_output_bytes = inner
             .events
@@ -400,6 +550,7 @@ impl SessionEventQueue {
         inner.queued_output_bytes = inner
             .queued_output_bytes
             .saturating_sub(removed_output_bytes);
+        inner.recompute_control_event_count();
         inner.resume_output_if_below_low_watermark();
         drop(inner);
         self.shared.producer_order.notify_all();
@@ -422,6 +573,11 @@ impl SessionEventQueue {
             return;
         };
         let resumed = inner.cancelled_sessions.remove(session_id);
+        if resumed {
+            inner
+                .cancelled_session_order
+                .retain(|existing| existing != session_id);
+        }
         drop(inner);
         if resumed {
             self.shared.producer_order.notify_all();
@@ -479,6 +635,8 @@ impl SessionEventQueue {
         let drain = inner.drain(max_events, max_output_bytes);
         let resumed = inner.resume_output_if_below_low_watermark();
         drop(inner);
+        self.shared.ready.notify_all();
+        self.shared.async_changed.notify_waiters();
         if resumed {
             self.shared.output_space.notify_all();
             self.shared.async_changed.notify_waiters();
@@ -522,6 +680,8 @@ impl SessionEventQueue {
         let drain = inner.drain(max_events, max_output_bytes);
         let resumed = inner.resume_output_if_below_low_watermark();
         drop(inner);
+        self.shared.ready.notify_all();
+        self.shared.async_changed.notify_waiters();
         if resumed {
             self.shared.output_space.notify_all();
             self.shared.async_changed.notify_waiters();
@@ -545,6 +705,8 @@ impl SessionEventQueue {
         let drain = inner.drain_for_consumer(consumer_id, max_events, max_output_bytes);
         let resumed = inner.resume_output_if_below_low_watermark();
         drop(inner);
+        self.shared.ready.notify_all();
+        self.shared.async_changed.notify_waiters();
         if resumed {
             self.shared.output_space.notify_all();
             self.shared.async_changed.notify_waiters();
@@ -642,6 +804,14 @@ impl SessionEventQueue {
 }
 
 impl SessionEventQueueInner {
+    fn recompute_control_event_count(&mut self) {
+        self.control_event_count = self
+            .events
+            .iter()
+            .filter(|event| session_event_is_control(event))
+            .count();
+    }
+
     fn event_belongs_to_consumer(
         &self,
         event: &SessionEvent,
@@ -777,6 +947,7 @@ impl SessionEventQueueInner {
             }
             events.push(event);
         }
+        self.recompute_control_event_count();
         stats.queued_events = self.events.len();
         stats.queued_output_bytes = self.queued_output_bytes;
         SessionDrain { events, stats }
@@ -859,6 +1030,7 @@ impl SessionEventQueueInner {
             }
             events.push(event);
         }
+        self.recompute_control_event_count();
         stats.queued_events = self
             .events
             .iter()
@@ -875,6 +1047,63 @@ impl SessionEventQueueInner {
             })
             .sum();
         SessionDrain { events, stats }
+    }
+}
+
+fn push_control_event(
+    inner: &mut SessionEventQueueInner,
+    event: SessionEvent,
+) -> Result<(), SessionEvent> {
+    if inner.control_event_count >= SESSION_EVENT_QUEUE_EVENT_LIMIT {
+        if let Some(index) = inner
+            .events
+            .iter()
+            .position(|queued| session_event_can_coalesce(queued, &event))
+        {
+            // Cwd and tmux state are snapshots. Remove the older snapshot and
+            // append the latest one so it remains ordered after actionable
+            // controls that arrived in between.
+            inner.events.remove(index);
+            inner.control_event_count = inner.control_event_count.saturating_sub(1);
+        } else {
+            return Err(event);
+        }
+    }
+    inner.control_event_count = inner.control_event_count.saturating_add(1);
+    inner.events.push_back(event);
+    Ok(())
+}
+
+fn session_event_is_control(event: &SessionEvent) -> bool {
+    !matches!(
+        event,
+        SessionEvent::Output { .. } | SessionEvent::MoshFrame { .. }
+    )
+}
+
+fn session_event_can_coalesce(queued: &SessionEvent, incoming: &SessionEvent) -> bool {
+    match (queued, incoming) {
+        (
+            SessionEvent::CwdChanged {
+                session_id: queued_session,
+                ..
+            },
+            SessionEvent::CwdChanged {
+                session_id: incoming_session,
+                ..
+            },
+        )
+        | (
+            SessionEvent::TmuxState {
+                session_id: queued_session,
+                ..
+            },
+            SessionEvent::TmuxState {
+                session_id: incoming_session,
+                ..
+            },
+        ) => queued_session == incoming_session,
+        _ => false,
     }
 }
 
@@ -911,6 +1140,7 @@ fn mosh_frame_exceeds_budget(
 #[cfg(test)]
 mod encoding_boundary_tests {
     use super::SessionEventQueue;
+    use crate::SessionEvent;
     use std::sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -970,6 +1200,61 @@ mod encoding_boundary_tests {
         worker.join().unwrap();
         assert!(!completed.expect("cancellation must not wait for source drain"));
         assert!(queue.drain(10).events.is_empty());
+    }
+
+    #[test]
+    fn try_output_boundary_fails_fast_behind_an_active_producer() {
+        let queue = SessionEventQueue::new();
+        let producer = queue.begin_push("terminal").unwrap();
+        assert!(!queue.try_push_output_boundary("terminal", "execution:test"));
+        drop(producer);
+        assert!(queue.try_push_output_boundary("terminal", "execution:test"));
+        assert!(matches!(
+            queue.drain(10).events.as_slice(),
+            [SessionEvent::OutputBoundary { token, .. }] if token == "execution:test"
+        ));
+    }
+
+    #[test]
+    fn cancelled_session_tombstones_are_bounded() {
+        let queue = SessionEventQueue::new();
+        for index in 0..=super::SESSION_EVENT_QUEUE_CANCELLED_SESSION_LIMIT {
+            queue.cancel_session(&format!("session-{index}"));
+        }
+        assert!(!queue.session_cancelled("session-0"));
+        assert!(queue.session_cancelled(&format!(
+            "session-{}",
+            super::SESSION_EVENT_QUEUE_CANCELLED_SESSION_LIMIT
+        )));
+    }
+
+    #[test]
+    fn full_control_queue_waits_for_critical_command_event_instead_of_dropping_it() {
+        let queue = SessionEventQueue::new();
+        for index in 0..super::SESSION_EVENT_QUEUE_EVENT_LIMIT {
+            assert!(queue.push(SessionEvent::CwdChanged {
+                session_id: format!("session-{index}"),
+                cwd: "/tmp".into(),
+            }));
+        }
+        let producer_queue = queue.clone();
+        let producer = std::thread::spawn(move || {
+            producer_queue.push(SessionEvent::CommandAccepted {
+                session_id: "critical".into(),
+                command: "echo preserved".into(),
+            })
+        });
+        // The producer waits while all slots contain distinct snapshots.
+        let first = queue.drain(1);
+        assert_eq!(first.events.len(), 1);
+        assert!(producer.join().expect("producer must complete"));
+        let events = queue
+            .drain(super::SESSION_EVENT_QUEUE_EVENT_LIMIT + 1)
+            .events;
+        assert!(events.iter().any(|event| matches!(
+            event,
+            SessionEvent::CommandAccepted { session_id, .. } if session_id == "critical"
+        )));
     }
 }
 
@@ -1064,5 +1349,26 @@ mod mosh_tests {
         let drained = queue.drain(10);
         assert!(drained.events.is_empty());
         assert_eq!(drained.stats.queued_output_bytes, 0);
+    }
+
+    #[test]
+    fn draining_mosh_output_wakes_a_backpressured_producer() {
+        let queue = SessionEventQueue::new();
+        queue.push(frame(1, super::SESSION_EVENT_QUEUE_OUTPUT_LIMIT));
+        let producer = queue.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            producer.push(frame(2, 1));
+            tx.send(()).unwrap();
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(20))
+                .is_err()
+        );
+        let drained = queue.drain(1);
+        assert_eq!(drained.events.len(), 1);
+        rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+        worker.join().unwrap();
+        assert_eq!(queue.drain(10).events.len(), 1);
     }
 }

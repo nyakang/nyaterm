@@ -375,6 +375,8 @@ impl NyaTermApp {
             {
                 // FTP view sessions own no SessionManager channel.
                 Ok(())
+            } else if crate::models::is_playback_session_id(close_id) {
+                Ok(())
             } else {
                 self.session
                     .manager()

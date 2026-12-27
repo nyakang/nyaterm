@@ -71,11 +71,8 @@ impl NyaTermApp {
             mode_label,
             selected_model_id,
             model_label,
-            execution_mode: self
-                .ai
-                .settings_config()
-                .agent_command_execution_mode
-                .clone(),
+            execution_mode: self.ai.command_execution_mode(),
+            profile_policy: self.ai.profile_policy(),
         }
     }
 
@@ -105,6 +102,9 @@ impl NyaTermApp {
 
     pub(in crate::features) fn flush_ai_panel_snapshot(&mut self, cx: &mut Context<Self>) {
         self.ai.clear_panel_refresh_request();
+        if self.panel_is_rendered(crate::models::NavItem::AiAssistant) {
+            self.ensure_codex_models(false, cx);
+        }
         let snapshot = self.build_ai_panel_snapshot(cx);
         let panel = self.ai_panel.clone();
         let pending_changed =
@@ -316,6 +316,7 @@ impl NyaTermApp {
             native_run,
             native_approvals,
             acp_approvals: self.ai.acp_approval_views().into(),
+            acp_questions: self.ai.acp_question_view(),
             native_questionnaire,
             ui_font_family: if self.settings.summary().ui_font_family.trim().is_empty() {
                 crate::features::shell::gpui_ui_font_fallback().into()
@@ -347,6 +348,7 @@ impl NyaTermApp {
                 .collect(),
             agent_label: display_name(self.ai.settings_config(), &self.ai.chat_agent_kind()),
             external_agent,
+            codex: self.ai.codex_controls(),
             external_model_label: model_label_for_agent(
                 self.ai.settings_config(),
                 &self.ai.chat_agent_kind(),
@@ -469,11 +471,9 @@ impl NyaTermApp {
             history_error: self.ai.history_error().map(str::to_string),
             history_actions_disabled: self.ai.history_actions_are_disabled(),
             execution_menu_open: self.ai.panel_execution_menu_is_open(),
-            command_execution_mode: self
-                .ai
-                .settings_config()
-                .agent_command_execution_mode
-                .clone(),
+            command_execution_mode: self.ai.command_execution_mode(),
+            profile_policy: self.ai.profile_policy(),
+            permission_edit: self.ai.permission_edit().cloned(),
             background_execution_enabled: self
                 .ai
                 .settings_config()
