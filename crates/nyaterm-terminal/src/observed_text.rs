@@ -1,22 +1,12 @@
 //! Incremental visible text extraction for output observers, independent of snapshots.
 use alacritty_terminal::vte::{Parser, Perform};
 
+#[derive(Default)]
 pub struct ObservedText {
     parser: Parser,
-    /// Whether the parser is between sequences, so plain text can be handed
-    /// through as a whole instead of being parsed character by character.
-    /// A chunk carrying an escape byte may leave a sequence open, and the next
-    /// chunk then has to go through the parser again to be sure.
-    between_sequences: bool,
-}
-
-impl Default for ObservedText {
-    fn default() -> Self {
-        Self {
-            parser: Parser::default(),
-            between_sequences: true,
-        }
-    }
+    /// Mirror the VTE parser's control-sequence state so a plain chunk is only
+    /// bypassed while the parser is actually in ground state.
+    stream: crate::plain_text::PlainTextStream,
 }
 
 impl ObservedText {
@@ -36,8 +26,7 @@ impl ObservedText {
                 }
             }
         }
-        let plain = is_plain_text(text);
-        if plain && self.between_sequences {
+        if is_plain_text(text) && self.stream.is_ground() {
             // Nothing in a plain chunk can move the parser: every byte is
             // printed as-is, so one callback replaces one per character.
             if !text.is_empty() {
@@ -46,7 +35,7 @@ impl ObservedText {
             return;
         }
         self.parser.advance(&mut Sink(&mut output), text.as_bytes());
-        self.between_sequences = plain;
+        self.stream.advance(text.as_bytes());
     }
 }
 
@@ -59,9 +48,9 @@ fn is_plain_text(text: &str) -> bool {
     const ONES: u64 = 0x0101_0101_0101_0101;
     const HIGH: u64 = 0x8080_8080_8080_8080;
     let bytes = text.as_bytes();
-    let mut chunks = bytes.chunks_exact(8);
-    for chunk in &mut chunks {
-        let word = u64::from_le_bytes(chunk.try_into().expect("eight byte chunk"));
+    let (chunks, remainder) = bytes.as_chunks::<8>();
+    for chunk in chunks {
+        let word = u64::from_le_bytes(*chunk);
         // Any byte with the high bit set is non-ASCII.
         if word & HIGH != 0 {
             return false;
@@ -74,8 +63,7 @@ fn is_plain_text(text: &str) -> bool {
             }
         }
     }
-    chunks
-        .remainder()
+    remainder
         .iter()
         .all(|byte| matches!(byte, 0x20..=0x7e | b'\t' | b'\n' | b'\r'))
 }
@@ -124,5 +112,22 @@ mod tests {
             parser.feed(part, |text| visible.push_str(text));
         }
         assert_eq!(visible, "one\r\ntwo\r\nthree");
+    }
+
+    #[test]
+    fn plain_chunks_inside_control_sequences_stay_hidden() {
+        let mut parser = ObservedText::default();
+        let mut visible = String::new();
+        for part in ["\x1b]0;hidden", "payload", "leak", "\x07visible"] {
+            parser.feed(part, |text| visible.push_str(text));
+        }
+        assert_eq!(visible, "visible");
+
+        let mut parser = ObservedText::default();
+        visible.clear();
+        for part in ["\x1b[3", "1", "2", "mvisible"] {
+            parser.feed(part, |text| visible.push_str(text));
+        }
+        assert_eq!(visible, "visible");
     }
 }

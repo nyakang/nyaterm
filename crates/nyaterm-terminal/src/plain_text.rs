@@ -110,7 +110,7 @@ impl PlainTextStream {
             CsiEntry => match byte {
                 0x00..=0x17 | 0x19 | 0x1C..=0x1F => CsiEntry,
                 0x20..=0x2F => CsiIntermediate,
-                0x30..=0x3B | 0x3C..=0x3F => CsiParam,
+                0x30..=0x3F => CsiParam,
                 0x40..=0x7E => Ground,
                 0x18 | 0x1A => Ground,
                 0x1B => Escape,

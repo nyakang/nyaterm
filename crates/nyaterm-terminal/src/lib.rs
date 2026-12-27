@@ -842,43 +842,49 @@ impl ScreenLineState {
         self.flood_metadata.len()
     }
 
+    #[inline]
+    fn metadata_revision(metadata: &LineMetadata) -> u64 {
+        metadata.revision.unwrap_or(0)
+    }
+
+    fn clear_metadata(&mut self) {
+        self.metadata.clear();
+        self.flood_metadata.clear();
+    }
+
     /// Fold every flood lane entry into the metadata tree.
     fn drain_flood_metadata(&mut self) {
         if self.flood_metadata.is_empty() {
             return;
         }
         for (line, metadata) in std::mem::take(&mut self.flood_metadata) {
-            self.metadata.entry(line).or_insert(metadata);
+            let replace = self.metadata.get(&line).is_none_or(|current| {
+                Self::metadata_revision(&metadata) > Self::metadata_revision(current)
+            });
+            if replace {
+                self.metadata.insert(line, metadata);
+            }
         }
     }
 
     /// Mutable metadata for one logical line, promoting a flood lane entry into
     /// the tree so later readers keep the values it already carried.
     fn metadata_entry(&mut self, logical_line: i64) -> &mut LineMetadata {
-        if self.metadata.contains_key(&logical_line) {
-            // Drop the lane duplicate so the tree stays the single authority.
-            if let Ok(index) = self
-                .flood_metadata
-                .binary_search_by_key(&logical_line, |(line, _)| *line)
-            {
-                self.flood_metadata.remove(index);
-            }
-            return self.metadata.entry(logical_line).or_default();
-        }
-        let promoted = self
+        let lane = self
             .flood_metadata
             .binary_search_by_key(&logical_line, |(line, _)| *line)
             .ok()
             .and_then(|index| self.flood_metadata.remove(index))
             .map(|(_, metadata)| metadata);
-        match promoted {
-            Some(metadata) => self
-                .metadata
-                .entry(logical_line)
-                .insert_entry(metadata)
-                .into_mut(),
-            None => self.metadata.entry(logical_line).or_default(),
+        if let Some(metadata) = lane {
+            let replace = self.metadata.get(&logical_line).is_none_or(|current| {
+                Self::metadata_revision(&metadata) > Self::metadata_revision(current)
+            });
+            if replace {
+                self.metadata.insert(logical_line, metadata);
+            }
         }
+        self.metadata.entry(logical_line).or_default()
     }
 
     fn retain_physical_range(&mut self, topmost: Line, bottommost: Line) -> usize {
@@ -893,7 +899,10 @@ impl ScreenLineState {
             // inference; release its zeroizing submission buffer immediately.
             self.inference = None;
         }
-        let before = self.metadata.len().saturating_add(self.flood_metadata_len());
+        let before = self
+            .metadata
+            .len()
+            .saturating_add(self.flood_metadata_len());
         let mut retained = self.metadata.split_off(&first);
         if let Some(after_last) = last.checked_add(1) {
             let _ = retained.split_off(&after_last);
@@ -939,7 +948,11 @@ impl ScreenLineState {
                 self.active_input_end = None;
             }
         }
-        before.saturating_sub(self.metadata.len().saturating_add(self.flood_metadata_len()))
+        before.saturating_sub(
+            self.metadata
+                .len()
+                .saturating_add(self.flood_metadata_len()),
+        )
     }
 
     fn shell_input_kind(&self, logical_line: Option<i64>) -> Option<ShellInputLineKind> {
@@ -951,8 +964,8 @@ impl ScreenLineState {
         {
             return Some(ShellInputLineKind::Active);
         }
-        self.metadata
-            .get(&logical_line)
+        self.metadata_view(logical_line)
+            .as_ref()
             .is_some_and(|metadata| metadata.shell_input)
             .then_some(ShellInputLineKind::Submitted)
     }
@@ -997,6 +1010,10 @@ pub struct TerminalCore {
     logical_line_index: logical_lines::LogicalLineIndexCache,
     rows: usize,
     cols: usize,
+    /// User-requested scrollback rows before applying the width-dependent
+    /// memory budget. Keep this separate so narrowing a previously wide
+    /// terminal can restore the requested history capacity.
+    scrollback_requested_limit: usize,
     scrollback_limit: usize,
     /// Host cell pixel size used for CSI 14/16 size replies.
     cell_width_px: u16,
@@ -1145,12 +1162,15 @@ impl TerminalCore {
         Self::new_with_config(cols, rows, config)
     }
 
-    fn new_with_config(cols: u16, rows: u16, config: Config) -> Self {
+    fn new_with_config(cols: u16, rows: u16, mut config: Config) -> Self {
         let cols = usize::from(cols).max(1);
         let rows = usize::from(rows).max(1);
+        let scrollback_requested_limit = config.scrolling_history;
         let proxy = NyaTermEventProxy::default();
         let size = TermSize { cols, rows };
-        let scrollback_limit = config.scrolling_history;
+        let scrollback_limit =
+            Self::scrollback_rows_for_budget_for_columns(cols, config.scrolling_history);
+        config.scrolling_history = scrollback_limit;
         let mut term = Term::new(config.clone(), &size, proxy.clone());
         term.set_presentation_tracking(true);
         let primary_lines = ScreenLineState {
@@ -1197,6 +1217,7 @@ impl TerminalCore {
             logical_line_index: logical_lines::LogicalLineIndexCache::default(),
             rows,
             cols,
+            scrollback_requested_limit,
             scrollback_limit,
             cell_width_px: 9,
             cell_height_px: 18,
@@ -1389,6 +1410,18 @@ impl TerminalCore {
             }
         }
         self.term.resize(size);
+        if cols_changed {
+            let limit = Self::scrollback_rows_for_budget_for_columns(
+                self.cols,
+                self.scrollback_requested_limit,
+            );
+            if limit != self.scrollback_limit {
+                self.scrollback_limit = limit;
+                self.term_config.scrolling_history = limit;
+                self.term.set_options(self.term_config.clone());
+                let _ = self.proxy.drain();
+            }
+        }
         // A reflow or row-count change moves rows and marks everything damaged,
         // which looks exactly like a flood chunk but must keep the timestamps
         // rows already carry.
@@ -1416,8 +1449,8 @@ impl TerminalCore {
             self.alternate_lines.logical_origin -= shift;
         }
         if self.cols != old_cols {
-            self.primary_lines.metadata.clear();
-            self.alternate_lines.metadata.clear();
+            self.primary_lines.clear_metadata();
+            self.alternate_lines.clear_metadata();
             // Width reflow rewrites grid coordinates (reflow scrolling does
             // not advance the scroll epoch), so the wrap index and numbering
             // origin must be rebuilt from scratch. Numbering continuity is
@@ -1569,20 +1602,23 @@ impl TerminalCore {
     pub(crate) const SCROLLBACK_MEMORY_BUDGET: usize = 256 * 1024 * 1024;
 
     /// Retained rows allowed by [`Self::SCROLLBACK_MEMORY_BUDGET`] for the current width.
-    fn scrollback_rows_for_budget(&self, requested: usize) -> usize {
-        let row_cost = self
-            .term
-            .columns()
-            .saturating_mul(std::mem::size_of::<alacritty_terminal::term::cell::Cell>());
+    fn scrollback_rows_for_budget_for_columns(columns: usize, requested: usize) -> usize {
+        let row_cost =
+            columns.saturating_mul(std::mem::size_of::<alacritty_terminal::term::cell::Cell>());
         if row_cost == 0 {
             return requested;
         }
 
-        let budget_rows = (Self::SCROLLBACK_MEMORY_BUDGET / row_cost).max(1_000);
+        let budget_rows = Self::SCROLLBACK_MEMORY_BUDGET / row_cost;
         requested.min(budget_rows)
     }
 
+    fn scrollback_rows_for_budget(&self, requested: usize) -> usize {
+        Self::scrollback_rows_for_budget_for_columns(self.term.columns(), requested)
+    }
+
     pub fn set_scrollback_limit(&mut self, limit: usize) {
+        self.scrollback_requested_limit = limit;
         let limit = self.scrollback_rows_for_budget(limit);
         if self.scrollback_limit == limit {
             return;
@@ -1838,7 +1874,7 @@ impl TerminalCore {
         let cols = self.cols as u16;
         let rows = self.rows as u16;
         let mut config = self.term_config.clone();
-        config.scrolling_history = self.scrollback_limit;
+        config.scrolling_history = self.scrollback_requested_limit;
         let session_encoding = self.session_encoding.clone();
         let cell_metrics = (self.cell_width_px, self.cell_height_px);
         let logical_line_snapshots = self.logical_line_snapshots;
@@ -1856,6 +1892,7 @@ impl TerminalCore {
     pub fn clear_except_input(&mut self) {
         self.suspend_local_progress();
         self.cancel_command_inference();
+        self.active_line_state_mut().drain_flood_metadata();
         self.active_line_state_mut().command_blocks = Default::default();
         self.collapsed_commands.clear();
         self.active_line_state_mut().command_navigation = Default::default();
@@ -2922,7 +2959,6 @@ impl TerminalCore {
         let last_col = Column(self.term.columns() - 1);
         let log_snapshots = self.logical_line_snapshots;
         let alternate = self.alternate_screen();
-        let grid = self.term.grid();
         let state = if alternate {
             &mut self.alternate_lines
         } else {
@@ -2930,6 +2966,18 @@ impl TerminalCore {
         };
         let next_revision = &mut self.next_line_revision;
         let origin = state.logical_origin;
+        let first_logical = i64::from(start).saturating_add(origin);
+        if state
+            .flood_metadata
+            .back()
+            .is_some_and(|(line, _)| *line >= first_logical)
+        {
+            // A range that overlaps or precedes the lane must be folded before
+            // stamping. This keeps the lane sorted and prevents an older lane
+            // entry from shadowing a newer tree update.
+            state.drain_flood_metadata();
+        }
+        let grid = self.term.grid();
         for line_index in start..end {
             let line = Line(line_index);
             let logical_line = i64::from(line_index).saturating_add(origin);
@@ -3171,8 +3219,8 @@ impl TerminalCore {
             self.primary_lines.command_blocks = Default::default();
             self.alternate_lines.command_blocks = Default::default();
             self.collapsed_commands.clear();
-            self.primary_lines.metadata.clear();
-            self.alternate_lines.metadata.clear();
+            self.primary_lines.clear_metadata();
+            self.alternate_lines.clear_metadata();
             self.primary_lines.line_numbers = Default::default();
             self.alternate_lines.line_numbers = Default::default();
             self.primary_lines.clear_line_origin = None;
@@ -3235,7 +3283,7 @@ impl TerminalCore {
             state.clear_line_origin = None;
             state.last_cursor_line = None;
             state.reflow_number_anchor = None;
-            state.metadata.clear();
+            state.clear_metadata();
             state.command_blocks = Default::default();
             state.inference = None;
             state.line_numbers = Default::default();
@@ -3358,7 +3406,7 @@ impl TerminalCore {
                 metadata.input_end_col = Some(point.column.0);
                 let state = self.active_line_state_mut();
                 if let Some(prompt) = state.pending_command_prompt.take() {
-                    state.metadata.entry(prompt).or_default().command_anchor = true;
+                    state.metadata_entry(prompt).command_anchor = true;
                 }
                 let start = self.active_line_state().active_input_start;
                 let end = if point.column.0 == 0 {
@@ -3380,7 +3428,7 @@ impl TerminalCore {
                 // prompt belonged to a completed command, rather than the next.
                 let state = self.active_line_state_mut();
                 if let Some(prompt) = state.pending_command_prompt.take() {
-                    state.metadata.entry(prompt).or_default().command_anchor = true;
+                    state.metadata_entry(prompt).command_anchor = true;
                 }
                 if let Some(start) = self.active_line_state().active_input_start {
                     let end = logical_line.saturating_sub(1);
@@ -3478,7 +3526,7 @@ impl TerminalCore {
         }
         let state = self.active_line_state_mut();
         for logical_line in start..=end {
-            state.metadata.entry(logical_line).or_default().shell_input = true;
+            state.metadata_entry(logical_line).shell_input = true;
         }
     }
 }
@@ -3589,7 +3637,9 @@ fn snapshot_window_from_term(
         let display_line_number =
             line_id.and_then(|id| line_state.line_numbers.number(id.logical_line));
         let shell_input = line_state.shell_input_kind(line_id.map(|id| id.logical_line));
-        let inferred_input = metadata.as_ref().is_some_and(|metadata| metadata.inferred_input);
+        let inferred_input = metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.inferred_input);
         let shell_input_columns = shell_input.and_then(|kind| {
             if kind == ShellInputLineKind::Active
                 && !active_input_highlight_end

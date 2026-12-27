@@ -591,17 +591,33 @@ impl NyaTermApp {
         {
             handoff_sessions.push(active_session_id);
         }
+        let mut handoff_event_budget = drain_budget
+            .max_events
+            .saturating_sub(drained_events.saturating_add(bridge_drained_ui_events));
+        let mut handoff_output_budget = drain_budget
+            .max_output_bytes
+            .saturating_sub(processed_output_bytes);
         for session_id in handoff_sessions {
-            if self.session.encoding_change_is_pending(&session_id)
+            if handoff_event_budget == 0
+                || handoff_output_budget == 0
+                || self.session.pending_events_contain_session(&session_id)
+                || self.session.encoding_change_is_pending(&session_id)
                 || self.session_has_active_ai_capture(&session_id)
                 || !self.session_sideband_detectors_idle(&session_id)
             {
                 continue;
             }
-            let handoff_outputs = self
-                .session
-                .take_event_bridge_ui_handoff_for_direct(&session_id);
+            let handoff_outputs = self.session.take_event_bridge_ui_handoff_for_direct(
+                &session_id,
+                handoff_event_budget,
+                handoff_output_budget,
+            );
+            if handoff_outputs.is_empty() {
+                continue;
+            }
             for data in handoff_outputs {
+                handoff_event_budget = handoff_event_budget.saturating_sub(1);
+                handoff_output_budget = handoff_output_budget.saturating_sub(data.len());
                 output_event_count += 1;
                 processed_output_bytes = processed_output_bytes.saturating_add(data.len());
                 let mut chunk_timings = SessionEventDrainTimings::default();
@@ -621,8 +637,25 @@ impl NyaTermApp {
                     cx,
                 );
             }
-            self.flush_pending_session_frame_outputs(&mut pending_frame_outputs, &mut drain_timings);
+            self.flush_pending_session_frame_outputs(
+                &mut pending_frame_outputs,
+                &mut drain_timings,
+            );
+            // The fence is released only after the extracted bytes are in the
+            // frame queue. New bridge output remains queued behind the fence if
+            // it arrived while this batch was being submitted.
+            self.session
+                .release_event_bridge_ui_handoff_for_direct(&session_id);
             self.sync_session_event_bridge_session_policy(&session_id);
+            if session_event_drain_should_yield(
+                drain_started_at,
+                !self.session.pending_events_are_empty(),
+                transport_queued_events,
+                transport_queued_output_bytes,
+                drain_budget,
+            ) {
+                break;
+            }
         }
         self.session.complete_event_bridge_ui_drain();
 

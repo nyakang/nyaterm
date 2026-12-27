@@ -22,15 +22,15 @@ fn has_escape(data: &[u8]) -> bool {
     const ONES: u64 = 0x0101_0101_0101_0101;
     const HIGHS: u64 = 0x8080_8080_8080_8080;
     const ESCAPE: u64 = b'\x1b' as u64;
-    let mut chunks = data.chunks_exact(8);
-    for chunk in &mut chunks {
-        let word = u64::from_ne_bytes(chunk.try_into().expect("8-byte chunk"));
+    let (chunks, remainder) = data.as_chunks::<8>();
+    for chunk in chunks {
+        let word = u64::from_ne_bytes(*chunk);
         let hits = word ^ (ONES * ESCAPE);
         if (hits.wrapping_sub(ONES) & !hits & HIGHS) != 0 {
             return true;
         }
     }
-    chunks.remainder().contains(&b'\x1b')
+    remainder.contains(&b'\x1b')
 }
 
 impl FileContextFilter {
