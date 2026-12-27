@@ -648,29 +648,8 @@ impl MonitoringFeatureState {
         });
     }
 
-    pub(super) fn unique_default_dashboard_name(&self, base: &str) -> String {
-        let exists = |candidate: &str| {
-            self.document
-                .dashboards
-                .iter()
-                .any(|d| d.name.trim().eq_ignore_ascii_case(candidate))
-        };
-        if !exists(base) {
-            return base.to_string();
-        }
-        for index in 2..=999 {
-            let candidate = format!("{base} {index}");
-            if !exists(&candidate) {
-                return candidate;
-            }
-        }
-        format!("{base} {}", nyaterm_core::uuid())
-    }
-
-    pub(super) fn begin_new_with(
+    pub(super) fn begin_new(
         &mut self,
-        initial_name: String,
-        initial_targets: Vec<MonitoringDashboardTarget>,
         groups: &[Group],
         cx: &mut Context<crate::features::NyaTermApp>,
     ) {
@@ -678,12 +657,10 @@ impl MonitoringFeatureState {
         if let Some(current) = self.selected() {
             draft.layout = current.layout;
         }
-        draft.name = initial_name.clone();
-        draft.targets = initial_targets;
         self.name_validation_attempted = false;
         self.name_input.update(cx, |input, cx| {
             input.set_placeholder(t!("monitoring.dashboardNameInputPlaceholder"), cx);
-            input.set_content(&initial_name, cx);
+            input.set_content("", cx);
         });
         self.interval_input
             .update(cx, |input, cx| input.set_content("3", cx));
@@ -1306,14 +1283,6 @@ fn monitoring_target(
 }
 
 impl crate::features::NyaTermApp {
-    pub(super) fn ssh_connection_count(&self) -> usize {
-        self.connection_state
-            .connections()
-            .iter()
-            .filter(|conn| matches!(conn.config, ConnectionType::Ssh { .. }))
-            .count()
-    }
-
     pub(in crate::features) fn open_monitoring_target_terminal(
         &mut self,
         connection_id: &str,

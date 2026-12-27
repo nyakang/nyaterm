@@ -7,8 +7,7 @@ use gpui::{
     prelude::FluentBuilder as _, px, rgb, svg, uniform_list,
 };
 use nyaterm_core::{
-    ConnectionType, MonitoringDashboardTarget, SavedConnection, collect_descendant_group_ids,
-    is_ungrouped_connection,
+    ConnectionType, SavedConnection, collect_descendant_group_ids, is_ungrouped_connection,
 };
 use nyaterm_ui::icons::resolve_connection_icon;
 use nyaterm_ui::presentation::gpui_code_font_family;
@@ -49,6 +48,7 @@ enum HostSelectorRow {
     Host {
         connection: Box<SavedConnection>,
         checked: bool,
+        indented: bool,
     },
 }
 
@@ -65,29 +65,11 @@ fn editor_selected_fill(palette: ThemePalette) -> u32 {
 impl NyaTermApp {
     pub(in crate::features) fn open_new_monitoring_dashboard_dialog(
         &mut self,
-        preselect_all_ssh: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let groups = self.connection_state.groups().to_vec();
-        let initial_targets = if preselect_all_ssh {
-            self.connection_state
-                .connections()
-                .iter()
-                .filter(|conn| matches!(conn.config, ConnectionType::Ssh { .. }))
-                .map(|conn| MonitoringDashboardTarget::new(conn.id.clone(), conn.name.clone()))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let initial_name = if preselect_all_ssh {
-            self.monitoring
-                .unique_default_dashboard_name(&t!("monitoring.defaultAllHostsName"))
-        } else {
-            String::new()
-        };
-        self.monitoring
-            .begin_new_with(initial_name, initial_targets, &groups, cx);
+        self.monitoring.begin_new(&groups, cx);
         self.present_monitoring_editor_dialog(false, window, cx);
     }
 
@@ -501,44 +483,59 @@ impl NyaTermApp {
             }
         }
 
-        // Group matching SSH connections cleanly by their resolved group path.
-        let mut grouped: BTreeMap<(bool, String), Vec<&SavedConnection>> = BTreeMap::new();
-        for conn in &matching_connections {
-            let is_ungrouped = is_ungrouped_connection(conn, groups);
-            let label = connection_group_label(groups, conn.group_id.as_deref(), &ungrouped_label);
-            // Put named groups before "Ungrouped".
-            grouped.entry((is_ungrouped, label)).or_default().push(conn);
-        }
+        let has_group_filter = group_filter.is_some_and(|filter| !filter.is_empty());
+        if has_group_filter {
+            // When a specific group is selected in the filter dropdown, list its
+            // matching connections directly instead of wrapping them in another group row.
+            for conn in &matching_connections {
+                rows.push(HostSelectorRow::Host {
+                    connection: Box::new((*conn).clone()),
+                    checked: selected_ids.contains(conn.id.as_str()),
+                    indented: false,
+                });
+            }
+        } else {
+            // Group matching SSH connections cleanly by their resolved group path.
+            let mut grouped: BTreeMap<(bool, String), Vec<&SavedConnection>> = BTreeMap::new();
+            for conn in &matching_connections {
+                let is_ungrouped = is_ungrouped_connection(conn, groups);
+                let label =
+                    connection_group_label(groups, conn.group_id.as_deref(), &ungrouped_label);
+                // Put named groups before "Ungrouped".
+                grouped.entry((is_ungrouped, label)).or_default().push(conn);
+            }
 
-        for ((is_ungrouped, group_label), conns) in grouped {
-            let group_key = if is_ungrouped {
-                UNGROUPED_FILTER_VALUE.to_string()
-            } else {
-                format!("group:{group_label}")
-            };
-            let collapsed = self.monitoring.is_group_collapsed(&group_key);
-            let selected_in_group = conns
-                .iter()
-                .filter(|c| selected_ids.contains(c.id.as_str()))
-                .count();
-            let group_targets: Vec<(String, String)> = conns
-                .iter()
-                .map(|c| (c.id.clone(), c.name.clone()))
-                .collect();
-            rows.push(HostSelectorRow::GroupHeader {
-                group_key,
-                label: group_label,
-                total: conns.len(),
-                selected: selected_in_group,
-                collapsed,
-                targets: group_targets,
-            });
-            if !collapsed {
-                for conn in conns {
-                    rows.push(HostSelectorRow::Host {
-                        connection: Box::new((*conn).clone()),
-                        checked: selected_ids.contains(conn.id.as_str()),
-                    });
+            for ((is_ungrouped, group_label), conns) in grouped {
+                let group_key = if is_ungrouped {
+                    UNGROUPED_FILTER_VALUE.to_string()
+                } else {
+                    format!("group:{group_label}")
+                };
+                let collapsed = self.monitoring.is_group_collapsed(&group_key);
+                let selected_in_group = conns
+                    .iter()
+                    .filter(|c| selected_ids.contains(c.id.as_str()))
+                    .count();
+                let group_targets: Vec<(String, String)> = conns
+                    .iter()
+                    .map(|c| (c.id.clone(), c.name.clone()))
+                    .collect();
+                rows.push(HostSelectorRow::GroupHeader {
+                    group_key,
+                    label: group_label,
+                    total: conns.len(),
+                    selected: selected_in_group,
+                    collapsed,
+                    targets: group_targets,
+                });
+                if !collapsed {
+                    for conn in conns {
+                        rows.push(HostSelectorRow::Host {
+                            connection: Box::new((*conn).clone()),
+                            checked: selected_ids.contains(conn.id.as_str()),
+                            indented: true,
+                        });
+                    }
                 }
             }
         }
@@ -938,12 +935,6 @@ impl NyaTermApp {
                             ),
                     )
                     .child(
-                        svg()
-                            .path("icons/conn/folder.svg")
-                            .size(px(14.))
-                            .text_color(rgb(palette.primary)),
-                    )
-                    .child(
                         div()
                             .min_w_0()
                             .flex_1()
@@ -972,8 +963,10 @@ impl NyaTermApp {
             HostSelectorRow::Host {
                 connection,
                 checked,
+                indented,
             } => {
                 let checked = *checked;
+                let indented = *indented;
                 let row_id = connection.id.clone();
                 let row_name = connection.name.clone();
                 let box_id = connection.id.clone();
@@ -994,8 +987,8 @@ impl NyaTermApp {
                     )))
                     .h(px(EDITOR_HOST_ROW_HEIGHT))
                     .w_full()
-                    .pl_7()
-                    .pr_3()
+                    .when(indented, |el| el.pl_7().pr_3())
+                    .when(!indented, |el| el.px_3())
                     .border_b_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(if checked {
