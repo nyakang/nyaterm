@@ -7,6 +7,8 @@ use gpui::{
 use nyaterm_core::models::settings::action_layout::{ActionRegion, LayoutEdit};
 use std::rc::Rc;
 
+type LayoutEditHandler = Rc<dyn Fn(LayoutEdit, &mut Window, &mut App)>;
+
 #[derive(Clone)]
 pub struct LayoutRow {
     pub id: &'static str,
@@ -268,29 +270,33 @@ pub fn dual_layout_editor(
     labels: DualLayoutEditorLabels,
     on_edit: impl Fn(LayoutEdit, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let handler: Rc<dyn Fn(LayoutEdit, &mut Window, &mut App)> = Rc::new(on_edit);
+    let handler: LayoutEditHandler = Rc::new(on_edit);
     let reset = handler.clone();
     let header_list = layout_list(
-        scope,
-        palette,
+        LayoutListConfig {
+            scope,
+            palette,
+            region: ActionRegion::Header,
+            up_label: labels.up.clone(),
+            down_label: labels.down.clone(),
+            visibility_label: labels.visibility.clone(),
+            move_label: labels.move_to_toolbar.clone(),
+            handler: handler.clone(),
+        },
         header_rows,
-        ActionRegion::Header,
-        labels.up.clone(),
-        labels.down.clone(),
-        labels.visibility.clone(),
-        labels.move_to_toolbar.clone(),
-        handler.clone(),
     );
     let toolbar_list = layout_list(
-        scope,
-        palette,
+        LayoutListConfig {
+            scope,
+            palette,
+            region: ActionRegion::Toolbar,
+            up_label: labels.up.clone(),
+            down_label: labels.down.clone(),
+            visibility_label: labels.visibility.clone(),
+            move_label: labels.move_to_header.clone(),
+            handler: handler.clone(),
+        },
         toolbar_rows,
-        ActionRegion::Toolbar,
-        labels.up.clone(),
-        labels.down.clone(),
-        labels.visibility.clone(),
-        labels.move_to_header.clone(),
-        handler.clone(),
     );
     div()
         .flex()
@@ -354,17 +360,28 @@ pub fn dual_layout_editor(
         )
 }
 
-fn layout_list(
+struct LayoutListConfig {
     scope: &'static str,
     palette: ThemePalette,
-    rows: Vec<LayoutRow>,
     region: ActionRegion,
     up_label: SharedString,
     down_label: SharedString,
     visibility_label: SharedString,
     move_label: SharedString,
-    handler: Rc<dyn Fn(LayoutEdit, &mut Window, &mut App)>,
-) -> gpui::Div {
+    handler: LayoutEditHandler,
+}
+
+fn layout_list(config: LayoutListConfig, rows: Vec<LayoutRow>) -> gpui::Div {
+    let LayoutListConfig {
+        scope,
+        palette,
+        region,
+        up_label,
+        down_label,
+        visibility_label,
+        move_label,
+        handler,
+    } = config;
     let count = rows.len();
     let region_prefix = match region {
         ActionRegion::Header => "header-",

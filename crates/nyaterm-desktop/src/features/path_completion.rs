@@ -22,6 +22,9 @@ use std::time::{Duration, Instant};
 type Answer = Result<Arc<CompletionListing>, CompletionStatus>;
 type Pending = Shared<BoxFuture<'static, Answer>>;
 
+const COMPLETION_CACHE_MAX_ENTRIES: usize = 8;
+const COMPLETION_CACHE_MAX_BYTES: usize = 8 * 1024 * 1024;
+
 struct CacheEntry {
     path: RemoteFilePath,
     at: Instant,
@@ -75,13 +78,7 @@ impl CompletionWorker {
             listing.entries.push(entry.clone());
         }
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if listing.byte_size() <= 8 * 1024 * 1024 {
-            state.cache.push_front(CacheEntry {
-                path,
-                at: Instant::now(),
-                listing: Arc::new(listing),
-            });
-        }
+        insert_cache_entry(&mut state, path, Instant::now(), Arc::new(listing));
     }
 
     pub fn request(
@@ -211,32 +208,44 @@ impl Claim {
             && !self.control.is_cancelled()
             && let Ok(listing) = &result
         {
-            state
-                .cache
-                .retain(|e| e.path != self.path && e.at.elapsed() < Duration::from_secs(2));
-            if listing.byte_size() <= 8 * 1024 * 1024 {
-                state.cache.push_front(CacheEntry {
-                    path: self.path.clone(),
-                    at: self.listed_at.unwrap_or_else(Instant::now),
-                    listing: listing.clone(),
-                });
-                while state.cache.len() > 8
-                    || state
-                        .cache
-                        .iter()
-                        .map(|e| e.listing.byte_size())
-                        .sum::<usize>()
-                        > 8 * 1024 * 1024
-                {
-                    state.cache.pop_back();
-                }
-            }
+            insert_cache_entry(
+                &mut state,
+                self.path.clone(),
+                self.listed_at.unwrap_or_else(Instant::now),
+                listing.clone(),
+            );
         }
         if let Some(sender) = self.sender.take() {
             let _ = sender.send(result);
         }
     }
 }
+
+fn insert_cache_entry(
+    state: &mut WorkerState,
+    path: RemoteFilePath,
+    at: Instant,
+    listing: Arc<CompletionListing>,
+) {
+    state
+        .cache
+        .retain(|entry| entry.path != path && entry.at.elapsed() < Duration::from_secs(2));
+    if listing.byte_size() > COMPLETION_CACHE_MAX_BYTES {
+        return;
+    }
+    state.cache.push_front(CacheEntry { path, at, listing });
+    while state.cache.len() > COMPLETION_CACHE_MAX_ENTRIES
+        || state
+            .cache
+            .iter()
+            .map(|entry| entry.listing.byte_size())
+            .sum::<usize>()
+            > COMPLETION_CACHE_MAX_BYTES
+    {
+        state.cache.pop_back();
+    }
+}
+
 impl Drop for Claim {
     fn drop(&mut self) {
         if self.sender.is_some() {
@@ -391,7 +400,10 @@ impl Drop for PathCompletionState {
 
 #[cfg(test)]
 mod tests {
-    use super::{CompletionWorker, PathCompletionState};
+    use super::{
+        COMPLETION_CACHE_MAX_BYTES, COMPLETION_CACHE_MAX_ENTRIES, CompletionWorker,
+        PathCompletionState,
+    };
     use crate::blocking_jobs::BlockingJobScheduler;
     use futures::FutureExt;
     use nyaterm_file_browser_gpui::completion::CompletionStatus;
@@ -507,5 +519,27 @@ mod tests {
                 .is_empty()
         );
         jobs.shutdown();
+    }
+
+    #[test]
+    fn seeded_completion_cache_is_bounded() {
+        let worker = CompletionWorker::default();
+        let entries = listing();
+        for index in 0..(COMPLETION_CACHE_MAX_ENTRIES * 2) {
+            worker.seed(
+                RemoteFilePath::new(format!("/base/{index}")),
+                &entries.entries,
+            );
+        }
+        let state = worker.0.lock().unwrap();
+        assert!(state.cache.len() <= COMPLETION_CACHE_MAX_ENTRIES);
+        assert!(
+            state
+                .cache
+                .iter()
+                .map(|entry| entry.listing.byte_size())
+                .sum::<usize>()
+                <= COMPLETION_CACHE_MAX_BYTES
+        );
     }
 }

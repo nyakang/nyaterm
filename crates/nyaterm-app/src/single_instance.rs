@@ -23,6 +23,7 @@ const CONNECT_DEADLINE: Duration = Duration::from_secs(3);
 pub(crate) const RESTART_HANDOFF_DEADLINE: Duration = Duration::from_secs(60);
 const IO_TIMEOUT: Duration = Duration::from_secs(1);
 const RETRY_DELAY: Duration = Duration::from_millis(40);
+const MAX_ACTIVATION_CONNECTIONS: usize = 32;
 
 pub(crate) enum SingleInstanceOutcome {
     Owner(SingleInstanceOwner),
@@ -176,6 +177,7 @@ fn start_owner(
     let listener_thread = thread::Builder::new()
         .name("nyaterm-activation-listener".to_string())
         .spawn(move || {
+            let active_connections = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             run_listener(
                 poll,
                 listener,
@@ -183,6 +185,7 @@ fn start_owner(
                 listener_activation_tx,
                 listener_stop,
                 owns_channel,
+                active_connections,
             )
         })
         .context("spawn NyaTerm activation listener")?;
@@ -205,6 +208,7 @@ fn run_listener(
     activation_tx: ActivationSender,
     stop: Arc<AtomicBool>,
     owns_channel: bool,
+    active_connections: Arc<std::sync::atomic::AtomicUsize>,
 ) {
     let mut events = mio::Events::with_capacity(2);
     while !stop.load(Ordering::Acquire) {
@@ -220,8 +224,29 @@ fn run_listener(
         while !stop.load(Ordering::Acquire) {
             match listener.accept() {
                 Ok((stream, _)) => {
+                    if active_connections
+                        .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                            (active < MAX_ACTIVATION_CONNECTIONS).then_some(active + 1)
+                        })
+                        .is_err()
+                    {
+                        // Local clients can connect without knowing the token. Do not let a
+                        // burst of unauthenticated sockets create an unbounded number of
+                        // threads while each waits for the one-second read timeout.
+                        continue;
+                    }
                     let sender = activation_tx.clone();
-                    thread::spawn(move || handle_connection(stream.into(), auth_token, sender));
+                    let connection_counter = Arc::clone(&active_connections);
+                    if thread::Builder::new()
+                        .name("nyaterm-activation-client".to_string())
+                        .spawn(move || {
+                            handle_connection(stream.into(), auth_token, sender);
+                            connection_counter.fetch_sub(1, Ordering::Release);
+                        })
+                        .is_err()
+                    {
+                        active_connections.fetch_sub(1, Ordering::Release);
+                    }
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,

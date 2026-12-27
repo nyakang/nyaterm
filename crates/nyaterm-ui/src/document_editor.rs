@@ -545,7 +545,10 @@ mod tests {
         cx.update(gpui_kit::init);
         let first = "long source line ".repeat(100);
         let second_start = first.len() + 1;
-        let content = format!("{first}\n{}", "another line\n".repeat(200));
+        // Keep enough trailing rows to exercise incremental wrapping without
+        // turning this unit test into hundreds of full GPUI redraws.
+        let content = format!("{first}\n{}", "another line\n".repeat(32));
+        let line_count = content.split('\n').count();
         let (document, ref mut window_cx) = cx.add_window_view(|window, cx| {
             let mut document = NyaDocumentEditorState::new_source(window, cx, content, "plain");
             document.track_viewport_changes(true, cx);
@@ -591,16 +594,30 @@ mod tests {
             assert!(!document.read(cx).can_undo(cx));
         });
         window_cx.run_until_parked();
-        let before = count.get();
-        window_cx.update(|window, cx| {
-            window.draw(cx).clear(cx);
-        });
-        window_cx.run_until_parked();
-        assert_eq!(
-            count.get(),
-            before,
-            "painting unchanged geometry must not schedule another sync"
+        assert!(
+            count.get() > 0,
+            "scrolling should notify the viewport observer"
         );
+        // gpui-kit wraps offscreen lines incrementally, advancing at least one
+        // line per frame. A redraw can still commit a new layout under load.
+        for _ in 0..=line_count {
+            let before = count.get();
+            let changed = window_cx.update(|window, cx| {
+                let version = document.read(cx).source_layout_version(cx);
+                window.draw(cx).clear(cx);
+                version != document.read(cx).source_layout_version(cx)
+            });
+            window_cx.run_until_parked();
+            assert_eq!(
+                count.get() - before,
+                usize::from(changed),
+                "only a changed layout should schedule another sync"
+            );
+            if !changed {
+                return;
+            }
+        }
+        panic!("source wrapping did not settle");
     }
 
     #[gpui::test]

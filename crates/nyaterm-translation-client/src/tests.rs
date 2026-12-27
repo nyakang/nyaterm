@@ -91,7 +91,11 @@ fn serve_with_read_signal(
                 headers,
                 body: String::from_utf8(raw[header_end..header_end + size].to_vec()).unwrap(),
             };
-            write!(stream, "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
             requests.push(request);
         }
         requests
@@ -268,6 +272,18 @@ fn rejected_http_status_and_malformed_payload_are_returned_to_the_caller() {
         assert!(translate_using("google", "hello", "zh", &settings(), &endpoints).is_err());
         worker.join().unwrap();
     }
+}
+
+#[test]
+fn oversized_provider_response_is_rejected_before_parsing() {
+    let body: &'static str = Box::leak(
+        "x".repeat(super::MAX_TRANSLATION_RESPONSE_BYTES as usize + 1)
+            .into_boxed_str(),
+    );
+    let (endpoints, worker) = serve(vec![(200, body)]);
+    let error = translate_using("google", "hello", "zh", &settings(), &endpoints).unwrap_err();
+    assert_eq!(error, "translation response is too large");
+    worker.join().unwrap();
 }
 
 #[test]

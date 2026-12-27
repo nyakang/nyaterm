@@ -9,6 +9,9 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
+use tokio::io::AsyncReadExt as _;
+
+const SSH_EXEC_OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SshExecTransport {
@@ -91,17 +94,59 @@ pub fn run_local_command(
             child.kill_on_drop(true);
             child.stdout(Stdio::piped());
             child.stderr(Stdio::piped());
-            let output = child
-                .output()
-                .await
+            let mut child = child
+                .spawn()
                 .map_err(|error| anyhow::anyhow!("failed to run local command: {error}"))?;
+            let stdout_pipe = child
+                .stdout
+                .take()
+                .ok_or_else(|| anyhow::anyhow!("local command stdout unavailable"))?;
+            let stderr_pipe = child
+                .stderr
+                .take()
+                .ok_or_else(|| anyhow::anyhow!("local command stderr unavailable"))?;
+            let read_stream = |stream: tokio::process::ChildStdout| async move {
+                let mut bytes = Vec::new();
+                stream
+                    .take((SSH_EXEC_OUTPUT_LIMIT + 1) as u64)
+                    .read_to_end(&mut bytes)
+                    .await
+                    .map_err(|error| {
+                        anyhow::anyhow!("failed to read local command output: {error}")
+                    })?;
+                anyhow::ensure!(
+                    bytes.len() <= SSH_EXEC_OUTPUT_LIMIT,
+                    "local command output exceeds the 16 MiB per-stream limit"
+                );
+                Ok::<_, anyhow::Error>(bytes)
+            };
+            let read_stderr = |stream: tokio::process::ChildStderr| async move {
+                let mut bytes = Vec::new();
+                stream
+                    .take((SSH_EXEC_OUTPUT_LIMIT + 1) as u64)
+                    .read_to_end(&mut bytes)
+                    .await
+                    .map_err(|error| {
+                        anyhow::anyhow!("failed to read local command output: {error}")
+                    })?;
+                anyhow::ensure!(
+                    bytes.len() <= SSH_EXEC_OUTPUT_LIMIT,
+                    "local command output exceeds the 16 MiB per-stream limit"
+                );
+                Ok::<_, anyhow::Error>(bytes)
+            };
+            let wait = async {
+                child
+                    .wait()
+                    .await
+                    .map_err(|error| anyhow::anyhow!("failed to wait for local command: {error}"))
+            };
+            let (stdout, stderr, status) =
+                tokio::try_join!(read_stream(stdout_pipe), read_stderr(stderr_pipe), wait,)?;
             Ok(RemoteCommandOutput {
-                stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-                stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-                exit_status: output
-                    .status
-                    .code()
-                    .and_then(|code| u32::try_from(code).ok()),
+                stdout: String::from_utf8_lossy(&stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&stderr).into_owned(),
+                exit_status: status.code().and_then(|code| u32::try_from(code).ok()),
             })
         })
         .await
@@ -265,27 +310,6 @@ pub async fn exec_ssh_command_with_multiplex(
     .map_err(|_| anyhow::anyhow!("remote command timed out"))?
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{SshExecTransport, SshSessionConfig};
-    use crate::SshSessionProfile;
-
-    #[test]
-    fn network_device_sessions_use_dedicated_plugin_exec_transport() {
-        let mut config = SshSessionConfig::default();
-        assert_eq!(
-            SshExecTransport::for_session(&config),
-            SshExecTransport::SharedConnection
-        );
-
-        config.profile = SshSessionProfile::NetworkDevice;
-        assert_eq!(
-            SshExecTransport::for_session(&config),
-            SshExecTransport::DedicatedConnection
-        );
-    }
-}
-
 async fn open_exec_channel_on_handle(
     handle: &client::Handle<SshClientHandler>,
     command: Vec<u8>,
@@ -316,10 +340,16 @@ async fn collect_exec_channel(
                 return Err(ExecRequestDenied.into());
             }
             Some(ChannelMsg::Data { data }) => {
-                stdout.push_str(&String::from_utf8_lossy(&data));
+                ensure_exec_output_capacity(stdout.len(), data.len(), "stdout")?;
+                let decoded = String::from_utf8_lossy(&data);
+                ensure_exec_output_capacity(stdout.len(), decoded.len(), "stdout")?;
+                stdout.push_str(&decoded);
             }
             Some(ChannelMsg::ExtendedData { data, .. }) => {
-                stderr.push_str(&String::from_utf8_lossy(&data));
+                ensure_exec_output_capacity(stderr.len(), data.len(), "stderr")?;
+                let decoded = String::from_utf8_lossy(&data);
+                ensure_exec_output_capacity(stderr.len(), decoded.len(), "stderr")?;
+                stderr.push_str(&decoded);
             }
             Some(ChannelMsg::ExitStatus {
                 exit_status: status,
@@ -344,6 +374,18 @@ async fn collect_exec_channel(
     })
 }
 
+fn ensure_exec_output_capacity(
+    current: usize,
+    incoming: usize,
+    stream: &str,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        current.saturating_add(incoming) <= SSH_EXEC_OUTPUT_LIMIT,
+        "SSH command {stream} exceeds the 16 MiB per-stream limit"
+    );
+    Ok(())
+}
+
 pub fn ensure_remote_command_success(
     output: RemoteCommandOutput,
     context: &str,
@@ -363,4 +405,39 @@ pub fn ensure_remote_command_success(
     };
 
     anyhow::bail!("{context}: {detail}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SshExecTransport, SshSessionConfig};
+    use crate::SshSessionProfile;
+
+    #[test]
+    fn network_device_sessions_use_dedicated_plugin_exec_transport() {
+        let mut config = SshSessionConfig::default();
+        assert_eq!(
+            SshExecTransport::for_session(&config),
+            SshExecTransport::SharedConnection
+        );
+
+        config.profile = SshSessionProfile::NetworkDevice;
+        assert_eq!(
+            SshExecTransport::for_session(&config),
+            SshExecTransport::DedicatedConnection
+        );
+    }
+
+    #[test]
+    fn exec_output_capacity_is_bounded_per_stream() {
+        assert!(
+            super::ensure_exec_output_capacity(super::SSH_EXEC_OUTPUT_LIMIT, 0, "stdout").is_ok()
+        );
+        assert!(
+            super::ensure_exec_output_capacity(super::SSH_EXEC_OUTPUT_LIMIT - 1, 1, "stderr")
+                .is_ok()
+        );
+        assert!(
+            super::ensure_exec_output_capacity(super::SSH_EXEC_OUTPUT_LIMIT, 1, "stdout").is_err()
+        );
+    }
 }

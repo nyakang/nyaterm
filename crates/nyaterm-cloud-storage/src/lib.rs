@@ -1,5 +1,11 @@
 //! UI-independent native cloud-storage adapters.
 
+/// Cloud sync publications are bounded by the sync protocol to 64 MiB. Keep
+/// the HTTP adapters bounded as well so a malicious or broken remote cannot
+/// force an unbounded response allocation before protocol validation runs.
+pub(crate) const MAX_CLOUD_RESPONSE_BYTES: usize =
+    nyaterm_core::cloud_sync::MAX_REMOTE_SYNC_OBJECT_BYTES;
+
 mod aliyun;
 pub mod auth;
 mod google_drive;
