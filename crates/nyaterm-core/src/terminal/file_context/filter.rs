@@ -13,9 +13,29 @@ pub struct FileContextFilter {
     escaped: bool,
 }
 
+/// Whether `data` holds an ESC byte.
+///
+/// Bulk output is scanned once per chunk here, so the check runs eight bytes at
+/// a time instead of through a per-byte loop: a `cat` of a large log pays this
+/// scan on every byte it streams.
+fn has_escape(data: &[u8]) -> bool {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    const HIGHS: u64 = 0x8080_8080_8080_8080;
+    const ESCAPE: u64 = b'\x1b' as u64;
+    let (chunks, remainder) = data.as_chunks::<8>();
+    for chunk in chunks {
+        let word = u64::from_ne_bytes(*chunk);
+        let hits = word ^ (ONES * ESCAPE);
+        if (hits.wrapping_sub(ONES) & !hits & HIGHS) != 0 {
+            return true;
+        }
+    }
+    remainder.contains(&b'\x1b')
+}
+
 impl FileContextFilter {
     pub fn filter<'a>(&mut self, data: &'a [u8]) -> Cow<'a, [u8]> {
-        if self.matched == 0 && !self.discarding && !data.contains(&b'\x1b') {
+        if self.matched == 0 && !self.discarding && !has_escape(data) {
             return Cow::Borrowed(data);
         }
         let mut output = Vec::with_capacity(data.len());

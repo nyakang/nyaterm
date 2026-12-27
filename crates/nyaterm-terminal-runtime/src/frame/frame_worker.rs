@@ -546,6 +546,26 @@ pub(super) fn terminal_advance_result(
     }
 }
 
+/// Bulk output chunk size above which live snapshots are throttled to one per
+/// presentation frame. Smaller chunks are interactive output and always carry a
+/// snapshot so keystrokes and prompts stay immediate.
+const TERMINAL_FLOOD_SNAPSHOT_MIN_CHUNK: usize = 64 * 1024;
+
+/// Minimum spacing between live snapshots while bulk output is flooding.
+const TERMINAL_FLOOD_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(16);
+
+fn flood_snapshot_due(last: &mut Option<Instant>, chunk_len: usize) -> bool {
+    if chunk_len < TERMINAL_FLOOD_SNAPSHOT_MIN_CHUNK {
+        return true;
+    }
+    let interval = TERMINAL_FLOOD_SNAPSHOT_INTERVAL;
+    if last.is_some_and(|at| at.elapsed() < interval) {
+        return false;
+    }
+    *last = Some(Instant::now());
+    true
+}
+
 pub(super) fn terminal_frame_live_snapshot_enabled(is_visible: bool) -> bool {
     let presentation = if is_visible {
         // The worker only needs visibility; active and inactive visible sessions
@@ -577,6 +597,11 @@ pub(super) fn run_terminal_frame_processor(
     let mut snapshot_priority: HashSet<String> = HashSet::new();
     let mut priority_initialized = false;
     let mut pending_commands = VecDeque::new();
+    // Flood (bulk `cat`) output arrives far faster than the UI can present it, and
+    // every live snapshot costs a full viewport build. Building one per output
+    // chunk made snapshotting the second largest cost of a flood, so bulk chunks
+    // are throttled to one snapshot per presentation frame.
+    let mut last_live_snapshot_at: Option<Instant> = None;
     let mut commands_since_find = 0usize;
     let mut find_search_jobs = VecDeque::new();
     let mut selected_occurrence_search_jobs = VecDeque::new();
@@ -1147,9 +1172,14 @@ pub(super) fn run_terminal_frame_processor(
                 ) {
                     push_event(&event_queue, TerminalFrameEvent::Search(stale));
                 }
-                let include_live_snapshot = terminal_frame_live_snapshot_enabled(
-                    !priority_initialized || snapshot_priority.contains(&session_id),
-                );
+                let session_visible =
+                    !priority_initialized || snapshot_priority.contains(&session_id);
+                // Only the on-screen session pays the flood throttle; background
+                // sessions keep one snapshot per chunk so their published frames
+                // stay independent of wall-clock timing.
+                let include_live_snapshot = terminal_frame_live_snapshot_enabled(session_visible)
+                    && (!session_visible
+                        || flood_snapshot_due(&mut last_live_snapshot_at, data.len()));
                 let session = sessions
                     .entry(session_id.clone())
                     .or_insert_with(|| TerminalFrameSession::new(&encoding, scrollback_limit));

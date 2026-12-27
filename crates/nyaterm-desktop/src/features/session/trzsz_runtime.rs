@@ -620,10 +620,10 @@ impl NyaTermApp {
     ) -> bool {
         let state_is_idle = self.session.trzsz_state(session_id).is_none_or(|state| {
             !state.protocol_active
+                && state.detector.is_idle()
                 && state.download_worker.is_none()
                 && state.upload.is_none()
                 && state.upload_worker.is_none()
-                && state.detector.is_idle()
         });
         state_is_idle && !TrzszDetector::output_may_contain_trigger(data)
     }
@@ -1341,6 +1341,25 @@ mod tests {
             );
             assert!(app.trzsz_output_can_bypass_detector("colon-session", b"normal output"));
             assert_eq!(app.drain_trzsz_idle_output(now, cx), (Vec::new(), false));
+        });
+    }
+
+    #[test]
+    fn pending_trzsz_prefix_stays_ahead_of_following_plain_output() {
+        let root = TestConfigDir::new("nyaterm-trzsz-prefix-order");
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "order-session");
+        cx.update_entity(&app, |app, cx| {
+            assert_eq!(
+                app.process_trzsz_output("order-session", b":", cx),
+                (Vec::new(), false)
+            );
+            assert!(!app.trzsz_output_can_bypass_detector("order-session", b"normal output"));
+            assert_eq!(
+                app.process_trzsz_output("order-session", b"normal output", cx),
+                (b":normal output".to_vec(), false)
+            );
         });
     }
     #[test]

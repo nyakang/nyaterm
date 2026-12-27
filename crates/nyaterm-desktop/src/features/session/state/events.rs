@@ -71,6 +71,24 @@ impl SessionFeatureState {
             .collect();
         self.event_bridge.complete_ui_drain(&pending_sessions);
     }
+    /// Take a UI handoff that only waits on queued bytes, so the caller can
+    /// submit them itself and let the session resume direct output.
+    pub(in crate::features) fn take_event_bridge_ui_handoff_for_direct(
+        &self,
+        session_id: &str,
+        max_events: usize,
+        max_output_bytes: usize,
+    ) -> Vec<Vec<u8>> {
+        self.event_bridge.take_ui_handoff_for_direct_output(
+            session_id,
+            max_events,
+            max_output_bytes,
+        )
+    }
+    pub(in crate::features) fn release_event_bridge_ui_handoff_for_direct(&self, session_id: &str) {
+        self.event_bridge
+            .release_ui_handoff_for_direct_output(session_id);
+    }
     pub(in crate::features) fn clear_event_bridge_session(&mut self, session_id: &str) {
         self.clear_encoding_change(session_id);
         self.event_bridge.clear_session(session_id);
@@ -119,6 +137,23 @@ impl SessionFeatureState {
     }
     pub(in crate::features) fn pending_events_are_empty(&self) -> bool {
         self.events.pending.is_empty()
+    }
+    pub(in crate::features) fn pending_events_contain_session(&self, session_id: &str) -> bool {
+        self.events.pending.iter().any(|event| match event {
+            SessionEvent::MoshFrame { session_id: id, .. }
+            | SessionEvent::Output { session_id: id, .. }
+            | SessionEvent::OutputBoundary { session_id: id, .. }
+            | SessionEvent::OutputDropped { session_id: id, .. }
+            | SessionEvent::CwdChanged { session_id: id, .. }
+            | SessionEvent::CommandContext { session_id: id, .. }
+            | SessionEvent::CommandAccepted { session_id: id, .. }
+            | SessionEvent::Exited { session_id: id, .. }
+            | SessionEvent::CleanupFailed { session_id: id, .. }
+            | SessionEvent::TmuxState { session_id: id, .. }
+            | SessionEvent::Notice { session_id: id, .. }
+            | SessionEvent::SshRuntimeModeConfirmed { session_id: id, .. }
+            | SessionEvent::Error { session_id: id, .. } => id == session_id,
+        })
     }
     pub(in crate::features) fn extend_pending_events(
         &mut self,
