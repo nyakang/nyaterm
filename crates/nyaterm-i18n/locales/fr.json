@@ -7067,6 +7067,21 @@
     "started": "Surveillance démarrée.",
     "unsupportedConnection": "Ce type de connexion ne prend pas en charge la surveillance.",
     "deleteTitle": "Supprimer le tableau de surveillance",
-    "deleteConfirm": "Supprimer « %{name} » ? Cette action est irréversible."
+    "deleteConfirm": "Supprimer « %{name} » ? Cette action est irréversible.",
+    "quickCreateAll": "Démarrage rapide avec tous les hôtes SSH (%{count})",
+    "defaultAllHostsName": "Tous les hôtes SSH",
+    "dashboardNameInputPlaceholder": "ex. Cluster de production / Nœuds GPU",
+    "allGroups": "Tous les groupes",
+    "gpuHint": "Utilisation des cœurs GPU",
+    "npuHint": "Utilisation Ascend AI Core",
+    "manageHosts": "Gérer les hôtes",
+    "noHostsTitle": "Aucun hôte dans ce tableau",
+    "openTerminal": "Ouvrir le terminal",
+    "loadTrend": "Tendance de charge",
+    "collecting": "Collecte…",
+    "scalePeak": "Échelle %{value}",
+    "onlineSummary": "En ligne %{online}/%{total}",
+    "moreActions": "Plus d’actions",
+    "actions": "Actions"
   }
 }

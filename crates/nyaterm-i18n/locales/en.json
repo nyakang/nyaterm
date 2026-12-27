@@ -7067,6 +7067,21 @@
     "started": "Monitoring started.",
     "unsupportedConnection": "This connection type does not support monitoring.",
     "deleteTitle": "Delete monitoring dashboard",
-    "deleteConfirm": "Delete “%{name}”? This cannot be undone."
+    "deleteConfirm": "Delete “%{name}”? This cannot be undone.",
+    "quickCreateAll": "Quick start with all SSH hosts (%{count})",
+    "defaultAllHostsName": "All SSH Hosts",
+    "dashboardNameInputPlaceholder": "e.g. Production Cluster / GPU Nodes",
+    "allGroups": "All groups",
+    "gpuHint": "NVIDIA / GPU core utilization",
+    "npuHint": "Ascend AI Core utilization",
+    "manageHosts": "Manage hosts",
+    "noHostsTitle": "No hosts in this dashboard",
+    "openTerminal": "Open terminal",
+    "loadTrend": "Load trend",
+    "collecting": "Collecting…",
+    "scalePeak": "Scale %{value}",
+    "onlineSummary": "Online %{online}/%{total}",
+    "moreActions": "More actions",
+    "actions": "Actions"
   }
 }
