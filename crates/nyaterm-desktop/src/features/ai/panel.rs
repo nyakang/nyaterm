@@ -27,6 +27,7 @@ mod actions;
 mod activity;
 mod approvals;
 pub(super) mod attachments;
+mod codex;
 mod command_syntax;
 mod components;
 mod composer;
@@ -36,6 +37,7 @@ mod execution;
 pub(super) mod harness;
 pub(super) mod layout;
 mod messages;
+mod permissions;
 mod reasoning;
 mod snapshot;
 mod texts;
@@ -90,6 +92,7 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub native_run: Option<super::state::harness::NativeRunView>,
     pub native_approvals: Arc<[NativeCapabilityApproval]>,
     pub acp_approvals: Arc<[nyaterm_core::ai::external_agents::AcpPermissionView]>,
+    acp_questions: Option<super::state::acp::QuestionView>,
     pub native_questionnaire: Option<Entity<nyaterm_ui::questionnaire::NyaQuestionnaireState>>,
     pub chrome: AiPanelChrome,
     pub ui_font_family: SharedString,
@@ -102,6 +105,7 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub reasoning_effort: AiReasoningEffort,
     pub reasoning_choices: Arc<[AiReasoningEffort]>,
     pub external_agent: bool,
+    pub(super) codex: Option<super::state::CodexControls>,
     pub external_model_label: String,
     pub selected_model_id: Option<String>,
     pub selected_model_exists: bool,
@@ -154,7 +158,9 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub history_error: Option<String>,
     pub history_actions_disabled: bool,
     pub execution_menu_open: bool,
-    pub command_execution_mode: AgentCommandExecutionMode,
+    pub command_execution_mode: Option<AgentCommandExecutionMode>,
+    pub(super) profile_policy: Option<super::state::ProfilePolicy>,
+    pub(super) permission_edit: Option<super::state::PermissionEdit>,
     pub background_execution_enabled: bool,
 }
 
@@ -166,7 +172,8 @@ pub(in crate::features) struct AiHeaderPresentation {
     pub mode_label: String,
     pub selected_model_id: Option<String>,
     pub model_label: String,
-    pub execution_mode: AgentCommandExecutionMode,
+    pub execution_mode: Option<AgentCommandExecutionMode>,
+    pub(super) profile_policy: Option<super::state::ProfilePolicy>,
 }
 
 pub(in crate::features) struct AiPanel {
@@ -191,6 +198,8 @@ pub(in crate::features) struct AiPanel {
     composer_layout: AiComposerLayout,
     prompt_observation: Option<Subscription>,
     questionnaire_observation: Option<Subscription>,
+    acp_question_observation: Option<Subscription>,
+    displayed_acp_form: Option<Entity<nyaterm_ui::questionnaire::NyaQuestionnaireState>>,
     reasoning_slider: Option<reasoning::ReasoningSlider>,
     #[cfg(test)]
     paint_count: usize,
@@ -227,11 +236,13 @@ impl AiPanel {
                 scroll.scroll_to_item(index, cx);
             });
         }
-        if let Some(questionnaire) = self
-            .snapshot
-            .as_ref()
-            .and_then(|snapshot| snapshot.native_questionnaire.as_ref())
-        {
+        if let Some(questionnaire) = self.snapshot.as_ref().and_then(|snapshot| {
+            snapshot
+                .acp_questions
+                .as_ref()
+                .map(|q| &q.state)
+                .or(snapshot.native_questionnaire.as_ref())
+        }) {
             questionnaire.update(cx, |state, cx| state.focus(window, cx));
         }
         cx.notify();
@@ -259,6 +270,8 @@ impl AiPanel {
             composer_layout: AiComposerLayout::default(),
             prompt_observation: None,
             questionnaire_observation: None,
+            acp_question_observation: None,
+            displayed_acp_form: None,
             reasoning_slider: None,
             #[cfg(test)]
             paint_count: 0,
@@ -298,6 +311,17 @@ impl AiPanel {
                     cx.notify();
                 })
             });
+        }
+        let form = snapshot.acp_questions.as_ref().map(|q| &q.state);
+        if self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.acp_questions.as_ref())
+            .map(|q| &q.state)
+            != form
+        {
+            self.acp_question_observation =
+                form.map(|state| cx.observe(state, |_, _, cx| cx.notify()));
         }
         self.sync_reasoning_slider(&snapshot, cx);
         snapshot.index = Arc::new(nyaterm_ai_gpui::transcript::TranscriptIndex::build(
@@ -532,6 +556,9 @@ impl AiPanel {
                             .child(self.ai_transcript_body(&snapshot, cx)),
                     ),
             )
+            .when_some(snapshot.acp_questions.as_ref(), |panel, questions| {
+                panel.child(self.acp_questions_card(&snapshot, questions))
+            })
             .child(self.ai_composer_resize_handle(&snapshot, cx))
             .child(self.ai_composer(&snapshot, window, cx))
             .child(
@@ -1273,12 +1300,15 @@ impl AiPanel {
                 }
             }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .max_h(self.picker_height())
-                    .flex()
-                    .flex_col()
-                    .child(
+            .map(|menu| {
+                if let Some(edit) = &snapshot.permission_edit {
+                    return menu.child(self.permission_editor(edit, snapshot, cx));
+                }
+                let list = div().max_h(self.picker_height()).flex().flex_col();
+                let list = if let Some(profile) = &snapshot.profile_policy {
+                    list.child(self.profile_options(profile, snapshot, cx))
+                } else {
+                    list.child(
                         div()
                             .px_3()
                             .py_1()
@@ -1292,7 +1322,7 @@ impl AiPanel {
                         t!("ai.executionModeConfirmEach"),
                         t!("ai.executionModeConfirmEachDesc"),
                         AgentCommandExecutionMode::ConfirmEach,
-                        snapshot.command_execution_mode == AgentCommandExecutionMode::ConfirmEach,
+                        snapshot,
                         cx,
                     ))
                     .child(self.ai_execution_mode_item(
@@ -1300,7 +1330,7 @@ impl AiPanel {
                         t!("ai.executionModeSmart"),
                         t!("ai.executionModeSmartDesc"),
                         AgentCommandExecutionMode::Smart,
-                        snapshot.command_execution_mode == AgentCommandExecutionMode::Smart,
+                        snapshot,
                         cx,
                     ))
                     .child(self.ai_execution_mode_item(
@@ -1308,22 +1338,25 @@ impl AiPanel {
                         t!("ai.executionModeAuto"),
                         t!("ai.executionModeAutoDesc"),
                         AgentCommandExecutionMode::Auto,
-                        snapshot.command_execution_mode == AgentCommandExecutionMode::Auto,
+                        snapshot,
                         cx,
                     ))
-                    .child(tab_menu_separator(palette))
-                    .child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(palette.text))
-                            .child(t!("ai.executionMethod")),
-                    )
-                    .child(self.ai_background_execution_item(snapshot, cx))
-                    .overflow_y_scrollbar(),
-            )
+                };
+                menu.child(
+                    list.child(tab_menu_separator(palette))
+                        .child(
+                            div()
+                                .px_3()
+                                .py_1()
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(palette.text))
+                                .child(t!("ai.executionMethod")),
+                        )
+                        .child(self.ai_background_execution_item(snapshot, cx))
+                        .overflow_y_scrollbar(),
+                )
+            })
     }
 
     fn ai_background_execution_item(
@@ -1419,14 +1452,46 @@ impl AiPanel {
         title: impl Into<SharedString>,
         detail: impl Into<SharedString>,
         mode: AgentCommandExecutionMode,
-        selected: bool,
+        snapshot: &AiPanelSnapshot,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let selected = snapshot.command_execution_mode.as_ref() == Some(&mode);
+        let kind = snapshot.agent_kind.clone();
+        self.execution_option(id, title, detail, selected)
+            .on_click(cx.listener(move |panel, _, window, cx| {
+                let mode = mode.clone();
+                let kind = kind.clone();
+                panel.with_app(cx, move |app, cx| {
+                    if app.ai.chat_agent_kind() != kind || app.ai.chat_or_agent_is_running() {
+                        return;
+                    }
+                    let Some(current) = app.ai.command_execution_mode() else {
+                        return;
+                    };
+                    if mode == AgentCommandExecutionMode::Auto && current != mode {
+                        app.open_ai_auto_execution_confirm(window, cx);
+                        return;
+                    }
+                    app.set_ai_command_mode(mode, cx);
+                    app.ai.close_execution_menu();
+                    app.focus_text_input_if_present("ai.chat.prompt", window, cx);
+                });
+            }))
+    }
+
+    fn execution_option(
+        &self,
+        id: &'static str,
+        title: impl Into<SharedString>,
+        detail: impl Into<SharedString>,
+        selected: bool,
+    ) -> gpui::Stateful<gpui::Div> {
         let title: SharedString = title.into();
         let detail: SharedString = detail.into();
         let palette = self.palette();
         div()
             .id(SharedString::from(id))
+            .debug_selector(move || id.to_string())
             .px_3()
             .py_2()
             .flex()
@@ -1434,32 +1499,7 @@ impl AiPanel {
             .gap_2()
             .cursor_pointer()
             .hover(move |this| this.bg(rgb(palette.surface_elevated)))
-            .on_click(cx.listener(move |panel, _, window, cx| {
-                let mode = mode.clone();
-                panel.with_app(cx, move |app, cx| {
-                    if mode == AgentCommandExecutionMode::Auto
-                        && app.ai.settings_config().agent_command_execution_mode
-                            != AgentCommandExecutionMode::Auto
-                    {
-                        app.open_ai_auto_execution_confirm(window, cx);
-                        return;
-                    }
-                    app.set_ai_command_mode(mode.clone(), cx);
-                    app.ai.close_execution_menu();
-                    app.focus_text_input_if_present("ai.chat.prompt", window, cx);
-                    app.ai.set_panel_status(match mode {
-                        AgentCommandExecutionMode::ConfirmEach => {
-                            t!("ai.status.agentModeConfirmEach").to_string()
-                        }
-                        AgentCommandExecutionMode::Smart => {
-                            t!("ai.status.agentModeSmart").to_string()
-                        }
-                        AgentCommandExecutionMode::Auto => {
-                            t!("ai.status.agentModeAuto").to_string()
-                        }
-                    });
-                });
-            }))
+            .flex_none()
             .child(
                 div()
                     .min_w_0()
@@ -1907,6 +1947,26 @@ impl gpui::Render for AiPanel {
             if search_focused && let Some(focus) = focus {
                 window.focus(&focus, cx);
             }
+        }
+        // An incoming background question must not interrupt typing. Only
+        // move focus if it was inside a form that has just been dismissed.
+        let current = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.acp_questions.as_ref())
+            .map(|q| q.state.clone());
+        if self.displayed_acp_form != current {
+            if let Some(previous) = self.displayed_acp_form.take() {
+                let focused = previous
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_some_and(|handle| handle.contains_focused(window, cx));
+                previous.update(cx, |state, cx| state.deactivate(window, cx));
+                if focused && let Some(snapshot) = &self.snapshot {
+                    window.focus(&snapshot.prompt_input.read(cx).focus_handle(), cx);
+                }
+            }
+            self.displayed_acp_form = current;
         }
         if let Some((_, _, previous)) = &self.focused_question
             && self

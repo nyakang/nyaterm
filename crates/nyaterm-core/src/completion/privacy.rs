@@ -1,19 +1,53 @@
 //! Conservative learning policy; this cannot identify arbitrary secrets in text.
 use crate::terminal::input_tracker::MAX_TRACKED_INPUT_BYTES;
 
+#[derive(PartialEq, Eq)]
+enum Retention {
+    Completion,
+    SessionHistory,
+    Transcript,
+}
+
 pub fn command_may_be_learned(command: &str, sensitive: bool) -> bool {
-    command_may_be_retained(command, sensitive, false)
+    command_may_be_retained(command, sensitive, Retention::Completion)
 }
 
 /// Session-only automatic history accepts complete scripts, never terminal controls.
 pub fn automatic_command_may_be_retained(command: &str, sensitive: bool) -> bool {
-    !command.trim().is_empty() && command_may_be_retained(command, sensitive, true)
+    command_may_be_retained(command, sensitive, Retention::SessionHistory)
 }
 
-fn command_may_be_retained(command: &str, sensitive: bool, multiline: bool) -> bool {
+/// Visible AI commands are copied to the transcript independently of history.
+pub fn automatic_command_may_be_recorded(command: &str, sensitive: bool) -> bool {
+    command_may_be_retained(command, sensitive, Retention::Transcript)
+}
+
+// systemctl's standalone switch disables prompting and takes no value. Limit
+// the exception to a simple invocation so it cannot cover another shell command.
+fn only_systemctl_password_switch(command: &str) -> bool {
+    if !command
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b" \t-_.:/@".contains(&b))
+    {
+        return false;
+    }
+    let mut args = command.split_ascii_whitespace().peekable();
+    if args.next_if_eq(&"sudo").is_some() {
+        args.next_if_eq(&"-n");
+    }
+    matches!(
+        args.next(),
+        Some("systemctl" | "/bin/systemctl" | "/usr/bin/systemctl")
+    ) && args
+        .all(|arg| arg == "--no-ask-password" || !arg.to_ascii_lowercase().contains("password"))
+}
+
+fn command_may_be_retained(command: &str, sensitive: bool, target: Retention) -> bool {
+    let multiline = target != Retention::Completion;
     if sensitive
         || command.is_empty()
         || command.len() > MAX_TRACKED_INPUT_BYTES
+        || (multiline && command.trim().is_empty())
         || command
             .chars()
             .any(|ch| ch.is_control() && !(multiline && matches!(ch, '\r' | '\n' | '\t')))
@@ -24,8 +58,12 @@ fn command_may_be_retained(command: &str, sensitive: bool, multiline: bool) -> b
     if lower.contains("$env:") || lower.contains("-----begin") {
         return false;
     }
+    if lower.contains("password")
+        && !(target == Retention::Transcript && only_systemctl_password_switch(command))
+    {
+        return false;
+    }
     if [
-        "password",
         "passwd",
         "passphrase",
         "token",
@@ -179,8 +217,37 @@ mod tests {
 
 #[cfg(test)]
 mod automatic_history_tests {
-    use super::{automatic_command_may_be_retained, command_may_be_learned};
+    use super::{
+        automatic_command_may_be_recorded, automatic_command_may_be_retained,
+        command_may_be_learned,
+    };
     use crate::terminal::input_tracker::MAX_TRACKED_INPUT_BYTES;
+
+    #[test]
+    fn transcript_recognizes_systemctl_no_ask_password_without_relaxing_history() {
+        for line in [
+            "sudo -n systemctl --no-ask-password --no-block reboot",
+            "systemctl --no-ask-password status ssh.service",
+            "sudo /usr/bin/systemctl status --no-ask-password",
+        ] {
+            assert!(automatic_command_may_be_recorded(line, false));
+            assert!(!automatic_command_may_be_recorded(line, true));
+            assert!(!automatic_command_may_be_retained(line, false));
+            assert!(!command_may_be_learned(line, false));
+        }
+        for line in [
+            "systemctl --no-ask-password=fixture",
+            "systemctl --no-ask-password --password fixture",
+            "systemctl --no-ask-password --TOKEN fixture",
+            "systemctl --no-ask-password --auth fixture",
+            "systemctl --no-ask-password status password.service",
+            "systemctl status; tool --no-ask-password fixture",
+            "systemctl --no-ask-password\nexport PASSWORD=fixture",
+            "other --no-ask-password fixture",
+        ] {
+            assert!(!automatic_command_may_be_recorded(line, false));
+        }
+    }
 
     #[test]
     fn session_history_accepts_complete_scripts_without_changing_learning_policy() {

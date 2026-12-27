@@ -11,6 +11,19 @@ pub(in crate::features) enum TerminalExecutionStatus {
     Disconnected,
 }
 
+/// Captured with the write so independent jobs on one terminal keep their own visibility.
+pub(in crate::features) struct AutomatedCommand<'a> {
+    pub text: &'a str,
+    pub display: CommandDisplay,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::features) enum CommandDisplay {
+    Silent,
+    Inline,
+    BackgroundSsh,
+}
+
 pub(in crate::features) enum TerminalExecutionEvent {
     Started {
         id: String,
@@ -37,6 +50,22 @@ pub(in crate::features) enum TerminalExecutionEvent {
 
 const RESET: &str = "\x1b[0m";
 const ACCENT: &str = "\x1b[2;38;5;141m";
+
+fn execution_label(status: TerminalExecutionStatus, exit_code: Option<i32>) -> String {
+    match status {
+        TerminalExecutionStatus::TimedOut => rust_i18n::t!("ai.executionTimedOut").to_string(),
+        TerminalExecutionStatus::Cancelled => rust_i18n::t!("ai.executionCancelled").to_string(),
+        TerminalExecutionStatus::Disconnected => {
+            rust_i18n::t!("ai.executionDisconnected").to_string()
+        }
+        TerminalExecutionStatus::Failed => rust_i18n::t!("ai.executionFailed").to_string(),
+        TerminalExecutionStatus::Completed => match exit_code {
+            Some(0) => "✓ exit 0".into(),
+            Some(code) => format!("✗ exit {code}"),
+            None => format!("? {}", rust_i18n::t!("ai.executionUnknownExit")),
+        },
+    }
+}
 
 fn render_execution(event: TerminalExecutionEvent) -> (String, String) {
     match event {
@@ -92,23 +121,7 @@ fn render_execution(event: TerminalExecutionEvent) -> (String, String) {
             if lines.next().is_some() || source_truncated {
                 text.push_str(&format!("{ACCENT}│{RESET} …\r\n"));
             }
-            let label = match status {
-                TerminalExecutionStatus::TimedOut => {
-                    rust_i18n::t!("ai.executionTimedOut").to_string()
-                }
-                TerminalExecutionStatus::Cancelled => {
-                    rust_i18n::t!("ai.executionCancelled").to_string()
-                }
-                TerminalExecutionStatus::Disconnected => {
-                    rust_i18n::t!("ai.executionDisconnected").to_string()
-                }
-                TerminalExecutionStatus::Failed => rust_i18n::t!("ai.executionFailed").to_string(),
-                TerminalExecutionStatus::Completed => match exit_code {
-                    Some(0) => "✓ exit 0".into(),
-                    Some(code) => format!("✗ exit {code}"),
-                    None => format!("? {}", rust_i18n::t!("ai.executionUnknownExit")),
-                },
-            };
+            let label = execution_label(status, exit_code);
             text.push_str(&format!("{ACCENT}└{RESET} {label} · {duration_ms}ms\r\n"));
             (session_id, text)
         }
@@ -116,6 +129,58 @@ fn render_execution(event: TerminalExecutionEvent) -> (String, String) {
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn present_background_ssh(&self, event: TerminalExecutionEvent) {
+        let TerminalExecutionEvent::Finished {
+            session_id,
+            source,
+            command,
+            step_index,
+            max_lines,
+            output,
+            exit_code,
+            duration_ms,
+            source_truncated,
+            status,
+            ..
+        } = event
+        else {
+            return;
+        };
+        if max_lines == 0 || !self.session.has_session(&session_id) {
+            return;
+        }
+        let source = RecordingSanitizer::default()
+            .feed(&source)
+            .replace(['\r', '\n'], " ");
+        let mut text = format!(
+            "┌ AI #{} · {source} · Background SSH\n",
+            u32::from(step_index) + 1
+        );
+        let command = RecordingSanitizer::default().feed(&command);
+        for line in command.lines() {
+            text.push_str(&format!("│ $ {line}\n"));
+        }
+        let mut lines = output.lines();
+        for line in lines.by_ref().take(usize::from(max_lines)) {
+            text.push_str(&format!("│ {line}\n"));
+        }
+        if source_truncated || lines.next().is_some() {
+            text.push_str("│ …\n");
+        }
+        let label = execution_label(status, exit_code);
+        text.push_str(&format!("└ {label} · {duration_ms}ms"));
+        self.terminal.view.frame_pipeline.ensure_session(
+            session_id.clone(),
+            self.effective_session_encoding(&session_id),
+            self.terminal_scrollback_line_limit(),
+        );
+        self.terminal
+            .view
+            .frame_pipeline
+            .submit_local_block(session_id, text);
+        self.terminal.view.frame_pipeline.arm_event_wakes();
+    }
+
     pub(in crate::features) fn present_terminal_execution(&self, event: TerminalExecutionEvent) {
         let (session_id, text) = render_execution(event);
         if !text.is_empty() {

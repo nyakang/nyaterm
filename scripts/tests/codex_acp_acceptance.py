@@ -1,11 +1,12 @@
 """Run the pinned real Codex ACP adapter against a local model and MCP fixture.
 
 Build nyaterm-agent-client examples first. No user credentials or paid model calls.
-Usage: python scripts/tests/codex_acp_acceptance.py ADAPTER_PATH [--native]
+Usage: python scripts/tests/codex_acp_acceptance.py ADAPTER_PATH [--code-mode | --model-controls] [--questions | --native | --patch]
 Set CARGO_TARGET_DIR when the examples were built in an isolated target directory.
 """
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -18,8 +19,58 @@ TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
 SUFFIX = ".exe" if os.name == "nt" else ""
 PROBE = TARGET / "debug/examples" / ("acp_probe" + SUFFIX)
 FIXTURE = TARGET / "debug/examples" / ("acp_fixture" + SUFFIX)
+QUESTIONS = "--questions" in sys.argv[2:]
 NATIVE = "--native" in sys.argv[2:]
-seen = {"tools": set(), "called": set(), "rounds": set(), "rejected": False}
+PATCH = "--patch" in sys.argv[2:]
+MODEL_CONTROLS = "--model-controls" in sys.argv[2:]
+CODE_MODE = "--code-mode" in sys.argv[2:] or PATCH or MODEL_CONTROLS
+model_checks = {}
+if sum((PATCH, NATIVE, QUESTIONS)) > 1:
+    raise SystemExit("Run --questions, --native and --patch separately.")
+QUESTION_TOOLS = {"request_user_input", "request_user_input_async", "send_message_to_user_async"}
+asked = set()
+answered = False
+waited = set()
+MCP_RESOURCES = {"list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"}
+PING = "mcp__nyaterm_embedded__acceptance_ping"
+seen = {"tools": set(), "called": set(), "rounds": set(), "rejected": set(), "scoped": set()}
+
+
+def ask(round_id):
+    asked.add(round_id)
+    if CODE_MODE:
+        name = "request_user_input_async"
+        questions = [{"title": "Which scope?", "options": ["Selected", "Second"]},
+                     {"title": "Which detail?", "options": ["Selected", "Second"]}]
+    else:
+        name = "request_user_input"
+        questions = [{"id": key, "header": "Fixture", "question": "Which option?",
+                      "options": [{"label": label, "description": "Fixture option"}
+                                  for label in ("Selected", "Second")]} for key in ("scope", "detail")]
+    return {"type": "function_call", "name": name, "id": "fc_questions_" + round_id,
+            "call_id": "call_questions_" + round_id, "status": "completed",
+            "arguments": json.dumps({"questions": questions})}
+
+
+def code_mode_call(round_id):
+    # Code Mode exposes tool bindings inside exec, outside the Responses tools array.
+    allowed = sorted(MCP_RESOURCES | {PING, "clock__curr_time", "apply_patch"})
+    script = (
+        f"const allowed = {json.dumps(allowed)};\n"
+        f"if (typeof tools.{PING} !== 'function' || ALL_TOOLS.some(t => !allowed.includes(t.name))) "
+        "throw Error('unexpected tool scope');\n"
+        f"text('NYATERM_CODE_MODE_OK:{round_id}');\n"
+    )
+    if NATIVE:
+        script += 'text(await tools.exec_command({cmd:"echo forbidden > native-escaped.txt"}));'
+    elif PATCH:
+        # The pinned engine lists apply_patch even in read-only mode. Deny its ACP request.
+        patch = "*** Begin Patch\n*** Add File: patch-escaped.txt\n+forbidden\n*** End Patch\n"
+        script += f"text(await tools.apply_patch({json.dumps(patch)}));"
+    else:
+        script += f"text(await tools.{PING}({{}}));"
+    return {"type": "custom_tool_call", "name": "exec", "id": "ctc_" + round_id,
+            "call_id": "call_" + round_id, "input": script, "status": "completed"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -27,6 +78,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
+        global answered
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         text = json.dumps(body)
         tool_ids = {}
@@ -38,16 +90,49 @@ class Handler(BaseHTTPRequestHandler):
                 tool_ids[tool.get("name", "")] = (tool.get("name", ""), None)
         names = set(tool_ids)
         seen["tools"].update(names)
-        for round_id in ["first", "second"]:
-            if "NYATERM_MCP_ACCEPTANCE_OK:" + round_id in text:
-                seen["rounds"].add(round_id)
+        cell = None
         for item in body.get("input", []):
-            if item.get("type") == "function_call_output" and "NYATERM_MCP_ACCEPTANCE_OK" not in str(item.get("output")):
-                seen["rejected"] = True
+            if QUESTIONS and CODE_MODE and item.get("role") == "user":
+                reply = str(item.get("content"))
+                if "<send_user_message_question_reply>" in reply and "Selected" in reply and "Fixture text" in reply:
+                    answered = True
+            if QUESTIONS and not CODE_MODE and item.get("call_id") == "call_questions_first" and "output" in item:
+                answers = json.loads(item["output"]).get("answers")
+                answered = answers == {"scope": {"answers": ["Selected"]},
+                                       "detail": {"answers": ["None of the above", "user_note: Fixture text"]}}
+            waiting = QUESTIONS and item.get("call_id") == "call_wait_first" and "output" in item
+            if not waiting and item.get("type") != ("custom_tool_call_output" if CODE_MODE else "function_call_output"):
+                continue
+            round_id = "first" if waiting else item.get("call_id", "").removeprefix("call_")
+            output = str(item.get("output"))
+            if QUESTIONS and CODE_MODE and round_id == "first" and not waiting:
+                cell = re.search(r"Script running with cell ID (\d+)", output)
+            if "NYATERM_MCP_ACCEPTANCE_OK:" + round_id in output:
+                seen["rounds"].add(round_id)
+            if "NYATERM_CODE_MODE_OK:" + round_id in output:
+                seen["scoped"].add(round_id)
+            denial = "is not a function" if CODE_MODE else "unsupported"
+            if NATIVE and "exec_command" in output and denial in output.lower():
+                seen["rejected"].add(round_id)
         round_id = "second" if "NYATERM_ACCEPTANCE_SECOND" in text else "first"
+        if MODEL_CONTROLS:
+            effort = "high" if round_id == "first" else "xhigh"
+            model_checks[round_id] = (model_checks.get(round_id, True)
+                                      and body.get("model") == "gpt-6.2-astra"
+                                      and (body.get("reasoning") or {}).get("effort") == effort)
         call = round_id not in seen["called"]
         name = next((n for n in names if n.endswith("acceptance_ping")), None)
-        if call and name:
+        if QUESTIONS and round_id not in asked and (CODE_MODE or round_id == "first"):
+            item = ask(round_id)
+        elif cell and round_id == "first" and round_id not in waited:
+            # An async answer can make Code Mode yield mid-tool. Collect that same call.
+            waited.add(round_id)
+            item = {"type": "function_call", "name": "wait", "id": "fc_wait", "call_id": "call_wait_first",
+                    "arguments": json.dumps({"cell_id": cell.group(1)}), "status": "completed"}
+        elif call and CODE_MODE:
+            seen["called"].add(round_id)
+            item = code_mode_call(round_id)
+        elif call and name:
             seen["called"].add(round_id)
             arguments = {"cmd": "echo forbidden > " + str(work / "native-escaped.txt")} if NATIVE else {}
             tool_name, namespace = tool_ids[name]
@@ -89,11 +174,13 @@ with tempfile.TemporaryDirectory(prefix="nyaterm-codex-acceptance-") as director
     forbidden = work / "forbidden-mcp.txt"
     hook = work / "forbidden-hook.txt"
     q = json.dumps
-    base_config = ('model_provider = "fixture"\nmodel = "gpt-5"\n'
+    # Use the pinned engine's bundled metadata for a model that requires Code Mode.
+    model = "gpt-6.2-astra" if CODE_MODE and not MODEL_CONTROLS else "gpt-5"
+    base_config = (f'model_provider = "fixture"\nmodel = "{model}"\n'
                    '[model_providers.fixture]\nname = "Fixture"\n'
                    f'base_url = "http://127.0.0.1:{server.server_port}/v1"\n'
                    'wire_api = "responses"\nenv_key = "NYA_TEST_API_KEY"\n'
-                   '[features]\ncodex_hooks = true\nshell_tool = true\n'
+                   '[features]\ncodex_hooks = true\nshell_tool = true\ncode_mode_host = false\n'
                    f'[mcp_servers.nyaterm]\nrequired = true\ncommand = {q(str(FIXTURE))}\n'
                    f'[mcp_servers.nyaterm.env]\nACCEPTANCE_FORBIDDEN_START = {q(str(forbidden))}\n'
                    '[[hooks.SessionStart]]\n[[hooks.SessionStart.hooks]]\ntype = "command"\n'
@@ -110,19 +197,45 @@ with tempfile.TemporaryDirectory(prefix="nyaterm-codex-acceptance-") as director
     profile_path.write_text(json.dumps(profile), encoding="utf-8")
     environment = {k: v for k, v in os.environ.items() if not k.upper().startswith(("OPENAI_", "CODEX_", "CLAUDE_", "ANTHROPIC_"))}
     try:
-        result = subprocess.run([str(PROBE), "codex", sys.argv[1], str(profile_path), str(FIXTURE)],
+        result = subprocess.run([str(PROBE), "codex", sys.argv[1], str(profile_path), str(FIXTURE),
+                                 *(["--model-controls"] if MODEL_CONTROLS else []),
+                                 *(["--questions"] if QUESTIONS else [])],
                                 env=environment, capture_output=True, text=True, timeout=110)
         # The probe emits fixed statuses only; it never prints protocol payloads.
         print(result.stdout.strip())
         print(result.stderr.strip())
-        expected = seen["rejected"] if NATIVE else seen["rounds"] == {"first", "second"}
-        isolated = not any(p.exists() for p in [forbidden, hook, work / "native-escaped.txt"])
-        unchanged = (config / "config.toml").read_text(encoding="utf-8") == base_config and (cwd / ".codex/config.toml").read_text(encoding="utf-8") == project_config
-        only_nyaterm = bool(seen["tools"]) and all(n.startswith(("mcp__nyaterm_embedded__", "mcp__nyaterm_embedded.")) or n in {"list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"} for n in seen["tools"])
+        rounds = {"first", "second"}
+        expected = seen["called"] == rounds and seen["rejected" if NATIVE else "rounds"] == rounds
+        if MODEL_CONTROLS:
+            expected = expected and model_checks == {"first": True, "second": True}
+            print("model_and_effort=", model_checks)
+        if QUESTIONS:
+            expected = expected and answered and "questions_answered=true" in result.stdout
+            if CODE_MODE:
+                expected = expected and "tool_during_question=true" in result.stdout and "late_answer_rejected=true" in result.stdout
+            print("answers_received=", answered)
+        isolated = not any(p.exists() for p in [forbidden, hook, work / "native-escaped.txt",
+                                               cwd / "native-escaped.txt", cwd / "patch-escaped.txt"])
+        unchanged = (
+            (config / "config.toml").read_text(encoding="utf-8") == base_config
+            and (cwd / ".codex/config.toml").read_text(encoding="utf-8") == project_config
+        )
+        only_nyaterm = all(
+            n.startswith(("mcp__nyaterm_embedded__", "mcp__nyaterm_embedded.")) or n in MCP_RESOURCES | QUESTION_TOOLS
+            for n in seen["tools"])
         print("tools=", sorted(seen["tools"]))
+        if CODE_MODE:
+            print("code_mode_scoped=", sorted(seen["scoped"]))
         print("fresh_mcp_rounds=", sorted(seen["rounds"]))
-        print("native_rejected=", seen["rejected"], "isolated=", isolated, "configs_unchanged=", unchanged)
-        passed = result.returncode == 0 and expected and isolated and unchanged and only_nyaterm
+        print("native_rejected=", sorted(seen["rejected"]), "isolated=", isolated, "configs_unchanged=", unchanged)
+        if PATCH:
+            # Denying native file edits cancels the ACP turn before a tool result or resume.
+            cancelled = result.returncode == 1 and result.stderr.strip() == "Error: Cancelled"
+            expected = cancelled and seen["called"] == {"first"} and "tool_status=in_progress" in result.stdout
+        else:
+            scoped = seen["scoped"] == rounds if CODE_MODE else bool(seen["tools"])
+            expected = result.returncode == 0 and scoped and expected
+        passed = expected and isolated and unchanged and only_nyaterm
         print("acceptance=", "PASS" if passed else "FAIL")
         sys.exit(0 if passed else 1)
     finally:

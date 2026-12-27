@@ -5,8 +5,11 @@ use super::{
 use crate::features::NyaTermApp;
 use crate::features::capability_runtime::{CapabilityRequest, idempotency::Lookup, to_value};
 use crate::features::mcp::server::rpc_failure;
-use crate::features::terminal::ai_execution::TerminalExecutionEvent;
+use crate::features::terminal::ai_execution::{
+    AutomatedCommand, CommandDisplay, TerminalExecutionEvent,
+};
 use crate::models::SessionLaunchConfig;
+use crate::models::recording::ExecutionRecordingEvent;
 use gpui::Context;
 use nyaterm_core::capabilities::CapabilityScope;
 use nyaterm_core::capabilities::stream_output::StreamOutput;
@@ -57,7 +60,6 @@ pub(super) struct TerminalJob {
 struct BackgroundJobPresentation {
     max_lines: u16,
     step_index: u16,
-    started: bool,
 }
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -125,69 +127,66 @@ impl TerminalJob {
             presentation: None,
         }
     }
-    fn append(&mut self, text: &str) {
+    fn append(&mut self, text: &str) -> String {
         let text = self.sanitizer.feed(text);
         self.output.append(&text);
+        text
     }
 
-    fn take_presentation_events(&mut self, id: &str) -> Vec<TerminalExecutionEvent> {
-        let Some(presentation) = self.presentation.as_mut() else {
-            return Vec::new();
-        };
-        let Some(session_id) = self.target.session_id() else {
-            return Vec::new();
-        };
-        let mut events = Vec::new();
-        if !presentation.started
-            && (self.process_state != TerminalProcessState::NotStarted || self.finished.is_some())
-        {
-            presentation.started = true;
-            events.push(TerminalExecutionEvent::Started {
-                id: id.into(),
-                session_id: session_id.into(),
-                source: self.client.clone(),
-                command: self.command.clone(),
-                step_index: presentation.step_index,
-                max_lines: presentation.max_lines,
-            });
+    // Both inline and background previews read a bounded page without consuming
+    // the stream or changing the output available to terminal_poll.
+    pub(super) fn output_preview(&self, max_lines: u16) -> (String, bool) {
+        if max_lines == 0 {
+            return (String::new(), false);
         }
-        if self.finished.is_some() {
-            let max_lines = presentation.max_lines;
-            let step_index = presentation.step_index;
-            // A summary is bounded independently of the retained MCP output.
-            let page = (max_lines > 0)
-                .then(|| self.output.read(0, 64 * 1024).ok())
-                .flatten();
-            let source_truncated = !self.output_complete
-                || page
-                    .as_ref()
-                    .is_some_and(|page| page.source_truncated || !page.eof);
-            let status = match self.status {
-                TerminalJobStatus::Completed => TerminalExecutionStatus::Completed,
-                TerminalJobStatus::Cancelled => TerminalExecutionStatus::Cancelled,
-                TerminalJobStatus::TimedOut => TerminalExecutionStatus::TimedOut,
-                TerminalJobStatus::Disconnected => TerminalExecutionStatus::Disconnected,
-                _ => TerminalExecutionStatus::Failed,
-            };
-            events.push(TerminalExecutionEvent::Finished {
-                id: id.into(),
-                session_id: session_id.into(),
-                source: self.client.clone(),
-                command: self.command.clone(),
-                step_index,
-                max_lines,
-                output: page.map_or_else(String::new, |page| page.data),
-                exit_code: self.exit_code,
-                duration_ms: self
-                    .ended_at_ms
-                    .unwrap_or_else(now_ms)
-                    .saturating_sub(self.started_at_ms),
-                source_truncated,
-                status,
-            });
-            self.presentation = None;
-        }
-        events
+        let Ok(page) = self.output.read(0, 64 * 1024) else {
+            return (String::new(), true);
+        };
+        (
+            page.data,
+            !self.output_complete || page.source_truncated || !page.eof,
+        )
+    }
+
+    pub(super) fn enable_background_presentation(&mut self, max_lines: u16, step_index: u16) {
+        self.presentation = (max_lines > 0).then_some(BackgroundJobPresentation {
+            max_lines,
+            step_index,
+        });
+    }
+
+    // One finished block per independent channel. Start and end can be
+    // separated by arbitrary edits and output from other concurrent jobs.
+    pub(super) fn take_background_result(&mut self, id: &str) -> Option<TerminalExecutionEvent> {
+        self.finished?;
+        let presentation = self.presentation.take()?;
+        let session_id = self.target.session_id()?;
+        let max_lines = presentation.max_lines;
+        let step_index = presentation.step_index;
+        let (output, source_truncated) = self.output_preview(max_lines);
+        let status = match self.status {
+            TerminalJobStatus::Completed => TerminalExecutionStatus::Completed,
+            TerminalJobStatus::Cancelled => TerminalExecutionStatus::Cancelled,
+            TerminalJobStatus::TimedOut => TerminalExecutionStatus::TimedOut,
+            TerminalJobStatus::Disconnected => TerminalExecutionStatus::Disconnected,
+            _ => TerminalExecutionStatus::Failed,
+        };
+        Some(TerminalExecutionEvent::Finished {
+            id: id.into(),
+            session_id: session_id.into(),
+            source: self.client.clone(),
+            command: self.command.clone(),
+            step_index,
+            max_lines,
+            output,
+            exit_code: self.exit_code,
+            duration_ms: self
+                .ended_at_ms
+                .unwrap_or_else(now_ms)
+                .saturating_sub(self.started_at_ms),
+            source_truncated,
+            status,
+        })
     }
     fn exited(&mut self, code: Option<i32>, interrupted: bool) {
         self.exit_code = code;
@@ -597,19 +596,10 @@ impl NyaTermApp {
             command: args.command.clone(),
             timeout: args.timeout_ms.map(Duration::from_millis),
             cancellation: CancellationToken::new(),
-            policy: request
-                .terminal_plan
-                .map(|plan| TerminalExecutionPolicy {
-                    background: false,
-                    ..plan.policy
-                })
-                .unwrap_or_else(|| {
-                    super::external_mcp_terminal_policy(
-                        None,
-                        self.ai.settings_config().external_mcp.terminal_display_mode,
-                        self.ai.settings_config().terminal_output_lines,
-                    )
-                }),
+            policy: TerminalExecutionPolicy {
+                background: false,
+                ..self.terminal_execution_policy(request)
+            },
             track_insertion: true,
             reply,
         };
@@ -662,7 +652,9 @@ impl NyaTermApp {
             let (tx, rx) = mpsc::channel(64);
             let mut job = TerminalJob::from_request(&execution);
             job.backend = TerminalBackend::SshExec;
-            if let Some(plan) = request.terminal_plan {
+            // Embedded ACP uses a per-run MCP credential without a public
+            // terminal plan. Its own output limit still controls visibility.
+            if execution.policy.max_lines > 0 {
                 let step = self
                     .mcp
                     .capabilities
@@ -672,11 +664,7 @@ impl NyaTermApp {
                     .or_default();
                 let step_index = *step;
                 *step = step.saturating_add(1);
-                job.presentation = Some(BackgroundJobPresentation {
-                    max_lines: plan.policy.max_lines,
-                    step_index,
-                    started: false,
-                });
+                job.enable_background_presentation(execution.policy.max_lines, step_index);
             }
             let interrupt = job.interrupt.clone();
             job.controller = Some(runtime.spawn(
@@ -691,12 +679,23 @@ impl NyaTermApp {
                 ),
             ));
             job.receiver = Some(rx);
+            let display = if job.presentation.is_some() {
+                CommandDisplay::BackgroundSsh
+            } else {
+                CommandDisplay::Silent
+            };
             self.mcp
                 .capabilities
                 .terminal_executions
                 .jobs
                 .insert(operation_id.clone(), job);
-            self.record_automated_terminal_command(&session_id, &execution.command);
+            self.record_automated_terminal_command(
+                &session_id,
+                AutomatedCommand {
+                    text: &execution.command,
+                    display,
+                },
+            );
             self.mcp
                 .capabilities
                 .terminal_executions
@@ -957,6 +956,8 @@ impl NyaTermApp {
                     Err(_) => break,
                 }
             }
+            // Preserve the live stream independently of preview and poll limits.
+            let mut recording = String::new();
             for event in events {
                 match event {
                     SshExecEvent::Started => {
@@ -977,7 +978,7 @@ impl NyaTermApp {
                             &data,
                             false,
                         );
-                        job.append(&text);
+                        recording.push_str(&job.append(&text));
                     }
                     SshExecEvent::OutputDropped { bytes: _ } => job.output.note_source_loss(),
                     SshExecEvent::Eof | SshExecEvent::Closed => {}
@@ -1000,8 +1001,8 @@ impl NyaTermApp {
                     } => {
                         let stdout = decode_utf8(&mut job.stdout_tail, &[], true);
                         let stderr = decode_utf8(&mut job.stderr_tail, &[], true);
-                        job.append(&stdout);
-                        job.append(&stderr);
+                        recording.push_str(&job.append(&stdout));
+                        recording.push_str(&job.append(&stderr));
                         if confirmed {
                             job.exited(job.exit_code, interrupted);
                         } else {
@@ -1022,6 +1023,15 @@ impl NyaTermApp {
                         }
                     }
                 }
+            }
+            if job.presentation.is_some()
+                && !recording.is_empty()
+                && let Some(session_id) = job.target.session_id()
+            {
+                self.terminal.submit_execution_recording(
+                    session_id,
+                    ExecutionRecordingEvent::Output(recording),
+                );
             }
             if job
                 .receiver
@@ -1083,7 +1093,7 @@ impl NyaTermApp {
         let presentation_events = state
             .jobs
             .iter_mut()
-            .flat_map(|(id, job)| job.take_presentation_events(id))
+            .filter_map(|(id, job)| job.take_background_result(id))
             .collect::<Vec<_>>();
         state.jobs.retain(|_, job| {
             !job.finished
@@ -1091,12 +1101,12 @@ impl NyaTermApp {
         });
         self.mcp.capabilities.ledger.cleanup();
         for event in presentation_events {
-            let session_id = match &event {
-                TerminalExecutionEvent::Started { session_id, .. }
-                | TerminalExecutionEvent::Finished { session_id, .. } => session_id,
-            };
-            if self.session.has_session(session_id) {
-                self.present_terminal_execution(event);
+            if let TerminalExecutionEvent::Finished { session_id, .. } = &event {
+                self.terminal.submit_execution_recording(
+                    session_id,
+                    ExecutionRecordingEvent::Boundary { command: None },
+                );
+                self.present_background_ssh(event);
             }
         }
         let mut actions = Vec::new();
@@ -1189,8 +1199,8 @@ fn decode_utf8(tail: &mut Vec<u8>, bytes: &[u8], flush: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        BackgroundJobPresentation, TerminalExecutionPolicy, TerminalExecutionRequest,
-        TerminalExecutionState, TerminalJob, decode_utf8,
+        TerminalExecutionPolicy, TerminalExecutionRequest, TerminalExecutionState, TerminalJob,
+        decode_utf8,
     };
     use crate::features::terminal::ai_execution::TerminalExecutionEvent;
     use nyaterm_mcp_protocol::{TerminalJobStatus, TerminalProcessState};
@@ -1201,24 +1211,21 @@ mod tests {
     fn background_terminal_summary_is_emitted_once_and_silent_keeps_poll_output() {
         for max_lines in [0, 3] {
             let mut job = job("owner");
-            job.presentation = Some(BackgroundJobPresentation {
-                max_lines,
-                step_index: 0,
-                started: false,
-            });
+            job.enable_background_presentation(max_lines, 0);
             job.process_state = TerminalProcessState::Active;
-            let events = job.take_presentation_events("job");
-            assert!(
-                matches!(events.as_slice(), [TerminalExecutionEvent::Started { max_lines: actual, .. }] if *actual == max_lines)
-            );
+            assert!(job.take_background_result("job").is_none());
             job.append("fixture output\n");
             job.exited(Some(0), false);
-            let events = job.take_presentation_events("job");
-            assert!(
-                matches!(events.as_slice(), [TerminalExecutionEvent::Finished { output, max_lines: actual, .. }] if *actual == max_lines && output == if max_lines == 0 { "" } else { "fixture output\n" })
-            );
+            let result = job.take_background_result("job");
+            if max_lines == 0 {
+                assert!(result.is_none());
+            } else {
+                assert!(
+                    matches!(result, Some(TerminalExecutionEvent::Finished { output, max_lines: 3, .. }) if output == "fixture output\n")
+                );
+            }
             assert_eq!(job.output.read(0, 1024).unwrap().data, "fixture output\n");
-            assert!(job.take_presentation_events("job").is_empty());
+            assert!(job.take_background_result("job").is_none());
         }
     }
     fn job(owner: &str) -> TerminalJob {

@@ -866,6 +866,17 @@ pub(super) fn run_terminal_frame_processor(
                     push_event(&event_queue, TerminalFrameEvent::Snapshot(event));
                 }
             }
+            TerminalFrameCommand::LocalBlock { session_id, text } => {
+                if let Some(session) = sessions.get_mut(&session_id) {
+                    let started_at = Instant::now();
+                    if session.screen.insert_local_block(text) {
+                        session.revision = session.revision.saturating_add(1);
+                        session.action_link_cache = None;
+                        let event = session.resized_live_snapshot_event(session_id, started_at);
+                        push_event(&event_queue, TerminalFrameEvent::Snapshot(event));
+                    }
+                }
+            }
             TerminalFrameCommand::LocalProgress {
                 session_id,
                 command,

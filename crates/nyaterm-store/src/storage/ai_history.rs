@@ -117,6 +117,30 @@ impl ConnectionStore {
         message_id: Option<String>,
         attachments: Vec<nyaterm_core::ai::AiAttachment>,
     ) -> Result<(), StorageError> {
+        self.append_ai_chat_turn(
+            session_id,
+            connection_id,
+            user_input,
+            agent_kind,
+            scope,
+            message_id,
+            attachments,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn append_ai_chat_turn(
+        &self,
+        session_id: &str,
+        connection_id: Option<String>,
+        user_input: String,
+        agent_kind: AiAgentKind,
+        scope: AiSessionScope,
+        message_id: Option<String>,
+        attachments: Vec<nyaterm_core::ai::AiAttachment>,
+        codex_selection: Option<nyaterm_core::ai::external_agents::CodexSelection>,
+    ) -> Result<(), StorageError> {
         nyaterm_core::ai::attachments::validate_batch(&attachments)
             .map_err(|error| StorageError::InvalidData(error.to_string()))?;
         let now = now_rfc3339();
@@ -137,6 +161,9 @@ impl ConnectionStore {
             validate_ai_session_scope(session, &agent_kind, &scope)
                 .map_err(|error| StorageError::InvalidData(error.to_string()))?;
             session.updated_at = now.clone();
+            if let Some(selection) = codex_selection {
+                session.codex_selection = Some(selection);
+            }
             if session.scope.r#type == AiSessionScopeType::Unbound
                 && session.scope.target_id.is_none()
             {
@@ -154,6 +181,7 @@ impl ConnectionStore {
                 updated_at: now.clone(),
                 external_session_id: None,
                 backend_metadata: None,
+                codex_selection,
             });
         }
         let id = message_id.unwrap_or_else(|| format!("msg-{}", uuid()));
@@ -382,6 +410,64 @@ mod tests {
     use super::SETTINGS_AI_HISTORY;
     use super::{ConnectionStore, SETTINGS_AI_AUDIT};
     use crate::storage::tests::unique_temp_dir;
+
+    #[test]
+    fn codex_selection_round_trips_with_old_history_and_auto_resets() {
+        use nyaterm_core::ai::external_agents::CodexSelection;
+        let dir = nyaterm_core::test_support::TestTempDir::new("nyaterm-codex-history");
+        let store = ConnectionStore::open(dir.path()).unwrap();
+        let kind = AiAgentKind::Acp("builtin-codex".into());
+        store
+            .append_ai_user_message_scoped(
+                "thread",
+                None,
+                "first".into(),
+                kind.clone(),
+                Default::default(),
+            )
+            .unwrap();
+        let raw = || {
+            store
+                .load_settings_doc_value(SETTINGS_AI_HISTORY, serde_json::Value::Null)
+                .unwrap()
+        };
+        let mut old = raw();
+        assert!(old["sessions"][0].get("codexSelection").is_none());
+        old["sessions"][0]["futureField"] = serde_json::json!(42);
+        store
+            .save_settings_doc_value(SETTINGS_AI_HISTORY, &old)
+            .unwrap();
+        assert!(
+            store.list_ai_sessions().unwrap()[0]
+                .codex_selection
+                .is_none()
+        );
+        for choice in [
+            CodexSelection {
+                model: Some("example".into()),
+                effort: Some("high".into()),
+            },
+            CodexSelection::default(),
+        ] {
+            store
+                .append_ai_chat_turn(
+                    "thread",
+                    None,
+                    "next".into(),
+                    kind.clone(),
+                    Default::default(),
+                    None,
+                    vec![],
+                    Some(choice.clone()),
+                )
+                .unwrap();
+            assert_eq!(
+                store.list_ai_sessions().unwrap()[0].codex_selection,
+                Some(choice)
+            );
+            assert_eq!(raw()["sessions"][0]["futureField"], 42);
+        }
+    }
 
     #[test]
     fn ai_history_round_trips_messages_and_deletes_session() {

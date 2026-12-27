@@ -5,6 +5,44 @@ use crate::features::NyaTermApp;
 use crate::features::ai::agent_management::AgentCommand;
 
 impl NyaTermApp {
+    pub(in crate::features::ai) fn ensure_codex_models(
+        &mut self,
+        refresh: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.ai.settings_config().enabled || self.security.screen_locked() {
+            return;
+        }
+        let Some((profile, ticket)) = self.ai.begin_codex_catalog(refresh) else {
+            return;
+        };
+        let id = profile.id.clone();
+        let cancel = ticket.clone();
+        let store = self.store_blocking_client();
+        let task = self
+            .blocking_jobs
+            .submit_task("codex-models", move |token| {
+                if token.is_cancelled() {
+                    return None;
+                }
+                let profile =
+                    crate::features::ai::acp_runtime::prepare_profile(&store, profile).ok()?;
+                nyaterm_agent_client::acp::codex_models(&profile, &cancel).ok()
+            });
+        cx.spawn(async move |this, cx| {
+            let result = crate::features::runtime_jobs::await_blocking_job(task)
+                .await
+                .ok()
+                .flatten();
+            let _ = this.update(cx, |this, cx| {
+                if this.ai.finish_codex_catalog(&id, &ticket, result) {
+                    this.defer_ai_panel_snapshot_flush(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(in crate::features) fn edit_acp_profile(
         &mut self,
         id: &str,

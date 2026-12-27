@@ -102,7 +102,7 @@ impl AiFeatureState {
             return false;
         }
         self.discovery.menu_open = false;
-        self.panel.execution_menu_open = false;
+        self.close_execution_menu();
         self.panel.reasoning_menu_open = false;
         true
     }
@@ -122,7 +122,7 @@ impl AiFeatureState {
     }
 
     pub(in crate::features) fn toggle_history(&mut self) -> bool {
-        self.panel.execution_menu_open = false;
+        self.close_execution_menu();
         self.panel.reasoning_menu_open = false;
         self.history.open = !self.history.open;
         if self.history.open {
@@ -200,6 +200,14 @@ impl AiFeatureState {
                     self.archive_current_session();
                     self.chat.references = Default::default();
                     self.chat.attachments = Default::default();
+                    self.chat.codex_choices.clear();
+                    if let Some(session) = self.history_session(&target_session_id)
+                        && let Some(selection) = session.codex_selection.clone()
+                        && let Some(id) =
+                            nyaterm_core::ai::external_agents::profile_id(&session.agent_kind)
+                    {
+                        self.chat.codex_choices.insert(id.to_owned(), selection);
+                    }
                 }
                 self.chat.session_id = target_session_id;
                 self.chat.messages = messages.into_iter().map(Arc::new).collect();

@@ -506,6 +506,9 @@ impl NyaTermApp {
             } else {
                 EditCapability::EchoMatched
             };
+            if state.model.input.value.is_empty() && !state.model.input.paste_mode {
+                state.unsubmitted_input = false;
+            }
             state.model.confirm()
         } else {
             // An incomplete or different redraw cannot acknowledge this
