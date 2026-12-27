@@ -1028,6 +1028,8 @@ mod tests {
             vec![
                 (Some("icons/file/description.svg".to_string()), None),
                 (Some("icons/session/record.svg".to_string()), None),
+                (Some("icons/record.svg".to_string()), None),
+                (Some("icons/session/record.svg".to_string()), None),
                 (None, None),
                 (Some("icons/file/description.svg".to_string()), None),
                 (Some("icons/settings.svg".to_string()), None),
