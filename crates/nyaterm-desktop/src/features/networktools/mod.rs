@@ -9,7 +9,7 @@
 
 mod common;
 mod ftp;
-mod host_scan;
+pub(in crate::features) mod host_scan;
 mod http;
 mod ntp;
 mod panel;

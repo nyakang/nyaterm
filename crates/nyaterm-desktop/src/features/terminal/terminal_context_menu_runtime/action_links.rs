@@ -228,10 +228,12 @@ impl NyaTermApp {
                     format!("action-link-menu-{}", action.id),
                     label,
                     Some(nyaterm_ui::icons::IconDef::mono(
-                        if matches!(target, ActionLinkTarget::OpenUrl(_)) {
-                            "icons/conn/connect.svg"
-                        } else {
-                            "icons/fe/forward.svg"
+                        match &target {
+                            ActionLinkTarget::OpenUrl(_) => "icons/conn/connect.svg",
+                            ActionLinkTarget::OpenConnection { kind, .. } => {
+                                crate::action_links::connection_action_icon(*kind)
+                            }
+                            _ => "icons/fe/forward.svg",
                         },
                         palette.text_muted,
                     )),

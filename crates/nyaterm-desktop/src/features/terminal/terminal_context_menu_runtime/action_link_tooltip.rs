@@ -65,6 +65,17 @@ impl ActionLinkTooltipPresentation {
                     icon_path,
                 }
             }
+            ActionLinkTarget::OpenConnection { kind, existing, .. } => Self {
+                // The label already names the protocol and, for an existing
+                // connection, its name; only the verb still needs translating.
+                title_key: None,
+                activation_key: if existing.is_some() {
+                    "terminal.actionLinkOpen"
+                } else {
+                    "terminal.actionLinkCreate"
+                },
+                icon_path: crate::action_links::connection_action_icon(*kind),
+            },
         }
     }
 

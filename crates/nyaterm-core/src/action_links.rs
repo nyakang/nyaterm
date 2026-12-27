@@ -2,6 +2,7 @@
 
 use crate::ActionLinksMatcherSettings;
 use crate::mac_address::{MacAddress, MacAddressCase, MacAddressFormat};
+use crate::models::connection_batch::ConnectionBatchKind;
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -67,15 +68,31 @@ pub enum ActionLinkTarget {
     OpenUrl(String),
     CopyText(String),
     PasteText(String),
+    /// Opens the saved connection dialing a `host:port` link, or the prefilled
+    /// connection editor when none is saved yet.
+    ///
+    /// `existing` only shapes the menu label with the connection's name; the
+    /// dispatch path re-reads the catalog so a stale menu can never open a
+    /// connection that has since been edited away.
+    OpenConnection {
+        kind: ConnectionBatchKind,
+        host: String,
+        port: u16,
+        existing: Option<String>,
+    },
 }
 
 impl ActionLinkTarget {
+    /// Text the target carries. For a connection action this is the host alone:
+    /// nothing copies or inserts a target's text outside the MAC menu, which
+    /// never produces connection actions.
     pub fn text(&self) -> &str {
         match self {
             Self::ExecuteCommand(text)
             | Self::OpenUrl(text)
             | Self::CopyText(text)
             | Self::PasteText(text) => text,
+            Self::OpenConnection { host, .. } => host,
         }
     }
 }
@@ -337,6 +354,15 @@ pub fn match_at_offset(
         .find(|item| offset >= item.start && offset < item.end)
 }
 
+/// The connection type a bare `host:port` link implies.
+///
+/// The host scan already owns the only port-to-type table in the application,
+/// so a link action offers exactly the connections the scan's columns offer and
+/// the two can never drift apart.
+pub fn connection_kind_for_port(port: u16) -> Option<ConnectionBatchKind> {
+    crate::models::host_scan::connection_kind_for_host_scan_port(port)
+}
+
 /// Where an action link's command will run, as far as the spelling of a
 /// platform-specific tool is concerned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -576,8 +602,9 @@ mod tests {
     use crate::mac_address::{MacAddressCase, MacAddressFormat};
 
     use super::{
-        ActionLinkAction, ActionLinkKind, ActionLinkPlatform, ActionLinkTarget, actions_for_match,
-        actions_for_match_on, find_action_links, match_at_offset,
+        ActionLinkAction, ActionLinkKind, ActionLinkPlatform, ActionLinkTarget,
+        ConnectionBatchKind, actions_for_match, actions_for_match_on, connection_kind_for_port,
+        find_action_links, match_at_offset,
     };
 
     #[test]
@@ -858,6 +885,26 @@ mod tests {
         let found = find_action_links("listening on api.example.com:8080", &matchers, true);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, ActionLinkKind::HostPort);
+    }
+
+    #[test]
+    fn host_port_connection_kinds_follow_the_host_scan_catalogue() {
+        for (port, kind) in [
+            (22, ConnectionBatchKind::Ssh),
+            (23, ConnectionBatchKind::Telnet),
+            (21, ConnectionBatchKind::Ftp),
+            (3389, ConnectionBatchKind::Rdp),
+            (5900, ConnectionBatchKind::Vnc),
+            (5901, ConnectionBatchKind::Spice),
+            (80, ConnectionBatchKind::Browser),
+            (443, ConnectionBatchKind::Browser),
+        ] {
+            assert_eq!(connection_kind_for_port(port), Some(kind), "{port}");
+        }
+        // Ports the scan never probes have no connection to offer.
+        for port in [0, 2222, 8000, 65535] {
+            assert_eq!(connection_kind_for_port(port), None, "{port}");
+        }
     }
 
     #[test]

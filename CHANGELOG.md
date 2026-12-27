@@ -15,6 +15,10 @@ preparing a release and keep their releases and sections in step.
 
 ## [Unreleased]
 
+### Added
+
+- **Terminal:** Offer a connection action on `host:port` links. The port names the protocol (SSH, Telnet, FTP, RDP, VNC, SPICE or browser), a saved connection on the same endpoint opens directly, and any other recognized endpoint opens the prefilled connection editor.
+
 ## [2.2.0] - 2026-12-27
 
 This release adds resource-monitoring dashboards, terminal history and recording tools, richer AI agent workflows, and faster handling of high-volume terminal output.
