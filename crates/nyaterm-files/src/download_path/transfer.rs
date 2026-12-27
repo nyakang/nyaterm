@@ -84,7 +84,7 @@ impl TransferDownload {
         Ok::<_, anyhow::Error>((staged, file))
     }
 
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) fn write(root: &Path, target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         let access = DownloadTargetAccess::capture(root, target)?;
         let (staged, mut file) = Self::prepare(root, target, 0, access)?;
