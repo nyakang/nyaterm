@@ -232,6 +232,11 @@ ttf-parser = { opt-level = 1, debug = false }
 [profile.dev.package."*"]
 debug = false
 
+# Sync and backup tests repeatedly derive keys with production parameters.
+# Optimize the dependency in tests so the full compatibility cases stay cheap.
+[profile.test.package.argon2]
+opt-level = 3
+
 [profile.debugging]
 inherits = "dev"
 debug = "full"

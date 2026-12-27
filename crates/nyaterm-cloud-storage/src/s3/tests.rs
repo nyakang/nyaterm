@@ -2,7 +2,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
-use super::NativeS3Remote;
+use super::{NativeS3Remote, ensure_response_body_capacity};
 use nyaterm_core::cloud_sync::io::{CloudObjectRead, CloudSyncIoStats};
 use nyaterm_core::cloud_sync::metadata_cache::{CachedMetadataRemote, CloudMetadataCache};
 use nyaterm_core::{CloudSyncError, CloudSyncRemote, S3SyncSettings};
@@ -12,6 +12,12 @@ struct Reply {
     headers: &'static str,
     body: &'static str,
     conditional: bool,
+}
+
+#[test]
+fn response_body_capacity_is_bounded_before_allocation() {
+    assert!(ensure_response_body_capacity(super::super::MAX_CLOUD_RESPONSE_BYTES, 0).is_ok());
+    assert!(ensure_response_body_capacity(super::super::MAX_CLOUD_RESPONSE_BYTES, 1).is_err());
 }
 
 fn server(replies: Vec<Reply>) -> (S3SyncSettings, std::thread::JoinHandle<()>) {

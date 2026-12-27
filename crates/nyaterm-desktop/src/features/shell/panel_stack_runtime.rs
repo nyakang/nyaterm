@@ -969,6 +969,8 @@ impl NyaTermApp {
                     .i18n_key()
                     .map(|key| t!(key))
                     .unwrap_or_else(|| Cow::Borrowed(panel.panel_title()));
+                let full_width_search =
+                    panel == NavItem::Transfers && self.transfer_browser_header_search_active(cx);
                 let actions = self.side_panel_header_actions(panel, cx);
                 let palette = self.theme_palette();
                 let (meta, body) = self.side_panel_content(side, panel, window, cx);
@@ -983,7 +985,14 @@ impl NyaTermApp {
                         .flex_col()
                         .overflow_hidden()
                         .child(measurement)
-                        .child(self.side_panel_header(panel, title, meta, palette, actions))
+                        .child(self.side_panel_header(
+                            panel,
+                            title,
+                            meta,
+                            palette,
+                            actions,
+                            full_width_search,
+                        ))
                         .child(div().flex_1().min_h_0().overflow_hidden().child(body)),
                 );
                 if index + 1 < count {
@@ -1014,6 +1023,8 @@ impl NyaTermApp {
             .i18n_key()
             .map(|key| t!(key))
             .unwrap_or_else(|| Cow::Borrowed(panel.panel_title()));
+        let full_width_search =
+            panel == NavItem::Transfers && self.transfer_browser_header_search_active(cx);
         let actions = self.side_panel_header_actions(panel, cx);
         // Floating controls share the header's layout instead of covering its
         // metadata or feature actions from an absolutely positioned overlay.
@@ -1038,7 +1049,7 @@ impl NyaTermApp {
             .size_full()
             .flex()
             .flex_col()
-            .child(self.side_panel_header(panel, title, meta, palette, actions))
+            .child(self.side_panel_header(panel, title, meta, palette, actions, full_width_search))
             .child(div().flex_1().min_h_0().overflow_hidden().child(body))
     }
 
@@ -1049,8 +1060,23 @@ impl NyaTermApp {
         meta: SharedString,
         palette: ThemePalette,
         actions: Option<AnyElement>,
+        full_width_search: bool,
     ) -> AnyElement {
         let background = self.shell_transparent_color(palette.section_header);
+        if full_width_search {
+            return div()
+                .h(px(self.effective_ui_metrics().panel_header_height()))
+                .flex_none()
+                .flex()
+                .items_center()
+                .px(px(self.effective_ui_metrics().panel_padding()))
+                .py(px(3.))
+                .border_b_1()
+                .border_color(rgb(palette.border))
+                .bg(background)
+                .when_some(actions, |this, actions| this.child(actions))
+                .into_any_element();
+        }
         if panel == NavItem::AiAssistant {
             conversation_panel_header_with_actions_with_metrics(
                 self.ai_header_presentation().conversation_title,
@@ -1088,7 +1114,7 @@ impl NyaTermApp {
                 (meta, body)
             }
             NavItem::Recording => {
-                let model = self.recording_sessions_panel_model();
+                let model = self.recording_sessions_panel_model(cx);
                 let meta = SharedString::from(model.count_label());
                 let body = self.recording_panel(model, cx).into_any_element();
                 (meta, body)
@@ -1215,6 +1241,9 @@ impl NyaTermApp {
                 can_browse.then(|| {
                     let palette = self.theme_palette();
                     let browser_actions = self.transfer_browser_header_actions(cx);
+                    if self.transfer_browser_header_search_active(cx) {
+                        return browser_actions.unwrap_or_else(|| div().into_any_element());
+                    }
                     let sudo = self.session.active_id().and_then(|session| {
                         let status = self.file_sudo_status(session);
                         (self.file_sudo_available(session) || status.is_sudo()).then(|| {

@@ -1,9 +1,10 @@
 use crate::features::NyaTermApp;
+use crate::features::ai::state::PermissionEdit;
 use crate::models::AiDetectedErrorState;
 use crate::models::AiPreparedRequest;
 use gpui::Context;
 use gpui::Window;
-use nyaterm_core::AiAction;
+use nyaterm_core::{AiAction, AiPermissionMode};
 use rust_i18n::t;
 
 impl NyaTermApp {
@@ -111,38 +112,96 @@ impl NyaTermApp {
         true
     }
 
+    pub(super) fn select_profile_permissions(
+        &mut self,
+        change: PermissionEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.ai.can_edit_policy(&change.target) {
+            return;
+        }
+        self.ai.close_execution_menu();
+        self.defer_ai_panel_snapshot_flush(cx);
+        if change.next.requires_confirmation(change.target.current) {
+            let full = change.next.matching_preset() == Some(AiPermissionMode::FullAccess);
+            let name = nyaterm_core::ai::external_agents::display_name(
+                self.ai.settings_config(),
+                &self.ai.chat_agent_kind(),
+            );
+            let (title, warning) = if full {
+                (t!("ai.fullAccess.confirmTitle"), t!("ai.tools.fullWarning"))
+            } else {
+                (t!("ai.tools.custom"), t!("ai.tools.customWarning"))
+            };
+            self.open_confirm_dialog(
+                (
+                    format!("{title} · {name}"),
+                    warning.to_string(),
+                    t!("common.apply").to_string(),
+                    true,
+                    move |app, _, cx| {
+                        app.save_profile_permissions(&change, true, cx);
+                        true
+                    },
+                ),
+                window,
+                cx,
+            );
+        } else {
+            self.save_profile_permissions(&change, false, cx);
+            self.focus_text_input_if_present("ai.chat.prompt", window, cx);
+        }
+    }
+
+    fn save_profile_permissions(
+        &mut self,
+        change: &PermissionEdit,
+        confirmed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let before = self.ai_header_presentation();
+        if self.ai.apply_profile_permissions(change, confirmed) {
+            self.persist_ai_settings_now(cx);
+            self.notify_root_if_ai_header_changed(before, cx);
+        }
+    }
+
     pub(in crate::features) fn open_ai_auto_execution_confirm(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.ai.request_agent_auto_confirm();
+        let Some(target) = self.ai.request_agent_auto_confirm() else {
+            return;
+        };
+        let agent = nyaterm_core::ai::external_agents::display_name(
+            self.ai.settings_config(),
+            &self.ai.chat_agent_kind(),
+        );
         self.open_confirm_dialog(
             (
-                t!("ai.autoExecutionConfirmTitle").to_string(),
-                t!("ai.autoExecutionConfirmDesc").to_string(),
+                format!("{} · {agent}", t!("ai.autoExecutionConfirmTitle")),
+                format!(
+                    "{}\n\n{}",
+                    t!("ai.autoExecutionConfirmDesc"),
+                    t!("ai.fullAccess.confirmMessage")
+                ),
                 t!("ai.enableAutoExecution").to_string(),
                 true,
-                |app, _, cx| app.confirm_ai_auto_execution(cx),
+                move |app, _, cx| {
+                    let before = app.ai_header_presentation();
+                    if app.ai.confirm_agent_auto_execution(&target) {
+                        app.persist_ai_settings_now(cx);
+                        app.notify_root_if_ai_header_changed(before, cx);
+                    }
+                    true
+                },
             ),
             window,
             cx,
         );
         self.defer_ai_panel_snapshot_flush(cx);
         cx.notify();
-    }
-
-    pub(in crate::features) fn confirm_ai_auto_execution(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let before = self.ai_header_presentation();
-        if !self.ai.confirm_agent_auto_execution() {
-            return false;
-        }
-        self.persist_ai_settings_now(cx);
-        self.defer_ai_panel_snapshot_flush(cx);
-        self.notify_root_if_ai_header_changed(before, cx);
-        true
     }
 }

@@ -392,7 +392,9 @@ impl NyaTermApp {
         // once on takeover so the remote window sizes against it from the
         // start (`host_rx` still drains `SshCommand::Resize` into
         // `refresh-client -C`; `sync_pane_sizes` keeps it current after).
-        if !self.tmux.hosts.contains_key(&session_id) {
+        if !crate::models::is_playback_session_id(&session_id)
+            && !self.tmux.hosts.contains_key(&session_id)
+        {
             let (rows, cols) = self.terminal_grid_size_for_session(Some(&session_id));
             if let Err(error) = self
                 .session

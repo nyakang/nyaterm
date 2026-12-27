@@ -89,7 +89,6 @@ impl DocumentLanguageSupport for ScriptLanguage {
             folds: analysis
                 .fold_ranges
                 .iter()
-                .cloned()
                 .map(|range| {
                     starts
                         .partition_point(|start| *start <= range.start)

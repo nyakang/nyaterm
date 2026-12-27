@@ -1,8 +1,8 @@
 //! Acquire import files before invoking core parsers.
 use crate::models::QuickCommandImportPathPromptKind;
 use nyaterm_core::quick_command_import::{
-    ImportConfig, decode_text, ensure_quick_command_import_size, parse_nyaterm_import,
-    parse_windterm_quickbar, parse_xshell_quick_buttons_content,
+    ImportConfig, MAX_QUICK_COMMAND_IMPORT_BYTES, decode_text, ensure_quick_command_import_size,
+    parse_nyaterm_import, parse_windterm_quickbar, parse_xshell_quick_buttons_content,
 };
 use std::io::Read;
 
@@ -62,7 +62,11 @@ pub(super) fn parse_xshell_xts_quick_buttons(
 }
 
 fn read_quick_command_import_text(path: &std::path::Path) -> Result<String, String> {
-    let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
-    ensure_quick_command_import_size(metadata.len(), "import file")?;
-    std::fs::read_to_string(path).map_err(|error| error.to_string())
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_QUICK_COMMAND_IMPORT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    ensure_quick_command_import_size(bytes.len() as u64, "import file")?;
+    String::from_utf8(bytes).map_err(|error| error.to_string())
 }

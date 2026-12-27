@@ -187,6 +187,7 @@ impl NyaTermApp {
             user_input: request_prompt.clone(),
             context,
             options: nyaterm_core::AiRequestOptions {
+                codex_selection: self.ai.codex_selection(),
                 skill,
                 note_references,
                 user_message_id,
@@ -211,10 +212,7 @@ impl NyaTermApp {
                 target_session_ids.clone(),
                 target_session_id.clone(),
                 request.permission_mode.clone(),
-                crate::features::capability_runtime::terminal_execution::TerminalExecutionPolicy {
-                    background: settings.agent_background_execution_enabled,
-                    max_lines: settings.terminal_output_lines,
-                },
+                crate::features::mcp::AgentToolPolicy::for_agent(&settings, &request.agent_kind),
             ) {
                 Ok(credential) => Some(credential),
                 Err(error) => {
@@ -914,6 +912,14 @@ impl NyaTermApp {
     fn apply_ai_chat_event(&mut self, event: AiChatWorkerEvent, cx: &mut Context<Self>) -> bool {
         let mut dirty = false;
         match event {
+            AiChatWorkerEvent::AcpQuestions {
+                job_id, questions, ..
+            } => {
+                dirty = self.receive_acp_questions(job_id, questions, cx);
+            }
+            AiChatWorkerEvent::AcpQuestionsClosed { job_id, id, .. } => {
+                dirty = self.ai.close_acp_questions(job_id, &id);
+            }
             AiChatWorkerEvent::AcpPermission {
                 job_id, approval, ..
             } => {

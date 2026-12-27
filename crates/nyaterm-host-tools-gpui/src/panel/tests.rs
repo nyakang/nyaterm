@@ -27,6 +27,13 @@ impl Drop for TestAppCleanup {
     }
 }
 
+fn test_context() -> TestAppContext {
+    // Rendering the panel resolves shared labels. Preload the generated
+    // catalog on its large-stack worker before the GPUI test thread is used.
+    nyaterm_i18n::preload().expect("catalog");
+    TestAppContext::single()
+}
+
 fn setup(
     cx: &mut TestAppContext,
     executor: Arc<ControlledExecutor>,
@@ -66,7 +73,7 @@ fn wait_for(
 
 #[test]
 fn closing_a_panel_cancels_queued_reads_before_the_executor_runs() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let executor = Arc::new(ControlledExecutor::default());
     let (_app, panel) = setup(&mut cx, executor.clone());
@@ -104,7 +111,7 @@ fn closing_a_panel_cancels_queued_reads_before_the_executor_runs() {
 
 #[test]
 fn switching_hosts_discards_password_draft_and_cached_authorization() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
     cx.update_entity(&panel, |panel, cx| {
@@ -131,7 +138,7 @@ fn switching_hosts_discards_password_draft_and_cached_authorization() {
 
 #[test]
 fn submitting_cancelling_and_hiding_clear_the_secret_input_immediately() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
     cx.update_entity(&panel, |panel, cx| {
@@ -164,7 +171,7 @@ fn submitting_cancelling_and_hiding_clear_the_secret_input_immediately() {
 
 #[test]
 fn slow_refresh_is_single_flight_and_manual_requests_are_coalesced() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let executor = Arc::new(ControlledExecutor::default());
     let gate = Arc::new(Gate::default());
@@ -188,7 +195,7 @@ fn slow_refresh_is_single_flight_and_manual_requests_are_coalesced() {
 
 #[test]
 fn refreshing_during_an_action_cannot_orphan_its_busy_state() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let executor = Arc::new(ControlledExecutor::default());
     let gate = Arc::new(Gate::default());
@@ -215,7 +222,7 @@ fn refreshing_during_an_action_cannot_orphan_its_busy_state() {
 
 #[test]
 fn stale_logs_and_details_are_dropped_even_for_the_same_entry_on_another_host() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
     cx.update_entity(&panel, |panel, cx| {
@@ -277,7 +284,7 @@ fn stale_logs_and_details_are_dropped_even_for_the_same_entry_on_another_host() 
 
 #[test]
 fn action_errors_and_panics_release_the_slot_and_allow_retry() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let executor = Arc::new(ControlledExecutor::default());
     let (_app, panel) = setup(&mut cx, executor.clone());
@@ -294,7 +301,7 @@ fn action_errors_and_panics_release_the_slot_and_allow_retry() {
 
 #[test]
 fn rejected_refresh_logs_details_and_actions_finish_loading_immediately() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
     cx.update_entity(&panel, |panel, cx| {
@@ -327,7 +334,7 @@ fn rejected_refresh_logs_details_and_actions_finish_loading_immediately() {
 
 #[test]
 fn same_named_services_in_different_domains_have_independent_selection() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
     cx.update_entity(&panel, |panel, cx| {
@@ -341,7 +348,7 @@ fn same_named_services_in_different_domains_have_independent_selection() {
 
 #[test]
 fn permission_failure_keeps_a_visible_prompt_and_binds_retry_to_host_epoch() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
     cx.update_entity(&panel, |panel, cx| {
@@ -371,7 +378,7 @@ fn permission_failure_keeps_a_visible_prompt_and_binds_retry_to_host_epoch() {
 
 #[test]
 fn full_queue_rejection_cleans_every_lane_and_cancelled_reads_can_recover() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let executor = Arc::new(ControlledExecutor::default());
     let (_app, panel) = setup(&mut cx, executor.clone());
@@ -429,7 +436,7 @@ fn full_queue_rejection_cleans_every_lane_and_cancelled_reads_can_recover() {
 
 #[test]
 fn hidden_action_failure_cannot_restore_authorization_or_retry_state() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
     cx.update_entity(&panel, |panel, cx| {
@@ -460,7 +467,7 @@ fn hidden_action_failure_cannot_restore_authorization_or_retry_state() {
 
 #[test]
 fn replacing_a_connection_with_the_same_host_signature_invalidates_its_actions() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
     cx.update_entity(&panel, |panel, cx| {
@@ -479,7 +486,7 @@ fn replacing_a_connection_with_the_same_host_signature_invalidates_its_actions()
 
 #[test]
 fn ports_menu_offers_only_forced_termination_on_windows_and_keeps_posix_stop() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
     cx.update_entity(&panel, |panel, cx| {
@@ -505,7 +512,7 @@ fn ports_menu_offers_only_forced_termination_on_windows_and_keeps_posix_stop() {
 
 #[test]
 fn refresh_and_drawer_panics_finish_loading_and_preserve_existing_data() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let executor = Arc::new(ControlledExecutor::default());
     let (_app, panel) = setup(&mut cx, executor.clone());
@@ -543,7 +550,7 @@ fn refresh_and_drawer_panics_finish_loading_and_preserve_existing_data() {
 
 #[test]
 fn authorization_controls_cannot_clear_an_active_operation_but_hiding_does() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
     cx.update_entity(&panel, |panel, cx| {
@@ -561,7 +568,7 @@ fn authorization_controls_cannot_clear_an_active_operation_but_hiding_does() {
 
 #[test]
 fn an_action_during_a_running_refresh_discards_old_data_then_runs_one_followup() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let executor = Arc::new(ControlledExecutor::default());
     let (_app, panel) = setup(&mut cx, executor.clone());
@@ -664,7 +671,7 @@ fn native_adapter_child_fixture() {
     let Ok(mode) = std::env::var("NYATERM_NATIVE_ADAPTER_FIXTURE") else {
         return;
     };
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let (_app, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
     cx.update_entity(&panel, |panel, cx| {
@@ -721,7 +728,7 @@ fn native_adapter_child_fixture() {
 fn sort_select_events_update_each_panel_without_toggling_reselected_direction() {
     use super::state::{PortSortKey, ServiceSortKey, SortDirection};
     use nyaterm_ui::NyaSelectEvent;
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     for kind in [HostToolKind::Ports, HostToolKind::Services] {
         let (_scheduler, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
@@ -760,7 +767,7 @@ fn sort_select_events_update_each_panel_without_toggling_reselected_direction() 
 
 #[test]
 fn confirmation_executes_once_only_after_approval() {
-    let mut cx = TestAppContext::single();
+    let mut cx = test_context();
     let _cleanup = TestAppCleanup::new(&cx);
     let executor = Arc::new(ControlledExecutor::default());
     let (_scheduler, panel) = setup(&mut cx, executor.clone());
@@ -783,7 +790,7 @@ fn confirmation_executes_once_only_after_approval() {
 #[test]
 fn obsolete_confirmation_cannot_execute_after_host_change_hide_reopen_or_panel_drop() {
     for change in 0..4 {
-        let mut cx = TestAppContext::single();
+        let mut cx = test_context();
         let _cleanup = TestAppCleanup::new(&cx);
         let executor = Arc::new(ControlledExecutor::default());
         let (_scheduler, panel) = setup(&mut cx, executor.clone());
@@ -814,7 +821,7 @@ fn panels_render_with_injected_appearance_without_an_application_entity() {
     use gpui::{font, px, rgb};
     use nyaterm_ui::{apply_component_theme, nya_root, theme_palette};
     for kind in [HostToolKind::Ports, HostToolKind::Services] {
-        let mut cx = TestAppContext::single();
+        let mut cx = test_context();
         let _cleanup = TestAppCleanup::new(&cx);
         let (_scheduler, panel) = setup(&mut cx, Arc::new(ControlledExecutor::default()));
         panel.update(&mut cx, |panel, cx| {

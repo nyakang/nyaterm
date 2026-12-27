@@ -172,6 +172,13 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
             };
         let search_active = !browser.search.trim().is_empty();
         let search_expanded = browser.search_expanded || search_active;
+        let search_in_header = browser
+            .toolbar_layout
+            .header_ordered(
+                nyaterm_core::models::settings::action_layout::ActionSurface::FileBrowserToolbar
+                    .catalog(),
+            )
+            .contains(&"search");
         let menu_app = panel.app_handle();
         // The field is built where the search is revealed, not here: this is a
         // render path, and `text_input` would create it on the first frame.
@@ -430,7 +437,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                         .flex()
                         .items_center()
                         .child(super::toolbar::toolbar(panel, footer_stats.selected_item_count > 0, cx))
-                        .when(search_expanded && !tree_mode, |toolbar| {
+                        .when(search_expanded && !tree_mode && !search_in_header, |toolbar| {
                             toolbar.child(
                                 nyaterm_ui::file_navigation::search_overlay(palette, div().h_full().min_w_0().flex_1().flex().children(search_input))
                                     .id(SharedString::from("transfer-browser-search-overlay"))

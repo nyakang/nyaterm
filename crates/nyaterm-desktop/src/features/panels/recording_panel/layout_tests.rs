@@ -16,7 +16,7 @@ struct RecordingPanelHost {
 impl Render for RecordingPanelHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.app.update(cx, |app, cx| {
-            let model = app.recording_sessions_panel_model();
+            let model = app.recording_sessions_panel_model(cx);
             div()
                 .w(px(self.width))
                 .h(px(420.))

@@ -43,6 +43,7 @@ impl SettingsPanel {
         let mode_value = match self.settings.summary().recording_default_mode {
             RecordingMode::Raw => "raw",
             RecordingMode::Transcript => "transcript",
+            RecordingMode::Asciicast => "asciicast",
         };
         let existing_value = match self.settings.summary().recording_existing_file_behavior {
             ExistingFileBehavior::Append => "append",
@@ -63,7 +64,7 @@ impl SettingsPanel {
                             palette,
                             self.content_width,
                             t!("settings.recordingDefaultMode"),
-                            None,
+                            Some(SharedString::from(t!("recording.castHelp"))),
                             self.settings_select_control(
                                 "settings.recording.default-mode",
                                 vec![
@@ -72,6 +73,7 @@ impl SettingsPanel {
                                         t!("settings.recordingModeTranscript"),
                                     ),
                                     NyaSelectOption::new("raw", t!("settings.recordingModeRaw")),
+                                    NyaSelectOption::new("asciicast", t!("recording.asciicast")),
                                 ],
                                 mode_value,
                                 false,

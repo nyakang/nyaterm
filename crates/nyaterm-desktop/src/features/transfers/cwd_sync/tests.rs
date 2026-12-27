@@ -1075,8 +1075,13 @@ fn double_clicking_a_tree_directory_navigates_and_links_still_navigate() {
         // A directory symlink is not expandable, so double click still navigates.
         let (link_key, _) = tree_row(app, cx, &link);
         select_tree_row(app, cx, link_key);
-        double_click_tree_row(app, cx);
         assert_eq!(request_count(app, cx), baseline + 1);
+        double_click_tree_row(app, cx);
+        // Navigation still loads the linked directory in the browser. It is
+        // excluded from tree expansion, so this adds one browser request while
+        // leaving the tree projection unchanged.
+        assert_eq!(request_count(app, cx), baseline + 2);
+        assert_ne!(latest_request(app, cx), id);
         cx.update(|_, cx| {
             let requests = app
                 .read(cx)

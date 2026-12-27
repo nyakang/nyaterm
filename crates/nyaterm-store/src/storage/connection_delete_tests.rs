@@ -107,12 +107,14 @@ fn bulk_delete_rolls_back_records_passwords_indexes_and_sync_on_later_failure() 
 }
 
 #[test]
-fn bulk_delete_thousand_assets_cleans_legacy_indexes_and_preserves_unselected_data() {
-    let root = TestTempDir::new("nyaterm-delete-thousand");
+fn bulk_delete_many_assets_cleans_legacy_indexes_and_preserves_unselected_data() {
+    let root = TestTempDir::new("nyaterm-delete-many");
     let store = ConnectionStore::open(root.path()).unwrap();
-    let mut ids = (0..1000)
-        .map(|i| format!("host-{i:04}"))
-        .collect::<Vec<_>>();
+    // Keep ordinary tests representative without turning every workspace run
+    // into a password-KDF benchmark. Large-scale throughput belongs in a
+    // dedicated benchmark, while this still exercises a non-trivial batch and
+    // every legacy-index cleanup path.
+    let mut ids = (0..128).map(|i| format!("host-{i:04}")).collect::<Vec<_>>();
     ids.push("legacy|id".into());
     let mut connections = ids.iter().map(|id| connection(id)).collect::<Vec<_>>();
     connections.push(connection("survivor|id"));

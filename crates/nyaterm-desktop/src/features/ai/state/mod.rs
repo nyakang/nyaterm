@@ -2,17 +2,21 @@
 //! Domain modules own their records and transitions; this facade keeps one
 //! mutable owner for each concern and preserves the desktop integration API.
 
-mod acp;
+pub(in crate::features::ai) mod acp;
 mod agent;
 pub(in crate::features) mod attachments;
 mod chat;
 mod chat_jobs;
+mod codex_models;
+pub(in crate::features::ai) use codex_models::CodexControls;
 mod conversations;
 mod discovery;
 pub(in crate::features) mod harness;
 mod history;
 mod panel;
 pub(in crate::features) mod pending;
+mod permissions;
+pub(in crate::features::ai) use permissions::{PermissionEdit, ProfilePolicy};
 mod presentation;
 mod providers;
 pub(super) mod references;
@@ -43,6 +47,7 @@ pub(in crate::features) struct AiFeatureState {
     pub(in crate::features) skills: super::skills::AiSkillsState,
     settings: AiSettingsState,
     chat: AiChatState,
+    codex_catalogs: HashMap<String, codex_models::CatalogEntry>,
     active_scope_key: String,
     visible_scope_epoch: Arc<AtomicU64>,
     inactive_scopes: HashMap<String, AiConversationState>,
@@ -106,8 +111,11 @@ impl AiFeatureState {
                 persistence_dirty: false,
                 pending_full_access: None,
             },
+            codex_catalogs: HashMap::new(),
             chat: AiChatState {
+                codex_choices: HashMap::new(),
                 acp_approvals: Vec::new(),
+                acp_questions: Vec::new(),
                 native_task: None,
                 response_metadata: HashMap::new(),
                 provider_session: None,
@@ -174,6 +182,7 @@ impl AiFeatureState {
             agent_management: AgentManagementState::new(),
             panel: AiPanelState {
                 execution_menu_open: false,
+                permission_edit: None,
                 reasoning_menu_open: false,
                 last_agent_kind: last_agent_kind_seed,
                 status: "AI settings ready".to_string(),

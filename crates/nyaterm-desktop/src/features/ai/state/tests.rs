@@ -509,6 +509,93 @@ fn state(cx: &TestAppContext) -> AiFeatureState {
 }
 
 #[test]
+fn codex_choices_follow_the_conversation_and_validate_catalog_refreshes() {
+    use nyaterm_agent_client::acp::{CodexCatalog, CodexModel};
+    use nyaterm_core::ai::external_agents::{CodexSelection, ExternalAgentProfile};
+
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let mut profile = ExternalAgentProfile::new("work".into(), "codex");
+    profile.enabled = true;
+    profile.default_model = Some("one".into());
+    let kind = profile.agent_kind();
+    state.settings.config.external_agents = Some(vec![profile]);
+    assert!(state.set_chat_run_mode(AiMode::Agent, kind.clone()));
+    let (_, first) = state.begin_codex_catalog(false).unwrap();
+    assert!(state.begin_codex_catalog(false).is_none());
+    let catalog = CodexCatalog {
+        default_model: Some("two".into()),
+        models: vec![
+            CodexModel {
+                id: "one".into(),
+                name: "One".into(),
+                efforts: vec!["high".into()],
+            },
+            CodexModel {
+                id: "two".into(),
+                name: "Two".into(),
+                efforts: vec!["low".into()],
+            },
+        ],
+    };
+    assert!(state.finish_codex_catalog("work", &first, Some(catalog)));
+    let controls = state.codex_controls().unwrap();
+    assert_eq!(controls.model_id(), Some("one"));
+    state.choose_codex_effort(&controls.target, Some("high".into()));
+    assert_eq!(
+        state.codex_selection().unwrap().effort.as_deref(),
+        Some("high")
+    );
+    state.choose_codex_model(&controls.target, Some("two".into()));
+    state.choose_codex_effort(&controls.target, Some("high".into()));
+    assert_eq!(state.codex_selection().unwrap().effort, None);
+    state.choose_codex_effort(&controls.target, Some("low".into()));
+    let chosen = state.codex_selection().unwrap();
+    assert_eq!(chosen.model.as_deref(), Some("two"));
+    assert_eq!(chosen.effort.as_deref(), Some("low"));
+    let (_, second) = state.begin_codex_catalog(true).unwrap();
+    assert!(!state.finish_codex_catalog("work", &first, None));
+    assert!(state.finish_codex_catalog("work", &second, None));
+    assert!(state.codex_controls().unwrap().failed);
+    assert_eq!(state.codex_controls().unwrap().efforts(), ["low"]);
+    state.switch_scope("terminal:other");
+    state.choose_codex_model(&controls.target, Some("two".into()));
+    assert_eq!(state.codex_selection().unwrap(), CodexSelection::default());
+    state.switch_scope("unbound:");
+    assert_eq!(state.codex_selection(), Some(chosen.clone()));
+    state.start_new_chat();
+    assert_eq!(state.codex_selection().unwrap(), CodexSelection::default());
+    state.history.sessions.push(AiSession {
+        id: "stored".into(),
+        agent_kind: kind,
+        scope: Default::default(),
+        connection_id: None,
+        title: "fixture".into(),
+        created_at: String::new(),
+        updated_at: String::new(),
+        external_session_id: None,
+        backend_metadata: None,
+        codex_selection: Some(chosen.clone()),
+    });
+    let job = state.begin_history_operation("load").unwrap();
+    let source = state.chat_session_id().to_owned();
+    assert!(state.finish_history_message_load(
+        job,
+        &source,
+        "stored".into(),
+        Ok(vec![]),
+        "loaded".into()
+    ));
+    assert_eq!(state.codex_selection(), Some(chosen));
+    assert_eq!(state.settings.config.default_model_id, None);
+    assert_eq!(
+        state.settings.config.default_reasoning_effort,
+        nyaterm_core::AiReasoningEffort::Auto
+    );
+}
+
+#[test]
 fn composer_resize_floors_at_auto_grow_and_caps_at_max() {
     let cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -1233,6 +1320,92 @@ fn action_and_discovery_catalog_updates_stay_on_settings_owner() {
 }
 
 #[test]
+fn full_access_confirmation_is_bound_to_the_profile_and_does_not_change_other_permissions() {
+    use nyaterm_core::{AgentCommandExecutionMode as Mode, AiPermissionMode};
+
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    for id in ["builtin-codex", "builtin-claude"] {
+        state
+            .edit_external_profile(id, "enabled", String::new())
+            .unwrap();
+    }
+    state.replace_settings_config(state.pending_settings(), true);
+    state.set_settings_command_mode(Mode::Auto);
+    let codex = AiAgentKind::Acp("builtin-codex".into());
+    assert!(state.set_chat_run_mode(AiMode::Agent, codex.clone()));
+    assert_eq!(state.command_execution_mode(), Some(Mode::ConfirmEach));
+    use super::PermissionEdit;
+    use nyaterm_core::ai::external_agents::permissions::AgentPermissions;
+    let select = |mode: AiPermissionMode, current: &super::AiFeatureState| PermissionEdit {
+        target: current.profile_policy().unwrap(),
+        next: AgentPermissions::preset(&mode),
+    };
+    let stale = select(AiPermissionMode::FullAccess, &state);
+    assert!(!state.apply_profile_permissions(&stale, false));
+    assert!(state.set_chat_run_mode(AiMode::Agent, AiAgentKind::ClaudeCode));
+    assert!(!state.apply_profile_permissions(&stale, true));
+    assert_eq!(state.command_execution_mode(), Some(Mode::ConfirmEach));
+    assert!(state.set_chat_run_mode(AiMode::Agent, codex.clone()));
+    let smart = select(AiPermissionMode::Auto, &state);
+    assert!(state.apply_profile_permissions(&smart, false));
+    assert!(!state.apply_profile_permissions(&stale, true));
+    let pending = select(AiPermissionMode::FullAccess, &state);
+    assert_eq!(state.command_execution_mode(), Some(Mode::Smart));
+    assert!(state.apply_profile_permissions(&pending, true));
+    assert!(!state.apply_profile_permissions(&pending, true));
+    assert_eq!(state.command_execution_mode(), Some(Mode::Auto));
+    state
+        .edit_external_profile("builtin-claude", "name", "Test".into())
+        .unwrap();
+    let saved = state.pending_settings();
+    assert_eq!(
+        saved.external_mcp.permission_mode,
+        AiPermissionMode::Confirm
+    );
+    assert_eq!(
+        saved.external_agent_permission_mode,
+        AiPermissionMode::Confirm
+    );
+    assert_eq!(saved.agent_command_execution_mode, Mode::Auto);
+    assert_eq!(
+        nyaterm_core::ai::external_agents::command_execution_mode(&saved, &AiAgentKind::ClaudeCode),
+        Some(Mode::ConfirmEach)
+    );
+    assert_eq!(
+        nyaterm_core::ai::external_agents::command_execution_mode(&saved, &codex),
+        Some(Mode::Auto)
+    );
+    state
+        .edit_external_profile("builtin-codex", "copy", String::new())
+        .unwrap();
+    assert_eq!(
+        state
+            .pending_settings()
+            .external_agents
+            .unwrap()
+            .last()
+            .unwrap()
+            .tool_permissions,
+        None
+    );
+    state
+        .edit_external_profile("builtin-codex", "executable", "different-agent".into())
+        .unwrap();
+    let changed = state.pending_settings();
+    assert_eq!(
+        nyaterm_core::ai::external_agents::command_execution_mode(&changed, &codex),
+        Some(Mode::ConfirmEach)
+    );
+    state.settings.config.external_agent_permission_mode = AiPermissionMode::Observer;
+    assert_eq!(state.command_execution_mode(), None);
+    assert!(!state.set_settings_command_mode(Mode::Auto));
+    let blocked = select(AiPermissionMode::FullAccess, &state);
+    assert!(!state.apply_profile_permissions(&blocked, true));
+}
+
+#[test]
 fn transient_ai_menus_are_mutually_exclusive() {
     let cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -1269,6 +1442,7 @@ fn history_and_auto_execution_confirmations_transition_on_the_owner() {
         scope: Default::default(),
         external_session_id: None,
         backend_metadata: None,
+        codex_selection: None,
         id: "history".to_string(),
         connection_id: None,
         title: "History".to_string(),
@@ -1279,8 +1453,8 @@ fn history_and_auto_execution_confirmations_transition_on_the_owner() {
     assert!(state.request_history_clear_confirm());
     assert!(state.confirm_history_clear());
 
-    state.request_agent_auto_confirm();
-    assert!(state.confirm_agent_auto_execution());
+    let target = state.request_agent_auto_confirm().unwrap();
+    assert!(state.confirm_agent_auto_execution(&target));
     assert_eq!(
         state.panel_status(),
         rust_i18n::t!("ai.status.agentModeAuto")
@@ -1352,6 +1526,7 @@ fn history_completion_updates_history_and_chat_atomically() {
         updated_at: String::new(),
         external_session_id: None,
         backend_metadata: None,
+        codex_selection: None,
     }];
     state.chat.messages.push(Arc::new(AiMessage {
         attachments: Vec::new(),
@@ -1379,6 +1554,7 @@ fn history_completion_updates_history_and_chat_atomically() {
         scope: Default::default(),
         external_session_id: None,
         backend_metadata: None,
+        codex_selection: None,
         id: state.chat_session_id().to_string(),
         connection_id: None,
         title: "Current".to_string(),

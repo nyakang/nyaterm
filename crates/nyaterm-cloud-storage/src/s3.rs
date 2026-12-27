@@ -148,6 +148,11 @@ impl NativeS3Remote {
     ) -> Result<Vec<u8>, CloudSyncError> {
         use std::io::Read;
         let expected_length = response.content_length();
+        if expected_length.is_some_and(|length| length > super::MAX_CLOUD_RESPONSE_BYTES as u64) {
+            return Err(CloudSyncError::Remote(
+                "cloud response body exceeds the size limit".into(),
+            ));
+        }
         let mut bytes = Vec::new();
         let mut buffer = [0; 8_192];
         loop {
@@ -164,6 +169,7 @@ impl NativeS3Remote {
             if count == 0 {
                 break;
             }
+            ensure_response_body_capacity(bytes.len(), count)?;
             self.stats
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -172,6 +178,15 @@ impl NativeS3Remote {
         }
         Ok(bytes)
     }
+}
+
+fn ensure_response_body_capacity(current: usize, incoming: usize) -> Result<(), CloudSyncError> {
+    if current.saturating_add(incoming) > super::MAX_CLOUD_RESPONSE_BYTES {
+        return Err(CloudSyncError::Remote(
+            "cloud response body exceeds the size limit".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Signed S3 requests were sent exactly once, so a gateway retiring an idle

@@ -222,7 +222,10 @@ impl std::error::Error for MonitoringDashboardValidationError {}
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        MonitoringDashboard, MonitoringDashboardTarget, MonitoringDashboardValidationError,
+        MonitoringDashboardsDocument,
+    };
 
     fn dashboard(id: &str, name: &str) -> MonitoringDashboard {
         MonitoringDashboard {

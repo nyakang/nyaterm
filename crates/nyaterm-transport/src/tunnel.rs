@@ -10,9 +10,10 @@ use std::thread::JoinHandle;
 
 use russh::{Disconnect, client};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{mpsc as tokio_mpsc, oneshot, watch};
+use tokio::sync::{Semaphore, mpsc as tokio_mpsc, oneshot, watch};
 
 use crate::ssh_connection::timeouts::tunnel_startup_timeout;
+use crate::ssh_connection::{FORWARDED_TCPIP_ACTIVE_LIMIT, FORWARDED_TCPIP_QUEUE_CAPACITY};
 
 use super::{
     ForwardedTcpIpChannel, SshClientHandler, SshMultiplexHandle, SshSessionConfig,
@@ -339,7 +340,8 @@ fn run_tunnel_worker(
             return;
         }
 
-        let (forwarded_tx, forwarded_rx) = tokio_mpsc::unbounded_channel();
+        let (forwarded_tx, forwarded_rx) =
+            tokio_mpsc::channel(FORWARDED_TCPIP_QUEUE_CAPACITY);
         let (handle, jump_handles, forwarded_registry, disconnect_on_close) =
             match multiplex.as_ref() {
                 Some(multiplex) => (
@@ -445,9 +447,10 @@ async fn run_remote_tunnel_loop(
     listen_port: u16,
     target_host: String,
     target_port: u16,
-    mut forwarded_rx: tokio_mpsc::UnboundedReceiver<ForwardedTcpIpChannel>,
+    mut forwarded_rx: tokio_mpsc::Receiver<ForwardedTcpIpChannel>,
     mut shutdown_rx: oneshot::Receiver<()>,
 ) {
+    let active = Arc::new(Semaphore::new(FORWARDED_TCPIP_ACTIVE_LIMIT));
     loop {
         tokio::select! {
             _ = &mut shutdown_rx => break,
@@ -455,8 +458,15 @@ async fn run_remote_tunnel_loop(
                 let Some(forwarded) = forwarded else {
                     break;
                 };
+                let Ok(permit) = Arc::clone(&active).try_acquire_owned() else {
+                    // Do not queue a task waiting for a permit. Dropping the
+                    // channel closes this forwarded connection and keeps a
+                    // stalled target from consuming unbounded task memory.
+                    continue;
+                };
                 let target_host = target_host.clone();
                 tokio::spawn(async move {
+                    let _permit = permit;
                     let _ = forward_remote_channel_to_target(
                         forwarded,
                         target_host,

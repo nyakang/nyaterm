@@ -91,6 +91,22 @@ impl NyaTermApp {
             return;
         }
 
+        if self
+            .session
+            .active_id()
+            .is_some_and(crate::models::is_playback_session_id)
+        {
+            // Playback keeps normal application shortcuts available, while all
+            // terminal editing and protocol input remains read-only.
+            if !event.keystroke.modifiers.platform
+                && !event.keystroke.modifiers.control
+                && !event.keystroke.modifiers.alt
+            {
+                cx.stop_propagation();
+                return;
+            }
+        }
+
         if self.handle_terminal_local_mode_key(event, cx) {
             cx.stop_propagation();
             return;
@@ -711,6 +727,7 @@ impl NyaTermApp {
         };
         let send_preview = self.send_command_target_preview(&session_id);
         let output_session_id = session_id.clone();
+        let drop_session_id = output_session_id.clone();
         let performance_overlay = self
             .terminal
             .view
@@ -899,7 +916,10 @@ impl NyaTermApp {
                                 .pt(px(self.terminal_content_insets().top))
                                 .pb(px(self.terminal_content_insets().bottom))
                                 .overflow_hidden()
-                                .can_drop(|drag, _, _| drag.is::<gpui::ExternalPaths>())
+                                .can_drop(move |drag, _, _| {
+                                    !crate::models::is_playback_session_id(&drop_session_id)
+                                        && drag.is::<gpui::ExternalPaths>()
+                                })
                                 .on_drag_move({
                                     let session_id = output_session_id.clone();
                                     cx.listener(

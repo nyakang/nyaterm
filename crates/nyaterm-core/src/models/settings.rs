@@ -419,6 +419,7 @@ pub enum RecordingMode {
     #[default]
     Transcript,
     Raw,
+    Asciicast,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

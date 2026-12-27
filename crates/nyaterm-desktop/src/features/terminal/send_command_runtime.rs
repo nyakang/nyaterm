@@ -339,6 +339,9 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn send_command_session_supported(&self, id: &str) -> bool {
+        if crate::models::is_playback_session_id(id) {
+            return false;
+        }
         self.session.metadata(id).is_some_and(|metadata| {
             metadata.ssh_runtime_mode()
                 != Some(nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp)

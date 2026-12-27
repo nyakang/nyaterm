@@ -33,7 +33,14 @@ impl AiFeatureState {
                 let questions = native
                     .filter(|native| native.run.status == AgentRunStatus::WaitingForUser)
                     .map_or(0, |native| native.run.questions.len());
-                (approvals != 0 || native.is_some()).then(|| AiPendingScope {
+                let questions = questions
+                    + chat
+                        .acp_questions
+                        .iter()
+                        .filter(|form| form.request.is_pending())
+                        .map(|form| form.request.questions().len())
+                        .sum::<usize>();
+                (approvals != 0 || questions != 0 || native.is_some()).then(|| AiPendingScope {
                     scope: scope.to_string(),
                     ai_session_id: chat.session_id.clone(),
                     native_run_id: native.map(|native| native.run.id.clone()),

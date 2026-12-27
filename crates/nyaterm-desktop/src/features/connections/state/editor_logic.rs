@@ -314,10 +314,10 @@ pub(super) fn set_connection_editor_select_value(
         }
         ConnectionEditorSelect::RecordingMode => {
             let recording = editor.recording.get_or_insert_with(Default::default);
-            recording.mode = Some(if value.as_deref() == Some("raw") {
-                nyaterm_core::RecordingMode::Raw
-            } else {
-                nyaterm_core::RecordingMode::Transcript
+            recording.mode = Some(match value.as_deref() {
+                Some("raw") => nyaterm_core::RecordingMode::Raw,
+                Some("asciicast") => nyaterm_core::RecordingMode::Asciicast,
+                _ => nyaterm_core::RecordingMode::Transcript,
             });
         }
         ConnectionEditorSelect::TelnetEnterMode => {
