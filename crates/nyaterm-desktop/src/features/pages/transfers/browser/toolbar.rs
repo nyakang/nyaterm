@@ -6,10 +6,13 @@ use super::helpers::{
 use crate::features::NyaTermApp;
 use crate::models::TransferPathPromptKind;
 use crate::shortcuts::format_label_with_shortcut;
-use gpui::{AnyElement, Context, IntoElement, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, IntoElement, KeyDownEvent, SharedString, Window, div, prelude::*, px, rgb,
+    svg,
+};
 use nyaterm_core::TransferBrowserViewMode;
 use nyaterm_core::models::settings::action_layout::ActionSurface;
-use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
+use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem, NyaSearchInput};
 use rust_i18n::t;
 use std::collections::HashSet;
 
@@ -372,11 +375,73 @@ impl NyaTermApp {
             &applicable,
             transfer_header_capacity(chrome.panel_width, chrome.metrics),
         );
+        let search_in_header = browser
+            .toolbar_layout
+            .header_ordered(ActionSurface::FileBrowserToolbar.catalog())
+            .contains(&"search");
+        let show_header_search = search_in_header
+            && (browser.search_expanded || !browser.search.is_empty())
+            && browser.search_field.is_some();
+        let mut header_search_input = show_header_search.then(|| {
+            let field = browser
+                .search_field
+                .clone()
+                .expect("header search is shown only with an input field");
+            let close = div()
+                .id(SharedString::from("transfer-browser-header-clear-search"))
+                .size(px(20.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_sm()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .text_color(rgb(chrome.palette.text_muted))
+                .cursor_pointer()
+                .hover(|this| {
+                    this.bg(rgb(chrome.palette.surface_elevated))
+                        .text_color(rgb(chrome.palette.text))
+                })
+                .child(
+                    svg()
+                        .size(px(13.))
+                        .path("icons/window/close.svg")
+                        .text_color(rgb(chrome.palette.text_muted)),
+                )
+                .on_click(cx.listener(|panel, _, window, cx| {
+                    cx.stop_propagation();
+                    panel.clear_or_close_transfer_browser_search(window, cx);
+                }));
+            let input = NyaSearchInput::new("transfer-browser-header-search", &field)
+                .metrics(chrome.metrics)
+                .compact()
+                .bare()
+                .trailing(close)
+                .on_key_down(cx.listener(|panel, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        panel.clear_or_close_transfer_browser_search(window, cx);
+                    }
+                }));
+            div()
+                .id(SharedString::from("transfer-browser-header-search-field"))
+                .w(px((chrome.panel_width - 124.).clamp(120., 180.)))
+                .h(px((chrome.metrics.panel_header_height() - 8.).max(24.)))
+                .min_w_0()
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(chrome.palette.primary))
+                .bg(rgb(chrome.palette.surface))
+                .flex()
+                .items_center()
+                .child(input)
+                .into_any_element()
+        });
         let overflow: Vec<_> = overflow_ids
             .into_iter()
             .filter_map(Action::from_id)
+            .filter(|action| !(show_header_search && *action == Action::Search))
             .collect();
-        if pinned.is_empty() && overflow.is_empty() {
+        if pinned.is_empty() && overflow.is_empty() && header_search_input.is_none() {
             return None;
         }
         let palette = chrome.palette;
@@ -384,6 +449,12 @@ impl NyaTermApp {
         let target = browser.toolbar_target.clone();
         for id in pinned {
             let action = Action::from_id(id).expect("catalog action");
+            if action == Action::Search && show_header_search {
+                if let Some(input) = header_search_input.take() {
+                    bar = bar.child(input);
+                }
+                continue;
+            }
             let selected = if tree {
                 browser
                     .tree
@@ -427,6 +498,9 @@ impl NyaTermApp {
                     click,
                 ),
             );
+        }
+        if let Some(input) = header_search_input {
+            bar = bar.child(input);
         }
         if !overflow.is_empty() {
             let owner = panel.downgrade();
