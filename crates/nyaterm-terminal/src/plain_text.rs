@@ -238,15 +238,21 @@ pub(crate) fn write_plain_ascii<T: EventListener>(term: &mut Term<T>, run: &[u8]
 
         // The template is per-cursor state, so a run shares one clone per cell
         // only for its colours; the hyperlink payload is shared by reference.
+        let fg = template.fg;
+        let bg = template.bg;
+        let flags = template.flags;
+        let plain_extra = template.extra.is_none();
         for (cell, &byte) in term.grid_mut()[line][range]
             .iter_mut()
             .zip(&run[consumed..])
         {
             cell.c = char::from(byte);
-            cell.fg = template.fg;
-            cell.bg = template.bg;
-            cell.flags = template.flags;
-            cell.extra.clone_from(&template.extra);
+            cell.fg = fg;
+            cell.bg = bg;
+            cell.flags = flags;
+            if !plain_extra {
+                cell.extra.clone_from(&template.extra);
+            }
         }
 
         consumed += take;
