@@ -7067,6 +7067,21 @@
     "started": "Monitoramento iniciado.",
     "unsupportedConnection": "Este tipo de conexão não oferece monitoramento.",
     "deleteTitle": "Excluir painel de monitoramento",
-    "deleteConfirm": "Excluir “%{name}”? Esta ação não pode ser desfeita."
+    "deleteConfirm": "Excluir “%{name}”? Esta ação não pode ser desfeita.",
+    "quickCreateAll": "Início rápido com todos os hosts SSH (%{count})",
+    "defaultAllHostsName": "Todos os hosts SSH",
+    "dashboardNameInputPlaceholder": "ex.: Cluster de produção / Nós GPU",
+    "allGroups": "Todos os grupos",
+    "gpuHint": "Utilização de núcleos GPU",
+    "npuHint": "Utilização Ascend AI Core",
+    "manageHosts": "Gerenciar hosts",
+    "noHostsTitle": "Nenhum host neste painel",
+    "openTerminal": "Abrir terminal",
+    "loadTrend": "Tendência de carga",
+    "collecting": "Coletando…",
+    "scalePeak": "Escala %{value}",
+    "onlineSummary": "Online %{online}/%{total}",
+    "moreActions": "Mais ações",
+    "actions": "Ações"
   }
 }

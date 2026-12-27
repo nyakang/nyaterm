@@ -1,16 +1,25 @@
 //! Explicit, multi-connection resource monitoring dashboards.
 //!
-//! Dashboard definitions are persisted by the store.  Runtime state in this
-//! module is intentionally ephemeral.  Starting a dashboard creates collectors
+//! Dashboard definitions are persisted by the store. Runtime state in this
+//! module is intentionally ephemeral. Starting a dashboard creates collectors
 //! and stopping it only cancels those collectors, so an application restart can
 //! never unexpectedly open SSH connections.
 
+use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::stream::StreamExt as _;
-use gpui::{AppContext as _, Context, Entity, Subscription, Window, div, prelude::*, px, rgb};
+use gpui::{
+    AppContext as _, Context, Entity, ScrollHandle, Subscription, UniformListScrollHandle, Window,
+    div, prelude::*,
+};
 use nyaterm_core::{
-    ConnectionType, MONITORING_DASHBOARD_DEFAULT_INTERVAL_SECS, MonitoringDashboard,
+    ConnectionType, Group, MONITORING_DASHBOARD_DEFAULT_INTERVAL_SECS, MonitoringDashboard,
     MonitoringDashboardLayout, MonitoringDashboardTarget, MonitoringDashboardsDocument,
+    build_group_path, natural_compare,
 };
 use nyaterm_remote_ops::{
     ascend_npu::RemoteNpuService,
@@ -19,35 +28,88 @@ use nyaterm_remote_ops::{
     stats::{RemoteStats, RemoteStatsOptions, RemoteStatsService},
 };
 use nyaterm_store::StoreDomain;
-use nyaterm_ui::plot::{NyaLinePlot, NyaLinePoint, NyaLineSeries};
 use nyaterm_ui::{
-    NyaButton, NyaButtonVariant, NyaCheckbox, NyaConfirmDialog, NyaDialogFooter,
-    NyaDialogWindowExt, NyaInput, NyaInputEvent, NyaInputState, NyaNumberInput,
-    NyaNumberInputEvent, NyaNumberInputOptions, NyaNumberInputState, NyaScrollable, NyaSearchInput,
-    NyaSelect, NyaSelectEvent, NyaSelectOption, NyaSelectState,
+    NyaConfirmDialog, NyaDialogFooter, NyaDialogWindowExt as _, NyaInputEvent, NyaInputState,
+    NyaNumberInputEvent, NyaNumberInputOptions, NyaNumberInputState, NyaSelectEvent,
+    NyaSelectOption, NyaSelectState,
 };
 use rust_i18n::t;
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
 
+mod dashboard_view;
+mod editor;
 mod tab;
 
-const MAX_HISTORY: usize = 60;
-const LOCAL_TARGET_ID: &str = "__nyaterm_current_local__";
+pub(super) const MAX_HISTORY: usize = 60;
+pub(super) const LOCAL_TARGET_ID: &str = "__nyaterm_current_local__";
+pub(super) const UNGROUPED_FILTER_VALUE: &str = "__nyaterm_ungrouped__";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MonitoringSortKey {
+    Host,
+    Status,
+    Cpu,
+    Memory,
+    Disk,
+    Network,
+    Gpu,
+    Npu,
+}
+
+impl MonitoringSortKey {
+    pub(super) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Host => "host",
+            Self::Status => "status",
+            Self::Cpu => "cpu",
+            Self::Memory => "memory",
+            Self::Disk => "disk",
+            Self::Network => "network",
+            Self::Gpu => "gpu",
+            Self::Npu => "npu",
+        }
+    }
+
+    const fn default_direction(self) -> MonitoringSortDirection {
+        match self {
+            Self::Host | Self::Status => MonitoringSortDirection::Asc,
+            Self::Cpu | Self::Memory | Self::Disk | Self::Network | Self::Gpu | Self::Npu => {
+                MonitoringSortDirection::Desc
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MonitoringSortDirection {
+    Asc,
+    Desc,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct MonitoringSortState {
+    pub(super) key: MonitoringSortKey,
+    pub(super) direction: MonitoringSortDirection,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MonitoringNameValidation {
+    Valid,
+    Empty,
+    Duplicate,
+}
 
 #[derive(Clone, Debug)]
-struct MonitoringSample {
-    cpu: Option<f64>,
-    memory: Option<f64>,
-    disk: Option<f64>,
-    gpu: Option<f64>,
-    npu: Option<f64>,
-    rx: f64,
-    tx: f64,
-    updated_at_ms: u64,
-    error: Option<String>,
+pub(super) struct MonitoringSample {
+    pub(super) cpu: Option<f64>,
+    pub(super) memory: Option<f64>,
+    pub(super) disk: Option<f64>,
+    pub(super) gpu: Option<f64>,
+    pub(super) npu: Option<f64>,
+    pub(super) rx: f64,
+    pub(super) tx: f64,
+    pub(super) updated_at_ms: u64,
+    pub(super) error: Option<String>,
 }
 
 impl MonitoringSample {
@@ -98,14 +160,14 @@ struct MonitoringEvent {
 }
 
 #[derive(Clone, Debug)]
-struct MonitoringDraft {
-    id: Option<String>,
-    name: String,
-    targets: Vec<MonitoringDashboardTarget>,
-    layout: MonitoringDashboardLayout,
-    gpu: bool,
-    npu: bool,
-    interval_secs: u32,
+pub(super) struct MonitoringDraft {
+    pub(super) id: Option<String>,
+    pub(super) name: String,
+    pub(super) targets: Vec<MonitoringDashboardTarget>,
+    pub(super) layout: MonitoringDashboardLayout,
+    pub(super) gpu: bool,
+    pub(super) npu: bool,
+    pub(super) interval_secs: u32,
 }
 
 impl MonitoringDraft {
@@ -136,7 +198,7 @@ impl MonitoringDraft {
     fn build(self) -> MonitoringDashboard {
         MonitoringDashboard {
             id: self.id.unwrap_or_else(nyaterm_core::uuid),
-            name: self.name,
+            name: self.name.trim().to_string(),
             targets: self.targets,
             layout: self.layout,
             metrics: nyaterm_core::MonitoringDashboardMetrics {
@@ -153,22 +215,33 @@ impl MonitoringDraft {
 pub(in crate::features) struct MonitoringFeatureState {
     document: MonitoringDashboardsDocument,
     selected_id: Option<String>,
-    draft: Option<MonitoringDraft>,
-    name_input: Entity<NyaInputState>,
-    interval_input: Entity<NyaNumberInputState>,
-    target_search_input: Entity<NyaInputState>,
-    target_query: String,
-    show_selected_targets: bool,
-    dashboard_select: Entity<NyaSelectState>,
+    pub(super) draft: Option<MonitoringDraft>,
+    pub(super) name_validation_attempted: bool,
+    pub(super) name_input: Entity<NyaInputState>,
+    pub(super) interval_input: Entity<NyaNumberInputState>,
+    pub(super) target_search_input: Entity<NyaInputState>,
+    pub(super) target_query: String,
+    pub(super) show_selected_targets: bool,
+    pub(super) group_filter_select: Entity<NyaSelectState>,
+    pub(super) selected_group_filter: Option<String>,
+    collapsed_groups: HashSet<String>,
+    pub(super) dashboard_select: Entity<NyaSelectState>,
     _name_subscription: Subscription,
     _interval_subscription: Subscription,
     _target_search_subscription: Subscription,
+    _group_filter_subscription: Subscription,
     _dashboard_subscription: Subscription,
     running: HashMap<String, CancellationToken>,
-    histories: HashMap<String, Vec<MonitoringSample>>,
-    latest: HashMap<String, MonitoringSample>,
+    pub(super) histories: HashMap<String, Vec<MonitoringSample>>,
+    pub(super) latest: HashMap<String, MonitoringSample>,
     ephemeral_local_targets: HashMap<String, MonitoringDashboardTarget>,
     target_cancellations: HashMap<String, CancellationToken>,
+    card_columns: usize,
+    hovered_target_id: Option<String>,
+    sort: Option<MonitoringSortState>,
+    list_scroll: UniformListScrollHandle,
+    table_horizontal_scroll: ScrollHandle,
+    pub(super) editor_host_scroll: UniformListScrollHandle,
     event_tx: UnboundedSender<MonitoringEvent>,
     event_rx: Option<UnboundedReceiver<MonitoringEvent>>,
 }
@@ -183,7 +256,9 @@ impl MonitoringFeatureState {
             .first()
             .map(|dashboard| dashboard.id.clone());
         let options = dashboard_options(&document);
-        let name_input = cx.new(|cx| NyaInputState::new(cx, ""));
+        let name_input = cx.new(|cx| {
+            NyaInputState::new(cx, "").placeholder(t!("monitoring.dashboardNameInputPlaceholder"))
+        });
         let interval_input = cx.new(|cx| {
             NyaNumberInputState::new(
                 cx,
@@ -196,6 +271,15 @@ impl MonitoringFeatureState {
         });
         let target_search_input =
             cx.new(|cx| NyaInputState::new(cx, "").placeholder(t!("monitoring.searchHosts")));
+        let group_filter_select = cx.new(|cx| {
+            NyaSelectState::new(
+                cx,
+                vec![NyaSelectOption::new("", t!("monitoring.allGroups"))],
+                Some(String::new()),
+            )
+            .placeholder(t!("monitoring.allGroups"))
+            .searchable(true)
+        });
         let dashboard_select = cx.new(|cx| {
             NyaSelectState::new(cx, options, selected_id.clone())
                 .placeholder(t!("monitoring.selectPlaceholder"))
@@ -229,11 +313,19 @@ impl MonitoringFeatureState {
                     cx.notify();
                 }
             });
+        let group_filter_subscription = cx.subscribe(
+            &group_filter_select,
+            |app, _, event: &NyaSelectEvent, cx| {
+                let NyaSelectEvent::Changed(value) = event;
+                app.monitoring.selected_group_filter =
+                    value.clone().filter(|value| !value.is_empty());
+                cx.notify();
+            },
+        );
         let dashboard_subscription =
             cx.subscribe(&dashboard_select, |app, _, event: &NyaSelectEvent, cx| {
                 let NyaSelectEvent::Changed(value) = event;
                 app.monitoring.selected_id = value.clone();
-                app.monitoring.draft = None;
                 cx.notify();
             });
         let (event_tx, event_rx) = unbounded();
@@ -241,21 +333,32 @@ impl MonitoringFeatureState {
             document,
             selected_id,
             draft: None,
+            name_validation_attempted: false,
             name_input,
             interval_input,
             target_search_input,
             target_query: String::new(),
             show_selected_targets: false,
+            group_filter_select,
+            selected_group_filter: None,
+            collapsed_groups: HashSet::new(),
             dashboard_select,
             _name_subscription: name_subscription,
             _interval_subscription: interval_subscription,
             _target_search_subscription: target_search_subscription,
+            _group_filter_subscription: group_filter_subscription,
             _dashboard_subscription: dashboard_subscription,
             running: HashMap::new(),
             histories: HashMap::new(),
             latest: HashMap::new(),
             ephemeral_local_targets: HashMap::new(),
             target_cancellations: HashMap::new(),
+            card_columns: 3,
+            hovered_target_id: None,
+            sort: None,
+            list_scroll: UniformListScrollHandle::new(),
+            table_horizontal_scroll: ScrollHandle::new(),
+            editor_host_scroll: UniformListScrollHandle::new(),
             event_tx,
             event_rx: Some(event_rx),
         }
@@ -295,6 +398,146 @@ impl MonitoringFeatureState {
         self.latest.insert(key, event.sample);
     }
 
+    pub(super) fn is_running(&self, dashboard_id: &str) -> bool {
+        self.running.contains_key(dashboard_id)
+    }
+
+    pub(super) fn latest_sample(
+        &self,
+        dashboard_id: &str,
+        connection_id: &str,
+    ) -> Option<&MonitoringSample> {
+        self.latest.get(&sample_key(dashboard_id, connection_id))
+    }
+
+    pub(super) fn card_columns(&self) -> usize {
+        self.card_columns
+    }
+
+    pub(super) fn set_card_columns(&mut self, columns: usize) -> bool {
+        let clamped = columns.clamp(1, 4);
+        if self.card_columns == clamped {
+            false
+        } else {
+            self.card_columns = clamped;
+            true
+        }
+    }
+
+    pub(super) fn list_scroll(&self) -> &UniformListScrollHandle {
+        &self.list_scroll
+    }
+
+    pub(super) fn table_horizontal_scroll(&self) -> &ScrollHandle {
+        &self.table_horizontal_scroll
+    }
+
+    pub(super) fn is_target_hovered(&self, connection_id: &str) -> bool {
+        self.hovered_target_id.as_deref() == Some(connection_id)
+    }
+
+    pub(super) fn set_target_hovered(&mut self, connection_id: &str, hovered: bool) -> bool {
+        if hovered {
+            if self.is_target_hovered(connection_id) {
+                return false;
+            }
+            self.hovered_target_id = Some(connection_id.to_string());
+            true
+        } else if self.is_target_hovered(connection_id) {
+            self.hovered_target_id = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(super) fn sort(&self) -> Option<MonitoringSortState> {
+        self.sort
+    }
+
+    pub(super) fn cycle_sort(&mut self, key: MonitoringSortKey) {
+        let default_dir = key.default_direction();
+        self.sort = match self.sort {
+            Some(current) if current.key == key => {
+                if current.direction == default_dir {
+                    Some(MonitoringSortState {
+                        key,
+                        direction: match default_dir {
+                            MonitoringSortDirection::Asc => MonitoringSortDirection::Desc,
+                            MonitoringSortDirection::Desc => MonitoringSortDirection::Asc,
+                        },
+                    })
+                } else {
+                    None
+                }
+            }
+            _ => Some(MonitoringSortState {
+                key,
+                direction: default_dir,
+            }),
+        };
+    }
+
+    pub(super) fn sorted_targets(
+        &self,
+        app: &crate::features::NyaTermApp,
+        dashboard: &MonitoringDashboard,
+        running: bool,
+    ) -> Vec<MonitoringDashboardTarget> {
+        let mut targets = dashboard.targets.clone();
+        let Some(sort) = self.sort else {
+            return targets;
+        };
+        targets.sort_by(|left, right| {
+            let left_sample = self.latest_sample(&dashboard.id, &left.connection_id);
+            let right_sample = self.latest_sample(&dashboard.id, &right.connection_id);
+            let left_name = dashboard_view::monitoring_target_name(
+                app.connection_state.connection_by_id(&left.connection_id),
+                left,
+            );
+            let right_name = dashboard_view::monitoring_target_name(
+                app.connection_state.connection_by_id(&right.connection_id),
+                right,
+            );
+            let order = match sort.key {
+                MonitoringSortKey::Host => natural_compare(&left_name, &right_name),
+                MonitoringSortKey::Status => status_rank(left_sample, running)
+                    .cmp(&status_rank(right_sample, running))
+                    .then_with(|| natural_compare(&left_name, &right_name)),
+                MonitoringSortKey::Cpu => compare_optional_metric(
+                    left_sample.and_then(|s| s.cpu),
+                    right_sample.and_then(|s| s.cpu),
+                ),
+                MonitoringSortKey::Memory => compare_optional_metric(
+                    left_sample.and_then(|s| s.memory),
+                    right_sample.and_then(|s| s.memory),
+                ),
+                MonitoringSortKey::Disk => compare_optional_metric(
+                    left_sample.and_then(|s| s.disk),
+                    right_sample.and_then(|s| s.disk),
+                ),
+                MonitoringSortKey::Network => compare_optional_metric(
+                    left_sample.map(|s| s.rx + s.tx),
+                    right_sample.map(|s| s.rx + s.tx),
+                ),
+                MonitoringSortKey::Gpu => compare_optional_metric(
+                    left_sample.and_then(|s| s.gpu),
+                    right_sample.and_then(|s| s.gpu),
+                ),
+                MonitoringSortKey::Npu => compare_optional_metric(
+                    left_sample.and_then(|s| s.npu),
+                    right_sample.and_then(|s| s.npu),
+                ),
+            };
+            let directed = match sort.direction {
+                MonitoringSortDirection::Asc => order,
+                MonitoringSortDirection::Desc => order.reverse(),
+            };
+            directed.then_with(|| natural_compare(&left_name, &right_name))
+        });
+        targets
+    }
+
     fn selected(&self) -> Option<&MonitoringDashboard> {
         self.selected_id.as_deref().and_then(|id| {
             self.document
@@ -304,7 +547,7 @@ impl MonitoringFeatureState {
         })
     }
 
-    fn selected_with_runtime_targets(&self) -> Option<MonitoringDashboard> {
+    pub(super) fn selected_with_runtime_targets(&self) -> Option<MonitoringDashboard> {
         let mut dashboard = self.selected()?.clone();
         if let Some(target) = self.ephemeral_local_targets.get(&dashboard.id)
             && !dashboard
@@ -375,46 +618,186 @@ impl MonitoringFeatureState {
         });
     }
 
-    fn begin_new(&mut self, cx: &mut Context<crate::features::NyaTermApp>) {
-        let draft = MonitoringDraft::blank();
-        self.name_input
-            .update(cx, |input, cx| input.set_content("", cx));
+    fn sync_editor_group_options(
+        &mut self,
+        groups: &[Group],
+        cx: &mut Context<crate::features::NyaTermApp>,
+    ) {
+        let mut options = vec![NyaSelectOption::new("", t!("monitoring.allGroups"))];
+        let mut group_entries: Vec<(String, String)> = groups
+            .iter()
+            .filter(|g| !g.id.trim().is_empty())
+            .map(|g| {
+                let label = connection_group_label(groups, Some(g.id.as_str()), "");
+                (g.id.clone(), label)
+            })
+            .filter(|(_, label)| !label.is_empty())
+            .collect();
+        group_entries.sort_by(|left, right| natural_compare(&left.1, &right.1));
+        for (id, path) in group_entries {
+            options.push(NyaSelectOption::new(id, path.clone()).search_text(path.to_lowercase()));
+        }
+        options.push(NyaSelectOption::new(
+            UNGROUPED_FILTER_VALUE,
+            t!("monitoring.ungrouped"),
+        ));
+        self.selected_group_filter = None;
+        self.group_filter_select.update(cx, |select, cx| {
+            select.set_options(options, cx);
+            select.set_selected_value(Some(String::new()), cx);
+        });
+    }
+
+    pub(super) fn unique_default_dashboard_name(&self, base: &str) -> String {
+        let exists = |candidate: &str| {
+            self.document
+                .dashboards
+                .iter()
+                .any(|d| d.name.trim().eq_ignore_ascii_case(candidate))
+        };
+        if !exists(base) {
+            return base.to_string();
+        }
+        for index in 2..=999 {
+            let candidate = format!("{base} {index}");
+            if !exists(&candidate) {
+                return candidate;
+            }
+        }
+        format!("{base} {}", nyaterm_core::uuid())
+    }
+
+    pub(super) fn begin_new_with(
+        &mut self,
+        initial_name: String,
+        initial_targets: Vec<MonitoringDashboardTarget>,
+        groups: &[Group],
+        cx: &mut Context<crate::features::NyaTermApp>,
+    ) {
+        let mut draft = MonitoringDraft::blank();
+        if let Some(current) = self.selected() {
+            draft.layout = current.layout;
+        }
+        draft.name = initial_name.clone();
+        draft.targets = initial_targets;
+        self.name_validation_attempted = false;
+        self.name_input.update(cx, |input, cx| {
+            input.set_placeholder(t!("monitoring.dashboardNameInputPlaceholder"), cx);
+            input.set_content(&initial_name, cx);
+        });
         self.interval_input
             .update(cx, |input, cx| input.set_content("3", cx));
-        self.target_search_input
-            .update(cx, |input, cx| input.set_content("", cx));
+        self.target_search_input.update(cx, |input, cx| {
+            input.set_placeholder(t!("monitoring.searchHosts"), cx);
+            input.set_content("", cx);
+        });
         self.target_query.clear();
         self.show_selected_targets = false;
+        self.collapsed_groups.clear();
+        self.sync_editor_group_options(groups, cx);
         self.draft = Some(draft);
         cx.notify();
     }
 
-    fn begin_edit(&mut self, cx: &mut Context<crate::features::NyaTermApp>) {
+    pub(super) fn begin_edit(
+        &mut self,
+        groups: &[Group],
+        cx: &mut Context<crate::features::NyaTermApp>,
+    ) -> bool {
         let Some(dashboard) = self.selected_with_runtime_targets() else {
-            return;
+            return false;
         };
         let draft = MonitoringDraft::from_dashboard(&dashboard);
-        self.name_input
-            .update(cx, |input, cx| input.set_content(&draft.name, cx));
-        self.interval_input.update(cx, |input, cx| {
-            input.set_content(&draft.interval_secs.to_string(), cx)
+        self.name_validation_attempted = false;
+        self.name_input.update(cx, |input, cx| {
+            input.set_placeholder(t!("monitoring.dashboardNameInputPlaceholder"), cx);
+            input.set_content(&draft.name, cx);
         });
-        self.target_search_input
-            .update(cx, |input, cx| input.set_content("", cx));
+        self.interval_input.update(cx, |input, cx| {
+            input.set_content(&draft.interval_secs.to_string(), cx);
+        });
+        self.target_search_input.update(cx, |input, cx| {
+            input.set_placeholder(t!("monitoring.searchHosts"), cx);
+            input.set_content("", cx);
+        });
         self.target_query.clear();
         self.show_selected_targets = false;
+        self.collapsed_groups.clear();
+        self.sync_editor_group_options(groups, cx);
         self.draft = Some(draft);
         cx.notify();
+        true
     }
 
-    fn cancel_edit(&mut self, cx: &mut Context<crate::features::NyaTermApp>) {
+    pub(super) fn cancel_edit(&mut self, cx: &mut Context<crate::features::NyaTermApp>) {
         self.draft = None;
+        self.name_validation_attempted = false;
         self.target_query.clear();
         self.show_selected_targets = false;
+        self.selected_group_filter = None;
+        self.collapsed_groups.clear();
         cx.notify();
     }
 
-    fn set_target_selection(&mut self, targets: &[(String, String)], selected: bool) {
+    pub(super) fn set_draft_interval(
+        &mut self,
+        secs: u32,
+        cx: &mut Context<crate::features::NyaTermApp>,
+    ) {
+        let clamped = secs.clamp(1, 60);
+        if let Some(draft) = self.draft.as_mut() {
+            draft.interval_secs = clamped;
+        }
+        self.interval_input
+            .update(cx, |input, cx| input.set_content(&clamped.to_string(), cx));
+        cx.notify();
+    }
+
+    pub(super) fn validate_draft_name(&self, draft: &MonitoringDraft) -> MonitoringNameValidation {
+        validate_dashboard_name(&self.document, draft.id.as_deref(), &draft.name)
+    }
+
+    pub(super) fn is_group_collapsed(&self, group_key: &str) -> bool {
+        self.collapsed_groups.contains(group_key)
+    }
+
+    pub(super) fn toggle_group_collapsed(&mut self, group_key: &str) {
+        if !self.collapsed_groups.remove(group_key) {
+            self.collapsed_groups.insert(group_key.to_string());
+        }
+    }
+
+    pub(super) fn set_single_target(&mut self, id: &str, name: &str, selected: bool) {
+        let Some(draft) = self.draft.as_mut() else {
+            return;
+        };
+        if selected {
+            if !draft
+                .targets
+                .iter()
+                .any(|target| target.connection_id == id)
+            {
+                draft.targets.push(MonitoringDashboardTarget::new(
+                    id.to_string(),
+                    name.to_string(),
+                ));
+            }
+        } else {
+            draft.targets.retain(|target| target.connection_id != id);
+        }
+    }
+
+    pub(super) fn toggle_local_target(&mut self, selected: bool) {
+        self.set_single_target(LOCAL_TARGET_ID, &t!("monitoring.localShell"), selected);
+    }
+
+    pub(super) fn remove_target(&mut self, id: &str) {
+        if let Some(draft) = self.draft.as_mut() {
+            draft.targets.retain(|target| target.connection_id != id);
+        }
+    }
+
+    pub(super) fn set_target_selection(&mut self, targets: &[(String, String)], selected: bool) {
         let Some(draft) = self.draft.as_mut() else {
             return;
         };
@@ -438,9 +821,31 @@ impl MonitoringFeatureState {
         }
     }
 
-    fn toggle_selected_target_filter(&mut self, cx: &mut Context<crate::features::NyaTermApp>) {
+    pub(super) fn toggle_selected_target_filter(
+        &mut self,
+        cx: &mut Context<crate::features::NyaTermApp>,
+    ) {
         self.show_selected_targets = !self.show_selected_targets;
         cx.notify();
+    }
+
+    fn set_selected_layout(&mut self, layout: MonitoringDashboardLayout) -> bool {
+        let Some(id) = self.selected_id.as_deref() else {
+            return false;
+        };
+        let Some(dashboard) = self
+            .document
+            .dashboards
+            .iter_mut()
+            .find(|dashboard| dashboard.id == id)
+        else {
+            return false;
+        };
+        if dashboard.layout == layout {
+            return false;
+        }
+        dashboard.layout = layout;
+        true
     }
 
     fn stop_selected(&mut self) {
@@ -468,6 +873,7 @@ impl MonitoringFeatureState {
         cx: &mut Context<crate::features::NyaTermApp>,
     ) -> Option<MonitoringDashboard> {
         let mut dashboard = self.draft.take()?.build();
+        self.name_validation_attempted = false;
         let local_target = dashboard
             .targets
             .iter()
@@ -586,6 +992,11 @@ impl MonitoringFeatureState {
     ) {
         let cancel = CancellationToken::new();
         self.running.insert(dashboard.id.clone(), cancel.clone());
+        let options = CollectorOptions {
+            interval_secs: dashboard.interval_secs,
+            gpu_enabled: dashboard.metrics.gpu,
+            npu_enabled: dashboard.metrics.npu,
+        };
         for (connection_id, target_runtime) in targets {
             let target_cancel = cancel.child_token();
             self.target_cancellations.insert(
@@ -598,9 +1009,7 @@ impl MonitoringFeatureState {
                 target_runtime,
                 target_cancel,
                 sampler.clone(),
-                dashboard.interval_secs,
-                dashboard.metrics.gpu,
-                dashboard.metrics.npu,
+                options,
                 tx.clone(),
             );
         }
@@ -613,1191 +1022,80 @@ impl MonitoringFeatureState {
         cx: &mut Context<crate::features::NyaTermApp>,
         include_start_padding: bool,
     ) -> gpui::AnyElement {
-        let palette = app.theme_palette();
-        let dashboard = self.selected_with_runtime_targets();
-        let running = dashboard
-            .as_ref()
-            .is_some_and(|dashboard| self.running.contains_key(&dashboard.id));
-        let title = dashboard
-            .as_ref()
-            .map(|dashboard| dashboard.name.clone())
-            .unwrap_or_else(|| t!("monitoring.title").to_string());
-        let toolbar = div()
-            .flex_none()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .px_4()
-            .py_2()
-            .border_b_1()
-            .border_color(rgb(palette.border))
-            .bg(rgb(palette.surface))
-            .child(
-                div()
-                    .min_w(px(220.))
-                    .w(px(260.))
-                    .child(NyaSelect::new(&self.dashboard_select)),
-            )
-            .child(
-                NyaButton::new("monitoring-new", t!("monitoring.new"))
-                    .small()
-                    .icon("icons/plus.svg")
-                    .on_click(cx.listener(|app, _, _, cx| app.monitoring.begin_new(cx))),
-            )
-            .when(dashboard.is_some(), |bar| {
-                bar.child(
-                    div()
-                        .ml_auto()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            NyaButton::new("monitoring-edit", t!("common.edit"))
-                                .small()
-                                .icon("icons/edit.svg")
-                                .on_click(
-                                    cx.listener(|app, _, _, cx| app.monitoring.begin_edit(cx)),
-                                ),
-                        )
-                        .child(
-                            NyaButton::new(
-                                if running {
-                                    "monitoring-stop"
-                                } else {
-                                    "monitoring-start"
-                                },
-                                if running {
-                                    t!("monitoring.stop")
-                                } else {
-                                    t!("monitoring.start")
-                                },
-                            )
-                            .small()
-                            .icon(if running {
-                                "icons/stop.svg"
-                            } else {
-                                "icons/play.svg"
-                            })
-                            .variant(NyaButtonVariant::Primary)
-                            .on_click(cx.listener(
-                                move |app, _, _, cx| {
-                                    if running {
-                                        app.stop_monitoring_dashboard(cx);
-                                    } else {
-                                        app.start_monitoring_dashboard(cx);
-                                    }
-                                },
-                            )),
-                        )
-                        .child(
-                            NyaButton::new("monitoring-clear", t!("monitoring.clearHistory"))
-                                .small()
-                                .icon("icons/history.svg")
-                                .on_click(cx.listener(|app, _, _, cx| {
-                                    app.monitoring.clear_history();
-                                    app.shell
-                                        .set_status(t!("monitoring.historyCleared").to_string());
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            NyaButton::new("monitoring-delete", t!("common.delete"))
-                                .small()
-                                .icon("icons/trash.svg")
-                                .variant(NyaButtonVariant::Danger)
-                                .on_click(cx.listener(|app, _, window, cx| {
-                                    app.confirm_delete_monitoring_dashboard(window, cx)
-                                })),
-                        ),
-                )
-            });
-        let body = if let Some(draft) = self.draft.clone() {
-            self.render_editor(app, draft, cx)
-        } else if let Some(dashboard) = dashboard {
-            self.render_dashboard(app, dashboard, running, cx)
-        } else {
-            div()
-                .id("monitoring-empty-state")
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .p_6()
-                .child(
-                    div()
-                        .max_w(px(520.))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_3()
-                        .p_8()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(rgb(palette.border))
-                        .bg(rgb(palette.surface))
-                        .child(div().child(gpui::svg().size(px(44.)).path("icons/resources.svg")))
-                        .child(
-                            div()
-                                .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
-                                .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
-                                .text_color(rgb(palette.text))
-                                .child(t!("monitoring.emptyTitle")),
-                        )
-                        .child(
-                            div()
-                                .text_center()
-                                .text_size(nyaterm_ui::typography::UI_BODY_REMS)
-                                .text_color(rgb(palette.text_muted))
-                                .child(t!("monitoring.emptyDescription")),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .justify_center()
-                                .gap_2()
-                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                .text_color(rgb(palette.text_dimmed))
-                                .child(t!("monitoring.emptyCapabilities")),
-                        )
-                        .child(
-                            NyaButton::new("monitoring-empty-new", t!("monitoring.new"))
-                                .variant(NyaButtonVariant::Primary)
-                                .icon("icons/plus.svg")
-                                .on_click(
-                                    cx.listener(|app, _, _, cx| app.monitoring.begin_new(cx)),
-                                ),
-                        ),
-                )
-                .into_any_element()
-        };
-        div()
-            .id("monitoring-workspace")
-            .size_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .when(include_start_padding, |view| view.pt(px(54.)))
-            .bg(rgb(palette.bg))
-            .text_color(rgb(palette.text))
-            .child(toolbar)
-            .child(
-                div()
-                    .flex_none()
-                    .px_4()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(rgb(palette.border))
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.text_muted))
-                    .child(title),
-            )
-            .child(body)
-            .into_any_element()
-    }
-
-    fn render_editor(
-        &self,
-        app: &crate::features::NyaTermApp,
-        draft: MonitoringDraft,
-        cx: &mut Context<crate::features::NyaTermApp>,
-    ) -> gpui::AnyElement {
-        let palette = app.theme_palette();
-        let ids: HashSet<&str> = draft
-            .targets
-            .iter()
-            .map(|target| target.connection_id.as_str())
-            .collect();
-        let local_checked = ids.contains(LOCAL_TARGET_ID);
-        let local_available = app.session.active_is_local_pty();
-        let query = self.target_query.trim().to_lowercase();
-        let groups = app.connection_state.groups();
-        let ssh_connections = app
-            .connection_state
-            .connections()
-            .iter()
-            .filter(|connection| matches!(connection.config, ConnectionType::Ssh { .. }))
-            .collect::<Vec<_>>();
-        let matching_connections = ssh_connections
-            .iter()
-            .filter(|connection| {
-                let group = nyaterm_core::group_path_label(
-                    groups,
-                    connection.group_id.as_deref(),
-                    &t!("monitoring.ungrouped"),
-                );
-                let search_text = format!(
-                    "{} {} {} {}",
-                    connection.name,
-                    connection.endpoint(),
-                    group,
-                    connection.description.clone().unwrap_or_default()
-                )
-                .to_lowercase();
-                (!self.show_selected_targets || ids.contains(connection.id.as_str()))
-                    && (query.is_empty() || search_text.contains(&query))
-            })
-            .collect::<Vec<_>>();
-        let matching_ids = matching_connections
-            .iter()
-            .map(|connection| connection.id.clone())
-            .collect::<Vec<_>>();
-        let matching_targets = matching_connections
-            .iter()
-            .map(|connection| (connection.id.clone(), connection.name.clone()))
-            .collect::<Vec<_>>();
-        let all_matching_selected =
-            !matching_ids.is_empty() && matching_ids.iter().all(|id| ids.contains(id.as_str()));
-        let selected_count = draft.targets.len();
-        let available_ids = ssh_connections
-            .iter()
-            .map(|connection| connection.id.as_str())
-            .collect::<HashSet<_>>();
-        let missing_rows = draft
-            .targets
-            .iter()
-            .filter(|target| {
-                target.connection_id != LOCAL_TARGET_ID
-                    && !available_ids.contains(target.connection_id.as_str())
-            })
-            .map(|target| {
-                let id = target.connection_id.clone();
-                let label = if target.name_hint.trim().is_empty() {
-                    id.clone()
-                } else {
-                    target.name_hint.clone()
-                };
-                NyaCheckbox::new(format!("monitor-target-missing-{id}"))
-                    .label(label)
-                    .detail(t!("monitoring.connectionDeleted"))
-                    .checked(true)
-                    .on_click(cx.listener(move |app, checked: &bool, _, cx| {
-                        if !*checked {
-                            if let Some(draft) = app.monitoring.draft.as_mut() {
-                                draft.targets.retain(|target| target.connection_id != id);
-                            }
-                            cx.notify();
-                        }
-                    }))
-                    .into_any_element()
-            })
-            .collect::<Vec<_>>();
-        let rows = matching_connections
-            .iter()
-            .map(|connection| {
-                let checked = ids.contains(connection.id.as_str());
-                let id = connection.id.clone();
-                let name = connection.name.clone();
-                let endpoint = connection.endpoint();
-                let group = nyaterm_core::group_path_label(
-                    groups,
-                    connection.group_id.as_deref(),
-                    &t!("monitoring.ungrouped"),
-                );
-                let detail = if group.is_empty() {
-                    endpoint
-                } else {
-                    format!("{group} · {endpoint}")
-                };
-                NyaCheckbox::new(format!("monitor-target-{id}"))
-                    .label(name.clone())
-                    .detail(detail)
-                    .truncate_label()
-                    .checked(checked)
-                    .on_click(cx.listener(move |app, checked: &bool, _, cx| {
-                        if let Some(draft) = app.monitoring.draft.as_mut() {
-                            if *checked {
-                                if !draft
-                                    .targets
-                                    .iter()
-                                    .any(|target| target.connection_id == id)
-                                {
-                                    draft.targets.push(MonitoringDashboardTarget::new(
-                                        id.clone(),
-                                        name.clone(),
-                                    ));
-                                }
-                            } else {
-                                draft.targets.retain(|target| target.connection_id != id);
-                            }
-                        }
-                        cx.notify();
-                    }))
-                    .into_any_element()
-            })
-            .collect::<Vec<_>>();
-        let local_row = NyaCheckbox::new("monitor-target-local")
-            .label(t!("monitoring.localShell"))
-            .detail(if local_available {
-                t!("monitoring.localAvailable")
-            } else {
-                t!("monitoring.localUnavailable")
-            })
-            .checked(local_checked)
-            .disabled(!local_available)
-            .on_click(cx.listener(|app, checked, _, cx| {
-                if let Some(draft) = app.monitoring.draft.as_mut() {
-                    if *checked {
-                        if !draft
-                            .targets
-                            .iter()
-                            .any(|target| target.connection_id == LOCAL_TARGET_ID)
-                        {
-                            draft.targets.push(MonitoringDashboardTarget::new(
-                                LOCAL_TARGET_ID,
-                                t!("monitoring.localShell"),
-                            ));
-                        }
-                    } else {
-                        draft
-                            .targets
-                            .retain(|target| target.connection_id != LOCAL_TARGET_ID);
-                    }
-                }
-                cx.notify();
-            }));
-        let select_targets = matching_targets.clone();
-        let clear_targets = matching_targets;
-        let left = div()
-            .flex_1()
-            .min_w(px(300.))
-            .flex()
-            .flex_col()
-            .gap_4()
-            .p_5()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(palette.border))
-            .bg(rgb(palette.surface))
-            .child(
-                div()
-                    .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
-                    .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
-                    .child(if draft.id.is_some() {
-                        t!("monitoring.editTitle")
-                    } else {
-                        t!("monitoring.newTitle")
-                    }),
-            )
-            .child(editor_field(
-                palette,
-                t!("monitoring.dashboardName"),
-                t!("monitoring.dashboardNamePlaceholder"),
-                div()
-                    .h(px(36.))
-                    .w_full()
-                    .child(NyaInput::new(&self.name_input)),
-            ))
-            .child(editor_field(
-                palette,
-                t!("monitoring.samplingInterval"),
-                t!("monitoring.samplingIntervalHint"),
-                div()
-                    .h(px(36.))
-                    .w(px(170.))
-                    .child(NyaNumberInput::new(&self.interval_input)),
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(nyaterm_ui::typography::UI_BODY_REMS)
-                            .text_color(rgb(palette.text))
-                            .child(t!("monitoring.layout")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(
-                                NyaButton::new("monitor-layout-cards", t!("monitoring.cards"))
-                                    .small()
-                                    .icon("icons/view-grid.svg")
-                                    .selected(draft.layout == MonitoringDashboardLayout::Cards)
-                                    .on_click(cx.listener(|app, _, _, cx| {
-                                        if let Some(draft) = app.monitoring.draft.as_mut() {
-                                            draft.layout = MonitoringDashboardLayout::Cards;
-                                        }
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                NyaButton::new("monitor-layout-list", t!("monitoring.list"))
-                                    .small()
-                                    .icon("icons/view-list.svg")
-                                    .selected(draft.layout == MonitoringDashboardLayout::List)
-                                    .on_click(cx.listener(|app, _, _, cx| {
-                                        if let Some(draft) = app.monitoring.draft.as_mut() {
-                                            draft.layout = MonitoringDashboardLayout::List;
-                                        }
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(nyaterm_ui::typography::UI_BODY_REMS)
-                            .child(t!("monitoring.optionalMetrics")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_3()
-                            .child(
-                                NyaCheckbox::new("monitor-gpu")
-                                    .label(t!("monitoring.gpu"))
-                                    .checked(draft.gpu)
-                                    .on_click(cx.listener(|app, checked, _, cx| {
-                                        if let Some(draft) = app.monitoring.draft.as_mut() {
-                                            draft.gpu = *checked;
-                                        }
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                NyaCheckbox::new("monitor-npu")
-                                    .label(t!("monitoring.npu"))
-                                    .checked(draft.npu)
-                                    .on_click(cx.listener(|app, checked, _, cx| {
-                                        if let Some(draft) = app.monitoring.draft.as_mut() {
-                                            draft.npu = *checked;
-                                        }
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("monitoring.baseMetricsHint")),
-            );
-        let right = div()
-            .flex_1()
-            .min_w(px(360.))
-            .min_h(px(360.))
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_5()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(palette.border))
-            .bg(rgb(palette.surface))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
-                            .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
-                            .child(t!("monitoring.hosts")),
-                    )
-                    .child(
-                        div()
-                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                            .text_color(rgb(palette.text_muted))
-                            .child(t!("monitoring.targetsSelected", count = selected_count)),
-                    ),
-            )
-            .child(div().h(px(36.)).w_full().child(NyaSearchInput::new(
-                "monitoring-target-search",
-                &self.target_search_input,
-            )))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        NyaButton::new("monitoring-target-select-all", t!("monitoring.selectAll"))
-                            .small()
-                            .disabled(matching_ids.is_empty() || all_matching_selected)
-                            .on_click(cx.listener(move |app, _, _, cx| {
-                                app.monitoring.set_target_selection(&select_targets, true);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        NyaButton::new(
-                            "monitoring-target-clear-all",
-                            t!("monitoring.clearSelection"),
-                        )
-                        .small()
-                        .disabled(matching_ids.is_empty())
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            app.monitoring.set_target_selection(&clear_targets, false);
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        NyaButton::new(
-                            "monitoring-target-selected-only",
-                            t!("monitoring.selectedOnly"),
-                        )
-                        .small()
-                        .variant(NyaButtonVariant::Ghost)
-                        .selected(self.show_selected_targets)
-                        .on_click(cx.listener(|app, _, _, cx| {
-                            app.monitoring.toggle_selected_target_filter(cx);
-                        })),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(180.))
-                    .min_w_0()
-                    .overflow_y_scrollbar()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(rows)
-                    .children(missing_rows)
-                    .child(local_row),
-            )
-            .child(
-                div()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.text_muted))
-                    .child(if matching_ids.is_empty() {
-                        t!("monitoring.noHostsFound")
-                    } else {
-                        t!("monitoring.hostsVisible", count = matching_ids.len())
-                    }),
-            );
-        div()
-            .id("monitoring-editor")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scrollbar()
-            .p_4()
-            .flex()
-            .flex_wrap()
-            .items_start()
-            .gap_4()
-            .child(left)
-            .child(right)
-            .child(
-                div()
-                    .w_full()
-                    .flex_none()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        NyaButton::new("monitor-cancel", t!("common.cancel"))
-                            .on_click(cx.listener(|app, _, _, cx| app.monitoring.cancel_edit(cx))),
-                    )
-                    .child(
-                        NyaButton::new("monitor-save", t!("monitoring.save"))
-                            .variant(NyaButtonVariant::Primary)
-                            .on_click(
-                                cx.listener(|app, _, _, cx| app.save_monitoring_dashboard(cx)),
-                            ),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    fn render_dashboard(
-        &self,
-        app: &crate::features::NyaTermApp,
-        dashboard: MonitoringDashboard,
-        running: bool,
-        cx: &mut Context<crate::features::NyaTermApp>,
-    ) -> gpui::AnyElement {
-        let palette = app.theme_palette();
-        let mut online = 0usize;
-        let mut errors = 0usize;
-        let mut connecting = 0usize;
-        for target in &dashboard.targets {
-            let sample = self
-                .latest
-                .get(&sample_key(&dashboard.id, &target.connection_id));
-            if sample.is_some_and(|sample| sample.error.is_some()) {
-                errors += 1;
-            } else if sample.is_some() {
-                online += 1;
-            } else if running {
-                connecting += 1;
-            }
-        }
-        let summary = div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .px_4()
-            .py_3()
-            .border_b_1()
-            .border_color(rgb(palette.border))
-            .bg(rgb(palette.bg))
-            .child(summary_stat(
-                palette,
-                t!("monitoring.hosts"),
-                dashboard.targets.len().to_string(),
-            ))
-            .child(summary_stat(
-                palette,
-                t!("monitoring.online"),
-                online.to_string(),
-            ))
-            .child(summary_stat(
-                palette,
-                t!("monitoring.connecting"),
-                connecting.to_string(),
-            ))
-            .child(summary_stat(
-                palette,
-                t!("monitoring.errors"),
-                errors.to_string(),
-            ))
-            .child(summary_stat(
-                palette,
-                t!("monitoring.interval"),
-                t!("monitoring.secondsValue", value = dashboard.interval_secs),
-            ));
-        let content = if dashboard.targets.is_empty() {
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(rgb(palette.text_muted))
-                .child(t!("monitoring.noHosts"))
-                .into_any_element()
-        } else if dashboard.layout == MonitoringDashboardLayout::Cards {
-            let cards = dashboard.targets.iter().map(|target| {
-                monitoring_target_card(self, app, &dashboard, target, running, palette, cx)
-            });
-            div()
-                .id("monitoring-dashboard-cards")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scrollbar()
-                .p_4()
-                .flex()
-                .flex_wrap()
-                .content_start()
-                .gap_3()
-                .children(cards)
-                .into_any_element()
-        } else {
-            let rows = dashboard.targets.iter().map(|target| {
-                monitoring_target_row(self, app, &dashboard, target, running, palette, cx)
-            });
-            div()
-                .id("monitoring-dashboard-list")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scrollbar()
-                .p_4()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(monitoring_list_header(palette))
-                .children(rows)
-                .into_any_element()
-        };
-        div()
-            .id("monitoring-dashboard-content")
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(summary)
-            .child(content)
-            .into_any_element()
+        dashboard_view::render_workspace(self, app, cx, include_start_padding)
     }
 }
 
-fn editor_field(
-    palette: nyaterm_ui::ThemePalette,
-    label: impl Into<gpui::SharedString>,
-    hint: impl Into<gpui::SharedString>,
-    input: impl IntoElement,
-) -> gpui::Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_BODY_REMS)
-                .text_color(rgb(palette.text))
-                .child(label.into()),
-        )
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(hint.into()),
-        )
-        .child(input)
-}
-
-fn summary_stat(
-    palette: nyaterm_ui::ThemePalette,
-    label: impl Into<gpui::SharedString>,
-    value: impl Into<gpui::SharedString>,
-) -> gpui::Div {
-    div()
-        .min_w(px(108.))
-        .flex()
-        .flex_col()
-        .gap_1()
-        .px_3()
-        .py_2()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.surface))
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(label.into()),
-        )
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
-                .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
-                .text_color(rgb(palette.text))
-                .child(value.into()),
-        )
-}
-
-fn monitoring_status(
-    sample: Option<&MonitoringSample>,
-    running: bool,
-) -> (gpui::SharedString, u32) {
-    if !running {
-        (t!("monitoring.stopped").into_owned().into(), 0x64748b)
-    } else if sample.is_some_and(|sample| sample.error.is_some()) {
-        (t!("monitoring.error").into_owned().into(), 0xef4444)
-    } else if sample.is_some() {
-        (t!("monitoring.online").into_owned().into(), 0x22c55e)
-    } else {
-        (t!("monitoring.connecting").into_owned().into(), 0xf59e0b)
+pub(super) fn validate_dashboard_name(
+    document: &MonitoringDashboardsDocument,
+    editing_id: Option<&str>,
+    name: &str,
+) -> MonitoringNameValidation {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return MonitoringNameValidation::Empty;
     }
+    let current_id = editing_id.unwrap_or_default();
+    if document.dashboards.iter().any(|dashboard| {
+        dashboard.id != current_id && dashboard.name.trim().eq_ignore_ascii_case(trimmed)
+    }) {
+        return MonitoringNameValidation::Duplicate;
+    }
+    MonitoringNameValidation::Valid
 }
 
-fn monitoring_status_pill(
-    palette: nyaterm_ui::ThemePalette,
-    label: gpui::SharedString,
-    accent: u32,
-) -> gpui::Div {
-    let (background, border, text) = palette.tinted_surface(accent, 0.14);
-    div()
-        .rounded_full()
-        .px_2()
-        .py_1()
-        .border_1()
-        .border_color(rgb(border))
-        .bg(rgb(background))
-        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-        .text_color(rgb(text))
-        .child(label)
-}
-
-fn monitoring_metric(
-    label: impl Into<gpui::SharedString>,
-    value: Option<f64>,
-    palette: nyaterm_ui::ThemePalette,
-    accent: u32,
-) -> gpui::Div {
-    let label = label.into();
-    let value_label = value
-        .filter(|value| value.is_finite())
-        .map(|value| format!("{value:.1}%"))
-        .unwrap_or_else(|| "—".into());
-    let ratio = value.unwrap_or_default().clamp(0., 100.) / 100.;
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(
-            div()
-                .flex()
-                .justify_between()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .child(label)
-                .child(value_label),
-        )
-        .child(
-            div()
-                .h(px(5.))
-                .w_full()
-                .rounded_full()
-                .bg(rgb(palette.border))
-                .child(
-                    div()
-                        .h(px(5.))
-                        .w(gpui::relative(ratio as f32))
-                        .rounded_full()
-                        .bg(rgb(accent)),
-                ),
-        )
-}
-
-fn monitoring_target_name(
-    app: &crate::features::NyaTermApp,
-    target: &MonitoringDashboardTarget,
+/// Resolves a connection's group breadcrumb without prepending any synthetic
+/// root label. Returns `ungrouped_label` only when the connection has no valid
+/// group.
+pub(super) fn connection_group_label(
+    groups: &[Group],
+    group_id: Option<&str>,
+    ungrouped_label: &str,
 ) -> String {
-    app.connection_state
-        .connection_by_id(&target.connection_id)
-        .map(|connection| connection.name.clone())
-        .unwrap_or_else(|| {
-            if target.name_hint.trim().is_empty() {
-                target.connection_id.clone()
-            } else {
-                format!(
-                    "{} · {}",
-                    target.name_hint,
-                    t!("monitoring.connectionDeleted")
-                )
-            }
-        })
-}
-
-fn monitoring_target_card(
-    state: &MonitoringFeatureState,
-    app: &crate::features::NyaTermApp,
-    dashboard: &MonitoringDashboard,
-    target: &MonitoringDashboardTarget,
-    running: bool,
-    palette: nyaterm_ui::ThemePalette,
-    cx: &mut Context<crate::features::NyaTermApp>,
-) -> gpui::Div {
-    let key = sample_key(&dashboard.id, &target.connection_id);
-    let sample = state.latest.get(&key);
-    let history = state.histories.get(&key).cloned().unwrap_or_default();
-    let (status, status_color) = monitoring_status(sample, running);
-    let name = monitoring_target_name(app, target);
-    let endpoint = app
-        .connection_state
-        .connection_by_id(&target.connection_id)
-        .map(|connection| connection.endpoint());
-    let retry_id = target.connection_id.clone();
-    let error = sample.and_then(|sample| sample.error.as_deref());
-    let mut card = div()
-        .w(px(340.))
-        .min_w(px(280.))
-        .flex()
-        .flex_col()
-        .gap_3()
-        .p_4()
-        .rounded_lg()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.surface))
-        .child(
-            div()
-                .flex()
-                .items_start()
-                .justify_between()
-                .gap_2()
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
-                                .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
-                                .child(name),
-                        )
-                        .when_some(endpoint, |view, endpoint| {
-                            view.child(
-                                div()
-                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                    .text_color(rgb(palette.text_muted))
-                                    .child(endpoint),
-                            )
-                        }),
-                )
-                .child(monitoring_status_pill(palette, status, status_color)),
-        )
-        .child(monitoring_metric(
-            t!("monitoring.cpu"),
-            sample.and_then(|sample| sample.cpu),
-            palette,
-            palette.primary,
-        ))
-        .child(monitoring_metric(
-            t!("monitoring.memory"),
-            sample.and_then(|sample| sample.memory),
-            palette,
-            palette.accent,
-        ))
-        .child(monitoring_metric(
-            t!("monitoring.disk"),
-            sample.and_then(|sample| sample.disk),
-            palette,
-            palette.warning,
-        ));
-    if dashboard.metrics.gpu {
-        card = card.child(monitoring_metric(
-            t!("monitoring.gpu"),
-            sample.and_then(|sample| sample.gpu),
-            palette,
-            palette.success,
-        ));
+    let segments: Vec<String> = build_group_path(groups, group_id)
+        .into_iter()
+        .filter(|segment| segment.id.is_some())
+        .map(|segment| segment.name)
+        .collect();
+    if segments.is_empty() {
+        ungrouped_label.to_string()
+    } else {
+        segments.join(" / ")
     }
-    if dashboard.metrics.npu {
-        card = card.child(monitoring_metric(
-            t!("monitoring.npu"),
-            sample.and_then(|sample| sample.npu),
-            palette,
-            palette.link,
-        ));
+}
+
+fn status_rank(sample: Option<&MonitoringSample>, running: bool) -> u8 {
+    if !running {
+        3
+    } else if sample.is_some_and(|s| s.error.is_some()) {
+        0
+    } else if sample.is_none() {
+        1
+    } else {
+        2
     }
-    card = card
-        .child(
-            div()
-                .flex()
-                .justify_between()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(format!(
-                    "↓ {} · ↑ {}",
-                    monitoring_rate(sample.map_or(0., |sample| sample.rx)),
-                    monitoring_rate(sample.map_or(0., |sample| sample.tx))
-                ))
-                .child(t!("monitoring.samplesValue", count = history.len())),
-        )
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(t!("monitoring.cpu")),
-        )
-        .child(monitoring_chart(
-            &format!("monitoring-cpu-{}", target.connection_id),
-            &history,
-            |sample| sample.cpu,
-            palette.primary,
-            Some(100.),
-            palette.border,
-        ))
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(t!("monitoring.network")),
-        )
-        .child(monitoring_chart(
-            &format!("monitoring-network-{}", target.connection_id),
-            &history,
-            |sample| Some((sample.rx + sample.tx) / 1024.),
-            palette.success,
-            None,
-            palette.border,
-        ))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(
-                    error
-                        .map(|error| format!("{}: {error}", t!("monitoring.error")))
-                        .unwrap_or_else(|| {
-                            sample
-                                .map(|sample| {
-                                    format!(
-                                        "{} {}",
-                                        t!("monitoring.updated"),
-                                        crate::features::formatting::format_history_timestamp_ms(
-                                            sample.updated_at_ms,
-                                        )
-                                    )
-                                })
-                                .unwrap_or_else(|| t!("monitoring.waiting").to_string())
-                        }),
-                )
-                .when(error.is_some() && running, |view| {
-                    view.child(
-                        NyaButton::new(format!("monitoring-retry-{retry_id}"), t!("common.retry"))
-                            .small()
-                            .icon("icons/refresh.svg")
-                            .on_click(cx.listener(move |app, _, _, cx| {
-                                app.retry_monitoring_target(&retry_id, cx);
-                            })),
-                    )
-                }),
-        );
-    card
 }
 
-fn monitoring_target_row(
-    state: &MonitoringFeatureState,
-    app: &crate::features::NyaTermApp,
-    dashboard: &MonitoringDashboard,
-    target: &MonitoringDashboardTarget,
-    running: bool,
-    palette: nyaterm_ui::ThemePalette,
-    cx: &mut Context<crate::features::NyaTermApp>,
-) -> gpui::Div {
-    let key = sample_key(&dashboard.id, &target.connection_id);
-    let sample = state.latest.get(&key);
-    let (status, status_color) = monitoring_status(sample, running);
-    let name = monitoring_target_name(app, target);
-    let endpoint = app
-        .connection_state
-        .connection_by_id(&target.connection_id)
-        .map(|connection| connection.endpoint())
-        .unwrap_or_default();
-    let retry_id = target.connection_id.clone();
-    let history_count = state.histories.get(&key).map_or(0, Vec::len);
-    let error = sample.and_then(|sample| sample.error.as_deref());
-    let mut row =
-        div()
-            .w_full()
-            .min_w(px(700.))
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(palette.border))
-            .bg(rgb(palette.surface))
-            .child(div().w(px(220.)).min_w_0().child(name))
-            .child(
-                div()
-                    .w(px(170.))
-                    .text_color(rgb(palette.text_muted))
-                    .child(endpoint),
-            )
-            .child(
-                div()
-                    .w(px(72.))
-                    .child(format_percent(sample.and_then(|sample| sample.cpu))),
-            )
-            .child(
-                div()
-                    .w(px(72.))
-                    .child(format_percent(sample.and_then(|sample| sample.memory))),
-            )
-            .child(
-                div()
-                    .w(px(72.))
-                    .child(format_percent(sample.and_then(|sample| sample.disk))),
-            )
-            .child(
-                div()
-                    .w(px(150.))
-                    .text_color(rgb(palette.text_muted))
-                    .child(format!(
-                        "↓ {} · ↑ {}",
-                        monitoring_rate(sample.map_or(0., |sample| sample.rx)),
-                        monitoring_rate(sample.map_or(0., |sample| sample.tx))
-                    )),
-            )
-            .child(
-                div()
-                    .w(px(72.))
-                    .child(format_percent(sample.and_then(|sample| sample.gpu))),
-            )
-            .child(
-                div()
-                    .w(px(72.))
-                    .child(format_percent(sample.and_then(|sample| sample.npu))),
-            )
-            .child(
-                div()
-                    .w(px(100.))
-                    .child(monitoring_status_pill(palette, status, status_color)),
-            )
-            .child(div().w(px(110.)).text_color(rgb(palette.text_muted)).child(
-                if error.is_some() {
-                    t!("monitoring.error").to_string()
-                } else if let Some(sample) = sample {
-                    crate::features::formatting::format_history_timestamp_ms(sample.updated_at_ms)
-                } else {
-                    t!("monitoring.waiting").to_string()
-                },
-            ))
-            .child(
-                div()
-                    .w(px(70.))
-                    .text_color(rgb(palette.text_muted))
-                    .child(history_count.to_string()),
-            );
-    if error.is_some() && running {
-        row = row.child(
-            NyaButton::new(
-                format!("monitoring-retry-row-{retry_id}"),
-                t!("common.retry"),
-            )
-            .small()
-            .on_click(cx.listener(move |app, _, _, cx| {
-                app.retry_monitoring_target(&retry_id, cx);
-            })),
-        );
+fn compare_optional_metric(left: Option<f64>, right: Option<f64>) -> Ordering {
+    match (
+        left.filter(|v| v.is_finite()),
+        right.filter(|v| v.is_finite()),
+    ) {
+        (Some(a), Some(b)) => a.total_cmp(&b),
+        (Some(_), None) => Ordering::Greater,
+        (None, Some(_)) => Ordering::Less,
+        (None, None) => Ordering::Equal,
     }
-    row
 }
 
-fn monitoring_list_header(palette: nyaterm_ui::ThemePalette) -> gpui::Div {
-    let header = div()
-        .w_full()
-        .min_w(px(700.))
-        .flex()
-        .items_center()
-        .gap_2()
-        .px_3()
-        .py_2()
-        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-        .text_color(rgb(palette.text_muted))
-        .child(div().w(px(220.)).child(t!("monitoring.host")))
-        .child(div().w(px(170.)).child(t!("monitoring.endpoint")))
-        .child(div().w(px(72.)).child(t!("monitoring.cpu")))
-        .child(div().w(px(72.)).child(t!("monitoring.memory")))
-        .child(div().w(px(72.)).child(t!("monitoring.disk")))
-        .child(div().w(px(150.)).child(t!("monitoring.network")))
-        .child(div().w(px(72.)).child(t!("monitoring.gpu")))
-        .child(div().w(px(72.)).child(t!("monitoring.npu")))
-        .child(div().w(px(100.)).child(t!("monitoring.status")))
-        .child(div().w(px(110.)).child(t!("monitoring.updated")))
-        .child(div().w(px(70.)).child(t!("monitoring.samples")));
-    header
-}
-
-fn format_percent(value: Option<f64>) -> String {
+pub(super) fn format_percent(value: Option<f64>) -> String {
     value
         .filter(|value| value.is_finite())
         .map(|value| format!("{value:.1}%"))
         .unwrap_or_else(|| "—".into())
 }
 
-fn monitoring_rate(bytes_per_sec: f64) -> String {
+pub(super) fn monitoring_rate(bytes_per_sec: f64) -> String {
     if bytes_per_sec >= 1024. * 1024. {
         format!("{:.1} MiB/s", bytes_per_sec / 1024. / 1024.)
     } else if bytes_per_sec >= 1024. {
@@ -1807,41 +1105,33 @@ fn monitoring_rate(bytes_per_sec: f64) -> String {
     }
 }
 
-fn monitoring_chart(
-    id: &str,
-    history: &[MonitoringSample],
-    value: impl Fn(&MonitoringSample) -> Option<f64>,
-    color: u32,
-    max_value: Option<f64>,
-    grid_color: u32,
-) -> gpui::Div {
-    let points: Arc<[NyaLinePoint]> = history
-        .iter()
-        .enumerate()
-        .map(|(index, sample)| NyaLinePoint {
-            x: index as f64,
-            value: value(sample),
-        })
-        .collect();
-    let plot = NyaLinePlot::new(
-        id.to_string(),
-        vec![NyaLineSeries {
-            points,
-            color: rgb(color).into(),
-        }],
-        rgb(grid_color).into(),
-    );
-    let plot = match max_value {
-        Some(maximum) => plot.y_max(maximum),
-        None => plot,
-    };
-    div()
-        .h(px(58.))
-        .w_full()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(grid_color))
-        .child(plot)
+/// Picks a clean Y-axis ceiling (in KiB/s) with a 64 KiB/s floor so idle SSH
+/// polling traffic stays flat near zero instead of auto-scaling into giant spikes.
+pub(super) fn nice_network_scale_kib(peak_kib: f64) -> f64 {
+    const TIERS_KIB: [f64; 13] = [
+        64.,
+        128.,
+        256.,
+        512.,
+        1024.,
+        2. * 1024.,
+        5. * 1024.,
+        10. * 1024.,
+        25. * 1024.,
+        50. * 1024.,
+        100. * 1024.,
+        500. * 1024.,
+        1024. * 1024.,
+    ];
+    if !peak_kib.is_finite() || peak_kib <= TIERS_KIB[0] {
+        return TIERS_KIB[0];
+    }
+    for tier in TIERS_KIB {
+        if peak_kib <= tier * 0.92 {
+            return tier;
+        }
+    }
+    (peak_kib * 1.15).ceil()
 }
 
 fn dashboard_options(document: &MonitoringDashboardsDocument) -> Vec<NyaSelectOption> {
@@ -1859,8 +1149,15 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-fn sample_key(dashboard_id: &str, connection_id: &str) -> String {
+pub(super) fn sample_key(dashboard_id: &str, connection_id: &str) -> String {
     format!("{dashboard_id}\0{connection_id}")
+}
+
+#[derive(Clone, Copy)]
+struct CollectorOptions {
+    interval_secs: u32,
+    gpu_enabled: bool,
+    npu_enabled: bool,
 }
 
 fn spawn_monitoring_target(
@@ -1869,17 +1166,17 @@ fn spawn_monitoring_target(
     target_runtime: Result<MonitoringTargetRuntime, String>,
     cancel: CancellationToken,
     sampler: Arc<nyaterm_remote_ops::stats::RemoteStatsSampler>,
-    interval_secs: u32,
-    gpu_enabled: bool,
-    npu_enabled: bool,
+    options: CollectorOptions,
     tx: UnboundedSender<MonitoringEvent>,
 ) {
-    let interval = interval_secs.clamp(1, 60);
+    let interval = options.interval_secs.clamp(1, 60);
+    let gpu_enabled = options.gpu_enabled;
+    let npu_enabled = options.npu_enabled;
     std::thread::spawn(move || {
         // Keep the pooled lease alive for the whole collector. The multiplex
         // handle is only usable while its lease is held.
         let (target, _background_lease) = match target_runtime {
-            Ok(MonitoringTargetRuntime::Active(target)) => (target, None),
+            Ok(MonitoringTargetRuntime::Active(target)) => (*target, None),
             Ok(MonitoringTargetRuntime::Background(background)) => {
                 let lease = match background.acquire(
                     &cancel,
@@ -1972,8 +1269,8 @@ fn spawn_monitoring_target(
 }
 
 enum MonitoringTargetRuntime {
-    Active(HostTarget),
-    Background(crate::features::capability_runtime::BackgroundTarget),
+    Active(Box<HostTarget>),
+    Background(Box<crate::features::capability_runtime::BackgroundTarget>),
 }
 
 fn monitoring_target(
@@ -1983,7 +1280,7 @@ fn monitoring_target(
     if connection_id == LOCAL_TARGET_ID {
         let context = app.active_ssh_runtime_context("monitoring the current local shell")?;
         return if context.target.is_local() {
-            Ok(MonitoringTargetRuntime::Active(context.target))
+            Ok(MonitoringTargetRuntime::Active(Box::new(context.target)))
         } else {
             // A local target is intentionally tied to a local shell, and
             // never falls back to a saved SSH connection.
@@ -1997,18 +1294,58 @@ fn monitoring_target(
             .filter(|id| *id == connection_id)
             .map(|_| session_id)
     });
-    if active_matches.is_some() {
-        if let Ok(context) = app.active_ssh_runtime_context("monitoring") {
-            return Ok(MonitoringTargetRuntime::Active(context.target));
-        }
+    if active_matches.is_some()
+        && let Ok(context) = app.active_ssh_runtime_context("monitoring")
+    {
+        return Ok(MonitoringTargetRuntime::Active(Box::new(context.target)));
     }
     let target = app
         .prepare_background_target(connection_id, false)
         .map_err(|_| "saved SSH connection could not be prepared".to_string())?;
-    Ok(MonitoringTargetRuntime::Background(target))
+    Ok(MonitoringTargetRuntime::Background(Box::new(target)))
 }
 
 impl crate::features::NyaTermApp {
+    pub(super) fn ssh_connection_count(&self) -> usize {
+        self.connection_state
+            .connections()
+            .iter()
+            .filter(|conn| matches!(conn.config, ConnectionType::Ssh { .. }))
+            .count()
+    }
+
+    pub(in crate::features) fn open_monitoring_target_terminal(
+        &mut self,
+        connection_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if connection_id == LOCAL_TARGET_ID {
+            self.start_local_session(window, cx);
+            return;
+        }
+        if self
+            .connection_state
+            .connection_by_id(connection_id)
+            .is_some()
+        {
+            let id = connection_id.to_string();
+            self.start_saved_connections_by_ids(std::slice::from_ref(&id), window, cx);
+        }
+    }
+
+    pub(in crate::features) fn set_monitoring_dashboard_layout(
+        &mut self,
+        layout: MonitoringDashboardLayout,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.monitoring.set_selected_layout(layout) {
+            return;
+        }
+        self.persist_monitoring_dashboards(cx);
+        cx.notify();
+    }
+
     pub(in crate::features) fn confirm_delete_monitoring_dashboard(
         &mut self,
         window: &mut Window,
@@ -2035,29 +1372,36 @@ impl crate::features::NyaTermApp {
         });
     }
 
-    pub(in crate::features) fn save_monitoring_dashboard(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn try_submit_monitoring_dashboard(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(draft) = self.monitoring.draft.as_ref() else {
-            return;
+            return true;
         };
-        let name = draft.name.trim();
-        if name.is_empty() {
-            self.shell
-                .set_status(t!("monitoring.nameRequired").to_string());
-            cx.notify();
-            return;
+        self.monitoring.name_validation_attempted = true;
+        match self.monitoring.validate_draft_name(draft) {
+            MonitoringNameValidation::Empty => {
+                self.shell
+                    .set_status(t!("monitoring.nameRequired").to_string());
+                cx.notify();
+                false
+            }
+            MonitoringNameValidation::Duplicate => {
+                self.shell
+                    .set_status(t!("monitoring.duplicateName").to_string());
+                cx.notify();
+                false
+            }
+            MonitoringNameValidation::Valid => {
+                let Some(_) = self.monitoring.save_draft(cx) else {
+                    return true;
+                };
+                self.persist_monitoring_dashboards(cx);
+                cx.notify();
+                true
+            }
         }
-        if self.monitoring.document.dashboards.iter().any(|dashboard| {
-            dashboard.id != draft.id.clone().unwrap_or_default()
-                && dashboard.name.trim().eq_ignore_ascii_case(name)
-        }) {
-            self.shell
-                .set_status(t!("monitoring.duplicateName").to_string());
-            cx.notify();
-            return;
-        }
-        let Some(_) = self.monitoring.save_draft(cx) else {
-            return;
-        };
+    }
+
+    fn persist_monitoring_dashboards(&mut self, cx: &mut Context<Self>) {
         let document = self.monitoring.document.clone();
         self.submit_store_request(
             0,
@@ -2073,11 +1417,10 @@ impl crate::features::NyaTermApp {
             },
             cx,
         );
-        cx.notify();
     }
 
     pub(in crate::features) fn delete_monitoring_dashboard(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.monitoring.selected_id.clone() else {
+        if self.monitoring.selected_id.is_none() {
             return;
         };
         self.monitoring.delete_selected(cx);
@@ -2096,7 +1439,6 @@ impl crate::features::NyaTermApp {
             },
             cx,
         );
-        let _ = id;
         cx.notify();
     }
 
@@ -2133,9 +1475,11 @@ impl crate::features::NyaTermApp {
             runtime,
             target_cancel,
             self.remote_ops.stats_sampler(),
-            dashboard.interval_secs,
-            dashboard.metrics.gpu,
-            dashboard.metrics.npu,
+            CollectorOptions {
+                interval_secs: dashboard.interval_secs,
+                gpu_enabled: dashboard.metrics.gpu,
+                npu_enabled: dashboard.metrics.npu,
+            },
             self.monitoring.event_tx.clone(),
         );
         self.shell.set_status(t!("monitoring.retrying").to_string());
@@ -2156,13 +1500,19 @@ impl crate::features::NyaTermApp {
             .targets
             .iter()
             .map(|target| {
+                if target.connection_id == LOCAL_TARGET_ID {
+                    return (
+                        target.connection_id.clone(),
+                        monitoring_target(self, LOCAL_TARGET_ID),
+                    );
+                }
                 let connection_type = self
                     .connection_state
                     .connection_by_id(&target.connection_id)
                     .map(|connection| connection.config.clone());
                 let runtime = match connection_type {
                     None => Err(t!("monitoring.connectionDeleted").to_string()),
-                    Some(config) if matches!(config, ConnectionType::Ssh { .. }) => {
+                    Some(ConnectionType::Ssh { .. }) => {
                         monitoring_target(self, &target.connection_id)
                     }
                     Some(_) => Err(t!("monitoring.unsupportedConnection").to_string()),
@@ -2181,8 +1531,15 @@ impl crate::features::NyaTermApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{MonitoringDraft, MonitoringSample, format_percent, monitoring_rate};
-    use nyaterm_core::MonitoringDashboardLayout;
+    use nyaterm_core::{
+        Group, MonitoringDashboard, MonitoringDashboardLayout, MonitoringDashboardsDocument,
+    };
+
+    use crate::features::monitoring::dashboard_view::responsive_monitoring_card_columns;
+    use crate::features::monitoring::{
+        MonitoringDraft, MonitoringNameValidation, MonitoringSample, connection_group_label,
+        format_percent, monitoring_rate, nice_network_scale_kib, validate_dashboard_name,
+    };
 
     #[test]
     fn new_dashboard_defaults_to_card_layout_and_default_interval() {
@@ -2224,5 +1581,75 @@ mod tests {
         assert_eq!(error.rx, previous.rx);
         assert_eq!(error.error.as_deref(), Some("offline"));
         assert!(error.updated_at_ms >= previous.updated_at_ms);
+    }
+
+    #[test]
+    fn connection_group_label_never_prefixes_named_groups_with_ungrouped() {
+        let groups = vec![
+            Group {
+                id: "prod".into(),
+                name: "Production".into(),
+                parent_id: None,
+                ..Default::default()
+            },
+            Group {
+                id: "k8s".into(),
+                name: "K8s".into(),
+                parent_id: Some("prod".into()),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            connection_group_label(&groups, Some("k8s"), "Ungrouped"),
+            "Production / K8s"
+        );
+        assert_eq!(
+            connection_group_label(&groups, None, "Ungrouped"),
+            "Ungrouped"
+        );
+        assert_eq!(
+            connection_group_label(&groups, Some("deleted"), "Ungrouped"),
+            "Ungrouped"
+        );
+    }
+
+    #[test]
+    fn network_scale_enforces_idle_floor_and_steps_smoothly() {
+        assert_eq!(nice_network_scale_kib(0.), 64.);
+        assert_eq!(nice_network_scale_kib(12.), 64.);
+        assert_eq!(nice_network_scale_kib(115.), 128.);
+        assert_eq!(nice_network_scale_kib(990.), 2048.);
+    }
+
+    #[test]
+    fn responsive_card_columns_scale_from_one_to_four() {
+        assert_eq!(responsive_monitoring_card_columns(360.), 1);
+        assert_eq!(responsive_monitoring_card_columns(760.), 2);
+        assert_eq!(responsive_monitoring_card_columns(1120.), 3);
+        assert_eq!(responsive_monitoring_card_columns(1600.), 4);
+    }
+
+    #[test]
+    fn validate_dashboard_name_checks_empty_and_case_insensitive_duplicates() {
+        let document = MonitoringDashboardsDocument {
+            dashboards: vec![MonitoringDashboard {
+                id: "d1".into(),
+                name: "Cluster A".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            validate_dashboard_name(&document, None, "   "),
+            MonitoringNameValidation::Empty
+        );
+        assert_eq!(
+            validate_dashboard_name(&document, None, "cluster a"),
+            MonitoringNameValidation::Duplicate
+        );
+        assert_eq!(
+            validate_dashboard_name(&document, Some("d1"), "Cluster A"),
+            MonitoringNameValidation::Valid
+        );
     }
 }

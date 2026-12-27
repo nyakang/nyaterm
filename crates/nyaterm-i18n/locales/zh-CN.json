@@ -7067,6 +7067,21 @@
     "started": "监控已开始。",
     "unsupportedConnection": "此连接类型不支持监控。",
     "deleteTitle": "删除监控看板",
-    "deleteConfirm": "确定删除“%{name}”？此操作无法撤销。"
+    "deleteConfirm": "确定删除“%{name}”？此操作无法撤销。",
+    "quickCreateAll": "一键添加全部 SSH 主机 (%{count})",
+    "defaultAllHostsName": "全部 SSH 主机",
+    "dashboardNameInputPlaceholder": "例如：生产集群 / GPU 训练节点",
+    "allGroups": "全部分组",
+    "gpuHint": "采集显卡核心利用率",
+    "npuHint": "采集昇腾 AI Core 利用率",
+    "manageHosts": "管理监控主机",
+    "noHostsTitle": "当前看板尚未添加主机",
+    "openTerminal": "打开终端",
+    "loadTrend": "负载趋势",
+    "collecting": "采集中…",
+    "scalePeak": "量程 %{value}",
+    "onlineSummary": "在线 %{online}/%{total}",
+    "moreActions": "更多操作",
+    "actions": "操作"
   }
 }

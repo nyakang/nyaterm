@@ -7068,6 +7068,21 @@
     "started": "Мониторинг запущен.",
     "unsupportedConnection": "Этот тип соединения не поддерживает мониторинг.",
     "deleteTitle": "Удалить панель мониторинга",
-    "deleteConfirm": "Удалить «%{name}»? Это действие нельзя отменить."
+    "deleteConfirm": "Удалить «%{name}»? Это действие нельзя отменить.",
+    "quickCreateAll": "Быстрый старт со всеми SSH-хостами (%{count})",
+    "defaultAllHostsName": "Все SSH-хосты",
+    "dashboardNameInputPlaceholder": "напр., Продакшн-кластер / GPU-узлы",
+    "allGroups": "Все группы",
+    "gpuHint": "Загрузка ядер GPU",
+    "npuHint": "Загрузка Ascend AI Core",
+    "manageHosts": "Управление хостами",
+    "noHostsTitle": "На этой панели пока нет хостов",
+    "openTerminal": "Открыть терминал",
+    "loadTrend": "Тренд нагрузки",
+    "collecting": "Сбор данных…",
+    "scalePeak": "Шкала %{value}",
+    "onlineSummary": "В сети %{online}/%{total}",
+    "moreActions": "Ещё действия",
+    "actions": "Действия"
   }
 }

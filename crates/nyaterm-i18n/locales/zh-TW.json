@@ -7067,6 +7067,21 @@
     "started": "監控已開始。",
     "unsupportedConnection": "此連線類型不支援監控。",
     "deleteTitle": "刪除監控看板",
-    "deleteConfirm": "確定刪除「%{name}」？此操作無法復原。"
+    "deleteConfirm": "確定刪除「%{name}」？此操作無法復原。",
+    "quickCreateAll": "一鍵加入全部 SSH 主機 (%{count})",
+    "defaultAllHostsName": "全部 SSH 主機",
+    "dashboardNameInputPlaceholder": "例如：正式叢集 / GPU 訓練節點",
+    "allGroups": "全部分組",
+    "gpuHint": "收集顯示卡核心使用率",
+    "npuHint": "收集昇騰 AI Core 使用率",
+    "manageHosts": "管理監控主機",
+    "noHostsTitle": "目前看板尚未加入主機",
+    "openTerminal": "開啟終端機",
+    "loadTrend": "負載趨勢",
+    "collecting": "取樣中…",
+    "scalePeak": "量程 %{value}",
+    "onlineSummary": "線上 %{online}/%{total}",
+    "moreActions": "更多操作",
+    "actions": "操作"
   }
 }

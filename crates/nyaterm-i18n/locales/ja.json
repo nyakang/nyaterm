@@ -7067,6 +7067,21 @@
     "started": "モニタリングを開始しました。",
     "unsupportedConnection": "この接続種類はモニタリングに対応していません。",
     "deleteTitle": "モニタリングダッシュボードを削除",
-    "deleteConfirm": "「%{name}」を削除しますか？この操作は元に戻せません。"
+    "deleteConfirm": "「%{name}」を削除しますか？この操作は元に戻せません。",
+    "quickCreateAll": "すべての SSH ホストで作成 (%{count})",
+    "defaultAllHostsName": "すべての SSH ホスト",
+    "dashboardNameInputPlaceholder": "例: 本番クラスター / GPU ノード",
+    "allGroups": "すべてのグループ",
+    "gpuHint": "GPU コア使用率を収集",
+    "npuHint": "Ascend AI Core 使用率を収集",
+    "manageHosts": "監視ホストを管理",
+    "noHostsTitle": "このダッシュボードにはホストがありません",
+    "openTerminal": "ターミナルを開く",
+    "loadTrend": "負荷トレンド",
+    "collecting": "収集中…",
+    "scalePeak": "上限 %{value}",
+    "onlineSummary": "オンライン %{online}/%{total}",
+    "moreActions": "その他の操作",
+    "actions": "操作"
   }
 }

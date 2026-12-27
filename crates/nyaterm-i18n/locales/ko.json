@@ -7067,6 +7067,21 @@
     "started": "모니터링이 시작되었습니다.",
     "unsupportedConnection": "이 연결 유형은 모니터링을 지원하지 않습니다.",
     "deleteTitle": "모니터링 대시보드 삭제",
-    "deleteConfirm": "“%{name}”을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다."
+    "deleteConfirm": "“%{name}”을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.",
+    "quickCreateAll": "모든 SSH 호스트로 빠른 생성 (%{count})",
+    "defaultAllHostsName": "모든 SSH 호스트",
+    "dashboardNameInputPlaceholder": "예: 프로덕션 클러스터 / GPU 노드",
+    "allGroups": "모든 그룹",
+    "gpuHint": "GPU 코어 사용률 수집",
+    "npuHint": "Ascend AI Core 사용률 수집",
+    "manageHosts": "모니터링 호스트 관리",
+    "noHostsTitle": "이 대시보드에 추가된 호스트가 없습니다",
+    "openTerminal": "터미널 열기",
+    "loadTrend": "부하 추세",
+    "collecting": "수집 중…",
+    "scalePeak": "스케일 %{value}",
+    "onlineSummary": "온라인 %{online}/%{total}",
+    "moreActions": "추가 작업",
+    "actions": "작업"
   }
 }
