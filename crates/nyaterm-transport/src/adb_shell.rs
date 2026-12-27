@@ -109,10 +109,12 @@ impl AdbTerminalTransport {
                             Ok(packets) => {
                                 for packet in packets {
                                     match packet.id {
-                                        STDOUT | STDERR => events.push(SessionEvent::Output {
-                                            session_id: reader_id.clone(),
-                                            data: packet.data,
-                                        }),
+                                        STDOUT | STDERR => {
+                                            events.push(SessionEvent::Output {
+                                                session_id: reader_id.clone(),
+                                                data: packet.data,
+                                            });
+                                        }
                                         EXIT => {
                                             reason = format!("AndroidShellExit:{}", packet.data[0]);
                                             break 'read;

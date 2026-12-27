@@ -25,6 +25,7 @@ use nyaterm_transport::ssh_channel::{SshChannelConnection, SshChannelOpenError};
 use nyaterm_transport::{SshMultiplexHandle, SshSessionConfig};
 use russh::ChannelOpenFailure;
 use russh_sftp::client::{Config as SftpClientConfig, SftpSession};
+use sha2::{Digest as _, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -95,6 +96,7 @@ const SFTP_LARGE_FILE_CONCURRENCY: usize = 2;
 const SFTP_HANDLE_RESERVE: usize = 8;
 const SFTP_DIRECTORY_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 const SFTP_PROGRESS_INTERVAL: Duration = Duration::from_millis(50);
+const SFTP_PROGRESS_CHANNEL_CAPACITY: usize = 256;
 const SFTP_CHANNEL_OPEN_RETRY_DELAYS: [Duration; 3] = [
     Duration::from_millis(50),
     Duration::from_millis(150),
@@ -1551,16 +1553,23 @@ impl SftpService {
                     anyhow::bail!("Directories cannot be opened as text");
                 }
                 let size = attrs.size.unwrap_or(0);
-                if size > max_bytes {
+                let read_limit = max_bytes;
+                if size > read_limit {
                     anyhow::bail!(
-                        "File is too large to open as text ({size} bytes > {max_bytes} bytes)"
+                        "File is too large to open as text ({size} bytes > {read_limit} bytes)"
                     );
                 }
                 let mut file = session.sftp.open_bytes(remote_path_bytes.clone()).await?;
-                let mut bytes = Vec::with_capacity(size as usize);
-                file.read_to_end(&mut bytes).await?;
+                let mut bytes = Vec::new();
+                (&mut file)
+                    .take(read_limit.saturating_add(1))
+                    .read_to_end(&mut bytes)
+                    .await?;
                 file.shutdown().await?;
-                anyhow::ensure!(bytes.len() as u64 <= max_bytes, "File is too large to open");
+                anyhow::ensure!(
+                    bytes.len() as u64 <= read_limit,
+                    "File is too large to open"
+                );
                 let after_attrs = session.sftp.metadata_bytes(remote_path_bytes).await?;
                 let before_metadata = RemoteTextMetadata {
                     size,
@@ -1644,15 +1653,23 @@ impl SftpService {
                     anyhow::bail!("Directories cannot be previewed");
                 }
                 let size = attrs.size.unwrap_or(0);
-                if size > max_bytes {
+                let read_limit = max_bytes;
+                if size > read_limit {
                     anyhow::bail!(
-                        "File is too large to preview ({size} bytes > {max_bytes} bytes)"
+                        "File is too large to preview ({size} bytes > {read_limit} bytes)"
                     );
                 }
                 let mut file = session.sftp.open_bytes(remote_path_bytes).await?;
-                let mut content_bytes = Vec::with_capacity(size as usize);
-                file.read_to_end(&mut content_bytes).await?;
+                let mut content_bytes = Vec::new();
+                (&mut file)
+                    .take(read_limit.saturating_add(1))
+                    .read_to_end(&mut content_bytes)
+                    .await?;
                 file.shutdown().await?;
+                anyhow::ensure!(
+                    content_bytes.len() as u64 <= read_limit,
+                    "File is too large to preview"
+                );
                 Ok(RemoteBinaryFile {
                     path: remote_path.display_path,
                     size: content_bytes.len() as u64,
@@ -1691,7 +1708,11 @@ impl SftpService {
                         .ok_or_else(|| anyhow::anyhow!("missing file size"))?;
                     let mut file = session.sftp.open_bytes(path).await?;
                     let mut prefix = Vec::new();
-                    (&mut file).take(max_bytes).read_to_end(&mut prefix).await?;
+                    let read_limit = max_bytes;
+                    (&mut file)
+                        .take(read_limit)
+                        .read_to_end(&mut prefix)
+                        .await?;
                     file.shutdown().await?;
                     Ok(RemoteFilePrefix {
                         prefix,
@@ -1900,11 +1921,20 @@ impl SftpService {
                             .open_bytes(remote_path_bytes.clone())
                             .await
                             .map_err(|error| editor_save_error("read original file", error))?;
-                        let mut current = Vec::with_capacity(before_metadata.size as usize);
-                        current_file
-                            .read_to_end(&mut current)
-                            .await
-                            .map_err(|error| editor_save_io_error("read original file", error))?;
+                        let mut hasher = Sha256::new();
+                        let mut buffer = [0_u8; 64 * 1024];
+                        loop {
+                            let count = current_file
+                                .read(&mut buffer)
+                                .await
+                                .map_err(|error| {
+                                    editor_save_io_error("read original file", error)
+                                })?;
+                            if count == 0 {
+                                break;
+                            }
+                            hasher.update(&buffer[..count]);
+                        }
                         current_file
                             .shutdown()
                             .await
@@ -1919,11 +1949,15 @@ impl SftpService {
                             modified_at: Some(u64::from(after_attrs.mtime.unwrap_or(0))),
                         };
                         if !metadata_is_stable(&before_metadata, &after_metadata)
-                            || after_metadata.size != current.len() as u64
+                            || after_metadata.size != before_metadata.size
                         {
                             anyhow::bail!("Remote file changed while it was being verified");
                         }
-                        if RemoteTextRevision::from_bytes(&current, after_metadata) != *expected {
+                        let current = RemoteTextRevision {
+                            content_sha256: hasher.finalize().into(),
+                            metadata: after_metadata,
+                        };
+                        if current != *expected {
                             return Ok(RemoteTextWriteResult::Conflict);
                         }
                     }
@@ -4356,7 +4390,7 @@ where
     let bytes_transferred = Arc::new(AtomicU64::new(0));
     let item_count_completed = Arc::new(AtomicU64::new(0));
     let large_lane = Arc::new(Semaphore::new(concurrency.large_file_concurrency));
-    let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
+    let (progress_tx, mut progress_rx) = mpsc::channel(SFTP_PROGRESS_CHANNEL_CAPACITY);
     let mut workers = JoinSet::new();
 
     for worker_index in 0..worker_count {
@@ -4521,7 +4555,7 @@ async fn upload_local_directory_entry(
     item_count_completed: Arc<AtomicU64>,
     expected_bytes: u64,
     item_count_total: u64,
-    progress_tx: mpsc::UnboundedSender<SftpTransferProgress>,
+    progress_tx: mpsc::Sender<SftpTransferProgress>,
 ) -> anyhow::Result<()> {
     let mut last_file_bytes = 0_u64;
     let progress_remote_path = entry.remote_path.clone();
@@ -4536,7 +4570,7 @@ async fn upload_local_directory_entry(
             .fetch_add(delta, Ordering::Relaxed)
             .saturating_add(delta);
         let completed_items = item_count_completed.load(Ordering::Relaxed);
-        let _ = progress_tx.send(directory_upload_aggregate_progress(
+        let _ = progress_tx.try_send(directory_upload_aggregate_progress(
             current,
             aggregate_bytes,
             expected_bytes,
@@ -4560,15 +4594,17 @@ async fn upload_local_directory_entry(
         .saturating_add(1)
         .min(item_count_total);
     let aggregate_bytes = bytes_transferred.load(Ordering::Relaxed);
-    let _ = progress_tx.send(SftpTransferProgress {
-        phase: None,
-        remote_path: progress_remote_path,
-        local_path: progress_local_path,
-        bytes_transferred: aggregate_bytes,
-        total_bytes: (expected_bytes > 0).then_some(expected_bytes),
-        item_count_completed: Some(completed_items),
-        item_count_total: Some(item_count_total),
-    });
+    let _ = progress_tx
+        .send(SftpTransferProgress {
+            phase: None,
+            remote_path: progress_remote_path,
+            local_path: progress_local_path,
+            bytes_transferred: aggregate_bytes,
+            total_bytes: (expected_bytes > 0).then_some(expected_bytes),
+            item_count_completed: Some(completed_items),
+            item_count_total: Some(item_count_total),
+        })
+        .await;
     Ok(())
 }
 

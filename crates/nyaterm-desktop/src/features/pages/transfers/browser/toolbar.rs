@@ -430,7 +430,6 @@ impl NyaTermApp {
         }
         if !overflow.is_empty() {
             let owner = panel.downgrade();
-            let overflow = overflow;
             bar = bar.child(
                 NyaDropdownMenu::new("transfer-browser-header-more")
                     .icon("icons/conn/more.svg")

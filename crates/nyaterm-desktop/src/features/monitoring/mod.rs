@@ -888,6 +888,13 @@ impl MonitoringFeatureState {
         } else {
             self.ephemeral_local_targets.remove(&dashboard.id);
         }
+        let old_id = self.selected_id.clone();
+        if let Some(old_id) = old_id.as_deref()
+            && old_id != dashboard.id
+            && let Some(token) = self.running.remove(old_id)
+        {
+            token.cancel();
+        }
         let was_running = self.running.contains_key(&dashboard.id);
         let changed_configuration = self
             .document
@@ -992,26 +999,23 @@ impl MonitoringFeatureState {
     ) {
         let cancel = CancellationToken::new();
         self.running.insert(dashboard.id.clone(), cancel.clone());
-        let options = CollectorOptions {
-            interval_secs: dashboard.interval_secs,
-            gpu_enabled: dashboard.metrics.gpu,
-            npu_enabled: dashboard.metrics.npu,
-        };
         for (connection_id, target_runtime) in targets {
             let target_cancel = cancel.child_token();
             self.target_cancellations.insert(
                 sample_key(&dashboard.id, &connection_id),
                 target_cancel.clone(),
             );
-            spawn_monitoring_target(
-                dashboard.id.clone(),
+            spawn_monitoring_target(MonitoringTargetSpawn {
+                dashboard_id: dashboard.id.clone(),
                 connection_id,
                 target_runtime,
-                target_cancel,
-                sampler.clone(),
-                options,
-                tx.clone(),
-            );
+                cancel: target_cancel,
+                sampler: sampler.clone(),
+                interval_secs: dashboard.interval_secs,
+                gpu_enabled: dashboard.metrics.gpu,
+                npu_enabled: dashboard.metrics.npu,
+                tx: tx.clone(),
+            });
         }
         cx.notify();
     }
@@ -1153,25 +1157,31 @@ pub(super) fn sample_key(dashboard_id: &str, connection_id: &str) -> String {
     format!("{dashboard_id}\0{connection_id}")
 }
 
-#[derive(Clone, Copy)]
-struct CollectorOptions {
-    interval_secs: u32,
-    gpu_enabled: bool,
-    npu_enabled: bool,
-}
-
-fn spawn_monitoring_target(
+struct MonitoringTargetSpawn {
     dashboard_id: String,
     connection_id: String,
     target_runtime: Result<MonitoringTargetRuntime, String>,
     cancel: CancellationToken,
     sampler: Arc<nyaterm_remote_ops::stats::RemoteStatsSampler>,
-    options: CollectorOptions,
+    interval_secs: u32,
+    gpu_enabled: bool,
+    npu_enabled: bool,
     tx: UnboundedSender<MonitoringEvent>,
-) {
-    let interval = options.interval_secs.clamp(1, 60);
-    let gpu_enabled = options.gpu_enabled;
-    let npu_enabled = options.npu_enabled;
+}
+
+fn spawn_monitoring_target(config: MonitoringTargetSpawn) {
+    let MonitoringTargetSpawn {
+        dashboard_id,
+        connection_id,
+        target_runtime,
+        cancel,
+        sampler,
+        interval_secs,
+        gpu_enabled,
+        npu_enabled,
+        tx,
+    } = config;
+    let interval = interval_secs.clamp(1, 60);
     std::thread::spawn(move || {
         // Keep the pooled lease alive for the whole collector. The multiplex
         // handle is only usable while its lease is held.
@@ -1469,19 +1479,17 @@ impl crate::features::NyaTermApp {
             .target_cancellations
             .insert(key, target_cancel.clone());
         let runtime = monitoring_target(self, connection_id);
-        spawn_monitoring_target(
-            dashboard.id,
-            connection_id.to_string(),
-            runtime,
-            target_cancel,
-            self.remote_ops.stats_sampler(),
-            CollectorOptions {
-                interval_secs: dashboard.interval_secs,
-                gpu_enabled: dashboard.metrics.gpu,
-                npu_enabled: dashboard.metrics.npu,
-            },
-            self.monitoring.event_tx.clone(),
-        );
+        spawn_monitoring_target(MonitoringTargetSpawn {
+            dashboard_id: dashboard.id,
+            connection_id: connection_id.to_string(),
+            target_runtime: runtime,
+            cancel: target_cancel,
+            sampler: self.remote_ops.stats_sampler(),
+            interval_secs: dashboard.interval_secs,
+            gpu_enabled: dashboard.metrics.gpu,
+            npu_enabled: dashboard.metrics.npu,
+            tx: self.monitoring.event_tx.clone(),
+        });
         self.shell.set_status(t!("monitoring.retrying").to_string());
         cx.notify();
     }

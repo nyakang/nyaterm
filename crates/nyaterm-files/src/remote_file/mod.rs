@@ -1176,37 +1176,17 @@ impl RemoteFileService {
         remote_path: impl AsRef<str>,
         local_path: impl Into<PathBuf>,
     ) -> anyhow::Result<SftpTransferSummary> {
-        let remote_path = remote_path.as_ref().to_string();
-        let local_path = local_path.into();
-        match self.backend()? {
-            RemoteFileBackendKind::Sftp => self.sftp()?.download_file(&remote_path, local_path),
-            kind => {
-                let download_root = crate::download_path::root_for_target(&local_path);
-                let properties = shell_download_properties(
-                    &self.shell(kind),
-                    &RemoteFilePath::new(&remote_path),
-                    None,
-                )?;
-                ensure_supported_download_source(properties.file_type)?;
-                let bytes = self
-                    .shell(kind)
-                    .exec_ok(shell::download_command(&remote_path, properties.size), None)?;
-                anyhow::ensure!(
-                    properties
-                        .size
-                        .is_none_or(|size| size == bytes.len() as u64),
-                    crate::file_browser::FileTransferEntryError::SourceChanged
-                );
-                crate::download_path::TransferDownload::write(download_root, &local_path, &bytes)?;
-                Ok(SftpTransferSummary {
-                    retained_backups: Vec::new(),
-                    remote_path,
-                    local_path,
-                    bytes: bytes.len() as u64,
-                    skipped: false,
-                })
-            }
-        }
+        // Use the streaming path for shell backends as well as SFTP. The old
+        // implementation collected the entire remote file in a `Vec<u8>`
+        // before writing it, which made a perfectly valid large download an
+        // avoidable memory spike.
+        self.download_remote_file_with_progress_and_control_options(
+            &RemoteFilePath::new(remote_path.as_ref()),
+            local_path,
+            SftpTransferControl::new(),
+            SftpTransferOptions::default(),
+            |_| {},
+        )
     }
 
     pub fn download_file_with_progress_and_control_options<F>(
@@ -1270,6 +1250,7 @@ impl RemoteFileService {
                     progress,
                     download_root,
                     &options,
+                    Some(properties),
                 )?;
                 Ok(SftpTransferSummary {
                     retained_backups: Vec::new(),
@@ -1357,6 +1338,7 @@ impl RemoteFileService {
                     progress,
                     download_root,
                     options.transfer_options(),
+                    Some(properties),
                 )?;
                 Ok(SftpTransferSummary {
                     retained_backups: Vec::new(),
@@ -1612,31 +1594,18 @@ impl RemoteFileService {
                     progress,
                 ),
             kind => {
-                control.wait_if_paused_blocking()?;
                 let shell = self.shell(kind);
-                let bytes = fs::read(&local_path)?;
-                let properties = shell_file_properties(&shell, remote_path)?;
-                anyhow::ensure!(
-                    properties.file_type == SftpFileType::File,
-                    "External edit sync requires an existing regular file"
-                );
-                let temporary = format!(
-                    "{}.nyaterm-edit-{}",
-                    remote_path.display_path,
-                    uuid::Uuid::new_v4().simple()
-                );
-                let command = shell_file_upload_command(
-                    &properties,
-                    &temporary,
+                // Use the streaming transfer path so an external edit does not
+                // duplicate the entire file in memory before sending it. The
+                // shell helper still verifies the existing regular-file target
+                // and preserves its ownership and mode during replacement.
+                let byte_count = shell.upload_stream(
+                    &local_path,
                     &remote_path.display_path,
-                    bytes.len(),
+                    control,
+                    &options,
+                    |_| {},
                 )?;
-                control.wait_if_paused_blocking()?;
-                let byte_count = bytes.len() as u64;
-                if let Err(error) = shell.exec_ok(command, Some(bytes)) {
-                    let _ = shell.exec(format!("rm -f -- {}", shell_quote(&temporary)), None);
-                    return Err(error);
-                }
                 let summary = SftpTransferSummary {
                     retained_backups: Vec::new(),
                     remote_path: remote_path.display_path.clone(),
@@ -2306,19 +2275,27 @@ fn download_shell_path<F>(
     progress: F,
     download_root: &Path,
     options: &SftpTransferOptions,
+    initial_properties: Option<SftpFileProperties>,
 ) -> anyhow::Result<u64>
 where
     F: FnMut(SftpTransferProgress) + Send + 'static,
 {
     let shell = service.shell(kind);
     let callback = Arc::new(Mutex::new(progress));
-    let mut pending = vec![(remote_path.to_string(), local_path.to_path_buf())];
+    let mut pending = vec![(
+        remote_path.to_string(),
+        local_path.to_path_buf(),
+        initial_properties,
+    )];
     let mut bytes = 0_u64;
     let mut completed = 0_u64;
-    while let Some((remote, local)) = pending.pop() {
+    while let Some((remote, local, initial_properties)) = pending.pop() {
         control.wait_if_paused_blocking()?;
         crate::download_path::ensure_no_symlink(download_root, &local)?;
-        let properties = shell_download_properties(&shell, &RemoteFilePath::new(&remote), None)?;
+        let properties = match initial_properties {
+            Some(properties) => properties,
+            None => shell_download_properties(&shell, &RemoteFilePath::new(&remote), None)?,
+        };
         ensure_supported_download_source(properties.file_type)?;
         if properties.is_directory() {
             fs::create_dir_all(&local)?;
@@ -2341,7 +2318,7 @@ where
                     continue;
                 }
                 ensure_unique_download_name(&mut target_keys, &entry.name)?;
-                pending.push((entry.path, local.join(entry.name)));
+                pending.push((entry.path, local.join(entry.name), None));
             }
         } else {
             if let Some(parent) = local.parent() {

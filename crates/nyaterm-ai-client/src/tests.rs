@@ -93,9 +93,7 @@ fn mock_server_status(
             "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
             response_body.len()
         );
-        stream
-            .write_all(response.as_bytes())
-            .expect("write response");
+        let _ = stream.write_all(response.as_bytes());
         request
     });
     (format!("http://{address}/v1"), handle)
@@ -859,6 +857,22 @@ async fn anonymous_discovery_keeps_query_and_model_identity() {
     let raw = server.join().unwrap();
     assert!(raw.starts_with("GET /v1/models?tenant=one "));
     assert!(!raw.to_lowercase().contains("authorization:"));
+}
+
+#[tokio::test]
+async fn discovery_rejects_oversized_provider_response() {
+    let response = "x".repeat(4 * 1024 * 1024 + 1);
+    let (base, server) = mock_server(response, "application/json");
+    let config = settings(base, AiProviderApiProtocol::OpenaiCompatible);
+    let error = super::discover_provider_models(
+        &config,
+        &config.provider_credentials[0],
+        &CancellationToken::new(),
+    )
+    .await
+    .expect_err("oversized discovery response must fail closed");
+    assert_eq!(error.kind, AiProviderErrorKind::Protocol);
+    server.join().unwrap();
 }
 
 #[tokio::test]

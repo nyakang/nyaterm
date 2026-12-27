@@ -2508,8 +2508,8 @@ fn ssh_ready_marker_detection_returns_bytes_after_marker() {
 
 #[test]
 fn forwarded_tcpip_dispatch_prefers_listener_specific_sender() {
-    let (fallback_tx, _fallback_rx) = tokio_mpsc::unbounded_channel();
-    let (specific_tx, _specific_rx) = tokio_mpsc::unbounded_channel();
+    let (fallback_tx, _fallback_rx) = tokio_mpsc::channel(4);
+    let (specific_tx, _specific_rx) = tokio_mpsc::channel(4);
     let dispatch = ForwardedTcpIpDispatch {
         fallback: Some(fallback_tx.clone()),
         by_listener: HashMap::from([(("127.0.0.1".to_string(), 2022), specific_tx.clone())]),

@@ -1,5 +1,6 @@
 use super::client::{AiProviderSession, headers, http_client};
 use super::error::{http_error, status_error};
+use futures::StreamExt as _;
 use nyaterm_core::ai::completion::{AiProviderError, AiProviderErrorKind as Kind};
 use nyaterm_core::ai::provider_settings::{
     ProviderModelCursor, effective_protocol, is_builtin_provider, parse_provider_model_page,
@@ -9,6 +10,10 @@ use nyaterm_core::ai::{
     AiReasoningEffort, AiSettings,
 };
 use tokio_util::sync::CancellationToken;
+
+const MAX_MODEL_DISCOVERY_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_DISCOVERED_MODEL_COUNT: usize = 100_000;
+const MAX_DISCOVERED_MODEL_NAME_BYTES: usize = 16 * 1024 * 1024;
 
 pub async fn discover_provider_models(
     settings: &AiSettings,
@@ -41,6 +46,7 @@ async fn discover(
         .await
         .map_err(|_| AiProviderError::new(Kind::Connection))??;
     let mut names = Vec::new();
+    let mut name_bytes = 0usize;
     let mut cursor: Option<ProviderModelCursor> = None;
     let mut seen = std::collections::HashSet::new();
     for _ in 0..100 {
@@ -61,10 +67,18 @@ async fn discover(
                 None,
             ));
         }
-        let raw = response.text().await.map_err(http_error)?;
+        let raw = read_model_discovery_response(response).await?;
         let page = parse_provider_model_page(protocol, &raw)
             .map_err(|_| AiProviderError::new(Kind::Protocol))?;
-        names.extend(page.names);
+        for name in page.names {
+            name_bytes = name_bytes.saturating_add(name.len());
+            if names.len() >= MAX_DISCOVERED_MODEL_COUNT
+                || name_bytes > MAX_DISCOVERED_MODEL_NAME_BYTES
+            {
+                return Err(AiProviderError::new(Kind::Protocol));
+            }
+            names.push(name);
+        }
         cursor = page.next_cursor;
         if cursor.is_none() {
             break;
@@ -92,6 +106,27 @@ async fn discover(
             credential_id: (!is_builtin_provider(&credential.id)).then(|| credential.id.clone()),
         })
         .collect())
+}
+
+async fn read_model_discovery_response(
+    response: reqwest::Response,
+) -> Result<String, AiProviderError> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_MODEL_DISCOVERY_RESPONSE_BYTES as u64)
+    {
+        return Err(AiProviderError::new(Kind::Protocol));
+    }
+    let mut stream = response.bytes_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(http_error)?;
+        if bytes.len().saturating_add(chunk.len()) > MAX_MODEL_DISCOVERY_RESPONSE_BYTES {
+            return Err(AiProviderError::new(Kind::Protocol));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    String::from_utf8(bytes).map_err(|_| AiProviderError::new(Kind::Protocol))
 }
 
 pub async fn test_model_connection(

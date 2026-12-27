@@ -179,20 +179,44 @@ impl NyaTermApp {
                 this.ai.switch_scope(&scope);
                 if this.ai.agent_loop_snapshot().is_some_and(|state| state.execution_id == callback_id)
                     && let Some(state) = this.ai.take_agent_loop_for_session(&session_id) {
-                    match result {
-                        Ok(Ok(value)) if value["timedOut"] != true && value["sourceTruncated"] != true => {
-                            let value: nyaterm_mcp_protocol::TerminalExecuteResult = serde_json::from_value(value).expect("terminal execution result");
-                            let observation = CommandObservation { output: value.output, exit_code: value.exit_code, duration_ms: value.duration_ms };
-                            this.ai.record_agent_observation(state.step_index, &observation, observation_summary(&observation));
-                            this.start_ai_agent_continuation(state, observation, cx);
+                    let step_index = state.step_index;
+                    let completed = match result {
+                        Ok(Ok(value))
+                            if value["timedOut"] != true && value["sourceTruncated"] != true =>
+                        {
+                            match serde_json::from_value::<nyaterm_mcp_protocol::TerminalExecuteResult>(
+                                value,
+                            ) {
+                                Ok(value) => {
+                                    let observation = CommandObservation {
+                                        output: value.output,
+                                        exit_code: value.exit_code,
+                                        duration_ms: value.duration_ms,
+                                    };
+                                    this.ai.record_agent_observation(
+                                        state.step_index,
+                                        &observation,
+                                        observation_summary(&observation),
+                                    );
+                                    this.start_ai_agent_continuation(state, observation, cx);
+                                    true
+                                }
+                                Err(_) => false,
+                            }
                         }
-                        _ => {
-                            this.ai.upsert_agent_step(state.step_index, AiAgentStepStatus::Failed,
-                                AiAgentStepKind::Diagnostic, "Execution stopped", "Terminal execution is incomplete; review the terminal before starting another command.");
-                            this.ai.set_panel_status(
-                                rust_i18n::t!("ai.status.executionIncomplete").to_string(),
-                            );
-                        }
+                        _ => false,
+                    };
+                    if !completed {
+                        this.ai.upsert_agent_step(
+                            step_index,
+                            AiAgentStepStatus::Failed,
+                            AiAgentStepKind::Diagnostic,
+                            "Execution stopped",
+                            "Terminal execution is incomplete; review the terminal before starting another command.",
+                        );
+                        this.ai.set_panel_status(
+                            rust_i18n::t!("ai.status.executionIncomplete").to_string(),
+                        );
                     }
                 }
                 this.ai.switch_scope(&visible);
