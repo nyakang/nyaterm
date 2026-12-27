@@ -144,16 +144,15 @@ impl NyaTermApp {
                 editor.document.category_id = category;
                 editor.dirty = true;
             }
-        } else if field == "batch_alias" {
-            if let Some(prompt) = &mut self.commands.scripts.ui.pending {
-                if prompt.rows.iter().any(|row| {
-                    row.requirement.alias == value && row.requirement.kind != BindingKind::Secret
-                }) {
-                    prompt.batch_alias = Some(value.to_owned());
-                    for row in &mut prompt.rows {
-                        row.batch_selected.clear();
-                    }
-                }
+        } else if field == "batch_alias"
+            && let Some(prompt) = &mut self.commands.scripts.ui.pending
+            && prompt.rows.iter().any(|row| {
+                row.requirement.alias == value && row.requirement.kind != BindingKind::Secret
+            })
+        {
+            prompt.batch_alias = Some(value.to_owned());
+            for row in &mut prompt.rows {
+                row.batch_selected.clear();
             }
         } else if let Some(index) = field
             .strip_prefix("binding.")
@@ -184,8 +183,10 @@ impl NyaTermApp {
             .ok()
             .filter(|n| (1..=16).contains(n));
         let batch_alias = prompt.batch_alias.clone();
-        let mut bindings = ScriptBindings::default();
-        bindings.frozen_program = prompt.program.clone();
+        let mut bindings = ScriptBindings {
+            frozen_program: prompt.program.clone(),
+            ..Default::default()
+        };
         let mut batch = None;
         for row in &prompt.rows {
             if prompt.batch
