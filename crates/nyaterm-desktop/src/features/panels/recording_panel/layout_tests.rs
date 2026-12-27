@@ -30,7 +30,10 @@ impl Render for RecordingPanelHost {
 fn recording_rows_resize_when_recording_starts_fails_and_stops(cx: &mut TestAppContext) {
     let root = TestTempDir::new("nyaterm-recording-row-height");
     let app = app_with_visible_local_session(cx, root.path(), "fixture");
-    cx.update_entity(&app, |app, cx| app.sync_component_theme(cx));
+    cx.update_entity(&app, |app, cx| {
+        app.recording.seed_library_scan_for_test();
+        app.sync_component_theme(cx);
+    });
     let host_app = app.clone();
     let (_, ref mut vcx) = cx.add_window_view(move |_, _| RecordingPanelHost {
         app: host_app,
@@ -99,6 +102,7 @@ fn recording_panel_keeps_long_names_paths_errors_and_actions_inside_narrow_rows(
     let root = TestTempDir::new("nyaterm-recording-panel-layout");
     let app = app_with_visible_local_session(cx, root.path(), "fixture");
     cx.update_entity(&app, |app, cx| {
+        app.recording.seed_library_scan_for_test();
         app.sync_component_theme(cx);
         let mut metadata = app.session.metadata("fixture").unwrap().clone();
         if let SessionLaunchConfig::Local(config) = &mut metadata.launch_config {
