@@ -132,8 +132,6 @@ fn render_zero_dashboards_empty_state(
     cx: &mut Context<NyaTermApp>,
 ) -> AnyElement {
     let palette = app.theme_palette();
-    let ssh_count = app.ssh_connection_count();
-    let (badge_bg, badge_border, badge_fg) = palette.tinted_surface(palette.primary, 0.14);
 
     let capability_tags = [
         ("icons/resources.svg", t!("monitoring.cpu")),
@@ -154,27 +152,16 @@ fn render_zero_dashboards_empty_state(
         .p_6()
         .child(
             div()
-                .max_w(px(460.))
+                .max_w(px(480.))
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap_4()
+                .gap_3p5()
                 .child(
-                    div()
-                        .size(px(56.))
-                        .rounded_xl()
-                        .border_1()
-                        .border_color(rgb(badge_border))
-                        .bg(rgb(badge_bg))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            svg()
-                                .path("icons/settings/dashboard.svg")
-                                .size(px(26.))
-                                .text_color(rgb(badge_fg)),
-                        ),
+                    svg()
+                        .path("icons/resources.svg")
+                        .size(px(32.))
+                        .text_color(rgb(palette.text_dimmed)),
                 )
                 .child(
                     div()
@@ -191,7 +178,7 @@ fn render_zero_dashboards_empty_state(
                         )
                         .child(
                             div()
-                                .max_w(px(390.))
+                                .max_w(px(460.))
                                 .text_center()
                                 .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                                 .text_color(rgb(palette.text_muted))
@@ -227,35 +214,14 @@ fn render_zero_dashboards_empty_state(
                         })),
                 )
                 .child(
-                    div()
-                        .pt_1()
-                        .flex()
-                        .flex_wrap()
-                        .justify_center()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            NyaButton::new("monitoring-empty-new", t!("monitoring.new"))
-                                .variant(NyaButtonVariant::Primary)
-                                .icon("icons/plus.svg")
-                                .on_click(cx.listener(|app, _, window, cx| {
-                                    app.open_new_monitoring_dashboard_dialog(false, window, cx);
-                                })),
-                        )
-                        .when(ssh_count > 0, |actions| {
-                            actions.child(
-                                NyaButton::new(
-                                    "monitoring-empty-quick-all",
-                                    t!("monitoring.quickCreateAll", count = ssh_count),
-                                )
-                                .icon("icons/conn/flash.svg")
-                                .on_click(cx.listener(
-                                    |app, _, window, cx| {
-                                        app.open_new_monitoring_dashboard_dialog(true, window, cx);
-                                    },
-                                )),
-                            )
-                        }),
+                    div().pt_1().child(
+                        NyaButton::new("monitoring-empty-new", t!("monitoring.new"))
+                            .variant(NyaButtonVariant::Primary)
+                            .icon("icons/plus.svg")
+                            .on_click(cx.listener(|app, _, window, cx| {
+                                app.open_new_monitoring_dashboard_dialog(window, cx);
+                            })),
+                    ),
                 ),
         )
         .into_any_element()
@@ -341,7 +307,7 @@ fn render_control_bar(
                 .small()
                 .icon("icons/plus.svg")
                 .on_click(cx.listener(|app, _, window, cx| {
-                    app.open_new_monitoring_dashboard_dialog(false, window, cx);
+                    app.open_new_monitoring_dashboard_dialog(window, cx);
                 })),
         )
         .child(div().h(px(18.)).w(px(1.)).mx_0p5().bg(rgb(palette.border)))
@@ -551,7 +517,6 @@ fn render_dashboard_body(
 ) -> AnyElement {
     let palette = app.theme_palette();
     if dashboard.targets.is_empty() {
-        let (badge_bg, badge_border, badge_fg) = palette.tinted_surface(palette.primary, 0.12);
         return div()
             .id("monitoring-dashboard-no-hosts")
             .flex_1()
@@ -566,23 +531,12 @@ fn render_dashboard_body(
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap_3()
+                    .gap_2p5()
                     .child(
-                        div()
-                            .size(px(48.))
-                            .rounded_xl()
-                            .border_1()
-                            .border_color(rgb(badge_border))
-                            .bg(rgb(badge_bg))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                svg()
-                                    .path("icons/connections.svg")
-                                    .size(px(22.))
-                                    .text_color(rgb(badge_fg)),
-                            ),
+                        svg()
+                            .path("icons/connections.svg")
+                            .size(px(28.))
+                            .text_color(rgb(palette.text_dimmed)),
                     )
                     .child(
                         div()
@@ -599,12 +553,19 @@ fn render_dashboard_body(
                             .child(t!("monitoring.noHosts")),
                     )
                     .child(
-                        NyaButton::new("monitoring-add-hosts-cta", t!("monitoring.manageHosts"))
+                        div().pt_1().child(
+                            NyaButton::new(
+                                "monitoring-add-hosts-cta",
+                                t!("monitoring.manageHosts"),
+                            )
                             .variant(NyaButtonVariant::Primary)
                             .icon("icons/plus.svg")
-                            .on_click(cx.listener(|app, _, window, cx| {
-                                app.open_edit_monitoring_dashboard_dialog(window, cx);
-                            })),
+                            .on_click(cx.listener(
+                                |app, _, window, cx| {
+                                    app.open_edit_monitoring_dashboard_dialog(window, cx);
+                                },
+                            )),
+                        ),
                     ),
             )
             .into_any_element();

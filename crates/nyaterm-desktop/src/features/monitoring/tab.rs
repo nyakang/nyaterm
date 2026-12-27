@@ -143,7 +143,7 @@ impl NyaTermApp {
             order_index: index,
             source_group_id: self.shell.terminal_group_for_tab(&key),
             display_name: title.clone(),
-            kind_icon: "icons/settings/dashboard.svg",
+            kind_icon: "icons/resources.svg",
             preview_background: palette.surface,
             preview_border: palette.border,
             preview_text: palette.text,
@@ -238,7 +238,7 @@ impl NyaTermApp {
                     .justify_center()
                     .child(
                         svg()
-                            .path("icons/settings/dashboard.svg")
+                            .path("icons/resources.svg")
                             .size(px(14.))
                             .text_color(rgb(palette.text_muted)),
                     ),
