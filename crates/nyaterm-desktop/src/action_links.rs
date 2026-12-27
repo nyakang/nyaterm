@@ -1,7 +1,7 @@
 //! Compatibility facade for UI-independent command/connection policy.
 pub(crate) use nyaterm_core::action_links::{
-    ActionLinkAction, ActionLinkKind, ActionLinkMatch, ActionLinkPlatform, ActionLinkTarget,
-    match_at_offset,
+    ActionLinkAction, ActionLinkKind, ActionLinkMatch, ActionLinkNetworkTool, ActionLinkPlatform,
+    ActionLinkTarget, match_at_offset,
 };
 
 use nyaterm_core::models::connection_batch::ConnectionBatchKind;
@@ -33,6 +33,24 @@ pub(crate) fn actions_for_match_on(
                 ActionLinkTarget::PasteText(_) => rust_i18n::t!("terminal.macInsert").to_string(),
                 _ => action.label.clone(),
             };
+        }
+    }
+    if item.kind == ActionLinkKind::Ip {
+        for action in &mut actions {
+            let ActionLinkTarget::OpenNetworkTool { target, .. } = &action.target else {
+                continue;
+            };
+            let label = match action.id.as_str() {
+                "net-ping" => rust_i18n::t!("terminal.actionLinkPing", target = target.as_str()),
+                "net-host-scan" => {
+                    rust_i18n::t!("terminal.actionLinkHostScan", target = target.as_str())
+                }
+                "net-port-scan" => {
+                    rust_i18n::t!("terminal.actionLinkPortScan", target = target.as_str())
+                }
+                _ => continue,
+            };
+            action.label = label.to_string();
         }
     }
     actions

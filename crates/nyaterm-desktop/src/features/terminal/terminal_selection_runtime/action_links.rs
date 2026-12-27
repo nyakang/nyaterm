@@ -5,8 +5,8 @@ use gpui::{
 };
 
 use crate::action_links::{
-    ActionLinkAction, ActionLinkKind, ActionLinkMatch, ActionLinkPlatform, ActionLinkTarget,
-    actions_for_match_on, match_at_offset,
+    ActionLinkAction, ActionLinkKind, ActionLinkMatch, ActionLinkNetworkTool, ActionLinkPlatform,
+    ActionLinkTarget, actions_for_match_on, match_at_offset,
 };
 use crate::features::NyaTermApp;
 use crate::features::networktools::host_scan::open_target::matching_connection_for_text_endpoint;
@@ -353,22 +353,39 @@ impl NyaTermApp {
         Some((item, actions))
     }
 
-    /// Actions for a match, including the connection action a `host:port` link
-    /// offers when its port names a protocol this application can dial.
+    /// Actions for a match, including the connection actions its shape offers.
     ///
-    /// The connection action leads the menu but never becomes the default, so
-    /// Ctrl/Cmd-click keeps running the command it always ran.
+    /// A `host:port` link names one endpoint, so it gets at most one connection
+    /// action; a bare address names none, so it gets one action per dialable
+    /// protocol at that protocol's default port. Neither ever becomes the
+    /// default, so Ctrl/Cmd-click keeps running the command it always ran.
     fn action_link_actions_for_match(
         &self,
         item: &ActionLinkMatch,
         platform: ActionLinkPlatform,
     ) -> Vec<ActionLinkAction> {
         let mut actions = actions_for_match_on(item, platform);
-        if item.kind != ActionLinkKind::HostPort {
-            return actions;
-        }
-        if let Some(action) = self.host_port_connection_action(item) {
-            actions.insert(0, action);
+        match item.kind {
+            ActionLinkKind::HostPort => {
+                if let Some(action) = self.host_port_connection_action(item) {
+                    actions.insert(0, action);
+                }
+            }
+            ActionLinkKind::Ip => {
+                let connections = self.ip_address_connection_actions(item);
+                if !connections.is_empty() {
+                    // The menu groups the network tools first and the protocol
+                    // actions right after them, before the command one-liners.
+                    let at = actions
+                        .iter()
+                        .position(|action| !action.id.starts_with("net-"))
+                        .unwrap_or(actions.len());
+                    for (offset, action) in connections.into_iter().enumerate() {
+                        actions.insert(at + offset, action);
+                    }
+                }
+            }
+            _ => {}
         }
         actions
     }
@@ -395,12 +412,71 @@ impl NyaTermApp {
             port,
             port_kind,
         );
+        // Without a saved connection only the port itself can name a protocol.
+        if existing.is_none() && port_kind.is_none() {
+            return None;
+        }
+        let id = if existing.is_some() {
+            "conn-open"
+        } else {
+            "conn-new"
+        };
+        Some(self.connection_action(id.to_string(), host, port, port_kind, existing))
+    }
+
+    /// One connection action per dialable protocol for a bare address.
+    ///
+    /// A bare address carries no port, so every protocol is offered at its own
+    /// default port. The catalog decides per protocol whether the action opens
+    /// a saved connection or a fresh editor.
+    fn ip_address_connection_actions(&self, item: &ActionLinkMatch) -> Vec<ActionLinkAction> {
+        const KINDS: [ConnectionBatchKind; 7] = [
+            ConnectionBatchKind::Ssh,
+            ConnectionBatchKind::Telnet,
+            ConnectionBatchKind::Ftp,
+            ConnectionBatchKind::Rdp,
+            ConnectionBatchKind::Vnc,
+            ConnectionBatchKind::Spice,
+            ConnectionBatchKind::Browser,
+        ];
+        KINDS
+            .into_iter()
+            .map(|kind| {
+                let port = kind.default_port();
+                let existing = matching_connection_for_text_endpoint(
+                    self.connection_state.connections(),
+                    &item.value,
+                    port,
+                    Some(kind),
+                );
+                self.connection_action(
+                    connection_action_id(kind, existing.is_some()),
+                    item.value.clone(),
+                    port,
+                    Some(kind),
+                    existing,
+                )
+            })
+            .collect()
+    }
+
+    /// Build one connection action. `kind` is only a fallback: a saved
+    /// connection always contributes its own type so the action opens what the
+    /// catalog actually holds.
+    fn connection_action(
+        &self,
+        id: String,
+        host: String,
+        port: u16,
+        kind: Option<ConnectionBatchKind>,
+        existing: Option<nyaterm_core::SavedConnection>,
+    ) -> ActionLinkAction {
         let (kind, existing_name) = match existing {
             Some(connection) => (
                 ConnectionBatchKind::from_config(&connection.config),
                 Some(connection.name),
             ),
-            None => (port_kind?, None),
+            None => (kind.expect("a connection action always has a kind"), None),
         };
         let label = match existing_name.as_deref() {
             Some(name) => rust_i18n::t!(
@@ -414,12 +490,8 @@ impl NyaTermApp {
             )
             .to_string(),
         };
-        Some(ActionLinkAction {
-            id: if existing_name.is_some() {
-                "conn-open".into()
-            } else {
-                "conn-new".into()
-            },
+        ActionLinkAction {
+            id,
             label,
             target: ActionLinkTarget::OpenConnection {
                 kind,
@@ -430,7 +502,7 @@ impl NyaTermApp {
             mac_format: None,
             mac_case: None,
             is_default: false,
-        })
+        }
     }
 
     pub(in crate::features) fn terminal_session_at_point(
@@ -486,13 +558,28 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn close_action_link_menu(&mut self, cx: &mut Context<Self>) {
-        let mut changed = false;
+        let mut changed = self.terminal.menus.action_link_submenu.take().is_some();
         if self.terminal.menus.action_link_menu.take().is_some() {
             self.shell.set_status("action link menu closed".to_string());
             changed = true;
         }
         changed |= self.clear_action_link_tooltip_state();
         if changed {
+            cx.notify();
+        }
+    }
+
+    /// Show or hide one group's second level. Only one group is open at a time,
+    /// so opening the other one is a switch rather than a second expansion.
+    pub(in crate::features) fn toggle_action_link_submenu(
+        &mut self,
+        group: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let next = (self.terminal.menus.action_link_submenu.as_deref() != Some(group))
+            .then(|| group.to_string());
+        if self.terminal.menus.action_link_submenu != next {
+            self.terminal.menus.action_link_submenu = next;
             cx.notify();
         }
     }
@@ -529,6 +616,7 @@ impl NyaTermApp {
             })
             .collect::<Vec<_>>();
         self.terminal.menus.action_link_tooltip = None;
+        self.terminal.menus.action_link_submenu = None;
         self.terminal.assist.commands.popup = None;
         self.terminal.assist.credential_suggestions = None;
         self.terminal.menus.action_link_menu_generation = self
@@ -707,6 +795,12 @@ impl NyaTermApp {
                 self.open_action_link_connection(kind, &host, port, cx);
                 return;
             }
+            // The tool window owns the focus now, so the terminal handoff at
+            // the end of this function must not run.
+            ActionLinkTarget::OpenNetworkTool { tool, target } => {
+                self.open_action_link_network_tool(tool, &target, cx);
+                return;
+            }
             ActionLinkTarget::CopyText(text) => {
                 cx.write_clipboard(
                     gpui::ClipboardKind::Standard,
@@ -757,6 +851,24 @@ impl NyaTermApp {
         self.open_connection_editor_prefilled(action_link_connection_seed(kind, host, port), cx);
     }
 
+    /// Open one of the built-in network tools on a link's address or network.
+    ///
+    /// The ping sweep and the host scan start on the target right away, so the
+    /// link is enough to begin the work; the port scan only fills its host
+    /// because its port group is still the user's choice.
+    fn open_action_link_network_tool(
+        &mut self,
+        tool: ActionLinkNetworkTool,
+        target: &str,
+        cx: &mut Context<Self>,
+    ) {
+        match tool {
+            ActionLinkNetworkTool::Ping => self.open_ping_for(target, cx),
+            ActionLinkNetworkTool::HostScan => self.open_host_scan_for_network(target, cx),
+            ActionLinkNetworkTool::PortScan => self.open_port_scan_for(target, cx),
+        }
+    }
+
     fn terminal_expensive_interactions_enabled_for_session(
         &self,
         session_id: Option<&str>,
@@ -796,6 +908,30 @@ fn clear_action_link_tooltip_state(
     let visible_changed = tooltip.take().is_some();
     *pending = None;
     visible_changed
+}
+
+/// Stable menu id for one protocol's connection action.
+///
+/// The id also carries the menu group: everything starting with `conn-` is
+/// collected under the "Connections" submenu, opening or creating.
+fn connection_action_id(kind: ConnectionBatchKind, opens_saved: bool) -> String {
+    let state = if opens_saved { "open" } else { "new" };
+    format!("conn-{}-{state}", connection_kind_slug(kind))
+}
+
+/// Stable id fragment for one protocol, so two protocols on one address never
+/// share a menu id.
+fn connection_kind_slug(kind: ConnectionBatchKind) -> &'static str {
+    match kind {
+        ConnectionBatchKind::Ssh => "ssh",
+        ConnectionBatchKind::Telnet => "telnet",
+        ConnectionBatchKind::Ftp | ConnectionBatchKind::Sftp => "ftp",
+        ConnectionBatchKind::Rdp => "rdp",
+        ConnectionBatchKind::Vnc => "vnc",
+        ConnectionBatchKind::Spice => "spice",
+        ConnectionBatchKind::Browser => "browser",
+        _ => "conn",
+    }
 }
 
 /// The editor seed a `host:port` action uses when no connection is saved yet.
@@ -851,6 +987,9 @@ mod connection_seed_tests;
 
 #[cfg(test)]
 mod connection_action_tests;
+
+#[cfg(test)]
+mod ip_address_action_tests;
 
 #[cfg(test)]
 mod tests {

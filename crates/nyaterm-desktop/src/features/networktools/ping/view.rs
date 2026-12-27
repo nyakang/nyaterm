@@ -99,6 +99,9 @@ pub struct PingWindow {
     /// Set when the drawer opens; the focus call has to wait one frame for the
     /// input component to mount.
     focus_drawer_on_next_frame: bool,
+    /// Newest target request already copied into the drawer draft, so a
+    /// repeated app notification cannot overwrite targets typed afterwards.
+    applied_target_request: u64,
     grid: PingGridState,
     /// Locale the drawer's placeholder was built for, so a live language switch
     /// can refresh text that lives inside input state.
@@ -112,8 +115,18 @@ impl PingWindow {
     pub fn new(app: Entity<NyaTermApp>, chrome: ChildWindowChrome, cx: &mut Context<Self>) -> Self {
         let app_subscription = cx.observe(&app, |this, _, cx| {
             this.sync_locale(cx);
+            this.apply_target_request(cx);
             cx.notify();
         });
+        // A request that opened this window is already reflected by the seed
+        // targets, so it must not be applied a second time here.
+        let applied_target_request = app
+            .read(cx)
+            .networktools
+            .ping
+            .target_request
+            .as_ref()
+            .map_or(0, |(id, _)| *id);
         Self {
             app,
             focus: cx.focus_handle(),
@@ -122,9 +135,29 @@ impl PingWindow {
             drawer_open: false,
             target_error: None,
             focus_drawer_on_next_frame: false,
+            applied_target_request,
             grid: PingGridState::new(),
             locale: rust_i18n::locale().to_string(),
             _app_subscription: app_subscription,
+        }
+    }
+
+    /// Put a target chosen elsewhere in the app into the drawer draft.
+    ///
+    /// The generation keeps a repeated notification from overwriting targets
+    /// the user typed after the request was applied.
+    fn apply_target_request(&mut self, cx: &mut Context<Self>) {
+        let request = self.app.read(cx).networktools.ping.target_request.clone();
+        let Some((id, target)) = request else {
+            return;
+        };
+        if id == self.applied_target_request {
+            return;
+        }
+        self.applied_target_request = id;
+        self.ensure_drawer(cx);
+        if let Some(form) = self.drawer.as_ref().map(|drawer| drawer.form.clone()) {
+            form.update(cx, |state, cx| state.set_content(&target, cx));
         }
     }
 
@@ -167,9 +200,13 @@ impl PingWindow {
             .config
             .clone()
             .sanitized();
+        // Seed from the targets the sweep is running, so a window opened by a
+        // link shows what is being pinged instead of an empty draft. The text
+        // is kept as typed, so a network stays a network.
+        let seed = self.app.read(cx).networktools.ping.targets.join("\n");
         let placeholder = t!("networktools.ping.drawer.formTarget").to_string();
         let form = cx.new(|cx| {
-            NyaInputState::new(cx, "")
+            NyaInputState::new(cx, seed)
                 .multi_line(Some(6))
                 .placeholder(placeholder)
         });

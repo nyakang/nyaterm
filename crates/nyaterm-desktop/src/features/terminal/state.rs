@@ -421,6 +421,9 @@ pub(super) struct TerminalMenuState {
     pub(super) actions_focus: FocusHandle,
     pub(super) context_word: Option<TerminalContextWord>,
     pub(super) action_link_menu: Option<ActionLinkMenuState>,
+    /// Which action-link menu group currently shows its second level, if any.
+    /// Held beside the menu because the menu itself is a snapshot of one match.
+    pub(super) action_link_submenu: Option<String>,
     pub(super) action_link_menu_generation: u64,
     pub(super) action_link_tooltip: Option<ActionLinkTooltipState>,
     /// Pending action-link hover, with the generation of the timer that owns it. The
@@ -605,6 +608,7 @@ impl TerminalFeatureState {
                 actions_focus: focus.actions,
                 context_word: None,
                 action_link_menu: None,
+                action_link_submenu: None,
                 action_link_menu_generation: 0,
                 action_link_tooltip: None,
                 action_link_hover_pending: None,

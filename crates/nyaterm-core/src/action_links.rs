@@ -80,6 +80,19 @@ pub enum ActionLinkTarget {
         port: u16,
         existing: Option<String>,
     },
+    /// Opens one of the built-in network tools on the link's address or network.
+    OpenNetworkTool {
+        tool: ActionLinkNetworkTool,
+        target: String,
+    },
+}
+
+/// The built-in network tools a link can start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionLinkNetworkTool {
+    Ping,
+    HostScan,
+    PortScan,
 }
 
 impl ActionLinkTarget {
@@ -93,6 +106,7 @@ impl ActionLinkTarget {
             | Self::CopyText(text)
             | Self::PasteText(text) => text,
             Self::OpenConnection { host, .. } => host,
+            Self::OpenNetworkTool { target, .. } => target,
         }
     }
 }
@@ -363,6 +377,16 @@ pub fn connection_kind_for_port(port: u16) -> Option<ConnectionBatchKind> {
     crate::models::host_scan::connection_kind_for_host_scan_port(port)
 }
 
+/// The `/24` network an IPv4 link belongs to, written as a scannable target.
+///
+/// The last octet is dropped so `10.0.0.5` becomes `10.0.0.0/24`. A value that
+/// is not an IPv4 address has no network to scan.
+pub fn ipv4_slash_24(value: &str) -> Option<String> {
+    let address = value.trim().parse::<std::net::Ipv4Addr>().ok()?;
+    let network = std::net::Ipv4Addr::from(u32::from(address) & 0xFFFF_FF00);
+    Some(format!("{network}/24"))
+}
+
 /// Where an action link's command will run, as far as the spelling of a
 /// platform-specific tool is concerned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -454,40 +478,86 @@ pub fn actions_for_match_on(
                 is_default: false,
             },
         ],
-        ActionLinkKind::Ip => vec![
-            ActionLinkAction {
-                id: "ping".into(),
-                label: "Ping".into(),
-                target: ActionLinkTarget::ExecuteCommand(format!("ping {}", item.value)),
-                mac_format: None,
-                mac_case: None,
-                is_default: true,
-            },
-            ActionLinkAction {
-                id: "traceroute".into(),
-                label: "Traceroute".into(),
-                target: ActionLinkTarget::ExecuteCommand(format!("{} {}", traceroute, item.value)),
+        ActionLinkKind::Ip => {
+            // The network tools open their own window on the address or its
+            // network, so they lead the menu. Their ids carry the `net-` prefix
+            // the desktop uses to collect them into the "Network tools" group.
+            let mut actions = Vec::with_capacity(7);
+            if let Some(network) = ipv4_slash_24(&item.value) {
+                actions.push(ActionLinkAction {
+                    id: "net-ping".into(),
+                    label: format!("Ping {network}"),
+                    target: ActionLinkTarget::OpenNetworkTool {
+                        tool: ActionLinkNetworkTool::Ping,
+                        target: network.clone(),
+                    },
+                    mac_format: None,
+                    mac_case: None,
+                    is_default: false,
+                });
+                actions.push(ActionLinkAction {
+                    id: "net-host-scan".into(),
+                    label: format!("Host scan {network}"),
+                    target: ActionLinkTarget::OpenNetworkTool {
+                        tool: ActionLinkNetworkTool::HostScan,
+                        target: network,
+                    },
+                    mac_format: None,
+                    mac_case: None,
+                    is_default: false,
+                });
+            }
+            // The port scan probes one host, so it never widens to the network.
+            actions.push(ActionLinkAction {
+                id: "net-port-scan".into(),
+                label: format!("Port scan {}", item.value),
+                target: ActionLinkTarget::OpenNetworkTool {
+                    tool: ActionLinkNetworkTool::PortScan,
+                    target: item.value.clone(),
+                },
                 mac_format: None,
                 mac_case: None,
                 is_default: false,
-            },
-            ActionLinkAction {
-                id: "ssh".into(),
-                label: "SSH".into(),
-                target: ActionLinkTarget::ExecuteCommand(format!("ssh {}", item.value)),
-                mac_format: None,
-                mac_case: None,
-                is_default: false,
-            },
-            ActionLinkAction {
-                id: "curl-http".into(),
-                label: "curl http://".into(),
-                target: ActionLinkTarget::ExecuteCommand(format!("curl http://{}", item.value)),
-                mac_format: None,
-                mac_case: None,
-                is_default: false,
-            },
-        ],
+            });
+            actions.extend([
+                ActionLinkAction {
+                    id: "ping".into(),
+                    label: "Ping".into(),
+                    target: ActionLinkTarget::ExecuteCommand(format!("ping {}", item.value)),
+                    mac_format: None,
+                    mac_case: None,
+                    is_default: true,
+                },
+                ActionLinkAction {
+                    id: "traceroute".into(),
+                    label: "Traceroute".into(),
+                    target: ActionLinkTarget::ExecuteCommand(format!(
+                        "{} {}",
+                        traceroute, item.value
+                    )),
+                    mac_format: None,
+                    mac_case: None,
+                    is_default: false,
+                },
+                ActionLinkAction {
+                    id: "ssh".into(),
+                    label: "SSH".into(),
+                    target: ActionLinkTarget::ExecuteCommand(format!("ssh {}", item.value)),
+                    mac_format: None,
+                    mac_case: None,
+                    is_default: false,
+                },
+                ActionLinkAction {
+                    id: "curl-http".into(),
+                    label: "curl http://".into(),
+                    target: ActionLinkTarget::ExecuteCommand(format!("curl http://{}", item.value)),
+                    mac_format: None,
+                    mac_case: None,
+                    is_default: false,
+                },
+            ]);
+            actions
+        }
         ActionLinkKind::HostPort => {
             let host = item
                 .host
@@ -602,9 +672,9 @@ mod tests {
     use crate::mac_address::{MacAddressCase, MacAddressFormat};
 
     use super::{
-        ActionLinkAction, ActionLinkKind, ActionLinkPlatform, ActionLinkTarget,
-        ConnectionBatchKind, actions_for_match, actions_for_match_on, connection_kind_for_port,
-        find_action_links, match_at_offset,
+        ActionLinkAction, ActionLinkKind, ActionLinkNetworkTool, ActionLinkPlatform,
+        ActionLinkTarget, ConnectionBatchKind, actions_for_match, actions_for_match_on,
+        connection_kind_for_port, find_action_links, ipv4_slash_24, match_at_offset,
     };
 
     #[test]
@@ -885,6 +955,71 @@ mod tests {
         let found = find_action_links("listening on api.example.com:8080", &matchers, true);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, ActionLinkKind::HostPort);
+    }
+
+    #[test]
+    fn ipv4_links_lead_with_network_tools_for_their_slash_24() {
+        let matchers = ActionLinksMatcherSettings::default();
+        let found = find_action_links("host at 10.1.2.3 answers", &matchers, true);
+        assert_eq!(found.len(), 1);
+        let actions = actions_for_match(&found[0]);
+        assert_eq!(
+            actions
+                .iter()
+                .map(|action| action.id.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "net-ping",
+                "net-host-scan",
+                "net-port-scan",
+                "ping",
+                "traceroute",
+                "ssh",
+                "curl-http",
+            ]
+        );
+        assert_eq!(
+            actions[0].target,
+            ActionLinkTarget::OpenNetworkTool {
+                tool: ActionLinkNetworkTool::Ping,
+                target: "10.1.2.0/24".into(),
+            }
+        );
+        assert_eq!(actions[0].label, "Ping 10.1.2.0/24");
+        assert_eq!(
+            actions[1].target,
+            ActionLinkTarget::OpenNetworkTool {
+                tool: ActionLinkNetworkTool::HostScan,
+                target: "10.1.2.0/24".into(),
+            }
+        );
+        // The port scan stays on the single host.
+        assert_eq!(
+            actions[2].target,
+            ActionLinkTarget::OpenNetworkTool {
+                tool: ActionLinkNetworkTool::PortScan,
+                target: "10.1.2.3".into(),
+            }
+        );
+        // The plain ping command remains the only default action.
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|action| action.is_default)
+                .map(|action| action.id.as_str())
+                .collect::<Vec<_>>(),
+            ["ping"]
+        );
+    }
+
+    #[test]
+    fn a_slash_24_zeroes_only_the_host_part() {
+        assert_eq!(ipv4_slash_24("10.1.2.3"), Some("10.1.2.0/24".into()));
+        assert_eq!(
+            ipv4_slash_24("192.168.255.255"),
+            Some("192.168.255.0/24".into())
+        );
+        assert_eq!(ipv4_slash_24("not-an-address"), None);
     }
 
     #[test]

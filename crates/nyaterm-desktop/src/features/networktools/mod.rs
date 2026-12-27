@@ -233,6 +233,16 @@ impl NyaTermApp {
         cx.defer(move |cx| open_ping_window_now(app, cx));
     }
 
+    /// Open the ping sweep on a target chosen from a terminal link: fill its
+    /// drawer and start the sweep right away, like a scan started inside the
+    /// tool. The target may be a network (`10.0.0.0/24`); the runner expands it.
+    pub(in crate::features) fn open_ping_for(&mut self, target: &str, cx: &mut Context<Self>) {
+        self.networktools.ping.request_target(target);
+        self.open_ping_window(cx);
+        let config = self.networktools.ping.config.clone().sanitized();
+        self.begin_ping_sweep(vec![target.to_string()].into(), config, false, cx);
+    }
+
     /// Start a ping sweep in the background. A refused request is recorded on
     /// the state, where the window shows it.
     pub(in crate::features) fn begin_ping_sweep(
@@ -316,6 +326,28 @@ impl NyaTermApp {
         self.open_host_scan_window(cx);
         let config = self.networktools.host_scan.config.clone().sanitized();
         self.begin_host_scan(vec![ip.to_string()], config, cx);
+    }
+
+    /// Open the host scan on a whole network chosen from a terminal link.
+    ///
+    /// The runner takes one host per target, so the network is expanded first;
+    /// the drawer then shows every host it will scan instead of an unreadable
+    /// CIDR, and the scan starts right away.
+    pub(in crate::features) fn open_host_scan_for_network(
+        &mut self,
+        network: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok(targets) = nyaterm_transport::ping::parse_targets(network) else {
+            return;
+        };
+        if targets.is_empty() {
+            return;
+        }
+        self.networktools.host_scan.request_targets(&targets);
+        self.open_host_scan_window(cx);
+        let config = self.networktools.host_scan.config.clone().sanitized();
+        self.begin_host_scan(targets, config, cx);
     }
 
     /// Open the port scan for one host seen by the ping sweep and fill its host
