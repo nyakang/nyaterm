@@ -15,6 +15,14 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
     return text.replace(old, new, 1)
 
 
+def replace_one_of(text: str, replacements: tuple[tuple[str, str], ...], label: str) -> str:
+    matches = [(old, new) for old, new in replacements if text.count(old) == 1]
+    if len(matches) != 1:
+        raise ValueError(f"diagnostic overlay anchor changed: {label}")
+    old, new = matches[0]
+    return text.replace(old, new, 1)
+
+
 def enter_function(text: str, name: str, statement: str) -> str:
     pattern = rf"(\bfn {re.escape(name)}\([^{{}}]*?\)(?:\s*->[^{{]+)?\s*\{{\n)"
     text, count = re.subn(pattern, lambda match: match[0] + f"        {statement}\n", text)
@@ -53,11 +61,25 @@ def apply_overlay(source: Path) -> list[str]:
             '    writeln!(writer, "Version: {}", env!("CARGO_PKG_VERSION"))?;',
             '    writeln!(writer, "Version: {}", env!("CARGO_PKG_VERSION"))?;\n'
             "    crate::diagnostic_build::write_metadata(writer)?;")
-    replace("crates/nyaterm-app/src/crash_report.rs",
-            '    writeln!(writer, "\\nMessage:\\n{message}\\n\\nBacktrace:")?;',
-            '    writeln!(writer, "\\nMessage:\\n{message}")?;\n'
-            "    nyaterm_core::diagnostic_probe::write_snapshot(writer)?;\n"
-            '    writeln!(writer, "\\nBacktrace:")?;')
+    crash_report = "crates/nyaterm-app/src/crash_report.rs"
+    changes[crash_report] = replace_one_of(
+        read(crash_report),
+        (
+            (
+                '    writeln!(writer, "\\nMessage:\\n{message}\\n\\nBacktrace:")?;',
+                '    writeln!(writer, "\\nMessage:\\n{message}")?;\n'
+                "    nyaterm_core::diagnostic_probe::write_snapshot(writer)?;\n"
+                '    writeln!(writer, "\\nBacktrace:")?;',
+            ),
+            (
+                '    writeln!(writer, "\\nMessage: {message_summary}\\n\\nBacktrace:")?;',
+                '    writeln!(writer, "\\nMessage: {message_summary}")?;\n'
+                "    nyaterm_core::diagnostic_probe::write_snapshot(writer)?;\n"
+                '    writeln!(writer, "\\nBacktrace:")?;',
+            ),
+        ),
+        crash_report,
+    )
 
     editor = "crates/nyaterm-desktop/src/features/connections/connection_runtime/editor.rs"
     enter(editor, "save_connection_editor", "SaveRequested")
