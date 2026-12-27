@@ -200,10 +200,15 @@ impl PingWindow {
             .config
             .clone()
             .sanitized();
-        // Seed from the targets the sweep is running, so a window opened by a
-        // link shows what is being pinged instead of an empty draft. The text
-        // is kept as typed, so a network stays a network.
-        let seed = self.app.read(cx).networktools.ping.targets.join("\n");
+        // Seed from the text the last request was made with, so a window
+        // opened by a link shows what is being pinged instead of an empty
+        // draft and a network stays a network instead of listing every host it
+        // expanded to. Without a request, seed from the running targets.
+        let ping = &self.app.read(cx).networktools.ping;
+        let seed = ping
+            .target_request
+            .as_ref()
+            .map_or_else(|| ping.targets.join("\n"), |(_, text)| text.clone());
         let placeholder = t!("networktools.ping.drawer.formTarget").to_string();
         let form = cx.new(|cx| {
             NyaInputState::new(cx, seed)
