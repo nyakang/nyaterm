@@ -15,9 +15,49 @@ preparing a release and keep their releases and sections in step.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-27
+
+This release adds resource-monitoring dashboards, terminal history and recording tools, richer AI agent workflows, and faster handling of high-volume terminal output.
+
+### Added
+
+- **Monitoring:** Add explicit resource-monitoring dashboards with workspace tabs, drag-and-drop management and improved dashboard navigation.
+- **Terminal:** Add command history search, command-output notes with search navigation, and asciicast recording and playback.
+- **AI:** Discover Codex models and choose effort per conversation, answer Codex questions in the chat panel, and manage NyaTerm tool permissions per agent profile.
+- **Connections and sessions:** Add interactive post-login rules, per-connection serial-color control, custom tunnel bind addresses, compact remote-desktop tab actions, and configurable panel-header actions.
+- **Files and browser:** Add SFTP owner and group identity pickers, file-browser typeahead selection, and connection-based browser login form filling.
+- **Desktop:** Add a global Quake Mode shortcut and browser credential-filling prompts on the lock screen.
+- **Localization:** Add Russian localization and complete the Russian integration.
+
 ### Fixed
 
-- With the terminal right-click action set to Paste, right-click now pastes in terminal apps that capture the mouse, such as OpenCode. Hold Alt to send that right-click to the app instead (#1649).
+- **Terminal:** Preserve output ordering across flood paths, route Alt right-clicks to mouse-reporting applications, and make right-click Paste win over terminal mouse reporting.
+- **AI and ACP:** Keep visible AI commands in transcripts while filtering secrets, show background SSH jobs safely, preserve Markdown boundaries and streamed MCP output, restore Codex tools, and fix Windows Unicode paths and ACP launcher handling.
+- **Browser and desktop:** Keep login filling working across helper restarts, use modal macOS file panels, preserve the macOS Dock icon, recover GPUI windows after resume, and support Wayland tray concealment during shutdown.
+- **Storage and sync:** Restore writable backup verification handles, persist all supported terminal encodings, and recover damaged cloud-sync pointers safely.
+- **Files and transfers:** Correct file-browser search layout and directory navigation, unify remote-file open actions, and preserve saved connection icon colors.
+- **Security and runtime:** Harden resource limits and bounded runtimes, and keep lock-screen input and browser credential prompts consistent.
+
+### Performance and stability
+
+- **Terminal and transport:** Keep plain-text floods on a direct path, classify ASCII in larger batches, reduce parser and snapshot work, bound scrollback memory, and remove idle SSH cancellation polling.
+- **Recording and automation:** Reduce terminal log-capture overhead and optimize NyaScript runtime and batch execution.
+- **Desktop and file browser:** Reduce redraws and improve task cleanup during shutdown, cancellation and repeated starts.
+
+### UI and interaction
+
+- Improve monitoring dashboard tabs, file-browser search, transfer identity filtering, RDP compact menus, Quake Mode, and panel-header controls.
+
+### Documentation and localization
+
+- Update translation service endpoints, refresh localization strings, and add Russian README documentation.
+
+### Contributors
+
+- @fonaix: Improve terminal flood throughput and add browser login filling (PR #1664, PR #1653).
+- @Maokaman1: Restore Windows Codex support and improve agent integration (PR #1660).
+- @JayChauhan2: Fix right-click paste with terminal mouse reporting (PR #1654).
+- @qud0: Add Russian localization (PR #1635).
 
 ## [2.1.9] - 2026-12-25
 
