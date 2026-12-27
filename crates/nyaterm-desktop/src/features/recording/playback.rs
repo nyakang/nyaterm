@@ -239,10 +239,10 @@ impl NyaTermApp {
             .map_or(1.0, |p| p.speed);
         let (control, commands) = channel();
         let (tx, mut frames) = mpsc::channel(2);
-        if std::thread::Builder::new()
-            .name("nyaterm-cast-reader".into())
-            .spawn(move || play(reader, commands, tx, speed))
-            .is_err()
+        if crate::thread_owner::spawn_joinable("nyaterm-cast-reader", move || {
+            play(reader, commands, tx, speed)
+        })
+        .is_err()
         {
             self.shell
                 .set_status(t!("recording.playbackOpenFailed").to_string());

@@ -1159,7 +1159,10 @@ fn spawn_monitoring_target(config: MonitoringTargetSpawn) {
         tx,
     } = config;
     let interval = interval_secs.clamp(1, 60);
-    std::thread::spawn(move || {
+    let error_tx = tx.clone();
+    let error_dashboard_id = dashboard_id.clone();
+    let error_connection_id = connection_id.clone();
+    let result = crate::thread_owner::spawn_joinable("nyaterm-monitoring-target", move || {
         // Keep the pooled lease alive for the whole collector. The multiplex
         // handle is only usable while its lease is held.
         let (target, _background_lease) = match target_runtime {
@@ -1253,6 +1256,13 @@ fn spawn_monitoring_target(config: MonitoringTargetSpawn) {
             }
         }
     });
+    if let Err(error) = result {
+        let _ = error_tx.unbounded_send(MonitoringEvent {
+            dashboard_id: error_dashboard_id,
+            connection_id: error_connection_id,
+            sample: MonitoringSample::error(error.to_string(), None),
+        });
+    }
 }
 
 enum MonitoringTargetRuntime {
