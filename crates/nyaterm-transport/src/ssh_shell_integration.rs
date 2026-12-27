@@ -1446,6 +1446,20 @@ impl OscStripper {
     }
 
     pub(super) fn push(&mut self, chunk: &[u8]) -> OscResult {
+        // Plain output carries no OSC introducer at all: pass the chunk
+        // straight through instead of buffering it and rebuilding a second
+        // copy below. Without an ESC and without residue an OSC can neither
+        // start nor continue, so every other field stays empty.
+        if self.buf.is_empty() && memchr::memchr(b'\x1b', chunk).is_none() {
+            return OscResult {
+                visible: chunk.to_vec(),
+                visible_after_ready: Vec::new(),
+                cwd_paths: Vec::new(),
+                ready: false,
+                accepted_commands: Vec::new(),
+                shell_identities: Vec::new(),
+            };
+        }
         self.buf.extend_from_slice(chunk);
         if self.buf.len() > MAX_OSC_BUF && find_subsequence(&self.buf, b"\x1b]").is_none() {
             let mut visible = std::mem::take(&mut self.buf);
@@ -1694,9 +1708,7 @@ fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() {
         return Some(0);
     }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
+    memchr::memmem::find(haystack, needle)
 }
 
 #[cfg(test)]

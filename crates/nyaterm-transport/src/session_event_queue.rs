@@ -8,7 +8,7 @@ use crate::{SessionDrain, SessionDrainStats, SessionEvent, SessionEventConsumerI
 pub(super) const SESSION_EVENT_QUEUE_OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
 pub(super) const SESSION_EVENT_QUEUE_OUTPUT_LOW_WATERMARK: usize =
     SESSION_EVENT_QUEUE_OUTPUT_LIMIT / 2;
-pub(super) const SESSION_EVENT_QUEUE_OUTPUT_EVENT_LIMIT: usize = 256 * 1024;
+pub(super) const SESSION_EVENT_QUEUE_OUTPUT_EVENT_LIMIT: usize = 1024 * 1024;
 /// Control events do not contribute to the byte budget. Keep a separate hard
 /// cap so a stalled consumer cannot retain an unbounded stream of metadata.
 pub(super) const SESSION_EVENT_QUEUE_EVENT_LIMIT: usize = 8192;

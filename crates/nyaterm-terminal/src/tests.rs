@@ -19,6 +19,63 @@ fn snapshot_text(snapshot: &TerminalSnapshot) -> String {
 }
 
 #[test]
+fn flood_metadata_merge_keeps_newer_lane_entry() {
+    let mut state = ScreenLineState::default();
+    state.metadata.insert(
+        7,
+        super::LineMetadata {
+            timestamp_ms: Some(10),
+            revision: Some(1),
+            ..Default::default()
+        },
+    );
+    state.flood_metadata.push_back((
+        7,
+        super::LineMetadata {
+            timestamp_ms: Some(20),
+            revision: Some(2),
+            ..Default::default()
+        },
+    ));
+
+    state.drain_flood_metadata();
+
+    assert_eq!(state.flood_metadata_len(), 0);
+    assert_eq!(state.metadata[&7].timestamp_ms, Some(20));
+    assert_eq!(state.metadata[&7].revision, Some(2));
+}
+
+#[test]
+fn clearing_screen_metadata_drops_both_storage_lanes() {
+    let mut state = ScreenLineState::default();
+    state.metadata.insert(1, Default::default());
+    state.flood_metadata.push_back((2, Default::default()));
+
+    state.clear_metadata();
+
+    assert!(state.metadata.is_empty());
+    assert!(state.flood_metadata.is_empty());
+}
+
+#[test]
+fn scrollback_budget_is_applied_without_a_minimum_that_exceeds_the_cap() {
+    let rows = TerminalScreen::scrollback_rows_for_budget_for_columns(1_000_000, 5_000);
+    let expected = TerminalScreen::SCROLLBACK_MEMORY_BUDGET
+        / (1_000_000 * std::mem::size_of::<alacritty_terminal::term::cell::Cell>());
+    assert_eq!(rows, expected.min(5_000));
+}
+
+#[test]
+fn scrollback_requested_limit_returns_after_wide_terminal_is_narrowed() {
+    let mut screen = TerminalScreen::new(10_000, 24);
+    assert!(screen.scrollback_limit < 5_000);
+
+    screen.resize(80, 24);
+
+    assert_eq!(screen.scrollback_limit, 5_000);
+}
+
+#[test]
 fn unwrapped_line_indices_survive_soft_wraps_scroll_and_history_eviction() {
     let mut screen = TerminalScreen::new(4, 3);
     screen.set_scrollback_limit(4);

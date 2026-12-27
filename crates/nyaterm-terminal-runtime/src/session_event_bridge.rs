@@ -29,15 +29,15 @@ pub struct SessionEncodingChange {
 }
 
 const SESSION_EVENT_BRIDGE_DRAIN_BATCH: usize = 512;
-const SESSION_EVENT_BRIDGE_OUTPUT_BUDGET: usize = 128 * 1024;
+const SESSION_EVENT_BRIDGE_OUTPUT_BUDGET: usize = 2 * 1024 * 1024;
 const SESSION_EVENT_BRIDGE_IDLE_SLEEP: Duration = Duration::from_millis(4);
 const SESSION_EVENT_BRIDGE_BUSY_SLEEP: Duration = Duration::from_millis(1);
-const SESSION_EVENT_BRIDGE_UI_OUTPUT_LIMIT: usize = 1024 * 1024;
+const SESSION_EVENT_BRIDGE_UI_OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
 const SESSION_EVENT_BRIDGE_UI_OUTPUT_LOW_WATERMARK: usize =
     SESSION_EVENT_BRIDGE_UI_OUTPUT_LIMIT / 2;
 const SESSION_EVENT_BRIDGE_UI_EVENT_LIMIT: usize = 8192;
 const SESSION_EVENT_BRIDGE_UI_EVENT_LOW_WATERMARK: usize = SESSION_EVENT_BRIDGE_UI_EVENT_LIMIT / 2;
-const SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_BACKPRESSURE: usize = 2 * 1024 * 1024;
+const SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_BACKPRESSURE: usize = 8 * 1024 * 1024;
 const SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_LOW_WATERMARK: usize =
     SESSION_EVENT_BRIDGE_DIRECT_OUTPUT_BACKPRESSURE / 2;
 const SESSION_EVENT_BRIDGE_SIDEBAND_PROBE_EVENTS: usize = 4;
@@ -404,6 +404,50 @@ impl SessionEventBridge {
         self.state.complete_ui_drain(pending_sessions);
     }
 
+    /// Take a bounded batch of output from a UI handoff.
+    ///
+    /// The pending fence remains installed until the caller has submitted the
+    /// returned bytes to the frame pipeline and calls
+    /// [`Self::release_ui_handoff_for_direct_output`]. Keeping the fence across
+    /// that submission closes the ordering window in which a newly-produced
+    /// direct event could overtake the bytes being handed off.
+    pub fn take_ui_handoff_for_direct_output(
+        &self,
+        session_id: &str,
+        max_events: usize,
+        max_output_bytes: usize,
+    ) -> Vec<Vec<u8>> {
+        let Ok(control) = self.state.control.lock() else {
+            return Vec::new();
+        };
+        if !control.pending_ui_sessions.contains(session_id)
+            || control.ui_routed_sessions.contains(session_id)
+            || !control.session_encodings.contains_key(session_id)
+        {
+            return Vec::new();
+        }
+        self.state
+            .ui_queue
+            .take_output_only_session(session_id, max_events, max_output_bytes)
+            .unwrap_or_default()
+    }
+
+    /// Release a completed UI handoff after its extracted output has been
+    /// submitted. A new queued output keeps the fence installed for the next
+    /// drain cycle.
+    pub fn release_ui_handoff_for_direct_output(&self, session_id: &str) {
+        let Ok(mut control) = self.state.control.lock() else {
+            return;
+        };
+        if !control.pending_ui_sessions.contains(session_id)
+            || control.ui_routed_sessions.contains(session_id)
+            || self.state.ui_queue.has_session_events(session_id)
+        {
+            return;
+        }
+        control.pending_ui_sessions.remove(session_id);
+    }
+
     pub fn clear_session(&self, session_id: &str) {
         self.resume_session_direct_output(session_id);
     }
@@ -580,6 +624,85 @@ fn bridge_event_session_id(event: &SessionEvent) -> &str {
 }
 
 impl SessionEventBridgeQueue {
+    /// Remove a bounded batch of one session's queued output, refusing when
+    /// that session also has a non-output event queued. The latter carries
+    /// ordering semantics the caller cannot reproduce, so the handoff remains
+    /// with the UI in that case.
+    fn take_output_only_session(
+        &self,
+        session_id: &str,
+        max_events: usize,
+        max_output_bytes: usize,
+    ) -> Option<Vec<Vec<u8>>> {
+        let Ok(mut inner) = self.inner.lock() else {
+            return None;
+        };
+        for event in &inner.events {
+            if bridge_event_session_id(event) == session_id
+                && !matches!(event, SessionEvent::Output { .. })
+            {
+                return None;
+            }
+        }
+        if max_events == 0 || max_output_bytes == 0 {
+            return Some(Vec::new());
+        }
+
+        let mut payloads = Vec::new();
+        let mut removed_output_bytes = 0usize;
+        let mut remaining_events = max_events;
+        let mut remaining_bytes = max_output_bytes;
+        let mut retained = VecDeque::with_capacity(inner.events.len());
+        while let Some(event) = inner.events.pop_front() {
+            if let SessionEvent::Output {
+                session_id: owner,
+                mut data,
+            } = event
+            {
+                if owner == session_id && remaining_events > 0 && remaining_bytes > 0 {
+                    let take = data.len().min(remaining_bytes);
+                    let remainder = data.split_off(take);
+                    let chunk = std::mem::replace(&mut data, remainder);
+                    let bytes = chunk.len();
+                    removed_output_bytes = removed_output_bytes.saturating_add(bytes);
+                    remaining_events = remaining_events.saturating_sub(1);
+                    remaining_bytes = remaining_bytes.saturating_sub(bytes);
+                    payloads.push(chunk);
+                    if !data.is_empty() {
+                        retained.push_back(SessionEvent::Output {
+                            session_id: owner,
+                            data,
+                        });
+                    }
+                    continue;
+                }
+                retained.push_back(SessionEvent::Output {
+                    session_id: owner,
+                    data,
+                });
+            } else {
+                retained.push_back(event);
+            }
+        }
+        inner.events = retained;
+        inner.queued_output_bytes = inner
+            .queued_output_bytes
+            .saturating_sub(removed_output_bytes);
+        Some(payloads)
+    }
+
+    fn has_session_events(&self, session_id: &str) -> bool {
+        self.inner
+            .lock()
+            .map(|inner| {
+                inner
+                    .events
+                    .iter()
+                    .any(|event| bridge_event_session_id(event) == session_id)
+            })
+            .unwrap_or(true)
+    }
+
     fn take_sessions(&self, session_ids: &[String]) -> VecDeque<SessionEvent> {
         let selected = session_ids
             .iter()
@@ -1236,6 +1359,96 @@ mod tests {
                     .is_none()
             );
         }
+    }
+
+    #[test]
+    fn bounded_ui_handoff_keeps_fence_until_submitted_and_queue_empty() {
+        let manager = Arc::new(SessionManager::new());
+        let bridge = SessionEventBridge::spawn(
+            manager,
+            TerminalFramePipeline::default(),
+            None,
+            "UTF-8".into(),
+            1000,
+        );
+        bridge.claim_session("s1");
+        bridge.configure("UTF-8".into(), 1000, [("s1".into(), "UTF-8".into())].into());
+        bridge.push_ui_event_for_test(SessionEvent::Output {
+            session_id: "s1".into(),
+            data: b"abc".to_vec(),
+        });
+        bridge.push_ui_event_for_test(SessionEvent::Output {
+            session_id: "s1".into(),
+            data: b"def".to_vec(),
+        });
+
+        let first = bridge.take_ui_handoff_for_direct_output("s1", 1, 3);
+        assert_eq!(first, vec![b"abc".to_vec()]);
+        assert!(bridge.session_requires_ui_for_test("s1"));
+        bridge.release_ui_handoff_for_direct_output("s1");
+        assert!(bridge.session_requires_ui_for_test("s1"));
+
+        let second = bridge.take_ui_handoff_for_direct_output("s1", 1, 3);
+        assert_eq!(second, vec![b"def".to_vec()]);
+        bridge.release_ui_handoff_for_direct_output("s1");
+        assert!(!bridge.session_requires_ui_for_test("s1"));
+    }
+
+    #[test]
+    fn bounded_ui_handoff_extracts_prefix_when_byte_budget_splits_output() {
+        let manager = Arc::new(SessionManager::new());
+        let bridge = SessionEventBridge::spawn(
+            manager,
+            TerminalFramePipeline::default(),
+            None,
+            "UTF-8".into(),
+            1000,
+        );
+        bridge.claim_session("s1");
+        bridge.configure("UTF-8".into(), 1000, [("s1".into(), "UTF-8".into())].into());
+        bridge.push_ui_event_for_test(SessionEvent::Output {
+            session_id: "s1".into(),
+            data: b"abcdef".to_vec(),
+        });
+
+        let first = bridge.take_ui_handoff_for_direct_output("s1", 1, 2);
+        assert_eq!(first, vec![b"ab".to_vec()]);
+        bridge.release_ui_handoff_for_direct_output("s1");
+        assert!(bridge.session_requires_ui_for_test("s1"));
+
+        let second = bridge.take_ui_handoff_for_direct_output("s1", 1, 4);
+        assert_eq!(second, vec![b"cdef".to_vec()]);
+        bridge.release_ui_handoff_for_direct_output("s1");
+        assert!(!bridge.session_requires_ui_for_test("s1"));
+    }
+
+    #[test]
+    fn ui_handoff_refuses_to_extract_around_non_output_events() {
+        let manager = Arc::new(SessionManager::new());
+        let bridge = SessionEventBridge::spawn(
+            manager,
+            TerminalFramePipeline::default(),
+            None,
+            "UTF-8".into(),
+            1000,
+        );
+        bridge.claim_session("s1");
+        bridge.configure("UTF-8".into(), 1000, [("s1".into(), "UTF-8".into())].into());
+        bridge.push_ui_event_for_test(SessionEvent::Output {
+            session_id: "s1".into(),
+            data: b"abc".to_vec(),
+        });
+        bridge.push_ui_event_for_test(SessionEvent::CwdChanged {
+            session_id: "s1".into(),
+            cwd: "/tmp".into(),
+        });
+
+        assert!(
+            bridge
+                .take_ui_handoff_for_direct_output("s1", 10, 1024)
+                .is_empty()
+        );
+        assert!(bridge.session_requires_ui_for_test("s1"));
     }
 
     #[test]

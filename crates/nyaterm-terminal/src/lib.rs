@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::Hash;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, Weak};
@@ -35,6 +35,7 @@ pub mod logical_lines;
 pub mod navigation;
 pub mod observed_text;
 pub mod output;
+mod plain_text;
 pub mod playback;
 pub mod prediction;
 pub mod protocol;
@@ -784,6 +785,14 @@ struct ScreenLineState {
     epoch: u64,
     logical_origin: i64,
     metadata: BTreeMap<i64, LineMetadata>,
+    /// Append-only lane for rows stamped by a flood chunk.
+    ///
+    /// A flood (`cat` of a large log) rewrites every screen row dozens of times
+    /// per second, and each of those rows is a *new* logical line, so a per-row
+    /// `BTreeMap` insert dominated the whole advance path. Appending the same
+    /// entries to a sorted deque keeps that hot path off the tree; the tree stays
+    /// authoritative whenever it holds an entry for the same line.
+    flood_metadata: VecDeque<(i64, LineMetadata)>,
     active_input_start: Option<i64>,
     input_anchor: Option<ShellInputAnchor>,
     active_input_end: Option<i64>,
@@ -799,6 +808,85 @@ impl ScreenLineState {
         i64::from(line.0).saturating_add(self.logical_origin)
     }
 
+    /// Metadata for one logical line, resolving flood lane entries.
+    ///
+    /// Revisions are allocated monotonically, so when a line is present in both
+    /// stores the higher revision is the newer stamp and wins. Flood rows append
+    /// to the lane without probing the tree, so a stale tree entry for the same
+    /// logical line must never shadow the fresh lane entry.
+    fn metadata_view(&self, logical_line: i64) -> Option<LineMetadata> {
+        let tree = self.metadata.get(&logical_line);
+        let lane = self
+            .flood_metadata
+            .binary_search_by_key(&logical_line, |(line, _)| *line)
+            .ok()
+            .map(|index| &self.flood_metadata[index].1);
+        match (tree, lane) {
+            (Some(tree), Some(lane)) => {
+                let tree_revision = tree.revision.unwrap_or(0);
+                let lane_revision = lane.revision.unwrap_or(0);
+                Some(if lane_revision > tree_revision {
+                    lane.clone()
+                } else {
+                    tree.clone()
+                })
+            }
+            (Some(tree), None) => Some(tree.clone()),
+            (None, Some(lane)) => Some(lane.clone()),
+            (None, None) => None,
+        }
+    }
+
+    #[inline]
+    fn flood_metadata_len(&self) -> usize {
+        self.flood_metadata.len()
+    }
+
+    #[inline]
+    fn metadata_revision(metadata: &LineMetadata) -> u64 {
+        metadata.revision.unwrap_or(0)
+    }
+
+    fn clear_metadata(&mut self) {
+        self.metadata.clear();
+        self.flood_metadata.clear();
+    }
+
+    /// Fold every flood lane entry into the metadata tree.
+    fn drain_flood_metadata(&mut self) {
+        if self.flood_metadata.is_empty() {
+            return;
+        }
+        for (line, metadata) in std::mem::take(&mut self.flood_metadata) {
+            let replace = self.metadata.get(&line).is_none_or(|current| {
+                Self::metadata_revision(&metadata) > Self::metadata_revision(current)
+            });
+            if replace {
+                self.metadata.insert(line, metadata);
+            }
+        }
+    }
+
+    /// Mutable metadata for one logical line, promoting a flood lane entry into
+    /// the tree so later readers keep the values it already carried.
+    fn metadata_entry(&mut self, logical_line: i64) -> &mut LineMetadata {
+        let lane = self
+            .flood_metadata
+            .binary_search_by_key(&logical_line, |(line, _)| *line)
+            .ok()
+            .and_then(|index| self.flood_metadata.remove(index))
+            .map(|(_, metadata)| metadata);
+        if let Some(metadata) = lane {
+            let replace = self.metadata.get(&logical_line).is_none_or(|current| {
+                Self::metadata_revision(&metadata) > Self::metadata_revision(current)
+            });
+            if replace {
+                self.metadata.insert(logical_line, metadata);
+            }
+        }
+        self.metadata.entry(logical_line).or_default()
+    }
+
     fn retain_physical_range(&mut self, topmost: Line, bottommost: Line) -> usize {
         let first = self.logical_line(topmost);
         let last = self.logical_line(bottommost);
@@ -811,12 +899,30 @@ impl ScreenLineState {
             // inference; release its zeroizing submission buffer immediately.
             self.inference = None;
         }
-        let before = self.metadata.len();
+        let before = self
+            .metadata
+            .len()
+            .saturating_add(self.flood_metadata_len());
         let mut retained = self.metadata.split_off(&first);
         if let Some(after_last) = last.checked_add(1) {
             let _ = retained.split_off(&after_last);
         }
         self.metadata = retained;
+        while self
+            .flood_metadata
+            .front()
+            .is_some_and(|(line, _)| *line < first)
+        {
+            self.flood_metadata.pop_front();
+        }
+        let after_last = last.saturating_add(1);
+        while self
+            .flood_metadata
+            .back()
+            .is_some_and(|(line, _)| *line >= after_last)
+        {
+            self.flood_metadata.pop_back();
+        }
         if self.input_anchor.is_some_and(|anchor| {
             anchor.line_id.logical_line < first || anchor.line_id.logical_line > last
         }) {
@@ -842,7 +948,11 @@ impl ScreenLineState {
                 self.active_input_end = None;
             }
         }
-        before.saturating_sub(self.metadata.len())
+        before.saturating_sub(
+            self.metadata
+                .len()
+                .saturating_add(self.flood_metadata_len()),
+        )
     }
 
     fn shell_input_kind(&self, logical_line: Option<i64>) -> Option<ShellInputLineKind> {
@@ -854,8 +964,8 @@ impl ScreenLineState {
         {
             return Some(ShellInputLineKind::Active);
         }
-        self.metadata
-            .get(&logical_line)
+        self.metadata_view(logical_line)
+            .as_ref()
             .is_some_and(|metadata| metadata.shell_input)
             .then_some(ShellInputLineKind::Submitted)
     }
@@ -875,6 +985,17 @@ pub struct TerminalCore {
     color_palette: TerminalColorPalette,
     proxy: NyaTermEventProxy,
     sidecar: NyaTermSidecar,
+    /// Parser position mirrored for the plain-text bulk write path.
+    plain_stream: plain_text::PlainTextStream,
+    /// Whether any cell of either grid may hold a wide glyph.
+    ///
+    /// The bulk path draws whole runs of ASCII without the per-cell wide-glyph
+    /// check, which is only safe while no wide glyph exists anywhere: set once
+    /// the parser is handed non-ASCII bytes, and never cleared (a stale `true`
+    /// only costs the check, never correctness).
+    grid_may_hold_wide_cells: bool,
+    /// Set by a resize so the next stamp pass does not treat reflow as a flood.
+    suppress_flood_stamp: bool,
     pending_effects: TerminalEffects,
     primary_lines: ScreenLineState,
     alternate_lines: ScreenLineState,
@@ -889,6 +1010,10 @@ pub struct TerminalCore {
     logical_line_index: logical_lines::LogicalLineIndexCache,
     rows: usize,
     cols: usize,
+    /// User-requested scrollback rows before applying the width-dependent
+    /// memory budget. Keep this separate so narrowing a previously wide
+    /// terminal can restore the requested history capacity.
+    scrollback_requested_limit: usize,
     scrollback_limit: usize,
     /// Host cell pixel size used for CSI 14/16 size replies.
     cell_width_px: u16,
@@ -1037,12 +1162,15 @@ impl TerminalCore {
         Self::new_with_config(cols, rows, config)
     }
 
-    fn new_with_config(cols: u16, rows: u16, config: Config) -> Self {
+    fn new_with_config(cols: u16, rows: u16, mut config: Config) -> Self {
         let cols = usize::from(cols).max(1);
         let rows = usize::from(rows).max(1);
+        let scrollback_requested_limit = config.scrolling_history;
         let proxy = NyaTermEventProxy::default();
         let size = TermSize { cols, rows };
-        let scrollback_limit = config.scrolling_history;
+        let scrollback_limit =
+            Self::scrollback_rows_for_budget_for_columns(cols, config.scrolling_history);
+        config.scrolling_history = scrollback_limit;
         let mut term = Term::new(config.clone(), &size, proxy.clone());
         term.set_presentation_tracking(true);
         let primary_lines = ScreenLineState {
@@ -1072,6 +1200,9 @@ impl TerminalCore {
             color_palette: TerminalColorPalette::default(),
             proxy,
             sidecar: NyaTermSidecar::default(),
+            plain_stream: plain_text::PlainTextStream::default(),
+            grid_may_hold_wide_cells: false,
+            suppress_flood_stamp: false,
             pending_effects: TerminalEffects::default(),
             primary_lines,
             alternate_lines,
@@ -1086,6 +1217,7 @@ impl TerminalCore {
             logical_line_index: logical_lines::LogicalLineIndexCache::default(),
             rows,
             cols,
+            scrollback_requested_limit,
             scrollback_limit,
             cell_width_px: 9,
             cell_height_px: 18,
@@ -1207,6 +1339,10 @@ impl TerminalCore {
             return;
         }
         self.finish_synchronized_output();
+        // Reflow reads and rewrites metadata by logical line, so the flood lane
+        // must be folded into the tree before coordinates move.
+        self.primary_lines.drain_flood_metadata();
+        self.alternate_lines.drain_flood_metadata();
         let cols_changed = old_cols != next_cols;
         // Growing the viewport moves retained rows *down* in Alacritty grid
         // coordinates (`grow_lines` pulls history rows into the taller view)
@@ -1274,6 +1410,22 @@ impl TerminalCore {
             }
         }
         self.term.resize(size);
+        if cols_changed {
+            let limit = Self::scrollback_rows_for_budget_for_columns(
+                self.cols,
+                self.scrollback_requested_limit,
+            );
+            if limit != self.scrollback_limit {
+                self.scrollback_limit = limit;
+                self.term_config.scrolling_history = limit;
+                self.term.set_options(self.term_config.clone());
+                let _ = self.proxy.drain();
+            }
+        }
+        // A reflow or row-count change moves rows and marks everything damaged,
+        // which looks exactly like a flood chunk but must keep the timestamps
+        // rows already carry.
+        self.suppress_flood_stamp = true;
         if old_cols != self.cols || old_rows != self.rows {
             self.scroll_region_tracker.resize(self.rows);
         }
@@ -1297,8 +1449,8 @@ impl TerminalCore {
             self.alternate_lines.logical_origin -= shift;
         }
         if self.cols != old_cols {
-            self.primary_lines.metadata.clear();
-            self.alternate_lines.metadata.clear();
+            self.primary_lines.clear_metadata();
+            self.alternate_lines.clear_metadata();
             // Width reflow rewrites grid coordinates (reflow scrolling does
             // not advance the scroll epoch), so the wrap index and numbering
             // origin must be rebuilt from scratch. Numbering continuity is
@@ -1441,7 +1593,33 @@ impl TerminalCore {
         self.stamp_changed_lines();
     }
 
+    /// Upper bound on the memory the scrollback ring may keep resident.
+    ///
+    /// Every retained line costs one full grid row, so a line count alone lets a wide terminal
+    /// pin gigabytes and keeps the ring growing (fresh buffer per line) through the whole flood.
+    /// Bounding the bytes keeps retention bounded and lets the ring reach its reuse steady state
+    /// early, which is worth more than twice the throughput on plain-text floods.
+    pub(crate) const SCROLLBACK_MEMORY_BUDGET: usize = 256 * 1024 * 1024;
+
+    /// Retained rows allowed by [`Self::SCROLLBACK_MEMORY_BUDGET`] for the current width.
+    fn scrollback_rows_for_budget_for_columns(columns: usize, requested: usize) -> usize {
+        let row_cost =
+            columns.saturating_mul(std::mem::size_of::<alacritty_terminal::term::cell::Cell>());
+        if row_cost == 0 {
+            return requested;
+        }
+
+        let budget_rows = Self::SCROLLBACK_MEMORY_BUDGET / row_cost;
+        requested.min(budget_rows)
+    }
+
+    fn scrollback_rows_for_budget(&self, requested: usize) -> usize {
+        Self::scrollback_rows_for_budget_for_columns(self.term.columns(), requested)
+    }
+
     pub fn set_scrollback_limit(&mut self, limit: usize) {
+        self.scrollback_requested_limit = limit;
+        let limit = self.scrollback_rows_for_budget(limit);
         if self.scrollback_limit == limit {
             return;
         }
@@ -1696,7 +1874,7 @@ impl TerminalCore {
         let cols = self.cols as u16;
         let rows = self.rows as u16;
         let mut config = self.term_config.clone();
-        config.scrolling_history = self.scrollback_limit;
+        config.scrolling_history = self.scrollback_requested_limit;
         let session_encoding = self.session_encoding.clone();
         let cell_metrics = (self.cell_width_px, self.cell_height_px);
         let logical_line_snapshots = self.logical_line_snapshots;
@@ -1714,6 +1892,7 @@ impl TerminalCore {
     pub fn clear_except_input(&mut self) {
         self.suspend_local_progress();
         self.cancel_command_inference();
+        self.active_line_state_mut().drain_flood_metadata();
         self.active_line_state_mut().command_blocks = Default::default();
         self.collapsed_commands.clear();
         self.active_line_state_mut().command_navigation = Default::default();
@@ -1894,7 +2073,7 @@ impl TerminalCore {
                         .then(|| last_row.saturating_sub(point.line.0 as usize));
                     let ansi = motion.to_ansi(self.cols, rows_before_scroll);
                     self.sidecar.advance(&ansi);
-                    self.parser.advance(&mut self.term, &ansi);
+                    self.advance_parser(&ansi);
                     self.sync_after_parser_advance();
                 }
                 self.pending_effects.pty_write.extend(result.pty_writes);
@@ -1966,8 +2145,88 @@ impl TerminalCore {
         // Generic VTE logs unknown OSC payloads, so never pass it this metadata.
         let data = self.file_context_filter.filter(data);
         for part in data.chunks(16 * 1024) {
-            self.parser.advance(&mut self.term, part);
+            self.advance_parser(part);
             self.sync_after_parser_advance();
+        }
+    }
+
+    /// Feed parser input, drawing printable ASCII runs directly.
+    ///
+    /// A run is only drawn here while the parser would print its bytes, and it
+    /// stops one byte short so the parser still handles that byte and keeps its
+    /// own character bookkeeping (`REP` repeats the last printed character).
+    fn advance_parser(&mut self, bytes: &[u8]) {
+        /// Below this length the escape scan and the parser cost about the same.
+        const PLAIN_RUN_MIN_BYTES: usize = 32;
+
+        // A synchronized frame keeps the parser's own buffer, so it does not
+        // consume bytes as they arrive. Skip the bulk path until it drains.
+        if self.parser.sync_timeout().sync_timeout().is_some() {
+            self.plain_stream.advance(bytes);
+            self.parser.advance(&mut self.term, bytes);
+            return;
+        }
+
+        let mut index = 0;
+        while index < bytes.len() {
+            let rest = &bytes[index..];
+            if self.plain_stream.is_ground() {
+                let plain = plain_text::plain_run_len(rest);
+                if plain >= PLAIN_RUN_MIN_BYTES {
+                    let body = plain - 1;
+                    let consumed = plain_text::write_plain_ascii(
+                        &mut self.term,
+                        &rest[..body],
+                        !self.grid_may_hold_wide_cells,
+                    );
+                    if consumed > 0 {
+                        // Only printable bytes were drawn, so the parser
+                        // position is unchanged.
+                        index += consumed;
+                        continue;
+                    }
+                }
+            }
+
+            // Hand the parser one segment: the bytes it has to interpret, plus
+            // the tail character of the run just drawn (so `REP` keeps repeating
+            // the right character) and the padding up to the next run worth
+            // drawing. One call per line instead of two keeps the per-call cost
+            // off the hot path.
+            let mut probe = self.plain_stream;
+            let mut end = 0;
+            if probe.is_ground() {
+                while end < rest.len() {
+                    if plain_text::plain_run_len(&rest[end..]) >= PLAIN_RUN_MIN_BYTES {
+                        break;
+                    }
+                    probe.advance_byte(rest[end]);
+                    end += 1;
+                }
+            } else {
+                while end < rest.len() {
+                    probe.advance_byte(rest[end]);
+                    end += 1;
+                    if probe.is_ground() {
+                        break;
+                    }
+                }
+            }
+            if end == 0 {
+                // Nothing to interpret but the run itself: keep the parser's
+                // view of the last printed character accurate.
+                probe.advance_byte(rest[0]);
+                end = 1;
+            }
+            self.plain_stream = probe;
+            let segment = &rest[..end];
+            if !self.grid_may_hold_wide_cells && segment.iter().any(|byte| *byte >= 0x80) {
+                // Only the parser can put a wide glyph in a cell (the bulk path
+                // draws ASCII), so non-ASCII input retires the unfused copy.
+                self.grid_may_hold_wide_cells = true;
+            }
+            self.parser.advance(&mut self.term, segment);
+            index += end;
         }
     }
 
@@ -1996,7 +2255,7 @@ impl TerminalCore {
     fn clear_scrollback(&mut self) {
         const CLEAR_SAVED_LINES: &[u8] = b"\x1b[3J";
         self.sidecar.advance(CLEAR_SAVED_LINES);
-        self.parser.advance(&mut self.term, CLEAR_SAVED_LINES);
+        self.advance_parser(CLEAR_SAVED_LINES);
         self.drain_alacritty_events();
         self.sync_presentation_state();
         self.rebase_after_scrollback_clear();
@@ -2606,16 +2865,32 @@ impl TerminalCore {
         } else {
             changes.rows.map_or(0..0, |rows| rows.start.0..rows.end.0)
         };
+        // A full repaint that also scrolled replaced every row in range, so no
+        // stored signature describes its row any more. Drop them per row
+        // instead of rehashing: the next reader (a snapshot frame, or the first
+        // quiet chunk) hashes the row once, when its content is final.
+        let flood = full_damage
+            && history_changed
+            && !self.alternate_screen()
+            && !std::mem::take(&mut self.suppress_flood_stamp)
+            && scrolled_rows >= self.term.screen_lines() as u64;
         #[cfg(test)]
         {
             self.last_signature_scan_count = range.len();
         }
-        for line_index in range {
-            self.stamp_line_signature(line_index, cols, now_ms, topmost, bottommost);
-            // Logical-line indexing must observe rewrites even when terminal
-            // rendering damage omits rows moved into history by this batch.
-            if self.logical_line_snapshots {
-                damaged_lines.push(line_index);
+        if flood {
+            // Fused per-row wrap indexing + stamping: a flood chunk rewrites every
+            // row of the screen, so the screen/grid/line-state lookups are hoisted
+            // out of the per-row loop.
+            self.stamp_flood_range(range.start, range.end, now_ms, &mut damaged_lines);
+        } else {
+            for line_index in range {
+                self.stamp_line_signature(line_index, cols, now_ms, topmost, bottommost);
+                // Logical-line indexing must observe rewrites even when terminal
+                // rendering damage omits rows moved into history by this batch.
+                if self.logical_line_snapshots {
+                    damaged_lines.push(line_index);
+                }
             }
         }
         damaged_lines.sort_unstable();
@@ -2658,6 +2933,112 @@ impl TerminalCore {
         }
     }
 
+    /// Metadata half of [`Self::stamp_line_signature`] for a whole flood chunk.
+    ///
+    /// Timestamps and revisions still have to advance for rows that will scroll
+    /// into history, but hashing every cell of a row that is being replaced
+    /// before anyone reads it is wasted work. Every row of the screen is
+    /// rewritten by a flood chunk, so the screen, grid and line-state lookups are
+    /// hoisted out of the per-row loop, and the entries are appended to
+    /// [`ScreenLineState::flood_metadata`] instead of being searched for in the
+    /// metadata tree.
+    fn stamp_flood_range(
+        &mut self,
+        first: i32,
+        last_exclusive: i32,
+        now_ms: u64,
+        damaged_lines: &mut Vec<i32>,
+    ) {
+        let topmost = self.term.topmost_line().0;
+        let bottommost = self.term.bottommost_line().0;
+        let start = first.max(topmost);
+        let end = last_exclusive.min(bottommost.saturating_add(1));
+        if start >= end {
+            return;
+        }
+        let last_col = Column(self.term.columns() - 1);
+        let log_snapshots = self.logical_line_snapshots;
+        let alternate = self.alternate_screen();
+        let state = if alternate {
+            &mut self.alternate_lines
+        } else {
+            &mut self.primary_lines
+        };
+        let next_revision = &mut self.next_line_revision;
+        let origin = state.logical_origin;
+        let first_logical = i64::from(start).saturating_add(origin);
+        if state
+            .flood_metadata
+            .back()
+            .is_some_and(|(line, _)| *line >= first_logical)
+        {
+            // A range that overlaps or precedes the lane must be folded before
+            // stamping. This keeps the lane sorted and prevents an older lane
+            // entry from shadowing a newer tree update.
+            state.drain_flood_metadata();
+        }
+        let grid = self.term.grid();
+        for line_index in start..end {
+            let line = Line(line_index);
+            let logical_line = i64::from(line_index).saturating_add(origin);
+            // Wrap flags drive line numbering and must keep up per row.
+            let wraps = grid[line][last_col].flags.contains(Flags::WRAPLINE);
+            state.line_numbers.update(logical_line, wraps);
+            // Append to the flood lane instead of probing the tree: every row of a
+            // flood chunk is a fresh logical line, so one insert per row was the
+            // single largest cost in `advance`.
+            let appends = state
+                .flood_metadata
+                .back()
+                .is_none_or(|(line, _)| *line < logical_line);
+            if appends {
+                state.flood_metadata.push_back((
+                    logical_line,
+                    LineMetadata {
+                        timestamp_ms: Some(now_ms),
+                        revision: Some(*next_revision),
+                        ..LineMetadata::default()
+                    },
+                ));
+                *next_revision = next_revision.saturating_add(1).max(1);
+            } else if let Some((_, metadata)) = state
+                .flood_metadata
+                .back_mut()
+                .filter(|(line, _)| *line == logical_line)
+            {
+                // The same line re-stamped inside one flood: keep its first
+                // timestamp, exactly like the tree path does.
+                if metadata.timestamp_ms.is_none() || metadata.cleared {
+                    metadata.cleared = false;
+                    metadata.timestamp_ms = Some(now_ms);
+                    metadata.revision = Some(*next_revision);
+                    *next_revision = next_revision.saturating_add(1).max(1);
+                }
+                metadata.inferred_input = false;
+                metadata.signature = None;
+            } else {
+                // Repeated or out-of-order line: keep the tree authoritative.
+                let metadata = state.metadata.entry(logical_line).or_default();
+                if metadata.timestamp_ms.is_none() || metadata.cleared {
+                    metadata.cleared = false;
+                    metadata.timestamp_ms = Some(now_ms);
+                    metadata.revision = Some(*next_revision);
+                    *next_revision = next_revision.saturating_add(1).max(1);
+                }
+                metadata.inferred_input = false;
+                // Dropped on purpose: the next reader hashes the row once, when
+                // its content has settled.
+                metadata.signature = None;
+            }
+            if let Some(pending) = state.inference.as_mut() {
+                pending.invalidate_line(logical_line);
+            }
+            if log_snapshots {
+                damaged_lines.push(line_index);
+            }
+        }
+    }
+
     fn stamp_line_signature(
         &mut self,
         line_index: i32,
@@ -2694,18 +3075,13 @@ impl TerminalCore {
         });
         let should_revise = self
             .active_line_state()
-            .metadata
-            .get(&logical_line)
+            .metadata_view(logical_line)
             .is_none_or(|metadata| {
                 metadata.signature != Some(signature)
                     || (!metadata.cleared && metadata.timestamp_ms.is_none())
             });
         let revision = should_revise.then(|| self.allocate_line_revision());
-        let metadata = self
-            .active_line_state_mut()
-            .metadata
-            .entry(logical_line)
-            .or_default();
+        let metadata = self.active_line_state_mut().metadata_entry(logical_line);
         if let Some(revision) = revision {
             metadata.cleared = false;
             metadata.timestamp_ms = Some(now_ms);
@@ -2843,8 +3219,8 @@ impl TerminalCore {
             self.primary_lines.command_blocks = Default::default();
             self.alternate_lines.command_blocks = Default::default();
             self.collapsed_commands.clear();
-            self.primary_lines.metadata.clear();
-            self.alternate_lines.metadata.clear();
+            self.primary_lines.clear_metadata();
+            self.alternate_lines.clear_metadata();
             self.primary_lines.line_numbers = Default::default();
             self.alternate_lines.line_numbers = Default::default();
             self.primary_lines.clear_line_origin = None;
@@ -2907,7 +3283,7 @@ impl TerminalCore {
             state.clear_line_origin = None;
             state.last_cursor_line = None;
             state.reflow_number_anchor = None;
-            state.metadata.clear();
+            state.clear_metadata();
             state.command_blocks = Default::default();
             state.inference = None;
             state.line_numbers = Default::default();
@@ -3030,7 +3406,7 @@ impl TerminalCore {
                 metadata.input_end_col = Some(point.column.0);
                 let state = self.active_line_state_mut();
                 if let Some(prompt) = state.pending_command_prompt.take() {
-                    state.metadata.entry(prompt).or_default().command_anchor = true;
+                    state.metadata_entry(prompt).command_anchor = true;
                 }
                 let start = self.active_line_state().active_input_start;
                 let end = if point.column.0 == 0 {
@@ -3052,7 +3428,7 @@ impl TerminalCore {
                 // prompt belonged to a completed command, rather than the next.
                 let state = self.active_line_state_mut();
                 if let Some(prompt) = state.pending_command_prompt.take() {
-                    state.metadata.entry(prompt).or_default().command_anchor = true;
+                    state.metadata_entry(prompt).command_anchor = true;
                 }
                 if let Some(start) = self.active_line_state().active_input_start {
                     let end = logical_line.saturating_sub(1);
@@ -3150,7 +3526,7 @@ impl TerminalCore {
         }
         let state = self.active_line_state_mut();
         for logical_line in start..=end {
-            state.metadata.entry(logical_line).or_default().shell_input = true;
+            state.metadata_entry(logical_line).shell_input = true;
         }
     }
 }
@@ -3240,17 +3616,18 @@ fn snapshot_window_from_term(
         let line = Line(row as i32 - window.display_offset as i32 - window.older_rows as i32);
         let line_in_grid = (line >= topmost && line <= bottommost).then_some(line);
         let metadata =
-            line_in_grid.and_then(|line| line_state.metadata.get(&line_state.logical_line(line)));
+            line_in_grid.and_then(|line| line_state.metadata_view(line_state.logical_line(line)));
         let signature = line_in_grid
             .map(|line| {
                 metadata
+                    .as_ref()
                     .and_then(|metadata| metadata.signature)
                     .unwrap_or_else(|| line_signature(term, line, cols))
             })
             .unwrap_or(0);
-        let timestamp_ms = metadata.and_then(|metadata| metadata.timestamp_ms);
-        let cleared = metadata.is_some_and(|metadata| metadata.cleared);
-        let command_mark = metadata.and_then(|metadata| metadata.command_mark);
+        let timestamp_ms = metadata.as_ref().and_then(|metadata| metadata.timestamp_ms);
+        let cleared = metadata.as_ref().is_some_and(|metadata| metadata.cleared);
+        let command_mark = metadata.as_ref().and_then(|metadata| metadata.command_mark);
         let line_id = line_in_grid.map(|line| TerminalLineId {
             epoch: line_state.epoch,
             logical_line: line_state.logical_line(line),
@@ -3260,7 +3637,9 @@ fn snapshot_window_from_term(
         let display_line_number =
             line_id.and_then(|id| line_state.line_numbers.number(id.logical_line));
         let shell_input = line_state.shell_input_kind(line_id.map(|id| id.logical_line));
-        let inferred_input = metadata.is_some_and(|metadata| metadata.inferred_input);
+        let inferred_input = metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.inferred_input);
         let shell_input_columns = shell_input.and_then(|kind| {
             if kind == ShellInputLineKind::Active
                 && !active_input_highlight_end
@@ -3270,16 +3649,19 @@ fn snapshot_window_from_term(
                 return None;
             }
             let start = metadata
+                .as_ref()
                 .and_then(|m| m.input_start_col)
                 .unwrap_or(0)
                 .min(cols);
             let end = metadata
+                .as_ref()
                 .and_then(|m| m.input_end_col)
                 .unwrap_or(cols)
                 .min(cols);
             Some((start, end.max(start)))
         });
         let revision = metadata
+            .as_ref()
             .and_then(|metadata| metadata.revision)
             .unwrap_or(signature);
         let wrapped = line_in_grid.is_some_and(|line| {
