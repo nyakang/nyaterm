@@ -76,7 +76,14 @@ impl NyaTermApp {
         &mut self,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        self.monitoring.render(self, cx)
+        self.monitoring.render(self, cx, false)
+    }
+
+    pub(in crate::features) fn monitoring_empty_workspace_state(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        self.monitoring.render(self, cx, true)
     }
 
     pub(in crate::features) fn monitoring_strip_tab(
