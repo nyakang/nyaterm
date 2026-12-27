@@ -353,6 +353,22 @@ fn overflow_items(
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn transfer_browser_header_search_active(
+        &self,
+        cx: &gpui::App,
+    ) -> bool {
+        let Some(snapshot) = self.transfer_panel.read(cx).snapshot() else {
+            return false;
+        };
+        let browser = &snapshot.browser;
+        browser
+            .toolbar_layout
+            .header_ordered(ActionSurface::FileBrowserToolbar.catalog())
+            .contains(&"search")
+            && (browser.search_expanded || !browser.search.is_empty())
+            && browser.search_field.is_some()
+    }
+
     pub(in crate::features) fn transfer_browser_header_actions(
         &mut self,
         cx: &mut Context<Self>,
@@ -424,18 +440,34 @@ impl NyaTermApp {
                 }));
             div()
                 .id(SharedString::from("transfer-browser-header-search-field"))
-                .w(px((chrome.panel_width - 124.).clamp(120., 180.)))
-                .h(px((chrome.metrics.panel_header_height() - 8.).max(24.)))
+                .size_full()
                 .min_w_0()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(chrome.palette.primary))
-                .bg(rgb(chrome.palette.surface))
                 .flex()
                 .items_center()
                 .child(input)
                 .into_any_element()
         });
+        if show_header_search {
+            return header_search_input.map(|input| {
+                div()
+                    .id(SharedString::from("transfer-browser-header-search-overlay"))
+                    .absolute()
+                    .top(px(3.))
+                    .bottom(px(3.))
+                    .left(px(8.))
+                    .right(px(8.))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(chrome.palette.primary))
+                    .bg(rgb(chrome.palette.surface))
+                    .shadow_lg()
+                    .occlude()
+                    .flex()
+                    .items_center()
+                    .child(input)
+                    .into_any_element()
+            });
+        }
         let overflow: Vec<_> = overflow_ids
             .into_iter()
             .filter_map(Action::from_id)
