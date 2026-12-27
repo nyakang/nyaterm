@@ -807,15 +807,32 @@ impl ScreenLineState {
     }
 
     /// Metadata for one logical line, resolving flood lane entries.
+    ///
+    /// Revisions are allocated monotonically, so when a line is present in both
+    /// stores the higher revision is the newer stamp and wins. Flood rows append
+    /// to the lane without probing the tree, so a stale tree entry for the same
+    /// logical line must never shadow the fresh lane entry.
     fn metadata_view(&self, logical_line: i64) -> Option<LineMetadata> {
-        if let Some(metadata) = self.metadata.get(&logical_line) {
-            return Some(metadata.clone());
-        }
-        let lane = &self.flood_metadata;
-        let index = lane
+        let tree = self.metadata.get(&logical_line);
+        let lane = self
+            .flood_metadata
             .binary_search_by_key(&logical_line, |(line, _)| *line)
-            .ok()?;
-        Some(lane[index].1.clone())
+            .ok()
+            .map(|index| &self.flood_metadata[index].1);
+        match (tree, lane) {
+            (Some(tree), Some(lane)) => {
+                let tree_revision = tree.revision.unwrap_or(0);
+                let lane_revision = lane.revision.unwrap_or(0);
+                Some(if lane_revision > tree_revision {
+                    lane.clone()
+                } else {
+                    tree.clone()
+                })
+            }
+            (Some(tree), None) => Some(tree.clone()),
+            (None, Some(lane)) => Some(lane.clone()),
+            (None, None) => None,
+        }
     }
 
     #[inline]
@@ -836,15 +853,22 @@ impl ScreenLineState {
     /// Mutable metadata for one logical line, promoting a flood lane entry into
     /// the tree so later readers keep the values it already carried.
     fn metadata_entry(&mut self, logical_line: i64) -> &mut LineMetadata {
-        let promoted = if self.metadata.contains_key(&logical_line) {
-            None
-        } else {
-            self.flood_metadata
+        if self.metadata.contains_key(&logical_line) {
+            // Drop the lane duplicate so the tree stays the single authority.
+            if let Ok(index) = self
+                .flood_metadata
                 .binary_search_by_key(&logical_line, |(line, _)| *line)
-                .ok()
-                .and_then(|index| self.flood_metadata.remove(index))
-                .map(|(_, metadata)| metadata)
-        };
+            {
+                self.flood_metadata.remove(index);
+            }
+            return self.metadata.entry(logical_line).or_default();
+        }
+        let promoted = self
+            .flood_metadata
+            .binary_search_by_key(&logical_line, |(line, _)| *line)
+            .ok()
+            .and_then(|index| self.flood_metadata.remove(index))
+            .map(|(_, metadata)| metadata);
         match promoted {
             Some(metadata) => self
                 .metadata
