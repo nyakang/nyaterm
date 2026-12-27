@@ -216,7 +216,14 @@ pub(crate) fn write_plain_ascii<T: EventListener>(term: &mut Term<T>, run: &[u8]
     }
 
     let columns = term.columns();
+    let last_column = columns.saturating_sub(1);
+    // The template is per-cursor state, so a run shares one clone per cell
+    // only for its colours; the hyperlink payload is shared by reference.
     let template = term.grid().cursor.template.clone();
+    let fg = template.fg;
+    let bg = template.bg;
+    let flags = template.flags;
+    let hyperlink = template.extra.clone();
     let mut consumed = 0;
     while consumed < run.len() {
         // A pending wrap is the parser's call to make: it also flags the line
@@ -226,44 +233,46 @@ pub(crate) fn write_plain_ascii<T: EventListener>(term: &mut Term<T>, run: &[u8]
             return consumed;
         }
         let line = term.grid().cursor.point.line;
-        let column = term.grid().cursor.point.column.0.min(columns - 1);
+        let column = term.grid().cursor.point.column.0.min(last_column);
         let take = (columns - column).min(run.len() - consumed);
         let range = Column(column)..Column(column + take);
-        if term.grid()[line][range.clone()]
-            .iter()
-            .any(|cell| cell.flags.intersects(WIDE_CELL_FLAGS))
-        {
-            return consumed;
-        }
 
-        // The template is per-cursor state, so a run shares one clone per cell
-        // only for its colours; the hyperlink payload is shared by reference.
-        let fg = template.fg;
-        let bg = template.bg;
-        let flags = template.flags;
-        let plain_extra = template.extra.is_none();
+        // The wide-cell check is fused into the copy: a cell that already holds
+        // a wide glyph stops the run, and the parser clears the pair. Checking
+        // it here instead of in a pass of its own keeps the run to one sweep
+        // over the destination cells.
+        let mut written = 0;
         for (cell, &byte) in term.grid_mut()[line][range]
             .iter_mut()
             .zip(&run[consumed..])
         {
+            if cell.flags.intersects(WIDE_CELL_FLAGS) {
+                break;
+            }
             cell.c = char::from(byte);
             cell.fg = fg;
             cell.bg = bg;
             cell.flags = flags;
-            if !plain_extra {
-                cell.extra.clone_from(&template.extra);
+            match &hyperlink {
+                Some(link) => cell.extra = Some(link.clone()),
+                None => cell.extra = None,
             }
+            written += 1;
+        }
+        if written == 0 {
+            return consumed;
         }
 
-        consumed += take;
+        consumed += written;
         let cursor = &mut term.grid_mut().cursor;
-        if column + take < columns {
-            cursor.point.column = Column(column + take);
+        let next = column + written;
+        if next < columns {
+            cursor.point.column = Column(next);
             cursor.input_needs_wrap = false;
         } else {
             // The parser leaves the cursor on the filled cell and defers the
             // move to the next write, so mirror that.
-            cursor.point.column = Column(columns - 1);
+            cursor.point.column = Column(last_column);
             cursor.input_needs_wrap = true;
         }
     }
