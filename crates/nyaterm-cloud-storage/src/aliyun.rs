@@ -470,7 +470,7 @@ impl CloudSyncRemote for NativeAliyunDriveRemote {
         let status = response.status();
         let _retry_after_seconds = super::helpers::retry_after_seconds(response.headers());
         if status.is_success() {
-            return response.bytes_counted().map(|bytes| Some(bytes.to_vec()));
+            return response.bytes_counted().map(Some);
         }
         let _body = response.text_counted().unwrap_or_default();
         Err(super::helpers::http_failure(

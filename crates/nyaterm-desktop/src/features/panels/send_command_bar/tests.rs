@@ -354,6 +354,9 @@ fn command_send_target_picker_keeps_multiselect_open_and_restores_keyboard_focus
                 _ = window.draw(cx);
             });
             let action = cx.debug_bounds(selector).unwrap();
+            cx.simulate_mouse_move(action.center(), None, Modifiers::default());
+            cx.run_until_parked_with_frame();
+            let action = cx.debug_bounds(selector).unwrap();
             cx.simulate_click(action.center(), Modifiers::default());
             app.read_with(cx, |app, _| {
                 let SendCommandTarget::Sessions(selection) = app.send_command.target() else {

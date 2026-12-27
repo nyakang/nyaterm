@@ -44,7 +44,7 @@ impl NyaTermApp {
                 .select_browser_entry(visible[index].identity_key());
             let parent_count = usize::from(
                 !nyaterm_files::file_browser::navigation::browser_path_is_root(
-                    &self.transfer.browser_view().path,
+                    self.transfer.browser_view().path,
                 ),
             );
             self.transfer.scroll_browser_to_item(index + parent_count);

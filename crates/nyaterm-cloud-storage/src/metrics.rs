@@ -128,6 +128,14 @@ pub(super) trait CountedResponse {
 
 impl CountedResponse for zed_reqwest::blocking::Response {
     fn bytes_counted(mut self) -> Result<Vec<u8>, CloudSyncError> {
+        if self
+            .content_length()
+            .is_some_and(|length| length > crate::MAX_CLOUD_RESPONSE_BYTES as u64)
+        {
+            return Err(CloudSyncError::Remote(
+                "cloud response body exceeds the size limit".into(),
+            ));
+        }
         let mut body = Vec::new();
         let mut buffer = [0; 8_192];
         loop {
@@ -140,6 +148,7 @@ impl CountedResponse for zed_reqwest::blocking::Response {
             if count == 0 {
                 break;
             }
+            ensure_response_body_capacity(body.len(), count)?;
             record(|stats| stats.downloaded_bytes += count as u64);
             body.extend_from_slice(&buffer[..count]);
         }
@@ -155,9 +164,18 @@ impl CountedResponse for zed_reqwest::blocking::Response {
     }
 }
 
+fn ensure_response_body_capacity(current: usize, incoming: usize) -> Result<(), CloudSyncError> {
+    if current.saturating_add(incoming) > crate::MAX_CLOUD_RESPONSE_BYTES {
+        return Err(CloudSyncError::Remote(
+            "cloud response body exceeds the size limit".into(),
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CountedRequest, CountedResponse};
+    use super::{CountedRequest, CountedResponse, ensure_response_body_capacity};
     use crate::NativeWebdavRemote;
     use nyaterm_core::{CloudSyncRemote, WebdavSyncSettings};
     use std::io::{Read, Write};
@@ -210,6 +228,13 @@ mod tests {
             });
         });
         assert_eq!(task.lock().unwrap().requests, 3);
+    }
+
+    #[test]
+    fn cloud_response_body_capacity_is_bounded() {
+        assert!(ensure_response_body_capacity(crate::MAX_CLOUD_RESPONSE_BYTES, 0).is_ok());
+        assert!(ensure_response_body_capacity(crate::MAX_CLOUD_RESPONSE_BYTES, 1).is_err());
+        assert!(ensure_response_body_capacity(0, crate::MAX_CLOUD_RESPONSE_BYTES).is_ok());
     }
 
     #[test]

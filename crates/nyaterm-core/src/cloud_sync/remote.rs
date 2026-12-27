@@ -1,7 +1,9 @@
-use std::io::Write;
+use std::io::{Read as _, Write};
 use std::path::{Component, Path, PathBuf};
 
 use super::{CloudSyncError, CloudSyncRemote, SYNC_SNAPSHOTS_DIR};
+
+const MAX_LOCAL_REMOTE_LIST_ENTRIES: usize = 16 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct LocalDirectoryRemote {
@@ -60,7 +62,8 @@ impl CloudSyncRemote for LocalDirectoryRemote {
             match std::fs::hard_link(&temporary, &destination) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if std::fs::read(&destination)? != bytes {
+                    let existing = read_file_bounded(&destination, bytes.len())?;
+                    if existing != bytes {
                         return Err(std::io::Error::new(
                             std::io::ErrorKind::AlreadyExists,
                             "immutable sync object differs",
@@ -109,6 +112,11 @@ impl CloudSyncRemote for LocalDirectoryRemote {
                     .file_name()
                     .into_string()
                     .map_err(|_| CloudSyncError::Remote("Invalid V4 object filename".into()))?;
+                if files.len() >= MAX_LOCAL_REMOTE_LIST_ENTRIES {
+                    return Err(CloudSyncError::Remote(
+                        "too many local cloud sync objects".into(),
+                    ));
+                }
                 files.push(remote_path(path, &name));
             }
         }
@@ -128,10 +136,13 @@ impl CloudSyncRemote for LocalDirectoryRemote {
 
     fn read_if_exists(&self, path: &str) -> Result<Option<Vec<u8>>, CloudSyncError> {
         let path = self.path_for(path)?;
-        if !path.exists() {
-            return Ok(None);
+        match std::fs::metadata(&path) {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => return Ok(None),
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(CloudSyncError::ReadFile { path, source }),
         }
-        std::fs::read(&path)
+        read_file_bounded(&path, super::MAX_REMOTE_SYNC_OBJECT_BYTES)
             .map(Some)
             .map_err(|source| CloudSyncError::ReadFile { path, source })
     }
@@ -162,22 +173,53 @@ impl CloudSyncRemote for LocalDirectoryRemote {
             return Ok(Vec::new());
         }
         let prefix = path.trim().trim_matches('/');
-        std::fs::read_dir(&directory)
-            .map_err(|source| CloudSyncError::ReadFile {
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(&directory).map_err(|source| CloudSyncError::ReadFile {
+            path: directory.clone(),
+            source,
+        })? {
+            let entry = entry.map_err(|source| CloudSyncError::ReadFile {
                 path: directory.clone(),
                 source,
-            })?
-            .filter_map(Result::ok)
-            .filter_map(|entry| {
-                entry
-                    .file_type()
-                    .ok()
-                    .filter(|kind| kind.is_file())
-                    .map(|_| entry.file_name().to_string_lossy().into_owned())
-            })
-            .map(|name| Ok(remote_path(prefix, &name)))
-            .collect()
+            })?;
+            if !entry
+                .file_type()
+                .map_err(|source| CloudSyncError::ReadFile {
+                    path: entry.path(),
+                    source,
+                })?
+                .is_file()
+            {
+                continue;
+            }
+            if files.len() >= MAX_LOCAL_REMOTE_LIST_ENTRIES {
+                return Err(CloudSyncError::Remote(
+                    "too many local cloud sync objects".into(),
+                ));
+            }
+            files.push(remote_path(prefix, &entry.file_name().to_string_lossy()));
+        }
+        Ok(files)
     }
+}
+
+fn read_file_bounded(path: &Path, max_bytes: usize) -> std::io::Result<Vec<u8>> {
+    let file = std::fs::File::open(path)?;
+    if file.metadata()?.len() > max_bytes as u64 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "remote sync object exceeds the size limit",
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(max_bytes as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "remote sync object exceeds the size limit",
+        ));
+    }
+    Ok(bytes)
 }
 
 pub fn remote_path(base_root: &str, child: &str) -> String {
@@ -231,5 +273,19 @@ mod tests {
         assert!(remote.write_sync_file(&path, b"different").is_err());
         assert_eq!(remote.read_if_exists(&path).unwrap().unwrap(), b"complete");
         assert_eq!(remote.list_sync_files(prefix).unwrap(), vec![path]);
+    }
+
+    #[test]
+    fn local_remote_rejects_oversized_objects_before_reading_them() {
+        let dir = TestTempDir::new("nyaterm-local-remote-size-limit");
+        let path = dir.path().join("sync/oversized.bin");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len((super::super::MAX_REMOTE_SYNC_OBJECT_BYTES + 1) as u64)
+            .unwrap();
+        let error = LocalDirectoryRemote::new(dir.path())
+            .read_if_exists("sync/oversized.bin")
+            .expect_err("oversized local object must fail closed");
+        assert!(matches!(error, crate::CloudSyncError::ReadFile { .. }));
     }
 }

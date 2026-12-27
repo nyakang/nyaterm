@@ -1639,12 +1639,42 @@ mod tests {
     /// another test claiming the port or a fork inheriting a live listener.
     #[test]
     fn finished_cloud_sync_connection_test_reflushes_the_panel_snapshot() {
-        assert_failed_cloud_sync_test_reflushes_snapshot("en");
+        run_cloud_sync_locale_fixture(
+            "finished_cloud_sync_connection_test_reflushes_the_panel_snapshot",
+            "en",
+        );
     }
 
     #[test]
     fn finished_cloud_sync_connection_test_reflushes_the_chinese_panel_snapshot() {
-        assert_failed_cloud_sync_test_reflushes_snapshot("zh-CN");
+        run_cloud_sync_locale_fixture(
+            "finished_cloud_sync_connection_test_reflushes_the_chinese_panel_snapshot",
+            "zh-CN",
+        );
+    }
+
+    fn run_cloud_sync_locale_fixture(test_name: &str, locale: &str) {
+        // The locale is process-wide. Switching it between a pointer press and
+        // release in a parallel UI test changes measured row positions, so run
+        // each locale-specific fixture in a child test process.
+        let child_var = format!("NYATERM_CLOUD_SYNC_PANEL_TEST_{}", locale.replace('-', "_"));
+        if std::env::var_os(&child_var).is_none() {
+            let (_, module) = module_path!().split_once("::").unwrap();
+            let test = format!("{module}::{test_name}");
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &test, "--nocapture"])
+                .env(&child_var, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("running 1 test"),
+                "{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        assert_failed_cloud_sync_test_reflushes_snapshot(locale);
     }
 
     fn assert_failed_cloud_sync_test_reflushes_snapshot(language: &str) {
@@ -1694,8 +1724,7 @@ mod tests {
         });
 
         cx.update_entity(&app, |app, cx| {
-            // Match a parallel fixture changing the global locale without
-            // making this app's settings draft dirty and blocking the test.
+            // Keep the draft clean so the connection test can start.
             nyaterm_i18n::apply_locale(language);
             app.run_provider_cloud_sync_test(cx);
         });
