@@ -1215,6 +1215,9 @@ impl NyaTermApp {
                 can_browse.then(|| {
                     let palette = self.theme_palette();
                     let browser_actions = self.transfer_browser_header_actions(cx);
+                    if self.transfer_browser_header_search_active(cx) {
+                        return browser_actions.unwrap_or_else(|| div().into_any_element());
+                    }
                     let sudo = self.session.active_id().and_then(|session| {
                         let status = self.file_sudo_status(session);
                         (self.file_sudo_available(session) || status.is_sudo()).then(|| {

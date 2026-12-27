@@ -591,6 +591,7 @@ fn panel_header_shell(
 ) -> gpui::Div {
     // Keep controls in flow; narrow panels may need another row for actions.
     div()
+        .relative()
         .min_h(px(metrics.panel_header_height()))
         .flex_none()
         .flex()
