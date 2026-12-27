@@ -131,8 +131,7 @@ fn rdp_fixture(app: &Entity<NyaTermApp>, cx: &mut VisualTestContext, layout: Bas
         metadata.launch_config = SessionLaunchConfig::Rdp(rdp_config().into());
         metadata.ssh_config = None;
         metadata.disconnected = true;
-        app.session
-            .register_session_metadata("target".into(), metadata);
+        app.session.register_session_metadata("target", metadata);
         app.remote_desktop.insert_disconnected("target".into());
         app.set_workspace_layout_mode(layout, cx);
         app.close_tab_actions(cx);

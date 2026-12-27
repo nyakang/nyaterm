@@ -85,12 +85,12 @@ impl NyaTermApp {
         context.capabilities.host = host;
         context.capabilities.accelerators = host && !(local && cfg!(windows));
         context.capabilities.host_available = host && !metadata.disconnected && !pending;
-        if matches!(metadata.launch_config, SessionLaunchConfig::Rdp(_)) {
-            if let Some(actions) = self.rdp_session_actions(id, pending) {
-                context.fullscreen_active = actions.fullscreen_active;
-                context.capabilities.fullscreen = actions.fullscreen;
-                context.capabilities.refit = actions.refit;
-            }
+        if matches!(metadata.launch_config, SessionLaunchConfig::Rdp(_))
+            && let Some(actions) = self.rdp_session_actions(id, pending)
+        {
+            context.fullscreen_active = actions.fullscreen_active;
+            context.capabilities.fullscreen = actions.fullscreen;
+            context.capabilities.refit = actions.refit;
         }
         context
     }
