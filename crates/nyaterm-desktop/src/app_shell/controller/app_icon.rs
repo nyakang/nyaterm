@@ -61,6 +61,15 @@ impl DesktopController {
 
     // Process state contains committed settings only, including during a live theme preview.
     pub(super) fn refresh_icon(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        {
+            // The Dock reads the bundle's `icon.icns` while NyaTerm is stopped.
+            // AppKit would replace it with a generated image while running,
+            // leaving two visibly different Dock icons across process states.
+            // Keep macOS on the bundle artwork so both states stay identical.
+            let _ = cx;
+            return;
+        }
         let Some(state) = &self.process_state else {
             return;
         };
