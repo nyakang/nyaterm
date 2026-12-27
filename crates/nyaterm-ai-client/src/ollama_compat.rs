@@ -16,6 +16,8 @@ use super::{
     error::{http_error, status_error},
 };
 
+const MAX_OLLAMA_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
 pub(super) async fn complete(
     session: &Arc<AiProviderSession>,
     request: &AiChatRequest,
@@ -135,7 +137,9 @@ pub(super) async fn complete(
         metadata: Default::default(),
     };
     if tx.is_none() {
-        let raw: Value = response.json().await.map_err(http_error)?;
+        let body = read_bounded_response(response).await?;
+        let raw: Value =
+            serde_json::from_slice(&body).map_err(|_| AiProviderError::new(Kind::Protocol))?;
         if !process_line(&mut completion, raw, None).await? {
             return Err(AiProviderError::new(Kind::Protocol));
         }
@@ -168,6 +172,25 @@ pub(super) async fn complete(
         }
     }
     Err(AiProviderError::new(Kind::StreamInterrupted))
+}
+
+async fn read_bounded_response(response: reqwest::Response) -> Result<Vec<u8>, AiProviderError> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_OLLAMA_RESPONSE_BYTES as u64)
+    {
+        return Err(AiProviderError::new(Kind::Protocol));
+    }
+    let mut stream = response.bytes_stream();
+    let mut body = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(http_error)?;
+        if body.len().saturating_add(chunk.len()) > MAX_OLLAMA_RESPONSE_BYTES {
+            return Err(AiProviderError::new(Kind::Protocol));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 async fn process_line(

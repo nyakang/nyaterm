@@ -4,6 +4,7 @@ use gpui::{Context, KeyDownEvent, PathPromptOptions, SharedString, Window};
 use nyaterm_core::KeywordHighlightRule;
 use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_store::StoreDomain;
+use std::io::Read as _;
 
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};
 use crate::models::{KeywordHighlightEditorField, KeywordHighlightPathPromptResult};
@@ -549,20 +550,27 @@ fn normalize_keyword_highlight_color(value: &str) -> String {
 }
 
 fn read_keyword_highlight_import_text(path: &std::path::Path) -> Result<String, String> {
-    let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
-    if metadata.len() > MAX_KEYWORD_HIGHLIGHT_IMPORT_BYTES {
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_KEYWORD_HIGHLIGHT_IMPORT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MAX_KEYWORD_HIGHLIGHT_IMPORT_BYTES {
         return Err(format!(
             "import file is too large to import ({} bytes > {} bytes)",
-            metadata.len(),
+            bytes.len(),
             MAX_KEYWORD_HIGHLIGHT_IMPORT_BYTES
         ));
     }
-    std::fs::read_to_string(path).map_err(|error| error.to_string())
+    String::from_utf8(bytes).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_keyword_highlight_color, parse_keyword_highlight_text_input_id};
+    use super::{
+        MAX_KEYWORD_HIGHLIGHT_IMPORT_BYTES, normalize_keyword_highlight_color,
+        parse_keyword_highlight_text_input_id, read_keyword_highlight_import_text,
+    };
     use crate::models::KeywordHighlightEditorField;
 
     #[test]
@@ -584,5 +592,17 @@ mod tests {
     fn normalizes_progressive_keyword_highlight_colors() {
         assert_eq!(normalize_keyword_highlight_color("A2-c4_FF9"), "#a2c4ff");
         assert_eq!(normalize_keyword_highlight_color(""), "#");
+    }
+
+    #[test]
+    fn keyword_highlight_import_rejects_a_file_that_grows_after_open() {
+        let temp = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(
+            temp.path(),
+            vec![b'x'; MAX_KEYWORD_HIGHLIGHT_IMPORT_BYTES as usize + 1],
+        )
+        .unwrap();
+        let error = read_keyword_highlight_import_text(temp.path()).unwrap_err();
+        assert!(error.contains("too large"));
     }
 }

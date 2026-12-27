@@ -10,6 +10,7 @@ use nyaterm_core::ai::harness::{AgentRunStatus, AgentTaskStatus};
 use super::execution::AiExecutionGroup;
 use super::view::TranscriptView;
 use crate::messages::show_activity_step;
+use crate::messages::text_preview;
 use crate::presentation::{AiAgentStepKind, AiCommandPhase};
 use nyaterm_core::ai::AiAgentStepStatus;
 
@@ -103,7 +104,7 @@ impl AiActivitySummary {
                 .tasks
                 .iter()
                 .map(|task| AiActivityItem {
-                    label: task.description.clone(),
+                    label: text_preview(&task.description, 1, 120),
                     state: AiActivityItemState::from_task_status(task.status),
                 })
                 .collect(),
@@ -136,7 +137,7 @@ impl AiActivitySummary {
                 label: if card.title.trim().is_empty() {
                     first_line(&card.command)
                 } else {
-                    card.title.trim().to_string()
+                    text_preview(card.title.trim(), 1, 120)
                 },
                 state: AiActivityItemState::from_command_phase(snapshot.command_phase(card)),
             })
@@ -158,7 +159,7 @@ impl AiActivitySummary {
                     label: if step.title.trim().is_empty() {
                         step.command.as_deref().map(first_line).unwrap_or_default()
                     } else {
-                        step.title.trim().to_string()
+                        text_preview(step.title.trim(), 1, 120)
                     },
                     state: AiActivityItemState::from_step_status(step.status),
                 }),
@@ -213,11 +214,14 @@ impl AiActivitySummary {
 }
 
 fn first_line(text: &str) -> String {
-    text.lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or_default()
-        .to_string()
+    text_preview(
+        text.lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or_default(),
+        1,
+        120,
+    )
 }
 
 #[cfg(test)]

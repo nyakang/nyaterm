@@ -8,6 +8,12 @@ pub(crate) struct TerminalCommandBlockState {
     pub collapsed: BTreeSet<CommandBlockId>,
     /// Session-local annotations keyed by the stable command-block identity.
     notes: BTreeMap<CommandBlockId, String>,
+    /// Absolute row anchors for command blocks observed outside the current
+    /// viewport. Notes remain searchable after the user scrolls away from the
+    /// block, while the current snapshot still provides the freshest anchor.
+    /// `retain` drops unannotated anchors on every frame, so this index is
+    /// bounded by the user's retained notes and folds instead of terminal
+    /// history churn.
     known_starts: BTreeMap<CommandBlockId, usize>,
     /// Validation tags for requested folds, owned by this presentation state.
     collapsed_revisions: BTreeMap<CommandBlockId, u64>,
@@ -181,17 +187,41 @@ mod tests {
         assert!(state.apply(CommandBlockAction::Toggle(id), &snapshot.command_blocks, 2));
         state.expand_all();
         screen.resize(6, 8);
-        state.retain(&screen.snapshot().command_blocks);
+        let resized = screen.snapshot();
+        state.observe_snapshot(&resized);
+        state.retain(&resized.command_blocks);
         assert_eq!(state.note(id), Some("release check"));
-        assert_eq!(
-            state.known_start(id),
-            Some(snapshot.command_blocks[0].rows.start)
-        );
+        assert_eq!(state.matching_notes(&pattern).next(), Some(id));
         state.set_note(id, "   ");
         assert!(state.note(id).is_none());
-        state.set_note(id, "another note");
+        state.set_note(id, "another release");
         state.retain(&[]);
-        assert_eq!(state.note(id), Some("another note"));
+        assert_eq!(state.note(id), Some("another release"));
+        assert_eq!(state.matching_notes(&pattern).next(), None);
+    }
+
+    #[test]
+    fn notes_remain_searchable_after_their_block_leaves_the_viewport() {
+        let mut screen = TerminalScreen::new(20, 5);
+        screen.advance(
+            b"$ \x1b]133;B\x07old\r\n\x1b]133;C\x07old output\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ ",
+        );
+        let first = screen.snapshot();
+        let id = first.command_blocks[0].id;
+        let mut state = TerminalCommandBlockState::default();
+        state.observe_snapshot(&first);
+        state.set_note(id, "keep me");
+        screen.advance(b"\r\n");
+        screen.advance(&b"history\r\n".repeat(20));
+        screen.advance(b"$ ");
+        let current = screen.viewport_snapshot(0);
+        state.observe_snapshot(&current);
+        // Retaining the current frame must keep note anchors even when the
+        // command block is no longer present in that frame.
+        state.retain(&[]);
+        let pattern = regex::Regex::new("keep").unwrap();
+        assert_eq!(state.matching_notes(&pattern).collect::<Vec<_>>(), vec![id]);
+        assert!(state.known_start(id).is_some());
     }
 
     #[test]

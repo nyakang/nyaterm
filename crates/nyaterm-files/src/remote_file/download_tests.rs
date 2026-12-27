@@ -98,8 +98,24 @@ async fn shell_downloads_follow_regular_links_bound_growing_files_and_preserve_f
             assert_eq!(sample.size, 16);
             for path in ["live/cert.pem", "absolute", "-chain 'cert"] {
                 let target = local.path().join("cert.pem");
+                commands.lock().unwrap().clear();
                 service.download_file(path, &target).unwrap();
                 assert_eq!(std::fs::read(&target).unwrap(), b"test certificate");
+                let stat_count = commands
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|command| command.contains("stat "))
+                    .count();
+                assert_eq!(
+                    stat_count,
+                    if backend == RemoteFileBackendKind::ScpEnhanced {
+                        2
+                    } else {
+                        0
+                    },
+                    "single-file download should probe metadata once (plus one symlink follow)"
+                );
                 let progress = Arc::new(Mutex::new(0));
                 let observed = progress.clone();
                 service

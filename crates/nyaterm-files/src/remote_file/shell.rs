@@ -5,6 +5,11 @@ use russh::ChannelMsg;
 use std::time::Duration;
 
 const REMOTE_FILE_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+/// Shell-backed metadata and preview commands are expected to return small
+/// responses. Keep a hard cap even when a remote file changes after its
+/// metadata probe, so a command such as `cat` cannot grow the process without
+/// bound while the channel remains open.
+const REMOTE_FILE_COMMAND_OUTPUT_LIMIT: usize = 32 * 1024 * 1024;
 
 /// The server refused the exec request for this channel.
 #[derive(Debug, thiserror::Error)]
@@ -224,6 +229,18 @@ async fn send_stdin_and_collect(
     let mut request_refused = false;
     loop {
         let message = channel.wait().await;
+        let incoming = match &message {
+            Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => data.len(),
+            _ => 0,
+        };
+        if stdout
+            .len()
+            .saturating_add(stderr.len())
+            .saturating_add(incoming)
+            > REMOTE_FILE_COMMAND_OUTPUT_LIMIT
+        {
+            anyhow::bail!("remote file command output exceeds the 32 MiB limit");
+        }
         let mut output = ShellOutput {
             stdout,
             stderr,

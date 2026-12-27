@@ -598,10 +598,15 @@ impl NyaTermApp {
             match run.runner.poll(now) {
                 RunAction::Arm { step, condition } => {
                     let token = format!("macro-{}-{step}", run.run_id);
-                    run.arm_started = Some(Instant::now());
-                    run.boundary = Some((token.clone(), step, condition));
-                    self.session
-                        .begin_terminal_execution_boundary(&run.session, &token);
+                    if self
+                        .session
+                        .begin_terminal_execution_boundary(&run.session, &token)
+                    {
+                        run.arm_started = Some(Instant::now());
+                        run.boundary = Some((token, step, condition));
+                    } else {
+                        run.runner.stop();
+                    }
                 }
                 RunAction::Send(step) => {
                     let prepared = match step {

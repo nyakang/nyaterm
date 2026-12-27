@@ -533,7 +533,7 @@ fn worker_loop(receiver: Arc<Mutex<mpsc::Receiver<QueuedJob>>>, shared: Arc<Sche
         if token.is_cancelled() {
             let _ = job.outcome_tx.send(JobOutcome::Cancelled);
             if let Some(on_outcome) = job.on_outcome {
-                on_outcome(JobOutcome::Cancelled);
+                invoke_outcome_callback(on_outcome, JobOutcome::Cancelled, &shared);
             }
             // Skipped work still owns resources. Its destructors must not kill
             // a worker and silently reduce the capacity of the shared queue.
@@ -561,8 +561,16 @@ fn worker_loop(receiver: Arc<Mutex<mpsc::Receiver<QueuedJob>>>, shared: Arc<Sche
         };
         let _ = outcome_tx.send(outcome);
         if let Some(on_outcome) = on_outcome {
-            on_outcome(outcome);
+            invoke_outcome_callback(on_outcome, outcome, &shared);
         }
+    }
+}
+
+fn invoke_outcome_callback(callback: OutcomeFn, outcome: JobOutcome, shared: &SchedulerShared) {
+    // Outcome callbacks are supplied by feature owners. A callback panic must not
+    // terminate a pool worker and silently reduce capacity for all later jobs.
+    if catch_unwind(AssertUnwindSafe(|| callback(outcome))).is_err() {
+        shared.panicked.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -648,6 +656,21 @@ mod tests {
         assert_eq!(after.wait(), JobOutcome::Completed);
         assert_eq!(scheduler.metrics().panicked, 1);
         scheduler.shutdown();
+    }
+
+    #[test]
+    fn panicking_outcome_callback_does_not_kill_workers() {
+        let scheduler = BlockingJobScheduler::with_limits(1, 2).expect("scheduler");
+        let first = scheduler
+            .submit_with_outcome("callback-panic", |_| {}, |_| panic!("callback panic"))
+            .expect("first job");
+        assert_eq!(first.wait(), JobOutcome::Completed);
+        let second = scheduler
+            .submit("after-callback-panic", |_| {})
+            .expect("worker remains available");
+        assert_eq!(second.wait(), JobOutcome::Completed);
+        scheduler.shutdown();
+        assert_eq!(scheduler.metrics().panicked, 1);
     }
 
     #[test]

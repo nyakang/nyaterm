@@ -135,6 +135,7 @@ pub(crate) fn style_nya_popup_menu(
     window: &Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
+    let menu_id = cx.entity().entity_id();
     let entry = (cx.entity().downgrade(), menu.focus_handle(cx));
     cx.default_global::<PopupFocusRegistry>()
         .0
@@ -142,11 +143,14 @@ pub(crate) fn style_nya_popup_menu(
             entries.retain(|(menu, _)| menu.upgrade().is_some());
             !entries.is_empty()
         });
-    cx.default_global::<PopupFocusRegistry>()
+    let entries = cx
+        .default_global::<PopupFocusRegistry>()
         .0
         .entry(window.window_handle().window_id())
-        .or_default()
-        .push(entry);
+        .or_default();
+    if !entries.iter().any(|(menu, _)| menu.entity_id() == menu_id) {
+        entries.push(entry);
+    }
     let metrics = crate::sizing::window_ui_metrics(window, cx);
     let (min_width, max_width) = resolved_menu_widths_for_metrics(min_width, max_width, metrics);
     menu.appearance(nya_popup_menu_appearance(metrics))
@@ -1374,14 +1378,24 @@ mod tests {
 
     #[gpui::test]
     fn popup_query_releases_dismissed_and_destroyed_menus(cx: &mut TestAppContext) {
-        use super::{nya_popup_is_active, style_nya_popup_menu};
+        use super::{PopupFocusRegistry, nya_popup_is_active, style_nya_popup_menu};
         use gpui::Focusable as _;
         use gpui_kit::component::menu::PopupMenu;
         cx.update(gpui_kit::init);
         let cx = &mut cx.add_empty_window();
         let weak = cx.update(|window, cx| {
             let menu = PopupMenu::build(window, cx, |menu, window, cx| {
-                style_nya_popup_menu(menu, None, None, window, cx)
+                let menu = style_nya_popup_menu(menu, None, None, window, cx);
+                let menu = style_nya_popup_menu(menu, None, None, window, cx);
+                assert_eq!(
+                    cx.default_global::<PopupFocusRegistry>()
+                        .0
+                        .get(&window.window_handle().window_id())
+                        .map_or(0, Vec::len),
+                    1,
+                    "re-rendering a popup must not duplicate focus registry entries"
+                );
+                menu
             });
             let focus = menu.read(cx).focus_handle(cx);
             window.focus(&focus, cx);
