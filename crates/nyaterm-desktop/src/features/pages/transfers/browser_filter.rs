@@ -42,7 +42,10 @@ impl NyaTermApp {
             self.transfer.browser_view().entries.len(),
         );
         self.transfer.set_browser_status(status);
-        cx.notify();
+        // Search input changes update the transfer panel snapshot. The input
+        // entity repaints itself, so notifying the whole app here would rebuild
+        // the side-panel title bar for every character typed.
+        self.defer_transfer_panel_snapshot_flush(cx);
     }
 
     pub(in crate::features::pages::transfers) fn focus_transfer_browser_search(
@@ -71,6 +74,7 @@ impl NyaTermApp {
             self.transfer.browser_view().entries.len(),
         );
         self.transfer.set_browser_status(status);
+        self.defer_transfer_panel_snapshot_flush(cx);
         cx.notify();
     }
 
@@ -79,7 +83,8 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.transfer.browser_view().search.is_empty() {
+        let close = self.transfer.browser_view().search.is_empty();
+        if close {
             self.transfer.close_browser_search();
             self.forget_text_inputs("transfer.browser.search");
             self.transfer.set_browser_status("file search closed");
@@ -89,7 +94,10 @@ impl NyaTermApp {
             self.reset_text_input("transfer.browser.search", "", cx);
             self.transfer.set_browser_status("file search cleared");
         }
-        cx.notify();
+        self.defer_transfer_panel_snapshot_flush(cx);
+        if close {
+            cx.notify();
+        }
     }
 }
 
