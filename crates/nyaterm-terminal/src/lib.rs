@@ -971,6 +971,13 @@ pub struct TerminalCore {
     sidecar: NyaTermSidecar,
     /// Parser position mirrored for the plain-text bulk write path.
     plain_stream: plain_text::PlainTextStream,
+    /// Whether any cell of either grid may hold a wide glyph.
+    ///
+    /// The bulk path draws whole runs of ASCII without the per-cell wide-glyph
+    /// check, which is only safe while no wide glyph exists anywhere: set once
+    /// the parser is handed non-ASCII bytes, and never cleared (a stale `true`
+    /// only costs the check, never correctness).
+    grid_may_hold_wide_cells: bool,
     /// Set by a resize so the next stamp pass does not treat reflow as a flood.
     suppress_flood_stamp: bool,
     pending_effects: TerminalEffects,
@@ -1170,6 +1177,7 @@ impl TerminalCore {
             proxy,
             sidecar: NyaTermSidecar::default(),
             plain_stream: plain_text::PlainTextStream::default(),
+            grid_may_hold_wide_cells: false,
             suppress_flood_stamp: false,
             pending_effects: TerminalEffects::default(),
             primary_lines,
@@ -2124,7 +2132,11 @@ impl TerminalCore {
                 let plain = plain_text::plain_run_len(rest);
                 if plain >= PLAIN_RUN_MIN_BYTES {
                     let body = plain - 1;
-                    let consumed = plain_text::write_plain_ascii(&mut self.term, &rest[..body]);
+                    let consumed = plain_text::write_plain_ascii(
+                        &mut self.term,
+                        &rest[..body],
+                        !self.grid_may_hold_wide_cells,
+                    );
                     if consumed > 0 {
                         // Only printable bytes were drawn, so the parser
                         // position is unchanged.
@@ -2165,7 +2177,13 @@ impl TerminalCore {
                 end = 1;
             }
             self.plain_stream = probe;
-            self.parser.advance(&mut self.term, &rest[..end]);
+            let segment = &rest[..end];
+            if !self.grid_may_hold_wide_cells && segment.iter().any(|byte| *byte >= 0x80) {
+                // Only the parser can put a wide glyph in a cell (the bulk path
+                // draws ASCII), so non-ASCII input retires the unfused copy.
+                self.grid_may_hold_wide_cells = true;
+            }
+            self.parser.advance(&mut self.term, segment);
             index += end;
         }
     }

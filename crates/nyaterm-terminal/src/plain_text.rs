@@ -207,7 +207,15 @@ pub(crate) fn plain_run_len(bytes: &[u8]) -> usize {
 /// terminal state needs the parser's own bookkeeping, or a wide glyph is in the
 /// way. A short count leaves the remainder to the parser as well, which is how
 /// the caller stays in charge of ordering.
-pub(crate) fn write_plain_ascii<T: EventListener>(term: &mut Term<T>, run: &[u8]) -> usize {
+///
+/// `no_wide_cells` tells the copy that no cell of the grid can hold a wide
+/// glyph, which retires the per-cell guard; the caller only passes it while the
+/// grid is known to be ASCII-only.
+pub(crate) fn write_plain_ascii<T: EventListener>(
+    term: &mut Term<T>,
+    run: &[u8],
+    no_wide_cells: bool,
+) -> usize {
     if run.is_empty() || term.mode().contains(TermMode::INSERT) {
         return 0;
     }
@@ -242,22 +250,41 @@ pub(crate) fn write_plain_ascii<T: EventListener>(term: &mut Term<T>, run: &[u8]
         // it here instead of in a pass of its own keeps the run to one sweep
         // over the destination cells.
         let mut written = 0;
-        for (cell, &byte) in term.grid_mut()[line][range]
-            .iter_mut()
-            .zip(&run[consumed..])
-        {
-            if cell.flags.intersects(WIDE_CELL_FLAGS) {
-                break;
+        if no_wide_cells {
+            // Grid holds ASCII only, so no cell can be a wide glyph: the run
+            // copy needs no per-cell guard at all.
+            for (cell, &byte) in term.grid_mut()[line][range]
+                .iter_mut()
+                .zip(&run[consumed..])
+            {
+                cell.c = char::from(byte);
+                cell.fg = fg;
+                cell.bg = bg;
+                cell.flags = flags;
+                match &hyperlink {
+                    Some(link) => cell.extra = Some(link.clone()),
+                    None => cell.extra = None,
+                }
+                written += 1;
             }
-            cell.c = char::from(byte);
-            cell.fg = fg;
-            cell.bg = bg;
-            cell.flags = flags;
-            match &hyperlink {
-                Some(link) => cell.extra = Some(link.clone()),
-                None => cell.extra = None,
+        } else {
+            for (cell, &byte) in term.grid_mut()[line][range]
+                .iter_mut()
+                .zip(&run[consumed..])
+            {
+                if cell.flags.intersects(WIDE_CELL_FLAGS) {
+                    break;
+                }
+                cell.c = char::from(byte);
+                cell.fg = fg;
+                cell.bg = bg;
+                cell.flags = flags;
+                match &hyperlink {
+                    Some(link) => cell.extra = Some(link.clone()),
+                    None => cell.extra = None,
+                }
+                written += 1;
             }
-            written += 1;
         }
         if written == 0 {
             return consumed;
