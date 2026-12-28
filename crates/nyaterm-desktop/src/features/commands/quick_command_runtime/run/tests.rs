@@ -1936,3 +1936,129 @@ fn local_post_login_waits_for_each_delay_and_yields_to_manual_or_explicit_input(
         fixture.assert_wire(1, b"");
     }
 }
+
+fn interactive_post_login(
+    pattern: &str,
+    mode: nyaterm_core::PostLoginMatchMode,
+) -> nyaterm_core::ConnectionPostLogin {
+    nyaterm_core::ConnectionPostLogin {
+        enabled: false,
+        command: String::new(),
+        interpret_escapes: false,
+        delay_ms: 0,
+        interactive_enabled: true,
+        steps: vec![nyaterm_core::PostLoginStep {
+            candidates: vec![nyaterm_core::PostLoginCandidate {
+                match_mode: mode,
+                pattern: pattern.into(),
+                send: nyaterm_core::PostLoginSend::Literal("show version".into()),
+                append_enter: true,
+                interpret_escapes: false,
+            }],
+            timeout_ms: 30_000,
+            optional: false,
+        }],
+    }
+}
+
+#[test]
+fn interactive_post_login_script_compiles_for_text_and_regex_rules() {
+    let mut fixture = WireFixture::new(1);
+    fixture.cx.update_entity(&fixture.app, |app, _cx| {
+        for (mode, rendered) in [
+            (nyaterm_core::PostLoginMatchMode::Text, "text(\"Router#\")"),
+            (
+                nyaterm_core::PostLoginMatchMode::Regex,
+                "regex(\"Router#\")",
+            ),
+        ] {
+            let mut bindings =
+                crate::features::commands::terminal_scripts::ScriptBindings::default();
+            let source = app
+                .post_login_script_source(&interactive_post_login("Router#", mode), &mut bindings)
+                .expect("post-login rules generate a script source");
+            assert!(
+                source.contains(&format!("wait_any(s, [{rendered}], 30000);")),
+                "generated source must close the pattern list before the timeout argument: {source}"
+            );
+            match nyaterm_automation_runtime::syntax::compile(&source) {
+                Ok(_) => {}
+                Err(diagnostics) => panic!(
+                    "generated post-login script failed to compile: {}",
+                    diagnostics
+                        .first()
+                        .map(|diagnostic| diagnostic.message.clone())
+                        .unwrap_or_default()
+                ),
+            }
+        }
+    });
+}
+
+#[test]
+fn jump_host_interactive_post_login_starts_a_running_script() {
+    // Interactive post-login rules on a ProxyJump target must start a script
+    // run that survives compilation and lease checks, then waits for the
+    // target prompt on the attached session.
+    let mut fixture = WireFixture::new(1);
+    let id = fixture.ids[0].clone();
+    fixture.cx.update_entity(&fixture.app, |app, cx| {
+        app.session.metadata_mut(&id).unwrap().launch_config =
+            SessionLaunchConfig::Ssh(Box::new(nyaterm_transport::SshSessionConfig {
+                name: "target-via-jump".into(),
+                proxy_jump: Some(Box::new(nyaterm_transport::SshSessionConfig {
+                    name: "jump".into(),
+                    ..Default::default()
+                })),
+                post_login: Some(interactive_post_login(
+                    "Router#",
+                    nyaterm_core::PostLoginMatchMode::Text,
+                )),
+                ..Default::default()
+            }));
+        app.schedule_session_start_input(id.clone(), None, cx);
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        fixture.cx.run_until_parked();
+        let settled = fixture.cx.update_entity(&fixture.app, |app, _| {
+            app.commands
+                .scripts
+                .runs
+                .iter()
+                .rev()
+                .find(|view| view.document_name == "Post-login rules")
+                .is_some_and(|view| view.finished || view.status != "compiling")
+        });
+        if settled {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "jump-host post-login script never started"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    fixture.cx.run_until_parked();
+    fixture.cx.update_entity(&fixture.app, |app, _| {
+        let view = app
+            .commands
+            .scripts
+            .runs
+            .iter()
+            .rev()
+            .find(|view| view.document_name == "Post-login rules")
+            .expect("post-login run recorded");
+        assert!(
+            !view.finished,
+            "jump-host post-login script died before waiting for the prompt: status={} error={:?}",
+            view.status,
+            view.error.as_ref().map(|error| error.message.clone()),
+        );
+        assert_ne!(
+            view.status, "compile_failed",
+            "generated post-login script must compile"
+        );
+        assert!(view.error.is_none());
+    });
+}
