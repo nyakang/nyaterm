@@ -49,14 +49,19 @@ pub(crate) const BROWSER_TAB_ICON: &str = "icons/conn/browser.svg";
 /// change, and one test that fails if it changes without the surface.
 const EMBEDDED_TAB_SURFACE: bool = true;
 
-/// How many embedded pages may stay live at the same time.
+/// How many embedded pages stay live when the setting says nothing.
 ///
 /// A live page is a WebView2 renderer process: 120–200 MB and its own message
-/// loop, an order of magnitude more than a terminal. Four is enough for a few
-/// management pages side by side, and beyond it the least recently used page is
-/// stopped rather than opened, so a user who keeps opening tabs pays in seconds
-/// of reload time instead of gigabytes.
-pub(crate) const MAX_EMBEDDED_TABS: usize = 4;
+/// loop, an order of magnitude more than a terminal. Eight covers a few
+/// management pages side by side, and beyond the budget the least recently used
+/// page is stopped rather than opened, so a user who keeps opening tabs pays in
+/// seconds of reload time instead of gigabytes.
+///
+/// This is only the fallback: the budget the user picks lives in
+/// `AppSettingsSummary::browser_max_live_tabs`, and admission is enforced by
+/// `nyaterm_browser::BrowserHelper`. The number here keeps the usage panel
+/// honest when settings cannot be read.
+pub(crate) const DEFAULT_BROWSER_LIVE_TABS: usize = 8;
 
 /// Resident estimate for one live page, in megabytes.
 ///
@@ -772,7 +777,11 @@ impl BrowserFeature {
     }
 
     /// Counts for the usage panel.
-    pub fn usage(&self) -> BrowserUsage {
+    ///
+    /// The budget is owned by the settings, so it is passed in rather than read
+    /// from a constant: the panel has to agree with the admission decision the
+    /// next launch will make.
+    pub fn usage(&self, budget: usize) -> BrowserUsage {
         let live = self
             .tabs
             .values()
@@ -782,7 +791,7 @@ impl BrowserFeature {
             open: self.tabs.len(),
             live,
             stopped: self.tabs.len().saturating_sub(live),
-            budget: MAX_EMBEDDED_TABS,
+            budget: budget.max(1),
             estimated_mb: live as u32 * TAB_FOOTPRINT_MB,
         }
     }
@@ -1370,11 +1379,19 @@ mod preserved_tests {
     fn usage_counts_pages_that_are_actually_running() {
         let mut feature = BrowserFeature::default();
         feature.open("a", "a", "https://example.test/");
-        let usage = feature.usage();
+        let usage = feature.usage(super::DEFAULT_BROWSER_LIVE_TABS);
         assert_eq!(usage.open, 1);
         assert_eq!(usage.live, 0, "no helper has started yet");
-        assert_eq!(usage.budget, super::MAX_EMBEDDED_TABS);
+        assert_eq!(usage.budget, super::DEFAULT_BROWSER_LIVE_TABS);
         assert!(!usage.at_budget());
+        // The panel must report whatever budget the settings hold, so lowering
+        // the setting shows the tab as over budget before the next launch.
+        assert_eq!(feature.usage(2).budget, 2);
+        assert_eq!(
+            usage.at_budget(),
+            usage.live >= usage.budget,
+            "the badge and the supervisor must agree on the same comparison"
+        );
     }
     #[test]
     fn shutdown_marks_the_feature_so_no_helper_starts_afterwards() {

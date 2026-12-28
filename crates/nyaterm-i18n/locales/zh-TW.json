@@ -4416,6 +4416,8 @@
     "actionLayoutExtensions": "擴充操作",
     "connectionTypes": "連線類型顯示與排序",
     "connectionTypesDescription": "拖曳排序，首項為預設類型。隱藏類型不影響現有連線。",
+    "browserLiveTabs": "內嵌瀏覽器並行頁面數",
+    "browserLiveTabsDesc": "同時執行的網頁頁面數量上限。超出後，最久未顯示的頁面會停止以節省記憶體，再次顯示時重新載入。預設 8，範圍 1–16。",
     "connectionTypesDefaultBadge": "預設",
     "connectionTypesKeepOneHint": "至少保留一項可見類型",
     "connectionTypesReset": "還原預設",

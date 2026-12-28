@@ -1428,6 +1428,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         aliases: "连接类型 排序 default 默认 SSH Mosh ET RDP VNC SPICE Telnet serial 串口",
     },
     Definition {
+        tab: SettingsTab::General,
+        key: "settings.browserLiveTabs",
+        description: Some("settings.browserLiveTabsDesc"),
+        parent: "settings.windowConnectionBehavior",
+        anchor: None,
+        aliases: "内嵌浏览器 页面 并发 预算 内存 browser tab live pages memory budget",
+    },
+    Definition {
         tab: SettingsTab::Security,
         key: "settings.masterPassword",
         description: None,

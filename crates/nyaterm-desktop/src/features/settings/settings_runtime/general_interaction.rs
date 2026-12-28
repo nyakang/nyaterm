@@ -439,6 +439,32 @@ impl NyaTermApp {
         self.save_general_settings(cx);
     }
 
+    /// Sets how many embedded browser pages may stay live at once.
+    ///
+    /// The value is normalised here and enforced at helper admission, so a page
+    /// that is already running is not stopped by lowering it — the extra ones
+    /// simply stop starting until the count falls back under the new budget.
+    pub(in crate::features) fn set_browser_max_live_tabs(
+        &mut self,
+        value: u32,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.set_browser_max_live_tabs(value);
+        self.save_general_settings(cx);
+        cx.notify();
+    }
+
+    /// Rebases the number box after an apply, a reload or a cancelled draft.
+    pub(in crate::features) fn sync_browser_live_tabs_input(&mut self, cx: &mut Context<Self>) {
+        let value = self.settings.summary().browser_max_live_tabs.to_string();
+        if let Some(input) = self
+            .number_input_fields_snapshot()
+            .get("settings.number.browser-live-tabs")
+        {
+            input.update(cx, |input, cx| input.set_content_silent(&value, cx));
+        }
+    }
+
     pub(in crate::features) fn toggle_credential_autofill(&mut self, cx: &mut Context<Self>) {
         let autofill_enabled = self.settings.toggle_credential_autofill();
         if !autofill_enabled {

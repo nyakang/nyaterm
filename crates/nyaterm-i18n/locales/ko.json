@@ -4416,6 +4416,8 @@
     "actionLayoutExtensions": "확장 작업",
     "connectionTypes": "연결 유형 표시 및 순서",
     "connectionTypesDescription": "드래그하여 정렬합니다. 첫 항목이 기본 유형이며, 숨겨도 기존 연결에는 영향을 주지 않습니다.",
+    "browserLiveTabs": "내장 브라우저 동시 페이지 수",
+    "browserLiveTabsDesc": "동시에 실행할 내장 페이지 수 상한입니다. 초과하면 가장 오래 표시되지 않은 페이지부터 중지해 메모리를 절약하고, 다시 표시할 때 새로 불러옵니다. 기본 8, 범위 1~16.",
     "connectionTypesDefaultBadge": "기본",
     "connectionTypesKeepOneHint": "하나 이상의 유형을 표시해야 합니다",
     "connectionTypesReset": "기본값 복원",

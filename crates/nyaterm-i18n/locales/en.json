@@ -4416,6 +4416,8 @@
     "actionLayoutExtensions": "Extension actions",
     "connectionTypes": "Connection type visibility and order",
     "connectionTypesDescription": "Drag to reorder; the first type is the default. Hiding types does not affect existing connections.",
+    "browserLiveTabs": "Concurrent embedded browser pages",
+    "browserLiveTabsDesc": "How many embedded pages may stay live at once. Beyond it, the least recently used page is stopped to save memory and reloads when shown again. Default 8, range 1–16.",
     "connectionTypesDefaultBadge": "Default",
     "connectionTypesKeepOneHint": "Keep at least one type visible",
     "connectionTypesReset": "Restore defaults",

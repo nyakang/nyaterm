@@ -4416,6 +4416,8 @@
     "actionLayoutExtensions": "Actions des extensions",
     "connectionTypes": "Affichage et ordre des types de connexion",
     "connectionTypesDescription": "Glissez pour réordonner ; le premier type est utilisé par défaut. Masquer un type n’affecte pas les connexions existantes.",
+    "browserLiveTabs": "Pages de navigateur intégré simultanées",
+    "browserLiveTabsDesc": "Nombre maximal de pages intégrées actives en même temps. Au-delà, la page affichée depuis le plus longtemps est arrêtée pour économiser la mémoire et se recharge lorsqu’elle réapparaît. Par défaut 8, plage 1–16.",
     "connectionTypesDefaultBadge": "Par défaut",
     "connectionTypesKeepOneHint": "Gardez au moins un type visible",
     "connectionTypesReset": "Rétablir les valeurs par défaut",

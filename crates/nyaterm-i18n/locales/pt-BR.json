@@ -4416,6 +4416,8 @@
     "actionLayoutExtensions": "Ações de extensões",
     "connectionTypes": "Visibilidade e ordem do tipo de conexão",
     "connectionTypesDescription": "Arraste para reordenar; o primeiro tipo é o padrão. Ocultar tipos não afeta conexões existentes.",
+    "browserLiveTabs": "Páginas simultâneas do navegador embutido",
+    "browserLiveTabsDesc": "Quantas páginas embutidas podem ficar ativas ao mesmo tempo. Acima disso, a página há mais tempo sem exibição é parada para economizar memória e recarrega ao reaparecer. Padrão 8, faixa 1–16.",
     "connectionTypesDefaultBadge": "Padrão",
     "connectionTypesKeepOneHint": "Mantenha pelo menos um tipo visível",
     "connectionTypesReset": "Restaurar padrões",

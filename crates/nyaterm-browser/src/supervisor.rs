@@ -8,7 +8,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-const LIMIT: usize = 4;
+/// Live pages a process keeps when the caller names no budget.
+///
+/// Eight pages cover a few management consoles opened side by side without
+/// letting a tab-collecting session turn into gigabytes of renderer processes.
+pub const DEFAULT_LIVE_BUDGET: usize = 8;
+
+/// The largest budget a caller may ask for.
+///
+/// A page is a WebView2 renderer (120–200 MB), so the ceiling is a memory
+/// guard, not a product decision: sixteen is already about 2.5 GB of renderers
+/// before any terminal work.
+pub const MAX_LIVE_BUDGET: usize = 16;
 struct Control {
     stop: AtomicBool,
     evicted: AtomicBool,
@@ -25,14 +36,15 @@ fn registry() -> &'static Mutex<Vec<Weak<Control>>> {
     static REGISTRY: OnceLock<Mutex<Vec<Weak<Control>>>> = OnceLock::new();
     REGISTRY.get_or_init(Mutex::default)
 }
-fn admit(control: &Arc<Control>) -> Result<(), HelperError> {
+fn admit(control: &Arc<Control>, limit: usize) -> Result<(), HelperError> {
+    let limit = limit.clamp(1, MAX_LIVE_BUDGET);
     let mut registry = registry().lock().unwrap_or_else(|e| e.into_inner());
     registry.retain(|entry| {
         entry
             .upgrade()
             .is_some_and(|c| !c.finished.load(Ordering::Acquire))
     });
-    if registry.len() >= LIMIT {
+    if registry.len() >= limit {
         let victim = registry
             .iter()
             .filter_map(Weak::upgrade)
@@ -59,7 +71,7 @@ pub struct BrowserHelper {
     queue: Arc<EventQueue>,
 }
 impl BrowserHelper {
-    fn admitted() -> Result<(Arc<Control>, Arc<EventQueue>), HelperError> {
+    fn admitted(limit: usize) -> Result<(Arc<Control>, Arc<EventQueue>), HelperError> {
         let control = Arc::new(Control {
             stop: AtomicBool::new(false),
             evicted: AtomicBool::new(false),
@@ -71,7 +83,7 @@ impl BrowserHelper {
             }),
             wake: Condvar::new(),
         });
-        admit(&control)?;
+        admit(&control, limit)?;
         let queue = Arc::new(EventQueue::default());
         Ok((control, queue))
     }
@@ -79,13 +91,36 @@ impl BrowserHelper {
     pub fn spawn(path: &Path, options: SpawnOptions) -> Result<Self, HelperError> {
         Self::spawn_managed(path, options, None, Arc::new(()))
     }
+
+    /// Spawns a helper that counts against the caller's live-page budget.
+    ///
+    /// The budget is per spawn rather than process-wide state: the desktop owns
+    /// the setting, and admission is the only place that has to know it.
+    pub fn spawn_with_budget(
+        path: &Path,
+        options: SpawnOptions,
+        budget: usize,
+    ) -> Result<Self, HelperError> {
+        Self::spawn_managed_with_budget(path, options, None, Arc::new(()), budget)
+    }
+
     pub fn spawn_managed(
         path: &Path,
         options: SpawnOptions,
         profile: Option<Profile>,
         lease: Arc<dyn Send + Sync>,
     ) -> Result<Self, HelperError> {
-        let (control, queue) = Self::admitted()?;
+        Self::spawn_managed_with_budget(path, options, profile, lease, DEFAULT_LIVE_BUDGET)
+    }
+
+    pub fn spawn_managed_with_budget(
+        path: &Path,
+        options: SpawnOptions,
+        profile: Option<Profile>,
+        lease: Arc<dyn Send + Sync>,
+        budget: usize,
+    ) -> Result<Self, HelperError> {
+        let (control, queue) = Self::admitted(budget)?;
         let worker_control = control.clone();
         let worker_queue = queue.clone();
         let path = path.to_path_buf();
@@ -170,6 +205,16 @@ impl BrowserHelper {
         profile: Option<Profile>,
         lease: Arc<dyn Send + Sync>,
     ) -> Result<Self, HelperError> {
+        Self::spawn_in_process_with_budget(options, profile, lease, DEFAULT_LIVE_BUDGET)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn spawn_in_process_with_budget(
+        options: SpawnOptions,
+        profile: Option<Profile>,
+        lease: Arc<dyn Send + Sync>,
+        budget: usize,
+    ) -> Result<Self, HelperError> {
         // Even callers without a retained tab profile get a unique ephemeral
         // store whose final reference is released after host disposal.
         let profile = profile.unwrap_or_default();
@@ -178,7 +223,7 @@ impl BrowserHelper {
         // Retain before returning to GPUI: the containing window may close
         // before the worker's first dispatch to the main queue is serviced.
         let parent = crate::host_macos::ParentLease::retain(options.parent)?;
-        let (control, queue) = Self::admitted()?;
+        let (control, queue) = Self::admitted(budget)?;
         let worker_control = control.clone();
         let worker_queue = queue.clone();
         std::thread::Builder::new()
@@ -307,7 +352,7 @@ impl Drop for BrowserHelper {
 mod tests {
     use crate::commands::CommandQueue;
     use crate::process::HelperError;
-    use crate::supervisor::{Control, State, admit};
+    use crate::supervisor::{Control, MAX_LIVE_BUDGET, State, admit};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Condvar, Mutex};
     use std::time::{Duration, Instant};
@@ -326,29 +371,49 @@ mod tests {
     }
     #[test]
     fn global_budget_includes_starting_and_reaping_and_evicts_only_hidden_lru() {
+        // The budget is a parameter now, so this test states the limit it
+        // exercises instead of relying on a crate-wide constant.
+        let limit = 4;
         let start = Instant::now();
-        let controls: Vec<_> = (0..4)
-            .map(|i| control(start + Duration::from_secs(i)))
+        let controls: Vec<_> = (0..limit)
+            .map(|i| control(start + Duration::from_secs(i as u64)))
             .collect();
         for control in &controls {
-            admit(control).unwrap();
+            admit(control, limit).unwrap();
         }
         let next = control(start);
-        assert!(matches!(admit(&next), Err(HelperError::Budget)));
+        assert!(matches!(admit(&next, limit), Err(HelperError::Budget)));
         assert!(controls.iter().all(|c| !c.stop.load(Ordering::Acquire)));
         for c in &controls[1..3] {
             c.state.lock().unwrap().visible = false;
         }
-        assert!(matches!(admit(&next), Err(HelperError::Budget)));
+        assert!(matches!(admit(&next, limit), Err(HelperError::Budget)));
         assert!(controls[1].evicted.load(Ordering::Acquire));
         assert!(!controls[2].evicted.load(Ordering::Acquire));
         assert!(
-            matches!(admit(&next), Err(HelperError::Budget)),
+            matches!(admit(&next, limit), Err(HelperError::Budget)),
             "reaping retains the slot"
         );
         controls[1].finished.store(true, Ordering::Release);
-        admit(&next).unwrap();
+        admit(&next, limit).unwrap();
         for c in controls.iter().chain(std::iter::once(&next)) {
+            c.finished.store(true, Ordering::Release);
+        }
+
+        // Same registry, so the ceiling case runs here rather than in a second
+        // test that could race this one: a budget of `usize::MAX` still behaves
+        // as the documented ceiling.
+        let ceiling: Vec<_> = (0..=MAX_LIVE_BUDGET)
+            .map(|i| control(start + Duration::from_secs(i as u64)))
+            .collect();
+        for c in &ceiling[..MAX_LIVE_BUDGET] {
+            admit(c, usize::MAX).unwrap();
+        }
+        assert!(matches!(
+            admit(&ceiling[MAX_LIVE_BUDGET], usize::MAX),
+            Err(HelperError::Budget)
+        ));
+        for c in ceiling {
             c.finished.store(true, Ordering::Release);
         }
     }

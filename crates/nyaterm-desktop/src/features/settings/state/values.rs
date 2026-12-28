@@ -335,6 +335,12 @@ impl SettingsFeatureState {
     pub(in crate::features) fn set_remote_stats_interval(&mut self, value: u32) {
         self.summary.ui_remote_stats_interval = value.clamp(1, 60);
     }
+    pub(in crate::features) fn set_browser_max_live_tabs(&mut self, value: u32) {
+        self.summary.browser_max_live_tabs =
+            nyaterm_core::models::settings::normalize_browser_max_live_tabs(
+                value.min(u32::from(u8::MAX)) as u8,
+            );
+    }
     pub(in crate::features) fn set_gpu_monitor_interval(&mut self, value: u32) {
         self.summary.ui_gpu_monitor_interval = value.clamp(3, 120);
     }

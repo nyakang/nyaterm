@@ -4416,6 +4416,8 @@
     "actionLayoutExtensions": "扩展操作",
     "connectionTypes": "连接类型显示与排序",
     "connectionTypesDescription": "拖动排序，首项为默认类型。隐藏类型不影响已有连接。",
+    "browserLiveTabs": "内嵌浏览器并发页面数",
+    "browserLiveTabsDesc": "同时运行的网页页面数量上限。超出后，最久未显示的页面会被停止以节省内存，再次显示时重新加载。默认 8，范围 1–16。",
     "connectionTypesDefaultBadge": "默认",
     "connectionTypesKeepOneHint": "至少保留一项可见类型",
     "connectionTypesReset": "恢复默认",

@@ -819,6 +819,16 @@ impl ConnectionStore {
                 &["general", "open_new_connection_after_save"],
                 false,
             ),
+            // Missing in older configs: the shipped default is what a user who
+            // never touched the setting should get.
+            browser_max_live_tabs: nyaterm_core::models::settings::normalize_browser_max_live_tabs(
+                json_u16(
+                    &value,
+                    &["browser", "max_live_tabs"],
+                    u16::from(nyaterm_core::models::settings::DEFAULT_BROWSER_MAX_LIVE_TABS),
+                )
+                .min(u16::from(u8::MAX)) as u8,
+            ),
             enable_screen_lock: json_bool(
                 &value,
                 &["security", "enable_startup_lock"],
@@ -2080,6 +2090,18 @@ impl ConnectionStore {
             &mut value,
             &["general", "connection_type_layout"],
             serde_json::to_value(&settings.connection_type_layout)?,
+        );
+        // Embedded browser live pages. A user-chosen budget must survive the
+        // round trip, so it is written here (general settings) instead of being
+        // derived at launch time.
+        set_nested_json_value(
+            &mut value,
+            &["browser", "max_live_tabs"],
+            serde_json::Value::from(
+                nyaterm_core::models::settings::normalize_browser_max_live_tabs(
+                    settings.browser_max_live_tabs,
+                ),
+            ),
         );
         // UI language lives under ui.language (Tauri UiConfig.language).
         // Persist the caller's id verbatim instead of whitelisting a few locales:
@@ -3399,5 +3421,44 @@ mod local_shell_tests {
         let cleared = restored.save_terminal_settings(&settings).unwrap();
         assert!(cleared.default_local_shell.is_empty());
         assert!(cleared.default_local_shell_args.is_empty());
+    }
+
+    #[test]
+    fn browser_live_tabs_default_to_eight_and_round_trip_through_general_settings() {
+        let dir = TestTempDir::new("nyaterm-browser-tabs");
+        let store = ConnectionStore::open(dir.path()).unwrap();
+        // A config written before the setting existed must read the shipped
+        // default rather than one or an unbounded value.
+        store
+            .save_settings_value(&serde_json::json!({"general":{"future":1}}))
+            .unwrap();
+        let mut settings = store.load_app_settings_summary().unwrap();
+        assert_eq!(settings.browser_max_live_tabs, 8);
+
+        settings.browser_max_live_tabs = 3;
+        let saved = store.save_general_settings(&settings).unwrap();
+        assert_eq!(saved.browser_max_live_tabs, 3);
+        assert_eq!(
+            store.load_settings_value().unwrap()["browser"]["max_live_tabs"],
+            serde_json::json!(3)
+        );
+
+        // Out-of-range values are normalised at the boundary, not stored.
+        settings.browser_max_live_tabs = 99;
+        assert_eq!(
+            store
+                .save_general_settings(&settings)
+                .unwrap()
+                .browser_max_live_tabs,
+            16
+        );
+        settings.browser_max_live_tabs = 0;
+        assert_eq!(
+            store
+                .save_general_settings(&settings)
+                .unwrap()
+                .browser_max_live_tabs,
+            1
+        );
     }
 }

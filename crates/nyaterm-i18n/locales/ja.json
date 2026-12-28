@@ -4416,6 +4416,8 @@
     "actionLayoutExtensions": "拡張機能の操作",
     "connectionTypes": "接続タイプの表示と順序",
     "connectionTypesDescription": "ドラッグして並べ替えます。先頭が既定の種類です。非表示にしても既存の接続には影響しません。",
+    "browserLiveTabs": "埋め込みブラウザの同時ページ数",
+    "browserLiveTabsDesc": "同時に動作させる埋め込みページの上限です。超えた分は最も長く表示されていないページから停止してメモリを節約し、再表示時に読み込み直します。既定 8、範囲 1〜16。",
     "connectionTypesDefaultBadge": "既定",
     "connectionTypesKeepOneHint": "少なくとも1つのタイプを表示してください",
     "connectionTypesReset": "既定に戻す",

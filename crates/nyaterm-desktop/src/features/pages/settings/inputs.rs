@@ -149,7 +149,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         match tab {
-            SettingsTab::General => {}
+            SettingsTab::General => self.ensure_general_inputs(cx),
             SettingsTab::Appearance => self.ensure_appearance_inputs(cx),
             SettingsTab::Interaction => self.ensure_interaction_inputs(cx),
             SettingsTab::Keybindings => self.ensure_keybinding_inputs(cx),
@@ -460,6 +460,26 @@ impl NyaTermApp {
             NyaNumberInputOptions::default()
                 .range(0.0, 600.0)
                 .step(5.0)
+                .decimal_places(0),
+            cx,
+        );
+    }
+
+    /// Builds the inputs the General tab owns.
+    ///
+    /// The tab is mostly switches and selects; the embedded-browser page budget
+    /// is the one number it draws.
+    fn ensure_general_inputs(&mut self, cx: &mut Context<Self>) {
+        let value = self.settings.summary().browser_max_live_tabs;
+        self.ensure_number_input(
+            "settings.number.browser-live-tabs",
+            &value.to_string(),
+            NyaNumberInputOptions::default()
+                .range(
+                    f64::from(nyaterm_core::models::settings::MIN_BROWSER_MAX_LIVE_TABS),
+                    f64::from(nyaterm_core::models::settings::MAX_BROWSER_MAX_LIVE_TABS),
+                )
+                .step(1.0)
                 .decimal_places(0),
             cx,
         );
@@ -1004,6 +1024,45 @@ mod tests {
                 "flushing the {tab:?} tab again changed its input handle set"
             );
         }
+    }
+
+    #[test]
+    fn browser_live_tab_budget_input_is_built_on_general_and_writes_a_clamped_value() {
+        let test_dir = TestConfigDir::new("nyaterm-browser-tabs-setting");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = hosted(&mut cx, test_dir.path());
+
+        cx.update_entity(&app, |app, cx| {
+            app.ensure_settings_tab_inputs(SettingsTab::General, cx);
+            app.shell.set_settings_active_tab(SettingsTab::General);
+            app.request_settings_panel_refresh(cx);
+            app.flush_settings_panel_snapshots(cx);
+        });
+        let input = cx.update_entity(&app, |app, cx| {
+            app.number_input_fields_snapshot()["settings.number.browser-live-tabs"].clone()
+        });
+        cx.update(|cx| assert_eq!(input.read(cx).value(cx), "8"));
+
+        cx.update_entity(&app, |app, cx| app.set_browser_max_live_tabs(3, cx));
+        // `apply_gpui_settings` rebases the box after a save/reload; the setter
+        // alone only moves the setting, so mirror that path here.
+        cx.update_entity(&app, |app, cx| app.sync_browser_live_tabs_input(cx));
+        cx.update(|cx| assert_eq!(input.read(cx).value(cx), "3"));
+        assert_eq!(
+            cx.update_entity(&app, |app, _| app.settings.summary().browser_max_live_tabs),
+            3
+        );
+
+        // The box accepts the edit and the setter is what clamps it, so the
+        // panel keeps showing a number the supervisor will actually honour.
+        cx.update_entity(&app, |app, cx| app.set_browser_max_live_tabs(99, cx));
+        assert_eq!(
+            cx.update_entity(&app, |app, _| app.settings.summary().browser_max_live_tabs),
+            16
+        );
+        cx.update_entity(&app, |app, cx| app.sync_browser_live_tabs_input(cx));
+        cx.update(|cx| assert_eq!(input.read(cx).value(cx), "16"));
     }
 
     #[test]
