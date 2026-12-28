@@ -159,6 +159,8 @@ pub(super) struct SshShellIntegrationState {
     suppressed_rx_bytes: usize,
     suppressed_rx_chunks: usize,
     last_diagnostic_at: Option<Instant>,
+    last_visible_byte: Option<u8>,
+    pending_line_restore: bool,
 }
 
 impl SshShellIntegrationState {
@@ -185,6 +187,8 @@ impl SshShellIntegrationState {
             suppressed_rx_bytes: 0,
             suppressed_rx_chunks: 0,
             last_diagnostic_at: None,
+            last_visible_byte: None,
+            pending_line_restore: false,
         }
     }
 
@@ -267,6 +271,28 @@ impl SshShellIntegrationState {
     }
 
     pub(super) fn filter_output(&mut self, bytes: &[u8]) -> SshIntegrationOutput {
+        let mut output = self.filter_output_inner(bytes);
+        // The injection echo was suppressed, but it carried the newline the
+        // shell relies on to paint its first post-injection prompt at column
+        // zero. Without restoring it, a prompt tail would land right after
+        // the last visible prompt text and paint the prompt twice on one
+        // line. Restore the line start once, on the first tail that needs it.
+        if self.pending_line_restore
+            && !output.visible.is_empty()
+            && !matches!(output.visible.first(), Some(b'\r') | Some(b'\n'))
+        {
+            output.visible.splice(0..0, b"\r\n".iter().copied());
+            self.pending_line_restore = false;
+        } else if !output.visible.is_empty() {
+            self.pending_line_restore = false;
+        }
+        if let Some(&last) = output.visible.last() {
+            self.last_visible_byte = Some(last);
+        }
+        output
+    }
+
+    fn filter_output_inner(&mut self, bytes: &[u8]) -> SshIntegrationOutput {
         match self.phase {
             SshShellIntegrationPhase::Normal => self.stripper.push(bytes).into_output(),
             SshShellIntegrationPhase::WaitInitial => self.stripper.push(bytes).into_output(),
@@ -283,6 +309,12 @@ impl SshShellIntegrationState {
                 let shell_identities = result.shell_identities;
                 if result.ready {
                     let visible = result.visible_after_ready;
+                    // Ready releases the suppression; if the last visible
+                    // byte left the cursor mid-line (e.g. a pre-injection
+                    // prompt), the post-injection prompt tail must be
+                    // restored onto a fresh line (see filter_output).
+                    self.pending_line_restore =
+                        matches!(self.last_visible_byte, Some(b) if b != b'\r' && b != b'\n');
                     self.force_normal();
                     SshIntegrationOutput {
                         visible,
@@ -2011,6 +2043,100 @@ mod tests {
         );
         assert_eq!(count_subsequence(&visible, b"root@host:~# "), 1);
         assert!(state.is_normal());
+    }
+
+    #[test]
+    fn post_injection_prompt_after_visible_prompt_starts_a_new_line() {
+        // A first arrival window that already contains the shell prompt
+        // leaves the grid cursor mid-line. The suppressed injection echo
+        // carried the newline the post-injection prompt relies on, so the
+        // ready tail must not be painted onto the old prompt line.
+        let mut state = shell_integration_state("dup-1");
+        let initial = state.filter_output(b"Last login: today\r\nroot@host:~# ");
+        assert_eq!(
+            initial.visible,
+            b"Last login: today\r\nroot@host:~# ".to_vec()
+        );
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(
+            b"\r\n> echo hi\r\n\x1b]7777;NyaTermReady:dup-1\x07\x1b]7;file://host/root\x07\x1b]133;A\x07root@host:~# ",
+        );
+        // The suppressed echo swallowed the line break; the tail must start
+        // on a fresh line instead of continuing the visible prompt.
+        assert_eq!(&ready.visible[..2], b"\r\n");
+        assert!(ready.visible[2..].ends_with(b"root@host:~# "));
+
+        let mut painted = Vec::new();
+        painted.extend_from_slice(&initial.visible);
+        painted.extend_from_slice(&ready.visible);
+        // No visible line may carry two prompts (the reported symptom).
+        let text = String::from_utf8_lossy(&painted);
+        for line in text.lines() {
+            assert!(
+                line.matches("root@host:~#").count() <= 1,
+                "prompt duplicated on one line: {line:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn post_injection_prompt_after_visible_newline_is_not_prefixed() {
+        // When the last visible byte already put the cursor at column zero,
+        // the tail must pass through untouched (no spurious blank line).
+        let mut state = shell_integration_state("dup-2");
+        let initial = state.filter_output(b"Welcome to Ubuntu\r\n");
+        assert!(!initial.visible.is_empty());
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(b"\r\n\x1b]7777;NyaTermReady:dup-2\x07root@host:~# ");
+        assert_eq!(ready.visible, b"root@host:~# ".to_vec());
+    }
+
+    #[test]
+    fn post_injection_prompt_tail_that_repositions_is_not_prefixed() {
+        // A tail starting with its own carriage control positions itself;
+        // prefixing a newline would move it one line too far down.
+        let mut state = shell_integration_state("dup-3");
+        let initial = state.filter_output(b"Last login: today\r\nroot@host:~# ");
+        assert!(!initial.visible.is_empty());
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(b"\x1b]7777;NyaTermReady:dup-3\x07\r\x1b[Kroot@host:~# ");
+        assert_eq!(ready.visible, b"\r\x1b[Kroot@host:~# ".to_vec());
+    }
+
+    #[test]
+    fn post_injection_prompt_tail_after_ready_at_chunk_edge_is_restored() {
+        // The ready marker may arrive as the very last bytes of an arrival
+        // window (prompt tail comes in the NEXT window). The restore must
+        // still fire on the deferred tail, not be lost with the marker.
+        let mut state = shell_integration_state("dup-4");
+        let initial = state.filter_output(b"Last login: today\r\nroot@host:~# ");
+        assert!(!initial.visible.is_empty());
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(b"> echo hi\r\n\x1b]7777;NyaTermReady:dup-4\x07");
+        assert!(
+            ready.visible.is_empty(),
+            "tail empty at chunk edge: {ready:?}"
+        );
+        assert!(state.is_normal());
+
+        let tail = state.filter_output(b"\x1b]7;file://host/root\x07root@host:~# ");
+        assert_eq!(&tail.visible[..2], b"\r\n");
+        assert!(tail.visible[2..].ends_with(b"root@host:~# "));
+
+        let mut painted = Vec::new();
+        painted.extend_from_slice(&initial.visible);
+        painted.extend_from_slice(&tail.visible);
+        let text = String::from_utf8_lossy(&painted);
+        for line in text.lines() {
+            assert!(
+                line.matches("root@host:~#").count() <= 1,
+                "prompt duplicated on one line: {line:?}"
+            );
+        }
     }
 
     #[test]
