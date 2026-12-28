@@ -238,6 +238,7 @@ impl FtpFileService {
             })),
             config,
             encoding,
+            detected_encoding: Mutex::new(None),
             home,
             peer,
             username: login.username().to_owned(),
@@ -254,18 +255,36 @@ impl FtpFileService {
         control: &SftpTransferControl,
         deadline: Option<std::time::Instant>,
     ) -> Result<Lease<'_>, FtpError> {
-        Lease::new(
+        let mut lease = Lease::new(
             self.pool.acquire(false, control, deadline)?,
             control,
             deadline,
-        )
+        )?;
+        self.apply_filename_encoding(&mut lease)?;
+        Ok(lease)
     }
 
     pub(super) fn lock_transfer(
         &self,
         control: &SftpTransferControl,
     ) -> Result<Lease<'_>, FtpError> {
-        Lease::new(self.pool.acquire(true, control, None)?, control, None)
+        let mut lease = Lease::new(self.pool.acquire(true, control, None)?, control, None)?;
+        self.apply_filename_encoding(&mut lease)?;
+        Ok(lease)
+    }
+
+    /// A pooled connection resolves its encoding from the config when it opens,
+    /// which is exactly the guess a listing can later prove wrong. Applying the
+    /// proven encoding on every lease keeps paths and listings on the same one.
+    fn apply_filename_encoding(&self, lease: &mut Lease<'_>) -> Result<(), FtpError> {
+        let encoding = self.filename_encoding();
+        if encoding == self.encoding {
+            return Ok(());
+        }
+        lease.command(|stream| {
+            stream.set_encoding(FtpEncoding(encoding));
+            Ok(())
+        })
     }
 }
 

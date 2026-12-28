@@ -9,9 +9,9 @@ use nyaterm_core::character_encoding::CharacterEncoding;
 use sha2::{Digest, Sha256};
 use suppaftp::Status;
 
-use crate::ftp::config::{FtpConfig, FtpLogin};
+use crate::ftp::config::{FtpConfig, FtpFilenameEncodingMode, FtpLogin};
 use crate::ftp::connection::Lease;
-use crate::ftp::encoding::system_filename_encoding;
+use crate::ftp::encoding::{decode_listing, system_filename_encoding};
 use crate::ftp::error::FtpError;
 use crate::ftp::list::{
     FtpEntry, FtpEntryKind, entries_from_lines, entry_from_mlst_line, parent_and_name,
@@ -45,6 +45,8 @@ pub struct FtpWriteOutcome {
 pub struct FtpFileService {
     pub(super) config: FtpConfig,
     pub(super) encoding: CharacterEncoding,
+    /// Encoding proven by an actual listing, when the configured guess was wrong.
+    pub(super) detected_encoding: Mutex<Option<CharacterEncoding>>,
     pub(super) home: String,
     pub(super) peer: SocketAddr,
     pub(super) username: String,
@@ -55,7 +57,7 @@ pub struct FtpFileService {
 impl fmt::Debug for FtpFileService {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FtpFileService")
-            .field("encoding", &self.encoding)
+            .field("encoding", &self.filename_encoding())
             .field("available", &self.is_available())
             .finish_non_exhaustive()
     }
@@ -86,7 +88,50 @@ impl FtpFileService {
         Self::connect_inner(config, login, system_filename_encoding(), cancelled)
     }
     pub fn encoding(&self) -> CharacterEncoding {
-        self.encoding
+        self.filename_encoding()
+    }
+    /// The encoding filenames are actually read and written with.
+    ///
+    /// A listing can prove the configured guess wrong, and the corrected encoding
+    /// then governs commands as well, so navigating into a directory with a
+    /// non-ASCII name keeps working after the switch.
+    pub(super) fn filename_encoding(&self) -> CharacterEncoding {
+        let detected = match self.detected_encoding.lock() {
+            Ok(guard) => *guard,
+            Err(poisoned) => *poisoned.into_inner(),
+        };
+        detected.unwrap_or(self.encoding)
+    }
+    /// Whether a listing may correct a wrong encoding guess.
+    fn may_probe_encoding(&self) -> bool {
+        self.config.filename_encoding_mode == FtpFilenameEncodingMode::Auto
+    }
+    /// Take over the encoding the last listing was decoded with, and apply it to
+    /// the connection at hand so the next command encodes paths the same way.
+    ///
+    /// `OPTS UTF8` is only best effort: a server that advertised UTF-8 and still
+    /// sends its host code page usually rejected `OPTS UTF8 ON` in the first
+    /// place, which is exactly the case this correction exists for.
+    fn adopt_listing_encoding(&self, lease: &mut Lease<'_>, adopted: CharacterEncoding) {
+        if adopted == self.filename_encoding() {
+            return;
+        }
+        match self.detected_encoding.lock() {
+            Ok(mut detected) => *detected = Some(adopted),
+            Err(poisoned) => *poisoned.into_inner() = Some(adopted),
+        }
+        let _ = lease.command(|stream| {
+            stream.set_encoding(crate::ftp::encoding::FtpEncoding(adopted));
+            let _ = stream.opts(
+                "UTF8",
+                Some(if adopted == CharacterEncoding::Utf8 {
+                    "ON"
+                } else {
+                    "OFF"
+                }),
+            );
+            Ok(())
+        });
     }
     pub fn home_dir(&self) -> &str {
         &self.home
@@ -199,12 +244,16 @@ impl FtpFileService {
         let path = if path.is_empty() { &self.home } else { path };
         validate_path(path)?;
         let mut lease = self.lock_stream(control)?;
-        let listing = list(&mut lease, path, self.encoding, true);
-        match listing {
-            Ok(entries) => Ok(entries),
-            Err(FtpError::Protocol(_)) => list(&mut lease, path, self.encoding, false),
-            Err(error) => Err(error),
-        }
+        let encoding = self.filename_encoding();
+        let probe = self.may_probe_encoding();
+        let listing = list(&mut lease, path, encoding, probe, true);
+        let (entries, adopted) = match listing {
+            Ok(listing) => listing,
+            Err(FtpError::Protocol(_)) => list(&mut lease, path, encoding, probe, false)?,
+            Err(error) => return Err(error),
+        };
+        self.adopt_listing_encoding(&mut lease, adopted);
+        Ok(entries)
     }
     pub fn list_dir(&self, path: &str) -> Result<Vec<FtpEntry>, FtpError> {
         self.list_dir_with_control(path, &SftpTransferControl::new())
@@ -233,12 +282,28 @@ impl FtpFileService {
         use crate::file_browser::completion::CompletionListing;
         validate_path(&path.display_path)?;
         let mut lease = self.lock_stream_until(control, Some(deadline))?;
-        let mut result =
-            completion_list(&mut lease, &path.display_path, self.encoding, true, limits);
+        let encoding = self.filename_encoding();
+        let probe = self.may_probe_encoding();
+        let mut result = completion_list(
+            &mut lease,
+            &path.display_path,
+            encoding,
+            probe,
+            true,
+            limits,
+        );
         if matches!(result, Err(FtpError::Protocol(_))) {
-            result = completion_list(&mut lease, &path.display_path, self.encoding, false, limits);
+            result = completion_list(
+                &mut lease,
+                &path.display_path,
+                encoding,
+                probe,
+                false,
+                limits,
+            );
         }
-        let (entries, complete) = result?;
+        let (entries, complete, adopted) = result?;
+        self.adopt_listing_encoding(&mut lease, adopted);
         Ok(CompletionListing {
             entries: entries
                 .iter()
@@ -888,8 +953,9 @@ fn list(
     lease: &mut Lease<'_>,
     path: &str,
     encoding: CharacterEncoding,
+    probe_encoding: bool,
     machine: bool,
-) -> Result<Vec<FtpEntry>, FtpError> {
+) -> Result<(Vec<FtpEntry>, CharacterEncoding), FtpError> {
     let verb = if machine { "MLSD" } else { "LIST" };
     let (_, mut data) = lease.command(|stream| {
         stream.custom_data_command(
@@ -912,10 +978,8 @@ fn list(
             bytes.extend_from_slice(&chunk[..read]);
             lease.watch.progress();
         }
-        let (text, _, invalid) = encoding.codec().decode(&bytes);
-        if invalid {
-            return Err(FtpError::UnsupportedEncoding);
-        }
+        let (text, adopted) = decode_listing(&bytes, encoding, probe_encoding)
+            .ok_or(FtpError::UnsupportedEncoding)?;
         let lines: Vec<String> = text.lines().map(str::to_owned).collect();
         if lines.len() > 65_536 {
             return Err(FtpError::LimitExceeded);
@@ -932,7 +996,7 @@ fn list(
         if machine && !lines.is_empty() && entries.is_empty() {
             return Err(FtpError::Protocol("unsupported listing".into()));
         }
-        Ok(entries)
+        Ok((entries, adopted))
     })();
     lease.complete(data, result)
 }
@@ -943,9 +1007,10 @@ fn completion_list(
     lease: &mut Lease<'_>,
     path: &str,
     encoding: CharacterEncoding,
+    probe_encoding: bool,
     machine: bool,
     limits: crate::file_browser::completion::CompletionLimits,
-) -> Result<(Vec<FtpEntry>, bool), FtpError> {
+) -> Result<(Vec<FtpEntry>, bool, CharacterEncoding), FtpError> {
     let verb = if machine { "MLSD" } else { "LIST" };
     let (_, mut data) = lease.command(|stream| {
         stream.custom_data_command(
@@ -988,10 +1053,8 @@ fn completion_list(
         // A truncated line is not a directory entry, especially in multibyte encodings.
         bytes.truncate(bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1));
     }
-    let (text, _, invalid) = encoding.codec().decode(&bytes);
-    if invalid {
-        return Err(FtpError::UnsupportedEncoding);
-    }
+    let (text, adopted) =
+        decode_listing(&bytes, encoding, probe_encoding).ok_or(FtpError::UnsupportedEncoding)?;
     let lines: Vec<_> = text.lines().map(str::to_owned).collect();
     let entries = entries_from_lines(&lines, path, machine);
     if machine && !lines.is_empty() && entries.is_empty() {
@@ -1005,7 +1068,7 @@ fn completion_list(
             return Err(FtpError::InvalidPath);
         }
     }
-    Ok((entries, complete))
+    Ok((entries, complete, adopted))
 }
 
 fn restart_error(error: FtpError, offset: u64) -> FtpError {
