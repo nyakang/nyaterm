@@ -2284,6 +2284,7 @@
     "swapPanes": "ペインを入れ替え",
     "otherPane": "もう一方のペイン",
     "disconnected": "切断済み",
+    "connecting": "接続中…",
     "reconnect": "再接続",
     "loading": "読み込み中…",
     "hideQueue": "キューを隠す",

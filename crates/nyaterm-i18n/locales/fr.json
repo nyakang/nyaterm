@@ -2284,6 +2284,7 @@
     "swapPanes": "Inverser les volets",
     "otherPane": "Autre volet",
     "disconnected": "Déconnecté",
+    "connecting": "Connexion…",
     "reconnect": "Reconnecter",
     "loading": "Chargement…",
     "hideQueue": "Masquer la file",

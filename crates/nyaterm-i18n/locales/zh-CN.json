@@ -2284,6 +2284,7 @@
     "swapPanes": "交换面板",
     "otherPane": "另一侧",
     "disconnected": "已断开",
+    "connecting": "正在连接…",
     "reconnect": "重新连接",
     "loading": "正在加载…",
     "hideQueue": "隐藏队列",
