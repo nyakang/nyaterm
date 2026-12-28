@@ -21,6 +21,7 @@ pub(in crate::features) enum AutomationPage {
     Library,
     MacroEditor,
     ScriptEditor,
+    TriggerEditor,
     MacroVariables,
     MacroInput,
     ScriptBindings,
@@ -29,7 +30,10 @@ pub(in crate::features) enum AutomationPage {
 
 impl AutomationPage {
     fn is_editor(self) -> bool {
-        matches!(self, Self::MacroEditor | Self::ScriptEditor)
+        matches!(
+            self,
+            Self::MacroEditor | Self::ScriptEditor | Self::TriggerEditor
+        )
     }
 }
 
@@ -39,6 +43,7 @@ pub(in crate::features) enum AutomationKind {
     All,
     Macros,
     Scripts,
+    Triggers,
 }
 
 #[derive(Clone, PartialEq, Eq)]
