@@ -26,6 +26,16 @@ on:
         required: false
         default: false
         type: boolean
+      macos_x64_runner:
+        description: macOS x64 runner mode, either arm64-cross or intel
+        required: false
+        default: arm64-cross
+        type: string
+      cargo_timings:
+        description: Upload Cargo timing reports for a benchmark run
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -41,7 +51,8 @@ jobs:
     runs-on: >-
       ${{ inputs.self_hosted_linux && matrix.label == 'linux-x64' && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') ||
           inputs.self_hosted_linux && matrix.label == 'linux-arm64' && fromJSON('["self-hosted", "Linux", "ARM64", "nyaterm-arm64"]') ||
-          fromJSON('{"macos-arm64":"macos-15","macos-x64":"macos-15-intel","linux-x64":"ubuntu-22.04","linux-arm64":"ubuntu-22.04-arm","windows-x64":"windows-2025","windows-arm64":"windows-2025"}')[matrix.label] }}
+          matrix.label == 'macos-x64' && inputs.macos_x64_runner == 'intel' && 'macos-15-intel' ||
+          fromJSON('{"macos-arm64":"macos-15","macos-x64":"macos-15","linux-x64":"ubuntu-22.04","linux-arm64":"ubuntu-22.04-arm","windows-x64":"windows-2025","windows-arm64":"windows-2025"}')[matrix.label] }}
     timeout-minutes: ${{ matrix.label == 'macos-x64' && 120 || 90 }}
     strategy:
       fail-fast: false
@@ -52,6 +63,7 @@ jobs:
         ${{ fromJSON('{"macos-arm64":"aarch64-apple-darwin","macos-x64":"x86_64-apple-darwin",
         "linux-x64":"x86_64-unknown-linux-gnu","linux-arm64":"aarch64-unknown-linux-gnu",
         "windows-x64":"x86_64-pc-windows-msvc","windows-arm64":"aarch64-pc-windows-msvc"}')[matrix.label] }}
+      NYATERM_CARGO_TIMINGS: ${{ inputs.cargo_timings && '1' || '0' }}
     steps:
       - name: Verify self-hosted Linux build environment
         if: inputs.self_hosted_linux && runner.os == 'Linux'
@@ -97,10 +109,25 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           targets: ${{ env.TARGET }}
-          cache-key: package-${{ inputs.release_type }}-${{ env.TARGET }}
+          cache-key: package-v2-${{ inputs.release_type }}-${{ env.TARGET }}-${{ matrix.label == 'macos-x64' && inputs.macos_x64_runner || 'native' }}-mixed-release
           cache-on-failure: 'true'
           save-cache: always
           sccache: 'true'
+      - name: Prepare macOS cross-build environment
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun --sdk macosx --show-sdk-path
+          if [[ "${TARGET}" == 'x86_64-apple-darwin' && "${{ inputs.macos_x64_runner }}" == 'arm64-cross' ]]; then
+            [[ "$(uname -m)" == 'arm64' ]]
+            arch -x86_64 /usr/bin/true
+            {
+              echo 'MACOSX_DEPLOYMENT_TARGET=12.0'
+              echo 'LIBGSSAPI_IMPL=apple'
+              echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)"
+            } >> "$GITHUB_ENV"
+          fi
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-linux-deps
@@ -177,6 +204,12 @@ jobs:
           if [[ "${TARGET}" == 'aarch64-apple-darwin' ]]; then arch=arm64; fi
           export NYATERM_TEST_MACOS_ARCHIVE="${PWD}/dist/NyaTerm_${ARTIFACT_VERSION}_macos_${arch}.app.tar.gz"
           cargo test -p nyaterm-updater --lib --locked macos_release_archive_validation -- --ignored
+      - name: Smoke-test x86_64 macOS bundle through Rosetta
+        if: runner.os == 'macOS' && env.TARGET == 'x86_64-apple-darwin' && inputs.macos_x64_runner == 'arm64-cross'
+        shell: bash
+        env:
+          ARTIFACT_VERSION: ${{ inputs.artifact_version }}
+        run: python scripts/release/test_macos_bundle.py "dist/NyaTerm_${ARTIFACT_VERSION}_macos_x64.app.tar.gz"
       # Run host tests even when the package contains ARM64 executables.
       - name: Configure MSVC for host tests
         if: runner.os == 'Windows'
@@ -223,6 +256,14 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ inputs.release_type == 'snapshot' && 7 || 30 }}
 
+      - name: Upload Cargo timing reports
+        if: inputs.cargo_timings
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargo-timings-${{ matrix.label }}
+          path: target/cargo-timings/*.html
+          if-no-files-found: warn
+          retention-days: 14
       - name: Report Rust cache
         if: always() && env.NYATERM_CACHE_STARTED != ''
         uses: ./.github/actions/report-rust-cache

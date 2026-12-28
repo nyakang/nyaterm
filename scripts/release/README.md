@@ -214,6 +214,17 @@ payloads, and generate/verify the manifests without publishing. The `release-can
 packages, manifests, hashes, release notes and per-target source records for 30
 days. This is distinct from OS code signing/notarization.
 
+Before packaging a new source SHA, `Release` looks for the newest successful
+full-tier run of `.github/workflows/rust.yml` with the same SHA. When all six
+Rust test jobs are present and successful, packaging reuses that result and
+skips the duplicate release test matrix. A manual run can provide
+`tested_run_id` to bind the same check explicitly. If no matching run exists,
+the release workflow runs the full test matrix as a fallback. macOS x64 builds
+run on the Apple Silicon `macos-15` runner by default, cross-compile the Intel
+target, and perform a Rosetta smoke test on the packaged bundle. Set
+`macos_x64_runner=intel` for an Intel-runner recovery. The native package
+workflow also accepts `cargo_timings` for an optional Cargo timing artifact.
+
 `source_ref` is resolved once to a full SHA. Reusing `source_run_id` requires a
 completed run of this repository's Release workflow and complete v2
 source/version/target/variant/compiler/lockfile/build-configuration records and

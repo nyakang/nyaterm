@@ -270,10 +270,15 @@ def helper_binary_paths(target: str) -> list[Path]:
 
 
 def build_binary(package: str, name: str, target: str) -> Path:
-    command = [
-        "cargo", "build", "-p", package, "--bin", name,
-        "--release", "--target", target, "--locked",
-    ]
+    return build_binaries(((package, name),), target)[0]
+
+
+def build_binaries(binaries: tuple[tuple[str, str], ...], target: str) -> list[Path]:
+    command = ["cargo", "build", "--release", "--target", target, "--locked"]
+    for package, name in binaries:
+        command.extend(("-p", package, "--bin", name))
+    if os.environ.get("NYATERM_CARGO_TIMINGS") == "1":
+        command.append("--timings")
     environment = os.environ.copy()
     environment["NYATERM_COMPONENT_TARGET"] = target
     if target.endswith("-windows-msvc"):
@@ -286,17 +291,20 @@ def build_binary(package: str, name: str, target: str) -> Path:
             filter(None, [flags, "-C", "target-feature=+crt-static"])
         )
     run(command, env=environment)
-    binary = release_binary_path(target, name)
-    if not binary.is_file():
-        raise FileNotFoundError(f"release executable not found: {binary}")
-    return binary
+    paths = []
+    for _, name in binaries:
+        binary = release_binary_path(target, name)
+        if not binary.is_file():
+            raise FileNotFoundError(f"release executable not found: {binary}")
+        paths.append(binary)
+    return paths
 
 
 def build_application(target: str) -> Path:
-    binary = build_binary("nyaterm-app", APP_BIN, target)
-    for name in helper_bins(target):
-        build_binary(name, name, target)
-    return binary
+    binaries = (("nyaterm-app", APP_BIN), *(
+        (name, name) for name in helper_bins(target)
+    ))
+    return build_binaries(binaries, target)[0]
 
 
 def make_executable(path: Path) -> None:
