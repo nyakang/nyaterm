@@ -1215,3 +1215,391 @@ fn system_open_completes_without_watching_or_uploading_the_copy() {
         });
     });
 }
+
+struct AppNotifyObserver {
+    count: usize,
+    _subscription: gpui::Subscription,
+}
+
+impl AppNotifyObserver {
+    fn new(app: Entity<NyaTermApp>, cx: &mut gpui::Context<Self>) -> Self {
+        let subscription = cx.observe(&app, |observer, _, _| {
+            observer.count += 1;
+        });
+        Self {
+            count: 0,
+            _subscription: subscription,
+        }
+    }
+}
+
+fn loading_preview_tab(
+    id: &str,
+    category: nyaterm_core::PreviewCategory,
+    content: crate::models::PreviewContent,
+) -> crate::models::TransferPreviewState {
+    crate::models::TransferPreviewState {
+        text_encoding: Default::default(),
+        id: id.into(),
+        session_id: None,
+        remote_path: format!("/remote/{id}"),
+        raw_path_token: None,
+        name: id.into(),
+        size: Some(128),
+        modified_at: None,
+        category,
+        generation: nyaterm_files::remote_file::RemoteTextGeneration::next(),
+        content,
+        viewport: crate::models::PreviewViewport::default(),
+    }
+}
+
+fn preview_job(
+    id: &str,
+    tab_id: &str,
+    generation: nyaterm_files::remote_file::RemoteTextGeneration,
+) -> TransferJobState {
+    let mut job = running_job(id);
+    job.kind = TransferJobKind::LoadPreview {
+        remote_path: format!("/remote/{tab_id}"),
+        tab_id: tab_id.into(),
+        generation,
+    };
+    job
+}
+
+fn pdf_page_job(
+    id: &str,
+    tab_id: &str,
+    generation: nyaterm_files::remote_file::RemoteTextGeneration,
+    page_index: usize,
+) -> TransferJobState {
+    let mut job = running_job(id);
+    job.kind = TransferJobKind::RasterizePdfPage {
+        remote_path: format!("/remote/{tab_id}"),
+        tab_id: tab_id.into(),
+        generation,
+        page_index,
+    };
+    job
+}
+
+fn dummy_pdf_page() -> crate::models::PreviewPdfPage {
+    use gpui::RenderImage;
+    use std::sync::Arc;
+    let bytes = vec![0u8, 0, 0, 255];
+    let buffer = image::RgbaImage::from_raw(1, 1, bytes.clone()).unwrap();
+    crate::models::PreviewPdfPage {
+        image: Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),
+        pixels: Arc::new(bytes),
+        src_width: 1,
+        src_height: 1,
+        width: 1,
+        height: 1,
+    }
+}
+
+#[test]
+fn preview_load_completion_notifies_app_only_for_matching_generation() {
+    let test_dir = TestConfigDir::new("nyaterm-preview-load-notify");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
+    let tab = loading_preview_tab(
+        "sample.js",
+        nyaterm_core::PreviewCategory::Text,
+        crate::models::PreviewContent::Loading,
+    );
+    let stale_generation = tab.generation;
+    let (sender, current_generation) = vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.transfer.open_preview_tab(tab);
+            let current = app.transfer.begin_preview_tab_reload("sample.js").unwrap();
+            app.transfer.enqueue_transfer_job(preview_job(
+                "preview-stale",
+                "sample.js",
+                stale_generation,
+            ));
+            app.transfer
+                .enqueue_transfer_job(preview_job("preview-current", "sample.js", current));
+            app.start_transfer_event_drain(cx);
+            (app.transfer.transfer_event_sender(), current)
+        })
+    });
+    vcx.run_until_parked();
+    let observer = vcx.update(|_, cx| cx.new(|cx| AppNotifyObserver::new(app.clone(), cx)));
+
+    sender
+        .unbounded_send(TransferJobResult {
+            id: "preview-stale".into(),
+            event: TransferJobEvent::Finished(Ok(TransferJobOutput::PreviewLoaded {
+                tab_id: "sample.js".into(),
+                remote_path: "/remote/sample.js".into(),
+                generation: stale_generation,
+                content: crate::models::PreviewContent::Text("stale".into()),
+                format: None,
+            })),
+        })
+        .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        assert!(matches!(
+            app.read(cx)
+                .transfer
+                .active_preview_tab()
+                .map(|t| &t.content),
+            Some(crate::models::PreviewContent::Loading)
+        ));
+        assert_eq!(observer.read(cx).count, 0);
+    });
+
+    sender
+        .unbounded_send(TransferJobResult {
+            id: "preview-current".into(),
+            event: TransferJobEvent::Finished(Ok(TransferJobOutput::PreviewLoaded {
+                tab_id: "sample.js".into(),
+                remote_path: "/remote/sample.js".into(),
+                generation: current_generation,
+                content: crate::models::PreviewContent::Text("console.log('ok')".into()),
+                format: None,
+            })),
+        })
+        .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        assert!(matches!(
+            app.read(cx).transfer.active_preview_tab().map(|t| &t.content),
+            Some(crate::models::PreviewContent::Text(text)) if text == "console.log('ok')"
+        ));
+        assert_eq!(observer.read(cx).count, 1);
+    });
+}
+
+#[test]
+fn preview_load_worker_error_resolves_loading_tab_and_notifies_app() {
+    let test_dir = TestConfigDir::new("nyaterm-preview-worker-error");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
+    let tab = loading_preview_tab(
+        "sample.yaml",
+        nyaterm_core::PreviewCategory::Text,
+        crate::models::PreviewContent::Loading,
+    );
+    let stale_generation = tab.generation;
+    let sender = vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.transfer.open_preview_tab(tab);
+            let current = app
+                .transfer
+                .begin_preview_tab_reload("sample.yaml")
+                .unwrap();
+            app.transfer.enqueue_transfer_job(preview_job(
+                "preview-stale-err",
+                "sample.yaml",
+                stale_generation,
+            ));
+            app.transfer.enqueue_transfer_job(preview_job(
+                "preview-current-err",
+                "sample.yaml",
+                current,
+            ));
+            app.start_transfer_event_drain(cx);
+            app.transfer.transfer_event_sender()
+        })
+    });
+    vcx.run_until_parked();
+    let observer = vcx.update(|_, cx| cx.new(|cx| AppNotifyObserver::new(app.clone(), cx)));
+
+    sender
+        .unbounded_send(TransferJobResult {
+            id: "preview-stale-err".into(),
+            event: TransferJobEvent::Finished(Err("stale worker error".into())),
+        })
+        .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        assert!(matches!(
+            app.read(cx)
+                .transfer
+                .active_preview_tab()
+                .map(|t| &t.content),
+            Some(crate::models::PreviewContent::Loading)
+        ));
+        assert_eq!(observer.read(cx).count, 0);
+    });
+
+    sender
+        .unbounded_send(TransferJobResult {
+            id: "preview-current-err".into(),
+            event: TransferJobEvent::Finished(Err("transfer worker panicked".into())),
+        })
+        .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        assert!(matches!(
+            app.read(cx).transfer.active_preview_tab().map(|t| &t.content),
+            Some(crate::models::PreviewContent::Error(message)) if message == "transfer worker panicked"
+        ));
+        assert_eq!(observer.read(cx).count, 1);
+    });
+}
+
+#[test]
+fn pdf_page_render_notifies_on_success_and_clears_pending_silently_on_failure() {
+    use std::sync::Arc;
+
+    let test_dir = TestConfigDir::new("nyaterm-pdf-page-notify");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, test_dir.path());
+    let tab = loading_preview_tab(
+        "doc.pdf",
+        nyaterm_core::PreviewCategory::Pdf,
+        crate::models::PreviewContent::Pdf(crate::models::PreviewPdfDocument::new(
+            Arc::new(Vec::new()),
+            3,
+        )),
+    );
+    let generation = tab.generation;
+    let stale_generation = nyaterm_files::remote_file::RemoteTextGeneration::next();
+    let sender = vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.transfer.open_preview_tab(tab);
+            assert!(app.transfer.pdf_page_request_for_active_tab().is_some());
+            app.transfer.enqueue_transfer_job(pdf_page_job(
+                "pdf-stale",
+                "doc.pdf",
+                stale_generation,
+                0,
+            ));
+            app.transfer.enqueue_transfer_job(pdf_page_job(
+                "pdf-decode-err",
+                "doc.pdf",
+                generation,
+                0,
+            ));
+            app.start_transfer_event_drain(cx);
+            app.transfer.transfer_event_sender()
+        })
+    });
+    vcx.run_until_parked();
+    let observer = vcx.update(|_, cx| cx.new(|cx| AppNotifyObserver::new(app.clone(), cx)));
+
+    sender
+        .unbounded_send(TransferJobResult {
+            id: "pdf-stale".into(),
+            event: TransferJobEvent::Finished(Ok(TransferJobOutput::PdfPageRendered {
+                tab_id: "doc.pdf".into(),
+                generation: stale_generation,
+                page_index: 0,
+                page: Ok(dummy_pdf_page()),
+            })),
+        })
+        .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let Some(crate::models::PreviewContent::Pdf(document)) = app
+            .read(cx)
+            .transfer
+            .active_preview_tab()
+            .map(|t| &t.content)
+        else {
+            panic!("expected PDF preview tab");
+        };
+        assert!(document.current_page().is_none());
+        assert_eq!(document.pending, vec![0]);
+        assert_eq!(observer.read(cx).count, 0);
+    });
+
+    sender
+        .unbounded_send(TransferJobResult {
+            id: "pdf-decode-err".into(),
+            event: TransferJobEvent::Finished(Ok(TransferJobOutput::PdfPageRendered {
+                tab_id: "doc.pdf".into(),
+                generation,
+                page_index: 0,
+                page: Err("decode failed".into()),
+            })),
+        })
+        .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let Some(crate::models::PreviewContent::Pdf(document)) = app
+            .read(cx)
+            .transfer
+            .active_preview_tab()
+            .map(|t| &t.content)
+        else {
+            panic!("expected PDF preview tab");
+        };
+        assert!(document.current_page().is_none());
+        assert!(document.pending.is_empty());
+        assert_eq!(observer.read(cx).count, 0);
+    });
+
+    vcx.update(|_, cx| {
+        app.update(cx, |app, _| {
+            assert!(app.transfer.pdf_page_request_for_active_tab().is_some());
+            app.transfer.enqueue_transfer_job(pdf_page_job(
+                "pdf-worker-err",
+                "doc.pdf",
+                generation,
+                0,
+            ));
+        });
+    });
+    sender
+        .unbounded_send(TransferJobResult {
+            id: "pdf-worker-err".into(),
+            event: TransferJobEvent::Finished(Err("transfer worker panicked".into())),
+        })
+        .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let Some(crate::models::PreviewContent::Pdf(document)) = app
+            .read(cx)
+            .transfer
+            .active_preview_tab()
+            .map(|t| &t.content)
+        else {
+            panic!("expected PDF preview tab");
+        };
+        assert!(document.current_page().is_none());
+        assert!(document.pending.is_empty());
+        assert_eq!(observer.read(cx).count, 0);
+    });
+
+    vcx.update(|_, cx| {
+        app.update(cx, |app, _| {
+            assert!(app.transfer.pdf_page_request_for_active_tab().is_some());
+            app.transfer
+                .enqueue_transfer_job(pdf_page_job("pdf-ok", "doc.pdf", generation, 0));
+        });
+    });
+    sender
+        .unbounded_send(TransferJobResult {
+            id: "pdf-ok".into(),
+            event: TransferJobEvent::Finished(Ok(TransferJobOutput::PdfPageRendered {
+                tab_id: "doc.pdf".into(),
+                generation,
+                page_index: 0,
+                page: Ok(dummy_pdf_page()),
+            })),
+        })
+        .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let Some(crate::models::PreviewContent::Pdf(document)) = app
+            .read(cx)
+            .transfer
+            .active_preview_tab()
+            .map(|t| &t.content)
+        else {
+            panic!("expected PDF preview tab");
+        };
+        assert!(document.current_page().is_some());
+        assert!(document.pending.is_empty());
+        assert_eq!(observer.read(cx).count, 1);
+    });
+}
