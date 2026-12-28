@@ -38,6 +38,7 @@ pub(super) struct ZmodemUploadStart {
 #[derive(Default)]
 pub(super) struct TransferEventEffects {
     pub dirty: bool,
+    pub notify_app: bool,
     pub external_sync_to_start: Option<ExternalUploadStart>,
     pub external_target_to_store: Option<(String, Arc<ExternalEditTarget>)>,
     pub external_watch_to_start: Option<ExternalWatchStart>,
