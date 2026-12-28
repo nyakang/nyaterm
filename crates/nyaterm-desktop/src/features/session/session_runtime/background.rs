@@ -1133,6 +1133,7 @@ impl NyaTermApp {
                         self.session.notices.clear(old_id);
                     }
                     self.recording.rekey_session(old_id, &session_id);
+                    self.rekey_trigger_session(old_id, &session_id);
                     self.register_session_for_reconnect(&session_id, metadata);
                 } else {
                     let encoding = metadata

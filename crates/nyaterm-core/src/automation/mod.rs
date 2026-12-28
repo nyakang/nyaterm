@@ -1,6 +1,7 @@
 //! UI-independent contracts shared by terminal automation adapters.
 
 pub mod stream;
+pub mod trigger_matcher;
 
 /// A handle is valid only for this particular terminal input instance.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
