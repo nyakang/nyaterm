@@ -2284,6 +2284,7 @@
     "swapPanes": "Swap panes",
     "otherPane": "Other pane",
     "disconnected": "Disconnected",
+    "connecting": "Connecting…",
     "reconnect": "Reconnect",
     "loading": "Loading…",
     "hideQueue": "Hide queue",

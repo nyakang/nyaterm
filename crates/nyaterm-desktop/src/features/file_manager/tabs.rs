@@ -760,15 +760,21 @@ impl NyaTermApp {
     /// Reload the panes of a file-only session that never produced a listing.
     ///
     /// Only panes with no successful load are touched, so a settled pane is
-    /// never re-listed just because the session view was ensured again.
+    /// never re-listed just because the session view was ensured again. While
+    /// the backend is not ready the panes say so instead of staying blank.
     fn reload_unloaded_sftp_panes(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !self.sftp_session_ready(id) {
-            return;
-        }
+        let ready = self.sftp_session_ready(id);
         let manager_id = format!("sftp-{id}");
         let Some(workspace) = self.file_manager.sftp_workspaces.get(id).cloned() else {
             return;
         };
+        workspace.update(cx, |workspace, cx| {
+            workspace.mark_waiting_for_backend(id, !ready);
+            cx.notify();
+        });
+        if !ready {
+            return;
+        }
         let panes: Vec<PaneId> = [PaneId::Left, PaneId::Right]
             .into_iter()
             .filter(|pane| workspace.read(cx).pane(*pane).needs_initial_listing())

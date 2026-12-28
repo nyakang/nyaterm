@@ -2284,6 +2284,7 @@
     "swapPanes": "Trocar painéis",
     "otherPane": "Outro painel",
     "disconnected": "Desconectado",
+    "connecting": "Conectando…",
     "reconnect": "Reconectar",
     "loading": "Carregando…",
     "hideQueue": "Ocultar fila",

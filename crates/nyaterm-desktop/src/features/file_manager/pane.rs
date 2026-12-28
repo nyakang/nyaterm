@@ -71,6 +71,9 @@ pub(in crate::features) struct BrowserPaneState {
     pub loading: bool,
     pub error: Option<String>,
     pub disconnected: bool,
+    /// The backend has not reported ready yet, so no listing was requested.
+    /// The pane shows a connecting hint instead of an empty directory.
+    pub(in crate::features) waiting_for_backend: bool,
     pub search: String,
     pub search_expanded: bool,
     pub(super) typeahead: crate::features::file_typeahead::FileTypeaheadState,
@@ -127,6 +130,7 @@ impl BrowserPaneState {
             loading: false,
             error: None,
             disconnected: false,
+            waiting_for_backend: false,
             search: String::new(),
             search_expanded: false,
             typeahead: Default::default(),
@@ -353,6 +357,7 @@ impl BrowserPaneState {
         self.select_after_load = select_after_load;
         self.path = path;
         self.loading = true;
+        self.waiting_for_backend = false;
         self.error = None;
         self.list_scroll = UniformListScrollHandle::new();
         self.horizontal_scroll = ScrollHandle::new();

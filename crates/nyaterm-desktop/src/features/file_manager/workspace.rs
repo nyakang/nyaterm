@@ -319,7 +319,24 @@ impl FileManagerWorkspace {
                 pane.disconnected = disconnected;
                 if disconnected {
                     pane.loading = false;
+                    pane.waiting_for_backend = false;
                 }
+            }
+        }
+    }
+
+    /// Show or clear the connecting hint on a session's unlisted panes.
+    ///
+    /// A pane that already listed something keeps its content: the hint only
+    /// stands in for the empty directory of a pane that never loaded.
+    pub(in crate::features) fn mark_waiting_for_backend(
+        &mut self,
+        session_id: &str,
+        waiting: bool,
+    ) {
+        for pane in [&mut self.left, &mut self.right] {
+            if pane.endpoint.session_id() == Some(session_id) {
+                pane.waiting_for_backend = waiting && pane.needs_initial_listing();
             }
         }
     }

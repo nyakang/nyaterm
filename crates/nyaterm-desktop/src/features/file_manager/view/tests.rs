@@ -430,6 +430,8 @@ fn a_standalone_sftp_view_waits_for_the_backend_before_its_first_listing(cx: &mu
         assert_eq!(left.generation, 0, "no listing before the backend is ready");
         assert!(left.error.is_none());
         assert!(!left.loading);
+        // The pane says it is connecting instead of looking like an empty tree.
+        assert!(left.waiting_for_backend);
     });
     app.update(cx, |app, cx| {
         app.session
@@ -445,6 +447,7 @@ fn a_standalone_sftp_view_waits_for_the_backend_before_its_first_listing(cx: &mu
             left.generation > 0,
             "the confirmation must start the first listing"
         );
+        assert!(!left.waiting_for_backend);
     });
 }
 
@@ -504,6 +507,101 @@ fn a_failed_first_listing_is_retried_across_the_handshake_window(cx: &mut TestAp
     cx.advance_clock(Duration::from_secs(10));
     cx.run_until_parked();
     assert_eq!(generation(cx), 5);
+}
+
+#[gpui::test]
+fn a_permission_failure_does_not_spend_the_retry_budget(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let root = TestTempDir::new("nyaterm-sftp-permanent-failure");
+    let session_id = "sftp-permanent-failure";
+    let app = app_with_visible_ssh_session(cx, root.path(), session_id);
+    let workspace = app.update(cx, |app, cx| {
+        let mut ssh = app
+            .session
+            .metadata(session_id)
+            .and_then(|metadata| metadata.ssh_config.clone())
+            .expect("ssh config");
+        ssh.runtime_mode = nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp;
+        let metadata = app.session.metadata_mut(session_id).unwrap();
+        metadata.launch_config =
+            crate::models::SessionLaunchConfig::Sftp(Box::new(crate::models::SftpLaunchConfig {
+                ssh: Box::new(ssh),
+                initial_directory: "/srv/data".into(),
+                local_initial_directory: String::new(),
+            }));
+        metadata.confirmed_ssh_runtime_mode =
+            Some(nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp);
+        metadata.ssh_config = None;
+        app.ensure_sftp_session_view(session_id, cx);
+        app.file_manager
+            .workspace(&format!("sftp-{session_id}"))
+            .unwrap()
+    });
+    let manager_id = format!("sftp-{session_id}");
+    let key = format!("{manager_id}/{}", PaneId::Left.as_str());
+    app.update(cx, |app, cx| {
+        // The first attempt failed; say it was caused by refused credentials.
+        workspace.update(cx, |workspace, cx| {
+            workspace.pane_mut(PaneId::Left).error = Some("sftp: Permission denied".into());
+            cx.notify();
+        });
+        let spent = app.file_manager.initial_reloads.get(&key).copied();
+        assert_eq!(spent, Some(1), "the failure alone spent one retry");
+        app.retry_file_manager_initial_listing(manager_id, PaneId::Left, cx);
+        assert_eq!(
+            app.file_manager.initial_reloads.get(&key).copied(),
+            Some(1),
+            "a permanent failure must not spend another retry"
+        );
+    });
+}
+
+#[gpui::test]
+fn reconnecting_restores_the_initial_listing_budget(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let root = TestTempDir::new("nyaterm-sftp-reconnect-budget");
+    let session_id = "sftp-reconnect-budget";
+    let app = app_with_visible_ssh_session(cx, root.path(), session_id);
+    let workspace = app.update(cx, |app, cx| {
+        let mut ssh = app
+            .session
+            .metadata(session_id)
+            .and_then(|metadata| metadata.ssh_config.clone())
+            .expect("ssh config");
+        ssh.runtime_mode = nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp;
+        let metadata = app.session.metadata_mut(session_id).unwrap();
+        metadata.launch_config =
+            crate::models::SessionLaunchConfig::Sftp(Box::new(crate::models::SftpLaunchConfig {
+                ssh: Box::new(ssh),
+                initial_directory: "/srv/data".into(),
+                local_initial_directory: String::new(),
+            }));
+        metadata.confirmed_ssh_runtime_mode =
+            Some(nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp);
+        metadata.ssh_config = None;
+        app.ensure_sftp_session_view(session_id, cx);
+        app.file_manager
+            .workspace(&format!("sftp-{session_id}"))
+            .unwrap()
+    });
+    let manager_id = format!("sftp-{session_id}");
+    let key = format!("{manager_id}/{}", PaneId::Left.as_str());
+    app.update(cx, |app, cx| {
+        for _ in 0..4 {
+            app.retry_file_manager_initial_listing(manager_id.clone(), PaneId::Left, cx);
+        }
+        assert_eq!(
+            app.file_manager.initial_reloads.get(&key).copied(),
+            Some(4),
+            "the retries are spent on the current connection"
+        );
+        app.mark_file_manager_session_disconnected(session_id, true, cx);
+        assert!(
+            app.file_manager.initial_reloads.is_empty(),
+            "a reconnect must start with fresh retries"
+        );
+        assert!(workspace.read(cx).pane(PaneId::Left).disconnected);
+    });
 }
 
 #[gpui::test]

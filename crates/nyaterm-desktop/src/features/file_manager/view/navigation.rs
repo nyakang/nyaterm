@@ -268,6 +268,25 @@ impl FileManagerWorkspace {
                     )),
             );
         }
+        if state.waiting_for_backend
+            && !state.loading
+            && state.error.is_none()
+            && state.entries.is_empty()
+        {
+            // A file-only session opens its view before the connection is up.
+            // Say so, so an empty pane is not mistaken for an empty directory.
+            chrome = chrome.child(
+                div()
+                    .h(px(28.))
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .px_2()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("fileManager.connecting").to_string()),
+            );
+        }
         if let Some(error) = &state.error {
             chrome = chrome.child(
                 div()
