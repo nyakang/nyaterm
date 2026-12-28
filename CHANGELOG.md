@@ -15,6 +15,10 @@ preparing a release and keep their releases and sections in step.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Terminal:** Start the shell prompt on a fresh line when SSH shell integration releases its startup suppression, fixing duplicated prompts on first connect (the prompt painted twice on one line) when the shell prompt arrived before the integration injection.
+
 ## [2.2.0] - 2026-12-27
 
 This release adds resource-monitoring dashboards, terminal history and recording tools, richer AI agent workflows, and faster handling of high-volume terminal output.
