@@ -131,8 +131,12 @@ impl NyaTermApp {
                 job.control = None;
                 // Generation guard inside: a result for a superseded generation
                 // (the user refreshed or closed the tab) is dropped.
-                self.transfer
-                    .complete_encoded_preview_tab(&tab_id, generation, content, format);
+                if self
+                    .transfer
+                    .complete_encoded_preview_tab(&tab_id, generation, content, format)
+                {
+                    effects.notify_app = true;
+                }
                 self.transfer.browser.status = format!("previewed {remote_path}");
                 self.shell
                     .set_status(format!("remote file preview ready: {remote_path}"));
@@ -152,10 +156,16 @@ impl NyaTermApp {
                 // (refresh/rotate) is discarded rather than cached.
                 match page {
                     Ok(page) => {
-                        self.transfer
-                            .complete_pdf_page(&tab_id, generation, page_index, page);
+                        if self
+                            .transfer
+                            .complete_pdf_page(&tab_id, generation, page_index, page)
+                        {
+                            effects.notify_app = true;
+                        }
                     }
                     Err(_) => {
+                        // Clear pending without notifying: an immediate re-render of the
+                        // active PDF page would re-enqueue the same failing rasterize job.
                         self.transfer.fail_pdf_page(&tab_id, generation, page_index);
                     }
                 }

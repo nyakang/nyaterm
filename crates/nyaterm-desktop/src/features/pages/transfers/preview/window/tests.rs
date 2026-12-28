@@ -136,3 +136,83 @@ fn preview_reopens_in_one_request_after_window_removal() {
     cx.run_until_parked_with_frame();
     assert_ne!(second, open(&mut cx));
 }
+
+#[test]
+fn markdown_preview_window_updates_from_loading_when_drain_delivers_preview_loaded() {
+    use crate::models::{
+        TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobState,
+        TransferJobStatus,
+    };
+
+    let directory = TestConfigDir::new("nyaterm-markdown-preview-drain-load");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    cx.update(nyaterm_ui::init_components);
+    let app = test_app(&mut cx, directory.path());
+    let mut loading_tab = tab("loading", "");
+    loading_tab.content = PreviewContent::Loading;
+    let generation = loading_tab.generation;
+
+    app.update(&mut cx, |app, cx| {
+        app.transfer.open_preview_tab(loading_tab);
+        app.transfer.enqueue_transfer_job(TransferJobState {
+            source_type: None,
+            id: "preview-md".into(),
+            session_id: None,
+            kind: TransferJobKind::LoadPreview {
+                remote_path: "/loading.md".into(),
+                tab_id: "loading".into(),
+                generation,
+            },
+            status: TransferJobStatus::Running,
+            detail: String::new(),
+            created_at_ms: 0,
+            display_name: String::new(),
+            entries: Vec::new(),
+            summary: None,
+            progress: None,
+            control: None,
+            speed: Default::default(),
+        });
+        cx.notify();
+    });
+    let view_app = app.clone();
+    let (view, ref mut vcx) = cx.add_window_view(move |_, cx| {
+        RemoteFilePreviewWindow::new(
+            view_app,
+            ChildWindowSpec::document("Preview".into(), 640., 480.).chrome(),
+            cx,
+        )
+    });
+    vcx.run_until_parked();
+    let sender = vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.start_transfer_event_drain(cx);
+            app.transfer.transfer_event_sender()
+        })
+    });
+    vcx.run_until_parked();
+    view.read_with(vcx, |view, _| assert!(view.markdown_preview.is_none()));
+
+    sender
+        .unbounded_send(TransferJobResult {
+            id: "preview-md".into(),
+            event: TransferJobEvent::Finished(Ok(TransferJobOutput::PreviewLoaded {
+                tab_id: "loading".into(),
+                remote_path: "/loading.md".into(),
+                generation,
+                content: PreviewContent::Markdown("# Loaded from SFTP".into()),
+                format: None,
+            })),
+        })
+        .unwrap();
+    vcx.run_until_parked();
+    view.read_with(vcx, |view, _| {
+        let preview = view
+            .markdown_preview
+            .as_ref()
+            .expect("markdown preview should sync after PreviewLoaded without manual resize");
+        assert_eq!(preview.tab_id, "loading");
+        assert!(preview.text.matches_source("# Loaded from SFTP"));
+    });
+}

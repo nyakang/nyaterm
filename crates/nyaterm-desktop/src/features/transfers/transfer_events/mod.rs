@@ -703,10 +703,13 @@ impl NyaTermApp {
                 self.mark_session_disconnected(session_id, cx);
             }
             if editor_event {
-                cx.notify();
+                effects.notify_app = true;
             }
             self.continue_workspace_tabs_close(cx);
             self.release_unreferenced_editor_sessions(cx);
+        }
+        if effects.notify_app {
+            cx.notify();
         }
         effects.dirty
     }
