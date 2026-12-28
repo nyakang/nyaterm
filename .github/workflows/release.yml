@@ -28,6 +28,20 @@ on:
       source_ref:
         required: false
         type: string
+      tested_run_id:
+        description: Optional successful rust.yml run ID for the exact source SHA
+        required: false
+        type: string
+      macos_x64_runner:
+        description: macOS x64 runner mode, either arm64-cross or intel
+        required: false
+        default: arm64-cross
+        type: string
+      cargo_timings:
+        description: Upload Cargo timing reports for a benchmark run
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       version:
@@ -65,6 +79,15 @@ on:
         description: Allow moving an unpublished draft tag from this exact SHA after signed candidate verification
         type: string
         required: false
+      tested_run_id:
+        description: Optional successful rust.yml run ID for the exact source SHA
+        required: false
+        type: string
+      macos_x64_runner:
+        description: macOS x64 runner mode, either arm64-cross or intel
+        required: false
+        default: arm64-cross
+        type: string
   push:
     tags: ['v*']
 
@@ -93,6 +116,8 @@ jobs:
       missing: ${{ steps.source.outputs.missing }}
       native: ${{ steps.source.outputs.native }}
       focal: ${{ steps.source.outputs.focal }}
+      tested_run_id: ${{ steps.test-run.outputs.tested_run_id }}
+      tests_reused: ${{ steps.test-run.outputs.tests_reused }}
     permissions:
       actions: read
       contents: write
@@ -292,13 +317,24 @@ jobs:
           done
           sudo -n docker run --rm -v "${PWD}:/repo:ro" -w /repo rhysd/actionlint:1.7.7
 
+      - name: Resolve exact-SHA Rust test run
+        id: test-run
+        if: inputs.source_run_id == ''
+        env:
+          TESTED_RUN_ID: ${{ inputs.tested_run_id }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python scripts/release/resolve_test_run.py
+          --source-sha "$SOURCE_SHA"
+          --run-id "$TESTED_RUN_ID"
       - name: Report Rust cache
         if: always() && env.NYATERM_CACHE_STARTED != ''
         uses: ./.github/actions/report-rust-cache
 
   test:
     needs: preflight
-    if: inputs.source_run_id == ''
+    if: inputs.source_run_id == '' && needs.preflight.outputs.tests_reused != 'true'
     uses: ./.github/workflows/rust-tests.yml
     with:
       source_sha: ${{ needs.preflight.outputs.source_sha }}
@@ -308,7 +344,8 @@ jobs:
     needs: [preflight, test]
     if: >-
       always() && needs.preflight.result == 'success' &&
-      ((inputs.source_run_id == '' && needs.test.result == 'success') ||
+      ((inputs.source_run_id == '' &&
+        (needs.test.result == 'success' || needs.preflight.outputs.tests_reused == 'true')) ||
       (needs.test.result == 'skipped' && needs.preflight.outputs.native != ''))
     uses: ./.github/workflows/native-package.yml
     with:
@@ -318,13 +355,16 @@ jobs:
       artifact_version: ${{ needs.preflight.outputs.version }}
       release_type: release
       artifact_prefix: NyaTerm
+      macos_x64_runner: ${{ inputs.macos_x64_runner || 'arm64-cross' }}
+      cargo_timings: ${{ inputs.cargo_timings }}
       self_hosted_linux: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.self_hosted_linux)) }}
 
   focal:
     needs: [preflight, test]
     if: >-
       always() && needs.preflight.result == 'success' &&
-      ((inputs.source_run_id == '' && needs.test.result == 'success') ||
+      ((inputs.source_run_id == '' &&
+        (needs.test.result == 'success' || needs.preflight.outputs.tests_reused == 'true')) ||
       (needs.test.result == 'skipped' && needs.preflight.outputs.focal != ''))
     uses: ./.github/workflows/linux-focal.yml
     with:
@@ -339,7 +379,8 @@ jobs:
       always() &&
       needs.preflight.result == 'success' &&
       (needs.preflight.outputs.publish == 'true' || inputs.verify_release == true) &&
-      ((needs.test.result == 'success' && needs.package.result == 'success' && needs.focal.result == 'success') ||
+      (((needs.test.result == 'success' || needs.preflight.outputs.tests_reused == 'true') &&
+        needs.package.result == 'success' && needs.focal.result == 'success') ||
       (inputs.source_run_id != '' &&
       needs.test.result == 'skipped' &&
       ((needs.preflight.outputs.native == '' && needs.package.result == 'skipped') ||

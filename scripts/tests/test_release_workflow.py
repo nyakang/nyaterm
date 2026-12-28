@@ -16,6 +16,7 @@ def jobs() -> dict[str, str]:
 
 
 def gate(job: str, values: dict[str, object]) -> bool:
+    values = {"needs.preflight.outputs.tests_reused": "", **values}
     condition = re.search(r"^    if: (.+(?:\n      [^\n]+)*)", job, flags=re.M).group(1)
     condition = condition.removeprefix(">-").strip().replace("\n", " ")
     condition = condition.replace("always()", "True")
@@ -30,6 +31,47 @@ def gate(job: str, values: dict[str, object]) -> bool:
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
+    def test_exact_sha_test_reuse_skips_rust_tests_and_allows_packaging(self):
+        blocks = jobs()
+        preflight = blocks["preflight"]
+        self.assertIn("resolve_test_run.py", preflight)
+        self.assertIn("tested_run_id", preflight)
+        self.assertIn("tests_reused", preflight)
+        self.assertIn("if: inputs.source_run_id == '' && needs.preflight.outputs.tests_reused != 'true'", blocks["test"])
+        values = {
+            "needs.preflight.result": "success",
+            "needs.preflight.outputs.publish": "true",
+            "needs.preflight.outputs.tests_reused": "true",
+            "inputs.source_run_id": "",
+            "needs.test.result": "skipped",
+            "needs.package.result": "success",
+            "needs.focal.result": "success",
+            "inputs.verify_release": False,
+        }
+        self.assertTrue(gate(blocks["package"], values))
+        self.assertTrue(gate(blocks["focal"], values))
+        self.assertTrue(gate(blocks["prepare_release"], values))
+
+    def test_missing_exact_sha_run_falls_back_to_full_test_job(self):
+        blocks = jobs()
+        values = {
+            "needs.preflight.result": "success",
+            "needs.preflight.outputs.tests_reused": "false",
+            "inputs.source_run_id": "",
+            "needs.test.result": "success",
+        }
+        self.assertTrue(gate(blocks["package"], values))
+        self.assertTrue(gate(blocks["focal"], values))
+
+    def test_macos_x64_uses_arm64_cross_build_and_rosetta_validation_by_default(self):
+        package = WORKFLOW.with_name("native-package.yml").read_text(encoding="utf-8")
+        self.assertIn("macos_x64_runner", package)
+        self.assertIn('"macos-x64":"macos-15"', package.replace(" ", ""))
+        self.assertIn("TARGET == 'x86_64-apple-darwin'", package)
+        self.assertIn("arch -x86_64", package)
+        self.assertIn("test_macos_bundle.py", package)
+        self.assertIn("NYATERM_CARGO_TIMINGS", package)
+
     def test_packaged_macos_archive_runs_the_updater_validation(self) -> None:
         package = WORKFLOW.with_name("native-package.yml").read_text(encoding="utf-8")
         validation = re.search(
