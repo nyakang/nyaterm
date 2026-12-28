@@ -159,6 +159,8 @@ pub(super) struct SshShellIntegrationState {
     suppressed_rx_bytes: usize,
     suppressed_rx_chunks: usize,
     last_diagnostic_at: Option<Instant>,
+    last_visible_byte: Option<u8>,
+    pending_line_restore: bool,
 }
 
 impl SshShellIntegrationState {
@@ -185,6 +187,8 @@ impl SshShellIntegrationState {
             suppressed_rx_bytes: 0,
             suppressed_rx_chunks: 0,
             last_diagnostic_at: None,
+            last_visible_byte: None,
+            pending_line_restore: false,
         }
     }
 
@@ -267,6 +271,39 @@ impl SshShellIntegrationState {
     }
 
     pub(super) fn filter_output(&mut self, bytes: &[u8]) -> SshIntegrationOutput {
+        let mut output = self.filter_output_inner(bytes);
+        // The injection echo was suppressed, but it carried the line break
+        // the shell relies on to paint its first post-injection prompt at
+        // column zero. Moving the tail to the next line instead would leave
+        // the stale pre-injection prompt visible above the new one, which is
+        // still a duplicated prompt (#220). Clear the stale line first so
+        // the ready prompt replaces the pre-injection prompt in place.
+        //
+        // Decision on the line clear: the cursor is by construction parked
+        // right after the stale pre-injection prompt, so on an ordinary
+        // connect the line being cleared contains only that prompt. The only
+        // way real text (a banner or motd fragment) sits on that line is a
+        // shell prompt painted directly after output that ended without a
+        // newline; that degenerate case loses the banner tail rather than
+        // showing two prompts, which is the better user-visible outcome.
+        // The restore stays one-shot and fires only on the SSH integration
+        // ready transition.
+        if self.pending_line_restore
+            && !output.visible.is_empty()
+            && !matches!(output.visible.first(), Some(b'\r') | Some(b'\n'))
+        {
+            output.visible.splice(0..0, b"\r\x1b[K".iter().copied());
+            self.pending_line_restore = false;
+        } else if !output.visible.is_empty() {
+            self.pending_line_restore = false;
+        }
+        if let Some(&last) = output.visible.last() {
+            self.last_visible_byte = Some(last);
+        }
+        output
+    }
+
+    fn filter_output_inner(&mut self, bytes: &[u8]) -> SshIntegrationOutput {
         match self.phase {
             SshShellIntegrationPhase::Normal => self.stripper.push(bytes).into_output(),
             SshShellIntegrationPhase::WaitInitial => self.stripper.push(bytes).into_output(),
@@ -283,6 +320,13 @@ impl SshShellIntegrationState {
                 let shell_identities = result.shell_identities;
                 if result.ready {
                     let visible = result.visible_after_ready;
+                    // Ready releases the suppression; if the last visible
+                    // byte left the cursor mid-line (e.g. a pre-injection
+                    // prompt), the post-injection prompt tail must first
+                    // clear that stale line so the new prompt replaces the
+                    // old one (see filter_output).
+                    self.pending_line_restore =
+                        matches!(self.last_visible_byte, Some(b) if b != b'\r' && b != b'\n');
                     self.force_normal();
                     SshIntegrationOutput {
                         visible,
@@ -2014,6 +2058,180 @@ mod tests {
     }
 
     #[test]
+    fn post_injection_prompt_after_visible_prompt_replaces_the_stale_line() {
+        // A first arrival window that already contains the shell prompt
+        // leaves the grid cursor mid-line. The suppressed injection echo
+        // carried the line break the post-injection prompt relies on; the
+        // ready tail must replace the stale prompt in place — moving it to
+        // the next line would leave two visible prompt lines (#220).
+        let mut state = shell_integration_state("dup-1");
+        let initial = state.filter_output(b"Last login: today\r\nroot@host:~# ");
+        assert_eq!(
+            initial.visible,
+            b"Last login: today\r\nroot@host:~# ".to_vec()
+        );
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(
+            b"\r\n> echo hi\r\n\x1b]7777;NyaTermReady:dup-1\x07\x1b]7;file://host/root\x07\x1b]133;A\x07root@host:~# ",
+        );
+        // The stale prompt line is cleared and the new prompt starts at
+        // column zero of it instead of duplicating or taking a fresh line.
+        assert_eq!(&ready.visible[..4], b"\r\x1b[K");
+        assert!(ready.visible[4..].ends_with(b"root@host:~# "));
+
+        let screen = render_visible(&[&initial.visible, &ready.visible]);
+        let text = screen.join("\n");
+        // Exactly one prompt across the whole grid, on its own line, with
+        // no extra blank or stale prompt row.
+        assert_eq!(
+            text.matches("root@host:~#").count(),
+            1,
+            "prompt must appear exactly once: {screen:?}"
+        );
+        let prompt_rows: Vec<&String> = screen
+            .iter()
+            .filter(|line| line.contains("root@host:~#"))
+            .collect();
+        assert_eq!(prompt_rows.len(), 1);
+        assert_eq!(prompt_rows[0], "root@host:~#");
+    }
+
+    #[test]
+    fn post_injection_prompt_after_visible_newline_is_not_prefixed() {
+        // When the last visible byte already put the cursor at column zero,
+        // the tail must pass through untouched (no spurious blank line).
+        let mut state = shell_integration_state("dup-2");
+        let initial = state.filter_output(b"Welcome to Ubuntu\r\n");
+        assert!(!initial.visible.is_empty());
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(b"\r\n\x1b]7777;NyaTermReady:dup-2\x07root@host:~# ");
+        assert_eq!(ready.visible, b"root@host:~# ".to_vec());
+    }
+
+    #[test]
+    fn post_injection_prompt_tail_that_repositions_is_not_prefixed() {
+        // A tail starting with its own carriage control positions itself;
+        // prefixing a newline would move it one line too far down.
+        let mut state = shell_integration_state("dup-3");
+        let initial = state.filter_output(b"Last login: today\r\nroot@host:~# ");
+        assert!(!initial.visible.is_empty());
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(b"\x1b]7777;NyaTermReady:dup-3\x07\r\x1b[Kroot@host:~# ");
+        assert_eq!(ready.visible, b"\r\x1b[Kroot@host:~# ".to_vec());
+    }
+
+    #[test]
+    fn post_injection_prompt_tail_after_ready_at_chunk_edge_is_restored() {
+        // The ready marker may arrive as the very last bytes of an arrival
+        // window (prompt tail comes in the NEXT window). The restore must
+        // still fire on the deferred tail, not be lost with the marker.
+        let mut state = shell_integration_state("dup-4");
+        let initial = state.filter_output(b"Last login: today\r\nroot@host:~# ");
+        assert!(!initial.visible.is_empty());
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(b"> echo hi\r\n\x1b]7777;NyaTermReady:dup-4\x07");
+        assert!(
+            ready.visible.is_empty(),
+            "tail empty at chunk edge: {ready:?}"
+        );
+        assert!(state.is_normal());
+
+        let tail = state.filter_output(b"\x1b]7;file://host/root\x07root@host:~# ");
+        assert_eq!(&tail.visible[..4], b"\r\x1b[K");
+        assert!(tail.visible[4..].ends_with(b"root@host:~# "));
+
+        let screen = render_visible(&[&initial.visible, &tail.visible]);
+        let text = screen.join("\n");
+        assert_eq!(
+            text.matches("root@host:~#").count(),
+            1,
+            "prompt must appear exactly once: {screen:?}"
+        );
+    }
+
+    #[test]
+    fn post_injection_zsh_prompt_tail_replaces_the_stale_prompt() {
+        // Captured from a real zsh 5.9 PTY session driven by the exact
+        // NyaTerm injection: the ready tail starts with the zle right-prompt
+        // fill (SGR codes, cursor-neutral), then repaints the prompt at
+        // column zero of the current line. With the stale prompt already
+        // visible, the restore must clear that line so the grid ends with
+        // exactly one prompt.
+        let mut state = shell_integration_state("dup-zsh");
+        let initial = state.filter_output(b"Last login: today\r\nmint% ");
+        assert_eq!(initial.visible, b"Last login: today\r\nmint% ".to_vec());
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(
+            b" fc -p\r\n\r\x1b]7777;NyaTermReady:dup-zsh\x07\
+              \x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m                                                                               \r \r\x1b]133;D;0\x07\
+              \x1b]7;file://mint/home/system\x07\x1b]133;A\x07\
+              \x1b]7777;NyaTermFileContext;1;b6a28c9139114ea7917b4d49f6b3fd65;422707;1000;2;L2hvbWUvc3lzdGVt;L2hvbWUvc3lzdGVt\x07\
+              \r\x1b[0m\x1b[27m\x1b[24m\x1b[Jmint% \x1b]133;B\x07\x1b[K\x1b[?1h\x1b=\x1b[?2004h",
+        );
+        assert_eq!(&ready.visible[..4], b"\r\x1b[K");
+
+        let screen = render_visible(&[&initial.visible, &ready.visible]);
+        let text = screen.join("\n");
+        assert_eq!(
+            text.matches("mint%").count(),
+            1,
+            "zsh prompt must appear exactly once: {screen:?}"
+        );
+        let prompt_rows: Vec<&String> = screen
+            .iter()
+            .filter(|line| line.contains("mint%"))
+            .collect();
+        assert_eq!(prompt_rows.len(), 1);
+        assert_eq!(prompt_rows[0], "mint%");
+    }
+
+    #[test]
+    fn post_injection_fish_prompt_tail_replaces_the_stale_prompt() {
+        // Captured from a real fish 4.2.1 PTY session driven by the exact
+        // NyaTerm injection: the ready tail opens with cursor-visible/SGR
+        // sequences (cursor-neutral), erases the current line and repaints
+        // the prompt. The restore prefix must not add a row, and the final
+        // grid must hold exactly one prompt.
+        let mut state = shell_integration_state("dup-fish");
+        let initial = state.filter_output(b"Last login: today\r\nsystem@mint ~> ");
+        assert_eq!(
+            initial.visible,
+            b"Last login: today\r\nsystem@mint ~> ".to_vec()
+        );
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(
+            b" set -gx NYATERM_INJ 1\r\n\r\x1b]7777;NyaTermReady:dup-fish\x07\
+              \x1b]133;D;0\x07\x1b[?25h\x1b[2m\xe2\x8f\x8e\x1b[m                                                                               \r\xe2\x8f\x8e \r\x1b[K\
+              \x1b]133;D;0\x07\x1b]7;file://mint/home/system\x07\x1b]133;A\x07\
+              \x1b]7777;NyaTermFileContext;1;5364b7d9681c447bb9dd5dad41d3c005;422740;1000;2;L2hvbWUvc3lzdGVt;L2hvbWUvc3lzdGVt\x07\
+              \x1b]0;~\x07\x1b[m\x1b[6n\x1b[0c\x1b[?2004h\x1b[>4;1m\x1b=\
+              \x1b]133;A;click_events=1\x07\x1b[92msystem\x1b[m@\x1b[mmint\x1b[m \x1b[32m~\x1b[m\x1b[m> \
+              \x1b]133;B\x07\x1b[K\r\x1b[15C",
+        );
+        assert_eq!(&ready.visible[..4], b"\r\x1b[K");
+
+        let screen = render_visible(&[&initial.visible, &ready.visible]);
+        let text = screen.join("\n");
+        assert_eq!(
+            text.matches("system@mint").count(),
+            1,
+            "fish prompt must appear exactly once: {screen:?}"
+        );
+        let prompt_rows: Vec<&String> = screen
+            .iter()
+            .filter(|line| line.contains("system@mint"))
+            .collect();
+        assert_eq!(prompt_rows.len(), 1);
+        assert_eq!(prompt_rows[0], "system@mint ~>");
+    }
+
+    #[test]
     fn initial_delay_can_still_inject_when_remote_outputs_nothing() {
         let state = shell_integration_state("session-1");
 
@@ -2085,6 +2303,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Renders the given visible byte chunks through the real terminal
+    /// emulator and returns the viewport as trimmed text lines.
+    fn render_visible(chunks: &[&[u8]]) -> Vec<String> {
+        let mut screen = nyaterm_terminal::TerminalScreen::new(80, 24);
+        for chunk in chunks {
+            screen.advance(chunk);
+        }
+        let snapshot = screen.snapshot();
+        (0..snapshot.row_count())
+            .map(|row| {
+                snapshot
+                    .line(row)
+                    .unwrap_or_default()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect()
     }
 
     fn count_subsequence(haystack: &[u8], needle: &[u8]) -> usize {
