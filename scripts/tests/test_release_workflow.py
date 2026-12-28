@@ -30,6 +30,32 @@ def gate(job: str, values: dict[str, object]) -> bool:
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
+    def test_release_does_not_run_rust_tests(self):
+        blocks = jobs()
+        self.assertNotIn("test", blocks)
+        self.assertNotIn("rust-tests.yml", WORKFLOW.read_text(encoding="utf-8"))
+        self.assertNotIn("resolve_test_run.py", WORKFLOW.read_text(encoding="utf-8"))
+        values = {
+            "needs.preflight.result": "success",
+            "needs.preflight.outputs.publish": "true",
+            "inputs.source_run_id": "",
+            "needs.package.result": "success",
+            "needs.focal.result": "success",
+            "inputs.verify_release": False,
+        }
+        self.assertTrue(gate(blocks["package"], values))
+        self.assertTrue(gate(blocks["focal"], values))
+        self.assertTrue(gate(blocks["prepare_release"], values))
+
+    def test_macos_x64_uses_arm64_cross_build_and_rosetta_validation_by_default(self):
+        package = WORKFLOW.with_name("native-package.yml").read_text(encoding="utf-8")
+        self.assertIn("macos_x64_runner", package)
+        self.assertIn('"macos-x64":"macos-15"', package.replace(" ", ""))
+        self.assertIn("TARGET == 'x86_64-apple-darwin'", package)
+        self.assertIn("arch -x86_64", package)
+        self.assertIn("test_macos_bundle.py", package)
+        self.assertIn("NYATERM_CARGO_TIMINGS", package)
+
     def test_packaged_macos_archive_runs_the_updater_validation(self) -> None:
         package = WORKFLOW.with_name("native-package.yml").read_text(encoding="utf-8")
         validation = re.search(
@@ -116,7 +142,6 @@ class ReleaseWorkflowTests(unittest.TestCase):
             with self.subTest(publish=publish, verify=verify, package=package):
                 values = {
                     "needs.preflight.result": "success",
-                    "needs.test.result": "skipped" if reuse else "success",
                     "needs.preflight.outputs.publish": str(publish).lower(),
                     "needs.preflight.outputs.native": "",
                     "needs.preflight.outputs.focal": "",
@@ -131,26 +156,26 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 self.assertEqual(gate(blocks["release"], values), publish)
                 self.assertEqual(gate(blocks["r2"], values), publish)
 
-    def test_three_platform_gate_blocks_new_candidates_but_preserves_validated_reuse(self):
+    def test_package_and_focal_only_depend_on_preflight_for_new_candidates(self):
         blocks = jobs()
-        self.assertIn("uses: ./.github/workflows/rust-tests.yml", blocks["test"])
-        self.assertIn("source_sha: ${{ needs.preflight.outputs.source_sha }}", blocks["test"])
         for job in ("package", "focal"):
-            self.assertIn("needs: [preflight, test]", blocks[job])
-        for result in ("failure", "cancelled", "skipped"):
-            values = {
-                "needs.preflight.result": "success", "needs.test.result": result,
-                "needs.preflight.outputs.publish": "true", "inputs.verify_release": False,
-                "needs.package.result": "success", "needs.focal.result": "success", "inputs.source_run_id": "",
-            }
-            self.assertFalse(gate(blocks["prepare_release"], values))
+            self.assertIn("needs: preflight", blocks[job])
+        values = {
+            "needs.preflight.result": "success",
+            "needs.preflight.outputs.publish": "true",
+            "inputs.verify_release": False,
+            "inputs.source_run_id": "",
+            "needs.package.result": "success",
+            "needs.focal.result": "success",
+        }
+        self.assertTrue(gate(blocks["prepare_release"], values))
         snapshot = WORKFLOW.with_name("main-snapshot.yml").read_text()
         self.assertIn("uses: ./.github/workflows/rust-tests.yml", snapshot)
         self.assertIn("needs: [prepare, test]", snapshot)
 
     def test_manual_rehearsal_routes_every_linux_stage_to_the_selected_runners(self):
         blocks = jobs()
-        for name in ("preflight", "test", "package", "focal"):
+        for name in ("preflight", "package", "focal"):
             self.assertIn("inputs.self_hosted_linux", blocks[name])
         shared = WORKFLOW.with_name("rust-tests.yml").read_text()
         self.assertIn("inputs.self_hosted_linux && matrix.label == 'linux-x64'", shared)
@@ -246,7 +271,6 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 condition = re.search(r"^        if: (.+)$", step, re.M).group(1)
                 self.assertEqual(gate(f"    if: {condition}",
                                       {"needs.preflight.outputs.recovery_mode": mode}), expected)
-        self.assertIn("if: inputs.source_run_id == ''", blocks["test"])
         self.assertLess(preparation.index("Verify package provenance"),
                         preparation.index("Sign and verify legacy updater artifacts"))
         self.assertIn("SOURCE_RUN_ID: ${{ inputs.source_run_id || github.run_id }}", preparation)
@@ -255,7 +279,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         blocks = jobs()
         for native, focal in (("", ""), ("mac", ""), ("", "arm"), ("mac", "arm")):
             values = {
-                "needs.preflight.result": "success", "needs.test.result": "skipped",
+                "needs.preflight.result": "success",
                 "inputs.source_run_id": "123", "inputs.verify_release": True,
                 "needs.preflight.outputs.publish": "false",
                 "needs.preflight.outputs.native": native, "needs.preflight.outputs.focal": focal,
@@ -268,9 +292,9 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 for bad in ("failure", "cancelled", "skipped" if requested else "success"):
                     self.assertFalse(gate(blocks["prepare_release"], values | {f"needs.{group}.result": bad}))
                 for result in ("failure", "cancelled", "skipped", "success"):
-                    normal = values | {"inputs.source_run_id": "", "needs.test.result": result,
+                    normal = values | {"inputs.source_run_id": "",
                                        "needs.preflight.outputs.native": "", "needs.preflight.outputs.focal": ""}
-                    self.assertEqual(gate(blocks[group], normal), result == "success")
+                    self.assertTrue(gate(blocks[group], normal))
 
     def test_recovery_helper_uses_workflow_revision_outside_frozen_source_tree(self):
         blocks = jobs()

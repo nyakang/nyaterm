@@ -22,7 +22,9 @@ preparing a release and keep their releases and sections in step.
 
 ## [2.2.0] - 2026-12-27
 
-This release adds resource-monitoring dashboards, terminal history and recording tools, richer AI agent workflows, and faster handling of high-volume terminal output.
+### Overview
+
+- This release adds resource-monitoring dashboards, terminal history and recording tools, richer AI agent workflows, and faster handling of high-volume terminal output.
 
 ### Added
 

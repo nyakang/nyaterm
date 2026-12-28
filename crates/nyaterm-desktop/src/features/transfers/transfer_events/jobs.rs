@@ -201,15 +201,35 @@ impl NyaTermApp {
                         error.clone(),
                     );
                 }
-                if let TransferJobKind::LoadEditor {
-                    tab_id, generation, ..
-                }
-                | TransferJobKind::SaveEditor {
-                    tab_id, generation, ..
-                } = &job.kind
-                {
-                    self.transfer
-                        .fail_editor_operation_tab(tab_id, *generation, error);
+                match &job.kind {
+                    TransferJobKind::LoadEditor {
+                        tab_id, generation, ..
+                    }
+                    | TransferJobKind::SaveEditor {
+                        tab_id, generation, ..
+                    } => {
+                        self.transfer
+                            .fail_editor_operation_tab(tab_id, *generation, error);
+                    }
+                    TransferJobKind::LoadPreview {
+                        tab_id, generation, ..
+                    } => {
+                        if self.transfer.fail_preview_tab(tab_id, *generation, error) {
+                            effects.notify_app = true;
+                        }
+                    }
+                    TransferJobKind::RasterizePdfPage {
+                        tab_id,
+                        generation,
+                        page_index,
+                        ..
+                    } => {
+                        // Clear pending without notifying: an immediate re-render of the
+                        // active PDF page would re-enqueue the same failing rasterize job.
+                        self.transfer
+                            .fail_pdf_page(tab_id, *generation, *page_index);
+                    }
+                    _ => {}
                 }
                 job.summary = None;
                 job.control = None;

@@ -64,6 +64,15 @@ impl RecordingFeatureState {
         }
     }
 
+    #[cfg(test)]
+    pub(in crate::features) fn seed_library_scan_for_test(&mut self) {
+        let root = PathBuf::new();
+        self.library_root = Some(root.clone());
+        self.library_scan_pending = false;
+        self.library_dirty = false;
+        self.resolved_root = Some(root);
+    }
+
     pub(in crate::features) fn panel_list(
         &mut self,
         rows: Vec<RecordingPanelRowLayout>,

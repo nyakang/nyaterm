@@ -142,6 +142,28 @@ class PackageNativeTests(unittest.TestCase):
                     else:
                         self.assertEqual(environment["NYATERM_COMPONENT_TARGET"], target)
 
+    def test_application_build_compiles_app_and_helpers_in_one_cargo_invocation(self) -> None:
+        target = "x86_64-apple-darwin"
+        names = ("nyaterm", *package_native.helper_bins(target))
+        binaries = {name: Path(tempfile.gettempdir()) / f"{name}-release-fixture" for name in names}
+        for path in binaries.values():
+            path.write_bytes(b"fixture")
+        self.addCleanup(lambda: [path.unlink(missing_ok=True) for path in binaries.values()])
+        with (
+            mock.patch.dict(package_native.os.environ, {"NYATERM_CARGO_TIMINGS": "1"}, clear=False),
+            mock.patch.object(package_native, "release_binary_path", side_effect=lambda _, name: binaries[name]),
+            mock.patch.object(package_native, "run") as run,
+        ):
+            result = package_native.build_application(target)
+        self.assertEqual(result, binaries["nyaterm"])
+        self.assertEqual(run.call_count, 1)
+        command = run.call_args.args[0]
+        self.assertEqual(command[:6], ["cargo", "build", "--release", "--target", target, "--locked"])
+        self.assertTrue(command[-1] == "--timings")
+        for name in names:
+            self.assertIn(("--bin", name), list(zip(command, command[1:])))
+            self.assertIn("-p", command)
+
     def test_portable_packages_match_shared_contract_for_both_architectures(self) -> None:
         for target in ("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"):
             with self.subTest(target=target), staged_package(target) as (root, binary, info):

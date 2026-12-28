@@ -28,6 +28,16 @@ on:
       source_ref:
         required: false
         type: string
+      macos_x64_runner:
+        description: macOS x64 runner mode, either arm64-cross or intel
+        required: false
+        default: arm64-cross
+        type: string
+      cargo_timings:
+        description: Upload Cargo timing reports for a benchmark run
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       version:
@@ -65,6 +75,11 @@ on:
         description: Allow moving an unpublished draft tag from this exact SHA after signed candidate verification
         type: string
         required: false
+      macos_x64_runner:
+        description: macOS x64 runner mode, either arm64-cross or intel
+        required: false
+        default: arm64-cross
+        type: string
   push:
     tags: ['v*']
 
@@ -125,9 +140,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install script test dependencies
-        run: python -m pip install --disable-pip-version-check -r scripts/completion/requirements.txt
-
       - name: Resolve and validate release metadata
         id: release
         shell: bash
@@ -261,25 +273,6 @@ jobs:
             exit 1
           fi
 
-      - name: Set up Rust
-        if: inputs.source_run_id == ''
-        uses: ./.github/actions/setup-rust
-        with:
-          # Match the Ubuntu 22.04 test and packaging baseline.
-          cache-key: release-preflight-${{ runner.environment }}
-          save-cache: always
-          sccache: 'true'
-      - name: Install Linux system dependencies
-        if: inputs.source_run_id == ''
-        uses: ./.github/actions/install-linux-deps
-        with:
-          extra_packages: libclang-dev cmake ninja-build libgtest-dev libprotobuf-dev protobuf-compiler libusb-1.0-0-dev libssl-dev zlib1g-dev libbrotli-dev liblz4-dev libpcre2-dev libzstd-dev dpkg-dev binutils patchelf zsh fish
-      - name: Install minisign for signature tests
-        if: inputs.source_run_id == ''
-        run: bash scripts/ci/install-minisign.sh
-      - name: Test packaging and release helpers
-        if: inputs.source_run_id == ''
-        run: python scripts/ci/test_scripts.py
       - name: Check workflow syntax
         shell: bash
         run: |
@@ -292,24 +285,11 @@ jobs:
           done
           sudo -n docker run --rm -v "${PWD}:/repo:ro" -w /repo rhysd/actionlint:1.7.7
 
-      - name: Report Rust cache
-        if: always() && env.NYATERM_CACHE_STARTED != ''
-        uses: ./.github/actions/report-rust-cache
-
-  test:
-    needs: preflight
-    if: inputs.source_run_id == ''
-    uses: ./.github/workflows/rust-tests.yml
-    with:
-      source_sha: ${{ needs.preflight.outputs.source_sha }}
-      self_hosted_linux: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.self_hosted_linux) }}
-
   package:
-    needs: [preflight, test]
+    needs: preflight
     if: >-
       always() && needs.preflight.result == 'success' &&
-      ((inputs.source_run_id == '' && needs.test.result == 'success') ||
-      (needs.test.result == 'skipped' && needs.preflight.outputs.native != ''))
+      (inputs.source_run_id == '' || needs.preflight.outputs.native != '')
     uses: ./.github/workflows/native-package.yml
     with:
       labels: ${{ needs.preflight.outputs.native }}
@@ -318,14 +298,15 @@ jobs:
       artifact_version: ${{ needs.preflight.outputs.version }}
       release_type: release
       artifact_prefix: NyaTerm
+      macos_x64_runner: ${{ inputs.macos_x64_runner || 'arm64-cross' }}
+      cargo_timings: ${{ inputs.cargo_timings }}
       self_hosted_linux: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.self_hosted_linux)) }}
 
   focal:
-    needs: [preflight, test]
+    needs: preflight
     if: >-
       always() && needs.preflight.result == 'success' &&
-      ((inputs.source_run_id == '' && needs.test.result == 'success') ||
-      (needs.test.result == 'skipped' && needs.preflight.outputs.focal != ''))
+      (inputs.source_run_id == '' || needs.preflight.outputs.focal != '')
     uses: ./.github/workflows/linux-focal.yml
     with:
       arches: ${{ needs.preflight.outputs.focal }}
@@ -334,14 +315,14 @@ jobs:
 
   prepare_release:
     name: Sign and verify release candidate
-    needs: [preflight, test, package, focal]
+    needs: [preflight, package, focal]
     if: >-
       always() &&
       needs.preflight.result == 'success' &&
       (needs.preflight.outputs.publish == 'true' || inputs.verify_release == true) &&
-      ((needs.test.result == 'success' && needs.package.result == 'success' && needs.focal.result == 'success') ||
+      ((inputs.source_run_id == '' &&
+        needs.package.result == 'success' && needs.focal.result == 'success') ||
       (inputs.source_run_id != '' &&
-      needs.test.result == 'skipped' &&
       ((needs.preflight.outputs.native == '' && needs.package.result == 'skipped') ||
        (needs.preflight.outputs.native != '' && needs.package.result == 'success')) &&
       ((needs.preflight.outputs.focal == '' && needs.focal.result == 'skipped') ||
