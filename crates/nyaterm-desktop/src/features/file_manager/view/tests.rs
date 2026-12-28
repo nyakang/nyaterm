@@ -397,6 +397,116 @@ fn opening_an_sftp_session_loads_the_local_pane_without_a_manual_refresh(cx: &mu
 }
 
 #[gpui::test]
+fn a_standalone_sftp_view_waits_for_the_backend_before_its_first_listing(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let root = TestTempDir::new("nyaterm-sftp-initial-readiness");
+    let session_id = "sftp-initial-readiness";
+    let app = app_with_visible_ssh_session(cx, root.path(), session_id);
+    let workspace = app.update(cx, |app, cx| {
+        let mut ssh = app
+            .session
+            .metadata(session_id)
+            .and_then(|metadata| metadata.ssh_config.clone())
+            .expect("ssh config");
+        // A standalone SFTP connection is file-only from the start.
+        ssh.runtime_mode = nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp;
+        app.session.metadata_mut(session_id).unwrap().ssh_config = Some(ssh.clone());
+        app.session.metadata_mut(session_id).unwrap().launch_config =
+            crate::models::SessionLaunchConfig::Sftp(Box::new(crate::models::SftpLaunchConfig {
+                ssh: Box::new(ssh),
+                initial_directory: "/srv/data".into(),
+                local_initial_directory: String::new(),
+            }));
+        app.ensure_sftp_session_view(session_id, cx);
+        app.file_manager
+            .workspace(&format!("sftp-{session_id}"))
+            .unwrap()
+    });
+    cx.read(|cx| {
+        let left = workspace.read(cx).pane(PaneId::Left);
+        // The saved directory seeds the pane, but nothing is requested before
+        // the session reports its runtime mode.
+        assert_eq!(left.path.display_path, "/srv/data");
+        assert_eq!(left.generation, 0, "no listing before the backend is ready");
+        assert!(left.error.is_none());
+        assert!(!left.loading);
+    });
+    app.update(cx, |app, cx| {
+        app.session
+            .metadata_mut(session_id)
+            .unwrap()
+            .confirmed_ssh_runtime_mode =
+            Some(nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp);
+        app.ensure_sftp_session_view(session_id, cx);
+    });
+    cx.read(|cx| {
+        let left = workspace.read(cx).pane(PaneId::Left);
+        assert!(
+            left.generation > 0,
+            "the confirmation must start the first listing"
+        );
+    });
+}
+
+#[gpui::test]
+fn a_failed_first_listing_is_retried_across_the_handshake_window(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let root = TestTempDir::new("nyaterm-sftp-initial-retry");
+    let session_id = "sftp-initial-retry";
+    let app = app_with_visible_ssh_session(cx, root.path(), session_id);
+    let workspace = app.update(cx, |app, cx| {
+        let mut ssh = app
+            .session
+            .metadata(session_id)
+            .and_then(|metadata| metadata.ssh_config.clone())
+            .expect("ssh config");
+        ssh.runtime_mode = nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp;
+        let metadata = app.session.metadata_mut(session_id).unwrap();
+        metadata.launch_config =
+            crate::models::SessionLaunchConfig::Sftp(Box::new(crate::models::SftpLaunchConfig {
+                ssh: Box::new(ssh),
+                initial_directory: "/srv/data".into(),
+                local_initial_directory: String::new(),
+            }));
+        metadata.confirmed_ssh_runtime_mode =
+            Some(nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp);
+        // No SSH configuration means the remote service cannot be resolved, so
+        // the first listing fails synchronously and the retry schedule is all
+        // that can move the pane.
+        metadata.ssh_config = None;
+        app.ensure_sftp_session_view(session_id, cx);
+        app.file_manager
+            .workspace(&format!("sftp-{session_id}"))
+            .unwrap()
+    });
+    cx.read(|cx| {
+        let left = workspace.read(cx).pane(PaneId::Left);
+        assert!(left.error.is_some(), "the first attempt fails");
+        assert_eq!(left.generation, 1);
+        assert!(left.last_successful_path.is_none());
+    });
+    let cx = &mut session_focus_test_window(cx, &app);
+    let generation =
+        |cx: &mut VisualTestContext| cx.read(|cx| workspace.read(cx).pane(PaneId::Left).generation);
+    // A retry that only waits for the next frame would never reach a backend
+    // that needs seconds to come up, so each wait is advanced through.
+    for (delay, expected) in [
+        (Duration::from_millis(400), 2),
+        (Duration::from_millis(1_200), 3),
+        (Duration::from_secs(3), 4),
+        (Duration::from_secs(5), 5),
+    ] {
+        cx.advance_clock(delay);
+        cx.run_until_parked();
+        assert_eq!(generation(cx), expected, "retry after {delay:?}");
+    }
+    // The budget stops a permanently broken endpoint from looping.
+    cx.advance_clock(Duration::from_secs(10));
+    cx.run_until_parked();
+    assert_eq!(generation(cx), 5);
+}
+
+#[gpui::test]
 fn navigation_releases_workspace_before_app_updates_the_same_pane(cx: &mut TestAppContext) {
     // Directory listings use real blocking workers, which wake the test executor.
     cx.executor().allow_parking();

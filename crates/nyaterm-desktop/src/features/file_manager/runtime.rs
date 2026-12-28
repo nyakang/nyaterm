@@ -13,6 +13,7 @@ use gpui::{Context, Window, prelude::*};
 use nyaterm_files::file_browser::{FileBrowserBackendKind, FileBrowserService};
 use nyaterm_files::sftp::RemoteFilePath;
 use rust_i18n::t;
+use std::time::Duration;
 
 impl NyaTermApp {
     pub(in crate::features) fn file_browser_backend_for_endpoint(
@@ -304,17 +305,27 @@ impl NyaTermApp {
     /// A file-only session can lose its first navigation to a backend that is
     /// still settling, and it has no shell output that would retrigger the
     /// load. Settled panes are never retried and the per-pane budget keeps a
-    /// permanently broken endpoint from looping.
+    /// permanently broken endpoint from looping. The waits span the seconds a
+    /// connection handshake can take, so a retry that a frame-deferred one
+    /// would waste is still able to land after the backend comes up.
     pub(in crate::features) fn retry_file_manager_initial_listing(
         &mut self,
         manager_id: String,
         pane_id: PaneId,
         cx: &mut Context<Self>,
     ) {
-        const MAX_INITIAL_RELOADS: u8 = 2;
+        const MAX_INITIAL_RELOADS: u8 = 4;
         let Some(workspace) = self.file_manager.workspace(&manager_id) else {
             return;
         };
+        let endpoint = workspace.read(cx).pane(pane_id).endpoint.clone();
+        if let PaneEndpoint::Session(id) = &endpoint
+            && !self.sftp_session_ready(id)
+        {
+            // Waiting for a backend is not a failed listing: spend no budget
+            // and let the readiness confirmation start the load.
+            return;
+        }
         if !workspace.read(cx).pane(pane_id).needs_initial_listing() {
             return;
         }
@@ -324,12 +335,20 @@ impl NyaTermApp {
             return;
         }
         *attempts += 1;
+        let delay = match *attempts {
+            1 => Duration::from_millis(300),
+            2 => Duration::from_secs(1),
+            3 => Duration::from_secs(3),
+            _ => Duration::from_secs(5),
+        };
         let app = cx.entity().downgrade();
-        cx.defer(move |cx| {
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(delay).await;
             let _ = app.update(cx, |app, cx| {
                 app.refresh_file_manager_pane(manager_id, pane_id, cx);
             });
-        });
+        })
+        .detach();
     }
 
     pub(in crate::features) fn refresh_file_manager_pane(
