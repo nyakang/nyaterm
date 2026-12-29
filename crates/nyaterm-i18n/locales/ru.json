@@ -4127,7 +4127,11 @@
     "importWizardUndo": "Отменить действие",
     "importWizardUngrouped": "Без группы",
     "windtermHint": ".wind/profiles/default.v10/terminal/user.sessions",
-    "workingDir": "Рабочий каталог"
+    "workingDir": "Рабочий каталог",
+    "importNoticeMissingOtp": "Missing OTP reference. The reference was cleared.",
+    "importNoticeMissingProxy": "Missing proxy reference. The reference was cleared.",
+    "importNoticeMissingProxyGroup": "Missing proxy group reference. The reference was cleared.",
+    "importNoticeMissingCredential": "Missing credential reference. The reference was cleared."
   },
   "secretUnlock": {
     "emptySecret": "(пусто)",

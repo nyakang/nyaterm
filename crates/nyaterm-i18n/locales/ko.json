@@ -4127,7 +4127,11 @@
     "importWizardUndo": "실행 취소",
     "importWizardUngrouped": "그룹 없음",
     "windtermHint": ".wind/profiles/default.v10/terminal/user.sessions",
-    "workingDir": "작업 디렉터리"
+    "workingDir": "작업 디렉터리",
+    "importNoticeMissingOtp": "Missing OTP reference. The reference was cleared.",
+    "importNoticeMissingProxy": "Missing proxy reference. The reference was cleared.",
+    "importNoticeMissingProxyGroup": "Missing proxy group reference. The reference was cleared.",
+    "importNoticeMissingCredential": "Missing credential reference. The reference was cleared."
   },
   "secretUnlock": {
     "emptySecret": "(비어 있음)",

@@ -15,9 +15,9 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use nyaterm_core::{
-    CredentialCrypto, Group, PortableSnapshotError, PreparedSessionConnection,
-    PreparedSessionImport, RawPortableSnapshot, SavedConnection, SavedCredential, SavedPassword,
-    SecretString, SessionsConfig, SshKey,
+    CredentialCrypto, Group, OtpEntry, PortableSnapshotError, PreparedSessionConnection,
+    PreparedSessionImport, ProxyConfig, ProxyGroup, RawPortableSnapshot, SavedConnection,
+    SavedCredential, SavedPassword, SecretString, SessionsConfig, SshKey,
 };
 use serde::de::DeserializeOwned;
 use thiserror::Error;
@@ -203,6 +203,19 @@ fn snapshot_into_import(
         vault.secret(&mut credential.password);
     }
 
+    // These entities were added after the first portable backup schema. Older
+    // backups simply omit them and therefore contribute no auxiliary records.
+    let mut otp_entries: Vec<OtpEntry> = optional_entity_array(snapshot, "otp", "entries")?;
+    for entry in &mut otp_entries {
+        vault.secret(&mut entry.secret);
+        entry.has_secret = false;
+    }
+    // Proxy passwords are deliberately plaintext inside the encrypted .nya
+    // envelope for released-reader compatibility. They must not be passed
+    // through the source vault a second time.
+    let proxies: Vec<ProxyConfig> = optional_plain_array(snapshot, "proxies")?;
+    let proxy_groups: Vec<ProxyGroup> = optional_plain_array(snapshot, "proxy_groups")?;
+
     Ok(PreparedSessionImport {
         warnings: Vec::new(),
         custom_icons: std::mem::take(&mut sessions.custom_icons),
@@ -210,9 +223,33 @@ fn snapshot_into_import(
         passwords,
         ssh_keys,
         credentials,
+        otp_entries,
+        proxies,
+        proxy_groups,
         connections,
         notices: Vec::new(),
     })
+}
+
+fn optional_entity_array<T: DeserializeOwned>(
+    snapshot: &RawPortableSnapshot,
+    entity: &'static str,
+    field: &'static str,
+) -> Result<Vec<T>, StorageError> {
+    if !snapshot.entities.contains_key(entity) {
+        return Ok(Vec::new());
+    }
+    entity_array(snapshot, entity, field)
+}
+
+fn optional_plain_array<T: DeserializeOwned>(
+    snapshot: &RawPortableSnapshot,
+    entity: &'static str,
+) -> Result<Vec<T>, StorageError> {
+    let Some(raw) = snapshot.entities.get(entity) else {
+        return Ok(Vec::new());
+    };
+    serde_json::from_str(raw).map_err(StorageError::from)
 }
 
 /// A connection may keep its own login secret, and that one is vault-protected
@@ -304,7 +341,9 @@ mod tests {
     use crate::ConnectionStore;
     use nyaterm_core::test_support::TestTempDir;
     use nyaterm_core::{
-        ConnectionType, CredentialAuthSource, Group, SavedCredential, SavedPassword,
+        ConnectionAuth, ConnectionNetwork, ConnectionPostLogin, ConnectionType,
+        CredentialAuthSource, Group, OtpEntry, PostLoginCandidate, PostLoginSend, PostLoginStep,
+        ProxyConfig, ProxyGroup, SavedCredential, SavedPassword,
     };
 
     const PASSWORD: &str = "backup-fixture-password";
@@ -350,6 +389,28 @@ mod tests {
     /// product would produce.
     fn seeded_backup(dir: &Path) -> std::path::PathBuf {
         let store = ConnectionStore::open(&dir.join("store")).expect("store");
+        let mut box_connection = local_connection("Box", Some("group-leaf"));
+        box_connection.auth = Some(ConnectionAuth {
+            otp_id: Some("otp-1".to_string()),
+            ..ConnectionAuth::default()
+        });
+        box_connection.network = Some(ConnectionNetwork {
+            proxy_id: Some("proxy-1".to_string()),
+            ..ConnectionNetwork::default()
+        });
+        box_connection.post_login = Some(ConnectionPostLogin {
+            interactive_enabled: true,
+            steps: vec![PostLoginStep {
+                candidates: vec![PostLoginCandidate {
+                    send: PostLoginSend::Otp {
+                        otp_id: "otp-1".to_string(),
+                    },
+                    ..PostLoginCandidate::default()
+                }],
+                ..PostLoginStep::default()
+            }],
+            ..ConnectionPostLogin::default()
+        });
         store
             .replace_sessions(&SessionsConfig {
                 custom_icons: Vec::new(),
@@ -366,12 +427,41 @@ mod tests {
                         ..Default::default()
                     },
                 ],
-                connections: vec![
-                    local_connection("Box", Some("group-leaf")),
-                    local_connection("Loose", None),
-                ],
+                connections: vec![box_connection, local_connection("Loose", None)],
             })
             .expect("seed sessions");
+        store
+            .save_otp_entry(OtpEntry {
+                id: "otp-1".to_string(),
+                otp_type: "totp".to_string(),
+                issuer: "Example".to_string(),
+                username: "root".to_string(),
+                prompt_regex: None,
+                secret: Some("otp-secret".to_string().into()),
+                algorithm: "SHA1".to_string(),
+                digits: 6,
+                period: 30,
+                counter: 0,
+                has_secret: false,
+            })
+            .expect("seed otp");
+        store
+            .replace_proxy_groups(&[ProxyGroup {
+                id: "proxy-group-1".to_string(),
+                name: "Gateways".to_string(),
+                sort_order: 0,
+            }])
+            .expect("seed proxy group");
+        store
+            .replace_proxies(&[ProxyConfig {
+                id: "proxy-1".to_string(),
+                name: "Jump".to_string(),
+                host: "proxy.example".to_string(),
+                password: Some("proxy-secret".to_string().into()),
+                group_id: Some("proxy-group-1".to_string()),
+                ..ProxyConfig::default()
+            }])
+            .expect("seed proxy");
         store
             .save_password(SavedPassword {
                 id: "account-1".to_string(),
@@ -437,6 +527,62 @@ mod tests {
         // local vault key instead of storing ciphertext from another device.
         assert!(!prepared.passwords[0].has_password);
         assert_eq!(prepared.credentials.len(), 1);
+        assert_eq!(prepared.otp_entries.len(), 1);
+        assert_eq!(
+            prepared.otp_entries[0].secret.as_deref(),
+            Some("otp-secret")
+        );
+        assert_eq!(prepared.proxies.len(), 1);
+        assert_eq!(
+            prepared.proxies[0].password.as_deref(),
+            Some("proxy-secret")
+        );
+        assert_eq!(prepared.proxy_groups.len(), 1);
+        let target = ConnectionStore::open(&dir.path().join("target")).expect("target store");
+        target
+            .commit_session_import(prepared.clone())
+            .expect("commit imported auxiliary records");
+        let imported = target
+            .list_connections()
+            .expect("connections")
+            .into_iter()
+            .find(|connection| connection.name == "Box")
+            .expect("imported box");
+        let auth = imported.auth.as_ref().expect("imported auth");
+        let otp_id = auth.otp_id.as_deref().expect("otp reference");
+        assert_eq!(
+            target
+                .load_decrypted_otp_entry_by_id(otp_id)
+                .expect("otp")
+                .expect("otp entry")
+                .secret
+                .as_deref(),
+            Some("otp-secret")
+        );
+        assert!(matches!(
+            imported
+                .post_login
+                .as_ref()
+                .and_then(|post_login| post_login.steps.first())
+                .and_then(|step| step.candidates.first())
+                .map(|candidate| &candidate.send),
+            Some(PostLoginSend::Otp { otp_id: post_otp_id }) if post_otp_id == otp_id
+        ));
+        let proxy_id = imported
+            .network
+            .as_ref()
+            .and_then(|network| network.proxy_id.as_deref())
+            .expect("proxy reference");
+        assert_eq!(
+            target
+                .list_proxies()
+                .expect("proxies")
+                .into_iter()
+                .find(|proxy| proxy.id == proxy_id)
+                .and_then(|proxy| proxy.password)
+                .as_deref(),
+            Some("proxy-secret")
+        );
         assert_eq!(
             prepared.credentials[0].username_prompt_regex.as_deref(),
             Some("(?i)login:")

@@ -2114,6 +2114,7 @@ impl ImportWizard {
 
     pub(in crate::features) fn finish(&mut self, report: ImportCommitReport) {
         self.outcomes = report.outcomes;
+        self.notices.extend(report.notices);
         self.phase = WizardPhase::Done;
         self.report_feedback = None;
         self.clear_result_filter();
@@ -2584,6 +2585,9 @@ mod tests {
             passwords: Vec::new(),
             ssh_keys: Vec::new(),
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections: Vec::new(),
             notices: Vec::new(),
         }

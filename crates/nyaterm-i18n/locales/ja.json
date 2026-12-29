@@ -4127,7 +4127,11 @@
     "importWizardUndo": "元に戻す",
     "importWizardUngrouped": "未分類",
     "windtermHint": ".wind/profiles/default.v10/terminal/user.sessions",
-    "workingDir": "作業ディレクトリ"
+    "workingDir": "作業ディレクトリ",
+    "importNoticeMissingOtp": "Missing OTP reference. The reference was cleared.",
+    "importNoticeMissingProxy": "Missing proxy reference. The reference was cleared.",
+    "importNoticeMissingProxyGroup": "Missing proxy group reference. The reference was cleared.",
+    "importNoticeMissingCredential": "Missing credential reference. The reference was cleared."
   },
   "secretUnlock": {
     "emptySecret": "（空）",

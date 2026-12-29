@@ -1010,6 +1010,18 @@ pub(in crate::features) fn connection_import_notice_reason(
         SessionImportNoticeKind::VncSettingsDefaulted => {
             t!("savedConnections.importNoticeVncDefaults").to_string()
         }
+        SessionImportNoticeKind::MissingOtpReference => {
+            t!("savedConnections.importNoticeMissingOtp").to_string()
+        }
+        SessionImportNoticeKind::MissingProxyReference => {
+            t!("savedConnections.importNoticeMissingProxy").to_string()
+        }
+        SessionImportNoticeKind::MissingProxyGroupReference => {
+            t!("savedConnections.importNoticeMissingProxyGroup").to_string()
+        }
+        SessionImportNoticeKind::MissingCredentialReference => {
+            t!("savedConnections.importNoticeMissingCredential").to_string()
+        }
     }
 }
 

@@ -16,7 +16,6 @@ use gpui_kit::component::{
 use crate::NyaMenuItem;
 use crate::NyaScrollable;
 use crate::menu::style_nya_popup_menu;
-use crate::native_overlay::nya_region_overlay;
 use crate::typography::UI_COMPACT_REMS;
 
 const KEY_CONTEXT: &str = "NyaAppMenuBar";
@@ -422,7 +421,6 @@ impl Render for NyaAppMenuEntry {
         let is_selected = self.is_selected(cx);
         let label = (self.menu.label)(cx);
         let badge = self.menu.badge.as_ref().and_then(|builder| builder(cx));
-        let present_above_native = self.bar.read(cx).present_above_native;
         let popup = is_selected.then(|| self.build_popup_menu(window, cx));
 
         div()
@@ -492,15 +490,10 @@ impl Render for NyaAppMenuEntry {
                 // layer around it is what catches presses outside the menu, and
                 // as an overlay region it would cover - and block - the whole
                 // page the menu is supposed to sit on.
-                let menu = if present_above_native {
-                    nya_region_overlay(popup).into_any_element()
-                } else {
-                    popup.into_any_element()
-                };
                 let layer = anchored()
                     .anchor(Anchor::TopLeft)
                     .snap_to_window_with_margin(px(8.))
-                    .child(div().size_full().occlude().top_1().child(menu))
+                    .child(div().size_full().occlude().top_1().child(popup))
                     .into_any_element();
                 // The overlay scope belongs inside the deferred layer: a
                 // submenu is deferred again from here, and a layer wrapped from

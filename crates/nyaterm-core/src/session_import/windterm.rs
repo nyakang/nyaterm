@@ -659,6 +659,9 @@ fn parse_content_full(
         passwords: Vec::new(),
         ssh_keys: Vec::new(),
         credentials: Vec::new(),
+        otp_entries: Vec::new(),
+        proxies: Vec::new(),
+        proxy_groups: Vec::new(),
         connections: Vec::new(),
         notices: Vec::new(),
     };

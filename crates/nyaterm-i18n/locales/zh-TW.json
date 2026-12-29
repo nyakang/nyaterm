@@ -4127,7 +4127,11 @@
     "importWizardUndo": "復原",
     "importWizardUngrouped": "未分組",
     "windtermHint": ".wind/profiles/default.v10/terminal/user.sessions",
-    "workingDir": "工作目錄"
+    "workingDir": "工作目錄",
+    "importNoticeMissingOtp": "Missing OTP reference. The reference was cleared.",
+    "importNoticeMissingProxy": "Missing proxy reference. The reference was cleared.",
+    "importNoticeMissingProxyGroup": "Missing proxy group reference. The reference was cleared.",
+    "importNoticeMissingCredential": "Missing credential reference. The reference was cleared."
   },
   "secretUnlock": {
     "emptySecret": "（空）",
