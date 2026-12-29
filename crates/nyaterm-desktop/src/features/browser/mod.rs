@@ -587,7 +587,7 @@ impl BrowserFeature {
     /// Whether any tab currently needs the native child-window presentation
     /// scope. False when every tab is hidden or failed, which is what lets the
     /// scope be dropped instead of staying on top of every window.
-    #[cfg(any(windows, test))]
+    #[cfg(test)]
     pub fn native_surface_needed(&self) -> bool {
         self.tabs
             .values()
