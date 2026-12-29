@@ -9,7 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::{Entity, FocusHandle, Subscription, Task};
+use gpui::{Entity, FocusHandle, Subscription, Task, UniformListScrollHandle};
 use nyaterm_core::ResolvedKeywordHighlightRule;
 use nyaterm_terminal::{TerminalOutputDecoder, TerminalScreen};
 use nyaterm_ui::NyaDocumentEditorState;
@@ -26,7 +26,7 @@ use super::terminal_surface::TerminalScrollbarDragState;
 use super::terminal_surface_entity::TerminalSurface;
 use crate::features::{FontResolutionStatus, terminal::ResolvedAppearanceFont};
 use crate::models::recording::ExecutionRecordingEvent;
-use crate::models::terminal::command_blocks::CommandNoteAnchor;
+use crate::models::terminal::command_blocks::{CommandNoteAnchor, CommandNoteDetails};
 use crate::models::{
     ActionLinkMenuState, ActionLinkTooltipState, TerminalFrameEvent, TerminalFramePipeline,
     TerminalSelection, TerminalSelectionTextError, TerminalViewState,
@@ -48,6 +48,7 @@ pub(in crate::features) struct TerminalFeatureState {
     pub(super) keyword_popup: KeywordHighlightPopupState,
     pub(super) local_mode: TerminalLocalModeState,
     pub(super) note_navigation: TerminalNoteNavigationState,
+    pub(in crate::features) command_notes_panel: TerminalCommandNotesPanelState,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +64,37 @@ pub(super) struct TerminalNoteNavigationState {
     pub(super) anchors: Vec<CommandNoteAnchor>,
     pub(super) focused_index: usize,
     pub(super) hover: Option<TerminalNoteMarkerHover>,
+}
+
+pub(in crate::features) struct TerminalCommandNotesPanelState {
+    pub(in crate::features) open: bool,
+    pub(in crate::features) session_id: Option<String>,
+    pub(in crate::features) query: String,
+    pub(in crate::features) selected_id: Option<nyaterm_terminal::command_blocks::CommandBlockId>,
+    pub(in crate::features) projection_fingerprint: u64,
+    pub(in crate::features) projection: Vec<CommandNotePanelEntry>,
+    pub(in crate::features) scroll: UniformListScrollHandle,
+}
+
+impl Default for TerminalCommandNotesPanelState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            session_id: None,
+            query: String::new(),
+            selected_id: None,
+            projection_fingerprint: 0,
+            projection: Vec::new(),
+            scroll: UniformListScrollHandle::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::features) struct CommandNotePanelEntry {
+    pub(in crate::features) anchor: CommandNoteAnchor,
+    pub(in crate::features) details: Option<CommandNoteDetails>,
+    pub(in crate::features) collapsed: bool,
 }
 
 /// Keyboard-driven local selection mode.
@@ -460,6 +492,7 @@ pub(super) struct TerminalPaintCacheState {
 pub(in crate::features) struct TerminalOverlayVisibility {
     pub paste_review: bool,
     pub actions: bool,
+    pub command_notes_panel: bool,
     pub action_link_menu: bool,
     pub action_link_tooltip: bool,
 }
@@ -644,6 +677,7 @@ impl TerminalFeatureState {
                 pending_end: false,
             },
             note_navigation: TerminalNoteNavigationState::default(),
+            command_notes_panel: TerminalCommandNotesPanelState::default(),
         }
     }
 
@@ -687,6 +721,7 @@ impl TerminalFeatureState {
         TerminalOverlayVisibility {
             paste_review: self.paste.editor.is_some(),
             actions: self.menus.actions_open,
+            command_notes_panel: self.command_notes_panel.open,
             action_link_menu: self.menus.action_link_menu.is_some(),
             action_link_tooltip: self.menus.action_link_tooltip.is_some(),
         }

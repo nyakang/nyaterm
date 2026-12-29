@@ -9,7 +9,7 @@ use super::actions::{
     TerminalCopy, TerminalCopyOrInterrupt, TerminalFind, TerminalLocalMode, TerminalPaste,
     TerminalPasteSelected, TerminalSelectAll, ToggleLeftSidebar, ToggleNativeFullscreen,
     TogglePaneFocus, ToggleRdpFullscreen, ToggleRecording, ToggleRightSidebar,
-    ToggleWorkspaceFocus, UploadFile, ZoomIn, ZoomOut,
+    ToggleTerminalCommandNotesPanel, ToggleWorkspaceFocus, UploadFile, ZoomIn, ZoomOut,
 };
 use super::binding::ShortcutChord;
 use super::browser_accelerators::BrowserBindings;
@@ -186,6 +186,7 @@ fn binding_for_action(
         ShortcutId::TerminalCommandNext => binding!(TerminalCommandNext),
         ShortcutId::TerminalCommandSelect => binding!(TerminalCommandSelect),
         ShortcutId::FocusTerminalCommandNotes => binding!(FocusTerminalCommandNotes),
+        ShortcutId::ToggleTerminalCommandNotesPanel => binding!(ToggleTerminalCommandNotesPanel),
         ShortcutId::TerminalSelectAll => binding!(TerminalSelectAll),
         ShortcutId::TerminalLocalMode => binding!(TerminalLocalMode),
         ShortcutId::ManageSyncGroups => binding!(ManageSyncGroups),

@@ -18,6 +18,7 @@ mod sync_groups_overlay;
 mod tab_actions_overlay;
 mod temporary_ssh_link_overlay;
 mod terminal_actions_overlay;
+mod terminal_command_notes_overlay;
 mod update_overlay;
 
 const TAB_PRESET_COLORS: [(&str, u32); 11] = [

@@ -12,7 +12,7 @@ use gpui::{
     SharedString, div, prelude::*, px, rgb, rgba,
 };
 use nyaterm_terminal::{TerminalScreen, TerminalSnapshot};
-use nyaterm_ui::{NyaContextMenu, NyaCopy, NyaPaste, NyaSelectAll};
+use nyaterm_ui::{NyaContextMenu, NyaCopy, NyaIconButton, NyaPaste, NyaSelectAll};
 
 use crate::features::NyaTermApp;
 use crate::features::terminal::terminal_runtime::TerminalMouseReportRequest;
@@ -806,6 +806,7 @@ impl NyaTermApp {
             .flex_1()
             .h_full()
             .min_h_0()
+            .relative()
             .bg(self.shell_terminal_surface_color(palette.terminal_bg))
             .text_color(rgb(palette.terminal_fg))
             .child(
@@ -1408,7 +1409,35 @@ impl NyaTermApp {
                     )
                     .when(is_active && self.terminal.search.open, |this| {
                         this.child(self.terminal_search_bar(cx))
-                    }),
+                    })
+                    .when(
+                        is_active
+                            && !session_id.is_empty()
+                            && show_command_blocks
+                            && !self.terminal.search.open,
+                        |this| {
+                            this.child(
+                                div()
+                                    .absolute()
+                                    .top(px(4.))
+                                    .right(px(28.))
+                                    .child(
+                                        NyaIconButton::new(
+                                            "terminal-command-notes-panel",
+                                            "icons/notes.svg",
+                                        )
+                                        .size(px(22.))
+                                        .icon_size(px(13.))
+                                        .tooltip(
+                                            t!("terminalCommandNotes.open").to_string(),
+                                        )
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.toggle_terminal_command_notes_panel(window, cx);
+                                        })),
+                                    ),
+                            )
+                        }
+                    ),
             );
         let element_construction_duration = element_stage_started_at.elapsed();
         let total_duration = render_started_at.elapsed();

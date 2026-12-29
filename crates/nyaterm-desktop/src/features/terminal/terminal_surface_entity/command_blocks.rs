@@ -11,7 +11,7 @@ use nyaterm_terminal_gpui::command_blocks::{COMMAND_RAIL_WIDTH, command_rail_row
 use nyaterm_ui::{NyaIconButton, NyaInputShell, NyaInputState, NyaTooltip};
 
 impl NyaTermApp {
-    fn edit_terminal_command_block_note(
+    pub(in crate::features) fn edit_terminal_command_block_note(
         &mut self,
         session_id: &str,
         id: nyaterm_terminal::command_blocks::CommandBlockId,
@@ -76,6 +76,20 @@ impl NyaTermApp {
         window.defer(cx, move |window, cx| {
             field.update(cx, |field, cx| field.focus_with_cursor_at_end(window, cx));
         });
+    }
+
+    pub(in crate::features) fn delete_terminal_command_block_note(
+        &mut self,
+        session_id: &str,
+        id: nyaterm_terminal::command_blocks::CommandBlockId,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(view) = self.terminal.view.views.get_mut(session_id) else {
+            return;
+        };
+        view.command_blocks.set_note(id, "");
+        self.notify_terminal_surface_only(Some(session_id), cx);
+        cx.notify();
     }
 
     /// Reconcile all sessions, including hidden tabs, for menu changes and settings reloads.

@@ -224,6 +224,9 @@ impl NyaTermApp {
             ShortcutId::FocusTerminalCommandNotes => {
                 self.focus_terminal_command_notes(window, cx);
             }
+            ShortcutId::ToggleTerminalCommandNotesPanel => {
+                self.toggle_terminal_command_notes_panel(window, cx);
+            }
             ShortcutId::TerminalSelectAll => {
                 self.execute_title_menu_command(&TitleMenuCommand::TerminalSelectAll, window, cx)
             }
