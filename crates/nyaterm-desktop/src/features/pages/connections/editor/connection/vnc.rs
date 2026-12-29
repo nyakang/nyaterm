@@ -4,35 +4,40 @@ use rust_i18n::t;
 use gpui::{
     Context, IntoElement, SharedString, div,
     prelude::{FluentBuilder, InteractiveElement, ParentElement, Styled},
-    px, rgb, rgba,
+    px, rgba,
 };
-use nyaterm_ui::NyaSwitch;
 
 use crate::features::{NyaTermApp, connections::ConnectionEditorToggle};
 use crate::models::{ConnectionEditorField, ConnectionEditorSelect};
 
 use super::super::super::list::{
-    ConnectionEditorRenderContext, connection_editor_select, editor_field, editor_stepper_field,
+    ConnectionEditorRenderContext, EditorCalloutTone, connection_editor_select, editor_callout,
+    editor_field, editor_row_list, editor_section_group, editor_stepper_field, editor_toggle_row,
     required,
 };
 use super::ConnectionEditorSectionContext;
 
-fn vnc_switch_row(
+fn vnc_toggle(
     palette: crate::theme::ThemePalette,
     id: &'static str,
     label: impl Into<SharedString>,
     description: impl Into<SharedString>,
     checked: bool,
-    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+    flag: ConnectionEditorToggle,
+    cx: &mut Context<NyaTermApp>,
 ) -> impl IntoElement {
-    let label: SharedString = label.into();
-    let description: SharedString = description.into();
-    let control = NyaSwitch::new(id)
-        .checked(checked)
-        .on_click(move |_, window, cx| {
-            on_click(&gpui::ClickEvent::default(), window, cx);
-        });
-    nyaterm_connections_gpui::forms::vnc_switch_row_body(palette, label, description, control)
+    editor_toggle_row(
+        palette,
+        id,
+        label,
+        Some(description.into()),
+        None,
+        checked,
+        true,
+        cx.listener(move |this, _, _, cx| {
+            this.toggle_connection_editor_flag(flag, cx);
+        }),
+    )
 }
 
 pub(super) fn connection_editor_vnc_section(
@@ -56,7 +61,7 @@ pub(super) fn connection_editor_vnc_section(
         .debug_selector(|| "connection-editor-vnc-section".to_string())
         .flex()
         .flex_col()
-        .gap_3()
+        .gap_4()
         .child(content)
 }
 
@@ -123,32 +128,42 @@ fn vnc_network(
     cx: &mut Context<NyaTermApp>,
 ) -> gpui::Div {
     let ConnectionEditorSectionContext {
-        palette, fields, ..
+        palette,
+        fields,
+        narrow,
+        ..
     } = section;
-    div()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .child(connection_editor_select(
-            ConnectionEditorRenderContext {
-                palette,
-                fields,
-                cx,
-            },
-            "connection-editor-vnc-proxy",
-            t!("dialog.proxySelect"),
-            ConnectionEditorSelect::Proxy,
-        ))
-        .child(connection_editor_select(
-            ConnectionEditorRenderContext {
-                palette,
-                fields,
-                cx,
-            },
-            "connection-editor-vnc-jump",
-            t!("dialog.proxyJump"),
-            ConnectionEditorSelect::ProxyJump,
-        ))
+    div().flex().flex_col().gap_4().child(editor_section_group(
+        palette,
+        Some(t!("panel.network").into()),
+        None,
+        None,
+        div()
+            .flex()
+            .when(!narrow, |this| this.flex_wrap())
+            .when(narrow, |this| this.flex_col())
+            .gap_3()
+            .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
+                ConnectionEditorRenderContext {
+                    palette,
+                    fields,
+                    cx,
+                },
+                "connection-editor-vnc-proxy",
+                t!("dialog.proxySelect"),
+                ConnectionEditorSelect::Proxy,
+            )))
+            .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
+                ConnectionEditorRenderContext {
+                    palette,
+                    fields,
+                    cx,
+                },
+                "connection-editor-vnc-jump",
+                t!("dialog.proxyJump"),
+                ConnectionEditorSelect::ProxyJump,
+            ))),
+    ))
 }
 
 fn vnc_display(
@@ -158,25 +173,22 @@ fn vnc_display(
     let ConnectionEditorSectionContext {
         palette, fields, ..
     } = section;
-    div()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .child(
-            div()
-                .min_w(px(180.))
-                .flex_1()
-                .child(connection_editor_select(
-                    ConnectionEditorRenderContext {
-                        palette,
-                        fields,
-                        cx,
-                    },
-                    "connection-editor-vnc-scale-mode",
-                    t!("dialog.vncScaleMode"),
-                    ConnectionEditorSelect::VncScaleMode,
-                )),
-        )
+    div().flex().flex_col().gap_4().child(editor_section_group(
+        palette,
+        Some(t!("dialog.editorSections.display").into()),
+        None,
+        None,
+        connection_editor_select(
+            ConnectionEditorRenderContext {
+                palette,
+                fields,
+                cx,
+            },
+            "connection-editor-vnc-scale-mode",
+            t!("dialog.vncScaleMode"),
+            ConnectionEditorSelect::VncScaleMode,
+        ),
+    ))
 }
 
 fn vnc_security(
@@ -189,38 +201,33 @@ fn vnc_security(
         fields,
         ..
     } = section;
-    div()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .child(
-            div()
-                .min_w(px(180.))
-                .flex_1()
-                .child(connection_editor_select(
-                    ConnectionEditorRenderContext {
-                        palette,
-                        fields,
-                        cx,
-                    },
-                    "connection-editor-vnc-security-mode",
-                    t!("dialog.vncSecurityMode"),
-                    ConnectionEditorSelect::VncSecurityMode,
-                )),
-        )
-        .when(editor.vnc_security.mode == "none", |this| {
-            this.child(
-                div()
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(rgb(palette.warning))
-                    .bg(rgba((palette.warning << 8) | 0x18))
-                    .p_2()
-                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                    .text_color(rgb(palette.warning))
-                    .child(t!("dialog.vncUnencryptedWarning")),
-            )
-        })
+    div().flex().flex_col().gap_4().child(editor_section_group(
+        palette,
+        Some(t!("dialog.editorSections.security").into()),
+        None,
+        None,
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(connection_editor_select(
+                ConnectionEditorRenderContext {
+                    palette,
+                    fields,
+                    cx,
+                },
+                "connection-editor-vnc-security-mode",
+                t!("dialog.vncSecurityMode"),
+                ConnectionEditorSelect::VncSecurityMode,
+            ))
+            .when(editor.vnc_security.mode == "none", |this| {
+                this.child(editor_callout(
+                    palette,
+                    EditorCalloutTone::Warning,
+                    t!("dialog.vncUnencryptedWarning"),
+                ))
+            }),
+    ))
 }
 
 fn vnc_session(
@@ -231,70 +238,67 @@ fn vnc_session(
         palette,
         editor,
         fields,
-        narrow,
         ..
     } = section;
-    div()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .child(
-            div()
-                .grid()
-                .grid_cols(if narrow { 1 } else { 2 })
-                .gap_2()
-                .child(vnc_switch_row(
-                    palette,
-                    "connection-vnc-clipboard",
-                    t!("dialog.vncClipboard"),
-                    t!("dialog.vncClipboardDesc"),
-                    editor.vnc_clipboard.enabled,
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_connection_editor_flag(
-                            ConnectionEditorToggle::VncClipboard,
-                            cx,
-                        );
-                    }),
-                ))
-                .child(vnc_switch_row(
-                    palette,
-                    "connection-vnc-shared",
-                    t!("dialog.vncSharedSession"),
-                    t!("dialog.vncSharedSessionDesc"),
-                    editor.vnc_shared,
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_connection_editor_flag(ConnectionEditorToggle::VncShared, cx);
-                    }),
-                ))
-                .child(vnc_switch_row(
-                    palette,
-                    "connection-vnc-view-only",
-                    t!("dialog.vncViewOnly"),
-                    t!("dialog.vncViewOnlyDesc"),
-                    editor.vnc_view_only,
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_connection_editor_flag(ConnectionEditorToggle::VncViewOnly, cx);
-                    }),
-                ))
-                .child(vnc_switch_row(
-                    palette,
-                    "connection-vnc-reconnect",
-                    t!("dialog.vncReconnect"),
-                    t!("dialog.vncReconnectDesc"),
-                    editor.vnc_reconnect.enabled,
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_connection_editor_flag(
-                            ConnectionEditorToggle::VncReconnect,
-                            cx,
-                        );
-                    }),
-                )),
-        )
-        .child(editor_stepper_field(
+    let toggles = editor_row_list(palette)
+        .child(vnc_toggle(
             palette,
-            t!("dialog.vncReconnectAttempts"),
-            ConnectionEditorField::VncReconnectAttempts,
-            fields,
+            "connection-vnc-clipboard",
+            t!("dialog.vncClipboard"),
+            t!("dialog.vncClipboardDesc"),
+            editor.vnc_clipboard.enabled,
+            ConnectionEditorToggle::VncClipboard,
             cx,
         ))
+        .child(vnc_toggle(
+            palette,
+            "connection-vnc-shared",
+            t!("dialog.vncSharedSession"),
+            t!("dialog.vncSharedSessionDesc"),
+            editor.vnc_shared,
+            ConnectionEditorToggle::VncShared,
+            cx,
+        ))
+        .child(vnc_toggle(
+            palette,
+            "connection-vnc-view-only",
+            t!("dialog.vncViewOnly"),
+            t!("dialog.vncViewOnlyDesc"),
+            editor.vnc_view_only,
+            ConnectionEditorToggle::VncViewOnly,
+            cx,
+        ))
+        .child(vnc_toggle(
+            palette,
+            "connection-vnc-reconnect",
+            t!("dialog.vncReconnect"),
+            t!("dialog.vncReconnectDesc"),
+            editor.vnc_reconnect.enabled,
+            ConnectionEditorToggle::VncReconnect,
+            cx,
+        ));
+    div().flex().flex_col().gap_4().child(editor_section_group(
+        palette,
+        Some(t!("dialog.editorSections.session").into()),
+        None,
+        None,
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(toggles)
+            .child(
+                div()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(rgba(palette.divider_border_rgba()))
+                    .child(editor_stepper_field(
+                        palette,
+                        t!("dialog.vncReconnectAttempts"),
+                        ConnectionEditorField::VncReconnectAttempts,
+                        fields,
+                        cx,
+                    )),
+            ),
+    ))
 }

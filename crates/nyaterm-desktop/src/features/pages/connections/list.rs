@@ -48,7 +48,10 @@ pub(in crate::features) fn connection_editor_select(
     )
 }
 
-pub(in crate::features) use nyaterm_connections_gpui::forms::editor_switch_row;
+pub(in crate::features) use nyaterm_connections_gpui::forms::{
+    EditorCalloutTone, editor_callout, editor_row_list, editor_section_group, editor_switch_row,
+    editor_toggle_row,
+};
 
 pub(super) struct PostLoginControls {
     pub(super) fields: HashMap<String, Entity<NyaInputState>>,

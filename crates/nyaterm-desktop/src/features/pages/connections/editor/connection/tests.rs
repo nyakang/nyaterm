@@ -184,6 +184,116 @@ fn connection_type_layout_clicks_reordered_tabs_and_keeps_narrow_selection(
 }
 
 #[gpui::test]
+fn rdp_display_presets_and_positive_polarity_switches_update_underlying_flags(
+    cx: &mut TestAppContext,
+) {
+    use crate::models::ConnectionEditorSection;
+    let test_dir = TestConfigDir::new("nyaterm-rdp-display-presets");
+    let (app, ref mut vcx) = hosted_editor(cx, test_dir.path(), 900., 680., 12.);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let mut draft = editor(None, None);
+            draft.kind = ConnectionKindTab::Rdp;
+            draft.rdp_display.graphics_pipeline = true;
+            app.connection_state.begin_editor(draft);
+            app.connection_state.build_editor_fields(cx);
+            app.set_connection_editor_section(ConnectionEditorSection::Display, cx);
+        });
+    });
+    draw_editor(&app, vcx);
+
+    let perf = vcx
+        .debug_bounds("connection-rdp-preset-performance")
+        .expect("performance preset button");
+    vcx.simulate_click(perf.center(), Modifiers::default());
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        let display = &app
+            .read(cx)
+            .connection_state
+            .active_editor_draft()
+            .unwrap()
+            .rdp_display;
+        assert!(!display.display_wallpaper);
+        assert!(display.disable_cursor_shadow);
+        assert!(display.graphics_pipeline);
+    });
+
+    let high = vcx
+        .debug_bounds("connection-rdp-preset-high-quality")
+        .expect("high-quality preset button");
+    vcx.simulate_click(high.center(), Modifiers::default());
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        let display = &app
+            .read(cx)
+            .connection_state
+            .active_editor_draft()
+            .unwrap()
+            .rdp_display;
+        assert!(display.enable_desktop_composition);
+        assert!(!display.disable_full_window_drag);
+        assert!(!display.disable_menu_animations);
+        assert!(display.graphics_pipeline);
+    });
+
+    let row = vcx
+        .debug_bounds("connection-rdp-full-window-drag-row")
+        .expect("full window drag row");
+    vcx.simulate_click(
+        point(row.right() - px(16.), row.top() + px(18.)),
+        Modifiers::default(),
+    );
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        let display = &app
+            .read(cx)
+            .connection_state
+            .active_editor_draft()
+            .unwrap()
+            .rdp_display;
+        assert!(display.disable_full_window_drag);
+    });
+    assert!(vcx.debug_bounds("connection-rdp-preset-custom").is_some());
+}
+
+#[gpui::test]
+fn serial_positive_raw_colors_switch_inverts_disable_raw_colors(cx: &mut TestAppContext) {
+    use crate::models::ConnectionEditorSection;
+    let test_dir = TestConfigDir::new("nyaterm-serial-positive-raw-colors");
+    let (app, ref mut vcx) = hosted_editor(cx, test_dir.path(), 900., 680., 12.);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let mut draft = editor(None, None);
+            draft.kind = ConnectionKindTab::Serial;
+            draft.disable_raw_colors = false;
+            app.connection_state.begin_editor(draft);
+            app.connection_state.build_editor_fields(cx);
+            app.set_connection_editor_section(ConnectionEditorSection::Terminal, cx);
+        });
+    });
+    draw_editor(&app, vcx);
+
+    let row = vcx
+        .debug_bounds("connection-editor-serial-raw-colors-row")
+        .expect("serial raw colors row");
+    vcx.simulate_click(
+        point(row.right() - px(16.), row.top() + px(18.)),
+        Modifiers::default(),
+    );
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        assert!(
+            app.read(cx)
+                .connection_state
+                .active_editor_draft()
+                .unwrap()
+                .disable_raw_colors
+        );
+    });
+}
+
+#[gpui::test]
 fn telnet_network_page_and_select_focus_work_in_raw_tcp_mode(cx: &mut TestAppContext) {
     use crate::models::ConnectionEditorSection;
     let test_dir = TestConfigDir::new("nyaterm-telnet-network-editor");
@@ -2631,11 +2741,11 @@ fn connection_editor_test_button_probes_a_telnet_draft_without_saving(cx: &mut T
 fn category_navigation_keeps_the_hand_cursor_across_each_button(cx: &mut TestAppContext) {
     let test_dir = TestConfigDir::new("nyaterm-editor-navigation-cursor");
     let (app, ref mut vcx) = hosted_editor(cx, test_dir.path(), 900., 680., 12.);
-    let nav = vcx.debug_bounds("connection-editor-navigation").unwrap();
     // Move from the label into the empty part of the selected and next rows.
-    for y in [32., 76.] {
-        for x in [30., 130.] {
-            let position = nav.origin + point(px(x), px(y));
+    for selector in ["connection-editor-nav-basic", "connection-editor-nav-network"] {
+        let button = vcx.debug_bounds(selector).unwrap();
+        for x in [24., 120.] {
+            let position = point(button.left() + px(x), button.center().y);
             let assert_hand = |vcx: &VisualTestContext| {
                 vcx.cx.read(|cx| {
                     assert_eq!(
