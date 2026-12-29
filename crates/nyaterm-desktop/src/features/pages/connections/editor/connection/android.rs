@@ -1,10 +1,12 @@
-use super::super::super::list::{editor_stepper_field, required};
+use super::super::super::list::{
+    EditorCalloutTone, editor_callout, editor_row_list, editor_section_group, editor_stepper_field,
+    editor_toggle_row, required,
+};
 use super::{ConnectionEditorSectionContext, editor_field};
 use crate::features::NyaTermApp;
 use crate::features::android::labels::device_status_label;
 use crate::models::{ConnectionEditorField, ConnectionEditorSection};
-use gpui::{Context, div, prelude::*, px, rgb};
-use nyaterm_ui::NyaSwitch;
+use gpui::{Context, div, prelude::*, px, rgb, rgba};
 use rust_i18n::t;
 
 pub(super) fn section(
@@ -21,7 +23,11 @@ pub(super) fn section(
         ..
     } = section;
     if editor.section == ConnectionEditorSection::AndroidScreen && editor.android_mtp {
-        return div().child(t!("android.mtpFilesOnly"));
+        return div().child(editor_callout(
+            palette,
+            EditorCalloutTone::Info,
+            t!("android.mtpFilesOnly"),
+        ));
     }
     if editor.section == ConnectionEditorSection::AndroidScreen {
         let (quality, orientation) = app.android_screen_select_controls(
@@ -30,21 +36,37 @@ pub(super) fn section(
             editor.android_screen,
             cx,
         );
-        return div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(quality)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(t!("android.powerOn"))
-                    .child(
-                        NyaSwitch::new("android-power-on")
-                            .checked(editor.android_screen.power_on)
-                            .on_click(cx.listener({
+        let screen_group = editor_section_group(
+            palette,
+            Some(t!("android.screenSettings").into()),
+            None,
+            None,
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(
+                    div()
+                        .grid()
+                        .grid_cols(if narrow { 1 } else { 2 })
+                        .gap_3()
+                        .child(quality)
+                        .child(orientation),
+                )
+                .child(
+                    div()
+                        .pt_1()
+                        .border_t_1()
+                        .border_color(rgba(palette.divider_border_rgba()))
+                        .child(editor_toggle_row(
+                            palette,
+                            "android-power-on",
+                            t!("android.powerOn"),
+                            None,
+                            None,
+                            editor.android_screen.power_on,
+                            true,
+                            cx.listener({
                                 let settings = editor.android_screen;
                                 move |app, value: &bool, _, cx| {
                                     let mut settings = settings;
@@ -52,74 +74,100 @@ pub(super) fn section(
                                     app.connection_state.set_android_screen_settings(settings);
                                     cx.notify();
                                 }
-                            })),
-                    ),
-            )
-            .child(orientation)
-            .child(editor_stepper_field(
-                palette,
-                t!("android.maxSize"),
-                ConnectionEditorField::AndroidMaxSize,
-                fields,
-                cx,
-            ))
-            .child(editor_stepper_field(
-                palette,
-                t!("android.maxFps"),
-                ConnectionEditorField::AndroidFps,
-                fields,
-                cx,
-            ))
-            .child(editor_stepper_field(
-                palette,
-                t!("android.bitRate"),
-                ConnectionEditorField::AndroidBitRate,
-                fields,
-                cx,
-            ));
+                            }),
+                        )),
+                ),
+        );
+        let bitrate_group = editor_section_group(
+            palette,
+            Some(t!("dialog.sectionResolutionBitrate").into()),
+            None,
+            None,
+            div()
+                .grid()
+                .grid_cols(if narrow { 1 } else { 3 })
+                .gap_3()
+                .child(editor_stepper_field(
+                    palette,
+                    t!("android.maxSize"),
+                    ConnectionEditorField::AndroidMaxSize,
+                    fields,
+                    cx,
+                ))
+                .child(editor_stepper_field(
+                    palette,
+                    t!("android.maxFps"),
+                    ConnectionEditorField::AndroidFps,
+                    fields,
+                    cx,
+                ))
+                .child(editor_stepper_field(
+                    palette,
+                    t!("android.bitRate"),
+                    ConnectionEditorField::AndroidBitRate,
+                    fields,
+                    cx,
+                )),
+        );
+        return div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(screen_group)
+            .child(bitrate_group);
     }
     if editor.section != ConnectionEditorSection::Basic {
         return div();
     }
     let mtp = editor.android_mtp;
-    let mode = div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(t!("android.mtpMode"))
-        .child(
-            NyaSwitch::new("android-mtp")
-                .checked(mtp)
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    app.connection_state.set_android_editor_mtp(!mtp);
-                    app.connection_state.sync_editor_fields_from_draft(cx);
-                    app.sync_android_discovery();
-                    if !mtp {
-                        app.discover_mtp_devices(cx);
-                    } else {
-                        app.prepare_android_tracker(cx);
-                    }
-                    cx.notify();
-                })),
-        );
+    let mtp_row = editor_toggle_row(
+        palette,
+        "android-mtp",
+        t!("android.mtpMode"),
+        None,
+        None,
+        mtp,
+        true,
+        cx.listener(move |app, _, _, cx| {
+            app.connection_state.set_android_editor_mtp(!mtp);
+            app.connection_state.sync_editor_fields_from_draft(cx);
+            app.sync_android_discovery();
+            if !mtp {
+                app.discover_mtp_devices(cx);
+            } else {
+                app.prepare_android_tracker(cx);
+            }
+            cx.notify();
+        }),
+    );
     if mtp {
-        let mut content = div()
+        let mut device_list = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(mode)
-            .child(t!("android.mtpInstructions"));
-        content = content.child(crate::widgets::small_button(
-            palette,
-            "mtp-refresh",
-            t!("android.mtpRefresh"),
-            cx.listener(|app, _, _, cx| app.discover_mtp_devices(cx)),
-        ));
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("android.mtpInstructions")),
+            )
+            .child(crate::widgets::small_button(
+                palette,
+                "mtp-refresh",
+                t!("android.mtpRefresh"),
+                cx.listener(|app, _, _, cx| app.discover_mtp_devices(cx)),
+            ));
         if app.android.mtp.loading {
-            content = content.child(t!("android.mtpDiscovering"));
+            device_list = device_list.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("android.mtpDiscovering")),
+            );
         }
         if let Some(error) = app.android.mtp.error.clone() {
-            content = content.child(error);
+            device_list =
+                device_list.child(editor_callout(palette, EditorCalloutTone::Warning, error));
         }
         for (index, device) in app.android.mtp.devices.clone().into_iter().enumerate() {
             let id = device.id;
@@ -129,7 +177,7 @@ pub(super) fn section(
             } else {
                 device.name
             };
-            content = content.child(crate::widgets::small_button(
+            device_list = device_list.child(crate::widgets::small_button(
                 palette,
                 format!("mtp-device-{index}"),
                 label,
@@ -145,65 +193,88 @@ pub(super) fn section(
             ));
         }
         if app.android.mtp.devices.is_empty() && !app.android.mtp.loading {
-            content = content.child(t!("android.mtpNoDevices"));
+            device_list = device_list.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("android.mtpNoDevices")),
+            );
         }
-        return content;
+        return div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(editor_section_group(
+                palette,
+                Some(t!("dialog.sectionDeviceMode").into()),
+                None,
+                None,
+                editor_row_list(palette).child(mtp_row),
+            ))
+            .child(editor_section_group(palette, None, None, None, device_list));
     }
     let editor_usb = editor.android_usb;
     // An empty list while adb is still starting is not "no devices".
     let discovering = app.android.devices_are_starting();
     let discovery_error = snapshot.error.clone();
-    let mut content =
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(mode)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(t!("android.usbDevice"))
-                    .child(NyaSwitch::new("android-usb").checked(editor_usb).on_click(
-                        cx.listener(move |app, _, _, cx| {
-                            app.connection_state.set_android_editor_usb(!editor_usb);
-                            app.connection_state.sync_editor_fields_from_draft(cx);
-                            cx.notify();
-                        }),
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .when(narrow, |this| this.flex_col())
-                    .gap_3()
-                    .child(div().min_w_0().flex_1().child(editor_field(
-                        palette,
-                        required(if editor_usb {
-                            t!("android.deviceSerial")
-                        } else {
-                            t!("dialog.host")
-                        }),
-                        ConnectionEditorField::Host,
-                        fields,
-                        cx,
-                    )))
-                    .when(!editor_usb, |this| {
-                        this.child(
-                            div()
-                                .when(!narrow, |this| this.w(px(150.)).flex_none())
-                                .when(narrow, |this| this.w_full())
-                                .child(editor_stepper_field(
-                                    palette,
-                                    required(t!("dialog.port")),
-                                    ConnectionEditorField::Port,
-                                    fields,
-                                    cx,
-                                )),
-                        )
+    let mode_rows = editor_row_list(palette)
+        .child(mtp_row)
+        .child(editor_toggle_row(
+            palette,
+            "android-usb",
+            t!("android.usbDevice"),
+            None,
+            None,
+            editor_usb,
+            true,
+            cx.listener(move |app, _, _, cx| {
+                app.connection_state.set_android_editor_usb(!editor_usb);
+                app.connection_state.sync_editor_fields_from_draft(cx);
+                cx.notify();
+            }),
+        ));
+    let mut content = div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(editor_section_group(
+            palette,
+            Some(t!("dialog.sectionDeviceMode").into()),
+            None,
+            None,
+            mode_rows,
+        ))
+        .child(
+            div()
+                .flex()
+                .when(narrow, |this| this.flex_col())
+                .gap_3()
+                .child(div().min_w_0().flex_1().child(editor_field(
+                    palette,
+                    required(if editor_usb {
+                        t!("android.deviceSerial")
+                    } else {
+                        t!("dialog.host")
                     }),
-            );
+                    ConnectionEditorField::Host,
+                    fields,
+                    cx,
+                )))
+                .when(!editor_usb, |this| {
+                    this.child(
+                        div()
+                            .when(!narrow, |this| this.w(px(150.)).flex_none())
+                            .when(narrow, |this| this.w_full())
+                            .child(editor_stepper_field(
+                                palette,
+                                required(t!("dialog.port")),
+                                ConnectionEditorField::Port,
+                                fields,
+                                cx,
+                            )),
+                    )
+                }),
+        );
     content = content.child(crate::widgets::small_button(
         palette,
         "adb-refresh",
