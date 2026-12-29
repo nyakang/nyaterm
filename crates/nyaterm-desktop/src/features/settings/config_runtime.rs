@@ -811,6 +811,7 @@ impl NyaTermApp {
             snapshot.quick_command_categories,
             snapshot.command_history,
         );
+        self.replace_terminal_macro_catalog(snapshot.terminal_macros);
         self.settings
             .replace_keyword_config(snapshot.keyword_highlights);
         self.apply_gpui_settings(shared_settings, cx);
@@ -925,6 +926,7 @@ impl NyaTermApp {
                 snapshot.quick_command_categories.clone(),
                 snapshot.command_history.clone(),
             );
+            self.replace_terminal_macro_catalog(snapshot.terminal_macros.clone());
         }
         if !settings_blocked
             && matches!(

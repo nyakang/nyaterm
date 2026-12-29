@@ -394,6 +394,7 @@ impl NyaTermApp {
         self.clear_zmodem_session(session_id, cx);
         self.session.remove_session_catalog(session_id);
         self.session.clear_event_bridge_session(session_id);
+        self.cleanup_trigger_session(session_id);
         self.terminal.remove_frame_session(session_id);
         self.terminal.remove_search_session_state(session_id);
         self.remove_terminal_surface(session_id);

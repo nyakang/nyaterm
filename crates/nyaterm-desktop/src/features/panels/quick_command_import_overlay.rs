@@ -72,7 +72,7 @@ impl NyaTermApp {
                     .child(import_source_card(
                         palette,
                         "quick-command-import-json-card",
-                        "icons/file/data-object.svg",
+                        "color/brand/nyaterm-json.svg",
                         t!("quickCommands.importNyaTermJson"),
                         t!("quickCommands.importNyaTermJsonHint"),
                         cx.listener(|this, _, window, cx| {

@@ -9,6 +9,7 @@ pub(in crate::features) mod staged;
 pub(in crate::features) mod state;
 pub(in crate::features) mod terminal_macros;
 pub(in crate::features) mod terminal_scripts;
+pub(in crate::features) mod terminal_triggers;
 
 pub(in crate::features) use quick_command_runtime::{
     QUICK_COMMAND_COLOR_OPTIONS, quick_command_category_label,
@@ -39,5 +40,6 @@ impl NyaTermApp {
     ) {
         self.commands.macros.catalog = catalog;
         self.refresh_command_shortcuts();
+        self.reconcile_terminal_triggers();
     }
 }

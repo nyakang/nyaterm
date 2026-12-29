@@ -319,4 +319,20 @@ mod tests {
             Some((configured_reading.into_owned(), CharacterEncoding::Gbk))
         );
     }
+
+    #[test]
+    fn an_empty_listing_is_a_valid_empty_result() {
+        assert_eq!(
+            decode_listing(&[], CharacterEncoding::Utf8, true),
+            Some((String::new(), CharacterEncoding::Utf8))
+        );
+    }
+
+    #[test]
+    fn a_body_no_supported_encoding_can_explain_is_rejected() {
+        assert_eq!(
+            decode_listing(&[0xff, 0xff, 0xff], CharacterEncoding::Utf8, true),
+            None
+        );
+    }
 }

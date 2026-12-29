@@ -716,7 +716,7 @@ esac;
 
 set -- $(awk '"'"'
 /MemTotal:/ { t=$2 }
-/MemAvailable:/ { a=$2 }
+/MemAvailable:/ { a=$2; ha=1 }
 /Buffers:/ { b=$2; hb=1 }
 /^Cached:/ { c=$2 }
 /^MemFree:/ { f=$2; hf=1 }
@@ -726,10 +726,15 @@ set -- $(awk '"'"'
 /SReclaimable:/ { s=$2 }
 END {
   if (!t) t=0;
-  if (!a) a=0;
   if (!b) b=0;
   if (!c) c=0;
   if (!s) s=0;
+  if (!sh) sh=0;
+  if (!ha) {
+    a=f+b+c+s-sh;
+    if (a < 0) a=0;
+    if (a > t) a=t;
+  }
   printf "%.0f %.0f %.0f", (t-a)*1024, a*1024, (b+c+s)*1024;
   printf " %s %s %s %s %s\n", \
     hf ? sprintf("%.0f", f*1024) : "-", \
@@ -2092,6 +2097,23 @@ printf "%s\n" "$os"
             (
                 "MemTotal: 100 kB\nMemAvailable: 60 kB\n",
                 "40960 61440 0 - - - - -",
+            ),
+            // Kernels before 3.14 do not report MemAvailable.
+            (
+                "MemTotal: 100 kB\nMemFree: 20 kB\nBuffers: 3 kB\nCached: 10 kB\nSReclaimable: 2 kB\nShmem: 4 kB\n",
+                "70656 31744 15360 20480 3072 4096 - -",
+            ),
+            (
+                "MemTotal: 100 kB\nMemFree: 90 kB\nCached: 20 kB\n",
+                "0 102400 20480 92160 - - - -",
+            ),
+            (
+                "MemTotal: 100 kB\nMemFree: 1 kB\nBuffers: 1 kB\nCached: 1 kB\nShmem: 10 kB\n",
+                "102400 0 2048 1024 1024 10240 - -",
+            ),
+            (
+                "MemTotal: 100 kB\nMemAvailable: 0 kB\nMemFree: 20 kB\n",
+                "102400 0 0 20480 - - - -",
             ),
             ("SwapTotal: 0 kB\nSwapFree: 0 kB\n", "0 0 0 - - - 0 0"),
             ("SwapTotal: 1 kB\nSwapFree: 2 kB\n", "0 0 0 - - - 1024 -"),

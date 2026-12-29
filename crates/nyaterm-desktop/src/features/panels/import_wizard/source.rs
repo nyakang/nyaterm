@@ -81,13 +81,13 @@ pub(super) const SOURCES: [(ConnectionImportSource, &str, &str, &str); 10] = [
     (
         ConnectionImportSource::NyatermJson,
         "import-wizard-source-json",
-        "icons/files.svg",
+        "color/brand/nyaterm-json.svg",
         ".json",
     ),
     (
         ConnectionImportSource::NyatermBackup,
         "import-wizard-source-backup",
-        "icons/files.svg",
+        "color/brand/nyaterm-backup.svg",
         ".nya",
     ),
 ];
@@ -560,4 +560,27 @@ fn toggle_row(
                 .child(SharedString::from(label)),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SOURCES;
+    use crate::models::ConnectionImportSource;
+
+    #[test]
+    fn nyaterm_import_sources_use_distinct_brand_icons() {
+        let icon_for = |target| {
+            SOURCES
+                .iter()
+                .find_map(|(source, _, icon, _)| (*source == target).then_some(*icon))
+                .expect("import source entry")
+        };
+
+        let json_icon = icon_for(ConnectionImportSource::NyatermJson);
+        let backup_icon = icon_for(ConnectionImportSource::NyatermBackup);
+
+        assert_eq!(json_icon, "color/brand/nyaterm-json.svg");
+        assert_eq!(backup_icon, "color/brand/nyaterm-backup.svg");
+        assert_ne!(json_icon, backup_icon);
+    }
 }

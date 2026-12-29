@@ -5,7 +5,7 @@ use gpui::{
 use nyaterm_core::terminal_macro::TerminalMacro;
 use nyaterm_ui::{
     NyaButtonVariant, NyaConfirmDialog, NyaDialogFooter, NyaDialogWindowExt as _, NyaDropdownMenu,
-    NyaMenuItem, NyaScrollable as _, NyaSelectOption, NyaTooltip,
+    NyaMenuItem, NyaScrollable as _, NyaSelectOption, NyaSwitch, NyaTooltip,
 };
 use rust_i18n::t;
 
@@ -50,12 +50,14 @@ impl NyaTermApp {
                 NyaSelectOption::new("all", t!("automation.allTypes")),
                 NyaSelectOption::new("macros", t!("automation.macros")),
                 NyaSelectOption::new("scripts", t!("automation.scripts")),
+                NyaSelectOption::new("triggers", t!("automation.triggers")),
             ],
             Some(
                 match kind {
                     AutomationKind::All => "all",
                     AutomationKind::Macros => "macros",
                     AutomationKind::Scripts => "scripts",
+                    AutomationKind::Triggers => "triggers",
                 }
                 .into(),
             ),
@@ -73,6 +75,9 @@ impl NyaTermApp {
                 NyaMenuItem::action(t!("script.new"))
                     .icon("icons/file/code.svg")
                     .on_click(cx.listener(|this, _, _, cx| this.new_terminal_script(cx))),
+                NyaMenuItem::action(t!("trigger.new"))
+                    .icon("icons/ai/send.svg")
+                    .on_click(cx.listener(|this, _, _, cx| this.new_terminal_trigger(cx))),
             ]);
         let more = NyaDropdownMenu::new("automation-more")
             .icon("icons/conn/more.svg")
@@ -129,6 +134,7 @@ impl NyaTermApp {
         let mut visible = 0;
         for document in documents.iter().filter(|item| {
             let script = item.version == 2;
+            let trigger = item.is_trigger();
             let category = item
                 .category_id
                 .as_deref()
@@ -139,15 +145,19 @@ impl NyaTermApp {
                 && (selected == "all" || selected == category)
                 && match kind {
                     AutomationKind::All => true,
-                    AutomationKind::Macros => !script,
+                    AutomationKind::Macros => !script && !trigger,
                     AutomationKind::Scripts => script,
+                    AutomationKind::Triggers => trigger,
                 }
         }) {
             visible += 1;
             let is_script = document.script_source().is_ok();
-            let supported = is_script || document.program().is_ok();
+            let trigger_doc = document.trigger_document().ok();
+            let is_trigger = trigger_doc.is_some();
+            let supported = is_script || is_trigger || document.program().is_ok();
             let run = document.clone();
             let edit = document.clone();
+            let toggle_doc = document.clone();
             let duplicate = document.clone();
             let delete = document.clone();
             let export = document.id.clone();
@@ -166,7 +176,9 @@ impl NyaTermApp {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let mut document = duplicate.clone();
                             document.id = nyaterm_core::uuid();
-                            if is_script {
+                            if is_trigger {
+                                this.edit_terminal_trigger(document, None, cx);
+                            } else if is_script {
                                 this.edit_terminal_script(document, None, cx);
                             } else {
                                 this.edit_terminal_macro(document, None, cx);
@@ -183,6 +195,59 @@ impl NyaTermApp {
                             this.confirm_macro_delete(delete.clone(), window, cx)
                         })),
                 ]);
+            let subtitle = if !supported {
+                t!("macro.unsupported").into_owned()
+            } else if let Some(trigger) = &trigger_doc {
+                let scope_text = match &trigger.scope {
+                    nyaterm_core::terminal_macro::trigger::TriggerScope::Global => {
+                        t!("trigger.scopeGlobalShort").into_owned()
+                    }
+                    nyaterm_core::terminal_macro::trigger::TriggerScope::Connections {
+                        connection_ids,
+                    } => t!(
+                        "trigger.scopeConnectionsCount",
+                        count = connection_ids.len()
+                    )
+                    .into_owned(),
+                };
+                format!(
+                    "{} · {} · {}",
+                    t!("automation.triggers"),
+                    scope_text,
+                    crate::features::commands::terminal_triggers::view_action_summary(
+                        &trigger.action
+                    ),
+                )
+            } else if is_script {
+                "NyaScript".to_string()
+            } else {
+                t!("automation.stepCount", count = document.steps.len()).into_owned()
+            };
+            let primary_control = if let Some(trigger) = &trigger_doc {
+                NyaSwitch::new(SharedString::from(format!(
+                    "trigger-row-toggle-{}",
+                    document.id
+                )))
+                .checked(trigger.enabled)
+                .disabled(self.commands.macros.busy)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_terminal_trigger_enabled(toggle_doc.clone(), cx);
+                }))
+                .into_any_element()
+            } else {
+                button(format!("macro-run-{}", document.id), t!("macro.run"))
+                    .variant(NyaButtonVariant::Ghost)
+                    .icon("icons/play.svg")
+                    .disabled(run_blocked)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if is_script {
+                            this.request_script_run(run.clone(), cx);
+                        } else {
+                            this.request_macro_run(run.clone(), cx);
+                        }
+                    }))
+                    .into_any_element()
+            };
             rows = rows.child(
                 div()
                     .id(SharedString::from(format!("macro-row-{}", document.id)))
@@ -208,7 +273,9 @@ impl NyaTermApp {
                             .justify_center()
                             .child(
                                 svg()
-                                    .path(if is_script {
+                                    .path(if is_trigger {
+                                        "icons/ai/send.svg"
+                                    } else if is_script {
                                         "icons/file/code.svg"
                                     } else {
                                         "icons/conn/terminal.svg"
@@ -257,35 +324,22 @@ impl NyaTermApp {
                                     } else {
                                         palette.warning
                                     }))
-                                    .child(if !supported {
-                                        t!("macro.unsupported").into_owned()
-                                    } else if is_script {
-                                        "NyaScript".to_string()
-                                    } else {
-                                        t!("automation.stepCount", count = document.steps.len())
-                                            .into_owned()
-                                    }),
+                                    .child(subtitle),
                             ),
                     )
-                    .child(
-                        button(format!("macro-run-{}", document.id), t!("macro.run"))
-                            .variant(NyaButtonVariant::Ghost)
-                            .icon("icons/play.svg")
-                            .disabled(run_blocked)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if is_script {
-                                    this.request_script_run(run.clone(), cx);
-                                } else {
-                                    this.request_macro_run(run.clone(), cx);
-                                }
-                            })),
-                    )
+                    .child(primary_control)
                     .child(
                         button(format!("macro-edit-{}", document.id), t!("macro.edit"))
                             .variant(NyaButtonVariant::Ghost)
                             .disabled(!supported || edit_blocked)
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if is_script {
+                                if is_trigger {
+                                    this.edit_terminal_trigger(
+                                        edit.clone(),
+                                        Some(edit.clone()),
+                                        cx,
+                                    );
+                                } else if is_script {
                                     this.edit_terminal_script(edit.clone(), Some(edit.clone()), cx);
                                 } else {
                                     this.edit_terminal_macro(edit.clone(), Some(edit.clone()), cx);
@@ -381,7 +435,9 @@ impl NyaTermApp {
                 )
                 .into_any_element()
         };
-        let status = if !self.commands.scripts.ui.status.is_empty() {
+        let status = if !self.commands.triggers.status.is_empty() {
+            self.commands.triggers.status.clone()
+        } else if !self.commands.scripts.ui.status.is_empty() {
             self.commands.scripts.ui.status.clone()
         } else {
             self.commands.macros.status.clone()
@@ -390,6 +446,7 @@ impl NyaTermApp {
         let checking = self.commands.scripts.ui.busy;
         let has_macro = self.commands.macros.editor.is_some();
         let has_script = self.commands.scripts.ui.editor.is_some();
+        let has_trigger = self.commands.triggers.editor.is_some();
         div()
             .size_full()
             .flex()
@@ -412,7 +469,7 @@ impl NyaTermApp {
                             .child(t!("automation.library")),
                     )
                     .child(div().flex_1())
-                    .when(has_macro || has_script, |toolbar| {
+                    .when(has_macro || has_script || has_trigger, |toolbar| {
                         toolbar.child(
                             button("automation-continue", t!("automation.continueEditing"))
                                 .variant(NyaButtonVariant::Ghost)
@@ -420,8 +477,10 @@ impl NyaTermApp {
                                     this.open_automation_page(
                                         if has_macro {
                                             AutomationPage::MacroEditor
-                                        } else {
+                                        } else if has_script {
                                             AutomationPage::ScriptEditor
+                                        } else {
+                                            AutomationPage::TriggerEditor
                                         },
                                         cx,
                                     );
