@@ -133,8 +133,10 @@ impl CommandFeatureState {
             runtime.result_sender(),
             init.completion_specs_dir,
         );
-        let mut macros = super::terminal_macros::MacroFeatureState::default();
-        macros.catalog = init.terminal_macros;
+        let macros = super::terminal_macros::MacroFeatureState {
+            catalog: init.terminal_macros,
+            ..Default::default()
+        };
         Self {
             automation: Default::default(),
             macros,

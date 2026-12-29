@@ -70,7 +70,10 @@ pub(in crate::features) struct TriggerEditorState {
 }
 
 impl TriggerEditorState {
-    pub(super) fn from_document(document: TerminalMacro, expected: Option<TerminalMacro>) -> Option<Self> {
+    pub(super) fn from_document(
+        document: TerminalMacro,
+        expected: Option<TerminalMacro>,
+    ) -> Option<Self> {
         let draft = document.trigger_document().ok()?;
         let cooldown_input = draft.cooldown_ms.to_string();
         let validation_error = draft.validate().err();

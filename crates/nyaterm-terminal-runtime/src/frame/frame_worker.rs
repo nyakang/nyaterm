@@ -866,16 +866,14 @@ pub(super) fn run_terminal_frame_processor(
                 let include = terminal_frame_live_snapshot_enabled(
                     !priority_initialized || snapshot_priority.contains(&session_id),
                 );
-                let session = sessions
-                    .entry(session_id.clone())
-                    .or_insert_with(|| {
-                        let mut session = TerminalFrameSession::new(&encoding, scrollback_limit);
-                        if let Some((generation, rules)) = pending_triggers.remove(&session_id) {
-                            session.trigger_tap =
-                                super::trigger_tap::TriggerTapState::new(generation, &rules);
-                        }
-                        session
-                    });
+                let session = sessions.entry(session_id.clone()).or_insert_with(|| {
+                    let mut session = TerminalFrameSession::new(&encoding, scrollback_limit);
+                    if let Some((generation, rules)) = pending_triggers.remove(&session_id) {
+                        session.trigger_tap =
+                            super::trigger_tap::TriggerTapState::new(generation, &rules);
+                    }
+                    session
+                });
                 session.set_encoding_and_limit(&encoding, scrollback_limit);
                 session.screen.set_color_palette(color_palette);
                 session
@@ -1278,16 +1276,14 @@ pub(super) fn run_terminal_frame_processor(
                 let include_live_snapshot = terminal_frame_live_snapshot_enabled(session_visible)
                     && (!session_visible
                         || flood_snapshot_due(&mut last_live_snapshot_at, data.len()));
-                let session = sessions
-                    .entry(session_id.clone())
-                    .or_insert_with(|| {
-                        let mut session = TerminalFrameSession::new(&encoding, scrollback_limit);
-                        if let Some((generation, rules)) = pending_triggers.remove(&session_id) {
-                            session.trigger_tap =
-                                super::trigger_tap::TriggerTapState::new(generation, &rules);
-                        }
-                        session
-                    });
+                let session = sessions.entry(session_id.clone()).or_insert_with(|| {
+                    let mut session = TerminalFrameSession::new(&encoding, scrollback_limit);
+                    if let Some((generation, rules)) = pending_triggers.remove(&session_id) {
+                        session.trigger_tap =
+                            super::trigger_tap::TriggerTapState::new(generation, &rules);
+                    }
+                    session
+                });
                 session.screen.set_color_palette(color_palette);
                 session
                     .screen
@@ -1585,9 +1581,11 @@ fn process_terminal_frame_output_burst_with_triggers(
         ));
     }
     let matched_triggers = std::mem::take(&mut batch.matched_triggers);
-    emit(TerminalFrameEvent::Output(
-        session.output_event_from_batch(session_id.clone(), batch, started_at),
-    ));
+    emit(TerminalFrameEvent::Output(session.output_event_from_batch(
+        session_id.clone(),
+        batch,
+        started_at,
+    )));
     for signal in matched_triggers {
         emit(TerminalFrameEvent::TriggerMatched {
             session_id: session_id.clone(),

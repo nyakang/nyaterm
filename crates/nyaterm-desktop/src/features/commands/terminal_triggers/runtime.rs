@@ -55,8 +55,7 @@ impl NyaTermApp {
             if !trigger.scope.matches_connection(connection_id) {
                 continue;
             }
-            if trigger.one_shot
-                && one_shot_fired.is_some_and(|fired| fired.contains(&document.id))
+            if trigger.one_shot && one_shot_fired.is_some_and(|fired| fired.contains(&document.id))
             {
                 continue;
             }
@@ -69,7 +68,9 @@ impl NyaTermApp {
         &self,
         session_id: &str,
     ) -> SessionTriggerSummary {
-        let active_rules = self.matching_trigger_documents_for_session(session_id).len();
+        let active_rules = self
+            .matching_trigger_documents_for_session(session_id)
+            .len();
         let muted = self.commands.triggers.muted_sessions.contains(session_id);
         let tripped = self
             .commands

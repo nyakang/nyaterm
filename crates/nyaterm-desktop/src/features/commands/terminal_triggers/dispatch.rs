@@ -101,13 +101,10 @@ impl NyaTermApp {
                 return;
             }
             if trigger.cooldown_ms > 0
-                && state
-                    .last_fired
-                    .get(&rule_id)
-                    .is_some_and(|last| {
-                        now.saturating_duration_since(*last)
-                            < Duration::from_millis(trigger.cooldown_ms)
-                    })
+                && state.last_fired.get(&rule_id).is_some_and(|last| {
+                    now.saturating_duration_since(*last)
+                        < Duration::from_millis(trigger.cooldown_ms)
+                })
             {
                 return;
             }
