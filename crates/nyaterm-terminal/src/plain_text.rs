@@ -325,7 +325,7 @@ fn charsets_are_ascii<T>(term: &Term<T>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{PlainTextStream, plain_run_len};
 
     #[test]
     fn plain_run_stops_at_the_first_byte_the_parser_interprets() {

@@ -939,6 +939,7 @@ mod tests {
         VisualTestContext, Window, div,
     };
     use nyaterm_core::{AppRuntime, CloudSyncState, RuntimeMode};
+    use nyaterm_ui::NyaNumberInputEvent;
 
     use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
     use crate::features::NyaTermApp;
@@ -1039,14 +1040,17 @@ mod tests {
             app.request_settings_panel_refresh(cx);
             app.flush_settings_panel_snapshots(cx);
         });
-        let input = cx.update_entity(&app, |app, cx| {
+        let input = cx.update_entity(&app, |app, _cx| {
             app.number_input_fields_snapshot()["settings.number.browser-live-tabs"].clone()
         });
         cx.update(|cx| assert_eq!(input.read(cx).value(cx), "8"));
 
-        cx.update_entity(&app, |app, cx| app.set_browser_max_live_tabs(3, cx));
-        // `apply_gpui_settings` rebases the box after a save/reload; the setter
-        // alone only moves the setting, so mirror that path here.
+        input.update(&mut cx, |_, cx| {
+            cx.emit(NyaNumberInputEvent::Changed("3".into()))
+        });
+        cx.run_until_parked();
+        // The actual number-input event must route through the shared settings
+        // dispatcher, rather than relying on a direct setter call.
         cx.update_entity(&app, |app, cx| app.sync_browser_live_tabs_input(cx));
         cx.update(|cx| assert_eq!(input.read(cx).value(cx), "3"));
         assert_eq!(
