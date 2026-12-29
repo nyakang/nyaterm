@@ -82,6 +82,11 @@ on:
         required: false
         default: arm64-cross
         type: string
+      cargo_timings:
+        description: Upload Cargo timing reports for a benchmark run
+        required: false
+        default: false
+        type: boolean
   push:
     tags: ['v*']
 
