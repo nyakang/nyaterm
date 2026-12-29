@@ -683,7 +683,7 @@ impl NyaTermApp {
                     PostLoginMatchMode::Immediate => return Err(()),
                 }
             }
-            source.push_str(&format!(", {});\n", step.timeout_ms.min(86_400_000)));
+            source.push_str(&format!("], {});\n", step.timeout_ms.min(86_400_000)));
             for (index, candidate) in step.candidates.iter().enumerate() {
                 source.push_str(if index == 0 { "if " } else { " else if " });
                 source.push_str(&format!("matched.index == {index} {{\n"));
