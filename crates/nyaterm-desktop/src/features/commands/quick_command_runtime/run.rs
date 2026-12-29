@@ -691,7 +691,9 @@ impl NyaTermApp {
                 source.push_str("}\n");
             }
             source.push_str(if step.optional {
-                "} catch { }\n"
+                // An optional prompt is allowed to expire, but failures such as an
+                // invalid send or a host error must still stop the script.
+                "} catch error { if error.kind != \"Timeout\" { fail(error.message); } }\n"
             } else {
                 "}\n"
             });
