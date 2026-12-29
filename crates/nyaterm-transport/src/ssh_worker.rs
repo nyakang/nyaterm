@@ -503,10 +503,20 @@ pub(crate) async fn run_sftp_only_session(
                 if command.is_none() || matches!(command, Some(SshCommand::Close)) { break; }
             },
             _ = tokio::time::sleep(Duration::from_millis(250)) => {
-                if let Some(handle) = multiplex
-                    && (handle.is_closed() || handle.inner.target.lock().await.is_closed()) {
-                    events.push(SessionEvent::Exited { session_id: session_id.to_owned(), reason: "SSH connection closed".into() });
-                    break;
+                if let Some(handle) = multiplex {
+                    let handle_closed = handle.is_closed();
+                    let target_closed = handle.inner.target.lock().await.is_closed();
+                    if handle_closed || target_closed {
+                        tracing::warn!(
+                            stage = "sftp_only_session_end",
+                            session_id,
+                            handle_closed,
+                            target_closed,
+                            "SFTP-only session lost its SSH connection"
+                        );
+                        events.push(SessionEvent::Exited { session_id: session_id.to_owned(), reason: "SSH connection closed".into() });
+                        break;
+                    }
                 }
             }
         }

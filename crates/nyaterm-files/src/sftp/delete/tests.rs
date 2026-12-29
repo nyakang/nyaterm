@@ -178,6 +178,10 @@ async fn pool(files: Arc<Mutex<Files>>) -> SftpSessionPool {
         sftp: Arc::new(SftpSession::new(client).await.unwrap()),
         connection: Arc::new(Mutex::new(Some(OpenSftpConnection::Multiplex))),
         persistent: false,
+        lane: None,
+        lane_handle: None,
+        lane_permit: None,
+        sftp_only: false,
     };
     SftpSessionPool {
         sessions: Arc::new(vec![Arc::new(PooledSftpSession::from_open_session(
@@ -227,6 +231,10 @@ fn seeded_service(files: Arc<Mutex<Files>>) -> SftpService {
                 sftp: Arc::new(SftpSession::new(client).await?),
                 connection: Arc::new(Mutex::new(Some(OpenSftpConnection::Multiplex))),
                 persistent: true,
+                lane: None,
+                lane_handle: None,
+                lane_permit: None,
+                sftp_only: false,
             })
         })
         .unwrap();

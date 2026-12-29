@@ -39,6 +39,7 @@ use tokio::task::JoinSet;
 use tracing::Instrument as _;
 
 mod delete;
+pub(crate) mod endpoint_lane;
 mod session;
 pub mod sudo;
 use session::SftpSessionFactory;
@@ -299,6 +300,20 @@ struct OpenSftpSession {
     sftp: Arc<SftpSession>,
     connection: Arc<StdMutex<Option<OpenSftpConnection>>>,
     persistent: bool,
+    /// Set for channels that may be retained by their endpoint lane between
+    /// operations; `None` when the operation owns a one-shot channel.
+    lane: Option<endpoint_lane::EndpointKey>,
+    /// Connection the channel rides on, used to reject a retained channel whose
+    /// owning session is gone before a request ever reaches it.
+    lane_handle: Option<SshMultiplexHandle>,
+    /// Held while the channel is in use so only one SFTP channel exists per
+    /// endpoint; released when the channel is parked or closed.
+    lane_permit: Option<Arc<tokio::sync::OwnedSemaphorePermit>>,
+    /// Set for a channel whose SSH connection exists only for SFTP (the `sftp`
+    /// runtime mode). A network device may end that whole connection once its
+    /// last SFTP channel closes, so such a channel is never closed while its
+    /// connection is still in use.
+    sftp_only: bool,
 }
 
 enum OpenSftpConnection {
@@ -379,6 +394,12 @@ async fn close_sftp_session(session: OpenSftpSession) {
     if session.persistent {
         return;
     }
+    // Retain the channel for its endpoint instead of tearing it down, so a
+    // second consumer opens no second SFTP session on a device that allows only
+    // one. Channels that are not eligible come back to be closed as before.
+    let Some(session) = endpoint_lane::retain(session) else {
+        return;
+    };
     force_close_sftp_session(session).await;
 }
 
@@ -587,6 +608,9 @@ impl SftpSessionPool {
         client_config: SftpClientConfig,
     ) -> anyhow::Result<Self> {
         let mut sessions = Vec::with_capacity(size);
+        // A transfer pool opens one channel per worker on purpose, so it never
+        // queues behind the endpoint's single interactive channel.
+        let factory = factory.clone().allowing_parallel_channel();
         for _ in 0..size {
             match factory.open_with_config(client_config.clone()).await {
                 Ok(session) => {
@@ -844,7 +868,12 @@ impl SftpService {
         let source_config = self.config.clone();
         let source_factory = self.session_factory();
         let destination_config = destination.config.clone();
-        let destination_factory = destination.session_factory();
+        let mut destination_factory = destination.session_factory();
+        // A copy inside one endpoint needs both channels at the same time; any
+        // other destination must queue for the endpoint's single one.
+        if destination_factory.shares_endpoint_with(&source_factory) {
+            destination_factory = destination_factory.allowing_parallel_channel();
+        }
         let destination_cache = destination
             .compatibility
             .as_ref()
