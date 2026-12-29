@@ -1083,7 +1083,7 @@ impl NyaTermApp {
     pub(in crate::features) fn browser_tab_title(&self, id: &str) -> String {
         self.browser
             .get(id)
-            .map(|tab| tab.display_title().to_string())
+            .map(|tab| tab.display_title())
             .unwrap_or_default()
     }
 }

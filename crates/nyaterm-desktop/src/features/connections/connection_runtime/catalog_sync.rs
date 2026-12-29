@@ -25,5 +25,8 @@ impl NyaTermApp {
         // saved a different proxy/jump for an open connection (or imported or
         // synced one), retire and re-resolve only the tabs whose route changed.
         self.refresh_browser_proxy_tabs(cx);
+        // The tab strip names a page after its connection, so a rename here has
+        // to reach the tabs that are already open.
+        self.sync_browser_tab_names(cx);
     }
 }
