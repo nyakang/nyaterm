@@ -283,7 +283,11 @@ impl TriggerDocument {
 
     pub fn compile_pattern(&self) -> Result<CompiledPattern, PatternError> {
         let source = trigger_pattern_source(&self.pattern, self.match_mode, self.case_sensitive);
-        CompiledPattern::compile(&source, RegexEnginePolicy::LinearOnly, RegexLimits::highlight())
+        CompiledPattern::compile(
+            &source,
+            RegexEnginePolicy::LinearOnly,
+            RegexLimits::highlight(),
+        )
     }
 
     pub fn validate(&self) -> Result<(), TriggerValidationError> {
@@ -293,12 +297,12 @@ impl TriggerDocument {
         if self.pattern.len() > MAX_TRIGGER_PATTERN_BYTES {
             return Err(TriggerValidationError::PatternTooLong);
         }
-        let compiled = self.compile_pattern().map_err(|error| {
-            TriggerValidationError::InvalidRegex {
-                message: error.message,
-                needs_enhanced: error.needs_enhanced,
-            }
-        })?;
+        let compiled =
+            self.compile_pattern()
+                .map_err(|error| TriggerValidationError::InvalidRegex {
+                    message: error.message,
+                    needs_enhanced: error.needs_enhanced,
+                })?;
         if matches!(
             compiled.scan_from("", 0),
             crate::regex_engine::RegexScan::Match(_)
@@ -307,9 +311,7 @@ impl TriggerDocument {
         }
         match &self.action {
             TriggerAction::SendText {
-                text,
-                append_enter,
-                ..
+                text, append_enter, ..
             } => {
                 if text.is_empty() && !append_enter {
                     return Err(TriggerValidationError::EmptySendText);

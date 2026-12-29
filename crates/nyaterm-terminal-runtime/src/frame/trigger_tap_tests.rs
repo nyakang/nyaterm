@@ -12,7 +12,10 @@ fn test_pipeline() -> (TerminalFramePipeline, RecordingWritePipeline) {
     (TerminalFramePipeline::spawn(writer), recording)
 }
 
-fn wait_events(pipeline: &TerminalFramePipeline, min_events: usize) -> VecDeque<TerminalFrameEvent> {
+fn wait_events(
+    pipeline: &TerminalFramePipeline,
+    min_events: usize,
+) -> VecDeque<TerminalFrameEvent> {
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut collected = VecDeque::new();
     while Instant::now() < deadline {

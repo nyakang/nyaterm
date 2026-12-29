@@ -91,9 +91,7 @@ fn validation_message(error: &TriggerValidationError) -> String {
         TriggerValidationError::EmptyMatchRegex => t!("trigger.errorEmptyMatchRegex").into_owned(),
         TriggerValidationError::EmptySendText => t!("trigger.errorEmptySendText").into_owned(),
         TriggerValidationError::SendTextTooLong => t!("trigger.errorSendTextTooLong").into_owned(),
-        TriggerValidationError::CooldownOutOfRange => {
-            t!("trigger.cooldownInvalid").into_owned()
-        }
+        TriggerValidationError::CooldownOutOfRange => t!("trigger.cooldownInvalid").into_owned(),
         TriggerValidationError::EmptyConnectionScope => {
             t!("trigger.errorEmptyConnections").into_owned()
         }
@@ -104,7 +102,10 @@ fn validation_message(error: &TriggerValidationError) -> String {
 }
 
 impl NyaTermApp {
-    pub(in crate::features) fn trigger_editor_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::features) fn trigger_editor_view(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let palette = self.theme_palette();
         let Some(editor) = self.commands.triggers.editor.as_ref() else {
             return div().into_any_element();
@@ -336,9 +337,11 @@ impl NyaTermApp {
                             )))
                             .checked(checked)
                             .label(label)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_trigger_scope_connection(conn_id.clone(), cx);
-                            })),
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.toggle_trigger_scope_connection(conn_id.clone(), cx);
+                                },
+                            )),
                         ),
                 );
             }
@@ -358,10 +361,7 @@ impl NyaTermApp {
                         .gap_2()
                         .text_xs()
                         .text_color(rgb(palette.warning))
-                        .child(format!(
-                            "{} ({stale_id})",
-                            t!("trigger.missingConnection")
-                        ))
+                        .child(format!("{} ({stale_id})", t!("trigger.missingConnection")))
                         .child(
                             NyaButton::new(
                                 SharedString::from(format!("trigger-conn-rm-{stale_id}")),
@@ -369,9 +369,11 @@ impl NyaTermApp {
                             )
                             .variant(NyaButtonVariant::Ghost)
                             .height(px(24.))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_trigger_scope_connection(remove_id.clone(), cx);
-                            })),
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.toggle_trigger_scope_connection(remove_id.clone(), cx);
+                                },
+                            )),
                         ),
                 );
             }
@@ -385,37 +387,34 @@ impl NyaTermApp {
                 );
             }
             Some(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(search)
-                    .child(
-                        div()
-                            .id("trigger-connection-list")
-                            .h(px(150.))
-                            .border_1()
-                            .border_color(rgb(palette.border))
-                            .rounded_md()
-                            .bg(rgb(palette.surface))
-                            .p_1()
-                            .overflow_y_scrollbar()
-                            .child(list),
-                    ),
+                div().flex().flex_col().gap_2().child(search).child(
+                    div()
+                        .id("trigger-connection-list")
+                        .h(px(150.))
+                        .border_1()
+                        .border_color(rgb(palette.border))
+                        .rounded_md()
+                        .bg(rgb(palette.surface))
+                        .p_1()
+                        .overflow_y_scrollbar()
+                        .child(list),
+                ),
             )
         } else {
             None
         };
 
-        let cooldown_box = div().w(px(180.)).child(self.number_input_box(
-            "trigger.cooldown",
-            &cooldown_input,
-            NyaNumberInputOptions::default()
-                .range(0., MAX_WAIT_MS as f64)
-                .decimal_places(0)
-                .step(100.),
-            cx,
-        ));
+        let cooldown_box = div().w(px(180.)).child(
+            self.number_input_box(
+                "trigger.cooldown",
+                &cooldown_input,
+                NyaNumberInputOptions::default()
+                    .range(0., MAX_WAIT_MS as f64)
+                    .decimal_places(0)
+                    .step(100.),
+                cx,
+            ),
+        );
 
         let can_save =
             !saving && !name_val.trim().is_empty() && validation_error.is_none() && dirty;
@@ -449,11 +448,7 @@ impl NyaTermApp {
                                         this.open_automation_page(AutomationPage::Library, cx);
                                     })),
                             )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .child(t!("trigger.editorTitle")),
-                            ),
+                            .child(div().text_sm().child(t!("trigger.editorTitle"))),
                     )
                     .child(
                         div()
@@ -611,9 +606,7 @@ impl NyaTermApp {
                                                     .on_click(cx.listener(
                                                         |this, checked: &bool, _, cx| {
                                                             this.set_trigger_bool_field(
-                                                                "one_shot",
-                                                                *checked,
-                                                                cx,
+                                                                "one_shot", *checked, cx,
                                                             );
                                                         },
                                                     )),
@@ -654,18 +647,14 @@ impl NyaTermApp {
                             .child(status),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                button("trigger-editor-save", t!("common.save"))
-                                    .variant(NyaButtonVariant::Primary)
-                                    .disabled(!can_save)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.save_terminal_trigger(cx);
-                                    })),
-                            ),
+                        div().flex().items_center().gap_2().child(
+                            button("trigger-editor-save", t!("common.save"))
+                                .variant(NyaButtonVariant::Primary)
+                                .disabled(!can_save)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.save_terminal_trigger(cx);
+                                })),
+                        ),
                     ),
             )
             .into_any_element()

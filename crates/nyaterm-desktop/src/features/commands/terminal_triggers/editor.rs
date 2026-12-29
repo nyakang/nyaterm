@@ -171,8 +171,7 @@ impl NyaTermApp {
         self.commands.triggers.status.clear();
         match field {
             "category" => {
-                editor.document.category_id =
-                    (value != "uncategorized").then(|| value.to_owned());
+                editor.document.category_id = (value != "uncategorized").then(|| value.to_owned());
             }
             "match_mode" => {
                 editor.draft.match_mode = match value {

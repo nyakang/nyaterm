@@ -140,11 +140,11 @@ impl TriggerTapEngine {
             while scan_start < self.buffer.len() && !self.buffer.is_char_boundary(scan_start) {
                 scan_start += 1;
             }
-            if let RegexScan::Match(range) = rule.pattern.scan_from(&self.buffer, scan_start) {
-                if range.end > range.start {
-                    rule.consumed_cursor = self.buffer_start.saturating_add(range.end as u64);
-                    matched.push(rule.rule_id.clone());
-                }
+            if let RegexScan::Match(range) = rule.pattern.scan_from(&self.buffer, scan_start)
+                && range.end > range.start
+            {
+                rule.consumed_cursor = self.buffer_start.saturating_add(range.end as u64);
+                matched.push(rule.rule_id.clone());
             }
         }
         matched

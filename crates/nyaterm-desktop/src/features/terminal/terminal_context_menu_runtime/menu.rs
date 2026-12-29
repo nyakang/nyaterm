@@ -361,11 +361,7 @@ impl NyaTermApp {
             )
             .into_owned()
         } else {
-            t!(
-                "trigger.pauseSession",
-                count = trigger_summary.active_rules
-            )
-            .into_owned()
+            t!("trigger.pauseSession", count = trigger_summary.active_rules).into_owned()
         };
         groups.insert(
             "automation",
@@ -1029,7 +1025,14 @@ mod tests {
         let automation = item(&selected, "Macros & Scripts")
             .children()
             .expect("automation submenu");
-        assert_eq!(labels(automation), ["Record macro", "Library"]);
+        assert_eq!(
+            labels(automation),
+            [
+                "Record macro",
+                "Pause triggers for this session (0)",
+                "Library",
+            ]
+        );
 
         let recording = item(&selected, "Session Logs")
             .children()
