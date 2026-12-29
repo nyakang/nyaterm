@@ -2,47 +2,47 @@ use crate::models::ConnectionEditorSection;
 use rust_i18n::t;
 
 use gpui::{
-    Context, FontWeight, IntoElement, SharedString, div,
+    Context, IntoElement, SharedString, div,
     prelude::{FluentBuilder, InteractiveElement, ParentElement, Styled},
-    px, rgb,
+    px, rgb, rgba,
 };
 
 use crate::features::{NyaTermApp, connections::ConnectionEditorToggle};
 use crate::models::{ConnectionEditorField, ConnectionEditorSelect};
-use nyaterm_ui::NyaSwitch;
 
 use super::super::super::list::{
-    ConnectionEditorRenderContext, connection_editor_select, editor_field, editor_stepper_field,
+    ConnectionEditorRenderContext, EditorCalloutTone, connection_editor_select, editor_callout,
+    editor_field, editor_row_list, editor_section_group, editor_stepper_field, editor_toggle_row,
     required,
 };
 
 use super::{ConnectionEditorSectionContext, recording::connection_editor_recording_section};
 
-fn telnet_switch_row(
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep the Telnet toggle helper aligned with shared editor row callbacks"
+)]
+fn telnet_toggle(
     palette: crate::theme::ThemePalette,
     id: &'static str,
     label: impl Into<SharedString>,
     description: impl Into<SharedString>,
     checked: bool,
     enabled: bool,
-    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+    flag: ConnectionEditorToggle,
+    cx: &mut Context<NyaTermApp>,
 ) -> impl IntoElement {
-    let label: SharedString = label.into();
-    let description: SharedString = description.into();
-    let control = NyaSwitch::new(id)
-        .checked(checked)
-        .disabled(!enabled)
-        .on_click(move |_, window, cx| {
-            if enabled {
-                on_click(&gpui::ClickEvent::default(), window, cx);
-            }
-        });
-    nyaterm_connections_gpui::forms::telnet_switch_row_body(
+    editor_toggle_row(
         palette,
+        id,
         label,
-        description,
+        Some(description.into()),
+        None,
+        checked,
         enabled,
-        control,
+        cx.listener(move |this, _, _, cx| {
+            this.toggle_connection_editor_flag(flag, cx);
+        }),
     )
 }
 
@@ -67,7 +67,7 @@ pub(super) fn connection_editor_telnet_section(
         .debug_selector(|| "connection-editor-telnet-section".to_string())
         .flex()
         .flex_col()
-        .gap_3()
+        .gap_4()
         .child(content)
 }
 
@@ -76,44 +76,63 @@ fn telnet_network(
     cx: &mut Context<NyaTermApp>,
 ) -> gpui::Div {
     let ConnectionEditorSectionContext {
-        palette, fields, ..
+        palette,
+        fields,
+        narrow,
+        ..
     } = section;
-    div()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .child(connection_editor_select(
-            ConnectionEditorRenderContext {
+    div().flex().flex_col().gap_4().child(editor_section_group(
+        palette,
+        Some(t!("panel.network").into()),
+        Some(t!("dialog.telnetNetworkRouteDescription").into()),
+        None,
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .when(!narrow, |this| this.flex_wrap())
+                    .when(narrow, |this| this.flex_col())
+                    .gap_3()
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "connection-editor-telnet-proxy",
+                                t!("dialog.proxySelect"),
+                                ConnectionEditorSelect::Proxy,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "connection-editor-telnet-jump",
+                                t!("dialog.proxyJump"),
+                                ConnectionEditorSelect::ProxyJump,
+                            )),
+                    ),
+            )
+            .child(editor_callout(
                 palette,
-                fields,
-                cx,
-            },
-            "connection-editor-telnet-proxy",
-            t!("dialog.proxySelect"),
-            ConnectionEditorSelect::Proxy,
-        ))
-        .child(connection_editor_select(
-            ConnectionEditorRenderContext {
-                palette,
-                fields,
-                cx,
-            },
-            "connection-editor-telnet-jump",
-            t!("dialog.proxyJump"),
-            ConnectionEditorSelect::ProxyJump,
-        ))
-        .child(
-            div()
-                .text_xs()
-                .text_color(rgb(palette.text_muted))
-                .child(t!("dialog.telnetNetworkRouteDescription")),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(rgb(palette.text_muted))
-                .child(t!("dialog.telnetNetworkPlaintextDescription")),
-        )
+                EditorCalloutTone::Info,
+                t!("dialog.telnetNetworkPlaintextDescription"),
+            )),
+    ))
 }
 
 fn telnet_basic(
@@ -178,28 +197,21 @@ fn telnet_terminal(
     div()
         .flex()
         .flex_col()
-        .gap_3()
-        .child(
+        .gap_4()
+        .child(editor_section_group(
+            palette,
+            Some(t!("dialog.telnetInputBehavior").into()),
+            None,
+            None,
             div()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(palette.border))
-                .bg(rgb(palette.bg))
-                .p_3()
                 .flex()
                 .flex_col()
                 .gap_3()
                 .child(
                     div()
-                        .text_xs()
-                        .font_weight(FontWeight(600.))
-                        .child(t!("dialog.telnetInputBehavior")),
-                )
-                .child(
-                    div()
                         .grid()
                         .grid_cols(if narrow { 1 } else { 2 })
-                        .gap_2()
+                        .gap_3()
                         .child(connection_editor_select(
                             ConnectionEditorRenderContext {
                                 palette,
@@ -220,18 +232,7 @@ fn telnet_terminal(
                             t!("dialog.telnetEnterMode"),
                             ConnectionEditorSelect::TelnetEnterMode,
                         )),
-                ),
-        )
-        .child(
-            div()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(palette.border))
-                .bg(rgb(palette.bg))
-                .p_3()
-                .flex()
-                .flex_col()
-                .gap_3()
+                )
                 .child(connection_editor_select(
                     ConnectionEditorRenderContext {
                         palette,
@@ -241,9 +242,9 @@ fn telnet_terminal(
                     "connection-editor-telnet-encoding",
                     t!("connection.encoding"),
                     ConnectionEditorSelect::Encoding,
-                ))
-                .child(connection_editor_recording_section(section, cx)),
-        )
+                )),
+        ))
+        .child(connection_editor_recording_section(section, cx))
 }
 
 fn telnet_compatibility(
@@ -254,33 +255,36 @@ fn telnet_compatibility(
         palette,
         editor,
         fields,
-        narrow,
         ..
     } = section;
-    div().flex().flex_col().gap_3().child(
+    let transport_group = editor_section_group(
+        palette,
+        Some(t!("dialog.sectionTransferMode").into()),
+        None,
+        None,
         div()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(palette.border))
-            .bg(rgb(palette.bg))
-            .p_3()
             .flex()
             .flex_col()
             .gap_3()
-            .child(telnet_switch_row(
+            .child(telnet_toggle(
                 palette,
                 "connection-telnet-raw-tcp",
                 t!("dialog.telnetRawTcpCli"),
                 t!("dialog.telnetRawTcpCliDesc"),
                 editor.raw_tcp_cli,
                 true,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_connection_editor_flag(ConnectionEditorToggle::RawTcp, cx);
-                }),
+                ConnectionEditorToggle::RawTcp,
+                cx,
             ))
             .child(
                 div()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(rgba(palette.divider_border_rgba()))
                     .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
                     .opacity(if editor.raw_tcp_cli { 0.55 } else { 1.0 })
                     .child(editor_stepper_field(
                         palette,
@@ -299,81 +303,73 @@ fn telnet_compatibility(
                         .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                         .text_color(rgb(palette.text_muted)),
                     ),
-            )
-            .child(
-                div()
-                    .grid()
-                    .grid_cols(if narrow { 1 } else { 2 })
-                    .gap_2()
-                    .child(telnet_switch_row(
-                        palette,
-                        "connection-telnet-local-echo",
-                        t!("dialog.telnetLocalEcho"),
-                        t!("dialog.telnetLocalEchoDesc"),
-                        editor.local_echo,
-                        true,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_connection_editor_flag(
-                                ConnectionEditorToggle::LocalEcho,
-                                cx,
-                            );
-                        }),
-                    ))
-                    .child(telnet_switch_row(
-                        palette,
-                        "connection-telnet-local-line-edit",
-                        t!("dialog.telnetLocalLineEdit"),
-                        t!("dialog.telnetLocalLineEditDesc"),
-                        editor.local_line_edit,
-                        true,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_connection_editor_flag(
-                                ConnectionEditorToggle::LocalLineEdit,
-                                cx,
-                            );
-                        }),
-                    ))
-                    .child(telnet_switch_row(
-                        palette,
-                        "connection-telnet-force-character",
-                        t!("dialog.telnetForceCharAtATime"),
-                        t!("dialog.telnetForceCharAtATimeDesc"),
-                        editor.force_character_at_a_time,
-                        true,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_connection_editor_flag(
-                                ConnectionEditorToggle::ForceCharacterAtATime,
-                                cx,
-                            );
-                        }),
-                    ))
-                    .child(telnet_switch_row(
-                        palette,
-                        "connection-telnet-send-naws",
-                        t!("dialog.telnetSendNaws"),
-                        t!("dialog.telnetSendNawsDesc"),
-                        editor.send_naws,
-                        !editor.raw_tcp_cli,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_connection_editor_flag(
-                                ConnectionEditorToggle::SendNaws,
-                                cx,
-                            );
-                        }),
-                    ))
-                    .child(telnet_switch_row(
-                        palette,
-                        "connection-telnet-send-sga",
-                        t!("dialog.telnetSendSga"),
-                        t!("dialog.telnetSendSgaDesc"),
-                        editor.send_sga,
-                        !editor.raw_tcp_cli,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_connection_editor_flag(ConnectionEditorToggle::SendSga, cx);
-                        }),
-                    )),
             ),
-    )
+    );
+
+    let negotiation_rows = editor_row_list(palette)
+        .child(telnet_toggle(
+            palette,
+            "connection-telnet-local-echo",
+            t!("dialog.telnetLocalEcho"),
+            t!("dialog.telnetLocalEchoDesc"),
+            editor.local_echo,
+            true,
+            ConnectionEditorToggle::LocalEcho,
+            cx,
+        ))
+        .child(telnet_toggle(
+            palette,
+            "connection-telnet-local-line-edit",
+            t!("dialog.telnetLocalLineEdit"),
+            t!("dialog.telnetLocalLineEditDesc"),
+            editor.local_line_edit,
+            true,
+            ConnectionEditorToggle::LocalLineEdit,
+            cx,
+        ))
+        .child(telnet_toggle(
+            palette,
+            "connection-telnet-force-character",
+            t!("dialog.telnetForceCharAtATime"),
+            t!("dialog.telnetForceCharAtATimeDesc"),
+            editor.force_character_at_a_time,
+            true,
+            ConnectionEditorToggle::ForceCharacterAtATime,
+            cx,
+        ))
+        .child(telnet_toggle(
+            palette,
+            "connection-telnet-send-naws",
+            t!("dialog.telnetSendNaws"),
+            t!("dialog.telnetSendNawsDesc"),
+            editor.send_naws,
+            !editor.raw_tcp_cli,
+            ConnectionEditorToggle::SendNaws,
+            cx,
+        ))
+        .child(telnet_toggle(
+            palette,
+            "connection-telnet-send-sga",
+            t!("dialog.telnetSendSga"),
+            t!("dialog.telnetSendSgaDesc"),
+            editor.send_sga,
+            !editor.raw_tcp_cli,
+            ConnectionEditorToggle::SendSga,
+            cx,
+        ));
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(transport_group)
+        .child(editor_section_group(
+            palette,
+            Some(t!("dialog.sectionBehaviorCompatibility").into()),
+            None,
+            None,
+            negotiation_rows,
+        ))
 }
 
 fn telnet_auto_login(
@@ -387,73 +383,65 @@ fn telnet_auto_login(
         narrow,
         ..
     } = section;
-    div().flex().flex_col().gap_3().child(
+    let toggles = editor_row_list(palette)
+        .child(telnet_toggle(
+            palette,
+            "connection-telnet-auto-login-enabled",
+            t!("dialog.enabled"),
+            t!("dialog.telnetAutoLoginDesc"),
+            editor.telnet_auto_login_enabled,
+            true,
+            ConnectionEditorToggle::TelnetAutoLoginEnabled,
+            cx,
+        ))
+        .child(telnet_toggle(
+            palette,
+            "connection-telnet-auto-login-wake",
+            t!("dialog.telnetAutoLoginWakeEnter"),
+            t!("dialog.telnetAutoLoginWakeEnterDesc"),
+            editor.telnet_auto_login_send_wake_enter,
+            editor.telnet_auto_login_enabled,
+            ConnectionEditorToggle::TelnetAutoLoginSendWakeEnter,
+            cx,
+        ));
+    let trigger_group = editor_section_group(
+        palette,
+        Some(t!("dialog.telnetAutoLogin").into()),
+        None,
+        None,
+        div().flex().flex_col().gap_3().child(toggles).child(
+            div()
+                .pt_2()
+                .border_t_1()
+                .border_color(rgba(palette.divider_border_rgba()))
+                .grid()
+                .grid_cols(if narrow { 1 } else { 2 })
+                .gap_3()
+                .child(editor_stepper_field(
+                    palette,
+                    t!("dialog.telnetAutoLoginTimeout"),
+                    ConnectionEditorField::TelnetAutoLoginTimeout,
+                    fields,
+                    cx,
+                ))
+                .child(editor_stepper_field(
+                    palette,
+                    t!("dialog.telnetAutoLoginMaxRetries"),
+                    ConnectionEditorField::TelnetAutoLoginMaxRetries,
+                    fields,
+                    cx,
+                )),
+        ),
+    );
+    let prompts_group = editor_section_group(
+        palette,
+        Some(t!("dialog.telnetAutoLoginPrompts").into()),
+        None,
+        None,
         div()
-            .mt_3()
             .flex()
             .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight(600.))
-                    .text_color(rgb(palette.text))
-                    .child(t!("dialog.telnetAutoLogin")),
-            )
-            .child(
-                div()
-                    .grid()
-                    .grid_cols(if narrow { 1 } else { 2 })
-                    .gap_2()
-                    .child(telnet_switch_row(
-                        palette,
-                        "connection-telnet-auto-login-enabled",
-                        t!("dialog.enabled"),
-                        t!("dialog.telnetAutoLoginDesc"),
-                        editor.telnet_auto_login_enabled,
-                        true,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_connection_editor_flag(
-                                ConnectionEditorToggle::TelnetAutoLoginEnabled,
-                                cx,
-                            );
-                        }),
-                    ))
-                    .child(telnet_switch_row(
-                        palette,
-                        "connection-telnet-auto-login-wake",
-                        t!("dialog.telnetAutoLoginWakeEnter"),
-                        t!("dialog.telnetAutoLoginWakeEnterDesc"),
-                        editor.telnet_auto_login_send_wake_enter,
-                        editor.telnet_auto_login_enabled,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_connection_editor_flag(
-                                ConnectionEditorToggle::TelnetAutoLoginSendWakeEnter,
-                                cx,
-                            );
-                        }),
-                    )),
-            )
-            .child(
-                div()
-                    .grid()
-                    .grid_cols(if narrow { 1 } else { 2 })
-                    .gap_2()
-                    .child(editor_stepper_field(
-                        palette,
-                        t!("dialog.telnetAutoLoginTimeout"),
-                        ConnectionEditorField::TelnetAutoLoginTimeout,
-                        fields,
-                        cx,
-                    ))
-                    .child(editor_stepper_field(
-                        palette,
-                        t!("dialog.telnetAutoLoginMaxRetries"),
-                        ConnectionEditorField::TelnetAutoLoginMaxRetries,
-                        fields,
-                        cx,
-                    )),
-            )
+            .gap_3()
             .child(editor_field(
                 palette,
                 t!("dialog.telnetAutoLoginUsernamePrompt"),
@@ -482,5 +470,11 @@ fn telnet_auto_login(
                 fields,
                 cx,
             )),
-    )
+    );
+    div()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(trigger_group)
+        .child(prompts_group)
 }

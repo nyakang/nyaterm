@@ -201,3 +201,16 @@ impl NyaTermApp {
         .detach();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::directory_missing;
+
+    #[test]
+    fn directory_missing_matches_remote_not_found_messages_only() {
+        assert!(directory_missing("SFTP error: No such file or directory"));
+        assert!(directory_missing("remote: no such file"));
+        assert!(!directory_missing("Permission denied"));
+        assert!(!directory_missing("Connection timed out"));
+    }
+}

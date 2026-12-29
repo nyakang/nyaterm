@@ -432,6 +432,27 @@ impl ConnectionEditorSection {
         }
     }
 
+    pub const fn icon_path(self) -> &'static str {
+        match self {
+            Self::Basic => "icons/id-card.svg",
+            Self::AndroidScreen => "icons/android/fit.svg",
+            Self::Network => "icons/network.svg",
+            Self::Terminal => "icons/conn/terminal.svg",
+            Self::Sftp => "icons/conn/sftp.svg",
+            Self::Forwarding => "icons/swap-horiz.svg",
+            Self::PostLogin => "icons/play.svg",
+            Self::Algorithms => "icons/key-round.svg",
+            Self::AutoLogin => "icons/settings/login.svg",
+            Self::Compatibility => "icons/settings/rules.svg",
+            Self::Security => "icons/shield-check.svg",
+            Self::Display => "icons/conn/rdp.svg",
+            Self::Session => "icons/sessions.svg",
+            Self::Serial => "icons/conn/serial.svg",
+            Self::Charset => "icons/translation.svg",
+            Self::Advanced => "icons/settings.svg",
+        }
+    }
+
     pub fn label(self) -> std::borrow::Cow<'static, str> {
         match self {
             Self::Basic => t!("dialog.editorSections.basic"),

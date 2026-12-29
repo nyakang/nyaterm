@@ -1,10 +1,11 @@
-use gpui::prelude::{InteractiveElement, ParentElement, Styled};
-use gpui::{Context, Div, IntoElement, SharedString, div, px, rgb};
-use nyaterm_ui::{NyaInputShell, NyaSwitch};
+use gpui::prelude::{FluentBuilder, InteractiveElement, ParentElement, Styled};
+use gpui::{Context, Div, IntoElement, SharedString, div, px, rgb, rgba};
+use nyaterm_ui::NyaInputShell;
 use rust_i18n::t;
 
 use super::super::super::list::{
-    ConnectionEditorRenderContext, connection_editor_select, editor_field,
+    ConnectionEditorRenderContext, connection_editor_select, editor_field, editor_row_list,
+    editor_section_group, editor_toggle_row,
 };
 use super::ConnectionEditorSectionContext;
 use crate::features::{NyaTermApp, connections::ConnectionEditorToggle};
@@ -16,6 +17,7 @@ pub(super) fn section(
 ) -> Div {
     let palette = section.palette;
     let fields = section.fields;
+    let narrow = section.narrow;
     let settings = &section.editor.spice.settings;
     let field = |label: SharedString, key, cx: &Context<NyaTermApp>| {
         editor_field(palette, label, key, fields, cx).into_any_element()
@@ -24,25 +26,32 @@ pub(super) fn section(
         .debug_selector(|| "connection-editor-spice-section".to_owned())
         .flex()
         .flex_col()
-        .gap_3();
+        .gap_4();
     match section.editor.section {
         ConnectionEditorSection::Basic => {
             content = content
+                .gap_3()
                 .child(field(
                     t!("dialog.host").into(),
                     ConnectionEditorField::Host,
                     cx,
                 ))
-                .child(field(
-                    t!("spice.tcpPort").into(),
-                    ConnectionEditorField::SpiceTcpPort,
-                    cx,
-                ))
-                .child(field(
-                    t!("spice.tlsPort").into(),
-                    ConnectionEditorField::SpiceTlsPort,
-                    cx,
-                ))
+                .child(
+                    div()
+                        .grid()
+                        .grid_cols(if narrow { 1 } else { 2 })
+                        .gap_3()
+                        .child(field(
+                            t!("spice.tcpPort").into(),
+                            ConnectionEditorField::SpiceTcpPort,
+                            cx,
+                        ))
+                        .child(field(
+                            t!("spice.tlsPort").into(),
+                            ConnectionEditorField::SpiceTlsPort,
+                            cx,
+                        )),
+                )
                 .child(
                     div()
                         .text_xs()
@@ -57,7 +66,10 @@ pub(super) fn section(
                 ));
         }
         ConnectionEditorSection::Network => {
-            content = content
+            let mut body = div()
+                .flex()
+                .flex_col()
+                .gap_3()
                 .child(field(
                     t!("spice.httpProxy").into(),
                     ConnectionEditorField::SpiceProxy,
@@ -69,49 +81,81 @@ pub(super) fn section(
                         .text_color(rgb(palette.text_muted))
                         .child(t!("spice.proxyHint")),
                 );
-            for (id, label, select) in [
-                (
-                    "spice-proxy-profile",
-                    t!("dialog.proxySelect"),
-                    ConnectionEditorSelect::Proxy,
-                ),
-                (
-                    "spice-jump",
-                    t!("dialog.proxyJump"),
-                    ConnectionEditorSelect::ProxyJump,
-                ),
-            ] {
-                content = content.child(connection_editor_select(
-                    ConnectionEditorRenderContext {
-                        palette,
-                        fields,
-                        cx,
-                    },
-                    id,
-                    label,
-                    select,
-                ));
-            }
+            body = body.child(
+                div()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(rgba(palette.divider_border_rgba()))
+                    .flex()
+                    .when(!narrow, |this| this.flex_wrap())
+                    .when(narrow, |this| this.flex_col())
+                    .gap_3()
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "spice-proxy-profile",
+                                t!("dialog.proxySelect"),
+                                ConnectionEditorSelect::Proxy,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "spice-jump",
+                                t!("dialog.proxyJump"),
+                                ConnectionEditorSelect::ProxyJump,
+                            )),
+                    ),
+            );
+            content = content.child(editor_section_group(
+                palette,
+                Some(t!("panel.network").into()),
+                None,
+                None,
+                body,
+            ));
         }
         ConnectionEditorSection::Security => {
-            content = content
-                .debug_selector(|| "connection-editor-spice-security".to_owned())
-                .gap_4()
-                .child(switch(
+            let mut body = div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(spice_toggle(
+                    palette,
                     "spice-tls",
                     t!("spice.requireTls").into(),
                     settings.security.require_tls,
                     ConnectionEditorToggle::SpiceRequireTls,
                     cx,
                 ))
-                .child(field(
-                    t!("spice.certificateSubject").into(),
-                    ConnectionEditorField::SpiceCertificateSubject,
-                    cx,
-                ));
+                .child(
+                    div()
+                        .pt_2()
+                        .border_t_1()
+                        .border_color(rgba(palette.divider_border_rgba()))
+                        .child(field(
+                            t!("spice.certificateSubject").into(),
+                            ConnectionEditorField::SpiceCertificateSubject,
+                            cx,
+                        )),
+                );
             if let Some(input) = fields.get(&ConnectionEditorField::SpiceCaPem) {
                 let app = cx.weak_entity();
-                content = content.child(
+                body = body.child(
                     div()
                         .w_full()
                         .min_w_0()
@@ -138,32 +182,52 @@ pub(super) fn section(
                         ),
                 );
             }
+            content = content
+                .debug_selector(|| "connection-editor-spice-security".to_owned())
+                .child(editor_section_group(
+                    palette,
+                    Some(t!("dialog.editorSections.security").into()),
+                    None,
+                    None,
+                    body,
+                ));
         }
         ConnectionEditorSection::Display => {
-            content = content
-                .child(switch(
+            let rows = editor_row_list(palette)
+                .child(spice_toggle(
+                    palette,
                     "spice-resize",
                     t!("spice.dynamicResolution").into(),
                     settings.dynamic_resolution,
                     ConnectionEditorToggle::SpiceDynamicResolution,
                     cx,
                 ))
-                .child(switch(
+                .child(spice_toggle(
+                    palette,
                     "spice-fit",
                     t!("spice.fitWindow").into(),
                     settings.fit_window,
                     ConnectionEditorToggle::SpiceFitWindow,
                     cx,
                 ))
-                .child(switch(
+                .child(spice_toggle(
+                    palette,
                     "spice-view-only",
                     t!("spice.viewOnly").into(),
                     settings.view_only,
                     ConnectionEditorToggle::SpiceViewOnly,
                     cx,
                 ));
+            content = content.child(editor_section_group(
+                palette,
+                Some(t!("dialog.editorSections.display").into()),
+                None,
+                None,
+                rows,
+            ));
         }
         ConnectionEditorSection::Session => {
+            let mut rows = editor_row_list(palette);
             for (id, label, checked, flag) in [
                 (
                     "spice-clipboard-send",
@@ -190,44 +254,49 @@ pub(super) fn section(
                     ConnectionEditorToggle::SpiceFileTransfer,
                 ),
             ] {
-                content = content.child(switch(id, label.into(), checked, flag, cx));
+                rows = rows.child(spice_toggle(palette, id, label.into(), checked, flag, cx));
             }
-            content = content
-                .child(field(
-                    t!("spice.reconnectAttempts").into(),
-                    ConnectionEditorField::SpiceReconnectAttempts,
-                    cx,
-                ))
-                .child(
+            content = content.child(editor_section_group(
+                palette,
+                Some(t!("dialog.editorSections.session").into()),
+                Some(t!("spice.agentHint").into()),
+                None,
+                div().flex().flex_col().gap_3().child(rows).child(
                     div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("spice.agentHint")),
-                );
+                        .pt_2()
+                        .border_t_1()
+                        .border_color(rgba(palette.divider_border_rgba()))
+                        .child(field(
+                            t!("spice.reconnectAttempts").into(),
+                            ConnectionEditorField::SpiceReconnectAttempts,
+                            cx,
+                        )),
+                ),
+            ));
         }
         _ => {}
     }
     content
 }
 
-fn switch(
+fn spice_toggle(
+    palette: crate::theme::ThemePalette,
     id: &'static str,
     label: SharedString,
     checked: bool,
     flag: ConnectionEditorToggle,
     cx: &mut Context<NyaTermApp>,
-) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .child(div().flex_1().text_sm().child(label))
-        .child(
-            NyaSwitch::new(id)
-                .checked(checked)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.toggle_connection_editor_flag(flag, cx);
-                })),
-        )
+) -> impl IntoElement {
+    editor_toggle_row(
+        palette,
+        id,
+        label,
+        None,
+        None,
+        checked,
+        true,
+        cx.listener(move |this, _, _, cx| {
+            this.toggle_connection_editor_flag(flag, cx);
+        }),
+    )
 }
