@@ -15,6 +15,10 @@ preparing a release and keep their releases and sections in step.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Connections and sessions** Fix interactive post-login rule scripts so rules fire again, including on jump-host (ProxyJump) and direct SSH connections.
+
 ## [2.2.0] - 2026-12-27
 
 ### Overview
