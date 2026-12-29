@@ -48,6 +48,10 @@ impl NyaTermApp {
         self.open_snapshot_password_dialog(SnapshotPasswordPromptKind::Export, window, cx);
     }
 
+    /// Whole-profile restore. The import wizard no longer offers it (a `.nya`
+    /// picked there only merges records), so nothing calls this today; it stays
+    /// for the dedicated entry point and stays covered by the restore tests.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(in crate::features) fn prompt_encrypted_portable_snapshot_import(
         &mut self,
         window: &mut Window,
@@ -437,6 +441,7 @@ impl NyaTermApp {
         cx.notify();
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     fn prompt_encrypted_portable_snapshot_import_file(
         &mut self,
         window: &mut Window,

@@ -183,7 +183,6 @@ pub(in crate::features) struct SourceDraft {
     /// Set after a password-protected source rejected the master password, so
     /// the field is rendered and highlighted.
     pub master_password_required: bool,
-    pub backup_password_required: bool,
 }
 
 impl SourceDraft {
@@ -202,6 +201,17 @@ impl SourceDraft {
             self.source,
             Some(ConnectionImportSource::MobaXterm | ConnectionImportSource::WindTerm)
         )
+    }
+
+    /// A `.nya` file is encrypted as a whole, so nothing can be read without
+    /// the password the backup was written with.
+    pub(in crate::features) fn master_password_mandatory(&self) -> bool {
+        matches!(self.source, Some(ConnectionImportSource::NyatermBackup))
+    }
+
+    /// Sources that show a master password field at all.
+    pub(in crate::features) fn needs_master_password(&self) -> bool {
+        self.master_password_mandatory() || self.master_password_optional()
     }
 
     pub(in crate::features) fn needs_onekey_password(&self) -> bool {
@@ -234,9 +244,9 @@ impl SourceDraft {
         if self.session_path.is_none() {
             return Some(MissingRequirement::SessionPath);
         }
-        if source == ConnectionImportSource::NyatermBackup && !self.backup_password_required {
+        if source == ConnectionImportSource::NyatermBackup {
             // The password itself is validated from the input when parsing; the
-            // draft only records that the field is mandatory.
+            // draft only knows that this source cannot start without one.
             return Some(MissingRequirement::MasterPassword);
         }
         None
