@@ -370,11 +370,10 @@ pub(super) fn retain(mut session: OpenSftpSession) -> Option<OpenSftpSession> {
                 .position(|entry| entry.id == id)
                 .map(|index| idle.swap_remove(index))
         };
-        if let Some(entry) = expired {
-            if let Some(session) = entry.session {
-                let _ =
-                    tokio::time::timeout(CLOSE_TIMEOUT, force_close_sftp_session(session)).await;
-            }
+        if let Some(entry) = expired
+            && let Some(session) = entry.session
+        {
+            let _ = tokio::time::timeout(CLOSE_TIMEOUT, force_close_sftp_session(session)).await;
         }
     });
     None
