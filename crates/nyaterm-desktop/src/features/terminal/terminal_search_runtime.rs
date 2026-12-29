@@ -1,5 +1,5 @@
-use crate::features::terminal::state::TerminalNoteMarkerHover;
 use crate::features::terminal::state::TerminalSearchMode;
+use crate::features::terminal::state::{CommandNotePanelEntry, TerminalNoteMarkerHover};
 use crate::features::terminal::terminal_surface::{
     TerminalOverviewMarker, TerminalOverviewMarkerKind,
 };
@@ -84,6 +84,204 @@ pub(in crate::features) fn terminal_search_index_for_position(
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn toggle_terminal_command_notes_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.terminal.command_notes_panel.open {
+            self.close_terminal_command_notes_panel(window, cx);
+            return;
+        }
+        let Some(session_id) = self.session.active_id_owned() else {
+            self.shell
+                .set_status(t!("terminalCtx.noCommandNotes").to_string());
+            return;
+        };
+        self.terminal.command_notes_panel.open = true;
+        self.terminal.command_notes_panel.session_id = Some(session_id);
+        self.terminal.command_notes_panel.selected_id = None;
+        self.terminal.command_notes_panel.projection_fingerprint = 0;
+        cx.notify();
+    }
+
+    pub(in crate::features) fn close_terminal_command_notes_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminal.command_notes_panel.open = false;
+        self.terminal.command_notes_panel.selected_id = None;
+        window.focus(&self.terminal.input.focus, cx);
+        cx.notify();
+    }
+
+    pub(in crate::features) fn set_terminal_command_notes_query(
+        &mut self,
+        query: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.terminal.command_notes_panel.query != query {
+            self.terminal.command_notes_panel.query = query;
+            self.terminal.command_notes_panel.selected_id = None;
+            self.terminal.command_notes_panel.projection_fingerprint = 0;
+            cx.notify();
+        }
+    }
+
+    pub(in crate::features) fn apply_terminal_command_notes_query(
+        &mut self,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_terminal_command_notes_query(text, cx);
+    }
+
+    pub(in crate::features) fn terminal_command_notes_panel_entries(
+        &mut self,
+    ) -> &[CommandNotePanelEntry] {
+        let Some(session_id) = self.session.active_id_owned() else {
+            self.terminal.command_notes_panel.projection.clear();
+            return &self.terminal.command_notes_panel.projection;
+        };
+        let query = self
+            .terminal
+            .command_notes_panel
+            .query
+            .trim()
+            .to_lowercase();
+        let (fingerprint, entries) = self
+            .terminal
+            .view
+            .views
+            .get(&session_id)
+            .map(|view| {
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                use std::hash::{Hash, Hasher};
+                session_id.hash(&mut hasher);
+                view.command_blocks
+                    .note_anchor_fingerprint()
+                    .hash(&mut hasher);
+                query.hash(&mut hasher);
+                let fingerprint = hasher.finish();
+                let entries = if fingerprint
+                    == self.terminal.command_notes_panel.projection_fingerprint
+                {
+                    None
+                } else {
+                    Some(
+                        view.command_blocks
+                            .note_anchors()
+                            .into_iter()
+                            .filter_map(|anchor| {
+                                if !query.is_empty() && !anchor.note.to_lowercase().contains(&query)
+                                {
+                                    return None;
+                                }
+                                let details = view.command_blocks.note_details(anchor.id).cloned().or_else(|| {
+                                    view.frame_snapshot.as_ref().and_then(|snapshot| {
+                                        let block = snapshot
+                                            .command_blocks
+                                            .iter()
+                                            .find(|block| block.id == anchor.id)?;
+                                        Some(crate::models::terminal::command_blocks::CommandNoteDetails {
+                                            command_preview: snapshot
+                                                .row(block.rows.start)
+                                                .map(|row| row.text.trim().chars().take(256).collect())
+                                                .unwrap_or_default(),
+                                            output_lines: block.output_lines,
+                                            complete: block.complete,
+                                        })
+                                    })
+                                });
+                                Some(CommandNotePanelEntry {
+                                    details,
+                                    collapsed: view.command_blocks.is_collapsed(anchor.id),
+                                    anchor,
+                                })
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                };
+                (fingerprint, entries)
+            })
+            .unwrap_or((0, Some(Vec::new())));
+        self.terminal.command_notes_panel.session_id = Some(session_id);
+        if let Some(entries) = entries {
+            self.terminal.command_notes_panel.projection = entries;
+            self.terminal.command_notes_panel.projection_fingerprint = fingerprint;
+            if self
+                .terminal
+                .command_notes_panel
+                .selected_id
+                .is_some_and(|id| {
+                    !self
+                        .terminal
+                        .command_notes_panel
+                        .projection
+                        .iter()
+                        .any(|entry| entry.anchor.id == id)
+                })
+            {
+                self.terminal.command_notes_panel.selected_id = None;
+            }
+        }
+        &self.terminal.command_notes_panel.projection
+    }
+
+    pub(in crate::features) fn select_terminal_command_note(
+        &mut self,
+        id: CommandBlockId,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminal.command_notes_panel.selected_id = Some(id);
+        cx.notify();
+    }
+
+    pub(in crate::features) fn move_terminal_command_note_selection(
+        &mut self,
+        direction: isize,
+        cx: &mut Context<Self>,
+    ) {
+        let entries = self.terminal_command_notes_panel_entries().to_vec();
+        if entries.is_empty() {
+            return;
+        }
+        let current = self
+            .terminal
+            .command_notes_panel
+            .selected_id
+            .and_then(|id| entries.iter().position(|entry| entry.anchor.id == id));
+        let next = match current {
+            Some(index) => {
+                let count = entries.len() as isize;
+                ((index as isize + direction).rem_euclid(count)) as usize
+            }
+            None if direction < 0 => entries.len() - 1,
+            None => 0,
+        };
+        self.terminal.command_notes_panel.selected_id = Some(entries[next].anchor.id);
+        cx.notify();
+    }
+
+    pub(in crate::features) fn activate_terminal_command_note_selection(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self.terminal.command_notes_panel.selected_id else {
+            return;
+        };
+        let Some(session_id) = self.terminal.command_notes_panel.session_id.clone() else {
+            return;
+        };
+        let app = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = app.update(cx, |this, cx| {
+                this.jump_to_terminal_note(&session_id, id, cx);
+            });
+        });
+    }
+
     pub(in crate::features) fn open_terminal_search(
         &mut self,
         window: &mut Window,

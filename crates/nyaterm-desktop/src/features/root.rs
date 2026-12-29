@@ -39,6 +39,7 @@ pub(in crate::features) struct OverlayFlags {
     session_info_open: bool,
     multi_line_paste_open: bool,
     terminal_actions_open: bool,
+    command_notes_panel_open: bool,
     action_link_menu_open: bool,
     action_link_tooltip_open: bool,
     command_suggestions_open: bool,
@@ -96,6 +97,7 @@ impl OverlayFlags {
             session_info_open,
             multi_line_paste_open,
             terminal_actions_open,
+            command_notes_panel_open: _,
             action_link_menu_open,
             action_link_tooltip_open: _,
             command_suggestions_open,
@@ -942,6 +944,7 @@ impl NyaTermApp {
             session_info_open: self.session.dialog_session_info_is_open(),
             multi_line_paste_open: terminal_overlays.paste_review,
             terminal_actions_open: terminal_overlays.actions,
+            command_notes_panel_open: terminal_overlays.command_notes_panel,
             action_link_menu_open: terminal_overlays.action_link_menu,
             action_link_tooltip_open: terminal_overlays.action_link_tooltip,
             command_suggestions_open: self.terminal.command_suggestions_open(),
@@ -1173,6 +1176,12 @@ impl NyaTermApp {
                 this.child(full_window_overlay_layer(
                     "terminal-actions-input-layer",
                     self.terminal_actions_overlay(cx),
+                ))
+            })
+            .when(overlay.command_notes_panel_open, |this| {
+                this.child(regional_overlay_layer(
+                    "terminal-command-notes-panel-layer",
+                    self.terminal_command_notes_overlay(window, cx),
                 ))
             })
             .when(overlay.action_link_menu_open, |this| {

@@ -16,6 +16,9 @@ pub(crate) struct TerminalCommandBlockState {
     /// bounded by the user's retained notes and folds instead of terminal
     /// history churn.
     known_starts: BTreeMap<CommandBlockId, usize>,
+    /// Small presentation details retained for annotated blocks so the notes
+    /// panel can render without rescanning terminal history.
+    note_details: BTreeMap<CommandBlockId, CommandNoteDetails>,
     /// Validation tags for requested folds, owned by this presentation state.
     collapsed_revisions: BTreeMap<CommandBlockId, u64>,
 }
@@ -25,6 +28,13 @@ pub(crate) struct CommandNoteAnchor {
     pub id: CommandBlockId,
     pub absolute_line: usize,
     pub note: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CommandNoteDetails {
+    pub command_preview: String,
+    pub output_lines: usize,
+    pub complete: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -59,6 +69,7 @@ impl TerminalCommandBlockState {
             self.notes.remove(&id);
             if !self.collapsed.contains(&id) {
                 self.known_starts.remove(&id);
+                self.note_details.remove(&id);
             }
         } else {
             self.notes.insert(id, note.to_owned());
@@ -79,11 +90,33 @@ impl TerminalCommandBlockState {
         for block in snapshot.command_blocks.iter() {
             self.known_starts
                 .insert(block.id, source_start.saturating_add(block.rows.start));
+            if self.notes.contains_key(&block.id) {
+                let preview = snapshot
+                    .row(block.rows.start)
+                    .map(|row| row.text.trim().to_owned())
+                    .unwrap_or_default();
+                self.note_details.insert(
+                    block.id,
+                    CommandNoteDetails {
+                        command_preview: preview.chars().take(256).collect(),
+                        output_lines: block.output_lines,
+                        complete: block.complete,
+                    },
+                );
+            }
         }
     }
 
     pub fn known_start(&self, id: CommandBlockId) -> Option<usize> {
         self.known_starts.get(&id).copied()
+    }
+
+    pub fn note_details(&self, id: CommandBlockId) -> Option<&CommandNoteDetails> {
+        self.note_details.get(&id)
+    }
+
+    pub fn is_collapsed(&self, id: CommandBlockId) -> bool {
+        self.collapsed.contains(&id)
     }
 
     pub fn note_anchors(&self) -> Vec<CommandNoteAnchor> {
@@ -140,6 +173,8 @@ impl TerminalCommandBlockState {
         self.collapsed_revisions
             .retain(|id, _| self.collapsed.contains(id));
         self.known_starts
+            .retain(|id, _| self.notes.contains_key(id) || self.collapsed.contains(id));
+        self.note_details
             .retain(|id, _| self.notes.contains_key(id) || self.collapsed.contains(id));
         if self.selected.is_some_and(|id| !retained(&id)) {
             self.selected = None;

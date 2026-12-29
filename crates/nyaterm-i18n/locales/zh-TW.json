@@ -114,6 +114,18 @@
   "terminalCommandOutputCollapsed": "已收起 %{count} 行輸出",
   "terminalCommandNoteTitle": "為此命令輸出新增備註",
   "terminalCommandNoteEdit": "編輯命令輸出備註",
+  "terminalCommandNotes": {
+    "title": "命令備註",
+    "open": "開啟命令備註",
+    "searchPlaceholder": "搜尋命令備註",
+    "empty": "尚無命令備註，可從命令區塊摘要新增。",
+    "noMatches": "沒有符合的命令備註。",
+    "collapsed": "已折疊",
+    "expanded": "已展開",
+    "running": "執行中",
+    "outputLines": "輸出行",
+    "delete": "刪除備註"
+  },
   "fileSudo": {
     "title": "SFTP sudo 授權",
     "enable": "開啟 sudo",
@@ -5286,7 +5298,8 @@
       "layoutStandard": "使用標準工作區版面配置",
       "layoutCompact": "使用精簡工作區版面配置",
       "openLayoutMenu": "開啟工作區配置選單",
-      "focusCommandNotes": "聚焦命令備註"
+      "focusCommandNotes": "聚焦命令備註",
+      "toggleCommandNotesPanel": "開啟命令備註面板"
     },
     "showInSearchMenu": "在搜尋選單顯示",
     "showCommandBlocks": "顯示命令區塊欄",
