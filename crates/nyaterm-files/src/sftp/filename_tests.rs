@@ -562,7 +562,10 @@ fn reply(
                 return status(id, error);
             }
             let content = files.contents.remove(&source).unwrap();
-            files.contents.insert(target, content);
+            files.contents.insert(target.clone(), content);
+            if let Some(attributes) = files.attributes.remove(&source) {
+                files.attributes.insert(target, attributes);
+            }
             return status(id, 0);
         }
         19 => {

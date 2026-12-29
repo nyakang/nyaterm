@@ -3062,6 +3062,7 @@ impl SftpService {
                 match result {
                     Ok(summary) => return Ok(summary),
                     Err(error) if is_sftp_transfer_cancelled(&error) => return Err(error),
+                    Err(error) if error.is::<SftpUploadDestinationExists>() => return Err(error),
                     Err(error)
                         if error.is::<UploadRetryUnsafe>() || !upload_state.retry_ready() =>
                     {
