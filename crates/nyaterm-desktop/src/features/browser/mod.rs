@@ -49,20 +49,6 @@ pub(crate) const BROWSER_TAB_ICON: &str = "icons/conn/browser.svg";
 /// change, and one test that fails if it changes without the surface.
 const EMBEDDED_TAB_SURFACE: bool = true;
 
-/// How many embedded pages stay live when the setting says nothing.
-///
-/// A live page is a WebView2 renderer process: 120–200 MB and its own message
-/// loop, an order of magnitude more than a terminal. Eight covers a few
-/// management pages side by side, and beyond the budget the least recently used
-/// page is stopped rather than opened, so a user who keeps opening tabs pays in
-/// seconds of reload time instead of gigabytes.
-///
-/// This is only the fallback: the budget the user picks lives in
-/// `AppSettingsSummary::browser_max_live_tabs`, and admission is enforced by
-/// `nyaterm_browser::BrowserHelper`. The number here keeps the usage panel
-/// honest when settings cannot be read.
-pub(crate) const DEFAULT_BROWSER_LIVE_TABS: usize = 8;
-
 /// Resident estimate for one live page, in megabytes.
 ///
 /// Used only to label the usage panel: it is a budget number, not a measurement,
@@ -1379,10 +1365,12 @@ mod preserved_tests {
     fn usage_counts_pages_that_are_actually_running() {
         let mut feature = BrowserFeature::default();
         feature.open("a", "a", "https://example.test/");
-        let usage = feature.usage(super::DEFAULT_BROWSER_LIVE_TABS);
+        let default_budget =
+            usize::from(nyaterm_core::models::settings::DEFAULT_BROWSER_MAX_LIVE_TABS);
+        let usage = feature.usage(default_budget);
         assert_eq!(usage.open, 1);
         assert_eq!(usage.live, 0, "no helper has started yet");
-        assert_eq!(usage.budget, super::DEFAULT_BROWSER_LIVE_TABS);
+        assert_eq!(usage.budget, default_budget);
         assert!(!usage.at_budget());
         // The panel must report whatever budget the settings hold, so lowering
         // the setting shows the tab as over budget before the next launch.
