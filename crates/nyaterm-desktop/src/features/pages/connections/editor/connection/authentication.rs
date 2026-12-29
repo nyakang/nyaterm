@@ -364,14 +364,6 @@ fn password_source_rows(
                 .child(error.clone()),
         );
     }
-    if editor.kind == ConnectionKindTab::Vnc && editor.password_account_id().is_none() {
-        body = body.child(
-            div()
-                .text_xs()
-                .text_color(rgb(palette.text_muted))
-                .child(t!("dialog.vncPasswordLimit")),
-        );
-    }
     body
 }
 
