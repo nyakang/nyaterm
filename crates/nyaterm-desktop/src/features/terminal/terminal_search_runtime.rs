@@ -1,3 +1,4 @@
+use crate::features::terminal::state::TerminalNoteMarkerHover;
 use crate::features::terminal::state::TerminalSearchMode;
 use crate::features::terminal::terminal_surface::{
     TerminalOverviewMarker, TerminalOverviewMarkerKind,
@@ -17,6 +18,12 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::features) enum CommandBlockRevealPolicy {
+    KeepFoldState,
+    ExpandContainingFold,
+}
 
 #[derive(Clone, Debug, Default)]
 pub(in crate::features) struct TerminalSelectedOccurrenceMatches {
@@ -219,7 +226,9 @@ impl NyaTermApp {
                     .active_index
                     .min(matches.len().saturating_sub(1));
                 if let Some(&id) = matches.get(self.terminal.search.active_index) {
-                    self.reveal_terminal_note_block(id, cx);
+                    if let Some(session_id) = self.session.active_id_owned() {
+                        self.reveal_terminal_note_block_for_session(&session_id, id, cx);
+                    }
                 }
             }
             self.notify_active_terminal_surface(cx);
@@ -549,8 +558,43 @@ impl NyaTermApp {
                 .map(|search_match| TerminalOverviewMarker {
                     absolute_line: search_match.line_index,
                     kind: TerminalOverviewMarkerKind::SelectedOccurrence,
+                    command_block_id: None,
                 }),
         );
+        if self.settings.summary().terminal_show_command_blocks
+            && let Some(view) = self.terminal.view.views.get(session_id)
+        {
+            let source_total_rows = view
+                .frame_snapshot
+                .as_ref()
+                .map_or(total_rows, |snapshot| snapshot.total_rows);
+            let focused_id = (self.terminal.note_navigation.session_id.as_deref()
+                == Some(session_id))
+            .then(|| {
+                self.terminal
+                    .note_navigation
+                    .anchors
+                    .get(self.terminal.note_navigation.focused_index)
+                    .map(|anchor| anchor.id)
+            })
+            .flatten();
+            markers.extend(
+                view.command_blocks
+                    .note_anchors()
+                    .into_iter()
+                    .filter_map(|anchor| {
+                        (anchor.absolute_line < source_total_rows).then_some(
+                            TerminalOverviewMarker {
+                                absolute_line: anchor.absolute_line,
+                                kind: (focused_id == Some(anchor.id))
+                                    .then_some(TerminalOverviewMarkerKind::FocusedCommandNote)
+                                    .unwrap_or(TerminalOverviewMarkerKind::CommandNote),
+                                command_block_id: Some(anchor.id),
+                            },
+                        )
+                    }),
+            );
+        }
         if self.session.active_id() == Some(session_id)
             && self.terminal.search.open
             && let Ok(matches) = self.terminal_buffer_matches()
@@ -573,6 +617,7 @@ impl NyaTermApp {
                     } else {
                         TerminalOverviewMarkerKind::SearchMatch
                     },
+                    command_block_id: None,
                 });
             }
         }
@@ -608,6 +653,20 @@ impl NyaTermApp {
         selected_matches.position_fingerprint.hash(&mut hasher);
         selected_matches.revision.hash(&mut hasher);
         selected_matches.selection.hash(&mut hasher);
+        self.settings
+            .summary()
+            .terminal_show_command_blocks
+            .hash(&mut hasher);
+        self.terminal.note_navigation.session_id.hash(&mut hasher);
+        self.terminal
+            .note_navigation
+            .focused_index
+            .hash(&mut hasher);
+        if let Some(view) = self.terminal.view.views.get(session_id) {
+            view.command_blocks
+                .note_anchor_fingerprint()
+                .hash(&mut hasher);
+        }
         let mut has_markers = !selected_matches.is_empty();
         if let Some(view) = self.terminal.view.views.get(session_id) {
             let active_buffer_search =
@@ -686,16 +745,33 @@ impl NyaTermApp {
         abs_line: usize,
         cx: &mut Context<Self>,
     ) {
+        self.reveal_terminal_absolute_line_with_policy(
+            abs_line,
+            CommandBlockRevealPolicy::ExpandContainingFold,
+            cx,
+        );
+    }
+
+    pub(in crate::features) fn reveal_terminal_absolute_line_with_policy(
+        &mut self,
+        abs_line: usize,
+        policy: CommandBlockRevealPolicy,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(session_id) = self.session.active_id_owned() {
-            let hidden = self.terminal.view.views.get(&session_id).and_then(|view| {
-                let snapshot = view.frame_snapshot.as_ref()?;
-                let blocks = &snapshot.command_blocks;
-                let i = blocks.partition_point(|block| block.rows.start <= abs_line);
-                let block = blocks.get(i.checked_sub(1)?)?;
-                (block.output.contains(&abs_line)
-                    && view.command_blocks.collapsed.contains(&block.id))
-                .then_some(block.id)
-            });
+            let hidden = (policy == CommandBlockRevealPolicy::ExpandContainingFold)
+                .then(|| {
+                    self.terminal.view.views.get(&session_id).and_then(|view| {
+                        let snapshot = view.frame_snapshot.as_ref()?;
+                        let blocks = &snapshot.command_blocks;
+                        let i = blocks.partition_point(|block| block.rows.start <= abs_line);
+                        let block = blocks.get(i.checked_sub(1)?)?;
+                        (block.output.contains(&abs_line)
+                            && view.command_blocks.collapsed.contains(&block.id))
+                        .then_some(block.id)
+                    })
+                })
+                .flatten();
             if let Some(id) = hidden {
                 self.terminal_command_block_action(
                     &session_id,
@@ -704,10 +780,18 @@ impl NyaTermApp {
                 );
             }
             if let Some(view) = self.terminal.view.views.get_mut(&session_id) {
+                let display_line = if policy == CommandBlockRevealPolicy::KeepFoldState {
+                    view.frame_snapshot
+                        .as_ref()
+                        .and_then(|snapshot| snapshot.display_rows.as_ref())
+                        .map_or(abs_line, |index| index.display_row(abs_line))
+                } else {
+                    abs_line
+                };
                 let total = view.total_rows_for_ui();
                 let rows = view.viewport_rows_for_ui();
                 let max_start = total.saturating_sub(rows);
-                let start = abs_line.min(max_start);
+                let start = display_line.min(max_start);
                 let offset = total.saturating_sub(start + rows);
                 view.scroll_offset = offset.min(view.scrollback_len_for_ui());
                 self.clear_terminal_scroll_residual_for_session(Some(&session_id));
@@ -826,7 +910,9 @@ impl NyaTermApp {
         let index = terminal_search_next_index(self.terminal.search.active_index, direction, count);
         self.terminal.search.active_index = index;
         if let Some(notes) = note_matches {
-            self.reveal_terminal_note_block(notes[index], cx);
+            if let Some(session_id) = self.session.active_id_owned() {
+                self.reveal_terminal_note_block_for_session(&session_id, notes[index], cx);
+            }
         } else if let Ok(matches) = self.terminal_buffer_matches()
             && let Some(range) = self.terminal_buffer_occurrence_ranges().get(index)
             && let Some(m) = matches.get(range.start)
@@ -845,12 +931,14 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    fn reveal_terminal_note_block(&mut self, id: CommandBlockId, cx: &mut Context<Self>) {
-        let Some(session_id) = self.session.active_id_owned() else {
-            return;
-        };
+    pub(in crate::features) fn reveal_terminal_note_block_for_session(
+        &mut self,
+        session_id: &str,
+        id: CommandBlockId,
+        cx: &mut Context<Self>,
+    ) {
         let line = {
-            let Some(view) = self.terminal.view.views.get_mut(&session_id) else {
+            let Some(view) = self.terminal.view.views.get_mut(session_id) else {
                 return;
             };
             let line = view
@@ -876,7 +964,156 @@ impl NyaTermApp {
             view.command_blocks.selected = Some(id);
             line
         };
-        self.reveal_terminal_absolute_line(line, cx);
+        if self.session.active_id() == Some(session_id) {
+            self.reveal_terminal_absolute_line_with_policy(
+                line,
+                CommandBlockRevealPolicy::KeepFoldState,
+                cx,
+            );
+        } else if let Some(view) = self.terminal.view.views.get_mut(session_id) {
+            let display_line = view
+                .frame_snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.display_rows.as_ref())
+                .map_or(line, |index| index.display_row(line));
+            let total = view.total_rows_for_ui();
+            let rows = view.viewport_rows_for_ui();
+            let start = display_line.min(total.saturating_sub(rows));
+            view.scroll_offset = total
+                .saturating_sub(start + rows)
+                .min(view.scrollback_len_for_ui());
+            self.clear_terminal_scroll_residual_for_session(Some(session_id));
+            self.notify_terminal_scroll_after_state_change(Some(session_id), cx);
+        }
+    }
+
+    pub(in crate::features) fn jump_to_terminal_note(
+        &mut self,
+        session_id: &str,
+        id: CommandBlockId,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(view) = self.terminal.view.views.get(session_id) else {
+            return;
+        };
+        if view.command_blocks.note(id).is_none() {
+            return;
+        }
+        self.reveal_terminal_note_block_for_session(session_id, id, cx);
+        self.notify_terminal_surface_only(Some(session_id), cx);
+    }
+
+    pub(in crate::features) fn set_terminal_note_marker_hover(
+        &mut self,
+        session_id: &str,
+        marker: Option<(CommandBlockId, usize)>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let next = marker.and_then(|(id, y_px)| {
+            self.terminal
+                .view
+                .views
+                .get(session_id)
+                .and_then(|view| view.command_blocks.note(id))
+                .map(|_| TerminalNoteMarkerHover {
+                    session_id: session_id.to_owned(),
+                    id,
+                    y_px,
+                })
+        });
+        if self.terminal.note_navigation.hover != next {
+            self.terminal.note_navigation.hover = next;
+            cx.notify();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(in crate::features) fn focus_terminal_command_notes(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(session_id) = self.session.active_id_owned() else {
+            return false;
+        };
+        let anchors = self
+            .terminal
+            .view
+            .views
+            .get(&session_id)
+            .map(|view| view.command_blocks.note_anchors())
+            .unwrap_or_default();
+        if anchors.is_empty() {
+            self.shell
+                .set_status(t!("terminalCtx.noCommandNotes").to_string());
+            cx.notify();
+            return false;
+        }
+        self.terminal.note_navigation.session_id = Some(session_id);
+        self.terminal.note_navigation.anchors = anchors;
+        self.terminal.note_navigation.focused_index = 0;
+        window.focus(&self.terminal.input.focus, cx);
+        self.notify_active_terminal_surface(cx);
+        cx.notify();
+        true
+    }
+
+    pub(in crate::features) fn handle_terminal_command_note_keystroke(
+        &mut self,
+        keystroke: &gpui::Keystroke,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(session_id) = self.terminal.note_navigation.session_id.clone() else {
+            return false;
+        };
+        if self.session.active_id() != Some(session_id.as_str()) {
+            self.terminal.note_navigation = Default::default();
+            return false;
+        }
+        let key = keystroke.key.as_str();
+        if keystroke.modifiers.control
+            || keystroke.modifiers.alt
+            || keystroke.modifiers.platform
+            || keystroke.modifiers.function
+        {
+            return false;
+        }
+        match key {
+            "escape" => {
+                self.terminal.note_navigation = Default::default();
+                self.notify_active_terminal_surface(cx);
+                cx.notify();
+            }
+            "up" | "down" => {
+                let count = self.terminal.note_navigation.anchors.len();
+                if count == 0 {
+                    self.terminal.note_navigation = Default::default();
+                } else if key == "up" {
+                    self.terminal.note_navigation.focused_index =
+                        (self.terminal.note_navigation.focused_index + count - 1) % count;
+                } else {
+                    self.terminal.note_navigation.focused_index =
+                        (self.terminal.note_navigation.focused_index + 1) % count;
+                }
+                self.notify_active_terminal_surface(cx);
+                cx.notify();
+            }
+            "enter" => {
+                if let Some(anchor) = self
+                    .terminal
+                    .note_navigation
+                    .anchors
+                    .get(self.terminal.note_navigation.focused_index)
+                    .cloned()
+                {
+                    self.jump_to_terminal_note(&session_id, anchor.id, cx);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     pub(in crate::features) fn handle_terminal_search_key_down(
@@ -1392,6 +1629,7 @@ mod tests {
             .map(|item| TerminalOverviewMarker {
                 absolute_line: item.line_index,
                 kind: TerminalOverviewMarkerKind::SelectedOccurrence,
+                command_block_id: None,
             })
             .collect::<Vec<_>>();
 

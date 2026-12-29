@@ -26,6 +26,7 @@ use super::terminal_surface::TerminalScrollbarDragState;
 use super::terminal_surface_entity::TerminalSurface;
 use crate::features::{FontResolutionStatus, terminal::ResolvedAppearanceFont};
 use crate::models::recording::ExecutionRecordingEvent;
+use crate::models::terminal::command_blocks::CommandNoteAnchor;
 use crate::models::{
     ActionLinkMenuState, ActionLinkTooltipState, TerminalFrameEvent, TerminalFramePipeline,
     TerminalSelection, TerminalSelectionTextError, TerminalViewState,
@@ -46,6 +47,22 @@ pub(in crate::features) struct TerminalFeatureState {
     pub(super) paint: TerminalPaintCacheState,
     pub(super) keyword_popup: KeywordHighlightPopupState,
     pub(super) local_mode: TerminalLocalModeState,
+    pub(super) note_navigation: TerminalNoteNavigationState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct TerminalNoteMarkerHover {
+    pub(super) session_id: String,
+    pub(super) id: nyaterm_terminal::command_blocks::CommandBlockId,
+    pub(super) y_px: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct TerminalNoteNavigationState {
+    pub(super) session_id: Option<String>,
+    pub(super) anchors: Vec<CommandNoteAnchor>,
+    pub(super) focused_index: usize,
+    pub(super) hover: Option<TerminalNoteMarkerHover>,
 }
 
 /// Keyboard-driven local selection mode.
@@ -626,6 +643,7 @@ impl TerminalFeatureState {
                 preferred_col: 0,
                 pending_end: false,
             },
+            note_navigation: TerminalNoteNavigationState::default(),
         }
     }
 
@@ -649,6 +667,10 @@ impl TerminalFeatureState {
 
     pub(in crate::features) fn input_focus(&self) -> &FocusHandle {
         &self.input.focus
+    }
+
+    pub(in crate::features) fn command_note_navigation_active(&self) -> bool {
+        self.note_navigation.session_id.is_some()
     }
 
     pub(in crate::features) fn input_focus_is_active(&self) -> bool {

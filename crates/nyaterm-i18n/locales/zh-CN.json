@@ -5285,7 +5285,8 @@
       "toggleWorkspaceFocus": "切换工作区专注模式",
       "layoutStandard": "使用标准工作区布局",
       "layoutCompact": "使用紧凑工作区布局",
-      "openLayoutMenu": "打开工作区布局菜单"
+      "openLayoutMenu": "打开工作区布局菜单",
+      "focusCommandNotes": "聚焦命令备注"
     },
     "showInSearchMenu": "在搜索菜单显示",
     "showCommandBlocks": "显示命令块栏",
@@ -6119,7 +6120,8 @@
     "quickColorBlue": "蓝色",
     "quickColorPurple": "紫色",
     "quickColorMagenta": "洋红色",
-    "quickColorCustom": "自定义颜色"
+    "quickColorCustom": "自定义颜色",
+    "noCommandNotes": "没有命令备注"
   },
   "terminalActions": {
     "summary": "%{lines} 行可见内容 · %{chars} 个缓冲字符",

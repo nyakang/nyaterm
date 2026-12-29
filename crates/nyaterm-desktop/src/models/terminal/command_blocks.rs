@@ -1,6 +1,7 @@
 use nyaterm_terminal::TerminalSnapshot;
 use nyaterm_terminal::command_blocks::{CommandBlock, CommandBlockId};
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{Hash, Hasher};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct TerminalCommandBlockState {
@@ -17,6 +18,13 @@ pub(crate) struct TerminalCommandBlockState {
     known_starts: BTreeMap<CommandBlockId, usize>,
     /// Validation tags for requested folds, owned by this presentation state.
     collapsed_revisions: BTreeMap<CommandBlockId, u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CommandNoteAnchor {
+    pub id: CommandBlockId,
+    pub absolute_line: usize,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -76,6 +84,35 @@ impl TerminalCommandBlockState {
 
     pub fn known_start(&self, id: CommandBlockId) -> Option<usize> {
         self.known_starts.get(&id).copied()
+    }
+
+    pub fn note_anchors(&self) -> Vec<CommandNoteAnchor> {
+        let mut anchors = self
+            .notes
+            .iter()
+            .filter_map(|(&id, note)| {
+                self.known_starts
+                    .get(&id)
+                    .copied()
+                    .map(|absolute_line| CommandNoteAnchor {
+                        id,
+                        absolute_line,
+                        note: note.clone(),
+                    })
+            })
+            .collect::<Vec<_>>();
+        anchors.sort_unstable_by_key(|anchor| (anchor.absolute_line, anchor.id));
+        anchors
+    }
+
+    pub fn note_anchor_fingerprint(&self) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for (&id, note) in &self.notes {
+            id.hash(&mut hasher);
+            self.known_starts.get(&id).hash(&mut hasher);
+            note.hash(&mut hasher);
+        }
+        hasher.finish()
     }
 
     pub fn expand_all(&mut self) -> bool {
@@ -222,6 +259,23 @@ mod tests {
         let pattern = regex::Regex::new("keep").unwrap();
         assert_eq!(state.matching_notes(&pattern).collect::<Vec<_>>(), vec![id]);
         assert!(state.known_start(id).is_some());
+    }
+
+    #[test]
+    fn note_anchors_are_sorted_by_absolute_source_line() {
+        let mut screen = TerminalScreen::new(20, 8);
+        screen.advance(
+            b"$ \x1b]133;B\x07one\r\n\x1b]133;C\x07out\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07two\r\n\x1b]133;C\x07out\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ ",
+        );
+        let snapshot = screen.snapshot();
+        let mut state = TerminalCommandBlockState::default();
+        state.observe_snapshot(&snapshot);
+        state.set_note(snapshot.command_blocks[1].id, "second");
+        state.set_note(snapshot.command_blocks[0].id, "first");
+        let anchors = state.note_anchors();
+        assert_eq!(anchors.len(), 2);
+        assert!(anchors[0].absolute_line < anchors[1].absolute_line);
+        assert_eq!(anchors[0].note, "first");
     }
 
     #[test]

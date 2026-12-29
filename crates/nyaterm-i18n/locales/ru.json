@@ -5285,7 +5285,8 @@
       "toggleWorkspaceFocus": "Переключить режим фокуса рабочей области",
       "layoutStandard": "Стандартный вид рабочей области",
       "layoutCompact": "Компактный вид рабочей области",
-      "openLayoutMenu": "Открыть меню расположения рабочей области"
+      "openLayoutMenu": "Открыть меню расположения рабочей области",
+      "focusCommandNotes": "Фокус на заметках команд"
     },
     "showInSearchMenu": "Показывать в меню поиска",
     "showCommandBlocks": "Показывать полосу блоков команд",
@@ -6119,7 +6120,8 @@
     "quickColorBlue": "Синий",
     "quickColorPurple": "Фиолетовый",
     "quickColorMagenta": "Пурпурный",
-    "quickColorCustom": "Свой цвет"
+    "quickColorCustom": "Свой цвет",
+    "noCommandNotes": "Нет заметок команд"
   },
   "terminalActions": {
     "summary": "Видимых строк: %{lines} · символов в буфере: %{chars}",
