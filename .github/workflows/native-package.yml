@@ -43,6 +43,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
+  # Keep release compilation within the memory budget of the Linux runners.
+  CARGO_BUILD_JOBS: '2'
   NYATERM_GITHUB_GIST_CLIENT_ID: ${{ vars.NYATERM_GITHUB_GIST_CLIENT_ID }}
 
 jobs:
