@@ -1941,6 +1941,14 @@ fn interactive_post_login(
     pattern: &str,
     mode: nyaterm_core::PostLoginMatchMode,
 ) -> nyaterm_core::ConnectionPostLogin {
+    interactive_post_login_with_optional(pattern, mode, false)
+}
+
+fn interactive_post_login_with_optional(
+    pattern: &str,
+    mode: nyaterm_core::PostLoginMatchMode,
+    optional: bool,
+) -> nyaterm_core::ConnectionPostLogin {
     nyaterm_core::ConnectionPostLogin {
         enabled: false,
         command: String::new(),
@@ -1956,7 +1964,7 @@ fn interactive_post_login(
                 interpret_escapes: false,
             }],
             timeout_ms: 30_000,
-            optional: false,
+            optional,
         }],
     }
 }
@@ -1992,6 +2000,33 @@ fn interactive_post_login_script_compiles_for_text_and_regex_rules() {
                 ),
             }
         }
+    });
+}
+
+#[test]
+fn optional_interactive_post_login_script_compiles_and_only_ignores_timeouts() {
+    let mut fixture = WireFixture::new(1);
+    fixture.cx.update_entity(&fixture.app, |app, _cx| {
+        let mut bindings = crate::features::commands::terminal_scripts::ScriptBindings::default();
+        let source = app
+            .post_login_script_source(
+                &interactive_post_login_with_optional(
+                    "Router#",
+                    nyaterm_core::PostLoginMatchMode::Text,
+                    true,
+                ),
+                &mut bindings,
+            )
+            .expect("optional post-login rules generate a script source");
+        assert!(
+            source.contains(
+                "} catch error { if error.kind != \"Timeout\" { fail(error.message); } }"
+            ),
+            "optional steps must bind the caught error and rethrow non-timeout failures: {source}"
+        );
+        let program = nyaterm_automation_runtime::syntax::compile(&source)
+            .expect("optional post-login script must compile");
+        assert!(program.warnings().is_empty());
     });
 }
 

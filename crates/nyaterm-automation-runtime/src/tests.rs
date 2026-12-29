@@ -211,6 +211,26 @@ fn timeout_consumes_nothing_and_can_be_caught() {
     assert!(result.succeeded(), "{:?}", result.error);
     assert_eq!(host.logs(), ["Timeout", "ready"]);
 }
+
+#[test]
+fn optional_prompt_handler_only_suppresses_timeout_errors() {
+    let host = MockHost::new("ready", "");
+    let result = execute(
+        r#"let s=attach("router");try {wait(s,"absent",0);} catch error {if error.kind!="Timeout" {fail(error.message);}}log("continued");"#,
+        &host,
+    );
+    assert!(result.succeeded(), "{result:?}");
+    assert_eq!(host.logs(), ["continued"]);
+
+    let host = MockHost::new("ready", "");
+    let result = execute(
+        r#"let s=attach("router");let key="invalid";try {send_key(s,key);} catch error {if error.kind!="Timeout" {fail(error.message);}}"#,
+        &host,
+    );
+    assert!(!result.succeeded());
+    assert_eq!(result.error.unwrap().kind, ErrorKind::Failed);
+}
+
 #[test]
 fn discard_pending_uses_host_barrier_before_matching_new_output() {
     let host = MockHost::new("old#", "new#");
