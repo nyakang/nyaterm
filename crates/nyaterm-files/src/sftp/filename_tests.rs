@@ -765,6 +765,11 @@ pub(super) fn service_with_config(
                 sftp: Arc::new(SftpSession::new_with_config(client, client_config).await?),
                 connection: Arc::new(Mutex::new(Some(OpenSftpConnection::Multiplex))),
                 persistent: true,
+                lane: None,
+                lane_handle: None,
+                lane_permit: None,
+                keeps_connection: false,
+                owner: None,
             })
         })
         .unwrap();

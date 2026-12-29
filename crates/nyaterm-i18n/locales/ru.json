@@ -114,6 +114,18 @@
   "terminalCommandOutputCollapsed": "Свёрнуто строк вывода: %{count}",
   "terminalCommandNoteTitle": "Добавить заметку к этому выводу",
   "terminalCommandNoteEdit": "Изменить заметку вывода",
+  "terminalCommandNotes": {
+    "title": "Заметки команд",
+    "open": "Открыть заметки команд",
+    "searchPlaceholder": "Поиск заметок команд",
+    "empty": "Заметок команд пока нет. Добавьте заметку из сводки блока команды.",
+    "noMatches": "Нет заметок команд, соответствующих поиску.",
+    "collapsed": "Свёрнуто",
+    "expanded": "Развёрнуто",
+    "running": "Выполняется",
+    "outputLines": "строк вывода",
+    "delete": "Удалить заметку"
+  },
   "fileSudo": {
     "title": "Авторизация sudo для SFTP",
     "enable": "Включить sudo",
@@ -4003,7 +4015,6 @@
     "importWizardResultIgnored": "Проигнорировано",
     "importWizardResultFailed": "Ошибки",
     "importWizardResultSummary": "Сохранено: %{written}, проигнорировано: %{ignored}, ошибок: %{failed}",
-    "importWizardBackupHandoff": "Резервная копия .nya содержит снимок всего приложения. Для восстановления откроется раздел «Настройки › Данные». Сеансы не будут объединены.",
     "importWizardBrowse": "Обзор",
     "importWizardBulkCaption": "Групповые действия",
     "importWizardStatusHint": "Дважды щёлкните статус, чтобы изменить действие для этой строки",
@@ -4086,7 +4097,6 @@
     "importWizardResume": "К таблице",
     "importWizardReparse": "Прочитать заново",
     "importWizardSearchClear": "Очистить",
-    "importWizardBackupStart": "Выбрать резервную копию и восстановить данные",
     "importWizardRedo": "Повторить действие",
     "importWizardReset": "Сбросить",
     "importWizardRetryHint": "Данные не сохранены. Устраните причину ошибки и повторите попытку. Все записи будут сохранены в одной транзакции.",
@@ -4128,7 +4138,11 @@
     "importWizardUndo": "Отменить действие",
     "importWizardUngrouped": "Без группы",
     "windtermHint": ".wind/profiles/default.v10/terminal/user.sessions",
-    "workingDir": "Рабочий каталог"
+    "workingDir": "Рабочий каталог",
+    "importNoticeMissingOtp": "Missing OTP reference. The reference was cleared.",
+    "importNoticeMissingProxy": "Missing proxy reference. The reference was cleared.",
+    "importNoticeMissingProxyGroup": "Missing proxy group reference. The reference was cleared.",
+    "importNoticeMissingCredential": "Missing credential reference. The reference was cleared."
   },
   "secretUnlock": {
     "emptySecret": "(пусто)",
@@ -5286,7 +5300,8 @@
       "layoutStandard": "Стандартный вид рабочей области",
       "layoutCompact": "Компактный вид рабочей области",
       "openLayoutMenu": "Открыть меню расположения рабочей области",
-      "focusCommandNotes": "Фокус на заметках команд"
+      "focusCommandNotes": "Фокус на заметках команд",
+      "toggleCommandNotesPanel": "Открыть панель заметок команд"
     },
     "showInSearchMenu": "Показывать в меню поиска",
     "showCommandBlocks": "Показывать полосу блоков команд",

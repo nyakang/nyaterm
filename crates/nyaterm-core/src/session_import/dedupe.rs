@@ -9,8 +9,8 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 use crate::{
-    ConnectionAuth, ConnectionType, Group, PreparedSessionConnection, PreparedSessionImport,
-    SavedConnection, SavedPassword, SshKey,
+    ConnectionAuth, ConnectionType, Group, OtpEntry, PreparedSessionConnection,
+    PreparedSessionImport, ProxyConfig, ProxyGroup, SavedConnection, SavedPassword, SshKey,
 };
 
 /// Read-only view of the stored catalog used to detect duplicates.
@@ -22,6 +22,9 @@ pub struct ImportCatalog {
     pub groups: Vec<Group>,
     pub passwords: Vec<SavedPassword>,
     pub ssh_keys: Vec<SshKey>,
+    pub otp_entries: Vec<OtpEntry>,
+    pub proxies: Vec<ProxyConfig>,
+    pub proxy_groups: Vec<ProxyGroup>,
     /// A store-provided, secret-free identity hash of saved autofill
     /// credentials. The core planner does not retain credential secrets.
     pub credential_fingerprint: u64,
@@ -34,6 +37,9 @@ impl ImportCatalog {
             groups: Vec::new(),
             passwords: Vec::new(),
             ssh_keys: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             credential_fingerprint: 0,
         }
     }
@@ -56,9 +62,30 @@ impl ImportCatalog {
             .filter_map(|group| serde_json::to_string(group).ok())
             .collect::<Vec<_>>();
         groups.sort();
+        let mut otp_entries = self
+            .otp_entries
+            .iter()
+            .filter_map(|entry| serde_json::to_string(entry).ok())
+            .collect::<Vec<_>>();
+        otp_entries.sort();
+        let mut proxies = self
+            .proxies
+            .iter()
+            .filter_map(|proxy| serde_json::to_string(proxy).ok())
+            .collect::<Vec<_>>();
+        proxies.sort();
+        let mut proxy_groups = self
+            .proxy_groups
+            .iter()
+            .filter_map(|group| serde_json::to_string(group).ok())
+            .collect::<Vec<_>>();
+        proxy_groups.sort();
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         connections.hash(&mut hasher);
         groups.hash(&mut hasher);
+        otp_entries.hash(&mut hasher);
+        proxies.hash(&mut hasher);
+        proxy_groups.hash(&mut hasher);
         CatalogFingerprint {
             connection_count: self.connections.len(),
             latest_connection_update: self
@@ -69,6 +96,9 @@ impl ImportCatalog {
                 .unwrap_or(0),
             password_count: self.passwords.len(),
             ssh_key_count: self.ssh_keys.len(),
+            otp_count: self.otp_entries.len(),
+            proxy_count: self.proxies.len(),
+            proxy_group_count: self.proxy_groups.len(),
             credential_fingerprint: self.credential_fingerprint,
             group_count: self.groups.len(),
             latest_group_update: self
@@ -88,6 +118,9 @@ pub struct CatalogFingerprint {
     pub latest_connection_update: u64,
     pub password_count: usize,
     pub ssh_key_count: usize,
+    pub otp_count: usize,
+    pub proxy_count: usize,
+    pub proxy_group_count: usize,
     pub credential_fingerprint: u64,
     pub group_count: usize,
     pub latest_group_update: u64,
@@ -1235,6 +1268,9 @@ mod tests {
             passwords: Vec::new(),
             ssh_keys: Vec::new(),
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections,
             notices: Vec::new(),
         }

@@ -114,6 +114,18 @@
   "terminalCommandOutputCollapsed": "出力 %{count} 行を折りたたみ",
   "terminalCommandNoteTitle": "このコマンド出力に注記を追加",
   "terminalCommandNoteEdit": "コマンド出力の注記を編集",
+  "terminalCommandNotes": {
+    "title": "コマンドメモ",
+    "open": "コマンドメモを開く",
+    "searchPlaceholder": "コマンドメモを検索",
+    "empty": "コマンドメモはまだありません。コマンドブロックの概要からメモを追加できます。",
+    "noMatches": "一致するコマンドメモはありません。",
+    "collapsed": "折りたたみ済み",
+    "expanded": "展開済み",
+    "running": "実行中",
+    "outputLines": "出力行",
+    "delete": "メモを削除"
+  },
   "fileSudo": {
     "title": "SFTP sudo 認証",
     "enable": "sudo を有効化",
@@ -4003,7 +4015,6 @@
     "importWizardResultIgnored": "無視",
     "importWizardResultFailed": "失敗",
     "importWizardResultSummary": "書き込み %{written}、無視 %{ignored}、失敗 %{failed}",
-    "importWizardBackupHandoff": ".nya バックアップはアプリ全体のスナップショットです。セッションを統合せず「設定 › データ」で復元します。",
     "importWizardBrowse": "参照",
     "importWizardBulkCaption": "一括処理",
     "importWizardStatusHint": "ステータスをダブルクリックすると、その行だけ決定を変更します",
@@ -4086,7 +4097,6 @@
     "importWizardResume": "テーブルに戻る",
     "importWizardReparse": "再読み込み",
     "importWizardSearchClear": "クリア",
-    "importWizardBackupStart": "バックアップファイルを選択して復元",
     "importWizardRedo": "やり直す",
     "importWizardReset": "既定に戻す",
     "importWizardRetryHint": "何も書き込まれていません。原因を直して再試行してください。全体が 1 つのトランザクションで書き込まれます。",
@@ -4128,7 +4138,11 @@
     "importWizardUndo": "元に戻す",
     "importWizardUngrouped": "未分類",
     "windtermHint": ".wind/profiles/default.v10/terminal/user.sessions",
-    "workingDir": "作業ディレクトリ"
+    "workingDir": "作業ディレクトリ",
+    "importNoticeMissingOtp": "Missing OTP reference. The reference was cleared.",
+    "importNoticeMissingProxy": "Missing proxy reference. The reference was cleared.",
+    "importNoticeMissingProxyGroup": "Missing proxy group reference. The reference was cleared.",
+    "importNoticeMissingCredential": "Missing credential reference. The reference was cleared."
   },
   "secretUnlock": {
     "emptySecret": "（空）",
@@ -5286,7 +5300,8 @@
       "layoutStandard": "標準レイアウトを使用",
       "layoutCompact": "コンパクトレイアウトを使用",
       "openLayoutMenu": "ワークスペースのレイアウトメニューを開く",
-      "focusCommandNotes": "コマンドメモにフォーカス"
+      "focusCommandNotes": "コマンドメモにフォーカス",
+      "toggleCommandNotesPanel": "コマンドメモパネルを開く"
     },
     "showInSearchMenu": "検索メニューに表示",
     "showCommandBlocks": "コマンドブロック欄を表示",

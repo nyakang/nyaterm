@@ -1,85 +1,48 @@
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicU64, Ordering},
-};
-use std::time::Duration;
+use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+use crate::sftp::endpoint_lane;
 use crate::sftp::session::SftpSessionFactory;
-use crate::sftp::{OpenSftpSession, SftpTransferControl, close_sftp_session};
+use crate::sftp::{OpenSftpSession, SftpTransferControl};
+
+/// Bounded concurrency for one file service. The channels themselves are
+/// retained per endpoint by [`endpoint_lane`], which is what keeps a device that
+/// allows a single SFTP session working across features.
+const POOL_SIZE: usize = 2;
 
 pub(super) struct Pool {
-    idle: Mutex<Vec<Idle>>,
     permits: Arc<Semaphore>,
-    sequence: AtomicU64,
-}
-
-struct Idle {
-    id: u64,
-    session: Option<OpenSftpSession>,
-    runtime: tokio::runtime::Handle,
-}
-
-impl Drop for Idle {
-    fn drop(&mut self) {
-        if let Some(session) = self.session.take() {
-            self.runtime.spawn(async move {
-                let _ =
-                    tokio::time::timeout(Duration::from_secs(2), close_sftp_session(session)).await;
-            });
-        }
-    }
 }
 
 impl Default for Pool {
     fn default() -> Self {
         Self {
-            idle: Mutex::new(Vec::new()),
-            permits: Arc::new(Semaphore::new(2)),
-            sequence: AtomicU64::new(0),
+            permits: Arc::new(Semaphore::new(POOL_SIZE)),
         }
     }
 }
 
 pub(super) struct Lease {
-    idle: Idle,
-    pool: Arc<Pool>,
+    session: Option<OpenSftpSession>,
     _permit: OwnedSemaphorePermit,
 }
 
 impl Lease {
     pub(super) fn session(&self) -> &OpenSftpSession {
-        self.idle.session.as_ref().expect("leased session")
+        self.session.as_ref().expect("leased session")
     }
 
     pub(super) fn recycle(mut self) {
-        let Some(session) = self.idle.session.take() else {
+        let Some(session) = self.session.take() else {
             return;
         };
         if session.persistent {
             // Compatibility mode owns its own channel and operation gate.
             return;
         }
-        let id = self.pool.sequence.fetch_add(1, Ordering::Relaxed);
-        self.pool
-            .idle
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(Idle {
-                id,
-                session: Some(session),
-                runtime: self.idle.runtime.clone(),
-            });
-        let pool = Arc::downgrade(&self.pool);
-        self.idle.runtime.spawn(async move {
-            tokio::time::sleep(Duration::from_secs(30)).await;
-            if let Some(pool) = pool.upgrade() {
-                let mut idle = pool.idle.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(index) = idle.iter().position(|entry| entry.id == id) {
-                    idle.swap_remove(index);
-                }
-            }
-        });
+        if let Some(session) = endpoint_lane::retain(session) {
+            endpoint_lane::close_detached(session);
+        }
     }
 }
 
@@ -92,18 +55,11 @@ impl Pool {
         let permit = control
             .until_cancelled(self.permits.clone().acquire_owned())
             .await??;
-        let idle = self.idle.lock().unwrap_or_else(|e| e.into_inner()).pop();
-        let idle = match idle {
-            Some(idle) => idle,
-            None => Idle {
-                id: 0,
-                session: Some(control.until_cancelled(factory.open()).await??),
-                runtime: tokio::runtime::Handle::current(),
-            },
-        };
+        // `open` picks up the endpoint's retained channel when there is one, so
+        // a second consumer never asks the server for another subsystem.
+        let session = control.until_cancelled(factory.open()).await??;
         Ok(Lease {
-            idle,
-            pool: self.clone(),
+            session: Some(session),
             _permit: permit,
         })
     }
@@ -111,7 +67,8 @@ impl Pool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Idle, Pool};
+    use super::Pool;
+    use crate::sftp::endpoint_lane;
     use crate::sftp::session::SftpSessionFactory;
     use crate::sftp::{OpenSftpConnection, OpenSftpSession, SftpTransferControl};
     use russh_sftp::client::SftpSession;
@@ -119,8 +76,9 @@ mod tests {
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    #[tokio::test(start_paused = true)]
-    async fn successful_browse_reuses_a_channel_and_idle_expiry_releases_it() {
+    async fn fake_session(
+        key: Option<endpoint_lane::EndpointKey>,
+    ) -> (OpenSftpSession, tokio::io::DuplexStream) {
         let (client, mut peer) = tokio::io::duplex(65536);
         let handshake = async {
             let size = peer.read_u32().await.unwrap();
@@ -130,29 +88,183 @@ mod tests {
             peer.write_all(&[0, 0, 0, 5, 2, 0, 0, 0, 3]).await.unwrap();
         };
         let (session, ()) = tokio::join!(SftpSession::new(client), handshake);
-        let sftp = Arc::new(session.unwrap());
-        let pool = Arc::new(Pool::default());
-        pool.idle.lock().unwrap().push(Idle {
-            id: 99,
-            runtime: tokio::runtime::Handle::current(),
-            session: Some(OpenSftpSession {
-                sftp: sftp.clone(),
-                connection: Arc::new(Mutex::new(Some(OpenSftpConnection::Multiplex))),
-                persistent: false,
-            }),
-        });
-        let factory = SftpSessionFactory::new(Default::default(), None, None, None);
-        let lease = pool
-            .acquire(&factory, &SftpTransferControl::new())
-            .await
-            .unwrap();
-        assert!(Arc::ptr_eq(&lease.session().sftp, &sftp));
-        lease.recycle();
-        assert_eq!(pool.idle.lock().unwrap().len(), 1);
+        let session = OpenSftpSession {
+            sftp: Arc::new(session.unwrap()),
+            connection: Arc::new(Mutex::new(Some(OpenSftpConnection::Multiplex))),
+            persistent: false,
+            lane: key,
+            lane_handle: None,
+            lane_permit: None,
+            keeps_connection: false,
+            owner: None,
+        };
+        (session, peer)
+    }
+
+    /// A finished browse hands its channel to the endpoint lane, and the next
+    /// consumer of that endpoint takes the same channel instead of opening one.
+    #[tokio::test(start_paused = true)]
+    async fn recycled_channel_is_retained_for_the_endpoint() {
+        let key = endpoint_lane::EndpointKey::for_test("recycled");
+        let (session, peer) = fake_session(Some(key.clone())).await;
+        let sftp = Arc::clone(&session.sftp);
+        endpoint_lane::retain(session);
+
+        let mut slot = endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await;
+        let reused = slot.take_channel().expect("retained channel");
+        assert!(Arc::ptr_eq(&reused.sftp, &sftp));
+        drop(peer);
+    }
+
+    /// A retained channel expires so a device's SFTP slot is released without
+    /// waiting for the owning session to end.
+    #[tokio::test(start_paused = true)]
+    async fn retained_channel_expires_after_its_idle_lifetime() {
+        let key = endpoint_lane::EndpointKey::for_test("expiry");
+        let (session, peer) = fake_session(Some(key.clone())).await;
+        endpoint_lane::retain(session);
         tokio::task::yield_now().await;
-        tokio::time::advance(Duration::from_secs(31)).await;
+
+        tokio::time::advance(Duration::from_secs(11)).await;
         tokio::task::yield_now().await;
-        assert!(pool.idle.lock().unwrap().is_empty());
+        let mut slot = endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await;
+        assert!(slot.take_channel().is_none());
+        drop(peer);
+    }
+
+    /// A channel on an SFTP-only connection is never closed while it is idle:
+    /// closing it would end the connection that exists only for SFTP.
+    #[tokio::test(start_paused = true)]
+    async fn a_channel_of_an_sftp_only_connection_is_kept() {
+        let key = endpoint_lane::EndpointKey::for_test("sftp_only");
+        let (mut session, peer) = fake_session(Some(key.clone())).await;
+        session.keeps_connection = true;
+        let sftp = Arc::clone(&session.sftp);
+        endpoint_lane::retain(session);
+        tokio::task::yield_now().await;
+
+        tokio::time::advance(Duration::from_secs(120)).await;
+        tokio::task::yield_now().await;
+        let mut slot = endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await;
+        let kept = slot.take_channel().expect("kept channel");
+        assert!(Arc::ptr_eq(&kept.sftp, &sftp));
+        drop(peer);
+    }
+
+    /// A channel the lane may not keep comes back to its caller, so ordinary
+    /// operations still close what they opened.
+    #[tokio::test]
+    async fn channels_that_are_not_eligible_come_back_for_closing() {
+        let (session, peer) = fake_session(None).await;
+        assert!(endpoint_lane::retain(session).is_some());
+        drop(peer);
+    }
+
+    /// A parked channel whose service is gone is never handed out: on a
+    /// companion connection nothing else would report the loss.
+    #[tokio::test(start_paused = true)]
+    async fn a_channel_of_a_gone_service_is_not_handed_out() {
+        let key = endpoint_lane::EndpointKey::for_test("gone_owner");
+        let (mut session, peer) = fake_session(Some(key.clone())).await;
+        let token = Arc::new(());
+        session.keeps_connection = true;
+        session.owner = Some(endpoint_lane::LaneOwner::new(7, Arc::downgrade(&token)));
+        endpoint_lane::retain(session);
+
+        drop(token);
+        let mut slot = endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await;
+        assert!(slot.take_channel().is_none());
+        drop(peer);
+    }
+
+    /// The service takes its own parked channel down when it goes away, instead
+    /// of holding a connection open until something else visits the endpoint.
+    #[tokio::test(start_paused = true)]
+    async fn a_service_sweeps_the_channel_it_parked() {
+        let key = endpoint_lane::EndpointKey::for_test("swept_owner");
+        let (mut session, peer) = fake_session(Some(key.clone())).await;
+        let token = Arc::new(());
+        session.keeps_connection = true;
+        session.owner = Some(endpoint_lane::LaneOwner::new(11, Arc::downgrade(&token)));
+        endpoint_lane::retain(session);
+
+        endpoint_lane::sweep_owner(11);
+        let mut slot = endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await;
+        assert!(slot.take_channel().is_none());
+        drop(peer);
+    }
+
+    /// A second consumer waits for the endpoint's channel instead of opening
+    /// its own, and picks up that channel once the first one parks it.
+    #[tokio::test(start_paused = true)]
+    async fn a_busy_endpoint_waits_for_its_only_channel() {
+        let key = endpoint_lane::EndpointKey::for_test("serialized");
+        let (mut session, peer) = fake_session(Some(key.clone())).await;
+        let sftp = Arc::clone(&session.sftp);
+
+        let first = endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await;
+        session.lane_permit = first.permit();
+        drop(first);
+
+        let waiter = {
+            let key = key.clone();
+            tokio::spawn(async move {
+                endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await
+            })
+        };
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished(), "the waiter queues for the channel");
+
+        endpoint_lane::retain(session);
+        let mut next = waiter.await.expect("waiter task");
+        assert!(next.key().is_some());
+        let reused = next.take_channel().expect("retained channel");
+        assert!(Arc::ptr_eq(&reused.sftp, &sftp));
+        drop(peer);
+    }
+
+    /// A channel held by a long operation eventually lets the next request open
+    /// a channel of its own, so a transfer never blocks browsing forever.
+    #[tokio::test(start_paused = true)]
+    async fn a_long_hold_falls_back_to_a_private_channel() {
+        let key = endpoint_lane::EndpointKey::for_test("saturated");
+        let (mut session, peer) = fake_session(Some(key.clone())).await;
+        let first = endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await;
+        session.lane_permit = first.permit();
+        drop(first);
+
+        let waiter = {
+            let key = key.clone();
+            tokio::spawn(async move {
+                endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await
+            })
+        };
+        tokio::task::yield_now().await;
+        tokio::time::advance(Duration::from_secs(3)).await;
+        let mut fallback = waiter.await.expect("waiter task");
+        assert!(
+            fallback.key().is_none() && fallback.take_channel().is_none(),
+            "the late request opens its own channel instead of the held one"
+        );
+        drop(peer);
+    }
+
+    /// Only a copy inside one endpoint is allowed a second channel while the
+    /// first one is still in use.
+    #[tokio::test]
+    async fn a_parallel_request_may_open_a_second_channel() {
+        let key = endpoint_lane::EndpointKey::for_test("parallel");
+        let (mut session, peer) = fake_session(Some(key.clone())).await;
+        let first = endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await;
+        session.lane_permit = first.permit();
+        drop(first);
+
+        let mut parallel =
+            endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Parallel).await;
+        assert!(
+            parallel.key().is_none() && parallel.take_channel().is_none(),
+            "the parallel request opens its own channel"
+        );
         drop(peer);
     }
 
@@ -165,6 +277,5 @@ mod tests {
         control.cancel();
         let factory = SftpSessionFactory::new(Default::default(), None, None, None);
         assert!(pool.acquire(&factory, &control).await.is_err());
-        assert!(pool.idle.lock().unwrap().is_empty());
     }
 }

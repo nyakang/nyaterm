@@ -261,6 +261,12 @@ impl SshMultiplexHandle {
         if self.inner.closed.swap(true, Ordering::Relaxed) {
             return Ok(());
         }
+        tracing::info!(
+            stage = "ssh_multiplex_disconnect",
+            host = self.inner.info.host.as_str(),
+            port = self.inner.info.port,
+            "disconnecting a multiplexed SSH connection"
+        );
         let target = self.inner.target.clone();
         let jumps = self.inner.jumps.clone();
         self.inner.runtime.block_on(async move {

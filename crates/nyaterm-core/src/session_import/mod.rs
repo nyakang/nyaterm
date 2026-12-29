@@ -88,6 +88,10 @@ pub enum SessionImportNoticeKind {
     SkippedMissingSerialPort,
     SerialSettingsDefaulted,
     VncSettingsDefaulted,
+    MissingOtpReference,
+    MissingProxyReference,
+    MissingProxyGroupReference,
+    MissingCredentialReference,
 }
 
 impl SessionImportNoticeKind {
@@ -151,6 +155,12 @@ pub struct PreparedSessionImport {
     /// Autofill credentials that point at an imported account instead of
     /// carrying their own secret.
     pub credentials: Vec<crate::models::credentials::SavedCredential>,
+    /// OTP entries imported from a portable backup.
+    pub otp_entries: Vec<crate::models::credentials::OtpEntry>,
+    /// Proxy records imported from a portable backup.
+    pub proxies: Vec<crate::models::network::ProxyConfig>,
+    /// Proxy groups imported from a portable backup.
+    pub proxy_groups: Vec<crate::models::network::ProxyGroup>,
     pub connections: Vec<PreparedSessionConnection>,
     /// Entries skipped during parsing, plus entries imported with defaults.
     pub notices: Vec<SessionImportNotice>,
@@ -166,6 +176,9 @@ impl std::fmt::Debug for PreparedSessionImport {
             .field("group_count", &self.groups.len())
             .field("password_count", &self.passwords.len())
             .field("ssh_key_count", &self.ssh_keys.len())
+            .field("otp_count", &self.otp_entries.len())
+            .field("proxy_count", &self.proxies.len())
+            .field("proxy_group_count", &self.proxy_groups.len())
             .field("connection_count", &self.connections.len())
             .field("warning_count", &self.warnings.len())
             .field("notice_count", &self.notices.len())
@@ -317,6 +330,9 @@ fn prepare_legacy_sessions(imported: Vec<ImportedSession>) -> PreparedSessionImp
         passwords: Vec::new(),
         ssh_keys: Vec::new(),
         credentials: Vec::new(),
+        otp_entries: Vec::new(),
+        proxies: Vec::new(),
+        proxy_groups: Vec::new(),
         connections,
         notices: Vec::new(),
     }

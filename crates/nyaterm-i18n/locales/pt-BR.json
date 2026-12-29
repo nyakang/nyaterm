@@ -114,6 +114,18 @@
   "terminalCommandOutputCollapsed": "%{count} linhas de saída recolhidas",
   "terminalCommandNoteTitle": "Adicionar uma nota a esta saída",
   "terminalCommandNoteEdit": "Editar a nota desta saída",
+  "terminalCommandNotes": {
+    "title": "Notas de comando",
+    "open": "Abrir notas de comando",
+    "searchPlaceholder": "Pesquisar notas de comando",
+    "empty": "Ainda não há notas de comando. Adicione uma nota no resumo de um bloco de comando.",
+    "noMatches": "Nenhuma nota de comando corresponde a esta pesquisa.",
+    "collapsed": "Recolhido",
+    "expanded": "Expandido",
+    "running": "Em execução",
+    "outputLines": "linhas de saída",
+    "delete": "Excluir nota"
+  },
   "fileSudo": {
     "title": "Autorização SFTP sudo",
     "enable": "Habilitar sudo",
@@ -4003,7 +4015,6 @@
     "importWizardResultIgnored": "Descartado",
     "importWizardResultFailed": "Falhou",
     "importWizardResultSummary": "%{written} gravados, %{ignored} descartados, %{failed} falharam",
-    "importWizardBackupHandoff": "Um backup .nya é um snapshot do app inteiro: ele abre em Configurações › Dados em vez de mesclar sessões.",
     "importWizardBrowse": "Procurar",
     "importWizardBulkCaption": "Ações em lote",
     "importWizardStatusHint": "Clique duas vezes em um status para redefinir aquela linha",
@@ -4086,7 +4097,6 @@
     "importWizardResume": "Voltar à tabela",
     "importWizardReparse": "Ler novamente",
     "importWizardSearchClear": "Limpar",
-    "importWizardBackupStart": "Escolher um backup e restaurar",
     "importWizardRedo": "Refazer",
     "importWizardReset": "Redefinir",
     "importWizardRetryHint": "Nada foi gravado. Corrija a causa e tente de novo; tudo é gravado em uma única transação.",
@@ -4128,7 +4138,11 @@
     "importWizardUndo": "Desfazer",
     "importWizardUngrouped": "Sem grupo",
     "windtermHint": ".wind/profiles/default.v10/terminal/user.sessions",
-    "workingDir": "Diretório de trabalho"
+    "workingDir": "Diretório de trabalho",
+    "importNoticeMissingOtp": "Missing OTP reference. The reference was cleared.",
+    "importNoticeMissingProxy": "Missing proxy reference. The reference was cleared.",
+    "importNoticeMissingProxyGroup": "Missing proxy group reference. The reference was cleared.",
+    "importNoticeMissingCredential": "Missing credential reference. The reference was cleared."
   },
   "secretUnlock": {
     "emptySecret": "(vazio)",
@@ -5286,7 +5300,8 @@
       "layoutStandard": "Usar layout padrão",
       "layoutCompact": "Usar layout compacto",
       "openLayoutMenu": "Abrir o menu de layout do espaço de trabalho",
-      "focusCommandNotes": "Focar nas notas de comando"
+      "focusCommandNotes": "Focar nas notas de comando",
+      "toggleCommandNotesPanel": "Abrir o painel de notas de comando"
     },
     "showInSearchMenu": "Mostrar no menu de pesquisa",
     "showCommandBlocks": "Mostrar trilho do bloco de comando",
