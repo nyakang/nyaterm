@@ -33,7 +33,6 @@ fn directory_missing(message: &str) -> bool {
     message.contains("No such file") || message.contains("no such file")
 }
 
-
 impl NyaTermApp {
     pub(super) fn browse_file_manager_pane(
         &mut self,
