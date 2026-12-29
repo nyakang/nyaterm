@@ -18,6 +18,7 @@ preparing a release and keep their releases and sections in step.
 ### Fixed
 
 - **Connections and sessions** Fix interactive post-login rule scripts so rules fire again, including on jump-host (ProxyJump) and direct SSH connections.
+- **Terminal:** Replace the stale pre-injection prompt with the first post-injection prompt when SSH shell integration releases its startup suppression, fixing duplicated prompts on first connect (the prompt shown twice, on one line or on two) when the shell prompt arrived before the integration injection.
 
 ## [2.2.0] - 2026-12-27
 
