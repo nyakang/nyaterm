@@ -208,6 +208,11 @@ jobs:
           fi
           if [[ -z "${SOURCE_RUN_ID:-}" ]]; then
             echo "sha=${source_sha}" >> "${GITHUB_OUTPUT}"
+            # Keep the ordinary tag and manual release path explicit. Empty
+            # optional workflow inputs are not guaranteed to compare equal to
+            # an empty string in every Actions expression context.
+            echo 'native=["macos-arm64","macos-x64","linux-x64","linux-arm64","windows-x64","windows-arm64"]' >> "${GITHUB_OUTPUT}"
+            echo 'focal=["x64","arm64"]' >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           echo "sha=${source_sha}" >> "${GITHUB_OUTPUT}"
