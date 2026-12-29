@@ -4015,7 +4015,6 @@
     "importWizardResultIgnored": "已忽略",
     "importWizardResultFailed": "失败",
     "importWizardResultSummary": "已写入 %{written}，已忽略 %{ignored}，失败 %{failed}",
-    "importWizardBackupHandoff": ".nya 备份是整机快照，会转到“设置 › 数据”恢复，而不是合并会话。",
     "importWizardBrowse": "浏览",
     "importWizardBulkCaption": "批量处理",
     "importWizardStatusHint": "双击状态列可单独改判该行",
@@ -4098,7 +4097,6 @@
     "importWizardResume": "返回表格",
     "importWizardReparse": "重新读取",
     "importWizardSearchClear": "清除",
-    "importWizardBackupStart": "选择备份文件并还原",
     "importWizardRedo": "重做",
     "importWizardReset": "恢复默认",
     "importWizardRetryHint": "没有写入任何数据。请修正原因后重试，全部数据仍会一次性写入。",
@@ -4140,7 +4138,11 @@
     "importWizardUndo": "撤销",
     "importWizardUngrouped": "未分组",
     "windtermHint": ".wind/profiles/default.v10/terminal/user.sessions",
-    "workingDir": "工作目录"
+    "workingDir": "工作目录",
+    "importNoticeMissingOtp": "Missing OTP reference. The reference was cleared.",
+    "importNoticeMissingProxy": "Missing proxy reference. The reference was cleared.",
+    "importNoticeMissingProxyGroup": "Missing proxy group reference. The reference was cleared.",
+    "importNoticeMissingCredential": "Missing credential reference. The reference was cleared."
   },
   "secretUnlock": {
     "emptySecret": "（空）",

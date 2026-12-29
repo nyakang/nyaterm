@@ -25,7 +25,7 @@ use nyaterm_core::{
 };
 use nyaterm_store::{
     ImportCommitReport, ImportCommitSummary, ImportOutcomeTarget, ImportProgress,
-    ImportProgressPhase, StoreBlockingClient, StoreDomain,
+    ImportProgressPhase, StoreBlockingClient, StoreDomain, prepare_backup_import_source,
 };
 
 use gpui::{Context, PathPromptOptions, SharedString, Window};
@@ -144,22 +144,35 @@ impl NyaTermApp {
     // ---- step 1 --------------------------------------------------------
 
     /// Whether step 1 holds everything parsing needs.
-    pub(in crate::features) fn import_wizard_can_parse(&mut self, _cx: &mut Context<Self>) -> bool {
+    pub(in crate::features) fn import_wizard_can_parse(&mut self, cx: &mut Context<Self>) -> bool {
+        let has_password = self.import_wizard_has_master_password(cx);
         self.connection_state
             .import_wizard()
-            .is_some_and(|wizard| wizard.can_parse(false))
+            .is_some_and(|wizard| wizard.can_parse(has_password))
+    }
+
+    /// Whether the master password field of step 1 carries text. A backup is
+    /// encrypted as a whole, so the footer waits for the password exactly like
+    /// it waits for the file.
+    pub(in crate::features) fn import_wizard_has_master_password(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.existing_text_input(MASTER_PASSWORD_ID)
+            .is_some_and(|field| !field.read(cx).value(cx).is_empty())
     }
 
     /// Short reason why parsing cannot start yet.
     pub(in crate::features) fn import_wizard_missing_hint(
         &mut self,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Option<String> {
         use crate::features::connections::state::import_wizard::MissingRequirement;
+        let has_password = self.import_wizard_has_master_password(cx);
         let missing = self
             .connection_state
             .import_wizard()?
-            .missing_requirement(false)?;
+            .missing_requirement(has_password)?;
         Some(match missing {
             MissingRequirement::Source => t!("savedConnections.importWizardNeedSource").to_string(),
             MissingRequirement::SessionPath => {
@@ -232,9 +245,6 @@ impl NyaTermApp {
         let Some(source) = draft.source else {
             return;
         };
-        if source == ConnectionImportSource::NyatermBackup {
-            return;
-        }
         let started = self
             .connection_state
             .import_wizard_mut()
@@ -592,6 +602,11 @@ fn parse_wizard_draft(
     } = request;
 
     let password = master_password.as_deref();
+    if source == ConnectionImportSource::NyatermBackup {
+        let outcome = parse_backup_draft(store, path.as_deref(), password);
+        drop(master_password);
+        return outcome;
+    }
     let password_provided = master_password.is_some();
     let parsed = if source == ConnectionImportSource::WindTerm {
         prepare_windterm_source(path.as_deref(), password).map(|prepared| {
@@ -670,6 +685,51 @@ fn parse_wizard_draft(
         Err(error) => WizardParseOutcome::Failed {
             password_rejected: false,
             error: error.to_string(),
+        },
+    }
+}
+
+/// A `.nya` is one encrypted file, so the password decides whether anything at
+/// all can be read. The records inside are planned like any other source: the
+/// wizard merges them, it never replaces the profile.
+fn parse_backup_draft(
+    store: &StoreBlockingClient,
+    path: Option<&Path>,
+    password: Option<&str>,
+) -> WizardParseOutcome {
+    let rejected = t!("savedConnections.importWizardPasswordRejected").to_string();
+    let Some(path) = path else {
+        return WizardParseOutcome::Failed {
+            password_rejected: false,
+            error: t!("savedConnections.importWizardNeedFile").to_string(),
+        };
+    };
+    let source = match prepare_backup_import_source(path, password.unwrap_or_default()) {
+        Ok(source) => source,
+        Err(error) => {
+            return WizardParseOutcome::Failed {
+                password_rejected: error.password_rejected(),
+                error: if error.password_rejected() {
+                    rejected
+                } else {
+                    error.to_string()
+                },
+            };
+        }
+    };
+    // A vault key that does not unwrap leaves every secret unreadable, which is
+    // a wrong password rather than a file without secrets.
+    if source.unreadable_secrets > 0 {
+        return WizardParseOutcome::Failed {
+            password_rejected: true,
+            error: rejected,
+        };
+    }
+    match prepare_wizard_seed(store, source.prepared, None, 0) {
+        Ok(seed) => WizardParseOutcome::Ready(Box::new(seed)),
+        Err(error) => WizardParseOutcome::Failed {
+            password_rejected: false,
+            error,
         },
     }
 }
@@ -949,6 +1009,18 @@ pub(in crate::features) fn connection_import_notice_reason(
         }
         SessionImportNoticeKind::VncSettingsDefaulted => {
             t!("savedConnections.importNoticeVncDefaults").to_string()
+        }
+        SessionImportNoticeKind::MissingOtpReference => {
+            t!("savedConnections.importNoticeMissingOtp").to_string()
+        }
+        SessionImportNoticeKind::MissingProxyReference => {
+            t!("savedConnections.importNoticeMissingProxy").to_string()
+        }
+        SessionImportNoticeKind::MissingProxyGroupReference => {
+            t!("savedConnections.importNoticeMissingProxyGroup").to_string()
+        }
+        SessionImportNoticeKind::MissingCredentialReference => {
+            t!("savedConnections.importNoticeMissingCredential").to_string()
         }
     }
 }

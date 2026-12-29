@@ -38,6 +38,25 @@ impl NyaTermApp {
         drop(helper); // The supervisor owns reaping and holds the profile lease.
     }
 
+    /// Keeps every open page named after its connection.
+    ///
+    /// The catalog is the authority on a connection's name; a tab only caches it
+    /// so a strip paint needs no lookup. A rename has to reach the tabs that
+    /// already exist, otherwise the strip keeps the old name until the page is
+    /// reopened. The tab id is the connection id, so the lookup is exact.
+    pub(in crate::features) fn sync_browser_tab_names(&mut self, cx: &mut Context<Self>) {
+        if self.browser.is_empty() {
+            return;
+        }
+        let catalog = &self.connection_state;
+        let changed = self
+            .browser
+            .sync_names(|id| catalog.connection_by_id(id).map(|conn| conn.name.clone()));
+        if changed {
+            cx.notify();
+        }
+    }
+
     /// Ensures a browser tab exists for this connection and gives it focus.
     ///
     /// Re-opening the same connection focuses its tab: two webviews on one

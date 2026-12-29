@@ -1,6 +1,8 @@
 //! Every SFTP data channel is opened from the operation's immutable access context.
 use super::sudo::{SERVER_COMMAND, SftpSudoError, SftpSudoLease};
-use super::{OpenSftpConnection, OpenSftpSession, SFTP_COMPATIBILITY_CACHE, open_sftp_channel};
+use super::{
+    OpenSftpConnection, OpenSftpSession, SFTP_COMPATIBILITY_CACHE, endpoint_lane, open_sftp_channel,
+};
 use nyaterm_transport::ssh_channel::SshChannelConnection;
 use nyaterm_transport::ssh_execution::sudo::{SudoError, open_sudo_exec};
 use nyaterm_transport::{SshMultiplexHandle, SshSessionConfig};
@@ -60,6 +62,17 @@ pub(super) struct SftpSessionFactory {
     pub(super) multiplex: Option<SshMultiplexHandle>,
     pub(super) sudo: Option<SftpSudoLease>,
     pub(super) dedicated: Option<DedicatedConnectionCache>,
+    /// Set by the paths that open several channels to one endpoint on purpose: a
+    /// transfer session pool, and a copy inside one endpoint. Every other
+    /// request waits for the endpoint's single channel instead.
+    parallel_channel: bool,
+    /// Set for a service that only exists to carry SFTP over its own dedicated
+    /// connection (an SFTP-only session, or the companion connection of a
+    /// browser whose SSH connection refuses extra channels).
+    keeps_connection: bool,
+    /// Identity of the service that owns the channels this factory opens, so a
+    /// lane entry left behind can be swept once that service is gone.
+    owner: Option<endpoint_lane::LaneOwner>,
 }
 
 impl SftpSessionFactory {
@@ -74,7 +87,35 @@ impl SftpSessionFactory {
             multiplex,
             sudo,
             dedicated,
+            parallel_channel: false,
+            keeps_connection: false,
+            owner: None,
         }
+    }
+
+    /// Name the service that owns the channels this factory opens, and whether
+    /// those channels are the only reason their connection stays up.
+    pub(super) fn owned_by(
+        mut self,
+        owner: endpoint_lane::LaneOwner,
+        keeps_connection: bool,
+    ) -> Self {
+        self.owner = Some(owner);
+        self.keeps_connection = keeps_connection;
+        self
+    }
+
+    /// Allow this factory to open a channel while its endpoint's slot is taken.
+    pub(super) fn allowing_parallel_channel(mut self) -> Self {
+        self.parallel_channel = true;
+        self
+    }
+
+    /// Whether both factories reach the same device, which is what makes a copy
+    /// between them need two channels at once.
+    pub(super) fn shares_endpoint_with(&self, other: &Self) -> bool {
+        endpoint_lane::EndpointKey::from_config(&self.config)
+            == endpoint_lane::EndpointKey::from_config(&other.config)
     }
 
     /// Take the reusable dedicated connection, dialing once when there is none.
@@ -123,6 +164,39 @@ impl SftpSessionFactory {
             .and_then(|cache| cache.lock().unwrap_or_else(|e| e.into_inner()).clone())
         {
             return Ok(session);
+        }
+        // Compatibility and sudo channels carry their own gate and options, so
+        // only ordinary channels take part in endpoint-level retention.
+        let candidate =
+            (cache.is_none() && self.sudo.is_none() && !self.config.sftp.compatibility_mode)
+                .then(|| endpoint_lane::EndpointKey::from_config(&self.config));
+        // Take the endpoint's single SFTP slot before anything is opened. A
+        // second consumer waits for that channel instead of immediately asking
+        // the server for another subsystem, which is what upset the device.
+        let intent = if self.parallel_channel {
+            endpoint_lane::SlotIntent::Parallel
+        } else {
+            endpoint_lane::SlotIntent::Unique
+        };
+        let mut slot = endpoint_lane::acquire(candidate.as_ref(), intent).await;
+        let lane = slot.key();
+        if let Some(mut session) = slot.take_channel() {
+            // The reused channel keeps the slot: it is in use again, so nothing
+            // else may open a second channel on this endpoint meanwhile.
+            tracing::debug!(
+                stage = "sftp_channel_reuse",
+                endpoint = lane.as_ref().map_or("", endpoint_lane::EndpointKey::label),
+                "reusing the endpoint's retained SFTP channel"
+            );
+            session.lane_permit = slot.permit();
+            return Ok(session);
+        }
+        if let Some(key) = lane.as_ref() {
+            tracing::debug!(
+                stage = "sftp_channel_open",
+                endpoint = key.label(),
+                "opening a new SFTP subsystem"
+            );
         }
         config.max_write_packet_len = config.max_packet_len;
         if self.config.sftp.compatibility_mode {
@@ -246,6 +320,14 @@ impl SftpSessionFactory {
             sftp: Arc::new(sftp),
             connection: Arc::new(Mutex::new(Some(connection))),
             persistent: cache.is_some(),
+            lane: lane.clone(),
+            lane_handle: self.multiplex.clone(),
+            lane_permit: slot.permit(),
+            keeps_connection: self.keeps_connection
+                || (self.multiplex.is_some()
+                    && self.config.runtime_mode
+                        == nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp),
+            owner: self.owner.clone(),
         };
         if let Some(lease) = &self.sudo {
             lease.register(&session.sftp)?;

@@ -223,7 +223,16 @@ impl NyaTermApp {
                 )
                 .map(FileBrowserService::remote)
             }
-            None => anyhow::bail!("session does not provide a file browser"),
+            None => {
+                // A closed connection also reports no backend, and claiming the
+                // session cannot browse at all hides the real cause from the user.
+                if self.session.is_disconnected(session_id) {
+                    anyhow::bail!(
+                        "the SSH connection for this session is closed; reconnect to browse its files"
+                    );
+                }
+                anyhow::bail!("session does not provide a file browser")
+            }
         }
     }
 

@@ -4015,7 +4015,6 @@
     "importWizardResultIgnored": "Ignored",
     "importWizardResultFailed": "Failed",
     "importWizardResultSummary": "%{written} written, %{ignored} ignored, %{failed} failed",
-    "importWizardBackupHandoff": "A .nya backup is a whole-app snapshot: it opens Settings › Data to restore instead of merging sessions.",
     "importWizardBrowse": "Browse",
     "importWizardBulkCaption": "Bulk actions",
     "importWizardStatusHint": "Double-click a status to re-decide that row",
@@ -4098,7 +4097,6 @@
     "importWizardResume": "Back to table",
     "importWizardReparse": "Read again",
     "importWizardSearchClear": "Clear",
-    "importWizardBackupStart": "Choose a backup file and restore",
     "importWizardRedo": "Redo",
     "importWizardReset": "Reset",
     "importWizardRetryHint": "Nothing was written. Fix the cause, then retry; the whole set is still written in one transaction.",
@@ -4140,7 +4138,11 @@
     "importWizardUndo": "Undo",
     "importWizardUngrouped": "Ungrouped",
     "windtermHint": ".wind/profiles/default.v10/terminal/user.sessions",
-    "workingDir": "Working dir"
+    "workingDir": "Working dir",
+    "importNoticeMissingOtp": "Missing OTP reference. The reference was cleared.",
+    "importNoticeMissingProxy": "Missing proxy reference. The reference was cleared.",
+    "importNoticeMissingProxyGroup": "Missing proxy group reference. The reference was cleared.",
+    "importNoticeMissingCredential": "Missing credential reference. The reference was cleared."
   },
   "secretUnlock": {
     "emptySecret": "(empty)",
