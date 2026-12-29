@@ -121,8 +121,8 @@ impl NyaTermApp {
         let browser_active = self.browser.tabs().any(|(id, _)| {
             active.as_deref() == Some(WorkspaceTabId::Browser(id.clone()).layout_key().as_str())
         });
-        let dialog =
-            window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
+        let dialog = window.has_active_nya_dialog(cx)
+            || nyaterm_ui::nya_popup_obscures_native_surface(window, cx);
         let obscured = self.browser_surface_obscured(dialog, cx);
         let context = SurfaceContext {
             active,
@@ -159,8 +159,8 @@ impl NyaTermApp {
         }
         // Re-read overlay and tab state: a queued layout must never show a tab
         // that was closed, switched away from, or covered in the meantime.
-        let dialog =
-            window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
+        let dialog = window.has_active_nya_dialog(cx)
+            || nyaterm_ui::nya_popup_obscures_native_surface(window, cx);
         let obscured = self.browser_surface_obscured(dialog, cx);
         if self.drive_browser_tabs(window, obscured, cx) {
             cx.notify();
@@ -268,7 +268,7 @@ impl NyaTermApp {
     /// so the focused tab is not the only one that has to be shown: a page in
     /// the pane the user is not typing into is still visible. A session tab the
     /// shell hides is not on screen even when it is its leaf's active tab.
-    fn displayed_workspace_tabs(&self) -> HashSet<String> {
+    pub(in crate::features) fn displayed_workspace_tabs(&self) -> HashSet<String> {
         if self.shell.pane_focus_mode() {
             return self.active_workspace_tab().into_iter().collect();
         }

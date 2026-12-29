@@ -382,7 +382,13 @@ impl NyaTermApp {
             let visible_tab_roots = self.native_rdp_visible_tab_roots();
             let mut dirty =
                 self.drive_native_rdp_sessions(window, &visible_tab_roots, overlay.obscured, cx);
-            dirty |= self.drive_browser_tabs(window, overlay.obscured, cx);
+            // A popup presented on the native overlay surface composes above the
+            // page instead of covering it, so only one painted in the window
+            // scene still forces the page to step aside.
+            let browser_dialog = window.has_active_nya_dialog(cx)
+                || nyaterm_ui::nya_popup_obscures_native_surface(window, cx);
+            let browser_obscured = self.browser_surface_obscured(browser_dialog, cx);
+            dirty |= self.drive_browser_tabs(window, browser_obscured, cx);
             dirty
         };
         #[cfg(not(windows))]

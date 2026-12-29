@@ -18,7 +18,12 @@
 #![cfg(any(windows, test))]
 
 #[cfg(windows)]
+use gpui::Context;
+
+#[cfg(windows)]
 use crate::features::NyaTermApp;
+#[cfg(windows)]
+use crate::models::WorkspaceTabId;
 
 /// A feature that can require the native child-window presentation scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,14 +96,49 @@ impl NyaTermApp {
         );
         owners.set(
             NativeSurfaceOwner::Browser,
-            self.browser.native_surface_needed(),
+            self.browser_surfaces_displayed(),
         );
         owners
+    }
+
+    /// Browser pages that would be on screen if nothing covered them.
+    ///
+    /// The page's own `visible` flag cannot answer this: it is false exactly
+    /// while an overlay hides the page, so reading it here would drop the scope
+    /// the moment a menu needed it - the menu would fall back to the window
+    /// scene, keep hiding the page, and the scope would never come back.
+    #[cfg(windows)]
+    fn browser_surfaces_displayed(&self) -> bool {
+        let displayed = self.displayed_workspace_tabs();
+        self.browser.tabs().any(|(id, tab)| {
+            tab.is_displayable()
+                && displayed
+                    .contains(&WorkspaceTabId::Browser(id.to_string()).layout_key())
+        })
     }
 
     /// Single answer for the scope toggle and for overlay placement.
     pub(in crate::features) fn native_surface_needed(&self) -> bool {
         self.native_surface_owners().any()
+    }
+
+    /// Keeps the title-bar menus on the surface the workspace is drawn on.
+    ///
+    /// With a native child covering the workspace, a menu in the window scene
+    /// can only be seen by hiding that child, which blanks the whole page for a
+    /// dropdown. Presented on the overlay, the menu is composed above the child
+    /// and the page stays visible. The caller only turns this on once the
+    /// overlay scope is actually up, so a menu can never be sent to an overlay
+    /// window that does not exist.
+    pub(in crate::features) fn set_title_menu_above_native(
+        &mut self,
+        present: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(bar) = self.shell.title_menu_bar() else {
+            return;
+        };
+        bar.update(cx, |bar, cx| bar.set_present_above_native(present, cx));
     }
 }
 

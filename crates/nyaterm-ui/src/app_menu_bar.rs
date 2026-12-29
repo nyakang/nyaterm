@@ -16,6 +16,7 @@ use gpui_kit::component::{
 use crate::NyaMenuItem;
 use crate::NyaScrollable;
 use crate::menu::style_nya_popup_menu;
+use crate::native_overlay::nya_region_overlay;
 use crate::typography::UI_COMPACT_REMS;
 
 const KEY_CONTEXT: &str = "NyaAppMenuBar";
@@ -97,6 +98,10 @@ pub struct NyaAppMenuBar {
     /// The popup handle the bar last focused, held so it outlives the popup and
     /// stays resolvable while the bar decides whether the focus is still its own.
     owned_focus: Option<FocusHandle>,
+    /// Whether open menus are presented on the native overlay surface because a
+    /// native child window (a webview, a remote session) covers the workspace.
+    /// A menu left in the window scene would be hidden behind that child.
+    present_above_native: bool,
 }
 
 impl NyaAppMenuBar {
@@ -106,6 +111,7 @@ impl NyaAppMenuBar {
             selected_index: None,
             action_context: None,
             owned_focus: None,
+            present_above_native: false,
         });
         let entries = menus
             .into_iter()
@@ -128,6 +134,33 @@ impl NyaAppMenuBar {
                 menu.update(cx, |_, cx| cx.notify());
             }
         }
+    }
+
+    /// Presents open menus above a native child window instead of in the window
+    /// scene.
+    ///
+    /// Set from the surface that owns the workspace: while a webview or remote
+    /// session is up, a menu in the window scene can only be seen by hiding that
+    /// child, which blanks the whole page for a dropdown.
+    /// Whether open menus go to the native overlay surface.
+    pub fn presents_above_native(&self) -> bool {
+        self.present_above_native
+    }
+
+    pub fn set_present_above_native(&mut self, present: bool, cx: &mut Context<Self>) {
+        if self.present_above_native == present {
+            return;
+        }
+        self.present_above_native = present;
+        // An already-open menu has to move with the surface: it is one frame
+        // away from being painted behind the child it was opened over.
+        for entry in &self.menus {
+            let popup = entry.read(cx).popup_menu.clone();
+            if let Some(popup) = popup {
+                popup.update(cx, |popup, cx| popup.set_present_above_native(present, cx));
+            }
+        }
+        cx.notify();
     }
 
     /// Whether focus is still on the popup the bar opened, or on a submenu of it.
@@ -356,7 +389,11 @@ impl NyaAppMenuEntry {
         let bar = self.bar.clone();
         let index = self.index;
         let min_width = self.menu.min_width;
+        let present_above_native = self.bar.read(cx).present_above_native;
         let popup = PopupMenu::build(window, cx, |menu, window, cx| {
+            // Before the items: submenus are built by `append_to` and inherit
+            // the presentation of the menu that owns them.
+            let menu = menu.present_above_native(present_above_native);
             let menu = style_nya_popup_menu(menu, min_width, None, window, cx);
             items
                 .iter()
@@ -385,6 +422,7 @@ impl Render for NyaAppMenuEntry {
         let is_selected = self.is_selected(cx);
         let label = (self.menu.label)(cx);
         let badge = self.menu.badge.as_ref().and_then(|builder| builder(cx));
+        let present_above_native = self.bar.read(cx).present_above_native;
         let popup = is_selected.then(|| self.build_popup_menu(window, cx));
 
         div()
@@ -450,15 +488,24 @@ impl Render for NyaAppMenuEntry {
             })
             .on_hover(cx.listener(Self::handle_hover))
             .when_some(popup, |this, popup| {
-                this.child(
-                    deferred(
-                        anchored()
-                            .anchor(Anchor::TopLeft)
-                            .snap_to_window_with_margin(px(8.))
-                            .child(div().size_full().occlude().top_1().child(popup)),
-                    )
-                    .with_priority(MENU_POPUP_PRIORITY),
-                )
+                // Only the menu itself may join the overlay: the full-window
+                // layer around it is what catches presses outside the menu, and
+                // as an overlay region it would cover - and block - the whole
+                // page the menu is supposed to sit on.
+                let menu = if present_above_native {
+                    nya_region_overlay(popup).into_any_element()
+                } else {
+                    popup.into_any_element()
+                };
+                let layer = anchored()
+                    .anchor(Anchor::TopLeft)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(div().size_full().occlude().top_1().child(menu))
+                    .into_any_element();
+                // The overlay scope belongs inside the deferred layer: a
+                // submenu is deferred again from here, and a layer wrapped from
+                // outside would leave that draw in the window scene.
+                this.child(deferred(layer).with_priority(MENU_POPUP_PRIORITY))
             })
     }
 }
@@ -708,6 +755,49 @@ mod tests {
         cx.update(|window, cx| assert!(!crate::nya_popup_menu_is_active(window, cx)));
         second.update_in(cx, |entry, window, cx| entry.toggle(window, cx));
         assert_eq!(second_builds.get(), 2);
+    }
+
+    #[gpui::test]
+    fn a_cached_menu_follows_the_surface_it_moves_to(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (root, ref mut cx) = cx.add_window_view(move |window, cx| {
+            let original_focus = cx.focus_handle();
+            original_focus.focus(window, cx);
+            MenuBarFixture {
+                bar: NyaAppMenuBar::new([menu("file", Rc::new(Cell::new(0)), true)], cx),
+                original_focus,
+            }
+        });
+        let bar = root.read_with(cx, |root, _| root.bar.clone());
+        let first = bar.read_with(cx, |bar, _| bar.menus[0].clone());
+
+        first.update_in(cx, |entry, window, cx| entry.toggle(window, cx));
+        draw(cx);
+        cx.update(|window, cx| {
+            assert!(crate::nya_popup_menu_is_active(window, cx));
+            // Built while the workspace was still painted in the window scene.
+            assert!(crate::nya_popup_obscures_native_surface(window, cx));
+        });
+        let popup = first
+            .read_with(cx, |entry, _| entry.popup_menu.clone())
+            .expect("the open menu is cached on its entry");
+        assert!(!popup.read_with(cx, |popup, _| popup.presents_above_native()));
+
+        // A native child surface comes up while the menu is open. The bar moves
+        // the menu it already built, so the cached entity has to follow: a value
+        // sampled when it was first built would keep the page hidden forever.
+        bar.update_in(cx, |bar, _, cx| bar.set_present_above_native(true, cx));
+        draw(cx);
+        assert!(popup.read_with(cx, |popup, _| popup.presents_above_native()));
+        cx.update(|window, cx| {
+            assert!(crate::nya_popup_menu_is_active(window, cx));
+            assert!(!crate::nya_popup_obscures_native_surface(window, cx));
+        });
+
+        // With the last native surface gone the menu belongs to the window again.
+        bar.update_in(cx, |bar, _, cx| bar.set_present_above_native(false, cx));
+        draw(cx);
+        cx.update(|window, cx| assert!(crate::nya_popup_obscures_native_surface(window, cx)));
     }
 
     #[gpui::test]
