@@ -343,7 +343,7 @@ impl NyaTermApp {
                 .icon("icons/file-manager.svg")
                 .command(TitleMenuCommand::OpenFileManager),
             TitleMenuDefinition::action(t!("menu.assets"))
-                .icon("icons/resources.svg")
+                .icon(crate::features::assets::ASSETS_TAB_ICON)
                 .command(TitleMenuCommand::OpenAssets),
             TitleMenuDefinition::action(t!("monitoring.title"))
                 .icon("icons/resources.svg")
@@ -1213,6 +1213,37 @@ mod tests {
             });
             assert_eq!(has_update_command, expected);
         }
+    }
+
+    #[test]
+    fn title_file_menu_gives_assets_and_monitoring_distinct_icons() {
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = menu_app(&mut cx);
+        let (assets_icon, monitoring_icon) = cx.update_entity(&app, |app, cx| {
+            let items = app.title_menu_definitions(TitleMenu::File, cx);
+            let mut icon_for = |command: TitleMenuCommand| {
+                items
+                    .iter()
+                    .find(|item| item.kind == TitleMenuKind::Action(Some(command.clone())))
+                    .expect("file menu entry")
+                    .clone()
+                    .into_window_item(cx)
+                    .test_presentation()
+                    .1
+            };
+            (
+                icon_for(TitleMenuCommand::OpenAssets),
+                icon_for(TitleMenuCommand::OpenMonitoring),
+            )
+        });
+
+        assert_eq!(
+            assets_icon.as_deref(),
+            Some(crate::features::assets::ASSETS_TAB_ICON)
+        );
+        assert_eq!(monitoring_icon.as_deref(), Some("icons/resources.svg"));
+        assert_ne!(assets_icon, monitoring_icon);
     }
 
     #[test]
