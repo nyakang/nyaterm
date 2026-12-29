@@ -24,7 +24,7 @@ pub use protocol::{
     BrowserCommand, BrowserEvent, FrameError, MAX_FRAME_BYTES, MAX_VIEWPORT_EDGE, PROTOCOL_VERSION,
     PhysicalRect, read_frame, write_frame,
 };
-pub use supervisor::BrowserHelper;
+pub use supervisor::{BrowserHelper, DEFAULT_LIVE_BUDGET, MAX_LIVE_BUDGET};
 pub use viewport::{DEFAULT_HEARTBEAT, SurfaceState, SurfaceSync};
 
 /// The macOS version this process runs on, `0` elsewhere.

@@ -793,6 +793,13 @@ pub struct AppSettingsSummary {
     /// data keeps saving without opening.
     #[serde(default)]
     pub open_new_connection_after_save: bool,
+    /// How many embedded browser pages may stay live at the same time.
+    ///
+    /// A live page is a separate renderer process, so this is a memory budget:
+    /// beyond it the least recently used page is stopped and reloads when it is
+    /// shown again. Normalized by [`normalize_browser_max_live_tabs`].
+    #[serde(default = "default_browser_max_live_tabs")]
+    pub browser_max_live_tabs: u8,
     #[serde(default)]
     pub connection_type_layout: connection_type_layout::ConnectionTypeLayout,
     #[serde(default)]
@@ -925,6 +932,25 @@ pub struct KeywordHighlightImportRejection {
 
 // Grid line indices are signed 32-bit values. Leave room for the visible rows.
 pub const MAX_TERMINAL_SCROLLBACK_LINES: u32 = i32::MAX as u32 - u16::MAX as u32;
+
+/// Smallest allowed embedded-browser live-page budget.
+pub const MIN_BROWSER_MAX_LIVE_TABS: u8 = 1;
+/// Largest allowed embedded-browser live-page budget.
+///
+/// Each live page is its own renderer process (120–200 MB), so the ceiling is a
+/// memory guard rather than a product limit.
+pub const MAX_BROWSER_MAX_LIVE_TABS: u8 = 16;
+/// Default embedded-browser live-page budget.
+pub const DEFAULT_BROWSER_MAX_LIVE_TABS: u8 = 8;
+
+fn default_browser_max_live_tabs() -> u8 {
+    DEFAULT_BROWSER_MAX_LIVE_TABS
+}
+
+/// Keeps the browser page budget inside the range the supervisor accepts.
+pub fn normalize_browser_max_live_tabs(tabs: u8) -> u8 {
+    tabs.clamp(MIN_BROWSER_MAX_LIVE_TABS, MAX_BROWSER_MAX_LIVE_TABS)
+}
 
 pub fn normalize_terminal_scrollback_lines(lines: u32) -> u32 {
     match lines {
@@ -1113,6 +1139,7 @@ impl Default for AppSettingsSummary {
             quake_mode_hotkey: String::new(),
             confirm_on_close: true,
             open_new_connection_after_save: false,
+            browser_max_live_tabs: default_browser_max_live_tabs(),
             connection_type_layout: Default::default(),
             action_layouts: Default::default(),
             enable_screen_lock: false,
@@ -1334,6 +1361,37 @@ mod tests {
             assert!(loaded.interaction_disable_alternate_screen);
             assert_eq!(loaded.interaction_alternate_scroll, wheel);
         }
+    }
+
+    #[test]
+    fn browser_live_tabs_default_to_eight_and_are_clamped() {
+        use super::{
+            AppSettingsSummary, MAX_BROWSER_MAX_LIVE_TABS, MIN_BROWSER_MAX_LIVE_TABS,
+            normalize_browser_max_live_tabs,
+        };
+
+        assert_eq!(AppSettingsSummary::default().browser_max_live_tabs, 8);
+        // A summary serialized before the field existed must still load with the
+        // shipped default instead of failing.
+        let mut legacy = serde_json::to_value(AppSettingsSummary::default()).unwrap();
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("browser_max_live_tabs");
+        let settings: AppSettingsSummary = serde_json::from_value(legacy).unwrap();
+        assert_eq!(settings.browser_max_live_tabs, 8);
+
+        assert_eq!(
+            normalize_browser_max_live_tabs(0),
+            MIN_BROWSER_MAX_LIVE_TABS
+        );
+        assert_eq!(normalize_browser_max_live_tabs(1), 1);
+        assert_eq!(normalize_browser_max_live_tabs(8), 8);
+        assert_eq!(normalize_browser_max_live_tabs(16), 16);
+        assert_eq!(
+            normalize_browser_max_live_tabs(u8::MAX),
+            MAX_BROWSER_MAX_LIVE_TABS
+        );
     }
 
     #[test]

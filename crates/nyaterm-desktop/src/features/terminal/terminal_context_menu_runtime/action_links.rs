@@ -13,6 +13,20 @@ use super::helpers::{clamp_menu_position, terminal_ctx_item_with_icon};
 /// target and one hover surface, with slack for a different mono fallback.
 const MAC_SAMPLE_WIDTH: f32 = 144.;
 
+/// Pinned height of the menu header (match kind and value). A second-level
+/// panel is anchored by row count, so the header must not resize with its text.
+const MENU_HEADER_HEIGHT: f32 = 52.;
+
+/// Row height shared by the menu items, so a submenu can be anchored to the row
+/// that opened it without measuring anything at paint time.
+const MENU_ROW_HEIGHT: f32 = 28.;
+
+/// Width of a second-level panel: wide enough for `Host scan 192.168.255.0/24`.
+const SUBMENU_WIDTH: f32 = 250.;
+
+/// Menu padding above the first row.
+const MENU_PADDING: f32 = 4.;
+
 /// Split a MAC format sample into hex runs and separator runs so the
 /// separators can be highlighted. Samples are pure ASCII, so byte offsets are
 /// always char boundaries.
@@ -54,6 +68,8 @@ impl NyaTermApp {
         // MAC rows fit the shared menu width: the long sample sits on the left
         // and only a single `aa` chip sits on the right.
         let menu_width = 260.;
+        // The second level of a grouped menu, painted beside the menu itself.
+        let mut submenu: Option<gpui::AnyElement> = None;
         let (viewport_w, viewport_h) = self.shell.viewport_size();
         let (menu_x, menu_y) = clamp_menu_position(
             f32::from(menu.x),
@@ -71,8 +87,12 @@ impl NyaTermApp {
             .flex_col()
             .child(
                 div()
+                    .id(SharedString::from("action-link-menu-header"))
+                    .h(px(MENU_HEADER_HEIGHT))
+                    .flex()
+                    .flex_col()
+                    .justify_center()
                     .px_3()
-                    .py_2()
                     .border_b_1()
                     .border_color(rgb(palette.border))
                     .child(
@@ -211,7 +231,60 @@ impl NyaTermApp {
                 );
             }
         } else {
+            // A bare address carries both groups, and folding them into second
+            // levels is what keeps the menu short. A `host:port` menu has no
+            // network tools, so its single connection row stays a plain row.
+            let network_tools = menu
+                .actions
+                .iter()
+                .filter(|action| action.id.starts_with("net-"))
+                .collect::<Vec<_>>();
+            let connections = menu
+                .actions
+                .iter()
+                .filter(|action| action.id.starts_with("conn-"))
+                .collect::<Vec<_>>();
+            let grouped = !network_tools.is_empty();
+            let expanded = self.terminal.menus.action_link_submenu.clone();
+            if grouped {
+                for (group, title, icon) in [
+                    (
+                        "network",
+                        rust_i18n::t!("terminal.actionLinkNetworkTools").to_string(),
+                        "icons/network.svg",
+                    ),
+                    (
+                        "connections",
+                        rust_i18n::t!("terminal.actionLinkConnections").to_string(),
+                        "icons/conn/connect.svg",
+                    ),
+                ] {
+                    let group_key = group.to_string();
+                    let is_open = expanded.as_deref() == Some(group);
+                    let row = terminal_ctx_item_with_icon(
+                        palette,
+                        format!("action-link-menu-group-{group}"),
+                        title,
+                        Some(nyaterm_ui::icons::IconDef::mono(icon, palette.text_muted)),
+                        // The chevron marks a row that opens a second level
+                        // instead of running anything itself.
+                        Some("›".to_string()),
+                        cx.listener(move |this, _, _, cx| {
+                            this.toggle_action_link_submenu(&group_key, cx);
+                        }),
+                    );
+                    // The open group stays tinted, so the second level it owns
+                    // is attributable to its row.
+                    let row = div()
+                        .when(is_open, |row| row.bg(rgb(palette.hover)))
+                        .child(row);
+                    items = items.child(row);
+                }
+            }
             for action in &menu.actions {
+                if grouped && (action.id.starts_with("net-") || action.id.starts_with("conn-")) {
+                    continue;
+                }
                 let target = action.target.clone();
                 let command_preview = match &target {
                     ActionLinkTarget::ExecuteCommand(command) => Some(command.clone()),
@@ -228,10 +301,13 @@ impl NyaTermApp {
                     format!("action-link-menu-{}", action.id),
                     label,
                     Some(nyaterm_ui::icons::IconDef::mono(
-                        if matches!(target, ActionLinkTarget::OpenUrl(_)) {
-                            "icons/conn/connect.svg"
-                        } else {
-                            "icons/fe/forward.svg"
+                        match &target {
+                            ActionLinkTarget::OpenUrl(_) => "icons/conn/connect.svg",
+                            ActionLinkTarget::OpenConnection { kind, .. } => {
+                                crate::action_links::connection_action_icon(*kind)
+                            }
+                            ActionLinkTarget::OpenNetworkTool { .. } => "icons/network.svg",
+                            _ => "icons/fe/forward.svg",
                         },
                         palette.text_muted,
                     )),
@@ -256,6 +332,74 @@ impl NyaTermApp {
                     })
                 });
                 items = items.child(row);
+            }
+
+            // The second level sits beside the row that opened it, so it is a
+            // sibling of the menu rather than a child: the scrolling list would
+            // clip anything painted past its own edge.
+            let submenu_entries = match expanded.as_deref() {
+                Some("network") if grouped => Some((0., &network_tools)),
+                Some("connections") if grouped => Some((1., &connections)),
+                _ => None,
+            };
+            if let Some((row_index, entries)) = submenu_entries
+                && !entries.is_empty()
+            {
+                let height = MENU_PADDING + entries.len() as f32 * MENU_ROW_HEIGHT + MENU_PADDING;
+                let top =
+                    (menu_y + MENU_PADDING + MENU_HEADER_HEIGHT + row_index * MENU_ROW_HEIGHT)
+                        .min(viewport_h - height - 8.)
+                        .max(8.);
+                let left = if menu_x + menu_width + MENU_PADDING + SUBMENU_WIDTH > viewport_w - 8. {
+                    (menu_x - SUBMENU_WIDTH - MENU_PADDING).max(8.)
+                } else {
+                    menu_x + menu_width + MENU_PADDING
+                };
+                let origin = menu.clone();
+                let mut panel = div()
+                    .id(SharedString::from("action-link-submenu"))
+                    .debug_selector(|| "action-link-submenu".into())
+                    .absolute()
+                    .top(px(top))
+                    .left(px(left))
+                    .w(px(SUBMENU_WIDTH))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .bg(self.shell_surface_color(palette.surface))
+                    .shadow_lg()
+                    .py_1()
+                    .flex()
+                    .flex_col()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                    .on_click(|_, _, cx| cx.stop_propagation());
+                for action in entries {
+                    let target = action.target.clone();
+                    let origin = origin.clone();
+                    let icon = match &target {
+                        ActionLinkTarget::OpenConnection { kind, .. } => {
+                            crate::action_links::connection_action_icon(*kind)
+                        }
+                        _ => "icons/network.svg",
+                    };
+                    panel = panel.child(terminal_ctx_item_with_icon(
+                        palette,
+                        format!("action-link-menu-{}", action.id),
+                        action.label.clone(),
+                        Some(nyaterm_ui::icons::IconDef::mono(icon, palette.text_muted)),
+                        None,
+                        cx.listener(move |this, _, window, cx| {
+                            this.execute_action_link_menu_action(
+                                &origin,
+                                target.clone(),
+                                window,
+                                cx,
+                            );
+                        }),
+                    ));
+                }
+                submenu = Some(panel.into_any_element());
             }
         }
         div()
@@ -295,6 +439,7 @@ impl NyaTermApp {
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(items),
             )
+            .children(submenu)
             .into_any_element()
     }
 }

@@ -217,11 +217,23 @@ pub struct PingState {
     /// Start of the current sweep, so the elapsed clock keeps moving while the
     /// run is still in flight instead of jumping to its value at the end.
     started_at: Option<Instant>,
+    /// A target pushed in by another part of the app: (generation, text). The
+    /// window applies the newest generation once.
+    pub target_request: Option<(u64, String)>,
+    target_request_seq: u64,
 }
 
 impl PingState {
     pub fn is_open(&self) -> bool {
         self.window.is_open()
+    }
+
+    /// Fill the sweep's target draft with an address or network chosen
+    /// elsewhere in the app. The sweep itself is started by the caller, so the
+    /// window shows exactly the targets the runner got.
+    pub fn request_target(&mut self, target: &str) {
+        self.target_request_seq = self.target_request_seq.wrapping_add(1);
+        self.target_request = Some((self.target_request_seq, target.to_string()));
     }
     pub fn is_open_or_pending(&self) -> bool {
         self.window.is_open_or_pending()
@@ -494,9 +506,15 @@ impl HostScanState {
 
     /// Fill this tool's target draft with a host chosen elsewhere in the app.
     pub fn request_target(&mut self, ip: &str) {
+        self.request_targets(&[ip.to_string()]);
+    }
+
+    /// Fill this tool's target draft with a whole list of hosts, as another
+    /// tool would after expanding a network.
+    pub fn request_targets(&mut self, targets: &[String]) {
         self.target_request_seq = self.target_request_seq.wrapping_add(1);
-        self.target_request = Some((self.target_request_seq, ip.to_string()));
-        self.targets = vec![ip.to_string()];
+        self.target_request = Some((self.target_request_seq, targets.join("\n")));
+        self.targets = targets.to_vec();
     }
 
     /// Advance the elapsed clock while the standard scan runs.

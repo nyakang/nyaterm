@@ -205,6 +205,18 @@ impl SettingsPanel {
                             cx,
                         ))
                         .child(settings_search_item(
+                            "settings.browserLiveTabs",
+                            settings_preference_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.browserLiveTabs"),
+                                Some(SharedString::from(t!("settings.browserLiveTabsDesc"))),
+                                self.existing_number_input_box("settings.number.browser-live-tabs"),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
                             "settings.connectionTypes",
                             self.connection_types_preference_row(cx),
                             cx,
