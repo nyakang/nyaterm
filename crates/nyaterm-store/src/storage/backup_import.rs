@@ -337,13 +337,15 @@ fn group_paths(groups: &[Group]) -> HashMap<String, Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::path::Path;
+
+    use super::prepare_backup_import;
     use crate::ConnectionStore;
     use nyaterm_core::test_support::TestTempDir;
     use nyaterm_core::{
         ConnectionAuth, ConnectionNetwork, ConnectionPostLogin, ConnectionType,
         CredentialAuthSource, Group, OtpEntry, PostLoginCandidate, PostLoginSend, PostLoginStep,
-        ProxyConfig, ProxyGroup, SavedCredential, SavedPassword,
+        ProxyConfig, ProxyGroup, SavedConnection, SavedCredential, SavedPassword, SessionsConfig,
     };
 
     const PASSWORD: &str = "backup-fixture-password";

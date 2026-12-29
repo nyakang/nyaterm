@@ -194,7 +194,9 @@ class CargoCacheWorkflowTests(unittest.TestCase):
         self.assertIn("refs/heads/migration/standalone-gpui", by_name["Restore Cargo cache"])
 
     def test_workspace_build_jobs_enable_sccache_and_report_even_on_failure(self):
-        for name in ("rust", "rust-tests", "native-package", "release"):
+        # Release delegates compilation to the native-package and focal
+        # reusable workflows, which each configure and report their own cache.
+        for name in ("rust", "rust-tests", "native-package"):
             with self.subTest(workflow=name):
                 workflow = (ROOT / f".github/workflows/{name}.yml").read_text()
                 self.assertIn("sccache: 'true'", workflow)
