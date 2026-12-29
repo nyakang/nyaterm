@@ -140,6 +140,21 @@ impl NyaTermApp {
         };
         bar.update(cx, |bar, cx| bar.set_present_above_native(present, cx));
     }
+
+    /// Whether GPUI overlays reach the surface above native child windows.
+    ///
+    /// The title menu bar already tracks exactly the overlay scope: it is only
+    /// marked "above native" after the scope came up, and it is cleared when the
+    /// scope is dropped or failed. Dialogs ride the same scope, so a native
+    /// surface only has to step aside for an overlay when this is false.
+    pub(in crate::features) fn overlays_present_above_native(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.shell
+            .title_menu_bar()
+            .is_some_and(|bar| bar.read(cx).presents_above_native())
+    }
 }
 
 #[cfg(test)]
