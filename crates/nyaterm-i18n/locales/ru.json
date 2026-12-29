@@ -1848,7 +1848,6 @@
     "browserAllowInvalidCertificates": "Принимать недоверенные сертификаты",
     "savingConnection": "Сохранение подключения…",
     "savingDefaultSessionSettings": "Сохранение настроек сеанса по умолчанию…",
-    "sectionModifiedTooltip": "Изменено",
     "rdpDisplayRendering": "Экран и рендеринг",
     "rdpVisualEffects": "Визуальные эффекты",
     "rdpVisualEffectsDesc": "Баланс между качеством изображения и трафиком.",

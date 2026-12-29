@@ -1848,7 +1848,6 @@
     "browserAllowInvalidCertificates": "信任不受信任的证书",
     "savingConnection": "正在保存连接…",
     "savingDefaultSessionSettings": "正在保存默认会话设置…",
-    "sectionModifiedTooltip": "已自定义",
     "rdpDisplayRendering": "显示与渲染",
     "rdpVisualEffects": "视觉效果",
     "rdpVisualEffectsDesc": "按网络状况权衡远程画面效果与带宽占用。",
