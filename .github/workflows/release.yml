@@ -271,7 +271,7 @@ jobs:
             git merge-base --is-ancestor "$EXPECTED" "$SOURCE_SHA"
           fi
       - name: Verify build configuration
-        if: inputs.source_run_id == ''
+        if: (inputs.source_run_id || '') == ''
         shell: bash
         env:
           NYATERM_GITHUB_GIST_CLIENT_ID: ${{ vars.NYATERM_GITHUB_GIST_CLIENT_ID }}
@@ -298,7 +298,7 @@ jobs:
     needs: preflight
     if: >-
       always() && needs.preflight.result == 'success' &&
-      (inputs.source_run_id == '' || needs.preflight.outputs.native != '')
+      ((inputs.source_run_id || '') == '' || needs.preflight.outputs.native != '')
     uses: ./.github/workflows/native-package.yml
     with:
       labels: ${{ needs.preflight.outputs.native }}
@@ -315,7 +315,7 @@ jobs:
     needs: preflight
     if: >-
       always() && needs.preflight.result == 'success' &&
-      (inputs.source_run_id == '' || needs.preflight.outputs.focal != '')
+      ((inputs.source_run_id || '') == '' || needs.preflight.outputs.focal != '')
     uses: ./.github/workflows/linux-focal.yml
     with:
       arches: ${{ needs.preflight.outputs.focal }}
@@ -329,7 +329,7 @@ jobs:
       always() &&
       needs.preflight.result == 'success' &&
       (needs.preflight.outputs.publish == 'true' || inputs.verify_release == true) &&
-      ((inputs.source_run_id == '' &&
+      (((inputs.source_run_id || '') == '' &&
         needs.package.result == 'success' && needs.focal.result == 'success') ||
       (inputs.source_run_id != '' &&
       ((needs.preflight.outputs.native == '' && needs.package.result == 'skipped') ||
@@ -363,14 +363,14 @@ jobs:
       - name: Install signature verification tool
         run: sudo apt-get update && sudo apt-get install -y minisign
       - name: Download package artifacts
-        if: inputs.source_run_id == ''
+        if: (inputs.source_run_id || '') == ''
         uses: actions/download-artifact@v4
         with:
           pattern: NyaTerm-*
           path: dist-release
           merge-multiple: true
       - name: Download package provenance
-        if: inputs.source_run_id == ''
+        if: (inputs.source_run_id || '') == ''
         uses: actions/download-artifact@v4
         with:
           pattern: provenance-*
