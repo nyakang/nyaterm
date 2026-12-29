@@ -106,7 +106,7 @@ pub(crate) fn window_options(options: WindowOptions, cx: &mut App) -> WindowOpti
         };
     }
     #[cfg(windows)]
-    cx.defer(windows::apply_pending);
+    windows::schedule_apply_pending(cx);
     #[cfg(target_os = "macos")]
     let _ = cx;
     options

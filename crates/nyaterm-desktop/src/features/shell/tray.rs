@@ -294,15 +294,18 @@ impl NyaTermApp {
     pub(crate) fn handle_tray_action(
         &mut self,
         action: TrayAction,
+        already_revealed: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // A native menu can outlive the state it described. Enforce the lock again here.
         if self.security.screen_locked() && action.requires_unlock() {
-            show_window(window, cx);
+            if !already_revealed {
+                show_window(window, cx);
+            }
             return;
         }
-        if action.shows_window() {
+        if action.shows_window() && !already_revealed {
             show_window(window, cx);
         }
         match action {
@@ -360,15 +363,12 @@ impl NyaTermApp {
         }
         #[cfg(windows)]
         {
-            if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window)
-                && let raw_window_handle::RawWindowHandle::Win32(handle) = handle.as_raw()
-            {
-                unsafe {
-                    windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
-                        handle.hwnd.get() as _,
-                        windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE,
-                    );
-                }
+            if let Some(hwnd) = win32_window_hwnd(window) {
+                let window_handle = window.window_handle();
+                cx.spawn(async move |_, cx| {
+                    hide_native_window_when_live(window_handle, hwnd, cx);
+                })
+                .detach();
                 return true;
             }
         }
@@ -433,16 +433,68 @@ pub(crate) fn show_window(window: &mut Window, cx: &mut gpui::App) {
     crate::platform::linux::restore_from_tray(window);
 
     #[cfg(windows)]
-    if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window)
-        && let raw_window_handle::RawWindowHandle::Win32(handle) = handle.as_raw()
-    {
-        unsafe { show_native_window(handle.hwnd.get() as _) };
-        // Native activation must finish before a tray action opens a dialog.
-        // GPUI's queued activation could otherwise run after the dialog opens.
+    if let Some(hwnd) = win32_window_hwnd(window) {
+        let window_handle = window.window_handle();
+        // Never invoke ShowWindow/SetFocus while App is mutably borrowed: Win32
+        // synchronously dispatches WM_SHOWWINDOW, WM_ACTIVATE, WM_SIZE and
+        // WM_MOVE into GPUI's window procedure, which needs a mutable App
+        // borrow to present frames and synchronize bounds.
+        cx.spawn(async move |cx| {
+            reveal_native_window_when_permitted(window_handle, hwnd, cx);
+        })
+        .detach();
         return;
     }
     cx.activate(true);
     window.activate_window();
+}
+
+#[cfg(windows)]
+pub(crate) fn win32_window_hwnd(window: &Window) -> Option<isize> {
+    let handle = raw_window_handle::HasWindowHandle::window_handle(window).ok()?;
+    match handle.as_raw() {
+        raw_window_handle::RawWindowHandle::Win32(raw) => Some(raw.hwnd.get()),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn reveal_native_window_when_permitted(
+    window_handle: gpui::AnyWindowHandle,
+    hwnd: isize,
+    cx: &gpui::AsyncApp,
+) -> bool {
+    // Check live registration and privacy-lock concealment in a short read
+    // borrow, then drop it before Win32 messages can re-enter GPUI.
+    let should_reveal = cx
+        .try_read(|cx| {
+            !crate::app_shell::PrivacyLockWindowGlobal::conceals(cx, window_handle)
+                && cx.windows().contains(&window_handle)
+        })
+        .unwrap_or(false);
+    if should_reveal {
+        unsafe { show_native_window(hwnd as _) };
+    }
+    should_reveal
+}
+
+#[cfg(windows)]
+fn hide_native_window_when_live(
+    window_handle: gpui::AnyWindowHandle,
+    hwnd: isize,
+    cx: &gpui::AsyncApp,
+) {
+    let is_live = cx
+        .try_read(|cx| cx.windows().contains(&window_handle))
+        .unwrap_or(false);
+    if is_live {
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
+                hwnd as _,
+                windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE,
+            );
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -710,5 +762,104 @@ mod tests {
         assert!(!sync[0].as_menuitem().expect("status row").is_enabled());
         assert!(!sync[2].as_menuitem().expect("push").is_enabled());
         assert!(!sync[3].as_menuitem().expect("pull").is_enabled());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reveal_native_window_refuses_active_app_borrow_closed_windows_and_privacy_lock() {
+        use super::reveal_native_window_when_permitted;
+        use crate::app_shell::PrivacyLockWindowGlobal;
+        use gpui::{IntoElement, Render, Window, div, px, size};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, IsWindowVisible, SW_HIDE, ShowWindow,
+            WS_OVERLAPPEDWINDOW,
+        };
+
+        struct EmptyView;
+        impl Render for EmptyView {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        struct NativeWindow(windows_sys::Win32::Foundation::HWND);
+        impl Drop for NativeWindow {
+            fn drop(&mut self) {
+                unsafe { DestroyWindow(self.0) };
+            }
+        }
+
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let gpui_window: gpui::AnyWindowHandle = cx
+            .open_window(size(px(320.), px(240.)), |_, _| EmptyView)
+            .into();
+        let async_cx = cx.to_async();
+
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let native = NativeWindow(unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                320,
+                240,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        });
+        assert!(!native.0.is_null(), "create hidden native test window");
+        let hwnd = native.0 as isize;
+        assert_eq!(unsafe { IsWindowVisible(native.0) }, 0);
+
+        // Must refuse to call Win32 ShowWindow while App holds an active mutable borrow.
+        cx.update(|_| {
+            assert!(!reveal_native_window_when_permitted(
+                gpui_window,
+                hwnd,
+                &async_cx,
+            ));
+        });
+        assert_eq!(unsafe { IsWindowVisible(native.0) }, 0);
+
+        // Must refuse to reveal a window concealed by the privacy lock.
+        cx.update(|cx| {
+            cx.set_global(PrivacyLockWindowGlobal::for_test(None));
+        });
+        assert!(!reveal_native_window_when_permitted(
+            gpui_window,
+            hwnd,
+            &async_cx,
+        ));
+        assert_eq!(unsafe { IsWindowVisible(native.0) }, 0);
+
+        // Once unlocked and outside any App borrow, the native window is revealed.
+        cx.update(|cx| {
+            cx.remove_global::<PrivacyLockWindowGlobal>();
+        });
+        assert!(reveal_native_window_when_permitted(
+            gpui_window,
+            hwnd,
+            &async_cx,
+        ));
+        assert_ne!(unsafe { IsWindowVisible(native.0) }, 0);
+
+        // Closed GPUI windows must never reveal a stale native HWND.
+        unsafe {
+            ShowWindow(native.0, SW_HIDE);
+        }
+        let _ = gpui_window.update(&mut cx, |_, window, _| window.remove_window());
+        cx.run_until_parked();
+        assert!(!reveal_native_window_when_permitted(
+            gpui_window,
+            hwnd,
+            &async_cx,
+        ));
+        assert_eq!(unsafe { IsWindowVisible(native.0) }, 0);
     }
 }
