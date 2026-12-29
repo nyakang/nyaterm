@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton,
-    SharedString, div, prelude::*, px, rgb, rgba,
+    SharedString, div, prelude::*, px, rgb, rgba, svg,
 };
 use nyaterm_terminal::{TerminalScreen, TerminalSnapshot};
-use nyaterm_ui::{NyaContextMenu, NyaCopy, NyaIconButton, NyaPaste, NyaSelectAll};
+use nyaterm_ui::{NyaContextMenu, NyaCopy, NyaPaste, NyaSelectAll, NyaTooltip};
 
 use crate::features::NyaTermApp;
 use crate::features::terminal::terminal_runtime::TerminalMouseReportRequest;
@@ -798,6 +798,46 @@ impl NyaTermApp {
                 || self.settings.summary().interaction_mouse_events_require_alt);
         let context_menu_app = cx.entity().downgrade();
         let context_menu_session_id = session_id.clone();
+        let is_adb_shell = matches!(
+            self.session
+                .metadata(&output_session_id)
+                .map(|metadata| &metadata.launch_config),
+            Some(SessionLaunchConfig::AdbShell(_))
+        );
+        let (command_note_count, alternate_screen) = self
+            .terminal
+            .view
+            .views
+            .get(&session_id)
+            .map(|view| {
+                (
+                    view.command_blocks.note_count(),
+                    view.protocol_state.alternate_screen,
+                )
+            })
+            .unwrap_or((0, false));
+        let mut command_notes_overlay_top = 6.0_f32;
+        if local_mode_active {
+            command_notes_overlay_top += 28.0;
+        }
+        if show_sync_action_overlay {
+            command_notes_overlay_top += 28.0;
+        }
+        if is_adb_shell {
+            command_notes_overlay_top += 36.0;
+        }
+        let show_command_notes_panel = is_active
+            && !session_id.is_empty()
+            && show_command_blocks
+            && !alternate_screen
+            && self.terminal.command_notes_panel.open;
+        let show_command_notes_trigger = is_active
+            && !session_id.is_empty()
+            && show_command_blocks
+            && !alternate_screen
+            && !self.terminal.search.open
+            && !show_command_notes_panel
+            && command_note_count > 0;
 
         // Menus and terminal chrome inherit the UI typography. Terminal text
         // surfaces set their own font so it cannot leak into popup labels.
@@ -1410,34 +1450,61 @@ impl NyaTermApp {
                     .when(is_active && self.terminal.search.open, |this| {
                         this.child(self.terminal_search_bar(cx))
                     })
-                    .when(
-                        is_active
-                            && !session_id.is_empty()
-                            && show_command_blocks
-                            && !self.terminal.search.open,
-                        |this| {
-                            this.child(
-                                div()
-                                    .absolute()
-                                    .top(px(4.))
-                                    .right(px(28.))
-                                    .child(
-                                        NyaIconButton::new(
-                                            "terminal-command-notes-panel",
-                                            "icons/notes.svg",
-                                        )
-                                        .size(px(22.))
-                                        .icon_size(px(13.))
-                                        .tooltip(
-                                            t!("terminalCommandNotes.open").to_string(),
-                                        )
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.toggle_terminal_command_notes_panel(window, cx);
-                                        })),
-                                    ),
-                            )
-                        }
-                    ),
+                    .when(show_command_notes_panel, |this| {
+                        this.child(self.terminal_command_notes_overlay(
+                            command_notes_overlay_top,
+                            cx,
+                        ))
+                    })
+                    .when(show_command_notes_trigger, |this| {
+                        let tooltip = t!("terminalCommandNotes.open").to_string();
+                        this.child(
+                            div()
+                                .id("terminal-command-notes-trigger")
+                                .debug_selector(|| "terminal-command-notes-trigger".into())
+                                .absolute()
+                                .top(px(command_notes_overlay_top))
+                                .right(px(22.))
+                                .h(px(22.))
+                                .px_2()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(rgba((palette.border << 8) | 0xc8))
+                                .bg(rgba((palette.surface << 8) | 0xe6))
+                                .shadow_sm()
+                                .occlude()
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(palette.text_muted))
+                                .hover(|style| {
+                                    style
+                                        .bg(rgb(palette.hover))
+                                        .border_color(rgb(palette.primary))
+                                        .text_color(rgb(palette.text))
+                                })
+                                .tooltip(move |window, cx| {
+                                    NyaTooltip::new(tooltip.clone()).build(window, cx)
+                                })
+                                .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                                .on_scroll(|_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.toggle_terminal_command_notes_panel(window, cx);
+                                }))
+                                .child(
+                                    svg()
+                                        .size(px(12.))
+                                        .flex_none()
+                                        .path("icons/notes.svg")
+                                        .text_color(rgb(palette.primary)),
+                                )
+                                .child(command_note_count.to_string()),
+                        )
+                    }),
             );
         let element_construction_duration = element_stage_started_at.elapsed();
         let total_duration = render_started_at.elapsed();
