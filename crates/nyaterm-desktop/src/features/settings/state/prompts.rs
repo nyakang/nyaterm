@@ -163,6 +163,7 @@ impl SettingsFeatureState {
         self.prompts.validation_error = None;
         Some(state.kind)
     }
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(in crate::features) fn set_pending_portable_import_path(&mut self, path: PathBuf) {
         self.prompts.pending_portable_import = Some(path);
     }

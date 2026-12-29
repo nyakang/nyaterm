@@ -597,29 +597,6 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    /// A `.nya` backup replaces the whole profile instead of merging sessions,
-    /// so it hands off to the existing snapshot restore flow. Picking the tile
-    /// only selects it; this explicit action closes the wizard and raises the
-    /// restore prompt on the main window.
-    pub(in crate::features) fn import_wizard_start_backup_restore(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.discard_import_wizard(cx);
-        window.remove_window();
-        if let Some(main) = self.shell.main_window() {
-            let app = cx.entity();
-            cx.defer(move |cx| {
-                let _ = main.update(cx, |_, window, cx| {
-                    app.update(cx, |app, cx| {
-                        app.prompt_encrypted_portable_snapshot_import(window, cx);
-                    });
-                });
-            });
-        }
-    }
-
     pub(in crate::features) fn import_wizard_clear_slot(
         &mut self,
         slot: crate::features::connections::state::import_wizard::WizardSlot,
