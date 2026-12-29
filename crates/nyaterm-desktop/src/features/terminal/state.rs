@@ -72,8 +72,9 @@ pub(in crate::features) struct TerminalCommandNotesPanelState {
     pub(in crate::features) query: String,
     pub(in crate::features) selected_id: Option<nyaterm_terminal::command_blocks::CommandBlockId>,
     pub(in crate::features) projection_fingerprint: u64,
-    pub(in crate::features) projection: Vec<CommandNotePanelEntry>,
+    pub(in crate::features) projection: Arc<[CommandNotePanelEntry]>,
     pub(in crate::features) scroll: UniformListScrollHandle,
+    pub(in crate::features) focus: Option<FocusHandle>,
 }
 
 impl Default for TerminalCommandNotesPanelState {
@@ -84,8 +85,9 @@ impl Default for TerminalCommandNotesPanelState {
             query: String::new(),
             selected_id: None,
             projection_fingerprint: 0,
-            projection: Vec::new(),
+            projection: Arc::from([]),
             scroll: UniformListScrollHandle::new(),
+            focus: None,
         }
     }
 }
@@ -492,7 +494,6 @@ pub(super) struct TerminalPaintCacheState {
 pub(in crate::features) struct TerminalOverlayVisibility {
     pub paste_review: bool,
     pub actions: bool,
-    pub command_notes_panel: bool,
     pub action_link_menu: bool,
     pub action_link_tooltip: bool,
 }
@@ -707,6 +708,13 @@ impl TerminalFeatureState {
         self.note_navigation.session_id.is_some()
     }
 
+    pub(in crate::features) fn session_command_note_count(&self, session_id: &str) -> usize {
+        self.view
+            .views
+            .get(session_id)
+            .map_or(0, |view| view.command_blocks.note_count())
+    }
+
     pub(in crate::features) fn input_focus_is_active(&self) -> bool {
         self.input.focus_active
     }
@@ -721,7 +729,6 @@ impl TerminalFeatureState {
         TerminalOverlayVisibility {
             paste_review: self.paste.editor.is_some(),
             actions: self.menus.actions_open,
-            command_notes_panel: self.command_notes_panel.open,
             action_link_menu: self.menus.action_link_menu.is_some(),
             action_link_tooltip: self.menus.action_link_tooltip.is_some(),
         }

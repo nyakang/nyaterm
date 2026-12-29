@@ -93,16 +93,92 @@ impl NyaTermApp {
             self.close_terminal_command_notes_panel(window, cx);
             return;
         }
+        if !self.settings.summary().terminal_show_command_blocks {
+            return;
+        }
         let Some(session_id) = self.session.active_id_owned() else {
             self.shell
                 .set_status(t!("terminalCtx.noCommandNotes").to_string());
             return;
         };
+        let (alternate_screen, selected_block, note_count) = self
+            .terminal
+            .view
+            .views
+            .get(&session_id)
+            .map(|view| {
+                (
+                    view.protocol_state.alternate_screen,
+                    view.command_blocks.selected,
+                    view.command_blocks.note_count(),
+                )
+            })
+            .unwrap_or((false, None, 0));
+        if alternate_screen {
+            return;
+        }
+        if self.terminal.search.open {
+            self.reset_terminal_search_state_only(&session_id);
+        }
         self.terminal.command_notes_panel.open = true;
         self.terminal.command_notes_panel.session_id = Some(session_id);
+        self.terminal.command_notes_panel.query.clear();
         self.terminal.command_notes_panel.selected_id = None;
         self.terminal.command_notes_panel.projection_fingerprint = 0;
+        self.forget_text_inputs("terminal.command-notes.");
+        let entries = self.terminal_command_notes_panel_entries();
+        self.terminal.command_notes_panel.selected_id = selected_block
+            .filter(|id| entries.iter().any(|entry| entry.anchor.id == *id))
+            .or_else(|| entries.first().map(|entry| entry.anchor.id));
+        if note_count > 0 {
+            let search = self.text_input(
+                "terminal.command-notes.search",
+                "",
+                TextInputSetup::placeholder(t!("terminalCommandNotes.searchPlaceholder")),
+                cx,
+            );
+            window.defer(cx, move |window, cx| {
+                search.update(cx, |field, cx| field.focus_with_cursor_at_end(window, cx));
+            });
+        } else {
+            let focus = self
+                .terminal
+                .command_notes_panel
+                .focus
+                .get_or_insert_with(|| cx.focus_handle())
+                .clone();
+            window.focus(&focus, cx);
+        }
         cx.notify();
+    }
+
+    fn reset_terminal_command_notes_panel_state(&mut self) {
+        self.terminal.command_notes_panel.open = false;
+        self.terminal.command_notes_panel.session_id = None;
+        self.terminal.command_notes_panel.selected_id = None;
+        self.terminal.command_notes_panel.query.clear();
+        self.terminal.command_notes_panel.projection_fingerprint = 0;
+        self.terminal.command_notes_panel.projection = Arc::from([]);
+        self.forget_text_inputs("terminal.command-notes.");
+    }
+
+    fn reset_terminal_search_state_only(&mut self, session_id: &str) {
+        self.terminal
+            .view
+            .frame_pipeline
+            .cancel_find_search(session_id.to_owned());
+        if let Some(view) = self.terminal.view.views.get_mut(session_id) {
+            view.pending_search_key = None;
+            view.pending_search_at = None;
+            view.pending_search_visible = None;
+        }
+        self.terminal.search.open = false;
+        self.terminal.search.mode = TerminalSearchMode::Buffer;
+        self.terminal.search.note_pattern = Ok(None);
+        self.terminal.search.scope = None;
+        self.terminal.search.active_index = 0;
+        self.forget_text_inputs("terminal.search.");
+        self.terminal.search.refresh_task = None;
     }
 
     pub(in crate::features) fn close_terminal_command_notes_panel(
@@ -110,8 +186,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.terminal.command_notes_panel.open = false;
-        self.terminal.command_notes_panel.selected_id = None;
+        self.reset_terminal_command_notes_panel_state();
         window.focus(&self.terminal.input.focus, cx);
         cx.notify();
     }
@@ -123,8 +198,10 @@ impl NyaTermApp {
     ) {
         if self.terminal.command_notes_panel.query != query {
             self.terminal.command_notes_panel.query = query;
-            self.terminal.command_notes_panel.selected_id = None;
             self.terminal.command_notes_panel.projection_fingerprint = 0;
+            let entries = self.terminal_command_notes_panel_entries();
+            self.terminal.command_notes_panel.selected_id =
+                entries.first().map(|entry| entry.anchor.id);
             cx.notify();
         }
     }
@@ -139,10 +216,10 @@ impl NyaTermApp {
 
     pub(in crate::features) fn terminal_command_notes_panel_entries(
         &mut self,
-    ) -> &[CommandNotePanelEntry] {
+    ) -> Arc<[CommandNotePanelEntry]> {
         let Some(session_id) = self.session.active_id_owned() else {
-            self.terminal.command_notes_panel.projection.clear();
-            return &self.terminal.command_notes_panel.projection;
+            self.terminal.command_notes_panel.projection = Arc::from([]);
+            return Arc::clone(&self.terminal.command_notes_panel.projection);
         };
         let query = self
             .terminal
@@ -157,10 +234,9 @@ impl NyaTermApp {
             .get(&session_id)
             .map(|view| {
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                use std::hash::{Hash, Hasher};
                 session_id.hash(&mut hasher);
                 view.command_blocks
-                    .note_anchor_fingerprint()
+                    .note_panel_fingerprint()
                     .hash(&mut hasher);
                 query.hash(&mut hasher);
                 let fingerprint = hasher.finish();
@@ -174,26 +250,33 @@ impl NyaTermApp {
                             .note_anchors()
                             .into_iter()
                             .filter_map(|anchor| {
-                                if !query.is_empty() && !anchor.note.to_lowercase().contains(&query)
-                                {
-                                    return None;
-                                }
                                 let details = view.command_blocks.note_details(anchor.id).cloned().or_else(|| {
                                     view.frame_snapshot.as_ref().and_then(|snapshot| {
                                         let block = snapshot
                                             .command_blocks
-                                            .iter()
-                                            .find(|block| block.id == anchor.id)?;
+                                            .binary_search_by_key(&anchor.id, |block| block.id)
+                                            .ok()
+                                            .map(|index| &snapshot.command_blocks[index])?;
                                         Some(crate::models::terminal::command_blocks::CommandNoteDetails {
-                                            command_preview: snapshot
-                                                .row(block.rows.start)
-                                                .map(|row| row.text.trim().chars().take(256).collect())
-                                                .unwrap_or_default(),
+                                            command_preview: crate::models::terminal::command_blocks::command_preview_from_snapshot(
+                                                snapshot,
+                                                block.rows.start,
+                                            )
+                                            .unwrap_or_default(),
                                             output_lines: block.output_lines,
                                             complete: block.complete,
                                         })
                                     })
                                 });
+                                if !query.is_empty() {
+                                    let note_matches = anchor.note.to_lowercase().contains(&query);
+                                    let cmd_matches = details.as_ref().is_some_and(|details| {
+                                        details.command_preview.to_lowercase().contains(&query)
+                                    });
+                                    if !note_matches && !cmd_matches {
+                                        return None;
+                                    }
+                                }
                                 Some(CommandNotePanelEntry {
                                     details,
                                     collapsed: view.command_blocks.is_collapsed(anchor.id),
@@ -208,7 +291,7 @@ impl NyaTermApp {
             .unwrap_or((0, Some(Vec::new())));
         self.terminal.command_notes_panel.session_id = Some(session_id);
         if let Some(entries) = entries {
-            self.terminal.command_notes_panel.projection = entries;
+            self.terminal.command_notes_panel.projection = Arc::from(entries);
             self.terminal.command_notes_panel.projection_fingerprint = fingerprint;
             if self
                 .terminal
@@ -223,10 +306,15 @@ impl NyaTermApp {
                         .any(|entry| entry.anchor.id == id)
                 })
             {
-                self.terminal.command_notes_panel.selected_id = None;
+                self.terminal.command_notes_panel.selected_id = self
+                    .terminal
+                    .command_notes_panel
+                    .projection
+                    .first()
+                    .map(|entry| entry.anchor.id);
             }
         }
-        &self.terminal.command_notes_panel.projection
+        Arc::clone(&self.terminal.command_notes_panel.projection)
     }
 
     pub(in crate::features) fn select_terminal_command_note(
@@ -243,7 +331,7 @@ impl NyaTermApp {
         direction: isize,
         cx: &mut Context<Self>,
     ) {
-        let entries = self.terminal_command_notes_panel_entries().to_vec();
+        let entries = self.terminal_command_notes_panel_entries();
         if entries.is_empty() {
             return;
         }
@@ -261,6 +349,10 @@ impl NyaTermApp {
             None => 0,
         };
         self.terminal.command_notes_panel.selected_id = Some(entries[next].anchor.id);
+        self.terminal
+            .command_notes_panel
+            .scroll
+            .scroll_to_item(next, gpui::ScrollStrategy::Nearest);
         cx.notify();
     }
 
@@ -268,9 +360,16 @@ impl NyaTermApp {
         &mut self,
         cx: &mut Context<Self>,
     ) {
-        let Some(id) = self.terminal.command_notes_panel.selected_id else {
+        let entries = self.terminal_command_notes_panel_entries();
+        let Some(id) = self
+            .terminal
+            .command_notes_panel
+            .selected_id
+            .or_else(|| entries.first().map(|entry| entry.anchor.id))
+        else {
             return;
         };
+        self.terminal.command_notes_panel.selected_id = Some(id);
         let Some(session_id) = self.terminal.command_notes_panel.session_id.clone() else {
             return;
         };
@@ -287,6 +386,9 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.terminal.command_notes_panel.open {
+            self.reset_terminal_command_notes_panel_state();
+        }
         self.terminal.menus.actions_open = false;
         self.terminal.search.open = true;
         self.terminal.search.active_index = 0;
@@ -316,6 +418,12 @@ impl NyaTermApp {
         next: &str,
         cx: &mut Context<Self>,
     ) {
+        if self.terminal.command_notes_panel.open
+            || !self.terminal.command_notes_panel.query.is_empty()
+            || self.terminal.command_notes_panel.session_id.as_deref() != Some(next)
+        {
+            self.reset_terminal_command_notes_panel_state();
+        }
         self.terminal.search.scope = None;
         let query = std::mem::take(&mut self.terminal.search.query);
         if let Some(previous) = previous {
@@ -979,27 +1087,45 @@ impl NyaTermApp {
                     cx,
                 );
             }
-            if let Some(view) = self.terminal.view.views.get_mut(&session_id) {
-                let display_line = if policy == CommandBlockRevealPolicy::KeepFoldState {
-                    if let Some(index) = view
-                        .frame_snapshot
-                        .as_ref()
-                        .and_then(|snapshot| snapshot.display_rows.as_ref())
-                    {
-                        index.display_row(abs_line)
+            let target_offset = if let Some(view) = self.terminal.view.views.get_mut(&session_id) {
+                let updated_display_rows =
+                    if hidden.is_some() && !view.command_blocks.collapsed.is_empty() {
+                        view.frame_snapshot.as_ref().map(|snapshot| {
+                            let source_start =
+                                crate::models::terminal::command_blocks::snapshot_source_start(
+                                    snapshot,
+                                );
+                            let cursor = source_start.saturating_add(snapshot.cursor.row);
+                            nyaterm_terminal::display_rows::TerminalDisplayRows::new(
+                                snapshot.history.scrollback_len + snapshot.viewport_rows,
+                                snapshot.logical_lines.clone(),
+                                &snapshot.command_blocks,
+                                &view.command_blocks.collapsed,
+                                cursor,
+                            )
+                        })
                     } else {
-                        abs_line
-                    }
-                } else {
-                    abs_line
-                };
-                let total = view.total_rows_for_ui();
-                let rows = view.viewport_rows_for_ui();
-                let max_start = total.saturating_sub(rows);
-                let start = display_line.min(max_start);
-                let offset = total.saturating_sub(start + rows);
-                view.scroll_offset = offset.min(view.scrollback_len_for_ui());
+                        None
+                    };
+                let use_snapshot_display_rows = hidden.is_none();
+                let offset = terminal_scroll_offset_for_absolute_line(
+                    view.frame_snapshot.as_deref(),
+                    updated_display_rows.as_ref(),
+                    use_snapshot_display_rows,
+                    view.total_rows_for_ui(),
+                    view.viewport_rows_for_ui(),
+                    view.scrollback_len_for_ui(),
+                    abs_line,
+                );
+                let needs_snapshot = offset > 0 && !view.scrollback_snapshots.contains_key(&offset);
+                view.scroll_offset = offset;
                 self.clear_terminal_scroll_residual_for_session(Some(&session_id));
+                needs_snapshot.then_some(offset)
+            } else {
+                None
+            };
+            if let Some(offset) = target_offset {
+                self.request_terminal_frame_snapshot_for_user_scroll(&session_id, offset);
             }
             self.notify_terminal_scroll_after_state_change(Some(session_id.as_str()), cx);
         } else {
@@ -1154,13 +1280,7 @@ impl NyaTermApp {
                         .command_blocks
                         .binary_search_by_key(&id, |block| block.id)
                         .ok()
-                        .map(|index| {
-                            let source_start = snapshot
-                                .total_rows
-                                .saturating_sub(snapshot.display_offset)
-                                .saturating_sub(snapshot.row_count());
-                            source_start.saturating_add(snapshot.command_blocks[index].rows.start)
-                        })
+                        .map(|index| snapshot.command_blocks[index].rows.start)
                 })
                 .or_else(|| view.command_blocks.known_start(id));
             let Some(line) = line else {
@@ -1176,18 +1296,21 @@ impl NyaTermApp {
                 cx,
             );
         } else if let Some(view) = self.terminal.view.views.get_mut(session_id) {
-            let display_line = view
-                .frame_snapshot
-                .as_ref()
-                .and_then(|snapshot| snapshot.display_rows.as_ref())
-                .map_or(line, |index| index.display_row(line));
-            let total = view.total_rows_for_ui();
-            let rows = view.viewport_rows_for_ui();
-            let start = display_line.min(total.saturating_sub(rows));
-            view.scroll_offset = total
-                .saturating_sub(start + rows)
-                .min(view.scrollback_len_for_ui());
+            let offset = terminal_scroll_offset_for_absolute_line(
+                view.frame_snapshot.as_deref(),
+                None,
+                true,
+                view.total_rows_for_ui(),
+                view.viewport_rows_for_ui(),
+                view.scrollback_len_for_ui(),
+                line,
+            );
+            let needs_snapshot = offset > 0 && !view.scrollback_snapshots.contains_key(&offset);
+            view.scroll_offset = offset;
             self.clear_terminal_scroll_residual_for_session(Some(session_id));
+            if needs_snapshot {
+                self.request_terminal_frame_snapshot_for_user_scroll(session_id, offset);
+            }
             self.notify_terminal_scroll_after_state_change(Some(session_id), cx);
         }
     }
@@ -1357,6 +1480,41 @@ impl NyaTermApp {
     }
 }
 
+pub(in crate::features) fn terminal_scroll_offset_for_absolute_line(
+    snapshot: Option<&nyaterm_terminal::TerminalSnapshot>,
+    display_rows_override: Option<&nyaterm_terminal::display_rows::TerminalDisplayRows>,
+    use_snapshot_display_rows: bool,
+    total_rows: usize,
+    viewport_rows: usize,
+    scrollback_len: usize,
+    abs_line: usize,
+) -> usize {
+    let display_rows = display_rows_override.or_else(|| {
+        use_snapshot_display_rows
+            .then(|| snapshot.and_then(|snapshot| snapshot.display_rows.as_deref()))
+            .flatten()
+    });
+    if let Some(index) = display_rows {
+        let max_top = index.rows().saturating_sub(viewport_rows);
+        let target_top = index.display_row(abs_line).min(max_top);
+        let display_offset = max_top.saturating_sub(target_top);
+        return index
+            .physical_offset(display_offset, viewport_rows)
+            .min(scrollback_len);
+    }
+    if let Some(index) = snapshot.and_then(|snapshot| snapshot.logical_lines.as_deref()) {
+        let max_top = index.logical_rows().saturating_sub(viewport_rows);
+        let target_top = index.logical_row(abs_line).min(max_top);
+        let logical_offset = max_top.saturating_sub(target_top);
+        return index
+            .physical_offset_for_logical_offset(logical_offset, viewport_rows)
+            .min(scrollback_len);
+    }
+    let max_start = total_rows.saturating_sub(viewport_rows);
+    let start = abs_line.min(max_start);
+    max_start.saturating_sub(start).min(scrollback_len)
+}
+
 fn terminal_search_next_index(current: usize, direction: isize, count: usize) -> usize {
     if count == 0 {
         return 0;
@@ -1499,6 +1657,287 @@ mod tests {
             assert_eq!(app.terminal_note_search_matches().unwrap(), [first]);
             app.toggle_terminal_note_search(cx);
             assert_eq!(app.terminal_search_key().unwrap().query, "release.*1");
+        });
+    }
+
+    #[gpui::test]
+    fn jump_to_terminal_note_scrolls_to_exact_block_with_scrollback_folds_and_no_wrap(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::features::test_support::app_with_visible_local_session;
+        use crate::test_support::{TestAppCleanup, TestConfigDir};
+        use nyaterm_terminal::TerminalScreen;
+        use std::sync::Arc;
+
+        for no_wrap in [false, true] {
+            let dir = TestConfigDir::new(if no_wrap {
+                "nyaterm-note-jump-nowrap"
+            } else {
+                "nyaterm-note-jump-wrap"
+            });
+            let _cleanup = TestAppCleanup::new(cx);
+            cx.update(nyaterm_ui::init_components);
+            let app = app_with_visible_local_session(cx, dir.path(), "s1");
+            app.update(cx, |app, cx| {
+                let mut screen = TerminalScreen::new(20, 6);
+                screen.set_logical_line_snapshots(no_wrap);
+                screen.advance(&b"intro line\r\n".repeat(8));
+                screen.advance(
+                    b"$ \x1b]133;B\x07cmd1\r\n\x1b]133;C\x07out1a\r\nout1b\r\nout1c\r\n\x1b]133;D;0\x07\x1b]133;A\x07",
+                );
+                screen.advance(&b"middle filler line\r\n".repeat(12));
+                screen.advance(
+                    b"$ \x1b]133;B\x07cmd2\r\n\x1b]133;C\x07out2a\r\nout2b\r\n\x1b]133;D;0\x07\x1b]133;A\x07",
+                );
+                screen.advance(&b"tail output line\r\n".repeat(10));
+                screen.advance(b"$ ");
+                let all_blocks = screen.snapshot().command_blocks;
+                let (first, second) = (all_blocks[0].id, all_blocks[1].id);
+                let (first_start, second_start) = (all_blocks[0].rows.start, all_blocks[1].rows.start);
+                screen.set_collapsed_commands([first, second].into());
+                let snapshot = Arc::new(screen.viewport_snapshot(0));
+
+                let view = app.terminal.view.views.get_mut("s1").unwrap();
+                view.screen = screen;
+                view.frame_snapshot = Some(snapshot.clone());
+                view.command_blocks.collapsed = [first, second].into();
+                view.command_blocks.set_note(first, "first note");
+                view.command_blocks.set_note(second, "second note");
+                view.command_blocks.sync_snapshot(&snapshot);
+                view.scroll_offset = 0;
+
+                app.jump_to_terminal_note("s1", first, cx);
+                let view = &app.terminal.view.views["s1"];
+                assert!(
+                    view.scroll_offset > 0,
+                    "no_wrap={no_wrap}: jumping to early note must not stay at bottom"
+                );
+                let index = snapshot.display_rows.as_ref().unwrap();
+                assert_eq!(
+                    index.top(view.scroll_offset, snapshot.viewport_rows),
+                    index.display_row(first_start),
+                    "no_wrap={no_wrap}: viewport top must align to first block display row"
+                );
+
+                app.jump_to_terminal_note("s1", second, cx);
+                let view = &app.terminal.view.views["s1"];
+                assert!(
+                    view.scroll_offset > 0,
+                    "no_wrap={no_wrap}: jumping to middle note must not jump to bottom"
+                );
+                assert_eq!(
+                    index.top(view.scroll_offset, snapshot.viewport_rows),
+                    index.display_row(second_start),
+                    "no_wrap={no_wrap}: viewport top must align to second block display row"
+                );
+                assert_eq!(view.command_blocks.collapsed.len(), 2);
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn command_notes_panel_renders_inside_terminal_occludes_events_and_jumps_accurately(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        use gpui::{
+            AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, Modifiers,
+            MouseButton, ParentElement as _, Render, ScrollDelta, ScrollEvent, ScrollSource,
+            StatefulInteractiveElement as _, Styled as _, TouchPhase, Window, div, point, px,
+        };
+        use nyaterm_terminal::TerminalScreen;
+
+        use crate::features::NyaTermApp;
+        use crate::features::test_support::app_with_visible_local_session;
+        use crate::test_support::{TestAppCleanup, TestConfigDir};
+
+        struct PanelHost {
+            app: Entity<NyaTermApp>,
+            background_clicks: Arc<AtomicUsize>,
+            background_scrolls: Arc<AtomicUsize>,
+        }
+
+        impl Render for PanelHost {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let clicks = self.background_clicks.clone();
+                let scrolls = self.background_scrolls.clone();
+                let canvas = self.app.update(cx, |app, cx| {
+                    app.terminal_canvas_for("s1".into(), cx).into_any_element()
+                });
+                div()
+                    .id("command-notes-test-host")
+                    .size_full()
+                    .flex()
+                    .on_click(move |_, _, _| {
+                        clicks.fetch_add(1, Ordering::SeqCst);
+                    })
+                    .on_scroll(move |_, _, _| {
+                        scrolls.fetch_add(1, Ordering::SeqCst);
+                    })
+                    .child(canvas)
+            }
+        }
+
+        let dir = TestConfigDir::new("nyaterm-command-notes-panel-ui");
+        let _cleanup = TestAppCleanup::new(cx);
+        cx.update(nyaterm_ui::init_components);
+        let app = app_with_visible_local_session(cx, dir.path(), "s1");
+
+        let (first_id, expected_first_offset) = app.update(cx, |app, _| {
+            let mut screen = TerminalScreen::new(80, 12);
+            screen.advance(
+                b"$ \x1b]133;B\x07docker ps -a\r\n\x1b]133;C\x07row1\r\nrow2\r\nrow3\r\n\x1b]133;D;0\x07\x1b]133;A\x07",
+            );
+            let first_snapshot = screen.viewport_snapshot(0);
+            let first_id = first_snapshot.command_blocks[0].id;
+            screen.advance(&b"filler output\r\n".repeat(90));
+            screen.advance(
+                b"$ \x1b]133;B\x07uname -a\r\n\x1b]133;C\x07Linux\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ ",
+            );
+            let blocks = screen.snapshot().command_blocks;
+            let second_id = blocks[1].id;
+            screen.set_collapsed_commands([first_id].into());
+            let current = Arc::new(screen.viewport_snapshot(0));
+
+            let view = app.terminal.view.views.get_mut("s1").unwrap();
+            view.screen = screen;
+            view.command_blocks.collapsed = [first_id].into();
+            view.command_blocks.set_note(first_id, "first docker note");
+            view.command_blocks.observe_block(first_id, &first_snapshot);
+            view.command_blocks.set_note(second_id, "second uname note");
+            view.command_blocks.observe_block(second_id, &current);
+            view.command_blocks.sync_snapshot(&current);
+            view.frame_snapshot = Some(current.clone());
+            view.scroll_offset = 0;
+            view.grid_resize_pending = false;
+
+            (first_id, current.command_blocks[0].rows.start)
+        });
+
+        let background_clicks = Arc::new(AtomicUsize::new(0));
+        let background_scrolls = Arc::new(AtomicUsize::new(0));
+        let (_, ref mut vcx) = cx.add_window_view({
+            let app = app.clone();
+            let background_clicks = background_clicks.clone();
+            let background_scrolls = background_scrolls.clone();
+            move |window, cx| {
+                let host = cx.new(|_| PanelHost {
+                    app,
+                    background_clicks,
+                    background_scrolls,
+                });
+                nyaterm_ui::nya_root(host, window, cx)
+            }
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            _ = window.draw(cx);
+        });
+
+        let trigger_bounds = vcx
+            .debug_bounds("terminal-command-notes-trigger")
+            .expect("trigger pill should render when notes exist");
+        let canvas_bounds = vcx
+            .debug_bounds("terminal-canvas-s1")
+            .expect("terminal canvas should render");
+        assert!(canvas_bounds.contains(&trigger_bounds.center()));
+
+        vcx.simulate_click(trigger_bounds.center(), Modifiers::none());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            _ = window.draw(cx);
+        });
+
+        let panel_bounds = vcx
+            .debug_bounds("terminal-command-notes-panel")
+            .expect("command notes panel should open inside terminal");
+        assert!(f32::from(panel_bounds.size.width) <= 302.0);
+        assert!(f32::from(panel_bounds.size.height) < 220.0);
+        assert!(
+            panel_bounds.left() >= canvas_bounds.left()
+                && panel_bounds.right() <= canvas_bounds.right()
+                && panel_bounds.top() >= canvas_bounds.top(),
+            "panel {panel_bounds:?} must stay inside terminal canvas {canvas_bounds:?}"
+        );
+
+        // Pointer and scroll events over the panel header must not bleed through.
+        let header_point = point(panel_bounds.left() + px(40.), panel_bounds.top() + px(14.));
+        vcx.simulate_mouse_move(header_point, None, Modifiers::none());
+        vcx.simulate_click(header_point, Modifiers::none());
+        vcx.simulate_mouse_down(header_point, MouseButton::Right, Modifiers::none());
+        vcx.simulate_mouse_up(header_point, MouseButton::Right, Modifiers::none());
+        vcx.simulate_event(ScrollEvent {
+            position: header_point,
+            delta: ScrollDelta::Lines(point(0., 3.)),
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        vcx.run_until_parked();
+
+        assert_eq!(background_clicks.load(Ordering::SeqCst), 0);
+        assert_eq!(background_scrolls.load(Ordering::SeqCst), 0);
+        vcx.update(|_, cx| {
+            let app = app.read(cx);
+            assert!(app.terminal.selection.selection.is_none());
+            assert_eq!(app.terminal.view.views["s1"].scroll_offset, 0);
+        });
+
+        // Verify entries contain preserved command preview, then click row 0 directly.
+        let expected_offset = vcx.update(|_, cx| {
+            app.update(cx, |app, _| {
+                let entries = app.terminal_command_notes_panel_entries();
+                assert_eq!(entries.len(), 2);
+                assert!(
+                    entries[0]
+                        .details
+                        .as_ref()
+                        .is_some_and(|d| d.command_preview.contains("docker ps -a")),
+                    "expected preserved command preview, got {:?}",
+                    entries[0].details
+                );
+                let view = &app.terminal.view.views["s1"];
+                let expected = super::terminal_scroll_offset_for_absolute_line(
+                    view.frame_snapshot.as_deref(),
+                    None,
+                    true,
+                    view.total_rows_for_ui(),
+                    view.viewport_rows_for_ui(),
+                    view.scrollback_len_for_ui(),
+                    expected_first_offset,
+                );
+                assert!(
+                    expected > 0,
+                    "first block must be in scrollback after layout"
+                );
+                expected
+            })
+        });
+        let row0_bounds = vcx
+            .debug_bounds("terminal-command-note-row-idx-0")
+            .expect("first note row should be rendered");
+        vcx.simulate_click(
+            point(row0_bounds.left() + px(24.), row0_bounds.center().y),
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        vcx.update(|_, cx| {
+            let view = &app.read(cx).terminal.view.views["s1"];
+            assert_eq!(view.command_blocks.selected, Some(first_id));
+            assert_eq!(view.scroll_offset, expected_offset);
+        });
+
+        // Escape closes the panel and restores terminal input focus.
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(!app.terminal.command_notes_panel.open);
+            assert!(app.terminal.input_focus().is_focused(window));
         });
     }
 

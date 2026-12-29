@@ -58,6 +58,10 @@ impl NyaTermApp {
                     }
                     view.command_blocks
                         .set_note(id, &submit_field.read(cx).value(cx));
+                    if let Some(snapshot) = view.frame_snapshot.clone() {
+                        view.command_blocks.observe_block(id, &snapshot);
+                    }
+                    app.terminal.command_notes_panel.projection_fingerprint = 0;
                     if app.session.active_id() == Some(&session_id)
                         && app.terminal.search.open
                         && app.terminal.search.mode == TerminalSearchMode::Notes
@@ -65,6 +69,7 @@ impl NyaTermApp {
                         app.refresh_terminal_search_state(cx);
                     } else {
                         app.notify_terminal_surface_only(Some(&session_id), cx);
+                        cx.notify();
                     }
                     true
                 },
@@ -88,6 +93,7 @@ impl NyaTermApp {
             return;
         };
         view.command_blocks.set_note(id, "");
+        self.terminal.command_notes_panel.projection_fingerprint = 0;
         self.notify_terminal_surface_only(Some(session_id), cx);
         cx.notify();
     }
@@ -100,6 +106,11 @@ impl NyaTermApp {
         let enabled = self.settings.summary().terminal_show_command_blocks;
         let mut expanded_sessions = Vec::new();
         if !enabled {
+            self.terminal.command_notes_panel.open = false;
+            self.terminal.command_notes_panel.selected_id = None;
+            self.terminal.command_notes_panel.query.clear();
+            self.terminal.command_notes_panel.projection_fingerprint = 0;
+            self.terminal.command_notes_panel.projection = std::sync::Arc::from([]);
             for (session_id, view) in &mut self.terminal.view.views {
                 if !view.command_blocks.expand_all() {
                     continue;
