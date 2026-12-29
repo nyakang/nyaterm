@@ -75,7 +75,7 @@ impl NyaTermApp {
                         div()
                             .id(SharedString::from(format!(
                                 "terminal-command-note-row-{}",
-                                format!("{id:?}")
+                                "{id:?}"
                             )))
                             .w_full()
                             .min_h(px(60.))
@@ -170,7 +170,7 @@ impl NyaTermApp {
                                         NyaIconButton::new(
                                             SharedString::from(format!(
                                                 "terminal-command-note-edit-{}",
-                                                format!("{id:?}")
+                                                "{id:?}"
                                             )),
                                             "icons/edit.svg",
                                         )
@@ -197,7 +197,7 @@ impl NyaTermApp {
                                         NyaIconButton::new(
                                             SharedString::from(format!(
                                                 "terminal-command-note-delete-{}",
-                                                format!("{id:?}")
+                                                "{id:?}"
                                             )),
                                             "icons/delete.svg",
                                         )

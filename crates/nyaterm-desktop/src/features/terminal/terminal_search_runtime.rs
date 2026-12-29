@@ -423,10 +423,10 @@ impl NyaTermApp {
                     .search
                     .active_index
                     .min(matches.len().saturating_sub(1));
-                if let Some(&id) = matches.get(self.terminal.search.active_index) {
-                    if let Some(session_id) = self.session.active_id_owned() {
-                        self.reveal_terminal_note_block_for_session(&session_id, id, cx);
-                    }
+                if let Some(&id) = matches.get(self.terminal.search.active_index)
+                    && let Some(session_id) = self.session.active_id_owned()
+                {
+                    self.reveal_terminal_note_block_for_session(&session_id, id, cx);
                 }
             }
             self.notify_active_terminal_surface(cx);
@@ -784,9 +784,11 @@ impl NyaTermApp {
                         (anchor.absolute_line < source_total_rows).then_some(
                             TerminalOverviewMarker {
                                 absolute_line: anchor.absolute_line,
-                                kind: (focused_id == Some(anchor.id))
-                                    .then_some(TerminalOverviewMarkerKind::FocusedCommandNote)
-                                    .unwrap_or(TerminalOverviewMarkerKind::CommandNote),
+                                kind: if focused_id == Some(anchor.id) {
+                                    TerminalOverviewMarkerKind::FocusedCommandNote
+                                } else {
+                                    TerminalOverviewMarkerKind::CommandNote
+                                },
                                 command_block_id: Some(anchor.id),
                             },
                         )
@@ -979,10 +981,15 @@ impl NyaTermApp {
             }
             if let Some(view) = self.terminal.view.views.get_mut(&session_id) {
                 let display_line = if policy == CommandBlockRevealPolicy::KeepFoldState {
-                    view.frame_snapshot
+                    if let Some(index) = view
+                        .frame_snapshot
                         .as_ref()
                         .and_then(|snapshot| snapshot.display_rows.as_ref())
-                        .map_or(abs_line, |index| index.display_row(abs_line))
+                    {
+                        index.display_row(abs_line)
+                    } else {
+                        abs_line
+                    }
                 } else {
                     abs_line
                 };

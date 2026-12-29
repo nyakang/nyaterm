@@ -61,6 +61,7 @@ const EMBEDDED_TAB_SURFACE: bool = true;
 /// `AppSettingsSummary::browser_max_live_tabs`, and admission is enforced by
 /// `nyaterm_browser::BrowserHelper`. The number here keeps the usage panel
 /// honest when settings cannot be read.
+#[allow(dead_code)]
 pub(crate) const DEFAULT_BROWSER_LIVE_TABS: usize = 8;
 
 /// Resident estimate for one live page, in megabytes.

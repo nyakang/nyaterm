@@ -13,7 +13,6 @@ use nyaterm_remote_desktop::{
     VncRuntimeEvent, VncServerCapabilities, VncSessionState,
 };
 use nyaterm_store::StoreDomain;
-use nyaterm_ui::NyaDialogWindowExt as _;
 use std::time::{Duration, Instant};
 
 /// Cadence for remote-desktop maintenance when no pointer move is waiting.

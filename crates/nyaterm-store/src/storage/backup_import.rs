@@ -390,7 +390,7 @@ mod tests {
     /// Write a backup from a seeded store, so the file is exactly what the
     /// product would produce.
     fn seeded_backup(dir: &Path) -> std::path::PathBuf {
-        let store = ConnectionStore::open(&dir.join("store")).expect("store");
+        let store = ConnectionStore::open(dir.join("store")).expect("store");
         let mut box_connection = local_connection("Box", Some("group-leaf"));
         box_connection.auth = Some(ConnectionAuth {
             otp_id: Some("otp-1".to_string()),
@@ -540,7 +540,7 @@ mod tests {
             Some("proxy-secret")
         );
         assert_eq!(prepared.proxy_groups.len(), 1);
-        let target = ConnectionStore::open(&dir.path().join("target")).expect("target store");
+        let target = ConnectionStore::open(dir.path().join("target")).expect("target store");
         target
             .commit_session_import(prepared.clone())
             .expect("commit imported auxiliary records");
