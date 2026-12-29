@@ -22,6 +22,7 @@ const SSH_INJECTION_UPLOAD_TIMEOUT: Duration = Duration::from_secs(5);
 const SSH_INJECTION_CHANNEL_CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 const SUPPRESSION_DIAGNOSTIC_INITIAL: Duration = Duration::from_secs(1);
 const SUPPRESSION_DIAGNOSTIC_INTERVAL: Duration = Duration::from_secs(2);
+const LINE_RESTORE_PREFIX: &[u8] = b"\r\x1b[K";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ShellKind {
@@ -219,6 +220,7 @@ impl SshShellIntegrationState {
         self.suppressed_rx_bytes = 0;
         self.suppressed_rx_chunks = 0;
         self.last_diagnostic_at = None;
+        self.pending_line_restore = false;
     }
 
     pub(super) fn apply_upload_outcome(
@@ -272,29 +274,22 @@ impl SshShellIntegrationState {
 
     pub(super) fn filter_output(&mut self, bytes: &[u8]) -> SshIntegrationOutput {
         let mut output = self.filter_output_inner(bytes);
-        // The injection echo was suppressed, but it carried the line break
-        // the shell relies on to paint its first post-injection prompt at
-        // column zero. Moving the tail to the next line instead would leave
-        // the stale pre-injection prompt visible above the new one, which is
-        // still a duplicated prompt (#220). Clear the stale line first so
-        // the ready prompt replaces the pre-injection prompt in place.
-        //
-        // Decision on the line clear: the cursor is by construction parked
-        // right after the stale pre-injection prompt, so on an ordinary
-        // connect the line being cleared contains only that prompt. The only
-        // way real text (a banner or motd fragment) sits on that line is a
-        // shell prompt painted directly after output that ended without a
-        // newline; that degenerate case loses the banner tail rather than
-        // showing two prompts, which is the better user-visible outcome.
-        // The restore stays one-shot and fires only on the SSH integration
-        // ready transition.
-        if self.pending_line_restore
-            && !output.visible.is_empty()
-            && !matches!(output.visible.first(), Some(b'\r') | Some(b'\n'))
-        {
-            output.visible.splice(0..0, b"\r\x1b[K".iter().copied());
-            self.pending_line_restore = false;
-        } else if !output.visible.is_empty() {
+        // The injection echo was suppressed, including the line break that
+        // normally moves the first post-injection prompt to column zero. If
+        // the initial prompt was already visible, clear that stale line
+        // before forwarding the first post-ready bytes. A bare LF is not
+        // enough here because terminal LF advances the row while retaining
+        // the current column. Keep an identical shell-provided prefix from
+        // being duplicated, since several shells already emit it while
+        // repainting their prompt.
+        if self.pending_line_restore && !output.visible.is_empty() {
+            if !output.visible.starts_with(LINE_RESTORE_PREFIX) {
+                let mut restored =
+                    Vec::with_capacity(LINE_RESTORE_PREFIX.len() + output.visible.len());
+                restored.extend_from_slice(LINE_RESTORE_PREFIX);
+                restored.extend_from_slice(&output.visible);
+                output.visible = restored;
+            }
             self.pending_line_restore = false;
         }
         if let Some(&last) = output.visible.last() {
@@ -1763,9 +1758,9 @@ mod tests {
     use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 
     use super::{
-        PreparedSshShellIntegration, SSH_INTEGRATION_TIMEOUT, ShellIntegrationMode, ShellKind,
-        SshShellIntegrationPhase, SshShellIntegrationState, build_legacy_ssh_ready_marker,
-        build_ssh_ready_marker,
+        LINE_RESTORE_PREFIX, PreparedSshShellIntegration, SSH_INTEGRATION_TIMEOUT,
+        ShellIntegrationMode, ShellKind, SshShellIntegrationPhase, SshShellIntegrationState,
+        build_legacy_ssh_ready_marker, build_ssh_ready_marker,
     };
 
     fn shell_integration_state(session_id: &str) -> SshShellIntegrationState {
@@ -2121,6 +2116,61 @@ mod tests {
         mark_injection_sent(&mut state);
         let ready = state.filter_output(b"\x1b]7777;NyaTermReady:dup-3\x07\r\x1b[Kroot@host:~# ");
         assert_eq!(ready.visible, b"\r\x1b[Kroot@host:~# ".to_vec());
+    }
+
+    #[test]
+    fn post_injection_prompt_tail_starting_with_newline_clears_stale_line() {
+        // LF advances the terminal row while retaining the current column,
+        // so it cannot replace a stale prompt by itself. The restore must be
+        // inserted before the newline instead of treating it as a reposition.
+        let mut state = shell_integration_state("dup-lf");
+        let initial = state.filter_output(b"Last login: today\r\nroot@host:~# ");
+        assert!(!initial.visible.is_empty());
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(b"\x1b]7777;NyaTermReady:dup-lf\x07\nroot@host:~# ");
+        assert_eq!(
+            &ready.visible[..LINE_RESTORE_PREFIX.len()],
+            LINE_RESTORE_PREFIX
+        );
+
+        let screen = render_visible(&[&initial.visible, &ready.visible]);
+        let text = screen.join("\n");
+        assert_eq!(
+            text.matches("root@host:~#").count(),
+            1,
+            "prompt must appear exactly once: {screen:?}"
+        );
+    }
+
+    #[test]
+    fn post_injection_shorter_prompt_after_carriage_return_clears_stale_suffix() {
+        // A carriage return only repositions the cursor. If the replacement
+        // prompt is shorter and does not erase the line, the old suffix must
+        // still be removed by the transport restore.
+        let mut state = shell_integration_state("dup-short");
+        let initial = state.filter_output(b"Last login: today\r\nvery-long-prompt# ");
+        assert!(!initial.visible.is_empty());
+
+        mark_injection_sent(&mut state);
+        let ready = state.filter_output(b"\x1b]7777;NyaTermReady:dup-short\x07\rshort$ ");
+        assert_eq!(
+            &ready.visible[..LINE_RESTORE_PREFIX.len()],
+            LINE_RESTORE_PREFIX
+        );
+
+        let screen = render_visible(&[&initial.visible, &ready.visible]);
+        let text = screen.join("\n");
+        assert_eq!(
+            text.matches("very-long-prompt#").count(),
+            0,
+            "stale prompt must be removed: {screen:?}"
+        );
+        assert_eq!(
+            text.matches("short$").count(),
+            1,
+            "replacement prompt must remain: {screen:?}"
+        );
     }
 
     #[test]
