@@ -114,6 +114,18 @@
   "terminalCommandOutputCollapsed": "%{count} linhas de saída recolhidas",
   "terminalCommandNoteTitle": "Adicionar uma nota a esta saída",
   "terminalCommandNoteEdit": "Editar a nota desta saída",
+  "terminalCommandNotes": {
+    "title": "Notas de comando",
+    "open": "Abrir notas de comando",
+    "searchPlaceholder": "Pesquisar notas de comando",
+    "empty": "Ainda não há notas de comando. Adicione uma nota no resumo de um bloco de comando.",
+    "noMatches": "Nenhuma nota de comando corresponde a esta pesquisa.",
+    "collapsed": "Recolhido",
+    "expanded": "Expandido",
+    "running": "Em execução",
+    "outputLines": "linhas de saída",
+    "delete": "Excluir nota"
+  },
   "fileSudo": {
     "title": "Autorização SFTP sudo",
     "enable": "Habilitar sudo",
@@ -5288,7 +5300,8 @@
       "layoutStandard": "Usar layout padrão",
       "layoutCompact": "Usar layout compacto",
       "openLayoutMenu": "Abrir o menu de layout do espaço de trabalho",
-      "focusCommandNotes": "Focar nas notas de comando"
+      "focusCommandNotes": "Focar nas notas de comando",
+      "toggleCommandNotesPanel": "Abrir o painel de notas de comando"
     },
     "showInSearchMenu": "Mostrar no menu de pesquisa",
     "showCommandBlocks": "Mostrar trilho do bloco de comando",

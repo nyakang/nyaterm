@@ -114,6 +114,18 @@
   "terminalCommandOutputCollapsed": "出力 %{count} 行を折りたたみ",
   "terminalCommandNoteTitle": "このコマンド出力に注記を追加",
   "terminalCommandNoteEdit": "コマンド出力の注記を編集",
+  "terminalCommandNotes": {
+    "title": "コマンドメモ",
+    "open": "コマンドメモを開く",
+    "searchPlaceholder": "コマンドメモを検索",
+    "empty": "コマンドメモはまだありません。コマンドブロックの概要からメモを追加できます。",
+    "noMatches": "一致するコマンドメモはありません。",
+    "collapsed": "折りたたみ済み",
+    "expanded": "展開済み",
+    "running": "実行中",
+    "outputLines": "出力行",
+    "delete": "メモを削除"
+  },
   "fileSudo": {
     "title": "SFTP sudo 認証",
     "enable": "sudo を有効化",
@@ -5288,7 +5300,8 @@
       "layoutStandard": "標準レイアウトを使用",
       "layoutCompact": "コンパクトレイアウトを使用",
       "openLayoutMenu": "ワークスペースのレイアウトメニューを開く",
-      "focusCommandNotes": "コマンドメモにフォーカス"
+      "focusCommandNotes": "コマンドメモにフォーカス",
+      "toggleCommandNotesPanel": "コマンドメモパネルを開く"
     },
     "showInSearchMenu": "検索メニューに表示",
     "showCommandBlocks": "コマンドブロック欄を表示",

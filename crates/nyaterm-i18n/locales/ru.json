@@ -114,6 +114,18 @@
   "terminalCommandOutputCollapsed": "Свёрнуто строк вывода: %{count}",
   "terminalCommandNoteTitle": "Добавить заметку к этому выводу",
   "terminalCommandNoteEdit": "Изменить заметку вывода",
+  "terminalCommandNotes": {
+    "title": "Заметки команд",
+    "open": "Открыть заметки команд",
+    "searchPlaceholder": "Поиск заметок команд",
+    "empty": "Заметок команд пока нет. Добавьте заметку из сводки блока команды.",
+    "noMatches": "Нет заметок команд, соответствующих поиску.",
+    "collapsed": "Свёрнуто",
+    "expanded": "Развёрнуто",
+    "running": "Выполняется",
+    "outputLines": "строк вывода",
+    "delete": "Удалить заметку"
+  },
   "fileSudo": {
     "title": "Авторизация sudo для SFTP",
     "enable": "Включить sudo",
@@ -5288,7 +5300,8 @@
       "layoutStandard": "Стандартный вид рабочей области",
       "layoutCompact": "Компактный вид рабочей области",
       "openLayoutMenu": "Открыть меню расположения рабочей области",
-      "focusCommandNotes": "Фокус на заметках команд"
+      "focusCommandNotes": "Фокус на заметках команд",
+      "toggleCommandNotesPanel": "Открыть панель заметок команд"
     },
     "showInSearchMenu": "Показывать в меню поиска",
     "showCommandBlocks": "Показывать полосу блоков команд",

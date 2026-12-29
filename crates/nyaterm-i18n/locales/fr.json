@@ -114,6 +114,18 @@
   "terminalCommandOutputCollapsed": "%{count} lignes de sortie repliées",
   "terminalCommandNoteTitle": "Ajouter une note à cette sortie",
   "terminalCommandNoteEdit": "Modifier la note de cette sortie",
+  "terminalCommandNotes": {
+    "title": "Notes de commande",
+    "open": "Ouvrir les notes de commande",
+    "searchPlaceholder": "Rechercher dans les notes de commande",
+    "empty": "Aucune note de commande. Ajoutez une note depuis le résumé d'un bloc de commande.",
+    "noMatches": "Aucune note de commande ne correspond à cette recherche.",
+    "collapsed": "Replié",
+    "expanded": "Développé",
+    "running": "En cours",
+    "outputLines": "lignes de sortie",
+    "delete": "Supprimer la note"
+  },
   "fileSudo": {
     "title": "Autorisation sudo SFTP",
     "enable": "Activer sudo",
@@ -5288,7 +5300,8 @@
       "layoutStandard": "Utiliser la disposition standard",
       "layoutCompact": "Utiliser la disposition compacte",
       "openLayoutMenu": "Ouvrir le menu de disposition",
-      "focusCommandNotes": "Focus sur les notes de commande"
+      "focusCommandNotes": "Focus sur les notes de commande",
+      "toggleCommandNotesPanel": "Ouvrir le panneau des notes de commande"
     },
     "showInSearchMenu": "Afficher dans le menu de recherche",
     "showCommandBlocks": "Afficher la barre des blocs de commandes",
