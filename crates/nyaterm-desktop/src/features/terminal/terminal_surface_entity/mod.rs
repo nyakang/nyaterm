@@ -2558,38 +2558,46 @@ impl TerminalSurface {
                                     });
                                 });
                             }
+                            let drag_session_id =
+                                (!session_id.is_empty()).then_some(session_id.clone());
+                            let Some(bounds) =
+                                app.read(cx).terminal_scrollbar_track_bounds_for_session(
+                                    drag_session_id.as_deref(),
+                                )
+                            else {
+                                return;
+                            };
+                            let metrics = app.read(cx).terminal_scrollbar_metrics_for_session(
+                                drag_session_id.as_deref(),
+                                bounds,
+                            );
+                            let local_y = f32::from(event.position.y - bounds.origin.y)
+                                .max(0.0)
+                                .round() as usize;
+                            let in_thumb = local_y >= metrics.thumb_top.max(0.0).round() as usize
+                                && local_y
+                                    <= (metrics.thumb_top + metrics.thumb_height).max(0.0).round()
+                                        as usize;
+                            if !in_thumb
+                                && let Some(marker) = terminal_overview_note_at_pointer(
+                                    &note_markers,
+                                    overview_total_rows,
+                                    track_height(bounds).round() as usize,
+                                    local_y,
+                                )
+                                && let Some(id) = marker.command_block_id
+                            {
+                                let jump_app = app.clone();
+                                let jump_session_id = session_id.clone();
+                                cx.defer(move |cx| {
+                                    jump_app.update(cx, |this, cx| {
+                                        this.jump_to_terminal_note(&jump_session_id, id, cx);
+                                    });
+                                });
+                                cx.stop_propagation();
+                                return;
+                            }
                             let repaint_session_id = app.update(cx, |this, _cx| {
-                                let drag_session_id =
-                                    (!session_id.is_empty()).then_some(session_id.clone());
-                                let bounds = this.terminal_scrollbar_track_bounds_for_session(
-                                    drag_session_id.as_deref(),
-                                )?;
-                                let metrics = this.terminal_scrollbar_metrics_for_session(
-                                    drag_session_id.as_deref(),
-                                    bounds,
-                                );
-                                let local_y = f32::from(event.position.y - bounds.origin.y)
-                                    .max(0.0)
-                                    .round() as usize;
-                                let in_thumb = local_y
-                                    >= metrics.thumb_top.max(0.0).round() as usize
-                                    && local_y
-                                        <= (metrics.thumb_top + metrics.thumb_height)
-                                            .max(0.0)
-                                            .round()
-                                            as usize;
-                                if !in_thumb
-                                    && let Some(marker) = terminal_overview_note_at_pointer(
-                                        &note_markers,
-                                        overview_total_rows,
-                                        track_height(bounds).round() as usize,
-                                        local_y,
-                                    )
-                                    && let Some(id) = marker.command_block_id
-                                {
-                                    this.jump_to_terminal_note(&session_id, id, _cx);
-                                    return None;
-                                }
                                 let grab_offset_y = terminal_scrollbar_grab_offset_for_pointer(
                                     f32::from(event.position.y),
                                     f32::from(bounds.origin.y),
