@@ -1223,17 +1223,15 @@ mod preserved_tests {
                 .open("conn-1", "switch", "https://192.168.1.1/")
                 .is_some()
         );
-        assert!(feature.sync_names(
-            |id| (id == "conn-1").then(|| "Switch 24 console".to_string())
-        ));
+        assert!(feature.sync_names(|id| (id == "conn-1").then(|| "Switch 24 console".to_string())));
         assert_eq!(
             feature.get("conn-1").unwrap().display_title(),
             "Switch 24 console"
         );
         // The same name again is not a frame to publish.
-        assert!(!feature.sync_names(
-            |id| (id == "conn-1").then(|| "Switch 24 console".to_string())
-        ));
+        assert!(
+            !feature.sync_names(|id| (id == "conn-1").then(|| "Switch 24 console".to_string()))
+        );
         // A connection gone from the catalog keeps the name its tab already has:
         // an empty label would identify the page worse than a stale one.
         assert!(!feature.sync_names(|_| None));

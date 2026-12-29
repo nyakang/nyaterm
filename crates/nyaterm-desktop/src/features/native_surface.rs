@@ -112,8 +112,7 @@ impl NyaTermApp {
         let displayed = self.displayed_workspace_tabs();
         self.browser.tabs().any(|(id, tab)| {
             tab.is_displayable()
-                && displayed
-                    .contains(&WorkspaceTabId::Browser(id.to_string()).layout_key())
+                && displayed.contains(&WorkspaceTabId::Browser(id.to_string()).layout_key())
         })
     }
 
