@@ -98,6 +98,7 @@ jobs:
           -e "NYATERM_FOCAL_DEB=$NYATERM_FOCAL_DEB"
           -e "NYATERM_GITHUB_GIST_CLIENT_ID=$NYATERM_GITHUB_GIST_CLIENT_ID"
           -e "NYATERM_EXTENSION_PUBLIC_KEY=$NYATERM_EXTENSION_PUBLIC_KEY"
+          -e "CARGO_BUILD_JOBS=2"
           -v "$PWD:/src" -w /src nyaterm-focal
       - name: Verify CPU fallback without Vulkan or NVIDIA
         run: >-
