@@ -377,46 +377,42 @@ fn rdp_security(
             ConnectionEditorToggle::RdpAdministrativeSession,
             cx,
         ));
-    div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .child(editor_section_group(
-            palette,
-            Some(t!("dialog.editorSections.security").into()),
-            None,
-            None,
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(toggles)
-                .when(editor.uses_windows_rdp(), |this| {
-                    this.child(editor_callout(
-                        palette,
-                        EditorCalloutTone::Info,
-                        t!("dialog.rdpWindowsAuthentication"),
-                    ))
-                })
-                .when(!editor.uses_windows_rdp(), |this| {
-                    this.child(
-                        div()
-                            .pt_2()
-                            .border_t_1()
-                            .border_color(rgba(palette.divider_border_rgba()))
-                            .child(connection_editor_select(
-                                ConnectionEditorRenderContext {
-                                    palette,
-                                    fields,
-                                    cx,
-                                },
-                                "connection-editor-rdp-certificate-policy",
-                                t!("dialog.rdpCertificatePolicy"),
-                                ConnectionEditorSelect::RdpCertificatePolicy,
-                            )),
-                    )
-                }),
-        ))
+    div().flex().flex_col().gap_4().child(editor_section_group(
+        palette,
+        Some(t!("dialog.editorSections.security").into()),
+        None,
+        None,
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(toggles)
+            .when(editor.uses_windows_rdp(), |this| {
+                this.child(editor_callout(
+                    palette,
+                    EditorCalloutTone::Info,
+                    t!("dialog.rdpWindowsAuthentication"),
+                ))
+            })
+            .when(!editor.uses_windows_rdp(), |this| {
+                this.child(
+                    div()
+                        .pt_2()
+                        .border_t_1()
+                        .border_color(rgba(palette.divider_border_rgba()))
+                        .child(connection_editor_select(
+                            ConnectionEditorRenderContext {
+                                palette,
+                                fields,
+                                cx,
+                            },
+                            "connection-editor-rdp-certificate-policy",
+                            t!("dialog.rdpCertificatePolicy"),
+                            ConnectionEditorSelect::RdpCertificatePolicy,
+                        )),
+                )
+            }),
+    ))
 }
 
 fn rdp_network(
@@ -439,26 +435,36 @@ fn rdp_network(
             .when(!narrow, |this| this.flex_wrap())
             .when(narrow, |this| this.flex_col())
             .gap_3()
-            .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
-                ConnectionEditorRenderContext {
-                    palette,
-                    fields,
-                    cx,
-                },
-                "connection-editor-rdp-proxy",
-                t!("dialog.proxySelect"),
-                ConnectionEditorSelect::Proxy,
-            )))
-            .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
-                ConnectionEditorRenderContext {
-                    palette,
-                    fields,
-                    cx,
-                },
-                "connection-editor-rdp-jump",
-                t!("dialog.proxyJump"),
-                ConnectionEditorSelect::ProxyJump,
-            ))),
+            .child(
+                div()
+                    .min_w(px(180.))
+                    .flex_1()
+                    .child(connection_editor_select(
+                        ConnectionEditorRenderContext {
+                            palette,
+                            fields,
+                            cx,
+                        },
+                        "connection-editor-rdp-proxy",
+                        t!("dialog.proxySelect"),
+                        ConnectionEditorSelect::Proxy,
+                    )),
+            )
+            .child(
+                div()
+                    .min_w(px(180.))
+                    .flex_1()
+                    .child(connection_editor_select(
+                        ConnectionEditorRenderContext {
+                            palette,
+                            fields,
+                            cx,
+                        },
+                        "connection-editor-rdp-jump",
+                        t!("dialog.proxyJump"),
+                        ConnectionEditorSelect::ProxyJump,
+                    )),
+            ),
     ))
 }
 
@@ -492,22 +498,20 @@ fn rdp_preset_bar(
         .gap_1()
         .children(items.into_iter().map(|(id, preset, label)| {
             let selected = active == preset;
-            div()
-                .debug_selector(move || id.to_string())
-                .child(
-                    NyaButton::new(id, label)
-                        .height(px(26.))
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .variant(if selected {
-                            NyaButtonVariant::Secondary
-                        } else {
-                            NyaButtonVariant::Ghost
-                        })
-                        .selected(selected)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.apply_connection_editor_rdp_display_preset(preset, cx);
-                        })),
-                )
+            div().debug_selector(move || id.to_string()).child(
+                NyaButton::new(id, label)
+                    .height(px(26.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .variant(if selected {
+                        NyaButtonVariant::Secondary
+                    } else {
+                        NyaButtonVariant::Ghost
+                    })
+                    .selected(selected)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.apply_connection_editor_rdp_display_preset(preset, cx);
+                    })),
+            )
         }))
         .when(active == RdpDisplayPreset::Custom, |this| {
             this.child(
@@ -848,27 +852,22 @@ fn rdp_session(
         Some(t!("dialog.rdpLocalResources").into()),
         None,
         None,
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(resource_rows)
-            .child(
-                div()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(rgba(palette.divider_border_rgba()))
-                    .child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "connection-editor-rdp-audio",
-                        t!("dialog.rdpAudio"),
-                        ConnectionEditorSelect::RdpAudio,
-                    )),
-            ),
+        div().flex().flex_col().gap_3().child(resource_rows).child(
+            div()
+                .pt_2()
+                .border_t_1()
+                .border_color(rgba(palette.divider_border_rgba()))
+                .child(connection_editor_select(
+                    ConnectionEditorRenderContext {
+                        palette,
+                        fields,
+                        cx,
+                    },
+                    "connection-editor-rdp-audio",
+                    t!("dialog.rdpAudio"),
+                    ConnectionEditorSelect::RdpAudio,
+                )),
+        ),
     );
 
     div()

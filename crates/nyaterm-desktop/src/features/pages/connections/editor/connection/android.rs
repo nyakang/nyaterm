@@ -166,11 +166,8 @@ pub(super) fn section(
             );
         }
         if let Some(error) = app.android.mtp.error.clone() {
-            device_list = device_list.child(editor_callout(
-                palette,
-                EditorCalloutTone::Warning,
-                error,
-            ));
+            device_list =
+                device_list.child(editor_callout(palette, EditorCalloutTone::Warning, error));
         }
         for (index, device) in app.android.mtp.devices.clone().into_iter().enumerate() {
             let id = device.id;

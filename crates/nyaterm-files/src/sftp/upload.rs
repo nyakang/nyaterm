@@ -127,11 +127,10 @@ where
         .flatten();
     let offset = if let Some(staged) = staged_path.as_ref() {
         if await_sftp_request(control, sftp.try_exists_bytes(staged.clone())).await? {
-            let size = await_sftp_request(control, sftp.metadata_bytes(staged.clone()))
+            await_sftp_request(control, sftp.metadata_bytes(staged.clone()))
                 .await?
                 .size
-                .unwrap_or(0);
-            size
+                .unwrap_or(0)
         } else {
             0
         }
@@ -347,28 +346,26 @@ where
             .err()
             .is_some_and(|error| !confirmed_failure(error));
         metadata?;
-        if replacing {
-            if let Some(expected) = original.as_ref() {
-                let staged_attributes =
-                    await_sftp_request(control, sftp.metadata_bytes(write_path.clone())).await?;
-                anyhow::ensure!(
-                    expected.permissions.is_none_or(|permissions| {
-                        staged_attributes
-                            .permissions
-                            .is_some_and(|actual| actual & 0o7777 == permissions & 0o7777)
-                    }),
-                    "staged upload permissions verification failed"
-                );
-                anyhow::ensure!(
-                    expected
-                        .uid
-                        .is_none_or(|uid| staged_attributes.uid == Some(uid))
-                        && expected
-                            .gid
-                            .is_none_or(|gid| staged_attributes.gid == Some(gid)),
-                    "staged upload ownership verification failed"
-                );
-            }
+        if replacing && let Some(expected) = original.as_ref() {
+            let staged_attributes =
+                await_sftp_request(control, sftp.metadata_bytes(write_path.clone())).await?;
+            anyhow::ensure!(
+                expected.permissions.is_none_or(|permissions| {
+                    staged_attributes
+                        .permissions
+                        .is_some_and(|actual| actual & 0o7777 == permissions & 0o7777)
+                }),
+                "staged upload permissions verification failed"
+            );
+            anyhow::ensure!(
+                expected
+                    .uid
+                    .is_none_or(|uid| staged_attributes.uid == Some(uid))
+                    && expected
+                        .gid
+                        .is_none_or(|gid| staged_attributes.gid == Some(gid)),
+                "staged upload ownership verification failed"
+            );
         }
         if options.preserve_timestamps
             && let Some(metadata) = local_metadata.as_ref()

@@ -90,26 +90,36 @@ pub(super) fn section(
                     .when(!narrow, |this| this.flex_wrap())
                     .when(narrow, |this| this.flex_col())
                     .gap_3()
-                    .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "spice-proxy-profile",
-                        t!("dialog.proxySelect"),
-                        ConnectionEditorSelect::Proxy,
-                    )))
-                    .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "spice-jump",
-                        t!("dialog.proxyJump"),
-                        ConnectionEditorSelect::ProxyJump,
-                    ))),
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "spice-proxy-profile",
+                                t!("dialog.proxySelect"),
+                                ConnectionEditorSelect::Proxy,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "spice-jump",
+                                t!("dialog.proxyJump"),
+                                ConnectionEditorSelect::ProxyJump,
+                            )),
+                    ),
             );
             content = content.child(editor_section_group(
                 palette,
@@ -251,22 +261,17 @@ pub(super) fn section(
                 Some(t!("dialog.editorSections.session").into()),
                 Some(t!("spice.agentHint").into()),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(rows)
-                    .child(
-                        div()
-                            .pt_2()
-                            .border_t_1()
-                            .border_color(rgba(palette.divider_border_rgba()))
-                            .child(field(
-                                t!("spice.reconnectAttempts").into(),
-                                ConnectionEditorField::SpiceReconnectAttempts,
-                                cx,
-                            )),
-                    ),
+                div().flex().flex_col().gap_3().child(rows).child(
+                    div()
+                        .pt_2()
+                        .border_t_1()
+                        .border_color(rgba(palette.divider_border_rgba()))
+                        .child(field(
+                            t!("spice.reconnectAttempts").into(),
+                            ConnectionEditorField::SpiceReconnectAttempts,
+                            cx,
+                        )),
+                ),
             ));
         }
         _ => {}

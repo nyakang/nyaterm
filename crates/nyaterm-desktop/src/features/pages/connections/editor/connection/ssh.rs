@@ -2183,96 +2183,88 @@ fn ssh_sftp(
         editor.sftp_compatibility_mode,
         true,
         cx.listener(|this, _, _, cx| {
-            this.toggle_connection_editor_flag(
-                ConnectionEditorToggle::SftpCompatibilityMode,
-                cx,
-            );
+            this.toggle_connection_editor_flag(ConnectionEditorToggle::SftpCompatibilityMode, cx);
         }),
     ));
     div().flex().flex_col().gap_4().child(ssh_advanced_content(
         palette,
         t!("dialog.sftpAdvanced"),
         t!("dialog.sftpAdvancedDesc"),
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(toggles)
-            .child(
-                div()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(rgba(palette.divider_border_rgba()))
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .when(
-                        terminal_linked
-                            && !matches!(
-                                editor.kind,
-                                crate::models::ConnectionKindTab::Mosh
-                                    | crate::models::ConnectionKindTab::Et
-                            ),
-                        |panel| {
-                            panel.child(connection_editor_select(
-                                ConnectionEditorRenderContext {
-                                    palette,
-                                    fields,
-                                    cx,
-                                },
-                                "connection-editor-sftp-cwd",
-                                t!("dialog.sftpCwdFollowMode"),
-                                ConnectionEditorSelect::SftpCwdFollowMode,
-                            ))
-                        },
-                    )
-                    .when(terminal_linked, |panel| {
-                        panel.child(editor_stepper_field(
+        div().flex().flex_col().gap_3().child(toggles).child(
+            div()
+                .pt_2()
+                .border_t_1()
+                .border_color(rgba(palette.divider_border_rgba()))
+                .flex()
+                .flex_col()
+                .gap_3()
+                .when(
+                    terminal_linked
+                        && !matches!(
+                            editor.kind,
+                            crate::models::ConnectionKindTab::Mosh
+                                | crate::models::ConnectionKindTab::Et
+                        ),
+                    |panel| {
+                        panel.child(connection_editor_select(
+                            ConnectionEditorRenderContext {
+                                palette,
+                                fields,
+                                cx,
+                            },
+                            "connection-editor-sftp-cwd",
+                            t!("dialog.sftpCwdFollowMode"),
+                            ConnectionEditorSelect::SftpCwdFollowMode,
+                        ))
+                    },
+                )
+                .when(terminal_linked, |panel| {
+                    panel.child(editor_stepper_field(
+                        palette,
+                        t!("dialog.sftpShellDetectionTimeout"),
+                        ConnectionEditorField::SftpShellDetectionTimeout,
+                        fields,
+                        cx,
+                    ))
+                })
+                .when(!terminal_linked, |panel| {
+                    panel
+                        .child(editor_field(
                             palette,
-                            t!("dialog.sftpShellDetectionTimeout"),
-                            ConnectionEditorField::SftpShellDetectionTimeout,
+                            t!("dialog.sftpInitialDirectory"),
+                            ConnectionEditorField::SftpInitialDirectory,
                             fields,
                             cx,
                         ))
-                    })
-                    .when(!terminal_linked, |panel| {
-                        panel
-                            .child(editor_field(
-                                palette,
-                                t!("dialog.sftpInitialDirectory"),
-                                ConnectionEditorField::SftpInitialDirectory,
-                                fields,
-                                cx,
-                            ))
-                            .child(editor_field(
-                                palette,
-                                t!("dialog.sftpLocalInitialDirectory"),
-                                ConnectionEditorField::SftpLocalInitialDirectory,
-                                fields,
-                                cx,
-                            ))
-                    })
-                    .child(connection_editor_select(
-                        ConnectionEditorRenderContext {
+                        .child(editor_field(
                             palette,
+                            t!("dialog.sftpLocalInitialDirectory"),
+                            ConnectionEditorField::SftpLocalInitialDirectory,
                             fields,
                             cx,
-                        },
-                        "connection-editor-sftp-filename-encoding",
-                        t!("dialog.sftpFilenameEncoding"),
-                        ConnectionEditorSelect::SftpFilenameEncoding,
-                    ))
-                    .child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "connection-editor-sftp-pipeline-depth",
-                        t!("dialog.sftpPipelineDepth"),
-                        ConnectionEditorSelect::SftpPipelineDepth,
-                    )),
-            ),
+                        ))
+                })
+                .child(connection_editor_select(
+                    ConnectionEditorRenderContext {
+                        palette,
+                        fields,
+                        cx,
+                    },
+                    "connection-editor-sftp-filename-encoding",
+                    t!("dialog.sftpFilenameEncoding"),
+                    ConnectionEditorSelect::SftpFilenameEncoding,
+                ))
+                .child(connection_editor_select(
+                    ConnectionEditorRenderContext {
+                        palette,
+                        fields,
+                        cx,
+                    },
+                    "connection-editor-sftp-pipeline-depth",
+                    t!("dialog.sftpPipelineDepth"),
+                    ConnectionEditorSelect::SftpPipelineDepth,
+                )),
+        ),
     ))
 }
 

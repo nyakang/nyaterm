@@ -1,4 +1,6 @@
-use gpui::{AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba, svg};
+use gpui::{
+    AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba, svg,
+};
 use nyaterm_ui::typography::{
     UI_BODY_REMS, UI_CAPTION_LINE, UI_CAPTION_REMS, UI_MICRO_REMS, UI_WEIGHT_HEADING,
 };
@@ -289,6 +291,10 @@ pub fn editor_toggle_row_body(
         )
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep the shared switch row API stable across connection editors"
+)]
 pub fn editor_toggle_row(
     palette: ThemePalette,
     id: &'static str,

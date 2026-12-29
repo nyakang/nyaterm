@@ -143,26 +143,36 @@ fn vnc_network(
             .when(!narrow, |this| this.flex_wrap())
             .when(narrow, |this| this.flex_col())
             .gap_3()
-            .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
-                ConnectionEditorRenderContext {
-                    palette,
-                    fields,
-                    cx,
-                },
-                "connection-editor-vnc-proxy",
-                t!("dialog.proxySelect"),
-                ConnectionEditorSelect::Proxy,
-            )))
-            .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
-                ConnectionEditorRenderContext {
-                    palette,
-                    fields,
-                    cx,
-                },
-                "connection-editor-vnc-jump",
-                t!("dialog.proxyJump"),
-                ConnectionEditorSelect::ProxyJump,
-            ))),
+            .child(
+                div()
+                    .min_w(px(180.))
+                    .flex_1()
+                    .child(connection_editor_select(
+                        ConnectionEditorRenderContext {
+                            palette,
+                            fields,
+                            cx,
+                        },
+                        "connection-editor-vnc-proxy",
+                        t!("dialog.proxySelect"),
+                        ConnectionEditorSelect::Proxy,
+                    )),
+            )
+            .child(
+                div()
+                    .min_w(px(180.))
+                    .flex_1()
+                    .child(connection_editor_select(
+                        ConnectionEditorRenderContext {
+                            palette,
+                            fields,
+                            cx,
+                        },
+                        "connection-editor-vnc-jump",
+                        t!("dialog.proxyJump"),
+                        ConnectionEditorSelect::ProxyJump,
+                    )),
+            ),
     ))
 }
 
@@ -282,23 +292,18 @@ fn vnc_session(
         Some(t!("dialog.editorSections.session").into()),
         None,
         None,
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(toggles)
-            .child(
-                div()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(rgba(palette.divider_border_rgba()))
-                    .child(editor_stepper_field(
-                        palette,
-                        t!("dialog.vncReconnectAttempts"),
-                        ConnectionEditorField::VncReconnectAttempts,
-                        fields,
-                        cx,
-                    )),
-            ),
+        div().flex().flex_col().gap_3().child(toggles).child(
+            div()
+                .pt_2()
+                .border_t_1()
+                .border_color(rgba(palette.divider_border_rgba()))
+                .child(editor_stepper_field(
+                    palette,
+                    t!("dialog.vncReconnectAttempts"),
+                    ConnectionEditorField::VncReconnectAttempts,
+                    fields,
+                    cx,
+                )),
+        ),
     ))
 }

@@ -1486,10 +1486,22 @@ fn connection_editor_modified_sections(
                     || !editor.telnet_auto_login_send_wake_enter
                     || editor.telnet_auto_login_timeout_ms != "60000"
                     || editor.telnet_auto_login_max_retries != "0"
-                    || !editor.telnet_auto_login_username_prompt_regex.trim().is_empty()
-                    || !editor.telnet_auto_login_password_prompt_regex.trim().is_empty()
-                    || !editor.telnet_auto_login_success_prompt_regex.trim().is_empty()
-                    || !editor.telnet_auto_login_failure_prompt_regex.trim().is_empty()
+                    || !editor
+                        .telnet_auto_login_username_prompt_regex
+                        .trim()
+                        .is_empty()
+                    || !editor
+                        .telnet_auto_login_password_prompt_regex
+                        .trim()
+                        .is_empty()
+                    || !editor
+                        .telnet_auto_login_success_prompt_regex
+                        .trim()
+                        .is_empty()
+                    || !editor
+                        .telnet_auto_login_failure_prompt_regex
+                        .trim()
+                        .is_empty()
             }
             ConnectionEditorSection::Compatibility => {
                 editor.raw_tcp_cli
@@ -1564,9 +1576,7 @@ fn connection_editor_modified_sections(
                     || !editor.ftp_local_initial_directory.trim().is_empty()
                     || editor.ftp_connect_timeout_ms != "15000"
             }
-            ConnectionEditorSection::AndroidScreen => {
-                editor.android_screen != Default::default()
-            }
+            ConnectionEditorSection::AndroidScreen => editor.android_screen != Default::default(),
         };
         if is_modified {
             modified.push(section);

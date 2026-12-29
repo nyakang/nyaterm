@@ -177,25 +177,35 @@ fn browser_network(
             .when(!narrow, |this| this.flex_wrap())
             .when(narrow, |this| this.flex_col())
             .gap_3()
-            .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
-                ConnectionEditorRenderContext {
-                    palette,
-                    fields,
-                    cx,
-                },
-                "connection-editor-browser-proxy",
-                t!("dialog.proxySelect"),
-                ConnectionEditorSelect::Proxy,
-            )))
-            .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
-                ConnectionEditorRenderContext {
-                    palette,
-                    fields,
-                    cx,
-                },
-                "connection-editor-browser-proxy-jump",
-                t!("dialog.proxyJump"),
-                ConnectionEditorSelect::ProxyJump,
-            ))),
+            .child(
+                div()
+                    .min_w(px(180.))
+                    .flex_1()
+                    .child(connection_editor_select(
+                        ConnectionEditorRenderContext {
+                            palette,
+                            fields,
+                            cx,
+                        },
+                        "connection-editor-browser-proxy",
+                        t!("dialog.proxySelect"),
+                        ConnectionEditorSelect::Proxy,
+                    )),
+            )
+            .child(
+                div()
+                    .min_w(px(180.))
+                    .flex_1()
+                    .child(connection_editor_select(
+                        ConnectionEditorRenderContext {
+                            palette,
+                            fields,
+                            cx,
+                        },
+                        "connection-editor-browser-proxy-jump",
+                        t!("dialog.proxyJump"),
+                        ConnectionEditorSelect::ProxyJump,
+                    )),
+            ),
     ))
 }

@@ -149,14 +149,9 @@ pub(super) fn terminal(
                     )),
             ),
     );
-    let mut panel = div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .child(terminal_group)
-        .child(super::recording::connection_editor_recording_section(
-            section, cx,
-        ));
+    let mut panel = div().flex().flex_col().gap_4().child(terminal_group).child(
+        super::recording::connection_editor_recording_section(section, cx),
+    );
     if section.editor.defaults_mode {
         panel = panel.child(settings(section, cx));
     }
