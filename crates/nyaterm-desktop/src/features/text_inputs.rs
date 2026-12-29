@@ -656,6 +656,8 @@ impl NyaTermApp {
             self.apply_snapshot_password_input(text, cx);
         } else if id.as_ref() == "terminal.search.query" {
             self.apply_terminal_search_query(text, cx);
+        } else if id.as_ref() == "terminal.command-notes.search" {
+            self.apply_terminal_command_notes_query(text, cx);
         } else if let Some(field_id) = id.strip_prefix("keyword.highlight.") {
             self.apply_keyword_highlight_input(field_id, text, cx);
         } else if let Some(field_id) = id.strip_prefix("ai.settings.action.") {

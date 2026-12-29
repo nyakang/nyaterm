@@ -17,6 +17,8 @@ pub(crate) enum ShortcutId {
     TerminalCommandPrevious,
     TerminalCommandNext,
     TerminalCommandSelect,
+    FocusTerminalCommandNotes,
+    ToggleTerminalCommandNotesPanel,
     TerminalSelectAll,
     TerminalLocalMode,
     ManageSyncGroups,
@@ -72,6 +74,8 @@ impl ShortcutId {
             Self::TerminalCommandPrevious => "terminal.commandNav.prev",
             Self::TerminalCommandNext => "terminal.commandNav.next",
             Self::TerminalCommandSelect => "terminal.commandNav.select",
+            Self::FocusTerminalCommandNotes => "terminal.commandNotes.focus",
+            Self::ToggleTerminalCommandNotesPanel => "terminal.commandNotes.panel",
             Self::TerminalSelectAll => "terminal.selectAll",
             Self::TerminalLocalMode => "terminal.localMode",
             Self::ManageSyncGroups => "terminal.manageSyncGroups",
@@ -294,7 +298,7 @@ macro_rules! shortcut {
     };
 }
 
-pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 50] = [
+pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 52] = [
     shortcut!(
         TerminalCopy,
         Terminal,
@@ -382,6 +386,28 @@ pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 50] = [
         "meta+shift+/",
         Supported,
         "Select and extend command blocks."
+    ),
+    shortcut!(
+        FocusTerminalCommandNotes,
+        Terminal,
+        "settings.shortcutLabels.focusCommandNotes",
+        Terminal,
+        ShortcutKind::Direct,
+        "ctrl+alt+shift+n",
+        "meta+alt+shift+n",
+        Supported,
+        "Focuses command notes for keyboard navigation."
+    ),
+    shortcut!(
+        ToggleTerminalCommandNotesPanel,
+        Terminal,
+        "settings.shortcutLabels.toggleCommandNotesPanel",
+        Terminal,
+        ShortcutKind::Direct,
+        "ctrl+alt+shift+m",
+        "meta+alt+shift+m",
+        Supported,
+        "Opens or closes the command notes panel."
     ),
     shortcut!(
         TerminalClear,

@@ -114,6 +114,18 @@
   "terminalCommandOutputCollapsed": "已收起 %{count} 行輸出",
   "terminalCommandNoteTitle": "為此命令輸出新增備註",
   "terminalCommandNoteEdit": "編輯命令輸出備註",
+  "terminalCommandNotes": {
+    "title": "命令備註",
+    "open": "開啟命令備註",
+    "searchPlaceholder": "搜尋命令備註",
+    "empty": "尚無命令備註，可從命令區塊摘要新增。",
+    "noMatches": "沒有符合的命令備註。",
+    "collapsed": "已折疊",
+    "expanded": "已展開",
+    "running": "執行中",
+    "outputLines": "輸出行",
+    "delete": "刪除備註"
+  },
   "fileSudo": {
     "title": "SFTP sudo 授權",
     "enable": "開啟 sudo",
@@ -1848,7 +1860,6 @@
     "browserAllowInvalidCertificates": "信任不受信任的憑證",
     "savingConnection": "正在儲存連線…",
     "savingDefaultSessionSettings": "正在儲存預設工作階段設定…",
-    "sectionModifiedTooltip": "已自訂",
     "rdpDisplayRendering": "顯示與算繪",
     "rdpVisualEffects": "視覺效果",
     "rdpVisualEffectsDesc": "依網路狀況權衡遠端畫面品質與頻寬佔用。",
@@ -5288,7 +5299,9 @@
       "toggleWorkspaceFocus": "切換工作區專注模式",
       "layoutStandard": "使用標準工作區版面配置",
       "layoutCompact": "使用精簡工作區版面配置",
-      "openLayoutMenu": "開啟工作區配置選單"
+      "openLayoutMenu": "開啟工作區配置選單",
+      "focusCommandNotes": "聚焦命令備註",
+      "toggleCommandNotesPanel": "開啟命令備註面板"
     },
     "showInSearchMenu": "在搜尋選單顯示",
     "showCommandBlocks": "顯示命令區塊欄",
@@ -6122,7 +6135,8 @@
     "quickColorBlue": "藍色",
     "quickColorPurple": "紫色",
     "quickColorMagenta": "洋紅色",
-    "quickColorCustom": "自訂顏色"
+    "quickColorCustom": "自訂顏色",
+    "noCommandNotes": "沒有命令備註"
   },
   "terminalActions": {
     "summary": "%{lines} 行可見內容 · %{chars} 個緩衝字元",

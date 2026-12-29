@@ -425,17 +425,14 @@ impl DesktopController {
             }
             TrayAction::Quit => self.request_quit(cx),
             _ => {
-                let controller = cx.weak_entity();
-                // Resolve ownership after deferring, then release the controller before
-                // entering a feature that may call back into it (settings, lock, sync).
-                cx.defer(move |cx| {
-                    let Some(controller) = controller.upgrade() else {
-                        return;
-                    };
-                    let (target, action) = {
-                        let state = controller.read(cx);
+                // Resolve ownership on the next foreground turn, reveal any
+                // Win32 target window while App is unborrowed (so synchronous
+                // WndProc messages can borrow App and GetActiveWindow is set
+                // before any modal dialog opens), then enter the feature owner.
+                cx.spawn(async move |controller, cx| {
+                    let Ok(resolved) = controller.update(cx, |state, cx| {
                         if state.process_quitting {
-                            return;
+                            return None;
                         }
                         let apps = state.tray_apps(cx);
                         let locked = state.screen_locked
@@ -453,7 +450,7 @@ impl DesktopController {
                             TrayAction::SyncPush | TrayAction::SyncPull | TrayAction::Lock
                         ) && !state.tray_snapshot(cx).action_enabled(&action)
                         {
-                            return;
+                            return None;
                         }
                         // While the privacy lock is up, a tray action that
                         // requires unlocking must bring the lock window forward
@@ -472,7 +469,7 @@ impl DesktopController {
                                         .flatten()
                                 })
                             });
-                        let target = lock_target.or_else(|| {
+                        let (handle, app) = lock_target.or_else(|| {
                             let id = state.tray_action_workspace(&action, cx)?;
                             let entry = state.windows.get(&id)?;
                             let app = apps
@@ -481,15 +478,46 @@ impl DesktopController {
                                 .1
                                 .clone();
                             Some((entry.handle, app))
-                        });
-                        (target, action)
+                        })?;
+                        #[cfg(windows)]
+                        let native_hwnd = action
+                            .shows_window()
+                            .then(|| {
+                                handle
+                                    .update(cx, |_, window, _| {
+                                        crate::features::shell::tray::win32_window_hwnd(window)
+                                    })
+                                    .ok()
+                                    .flatten()
+                            })
+                            .flatten();
+                        #[cfg(not(windows))]
+                        let native_hwnd: Option<isize> = None;
+                        Some((handle, app, action, native_hwnd))
+                    }) else {
+                        return;
                     };
-                    if let Some((handle, app)) = target {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            app.update(cx, |app, cx| app.handle_tray_action(action, window, cx))
-                        });
-                    }
-                });
+                    let Some((handle, app, action, native_hwnd)) = resolved else {
+                        return;
+                    };
+                    #[cfg(windows)]
+                    let already_revealed = native_hwnd.is_some_and(|hwnd| {
+                        crate::features::shell::tray::reveal_native_window_when_permitted(
+                            handle, hwnd, cx,
+                        )
+                    });
+                    #[cfg(not(windows))]
+                    let already_revealed = {
+                        let _ = native_hwnd;
+                        false
+                    };
+                    let _ = handle.update(cx, |_, window, cx| {
+                        app.update(cx, |app, cx| {
+                            app.handle_tray_action(action, already_revealed, window, cx)
+                        })
+                    });
+                })
+                .detach();
             }
         }
     }

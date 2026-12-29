@@ -16,6 +16,11 @@ pub(crate) struct PrivacyLockWindowGlobal {
 impl gpui::Global for PrivacyLockWindowGlobal {}
 
 impl PrivacyLockWindowGlobal {
+    #[cfg(all(test, windows))]
+    pub(crate) fn for_test(host: Option<AnyWindowHandle>) -> Self {
+        Self { host, shell: None }
+    }
+
     pub(crate) fn conceals(cx: &App, handle: AnyWindowHandle) -> bool {
         cx.try_global::<Self>()
             .is_some_and(|lock| lock.host != Some(handle))

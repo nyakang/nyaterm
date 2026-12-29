@@ -100,6 +100,7 @@ struct WindowIcons {
     current: Option<Rc<[Icon; 2]>>,
     resource: Option<PathBuf>,
     refreshing: bool,
+    apply_scheduled: bool,
     // WM_SETICON borrows both handles for the entire lifetime of the window.
     installed: HashMap<WindowId, Rc<[Icon; 2]>>,
 }
@@ -126,7 +127,7 @@ pub(super) fn install(
     let state = cx.default_global::<WindowIcons>();
     state.current = Some(Rc::new([small, big]));
     state.resource = resource.map(Path::to_owned);
-    cx.defer(apply_pending);
+    schedule_apply_pending(cx);
     if installed {
         refresh_shortcuts(cx);
     }
@@ -168,35 +169,76 @@ fn refresh_shortcuts(cx: &mut App) {
     .detach();
 }
 
-pub(super) fn apply_pending(cx: &mut App) {
-    let Some(icons) = cx
+pub(super) fn schedule_apply_pending(cx: &mut App) {
+    let Some(should_schedule) = cx
         .try_global::<WindowIcons>()
-        .and_then(|state| state.current.clone())
+        .map(|state| state.current.is_some() && !state.apply_scheduled)
     else {
         return;
     };
-    let resource = cx.global::<WindowIcons>().resource.clone();
-    for handle in cx.windows() {
-        let id = handle.window_id();
-        if cx
-            .global::<WindowIcons>()
-            .installed
-            .get(&id)
-            .is_some_and(|prev| Rc::ptr_eq(prev, &icons))
-        {
+    if !should_schedule {
+        return;
+    }
+    cx.global_mut::<WindowIcons>().apply_scheduled = true;
+    // Run COM IPropertyStore updates and synchronous WM_SETICON messages on a
+    // foreground task after the AppCell borrow is released, rather than in
+    // cx.defer (which executes inside flush_effects while App stays borrowed).
+    cx.spawn(async move |cx| {
+        apply_pending_outside_borrow(cx);
+    })
+    .detach();
+}
+
+fn apply_pending_outside_borrow(cx: &gpui::AsyncApp) {
+    let Ok(Some((icons, resource, targets))) = cx.try_update(|cx| {
+        let Some(icons) = cx
+            .try_global::<WindowIcons>()
+            .and_then(|state| state.current.clone())
+        else {
+            if cx.has_global::<WindowIcons>() {
+                cx.global_mut::<WindowIcons>().apply_scheduled = false;
+            }
+            return None;
+        };
+        cx.global_mut::<WindowIcons>().apply_scheduled = false;
+        let resource = cx.global::<WindowIcons>().resource.clone();
+        let mut targets = Vec::new();
+        for handle in cx.windows() {
+            let id = handle.window_id();
+            if cx
+                .global::<WindowIcons>()
+                .installed
+                .get(&id)
+                .is_some_and(|prev| Rc::ptr_eq(prev, &icons))
+            {
+                continue;
+            }
+            let Ok(Some(hwnd)) = handle.update(cx, |_, window, _| {
+                let RawWindowHandle::Win32(raw) =
+                    HasWindowHandle::window_handle(window).ok()?.as_raw()
+                else {
+                    return None;
+                };
+                Some(raw.hwnd.get())
+            }) else {
+                continue;
+            };
+            targets.push((id, handle, hwnd));
+        }
+        Some((icons, resource, targets))
+    }) else {
+        return;
+    };
+
+    let mut applied = Vec::with_capacity(targets.len());
+    for (id, handle, hwnd) in targets {
+        let is_live = cx
+            .try_read(|cx| cx.windows().contains(&handle))
+            .unwrap_or(false);
+        if !is_live {
             continue;
         }
-        // Resolve the HWND while the GPUI window is borrowed, then release the
-        // borrow before SendMessageW can re-enter its native window procedure.
-        let Ok(Some(hwnd)) = handle.update(cx, |_, window, _| {
-            let RawWindowHandle::Win32(raw) = HasWindowHandle::window_handle(window).ok()?.as_raw()
-            else {
-                return None;
-            };
-            Some(raw.hwnd.get() as windows_sys::Win32::Foundation::HWND)
-        }) else {
-            continue;
-        };
+        let hwnd = hwnd as windows_sys::Win32::Foundation::HWND;
         if let Some(path) = &resource
             && set_taskbar_resource(HWND(hwnd), path).is_err()
         {
@@ -206,8 +248,35 @@ pub(super) fn apply_pending(cx: &mut App) {
             SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, icons[0].0 as isize);
             SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, icons[1].0 as isize);
         }
-        cx.global_mut::<WindowIcons>()
-            .installed
-            .insert(id, icons.clone());
+        applied.push((id, handle));
     }
+
+    let _ = cx.try_update(|cx| {
+        if !cx.has_global::<WindowIcons>() {
+            return;
+        }
+        let open_windows = cx.windows();
+        for (id, handle) in applied {
+            if open_windows.contains(&handle) {
+                cx.global_mut::<WindowIcons>()
+                    .installed
+                    .insert(id, icons.clone());
+            }
+        }
+        let needs_follow_up = cx
+            .global::<WindowIcons>()
+            .current
+            .as_ref()
+            .is_some_and(|current| {
+                open_windows.iter().any(|handle| {
+                    !cx.global::<WindowIcons>()
+                        .installed
+                        .get(&handle.window_id())
+                        .is_some_and(|installed| Rc::ptr_eq(installed, current))
+                })
+            });
+        if needs_follow_up {
+            schedule_apply_pending(cx);
+        }
+    });
 }

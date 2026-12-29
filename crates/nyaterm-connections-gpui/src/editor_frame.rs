@@ -87,7 +87,6 @@ pub struct ConnectionEditorFrame {
     pub navigation_width: f32,
     pub protocol_select: Entity<NyaSelectState>,
     pub protocol_kinds: Vec<ConnectionKindTab>,
-    pub modified_sections: Vec<ConnectionEditorSection>,
     pub validation_error: Option<String>,
     pub test_disabled_reason: Option<String>,
 }
@@ -110,7 +109,6 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
         navigation_width,
         protocol_select,
         protocol_kinds,
-        modified_sections,
         validation_error,
         test_disabled_reason,
     } = frame;
@@ -122,7 +120,6 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
     } else {
         t!("dialog.testConnection")
     };
-    let modified_tooltip = t!("dialog.sectionModifiedTooltip").to_string();
 
     let nav_list = div()
         .id("connection-editor-navigation")
@@ -143,13 +140,8 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
         }))
         .children(sections.iter().copied().map(|section| {
             let selected = chrome.section == section;
-            let modified = modified_sections.contains(&section);
             let label = section.label();
-            let tooltip = if modified {
-                format!("{label} · {modified_tooltip}")
-            } else {
-                label.to_string()
-            };
+            let tooltip = label.to_string();
             div()
                 .id(SharedString::from(format!(
                     "connection-editor-nav-{}",
@@ -205,15 +197,6 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
                         }),
                 )
                 .child(div().min_w_0().flex_1().truncate().child(label))
-                .when(modified, |this| {
-                    this.child(
-                        div()
-                            .size(px(6.))
-                            .flex_none()
-                            .rounded_full()
-                            .bg(rgb(palette.primary)),
-                    )
-                })
         }));
 
     let sidebar = div()

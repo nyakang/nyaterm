@@ -15,6 +15,8 @@ actions!(
         TerminalCommandPrevious,
         TerminalCommandNext,
         TerminalCommandSelect,
+        FocusTerminalCommandNotes,
+        ToggleTerminalCommandNotesPanel,
         TerminalSelectAll,
         TerminalLocalMode,
         ManageSyncGroups,

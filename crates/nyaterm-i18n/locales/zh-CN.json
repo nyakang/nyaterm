@@ -114,6 +114,18 @@
   "terminalCommandOutputCollapsed": "已收起 %{count} 行输出",
   "terminalCommandNoteTitle": "为此命令输出添加备注",
   "terminalCommandNoteEdit": "编辑命令输出备注",
+  "terminalCommandNotes": {
+    "title": "命令备注",
+    "open": "打开命令备注",
+    "searchPlaceholder": "搜索命令备注",
+    "empty": "还没有命令备注，可从命令块摘要添加。",
+    "noMatches": "没有匹配的命令备注。",
+    "collapsed": "已折叠",
+    "expanded": "已展开",
+    "running": "运行中",
+    "outputLines": "输出行",
+    "delete": "删除备注"
+  },
   "fileSudo": {
     "title": "SFTP sudo 授权",
     "enable": "开启 sudo",
@@ -1848,7 +1860,6 @@
     "browserAllowInvalidCertificates": "信任不受信任的证书",
     "savingConnection": "正在保存连接…",
     "savingDefaultSessionSettings": "正在保存默认会话设置…",
-    "sectionModifiedTooltip": "已自定义",
     "rdpDisplayRendering": "显示与渲染",
     "rdpVisualEffects": "视觉效果",
     "rdpVisualEffectsDesc": "按网络状况权衡远程画面效果与带宽占用。",
@@ -5288,7 +5299,9 @@
       "toggleWorkspaceFocus": "切换工作区专注模式",
       "layoutStandard": "使用标准工作区布局",
       "layoutCompact": "使用紧凑工作区布局",
-      "openLayoutMenu": "打开工作区布局菜单"
+      "openLayoutMenu": "打开工作区布局菜单",
+      "focusCommandNotes": "聚焦命令备注",
+      "toggleCommandNotesPanel": "打开命令备注面板"
     },
     "showInSearchMenu": "在搜索菜单显示",
     "showCommandBlocks": "显示命令块栏",
@@ -6122,7 +6135,8 @@
     "quickColorBlue": "蓝色",
     "quickColorPurple": "紫色",
     "quickColorMagenta": "洋红色",
-    "quickColorCustom": "自定义颜色"
+    "quickColorCustom": "自定义颜色",
+    "noCommandNotes": "没有命令备注"
   },
   "terminalActions": {
     "summary": "%{lines} 行可见内容 · %{chars} 个缓冲字符",

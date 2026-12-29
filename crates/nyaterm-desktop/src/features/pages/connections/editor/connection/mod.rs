@@ -928,7 +928,6 @@ impl NyaTermApp {
             false,
             cx,
         );
-        let modified_sections = connection_editor_modified_sections(&editor);
         let section_focus = self.connection_state.editor_section_focus();
         let section_context = ConnectionEditorSectionContext {
             palette,
@@ -1352,7 +1351,6 @@ impl NyaTermApp {
                 navigation_width,
                 protocol_select,
                 protocol_kinds,
-                modified_sections,
                 validation_error: editor.error.clone(),
                 test_disabled_reason,
             },
@@ -1401,188 +1399,6 @@ fn editor_jump_groups(options: &[ConnectionEditorGroupMenuOption]) -> Vec<NyaSel
             ))
         })
         .collect()
-}
-
-/// Non-basic sections whose fields differ from protocol defaults, surfaced as
-/// subtle dot badges in the editor sidebar.
-fn connection_editor_modified_sections(
-    editor: &ConnectionEditorState,
-) -> Vec<ConnectionEditorSection> {
-    let mut modified = Vec::new();
-    let sections = ConnectionEditorSection::for_kind(editor.kind, editor.defaults_mode);
-    for &section in sections {
-        let is_modified = match section {
-            ConnectionEditorSection::Basic | ConnectionEditorSection::Serial => false,
-            ConnectionEditorSection::Network => {
-                editor.proxy_id.is_some()
-                    || editor.proxy_jump_id.is_some()
-                    || (editor.kind == ConnectionKindTab::Spice
-                        && !editor.spice.proxy.trim().is_empty())
-            }
-            ConnectionEditorSection::Terminal => match editor.kind {
-                ConnectionKindTab::Ssh => {
-                    editor.ssh_profile != nyaterm_core::SshProfile::Standard
-                        || editor.terminal_type.is_some()
-                        || !editor.encoding.trim().is_empty()
-                        || editor.ssh_compatibility_mode
-                        || editor.dynamic_tab_title
-                        || editor.backspace_mode != "del"
-                        || editor.recording.is_some()
-                }
-                ConnectionKindTab::Mosh => {
-                    editor.backspace_mode != "del"
-                        || editor.dynamic_tab_title
-                        || editor.recording.is_some()
-                }
-                ConnectionKindTab::Et => {
-                    !editor.encoding.trim().is_empty()
-                        || editor.backspace_mode != "del"
-                        || editor.dynamic_tab_title
-                        || editor.recording.is_some()
-                }
-                ConnectionKindTab::Local => {
-                    !editor.encoding.trim().is_empty()
-                        || editor.dynamic_tab_title
-                        || editor.recording.is_some()
-                }
-                ConnectionKindTab::Telnet => {
-                    editor.backspace_mode != "del"
-                        || editor.telnet_enter_mode != "cr"
-                        || !editor.encoding.trim().is_empty()
-                        || editor.recording.is_some()
-                }
-                ConnectionKindTab::Serial => {
-                    editor.backspace_mode != "ctrl_h"
-                        || !editor.encoding.trim().is_empty()
-                        || editor.disable_raw_colors
-                        || editor.recording.is_some()
-                }
-                _ => false,
-            },
-            ConnectionEditorSection::Sftp => {
-                !editor.sftp_enabled
-                    || editor.sftp_compatibility_mode
-                    || editor.sftp_cwd_follow_mode != "shell_integration"
-                    || editor.sftp_shell_detection_timeout_ms != "3000"
-                    || !editor.sftp_filename_encoding.trim().is_empty()
-                    || editor.sftp_pipeline_depth.is_some()
-                    || !editor.sftp_initial_directory.trim().is_empty()
-                    || !editor.sftp_local_initial_directory.trim().is_empty()
-            }
-            ConnectionEditorSection::Forwarding => {
-                editor.agent_forwarding_config.enabled || editor.x11_forwarding
-            }
-            ConnectionEditorSection::PostLogin => {
-                editor.post_login_enabled
-                    || editor.post_login_interactive_enabled
-                    || !editor.post_login_command.trim().is_empty()
-                    || !editor.post_login_steps.is_empty()
-            }
-            ConnectionEditorSection::Algorithms => {
-                editor.ssh_algorithm_mode != "compatible" || editor.allow_short_rsa_host_keys
-            }
-            ConnectionEditorSection::AutoLogin => {
-                !editor.telnet_auto_login_enabled
-                    || !editor.telnet_auto_login_send_wake_enter
-                    || editor.telnet_auto_login_timeout_ms != "60000"
-                    || editor.telnet_auto_login_max_retries != "0"
-                    || !editor
-                        .telnet_auto_login_username_prompt_regex
-                        .trim()
-                        .is_empty()
-                    || !editor
-                        .telnet_auto_login_password_prompt_regex
-                        .trim()
-                        .is_empty()
-                    || !editor
-                        .telnet_auto_login_success_prompt_regex
-                        .trim()
-                        .is_empty()
-                    || !editor
-                        .telnet_auto_login_failure_prompt_regex
-                        .trim()
-                        .is_empty()
-            }
-            ConnectionEditorSection::Compatibility => {
-                editor.raw_tcp_cli
-                    || editor.local_echo
-                    || editor.local_line_edit
-                    || editor.force_character_at_a_time
-                    || !editor.send_naws
-                    || !editor.send_sga
-                    || editor.telnet_keep_alive_interval_secs
-                        != nyaterm_core::models::connection::DEFAULT_TELNET_KEEP_ALIVE_INTERVAL_SECS
-                            .to_string()
-            }
-            ConnectionEditorSection::Security => match editor.kind {
-                ConnectionKindTab::Rdp => {
-                    editor.rdp_security != nyaterm_core::RdpSecuritySettings::default()
-                }
-                ConnectionKindTab::Vnc => {
-                    editor.vnc_security != nyaterm_core::VncSecuritySettings::default()
-                }
-                ConnectionKindTab::Spice => {
-                    editor.spice.settings.security
-                        != nyaterm_core::spice::settings::SpiceSecuritySettings::default()
-                        || !editor.spice.ca_pem.trim().is_empty()
-                        || !editor.spice.certificate_subject.trim().is_empty()
-                }
-                _ => false,
-            },
-            ConnectionEditorSection::Display => match editor.kind {
-                ConnectionKindTab::Rdp => {
-                    editor.rdp_display != nyaterm_core::RdpDisplaySettings::default()
-                }
-                ConnectionKindTab::Vnc => {
-                    editor.vnc_display != nyaterm_core::VncDisplaySettings::default()
-                }
-                ConnectionKindTab::Spice => {
-                    let defaults = nyaterm_core::spice::settings::SpiceSettings::default();
-                    editor.spice.settings.dynamic_resolution != defaults.dynamic_resolution
-                        || editor.spice.settings.fit_window != defaults.fit_window
-                        || editor.spice.settings.view_only != defaults.view_only
-                }
-                _ => false,
-            },
-            ConnectionEditorSection::Session => match editor.kind {
-                ConnectionKindTab::Rdp => {
-                    editor.rdp_backend != "builtin"
-                        || editor.rdp_swap_control_command
-                        || editor.rdp_reconnect != nyaterm_core::RdpReconnectSettings::default()
-                        || editor.rdp_redirection != nyaterm_core::RdpRedirectionSettings::default()
-                }
-                ConnectionKindTab::Vnc => {
-                    editor.vnc_clipboard != nyaterm_core::VncClipboardSettings::default()
-                        || !editor.vnc_shared
-                        || editor.vnc_view_only
-                        || editor.vnc_reconnect != nyaterm_core::VncReconnectSettings::default()
-                }
-                ConnectionKindTab::Spice => {
-                    let defaults = nyaterm_core::spice::settings::SpiceSettings::default();
-                    editor.spice.settings.clipboard != defaults.clipboard
-                        || editor.spice.settings.audio_playback != defaults.audio_playback
-                        || editor.spice.settings.file_transfer != defaults.file_transfer
-                        || editor.spice.reconnect_attempts.trim() != "5"
-                }
-                _ => false,
-            },
-            ConnectionEditorSection::Charset => editor.ftp_filename_encoding_mode != "auto",
-            ConnectionEditorSection::Advanced => {
-                editor.ftp_passive_mode != "auto"
-                    || editor.ftp_ascii_mode
-                    || editor.ftp_security_mode != "none"
-                    || editor.ftp_tls_version != "auto"
-                    || !editor.ftp_initial_directory.trim().is_empty()
-                    || !editor.ftp_local_initial_directory.trim().is_empty()
-                    || editor.ftp_connect_timeout_ms != "15000"
-            }
-            ConnectionEditorSection::AndroidScreen => editor.android_screen != Default::default(),
-        };
-        if is_modified {
-            modified.push(section);
-        }
-    }
-    modified
 }
 
 fn connection_description_field(
