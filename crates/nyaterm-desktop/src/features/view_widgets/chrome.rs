@@ -56,18 +56,28 @@ fn window_control_button_with_area(
 fn toggle_child_window_zoom(window: &mut Window, _cx: &mut App) {
     #[cfg(target_os = "windows")]
     if window.is_maximized()
-        && let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window)
-        && let raw_window_handle::RawWindowHandle::Win32(handle) = handle.as_raw()
+        && let Some(hwnd) = crate::features::shell::tray::win32_window_hwnd(window)
     {
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
-                handle.hwnd.get() as _,
-                windows_sys::Win32::UI::WindowsAndMessaging::SW_RESTORE,
-            );
-        }
-        // The native restore can complete before GPUI's queued resize callback.
-        // Synchronize its viewport now and force a full redraw of the child window.
-        window.bounds_changed(_cx);
+        let window_handle = window.window_handle();
+        // Run ShowWindow outside the active App/Window borrow so synchronous
+        // WM_SIZE and WM_MOVE messages can update GPUI without BorrowMutError.
+        _cx.spawn(async move |cx| {
+            let is_live = cx
+                .try_read(|cx| cx.windows().contains(&window_handle))
+                .unwrap_or(false);
+            if is_live {
+                unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
+                        hwnd as _,
+                        windows_sys::Win32::UI::WindowsAndMessaging::SW_RESTORE,
+                    );
+                }
+                let _ = window_handle.update(cx, |_, window, cx| {
+                    window.bounds_changed(cx);
+                });
+            }
+        })
+        .detach();
         return;
     }
 

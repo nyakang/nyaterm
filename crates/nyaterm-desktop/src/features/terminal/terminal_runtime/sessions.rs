@@ -1265,7 +1265,9 @@ mod tests {
                 CloseRequest::ExplicitQuit => {
                     app.handle_window_close_request_with_count(0, window, cx)
                 }
-                CloseRequest::TrayHide => app.handle_tray_action(TrayAction::Hide, window, cx),
+                CloseRequest::TrayHide => {
+                    app.handle_tray_action(TrayAction::Hide, false, window, cx)
+                }
             });
         })
         .unwrap();

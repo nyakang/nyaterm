@@ -355,7 +355,7 @@ impl DesktopController {
         });
     }
 
-    pub(super) fn activate_and_deliver(
+    pub(super) fn deliver_startup_activation(
         &mut self,
         workspace_id: Option<WorkspaceId>,
         request: ParsedActivationRequest,
@@ -378,12 +378,30 @@ impl DesktopController {
         {
             return false;
         }
+        self.most_recent_workspace_id = Some(workspace_id);
+        self.request_tray_refresh(cx);
+        true
+    }
+
+    pub(super) fn activate_and_deliver(
+        &mut self,
+        workspace_id: Option<WorkspaceId>,
+        request: ParsedActivationRequest,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(workspace_id) = workspace_id else {
+            return false;
+        };
+        if !self.deliver_startup_activation(Some(workspace_id), request, cx) {
+            return false;
+        }
+        let Some(entry) = self.windows.get(&workspace_id) else {
+            return false;
+        };
         // Routing an activation into a locked process must not reveal the window
         // the privacy lock took off screen.
         let target = self.privacy_lock.lock_window().unwrap_or(entry.handle);
         let _ = target.update(cx, |_, window, cx| show_window(window, cx));
-        self.most_recent_workspace_id = Some(workspace_id);
-        self.request_tray_refresh(cx);
         true
     }
 
