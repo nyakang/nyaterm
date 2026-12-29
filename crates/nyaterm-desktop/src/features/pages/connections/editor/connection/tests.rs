@@ -2742,7 +2742,10 @@ fn category_navigation_keeps_the_hand_cursor_across_each_button(cx: &mut TestApp
     let test_dir = TestConfigDir::new("nyaterm-editor-navigation-cursor");
     let (app, ref mut vcx) = hosted_editor(cx, test_dir.path(), 900., 680., 12.);
     // Move from the label into the empty part of the selected and next rows.
-    for selector in ["connection-editor-nav-basic", "connection-editor-nav-network"] {
+    for selector in [
+        "connection-editor-nav-basic",
+        "connection-editor-nav-network",
+    ] {
         let button = vcx.debug_bounds(selector).unwrap();
         for x in [24., 120.] {
             let position = point(button.left() + px(x), button.center().y);

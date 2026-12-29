@@ -1497,7 +1497,10 @@ impl NyaTermApp {
         preset: nyaterm_core::models::connection::RdpDisplayPreset,
         cx: &mut Context<Self>,
     ) {
-        if self.connection_state.apply_editor_rdp_display_preset(preset) {
+        if self
+            .connection_state
+            .apply_editor_rdp_display_preset(preset)
+        {
             cx.notify();
         }
     }

@@ -18,6 +18,10 @@ use super::super::super::list::{
 
 use super::{ConnectionEditorSectionContext, recording::connection_editor_recording_section};
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep the Telnet toggle helper aligned with shared editor row callbacks"
+)]
 fn telnet_toggle(
     palette: crate::theme::ThemePalette,
     id: &'static str,
@@ -92,26 +96,36 @@ fn telnet_network(
                     .when(!narrow, |this| this.flex_wrap())
                     .when(narrow, |this| this.flex_col())
                     .gap_3()
-                    .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "connection-editor-telnet-proxy",
-                        t!("dialog.proxySelect"),
-                        ConnectionEditorSelect::Proxy,
-                    )))
-                    .child(div().min_w(px(180.)).flex_1().child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "connection-editor-telnet-jump",
-                        t!("dialog.proxyJump"),
-                        ConnectionEditorSelect::ProxyJump,
-                    ))),
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "connection-editor-telnet-proxy",
+                                t!("dialog.proxySelect"),
+                                ConnectionEditorSelect::Proxy,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "connection-editor-telnet-jump",
+                                t!("dialog.proxyJump"),
+                                ConnectionEditorSelect::ProxyJump,
+                            )),
+                    ),
             )
             .child(editor_callout(
                 palette,
@@ -395,34 +409,29 @@ fn telnet_auto_login(
         Some(t!("dialog.telnetAutoLogin").into()),
         None,
         None,
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(toggles)
-            .child(
-                div()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(rgba(palette.divider_border_rgba()))
-                    .grid()
-                    .grid_cols(if narrow { 1 } else { 2 })
-                    .gap_3()
-                    .child(editor_stepper_field(
-                        palette,
-                        t!("dialog.telnetAutoLoginTimeout"),
-                        ConnectionEditorField::TelnetAutoLoginTimeout,
-                        fields,
-                        cx,
-                    ))
-                    .child(editor_stepper_field(
-                        palette,
-                        t!("dialog.telnetAutoLoginMaxRetries"),
-                        ConnectionEditorField::TelnetAutoLoginMaxRetries,
-                        fields,
-                        cx,
-                    )),
-            ),
+        div().flex().flex_col().gap_3().child(toggles).child(
+            div()
+                .pt_2()
+                .border_t_1()
+                .border_color(rgba(palette.divider_border_rgba()))
+                .grid()
+                .grid_cols(if narrow { 1 } else { 2 })
+                .gap_3()
+                .child(editor_stepper_field(
+                    palette,
+                    t!("dialog.telnetAutoLoginTimeout"),
+                    ConnectionEditorField::TelnetAutoLoginTimeout,
+                    fields,
+                    cx,
+                ))
+                .child(editor_stepper_field(
+                    palette,
+                    t!("dialog.telnetAutoLoginMaxRetries"),
+                    ConnectionEditorField::TelnetAutoLoginMaxRetries,
+                    fields,
+                    cx,
+                )),
+        ),
     );
     let prompts_group = editor_section_group(
         palette,
