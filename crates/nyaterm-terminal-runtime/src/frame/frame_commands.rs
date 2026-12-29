@@ -34,6 +34,14 @@ pub(super) enum TerminalFrameCommand {
         stream_id: nyaterm_core::automation::stream::StreamId,
         reason: nyaterm_core::automation::stream::StreamEndReason,
     },
+    SetSessionTriggers {
+        session_id: String,
+        generation: u64,
+        rules: Vec<nyaterm_core::automation::trigger_matcher::TriggerMatcherSpec>,
+    },
+    ClearSessionTriggers {
+        session_id: String,
+    },
     ObserveOutput {
         session_id: String,
         condition: super::observation::OutputCondition,

@@ -272,6 +272,14 @@ impl NyaTermApp {
                 self.apply_terminal_snapshot_frame(snapshot, cx)
             }
             TerminalFrameEvent::Search(search) => self.apply_terminal_search_frame(search, cx),
+            TerminalFrameEvent::TriggerMatched {
+                session_id,
+                generation,
+                rule_id,
+            } => {
+                self.handle_trigger_matched(session_id, generation, rule_id, cx);
+                TerminalFrameApplyResult::default()
+            }
         }
     }
     pub(super) fn apply_terminal_output_frame(

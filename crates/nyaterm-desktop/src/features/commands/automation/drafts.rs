@@ -39,6 +39,16 @@ impl NyaTermApp {
             self.open_automation_page(AutomationPage::ScriptEditor, cx);
             return;
         }
+        if self
+            .commands
+            .triggers
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.document.id == document.id)
+        {
+            self.open_automation_page(AutomationPage::TriggerEditor, cx);
+            return;
+        }
         self.request_automation_draft_action(
             DraftAction::Edit(Box::new(DraftEdit { document, expected })),
             cx,
@@ -66,7 +76,10 @@ impl NyaTermApp {
         if self.commands.automation.pending_action.is_some() || self.commands.macros.busy {
             return;
         }
-        if !self.macro_editor_is_dirty() && !self.script_editor_is_dirty(cx) {
+        if !self.macro_editor_is_dirty()
+            && !self.script_editor_is_dirty(cx)
+            && !self.trigger_editor_is_dirty()
+        {
             self.apply_automation_draft_action(action, cx);
             return;
         }
@@ -75,8 +88,10 @@ impl NyaTermApp {
         let generation = self.commands.automation.action_generation;
         let page = if self.commands.macros.editor.is_some() {
             AutomationPage::MacroEditor
-        } else {
+        } else if self.commands.scripts.ui.editor.is_some() {
             AutomationPage::ScriptEditor
+        } else {
+            AutomationPage::TriggerEditor
         };
         self.open_automation_page(page, cx);
         let app = cx.weak_entity();
@@ -218,6 +233,9 @@ impl NyaTermApp {
         } else if self.commands.scripts.ui.editor.is_some() {
             self.commands.automation.saving_for_action = true;
             self.save_terminal_script(cx);
+        } else if self.commands.triggers.editor.is_some() {
+            self.commands.automation.saving_for_action = true;
+            self.save_terminal_trigger(cx);
         }
         if !self.commands.macros.busy {
             self.commands.automation.saving_for_action = false;
@@ -229,15 +247,20 @@ impl NyaTermApp {
     fn apply_automation_draft_action(&mut self, action: DraftAction, cx: &mut Context<Self>) {
         self.commands.macros.editor = None;
         self.commands.scripts.ui.editor = None;
+        self.commands.triggers.editor = None;
         self.commands.scripts.ui.generation += 1;
         self.forget_text_inputs("macro.");
         self.forget_text_inputs("script.");
+        self.forget_text_inputs("trigger.");
         self.forget_send_command_selects("macro.");
         self.forget_send_command_selects("script.");
+        self.forget_send_command_selects("trigger.");
         match action {
             DraftAction::Edit(edit) => {
                 let DraftEdit { document, expected } = *edit;
-                if document.script_source().is_ok() {
+                if document.trigger_document().is_ok() {
+                    self.edit_terminal_trigger_now(document, expected, cx);
+                } else if document.script_source().is_ok() {
                     self.edit_terminal_script_now(document, expected, cx);
                 } else {
                     self.edit_terminal_macro_now(document, expected, cx);
@@ -269,11 +292,19 @@ impl NyaTermApp {
                     .editor
                     .as_ref()
                     .map(|editor| &editor.document.id)
+            })
+            .or_else(|| {
+                self.commands
+                    .triggers
+                    .editor
+                    .as_ref()
+                    .map(|editor| &editor.document.id)
             });
         let action = self.commands.automation.pending_action.take();
         if current == Some(&submitted.id)
             && !self.macro_editor_is_dirty()
             && !self.script_editor_is_dirty(cx)
+            && !self.trigger_editor_is_dirty()
             && let Some(action) = action
         {
             self.apply_automation_draft_action(action, cx);

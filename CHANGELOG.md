@@ -20,6 +20,11 @@ preparing a release and keep their releases and sections in step.
 - **Terminal:** Offer a connection action on `host:port` links. The port names the protocol (SSH, Telnet, FTP, RDP, VNC, SPICE or browser), a saved connection on the same endpoint opens directly, and any other recognized endpoint opens the prefilled connection editor.
 - **Terminal:** Group the actions of a bare IPv4 link into second-level menus. "Network tools" runs ping, host scan or port scan against the address's /24 (the port scan stays on the address); "Connections" offers SSH, Telnet, FTP, RDP, VNC, SPICE and browser at each protocol's default port, opening a saved connection on that endpoint directly and the prefilled editor otherwise.
 
+### Fixed
+
+- **Connections and sessions** Fix interactive post-login rule scripts so rules fire again, including on jump-host (ProxyJump) and direct SSH connections.
+- **Terminal:** Replace the stale pre-injection prompt with the first post-injection prompt when SSH shell integration releases its startup suppression, fixing duplicated prompts on first connect (the prompt shown twice, on one line or on two) when the shell prompt arrived before the integration injection.
+
 ## [2.2.0] - 2026-12-27
 
 ### Overview

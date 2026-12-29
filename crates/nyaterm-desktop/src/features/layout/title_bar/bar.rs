@@ -629,9 +629,10 @@ impl NyaTermApp {
                 WorkspaceTabId::Settings => {
                     Some(("icons/settings.svg", t!("settings.title").to_string()))
                 }
-                WorkspaceTabId::Assets => {
-                    Some(("icons/resources.svg", t!("assets.title").to_string()))
-                }
+                WorkspaceTabId::Assets => Some((
+                    crate::features::assets::ASSETS_TAB_ICON,
+                    t!("assets.title").to_string(),
+                )),
                 WorkspaceTabId::Monitoring => {
                     Some(("icons/resources.svg", t!("monitoring.title").to_string()))
                 }

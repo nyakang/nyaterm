@@ -1227,7 +1227,11 @@ impl NyaTermApp {
             .when(
                 self.commands.macros.recording.is_some()
                     || self.commands.macros.running.is_some()
-                    || self.commands.scripts.runs.iter().any(|run| !run.finished),
+                    || self.commands.scripts.runs.iter().any(|run| !run.finished)
+                    || self.session.active_id().is_some_and(|id| {
+                        let summary = self.session_triggers_summary(id);
+                        summary.muted || summary.tripped
+                    }),
                 |this| {
                     this.child(
                         div()

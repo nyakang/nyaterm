@@ -37,6 +37,7 @@ pub(in crate::features) use batch_edit::{
     AssetBatchEditDraft, BatchEditMode, BatchFieldKey, FieldBasis,
 };
 
+pub(in crate::features) const ASSETS_TAB_ICON: &str = "icons/assets.svg";
 pub(in crate::features) const ASSET_TABLE_ROW_HEIGHT: f32 = 56.;
 // The Tauri table uses an 88px action column. GPUI scrollbars overlay their
 // viewport, so keep another 16px clear on the right for the vertical track.

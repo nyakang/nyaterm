@@ -334,6 +334,21 @@ impl TerminalFeatureState {
             .remove_session(session_id.to_string());
     }
 
+    pub(in crate::features) fn set_session_triggers(
+        &self,
+        session_id: String,
+        generation: u64,
+        rules: Vec<nyaterm_core::automation::trigger_matcher::TriggerMatcherSpec>,
+    ) {
+        self.view
+            .frame_pipeline
+            .set_session_triggers(session_id, generation, rules);
+    }
+
+    pub(in crate::features) fn clear_session_triggers(&self, session_id: String) {
+        self.view.frame_pipeline.clear_session_triggers(session_id);
+    }
+
     pub(in crate::features) fn request_session_rekey(
         &self,
         old_id: &str,

@@ -32,6 +32,7 @@ pub(in crate::features) struct CommandFeatureState {
     pub(in crate::features) automation: super::automation::AutomationUiState,
     pub(in crate::features) macros: super::terminal_macros::MacroFeatureState,
     pub(in crate::features) scripts: super::terminal_scripts::ScriptFeatureState,
+    pub(in crate::features) triggers: super::terminal_triggers::TriggerFeatureState,
     catalog: CommandCatalogState,
     quick: QuickCommandFeatureState,
     history: Arc<[CommandHistoryEntry]>,
@@ -55,6 +56,7 @@ pub(in crate::features) struct CompletionSessionTransfer {
 pub(in crate::features) struct CommandFeatureInit {
     pub commands: Vec<QuickCommand>,
     pub categories: Vec<QuickCommandCategory>,
+    pub terminal_macros: nyaterm_core::terminal_macro::MacroCatalog,
     pub history: Vec<CommandHistoryEntry>,
     pub sort_mode: QuickCommandSortMode,
     pub view_mode: QuickCommandViewMode,
@@ -131,10 +133,15 @@ impl CommandFeatureState {
             runtime.result_sender(),
             init.completion_specs_dir,
         );
+        let macros = super::terminal_macros::MacroFeatureState {
+            catalog: init.terminal_macros,
+            ..Default::default()
+        };
         Self {
             automation: Default::default(),
-            macros: Default::default(),
+            macros,
             scripts: Default::default(),
+            triggers: Default::default(),
             catalog,
             quick: QuickCommandFeatureState::new(
                 init.sort_mode,
@@ -1718,6 +1725,7 @@ mod tests {
         CommandFeatureState::new(CommandFeatureInit {
             commands: Vec::new(),
             categories,
+            terminal_macros: Default::default(),
             history: Vec::new(),
             sort_mode: QuickCommandSortMode::Usage,
             view_mode: QuickCommandViewMode::List,

@@ -234,4 +234,19 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn assets_and_nyaterm_import_icons_are_embedded() {
+        const REQUIRED: &[&str] = &[
+            "icons/assets.svg",
+            "color/brand/nyaterm-json.svg",
+            "color/brand/nyaterm-backup.svg",
+        ];
+        for path in REQUIRED {
+            assert!(
+                EmbeddedAssets::get(path).is_some(),
+                "{path} is referenced by Assets or import flows but is not embedded"
+            );
+        }
+    }
 }

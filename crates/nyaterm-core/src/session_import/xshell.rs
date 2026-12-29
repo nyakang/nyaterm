@@ -104,11 +104,13 @@ pub(super) fn parse_xsh_content(content: &str, entry_path: &str) -> Option<Impor
         .to_string();
 
     let group_path = path_obj.parent().and_then(|p| {
-        let p_str = p.to_str().unwrap_or("");
-        let stripped = p_str
-            .strip_prefix("Xshell/Sessions/")
-            .or_else(|| p_str.strip_prefix("Xshell/"))
-            .unwrap_or(p_str);
+        // Matches whole folder names, so the root folder itself is dropped as well.
+        let stripped = p
+            .strip_prefix("Xshell/Sessions")
+            .or_else(|_| p.strip_prefix("Xshell"))
+            .unwrap_or(p)
+            .to_str()
+            .unwrap_or("");
         if stripped.is_empty() {
             None
         } else {
