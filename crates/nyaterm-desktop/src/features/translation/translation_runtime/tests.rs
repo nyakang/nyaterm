@@ -1,13 +1,19 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use gpui::{AppContext as _, Entity, TestAppContext};
-use nyaterm_core::{AppRuntime, RuntimeMode, translation::TranslationSettings};
+use gpui::{
+    AppContext as _, Entity, IntoElement, Modifiers, MouseButton, Render, TestAppContext,
+    VisualTestContext, point, px, size,
+};
+use nyaterm_core::{AppRuntime, RuntimeMode, TranslateResult, translation::TranslationSettings};
 use nyaterm_store::StoreDomain;
 
 use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
 use crate::features::NyaTermApp;
-use crate::features::translation::state::settings::{TranslationProvider, TranslationTestStatus};
+use crate::features::translation::state::{
+    TranslateJobResult,
+    settings::{TranslationProvider, TranslationTestStatus},
+};
 use crate::models::{NavItem, SettingsTab, TranslateInputField};
 use crate::test_support::TestConfigDir;
 
@@ -56,6 +62,102 @@ fn stored_settings(cx: &mut TestAppContext, app: &Entity<NyaTermApp>) -> Transla
             })
             .unwrap()
     })
+}
+
+struct TranslationHost {
+    app: Entity<NyaTermApp>,
+}
+
+impl Render for TranslationHost {
+    fn render(
+        &mut self,
+        _window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl IntoElement {
+        self.app.update(cx, |app, cx| {
+            app.translation_dialog_content(cx).into_any_element()
+        })
+    }
+}
+
+fn translation_window(cx: &mut TestAppContext, app: Entity<NyaTermApp>) -> VisualTestContext {
+    let host = cx.new(|_| TranslationHost { app });
+    let window = cx.open_window(size(px(720.), px(520.)), move |window, cx| {
+        nyaterm_ui::nya_root(host, window, cx)
+    });
+    let _ = window.root(cx).expect("translation test window root");
+    VisualTestContext::from_window(window.into(), cx)
+}
+
+fn draw_translation_dialog(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.refresh();
+        _ = window.draw(cx);
+    });
+    cx.run_until_parked();
+}
+
+fn select_and_copy(
+    cx: &mut VisualTestContext,
+    selector: &'static str,
+    shortcut: &'static str,
+) -> Option<String> {
+    let bounds = cx
+        .debug_bounds(selector)
+        .expect("selectable translation box");
+    let start = point(bounds.left() + px(1.), bounds.center().y);
+    let end = point(bounds.right() - px(1.), bounds.center().y);
+    cx.simulate_mouse_move(start, None, Modifiers::none());
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    draw_translation_dialog(cx);
+    cx.simulate_keystrokes(shortcut);
+    draw_translation_dialog(cx);
+    cx.update(|_, cx| cx.read_clipboard(gpui::ClipboardKind::Standard))
+        .and_then(|item| item.text())
+}
+
+#[test]
+fn translation_dialog_text_can_be_selected_and_copied() {
+    let dir = TestConfigDir::new("nyaterm-translation-dialog-selection");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+
+    app.update(&mut cx, |app, cx| {
+        assert!(app.translation.open_dialog(
+            "Original source text".into(),
+            "google".into(),
+            "Google".into(),
+        ));
+        assert!(app.translation.begin_run().is_some());
+        assert!(
+            app.translation
+                .apply_event(TranslateJobResult::new(Ok(TranslateResult {
+                    original: "Original source text".into(),
+                    translated: "Translated result text".into(),
+                    detected_language: "en".into(),
+                    provider: "google".into(),
+                },)))
+        );
+        cx.notify();
+    });
+
+    let mut vcx = translation_window(&mut cx, app);
+    draw_translation_dialog(&mut vcx);
+    let copy_shortcut = if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    };
+
+    let copied_source = select_and_copy(&mut vcx, "translation-dialog-source-text", copy_shortcut);
+    assert_eq!(copied_source.as_deref(), Some("Original source text"));
+
+    let copied_result = select_and_copy(&mut vcx, "translation-dialog-result-text", copy_shortcut);
+    assert_eq!(copied_result.as_deref(), Some("Translated result text"));
 }
 
 #[test]
