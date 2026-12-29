@@ -56,7 +56,9 @@ jobs:
           matrix.label == 'macos-arm64' && inputs.macos_x64_runner == 'intel' && 'macos-15-intel' ||
           matrix.label == 'macos-x64' && inputs.macos_x64_runner == 'intel' && 'macos-15-intel' ||
           fromJSON('{"macos-arm64":"macos-15","macos-x64":"macos-15","linux-x64":"ubuntu-22.04","linux-arm64":"ubuntu-22.04-arm","windows-x64":"windows-2025","windows-arm64":"windows-2025"}')[matrix.label] }}
-    timeout-minutes: ${{ matrix.label == 'macos-x64' && 120 || 90 }}
+    # Windows ARM and the macOS cross-build can exceed the default hosted-runner
+    # window on a cold dependency cache.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
