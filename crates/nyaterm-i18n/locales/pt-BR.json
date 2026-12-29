@@ -1848,7 +1848,6 @@
     "browserAllowInvalidCertificates": "Confiar em certificados não confiáveis",
     "savingConnection": "Salvando conexão…",
     "savingDefaultSessionSettings": "Salvando configurações padrão da sessão…",
-    "sectionModifiedTooltip": "Personalizado",
     "rdpDisplayRendering": "Exibição e renderização",
     "rdpVisualEffects": "Efeitos visuais",
     "rdpVisualEffectsDesc": "Equilibre qualidade visual e uso de banda.",

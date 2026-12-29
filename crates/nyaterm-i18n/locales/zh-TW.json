@@ -1848,7 +1848,6 @@
     "browserAllowInvalidCertificates": "信任不受信任的憑證",
     "savingConnection": "正在儲存連線…",
     "savingDefaultSessionSettings": "正在儲存預設工作階段設定…",
-    "sectionModifiedTooltip": "已自訂",
     "rdpDisplayRendering": "顯示與算繪",
     "rdpVisualEffects": "視覺效果",
     "rdpVisualEffectsDesc": "依網路狀況權衡遠端畫面品質與頻寬佔用。",

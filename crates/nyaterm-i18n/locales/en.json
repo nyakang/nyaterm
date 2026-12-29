@@ -1848,7 +1848,6 @@
     "browserAllowInvalidCertificates": "Trust untrusted certificates",
     "savingConnection": "Saving connection…",
     "savingDefaultSessionSettings": "Saving default session settings…",
-    "sectionModifiedTooltip": "Customized",
     "rdpDisplayRendering": "Display & rendering",
     "rdpVisualEffects": "Visual effects",
     "rdpVisualEffectsDesc": "Balance visual fidelity against remote bandwidth.",

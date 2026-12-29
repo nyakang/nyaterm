@@ -1848,7 +1848,6 @@
     "browserAllowInvalidCertificates": "信頼されていない証明書を許可",
     "savingConnection": "接続を保存中…",
     "savingDefaultSessionSettings": "既定のセッション設定を保存中…",
-    "sectionModifiedTooltip": "カスタマイズ済み",
     "rdpDisplayRendering": "表示とレンダリング",
     "rdpVisualEffects": "視覚効果",
     "rdpVisualEffectsDesc": "画質と帯域幅のバランスを調整します。",

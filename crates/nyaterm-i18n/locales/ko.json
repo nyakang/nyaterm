@@ -1848,7 +1848,6 @@
     "browserAllowInvalidCertificates": "신뢰할 수 없는 인증서 허용",
     "savingConnection": "연결 저장 중…",
     "savingDefaultSessionSettings": "기본 세션 설정 저장 중…",
-    "sectionModifiedTooltip": "사용자 지정됨",
     "rdpDisplayRendering": "디스플레이 및 렌더링",
     "rdpVisualEffects": "시각 효과",
     "rdpVisualEffectsDesc": "화질과 원격 대역폭 사용량의 균형을 맞춥니다.",
