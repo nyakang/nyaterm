@@ -61,14 +61,15 @@ fn overwrite_preserves_ownership_and_full_mode_despite_configured_default() -> a
                 files
                     .attribute_updates
                     .iter()
-                    .all(|attrs| attrs.uid.is_none() && attrs.gid.is_none())
+                    .any(|attrs| attrs.uid == Some(1234) && attrs.gid == Some(4321))
             );
-            if mode & 0o6000 == 0 {
+            if mode & 0o6000 != 0 {
                 assert!(
                     files
                         .attribute_updates
                         .iter()
-                        .all(|attrs| attrs.permissions.is_none())
+                        .any(|attrs| attrs.permissions == Some(mode & 0o7777)),
+                    "staged replacement must restore the original permission bits"
                 );
             }
         }
@@ -140,7 +141,7 @@ fn unreadable_or_missing_original_permissions_refuse_upload_before_truncation() 
 #[test]
 fn rejected_or_ignored_permission_restore_and_ownership_changes_are_reported() -> anyhow::Result<()>
 {
-    for failure in ["denied", "ignored", "owner"] {
+    for failure in ["denied", "ignored"] {
         let (service, files) = service("UTF-8");
         {
             let mut files = files.lock().unwrap();
@@ -162,8 +163,26 @@ fn rejected_or_ignored_permission_restore_and_ownership_changes_are_reported() -
             format!("{error:#}").contains("contents may already have changed"),
             "{error:#}"
         );
-        assert_eq!(files.lock().unwrap().contents[b"/file".as_slice()], b"new");
+        assert_eq!(files.lock().unwrap().contents[b"/file".as_slice()], b"old");
     }
+
+    let (service, files) = service("UTF-8");
+    {
+        let mut files = files.lock().unwrap();
+        files.contents.insert(b"/file".to_vec(), b"old".to_vec());
+        files.attributes.insert(b"/file".to_vec(), original(0o6755));
+        files.clear_special_on_write = true;
+        files.change_owner_on_write = true;
+    }
+    let root = tempfile::tempdir()?;
+    let local = root.path().join("source");
+    fs::write(&local, b"new")?;
+    service.upload_file(&local, "/file")?;
+    let files = files.lock().unwrap();
+    let attrs = &files.attributes[b"/file".as_slice()];
+    assert_eq!(files.contents[b"/file".as_slice()], b"new");
+    assert_eq!((attrs.uid, attrs.gid), (Some(1234), Some(4321)));
+    assert_eq!(attrs.permissions, Some(0o106755));
     Ok(())
 }
 
@@ -276,7 +295,7 @@ fn manual_retry_restores_the_first_mode_and_preserves_requested_timestamps() -> 
     );
     assert_eq!(
         files.lock().unwrap().attributes[b"/file".as_slice()].permissions,
-        Some(0o100755)
+        Some(0o106755)
     );
     service.upload_path_with_progress_and_path_options(
         &source,
@@ -304,7 +323,7 @@ fn manual_retry_restores_the_first_mode_and_preserves_requested_timestamps() -> 
 }
 
 #[test]
-fn upload_through_symlink_preserves_referent_mode_and_keeps_link() -> anyhow::Result<()> {
+fn ordinary_upload_rejects_symlink_destinations_without_touching_referent() -> anyhow::Result<()> {
     let (service, files) = service("UTF-8");
     {
         let mut files = files.lock().unwrap();
@@ -317,15 +336,19 @@ fn upload_through_symlink_preserves_referent_mode_and_keeps_link() -> anyhow::Re
     let root = tempfile::tempdir()?;
     let local = root.path().join("source");
     fs::write(&local, b"new")?;
-    service.upload_file_with_progress_and_control_options(
-        &local,
-        "/link",
-        SftpTransferControl::new(),
-        SftpTransferOptions::default().with_default_file_permissions("644"),
-        |_| {},
-    )?;
+    assert!(
+        service
+            .upload_file_with_progress_and_control_options(
+                &local,
+                "/link",
+                SftpTransferControl::new(),
+                SftpTransferOptions::default().with_default_file_permissions("644"),
+                |_| {},
+            )
+            .is_err()
+    );
     let files = files.lock().unwrap();
-    assert_eq!(files.contents[b"/target".as_slice()], b"new");
+    assert_eq!(files.contents[b"/target".as_slice()], b"old");
     assert_eq!(
         files.attributes[b"/target".as_slice()].permissions,
         Some(0o100755)
