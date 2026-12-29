@@ -633,11 +633,17 @@ impl NyaTermApp {
         }
 
         if Self::is_exclusive_panel_id(&id) {
-            let active = match side {
-                PanelSide::Left => self.shell.panels.active_left,
-                PanelSide::Right => self.shell.panels.active_right,
+            let (active, collapsed) = match side {
+                PanelSide::Left => (
+                    self.shell.panels.active_left,
+                    self.shell.panels.left_collapsed,
+                ),
+                PanelSide::Right => (
+                    self.shell.panels.active_right,
+                    self.shell.panels.right_collapsed,
+                ),
             };
-            if active == Some(item) {
+            if active == Some(item) && !collapsed {
                 // Dismiss exclusive overlay to stack.
                 let fallback = self
                     .side_open_panel_ids(side)

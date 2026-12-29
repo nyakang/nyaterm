@@ -83,10 +83,8 @@ impl NyaTermApp {
                                 open_chat_label,
                                 open_chat,
                                 cx.listener(|this, _, window, cx| {
-                                    this.ensure_panel_open(NavItem::AiAssistant, cx);
-                                    window.focus(this.ai.chat_focus(), cx);
+                                    this.open_ai_panel(window, cx);
                                     this.ai.set_panel_status("AI assistant focused");
-                                    cx.notify();
                                 }),
                             ))
                             .child(
