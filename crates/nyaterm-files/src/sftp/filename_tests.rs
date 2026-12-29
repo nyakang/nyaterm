@@ -768,7 +768,8 @@ pub(super) fn service_with_config(
                 lane: None,
                 lane_handle: None,
                 lane_permit: None,
-                sftp_only: false,
+                keeps_connection: false,
+                owner: None,
             })
         })
         .unwrap();

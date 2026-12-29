@@ -66,6 +66,13 @@ pub(super) struct SftpSessionFactory {
     /// transfer session pool, and a copy inside one endpoint. Every other
     /// request waits for the endpoint's single channel instead.
     parallel_channel: bool,
+    /// Set for a service that only exists to carry SFTP over its own dedicated
+    /// connection (an SFTP-only session, or the companion connection of a
+    /// browser whose SSH connection refuses extra channels).
+    keeps_connection: bool,
+    /// Identity of the service that owns the channels this factory opens, so a
+    /// lane entry left behind can be swept once that service is gone.
+    owner: Option<endpoint_lane::LaneOwner>,
 }
 
 impl SftpSessionFactory {
@@ -81,7 +88,21 @@ impl SftpSessionFactory {
             sudo,
             dedicated,
             parallel_channel: false,
+            keeps_connection: false,
+            owner: None,
         }
+    }
+
+    /// Name the service that owns the channels this factory opens, and whether
+    /// those channels are the only reason their connection stays up.
+    pub(super) fn owned_by(
+        mut self,
+        owner: endpoint_lane::LaneOwner,
+        keeps_connection: bool,
+    ) -> Self {
+        self.owner = Some(owner);
+        self.keeps_connection = keeps_connection;
+        self
     }
 
     /// Allow this factory to open a channel while its endpoint's slot is taken.
@@ -302,9 +323,11 @@ impl SftpSessionFactory {
             lane: lane.clone(),
             lane_handle: self.multiplex.clone(),
             lane_permit: slot.permit(),
-            sftp_only: self.multiplex.is_some()
-                && self.config.runtime_mode
-                    == nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp,
+            keeps_connection: self.keeps_connection
+                || (self.multiplex.is_some()
+                    && self.config.runtime_mode
+                        == nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp),
+            owner: self.owner.clone(),
         };
         if let Some(lease) = &self.sudo {
             lease.register(&session.sftp)?;

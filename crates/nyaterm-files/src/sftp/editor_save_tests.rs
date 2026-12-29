@@ -403,7 +403,8 @@ pub(super) fn seeded_service(supports_posix_rename: bool) -> (SftpService, Arc<M
                 lane: None,
                 lane_handle: None,
                 lane_permit: None,
-                sftp_only: false,
+                keeps_connection: false,
+                owner: None,
             })
         })
         .unwrap();

@@ -76,7 +76,8 @@ fn seeded_service(
                 lane: None,
                 lane_handle: None,
                 lane_permit: None,
-                sftp_only: false,
+                keeps_connection: false,
+                owner: None,
             })
         })
         .unwrap();

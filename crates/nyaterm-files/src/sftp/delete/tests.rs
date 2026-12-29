@@ -181,7 +181,8 @@ async fn pool(files: Arc<Mutex<Files>>) -> SftpSessionPool {
         lane: None,
         lane_handle: None,
         lane_permit: None,
-        sftp_only: false,
+        keeps_connection: false,
+        owner: None,
     };
     SftpSessionPool {
         sessions: Arc::new(vec![Arc::new(PooledSftpSession::from_open_session(
@@ -234,7 +235,8 @@ fn seeded_service(files: Arc<Mutex<Files>>) -> SftpService {
                 lane: None,
                 lane_handle: None,
                 lane_permit: None,
-                sftp_only: false,
+                keeps_connection: false,
+                owner: None,
             })
         })
         .unwrap();

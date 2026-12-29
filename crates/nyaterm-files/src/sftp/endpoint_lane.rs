@@ -8,17 +8,18 @@
 //! time and parks it between operations, so the second consumer picks up the
 //! first consumer's channel instead of asking the server for another subsystem.
 //!
-//! Two rules keep a parked channel from becoming a hazard of its own:
+//! Three rules keep a parked channel from becoming a hazard of its own:
 //! a request that finds the endpoint busy waits briefly instead of opening a
-//! parallel subsystem, and a channel that belongs to an SFTP-only connection is
-//! never closed while idle, because that connection has nothing else to keep it
-//! up.
+//! parallel subsystem; a channel that is the only reason its SSH connection
+//! stays up is never closed while idle; and a channel whose owning service is
+//! gone is dropped rather than handed out, which is the only way to tell on a
+//! companion connection that has no multiplex handle to watch.
 
 use super::{OpenSftpSession, force_close_sftp_session};
 use nyaterm_transport::{SshMultiplexHandle, SshSessionConfig};
 use std::collections::HashMap;
 use std::sync::{
-    Arc, Mutex as StdMutex, OnceLock,
+    Arc, Mutex as StdMutex, OnceLock, Weak,
     atomic::{AtomicU64, Ordering},
 };
 use std::time::Duration;
@@ -129,9 +130,57 @@ impl std::fmt::Debug for EndpointKey {
     }
 }
 
+/// Identity of the service that owns a parked channel.
+///
+/// A companion connection exposes no multiplex handle to watch, so liveness has
+/// to come from the service itself: the weak token dies with the last clone, and
+/// the id lets that service sweep its own entries on the way out.
+#[derive(Clone)]
+pub(super) struct LaneOwner {
+    id: u64,
+    alive: Weak<()>,
+}
+
+impl LaneOwner {
+    pub(super) fn new(id: u64, alive: Weak<()>) -> Self {
+        Self { id, alive }
+    }
+
+    pub(super) fn id(&self) -> u64 {
+        self.id
+    }
+
+    fn is_gone(&self) -> bool {
+        self.alive.strong_count() == 0
+    }
+}
+
 struct Idle {
     id: u64,
     session: Option<OpenSftpSession>,
+}
+
+impl Idle {
+    /// Whether this parked channel belongs to the service named by `owner_id`.
+    fn owner_id(&self) -> Option<u64> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.owner.as_ref())
+            .map(LaneOwner::id)
+    }
+
+    /// Whether the channel can no longer be handed out: its connection is gone,
+    /// or the service that parked it is.
+    fn is_unusable(&self) -> bool {
+        let session = self.session.as_ref();
+        let owner_gone = session
+            .and_then(|session| session.owner.as_ref())
+            .is_some_and(LaneOwner::is_gone);
+        let connection_gone = session
+            .and_then(|session| session.lane_handle.as_ref())
+            .is_some_and(SshMultiplexHandle::is_closed);
+        owner_gone || connection_gone
+    }
 }
 
 struct Lane {
@@ -239,13 +288,10 @@ fn take_idle(lane: &Lane) -> Option<OpenSftpSession> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .pop()?;
+    let stale = idle.is_unusable();
     let session = idle.session?;
-    let stale = session
-        .lane_handle
-        .as_ref()
-        .is_some_and(SshMultiplexHandle::is_closed);
     if stale {
-        // The owning session's connection is gone, so the channel is unusable:
+        // The channel or the service behind it is gone, so it is unusable:
         // release the slot and let the caller open a fresh channel.
         close_detached(session);
         return None;
@@ -276,7 +322,7 @@ pub(super) fn retain(mut session: OpenSftpSession) -> Option<OpenSftpSession> {
         close_on_runtime(runtime.clone(), entry, "stale");
     }
     let id = lane.sequence.fetch_add(1, Ordering::Relaxed);
-    let sftp_only = session.sftp_only;
+    let keeps_connection = session.keeps_connection;
     let released = session.lane_permit.take();
     let replaced = {
         let mut idle = lane
@@ -298,14 +344,14 @@ pub(super) fn retain(mut session: OpenSftpSession) -> Option<OpenSftpSession> {
     // Released only after the channel is parked, so whoever wakes up finds the
     // retained channel instead of opening a second one.
     drop(released);
-    if sftp_only {
-        // A channel on an SFTP-only connection is the whole reason that
-        // connection stays up: closing it once idle would look like a dropped
-        // session. It is dropped when its connection ends instead.
+    if keeps_connection {
+        // The channel is the whole reason its connection stays up: closing it
+        // once idle would look like a dropped session on the device. It is
+        // dropped when its connection or its service ends instead.
         tracing::debug!(
             stage = "sftp_lane_keep",
             endpoint = key.label(),
-            "keeping the SFTP-only connection's channel"
+            "keeping the channel that holds its connection open"
         );
         return None;
     }
@@ -334,7 +380,7 @@ pub(super) fn retain(mut session: OpenSftpSession) -> Option<OpenSftpSession> {
     None
 }
 
-/// Take every parked channel whose owning connection has ended.
+/// Take every parked channel whose connection or owning service is gone.
 fn take_stale(lane: &Lane) -> Vec<Idle> {
     let mut idle = lane
         .idle
@@ -343,18 +389,48 @@ fn take_stale(lane: &Lane) -> Vec<Idle> {
     let mut stale = Vec::new();
     let mut index = 0;
     while index < idle.len() {
-        let ended = idle[index]
-            .session
-            .as_ref()
-            .and_then(|session| session.lane_handle.as_ref())
-            .is_some_and(SshMultiplexHandle::is_closed);
-        if ended {
+        if idle[index].is_unusable() {
             stale.push(idle.swap_remove(index));
         } else {
             index += 1;
         }
     }
     stale
+}
+
+/// Close every parked channel left behind by the service named `owner_id`.
+///
+/// A companion connection exposes nothing that would report the channel as dead
+/// once its service is gone, so the service closes its own entries on the way
+/// out instead of holding the connection open until a later visit.
+pub(super) fn sweep_owner(owner_id: u64) {
+    let lanes: Vec<Arc<Lane>> = lanes()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .values()
+        .map(Arc::clone)
+        .collect();
+    let mut swept = Vec::new();
+    for lane in lanes {
+        let mut idle = lane
+            .idle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut kept = Vec::with_capacity(idle.len());
+        for entry in std::mem::take(&mut *idle) {
+            if entry.owner_id() == Some(owner_id) {
+                swept.push(entry);
+            } else {
+                kept.push(entry);
+            }
+        }
+        *idle = kept;
+    }
+    for entry in swept {
+        if let Some(session) = entry.session {
+            close_detached(session);
+        }
+    }
 }
 
 fn close_on_runtime(runtime: tokio::runtime::Handle, entry: Idle, reason: &'static str) {

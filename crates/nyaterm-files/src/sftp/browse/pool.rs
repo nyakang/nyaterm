@@ -95,7 +95,8 @@ mod tests {
             lane: key,
             lane_handle: None,
             lane_permit: None,
-            sftp_only: false,
+            keeps_connection: false,
+            owner: None,
         };
         (session, peer)
     }
@@ -137,7 +138,7 @@ mod tests {
     async fn a_channel_of_an_sftp_only_connection_is_kept() {
         let key = endpoint_lane::EndpointKey::for_test("sftp_only");
         let (mut session, peer) = fake_session(Some(key.clone())).await;
-        session.sftp_only = true;
+        session.keeps_connection = true;
         let sftp = Arc::clone(&session.sftp);
         endpoint_lane::retain(session);
         tokio::task::yield_now().await;
@@ -156,6 +157,40 @@ mod tests {
     async fn channels_that_are_not_eligible_come_back_for_closing() {
         let (session, peer) = fake_session(None).await;
         assert!(endpoint_lane::retain(session).is_some());
+        drop(peer);
+    }
+
+    /// A parked channel whose service is gone is never handed out: on a
+    /// companion connection nothing else would report the loss.
+    #[tokio::test(start_paused = true)]
+    async fn a_channel_of_a_gone_service_is_not_handed_out() {
+        let key = endpoint_lane::EndpointKey::for_test("gone_owner");
+        let (mut session, peer) = fake_session(Some(key.clone())).await;
+        let token = Arc::new(());
+        session.keeps_connection = true;
+        session.owner = Some(endpoint_lane::LaneOwner::new(7, Arc::downgrade(&token)));
+        endpoint_lane::retain(session);
+
+        drop(token);
+        let mut slot = endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await;
+        assert!(slot.take_channel().is_none());
+        drop(peer);
+    }
+
+    /// The service takes its own parked channel down when it goes away, instead
+    /// of holding a connection open until something else visits the endpoint.
+    #[tokio::test(start_paused = true)]
+    async fn a_service_sweeps_the_channel_it_parked() {
+        let key = endpoint_lane::EndpointKey::for_test("swept_owner");
+        let (mut session, peer) = fake_session(Some(key.clone())).await;
+        let token = Arc::new(());
+        session.keeps_connection = true;
+        session.owner = Some(endpoint_lane::LaneOwner::new(11, Arc::downgrade(&token)));
+        endpoint_lane::retain(session);
+
+        endpoint_lane::sweep_owner(11);
+        let mut slot = endpoint_lane::acquire(Some(&key), endpoint_lane::SlotIntent::Unique).await;
+        assert!(slot.take_channel().is_none());
         drop(peer);
     }
 
