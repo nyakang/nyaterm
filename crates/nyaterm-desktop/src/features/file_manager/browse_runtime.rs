@@ -5,6 +5,7 @@ use crate::features::transfers::directory_browser::DirectoryKey;
 use gpui::{Context, Entity};
 use nyaterm_files::file_browser::FileBrowserService;
 use nyaterm_files::sftp::RemoteFilePath;
+use rust_i18n::t;
 
 pub(super) struct PaneBrowseRequest {
     pub pane: PaneId,
@@ -12,6 +13,37 @@ pub(super) struct PaneBrowseRequest {
     pub generation: u64,
     pub path: RemoteFilePath,
     pub baseline: PaneNavigationSnapshot,
+}
+
+/// What one subscription step changed, so the app can drive recovery outside
+/// the workspace borrow.
+struct BrowseStep {
+    manager_id: String,
+    /// The listing failed before anything was shown: worth a backstage retry.
+    retry: bool,
+    /// The directory is gone, so landing on the pane's home is better than an
+    /// error that only the refresh button clears.
+    missing: bool,
+    /// This step committed the pane's first successful listing.
+    committed: bool,
+}
+
+/// Whether a remote listing failure means the directory itself is gone.
+fn directory_missing(message: &str) -> bool {
+    message.contains("No such file") || message.contains("no such file")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::directory_missing;
+
+    #[test]
+    fn directory_missing_matches_remote_not_found_messages_only() {
+        assert!(directory_missing("SFTP error: No such file or directory"));
+        assert!(directory_missing("remote: no such file"));
+        assert!(!directory_missing("Permission denied"));
+        assert!(!directory_missing("Connection timed out"));
+    }
 }
 
 impl NyaTermApp {
@@ -49,20 +81,21 @@ impl NyaTermApp {
             loop {
                 let snapshot = subscription.snapshot();
                 let finished = snapshot.finished;
-                let keep = app
+                let step = app
                     .update(cx, |app, cx| {
+                        let workspace = workspace.upgrade()?;
+                        let manager_id = workspace.read(cx).id.clone();
                         if endpoint
                             .session_id()
                             .and_then(|id| app.file_access_generation(id))
                             != access
                         {
-                            return false;
+                            return None;
                         }
-                        let Some(workspace) = workspace.upgrade() else {
-                            return false;
-                        };
                         let show_hidden = app.settings.summary().ui_file_explorer_show_hidden_files;
-                        workspace.update(cx, |workspace, cx| {
+                        let mut retry = false;
+                        let mut missing = false;
+                        let committed_now = workspace.update(cx, |workspace, cx| {
                             let pane = workspace.pane_mut(pane_id);
                             if pane.generation != generation
                                 || pane.endpoint != endpoint
@@ -72,6 +105,9 @@ impl NyaTermApp {
                             }
                             if snapshot.error.is_some() && !displayed && snapshot.entries.is_empty()
                             {
+                                let error = snapshot.error.clone().unwrap_or_default();
+                                let go_home =
+                                    directory_missing(&error) && pane.home_dir != path.display_path;
                                 workspace.apply_list_result(
                                     FileManagerListResult {
                                         pane: pane_id,
@@ -79,11 +115,23 @@ impl NyaTermApp {
                                         endpoint: endpoint.clone(),
                                         path: path.clone(),
                                         snapshot: baseline.clone(),
-                                        result: Err(snapshot.error.clone().unwrap()),
+                                        result: Err(error),
                                     },
                                     show_hidden,
                                 );
+                                if go_home {
+                                    missing = true;
+                                } else {
+                                    // The first listing of a file-only session can
+                                    // land before its backend is usable; retry it
+                                    // backstage instead of leaving the pane empty
+                                    // until the user refreshes.
+                                    retry = true;
+                                }
+                                cx.notify();
+                                false
                             } else {
+                                let mut committed_now = false;
                                 if snapshot.complete && !snapshot.cached && !committed {
                                     pane.apply_listing(
                                         generation,
@@ -93,6 +141,7 @@ impl NyaTermApp {
                                         show_hidden,
                                     );
                                     committed = true;
+                                    committed_now = true;
                                 }
                                 if snapshot.complete
                                     || snapshot.cached
@@ -105,13 +154,46 @@ impl NyaTermApp {
                                 pane.loading =
                                     !snapshot.complete && !finished || snapshot.cached && !finished;
                                 pane.error = snapshot.error.clone();
+                                cx.notify();
+                                committed_now
                             }
-                            cx.notify();
-                            true
+                        });
+                        Some(BrowseStep {
+                            manager_id,
+                            retry,
+                            missing,
+                            committed: committed_now,
                         })
                     })
-                    .unwrap_or(false);
-                if !keep || finished || !subscription.changed().await {
+                    .ok()
+                    .flatten();
+                let Some(step) = step else {
+                    break;
+                };
+                let BrowseStep {
+                    manager_id,
+                    retry,
+                    missing,
+                    committed: committed_now,
+                } = step;
+                if committed_now {
+                    let key = format!("{manager_id}/{}", pane_id.as_str());
+                    let _ = app.update(cx, |app, _| {
+                        app.file_manager.initial_reloads.remove(&key);
+                    });
+                }
+                if missing {
+                    let _ = app.update(cx, |app, cx| {
+                        app.shell
+                            .set_status(t!("fileManager.directoryMissing").to_string());
+                        app.navigate_file_manager_home(manager_id.clone(), pane_id, cx);
+                    });
+                } else if retry {
+                    let _ = app.update(cx, |app, cx| {
+                        app.retry_file_manager_initial_listing(manager_id.clone(), pane_id, cx);
+                    });
+                }
+                if finished || !subscription.changed().await {
                     break;
                 }
             }

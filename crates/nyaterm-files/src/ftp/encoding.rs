@@ -23,6 +23,89 @@ impl SuppaEncoding for FtpEncoding {
     }
 }
 
+/// Encodings a listing is retried with when the configured one cannot explain it.
+///
+/// UTF-8 leads because a byte sequence that decodes cleanly as multi-byte UTF-8
+/// is very unlikely to be some legacy code page by accident. Windows-1252 is
+/// deliberately absent: it maps nearly every byte, so it would win against a
+/// real CJK code page and turn a listing into mojibake. A server that genuinely
+/// sends Windows-1252 is already covered, because that is the host code page the
+/// auto guess falls back to.
+pub const LISTING_ENCODING_FALLBACKS: [CharacterEncoding; 6] = [
+    CharacterEncoding::Utf8,
+    CharacterEncoding::Gbk,
+    CharacterEncoding::Gb18030,
+    CharacterEncoding::Big5,
+    CharacterEncoding::ShiftJis,
+    CharacterEncoding::EucKr,
+];
+
+fn decode_strict(bytes: &[u8], encoding: CharacterEncoding) -> Option<String> {
+    let (text, _, invalid) = encoding.codec().decode(bytes);
+    (!invalid).then(|| text.into_owned())
+}
+
+/// Decodes one listing body and reports the encoding that explained it.
+///
+/// `FEAT` and the host code page are only guesses: servers advertise UTF-8 and
+/// still emit the legacy code page of their host, and servers that never
+/// advertise it often send UTF-8 anyway. The bytes decide instead. A whole body
+/// must be covered by a single encoding so a listing stays consistent; when no
+/// encoding covers all of it, lines are decoded one at a time and the ones no
+/// encoding can explain are dropped, because one odd name must not hide every
+/// other entry.
+///
+/// `allow_fallback` is false for a forced encoding, where the user's explicit
+/// choice has to keep failing loudly instead of being second-guessed. Returns
+/// `None` when nothing at all decodes.
+pub fn decode_listing(
+    bytes: &[u8],
+    configured: CharacterEncoding,
+    allow_fallback: bool,
+) -> Option<(String, CharacterEncoding)> {
+    // The configured guess keeps the first word: it already covers the host code
+    // page case, and only when it cannot read the bytes at all does the listing
+    // overrule it. Deciding between two decodings that both succeed would need a
+    // plausibility heuristic, and guessing there is how a working setup turns
+    // into mojibake.
+    if let Some(text) = decode_strict(bytes, configured) {
+        return Some((text, configured));
+    }
+    if !allow_fallback {
+        return None;
+    }
+    for candidate in LISTING_ENCODING_FALLBACKS {
+        if candidate == configured {
+            continue;
+        }
+        if let Some(text) = decode_strict(bytes, candidate) {
+            return Some((text, candidate));
+        }
+    }
+    // Salvage: keep the lines at least one encoding can explain.
+    let ladder = std::iter::once(configured).chain(LISTING_ENCODING_FALLBACKS);
+    let mut lines = Vec::new();
+    let mut adopted = configured;
+    let mut kept = 0usize;
+    for line in bytes.split(|byte| *byte == b'\n') {
+        if line.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let decoded = ladder
+            .clone()
+            .find_map(|candidate| decode_strict(line, candidate).map(|text| (text, candidate)));
+        if let Some((text, candidate)) = decoded {
+            if kept == 0 {
+                adopted = candidate;
+            }
+            kept += 1;
+            lines.push(text);
+        }
+    }
+    (!lines.is_empty()).then(|| (lines.join("\n"), adopted))
+}
+
 /// Returns the host's native filename encoding.
 ///
 /// Windows uses the ANSI code page. Unix-like systems use the locale encoding and
@@ -106,7 +189,8 @@ pub fn encoding_from_locale(locale: &str) -> Option<CharacterEncoding> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FtpEncoding, encoding_for_windows_code_page, encoding_from_locale, system_filename_encoding,
+        FtpEncoding, decode_listing, encoding_for_windows_code_page, encoding_from_locale,
+        system_filename_encoding,
     };
     use nyaterm_core::character_encoding::CharacterEncoding;
     use suppaftp::Encoding as SuppaEncoding;
@@ -178,5 +262,77 @@ mod tests {
     #[test]
     fn system_encoding_is_always_supported() {
         assert!(CharacterEncoding::ALL.contains(&system_filename_encoding()));
+    }
+
+    #[test]
+    fn a_listing_is_decoded_by_its_bytes_not_by_the_guess() {
+        let gbk = CharacterEncoding::Gbk.encode("文档.txt").unwrap();
+        assert_eq!(
+            decode_listing(&gbk, CharacterEncoding::Utf8, true),
+            Some(("文档.txt".to_string(), CharacterEncoding::Gbk))
+        );
+        assert_eq!(
+            decode_listing(&gbk, CharacterEncoding::Gbk, true),
+            Some(("文档.txt".to_string(), CharacterEncoding::Gbk))
+        );
+        assert_eq!(
+            decode_listing(&gbk, CharacterEncoding::Utf8, false),
+            None,
+            "a forced encoding is reported instead of second-guessed"
+        );
+    }
+
+    #[test]
+    fn an_unexplainable_line_is_dropped_instead_of_failing_the_directory() {
+        let mut bytes = CharacterEncoding::Gbk
+            .encode("-rw-r--r-- 1 u g 4 Jan 1 2026 文档.txt")
+            .unwrap();
+        bytes.push(b'\n');
+        bytes.extend_from_slice(b"-rw-r--r-- 1 u g 4 Jan 1 2026 \xff\xff\xff\n");
+        bytes.extend_from_slice(b"-rw-r--r-- 1 u g 4 Jan 1 2026 two.txt\n");
+        let (text, adopted) = decode_listing(&bytes, CharacterEncoding::Utf8, true)
+            .expect("the readable lines still decode");
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            vec![
+                "-rw-r--r-- 1 u g 4 Jan 1 2026 文档.txt",
+                "-rw-r--r-- 1 u g 4 Jan 1 2026 two.txt"
+            ]
+        );
+        assert_eq!(adopted, CharacterEncoding::Gbk);
+    }
+
+    #[test]
+    fn a_guess_that_cannot_read_the_body_falls_back_both_ways() {
+        // UTF-8 judged as GBK: the legacy page cannot represent these bytes.
+        let utf8 = CharacterEncoding::Utf8.encode("新建文件夹").unwrap();
+        assert_eq!(
+            decode_listing(&utf8, CharacterEncoding::Gbk, true),
+            Some(("新建文件夹".to_string(), CharacterEncoding::Utf8))
+        );
+        // A guess that does decode the body keeps its own reading instead of
+        // being overruled by a second opinion.
+        let gbk = CharacterEncoding::Gbk.encode("文档").unwrap();
+        let (configured_reading, _, _) = CharacterEncoding::Gbk.codec().decode(&gbk);
+        assert_eq!(
+            decode_listing(&gbk, CharacterEncoding::Gbk, true),
+            Some((configured_reading.into_owned(), CharacterEncoding::Gbk))
+        );
+    }
+
+    #[test]
+    fn an_empty_listing_is_a_valid_empty_result() {
+        assert_eq!(
+            decode_listing(&[], CharacterEncoding::Utf8, true),
+            Some((String::new(), CharacterEncoding::Utf8))
+        );
+    }
+
+    #[test]
+    fn a_body_no_supported_encoding_can_explain_is_rejected() {
+        assert_eq!(
+            decode_listing(&[0xff, 0xff, 0xff], CharacterEncoding::Utf8, true),
+            None
+        );
     }
 }

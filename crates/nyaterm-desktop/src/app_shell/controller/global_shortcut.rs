@@ -45,6 +45,26 @@ impl QuakeMode {
     }
 }
 
+/// A press summons unless Quake is holding windows it hid itself while
+/// something is still on screen. Reading "no record" as "ready to hide" loops
+/// forever against a window another owner took off screen (close to tray,
+/// minimize): it leaves no `WindowConcealment`, and hiding an already hidden
+/// window is refused.
+fn quake_press_summons(hidden: usize, any_on_screen: bool) -> bool {
+    hidden > 0 || !any_on_screen
+}
+
+/// Summon order: the most recent workspace first, then window order, deduped.
+fn summon_candidates(recent: Option<WorkspaceId>, order: &[WorkspaceId]) -> Vec<WorkspaceId> {
+    let mut candidates = Vec::with_capacity(order.len() + 1);
+    for id in recent.into_iter().chain(order.iter().copied()) {
+        if !candidates.contains(&id) {
+            candidates.push(id);
+        }
+    }
+    candidates
+}
+
 impl DesktopController {
     pub(super) fn start_quake_shortcut_runtime(&self, cx: &mut Context<Self>) {
         let (sender, mut events) = global_shortcut::event_channel();
@@ -163,7 +183,7 @@ impl DesktopController {
             }
             return;
         }
-        if !self.quake.hidden.is_empty() {
+        if quake_press_summons(self.quake.hidden.len(), self.any_workspace_on_screen(cx)) {
             self.restore_quake_windows(cx);
             return;
         }
@@ -231,7 +251,7 @@ impl DesktopController {
     }
 
     fn restore_quake_windows(&mut self, cx: &mut Context<Self>) {
-        let target = self.quake.restore(
+        let recorded = self.quake.restore(
             &self.device_windows.window_order,
             self.most_recent_workspace_id,
             |id, hidden| {
@@ -243,11 +263,53 @@ impl DesktopController {
                 })
             },
         );
+        // Nothing was recorded, so the window left the screen through another
+        // owner (close to tray, minimize). Summon it through the path that does
+        // not depend on Quake's own bookkeeping.
+        let target = match recorded {
+            Some(id) => Some(id),
+            None if self.quake.hidden.is_empty() => self.offscreen_workspace_to_show(cx),
+            None => None,
+        };
         if let Some(entry) = target.and_then(|id| self.windows.get(&id)) {
             let _ = entry
                 .handle
                 .update(cx, |_, window, cx| show_window(window, cx));
         }
+    }
+
+    /// Whether any live workspace window is really on screen. The Quake record
+    /// cannot answer this: close-to-tray and minimize move a window off screen
+    /// without leaving a `WindowConcealment` to reveal later.
+    fn any_workspace_on_screen(&self, cx: &mut Context<Self>) -> bool {
+        self.windows
+            .keys()
+            .any(|id| self.is_live_workspace(id) && self.window_is_on_screen(id, cx) == Some(true))
+    }
+
+    /// The most recent live window that is currently off screen, preferred in
+    /// window order so a summon matches what the tray would have shown.
+    fn offscreen_workspace_to_show(&self, cx: &mut Context<Self>) -> Option<WorkspaceId> {
+        summon_candidates(
+            self.most_recent_workspace_id,
+            &self.device_windows.window_order,
+        )
+        .into_iter()
+        .find(|id| self.is_live_workspace(id) && self.window_is_on_screen(id, cx) == Some(false))
+    }
+
+    /// `Some(false)` is the only state worth summoning; `None` means the window
+    /// is gone and there is nothing to bring back.
+    fn window_is_on_screen(&self, id: &WorkspaceId, cx: &mut Context<Self>) -> Option<bool> {
+        self.windows
+            .get(id)?
+            .handle
+            .update(cx, |_, window, _| privacy_lock::is_on_screen(window))
+            .ok()
+    }
+
+    fn is_live_workspace(&self, id: &WorkspaceId) -> bool {
+        self.windows.contains_key(id) && !self.closing_workspaces.contains(id)
     }
 
     // The lock host may have been borrowed from the hidden set. Put it back
@@ -274,7 +336,7 @@ impl DesktopController {
 
 #[cfg(test)]
 mod tests {
-    use super::QuakeMode;
+    use super::{QuakeMode, quake_press_summons, summon_candidates};
     use crate::platform::privacy_lock::WindowConcealment;
     use nyaterm_core::WorkspaceId;
 
@@ -296,5 +358,39 @@ mod tests {
             assert_eq!(target, Some(expected));
             assert!(quake.hidden.is_empty());
         }
+    }
+
+    #[test]
+    fn quake_press_summons_a_window_hidden_by_the_tray() {
+        // Close to tray hides the window without a Quake record, so "no record"
+        // must never be read as "on screen and ready to hide".
+        assert!(quake_press_summons(0, false));
+        // A press with a record always brings the hidden windows back, whatever
+        // the platform visibility probe reports.
+        assert!(quake_press_summons(2, false));
+        assert!(quake_press_summons(2, true));
+        // Visible with no record: the only state a press hides from.
+        assert!(!quake_press_summons(0, true));
+    }
+
+    #[test]
+    fn summon_prefers_the_most_recent_workspace_then_window_order() {
+        let [first, second, third, recent, gone] = std::array::from_fn(|_| WorkspaceId::new());
+        let order = [first, second, third];
+        assert_eq!(
+            summon_candidates(Some(second), &order),
+            [second, first, third]
+        );
+        // A recent workspace that already left the window order is not repeated.
+        assert_eq!(
+            summon_candidates(Some(third), &order),
+            [third, first, second]
+        );
+        assert_eq!(
+            summon_candidates(Some(gone), &order),
+            [gone, first, second, third]
+        );
+        assert_eq!(summon_candidates(None, &order), order);
+        assert_eq!(summon_candidates(Some(recent), &[]), [recent]);
     }
 }

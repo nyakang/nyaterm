@@ -83,6 +83,7 @@ impl NyaTermApp {
         }
         crate::window_chrome::request_window_decoration_refresh(cx);
         self.sync_remote_monitoring_inputs(cx);
+        self.sync_browser_live_tabs_input(cx);
         self.sync_transfer_internal_editor_font_input(cx);
         self.sync_native_window_material(cx);
         if !self
