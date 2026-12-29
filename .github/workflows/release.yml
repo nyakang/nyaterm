@@ -16,6 +16,7 @@ on:
         type: boolean
       source_run_id:
         required: false
+        default: ''
         type: string
       repair_missing:
         type: boolean
@@ -57,6 +58,7 @@ on:
       source_run_id:
         description: Completed Release run ID with a signed candidate or raw packages and passing tests
         required: false
+        default: ''
         type: string
       repair_missing:
         description: Rebuild missing platforms only (set source_run_id and source_ref to the original tag)
