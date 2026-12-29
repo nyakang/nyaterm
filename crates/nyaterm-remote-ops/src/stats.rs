@@ -726,14 +726,15 @@ set -- $(awk '"'"'
 /SReclaimable:/ { s=$2 }
 END {
   if (!t) t=0;
+  if (!b) b=0;
+  if (!c) c=0;
+  if (!s) s=0;
+  if (!sh) sh=0;
   if (!ha) {
     a=f+b+c+s-sh;
     if (a < 0) a=0;
     if (a > t) a=t;
   }
-  if (!b) b=0;
-  if (!c) c=0;
-  if (!s) s=0;
   printf "%.0f %.0f %.0f", (t-a)*1024, a*1024, (b+c+s)*1024;
   printf " %s %s %s %s %s\n", \
     hf ? sprintf("%.0f", f*1024) : "-", \
@@ -2105,6 +2106,10 @@ printf "%s\n" "$os"
             (
                 "MemTotal: 100 kB\nMemFree: 90 kB\nCached: 20 kB\n",
                 "0 102400 20480 92160 - - - -",
+            ),
+            (
+                "MemTotal: 100 kB\nMemFree: 1 kB\nBuffers: 1 kB\nCached: 1 kB\nShmem: 10 kB\n",
+                "102400 0 2048 1024 1024 10240 - -",
             ),
             (
                 "MemTotal: 100 kB\nMemAvailable: 0 kB\nMemFree: 20 kB\n",
