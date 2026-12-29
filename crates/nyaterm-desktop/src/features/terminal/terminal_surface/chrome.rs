@@ -1,7 +1,8 @@
 use gpui::{
-    Context, IntoElement, KeyDownEvent, MouseButton, SharedString, div, prelude::*, px, rgb, rgba,
+    Context, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, SharedString, div, prelude::*,
+    px, rgb, rgba,
 };
-use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, NyaInput};
+use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, NyaInput, NyaTooltip};
 use rust_i18n::t;
 
 use crate::features::terminal::state::TerminalSearchMode;
@@ -11,9 +12,10 @@ use super::{
     TERMINAL_SCROLLBAR_COLUMN_WIDTH, TERMINAL_SCROLLBAR_MIN_THUMB_HEIGHT,
     TERMINAL_SCROLLBAR_TRACK_PADDING_RIGHT, TERMINAL_SCROLLBAR_TRACK_PADDING_Y,
     TerminalScrollbarInput, terminal_overview_marker_buckets, terminal_overview_marker_canvas,
-    terminal_scroll_offset_from_pointer, terminal_scrollbar_grab_offset_for_pointer,
-    terminal_scrollbar_metrics, terminal_scrollbar_thumb_element,
-    terminal_scrollbar_track_bounds_tracker, terminal_scrollbar_track_color, track_height,
+    terminal_overview_note_at_pointer, terminal_scroll_offset_from_pointer,
+    terminal_scrollbar_grab_offset_for_pointer, terminal_scrollbar_metrics,
+    terminal_scrollbar_thumb_element, terminal_scrollbar_track_bounds_tracker,
+    terminal_scrollbar_track_color, track_height,
 };
 
 impl NyaTermApp {
@@ -77,6 +79,21 @@ impl NyaTermApp {
             overview_track_height_px,
         )
         .into();
+        let note_markers = overview_markers.clone();
+        let hover_note = self
+            .terminal
+            .note_navigation
+            .hover
+            .as_ref()
+            .filter(|hover| hover.session_id == session_id)
+            .and_then(|hover| {
+                self.terminal
+                    .view
+                    .views
+                    .get(session_id)
+                    .and_then(|view| view.command_blocks.note(hover.id))
+                    .map(str::to_owned)
+            });
 
         div()
             .id(SharedString::from(format!(
@@ -99,6 +116,7 @@ impl NyaTermApp {
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, {
                         let session_id = session_id.to_string();
+                        let note_markers = note_markers.clone();
                         cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
                             if !session_id.is_empty() {
                                 this.activate_workspace_pane(session_id.clone(), cx);
@@ -116,6 +134,26 @@ impl NyaTermApp {
                                 drag_session_id.as_deref(),
                                 bounds,
                             );
+                            let local_y = f32::from(event.position.y - bounds.origin.y)
+                                .max(0.0)
+                                .round() as usize;
+                            let in_thumb = local_y >= metrics.thumb_top.max(0.0).round() as usize
+                                && local_y
+                                    <= (metrics.thumb_top + metrics.thumb_height).max(0.0).round()
+                                        as usize;
+                            if !in_thumb
+                                && let Some(marker) = terminal_overview_note_at_pointer(
+                                    &note_markers,
+                                    overview_total_rows,
+                                    f32::from(bounds.size.height).round() as usize,
+                                    local_y,
+                                )
+                                && let Some(id) = marker.command_block_id
+                            {
+                                this.jump_to_terminal_note(&session_id, id, cx);
+                                cx.stop_propagation();
+                                return;
+                            }
                             let grab_offset_y = terminal_scrollbar_grab_offset_for_pointer(
                                 f32::from(event.position.y),
                                 f32::from(bounds.origin.y),
@@ -145,6 +183,34 @@ impl NyaTermApp {
                                 );
                             }
                             cx.stop_propagation();
+                        })
+                    })
+                    .on_mouse_move({
+                        let session_id = session_id.to_string();
+                        let note_markers = note_markers.clone();
+                        cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                            let Some(bounds) = this.terminal_scrollbar_track_bounds_for_session(
+                                (!session_id.is_empty()).then_some(session_id.as_str()),
+                            ) else {
+                                return;
+                            };
+                            let local_y = f32::from(event.position.y - bounds.origin.y)
+                                .max(0.0)
+                                .round() as usize;
+                            let marker = terminal_overview_note_at_pointer(
+                                &note_markers,
+                                overview_total_rows,
+                                f32::from(bounds.size.height).round() as usize,
+                                local_y,
+                            )
+                            .and_then(|marker| marker.command_block_id)
+                            .map(|id| (id, local_y));
+                            this.set_terminal_note_marker_hover(&session_id, marker, cx);
+                        })
+                    })
+                    .when_some(hover_note, |this, note| {
+                        this.tooltip(move |window, cx| {
+                            NyaTooltip::new(note.clone()).build(window, cx)
                         })
                     })
                     .child(terminal_scrollbar_track_bounds_tracker(

@@ -5285,7 +5285,8 @@
       "toggleWorkspaceFocus": "ワークスペースの集中モードを切り替え",
       "layoutStandard": "標準レイアウトを使用",
       "layoutCompact": "コンパクトレイアウトを使用",
-      "openLayoutMenu": "ワークスペースのレイアウトメニューを開く"
+      "openLayoutMenu": "ワークスペースのレイアウトメニューを開く",
+      "focusCommandNotes": "コマンドメモにフォーカス"
     },
     "showInSearchMenu": "検索メニューに表示",
     "showCommandBlocks": "コマンドブロック欄を表示",
@@ -6119,7 +6120,8 @@
     "quickColorBlue": "青",
     "quickColorPurple": "紫",
     "quickColorMagenta": "マゼンタ",
-    "quickColorCustom": "カスタムカラー"
+    "quickColorCustom": "カスタムカラー",
+    "noCommandNotes": "コマンドメモはありません"
   },
   "terminalActions": {
     "summary": "表示中 %{lines} 行 · バッファ %{chars} 文字",

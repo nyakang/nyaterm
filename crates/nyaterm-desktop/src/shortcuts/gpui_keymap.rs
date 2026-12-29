@@ -1,15 +1,15 @@
 use super::actions::{
     BrowserFillCredentials, CloseTab, CopySelectedConnections, DownloadFiles, DuplicateSession,
-    DuplicateSessionWithCommand, LockScreen, ManageSyncGroups, MultiplexSsh,
-    MultiplexSshWithCommand, NewLocalTerminal, NewSession, NextTab, NextTerminalGroup, OpenChat,
-    OpenLayoutMenu, OpenNewSessionMenu, OpenSettings, PreviousTab, PreviousTerminalGroup,
-    QuickSwitch, RenameFile, ResetZoom, SetCompactLayout, SetStandardLayout, ShowAllCommands,
-    ShowCommandSuggestions, SwitchToTab, TemporarySshLink, TerminalClear, TerminalClearAll,
-    TerminalCommandNext, TerminalCommandPrevious, TerminalCommandSelect, TerminalCopy,
-    TerminalCopyOrInterrupt, TerminalFind, TerminalLocalMode, TerminalPaste, TerminalPasteSelected,
-    TerminalSelectAll, ToggleLeftSidebar, ToggleNativeFullscreen, TogglePaneFocus,
-    ToggleRdpFullscreen, ToggleRecording, ToggleRightSidebar, ToggleWorkspaceFocus, UploadFile,
-    ZoomIn, ZoomOut,
+    DuplicateSessionWithCommand, FocusTerminalCommandNotes, LockScreen, ManageSyncGroups,
+    MultiplexSsh, MultiplexSshWithCommand, NewLocalTerminal, NewSession, NextTab,
+    NextTerminalGroup, OpenChat, OpenLayoutMenu, OpenNewSessionMenu, OpenSettings, PreviousTab,
+    PreviousTerminalGroup, QuickSwitch, RenameFile, ResetZoom, SetCompactLayout, SetStandardLayout,
+    ShowAllCommands, ShowCommandSuggestions, SwitchToTab, TemporarySshLink, TerminalClear,
+    TerminalClearAll, TerminalCommandNext, TerminalCommandPrevious, TerminalCommandSelect,
+    TerminalCopy, TerminalCopyOrInterrupt, TerminalFind, TerminalLocalMode, TerminalPaste,
+    TerminalPasteSelected, TerminalSelectAll, ToggleLeftSidebar, ToggleNativeFullscreen,
+    TogglePaneFocus, ToggleRdpFullscreen, ToggleRecording, ToggleRightSidebar,
+    ToggleWorkspaceFocus, UploadFile, ZoomIn, ZoomOut,
 };
 use super::binding::ShortcutChord;
 use super::browser_accelerators::BrowserBindings;
@@ -185,6 +185,7 @@ fn binding_for_action(
         ShortcutId::TerminalCommandPrevious => binding!(TerminalCommandPrevious),
         ShortcutId::TerminalCommandNext => binding!(TerminalCommandNext),
         ShortcutId::TerminalCommandSelect => binding!(TerminalCommandSelect),
+        ShortcutId::FocusTerminalCommandNotes => binding!(FocusTerminalCommandNotes),
         ShortcutId::TerminalSelectAll => binding!(TerminalSelectAll),
         ShortcutId::TerminalLocalMode => binding!(TerminalLocalMode),
         ShortcutId::ManageSyncGroups => binding!(ManageSyncGroups),

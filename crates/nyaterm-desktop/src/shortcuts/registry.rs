@@ -17,6 +17,7 @@ pub(crate) enum ShortcutId {
     TerminalCommandPrevious,
     TerminalCommandNext,
     TerminalCommandSelect,
+    FocusTerminalCommandNotes,
     TerminalSelectAll,
     TerminalLocalMode,
     ManageSyncGroups,
@@ -72,6 +73,7 @@ impl ShortcutId {
             Self::TerminalCommandPrevious => "terminal.commandNav.prev",
             Self::TerminalCommandNext => "terminal.commandNav.next",
             Self::TerminalCommandSelect => "terminal.commandNav.select",
+            Self::FocusTerminalCommandNotes => "terminal.commandNotes.focus",
             Self::TerminalSelectAll => "terminal.selectAll",
             Self::TerminalLocalMode => "terminal.localMode",
             Self::ManageSyncGroups => "terminal.manageSyncGroups",
@@ -294,7 +296,7 @@ macro_rules! shortcut {
     };
 }
 
-pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 50] = [
+pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 51] = [
     shortcut!(
         TerminalCopy,
         Terminal,
@@ -382,6 +384,17 @@ pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 50] = [
         "meta+shift+/",
         Supported,
         "Select and extend command blocks."
+    ),
+    shortcut!(
+        FocusTerminalCommandNotes,
+        Terminal,
+        "settings.shortcutLabels.focusCommandNotes",
+        Terminal,
+        ShortcutKind::Direct,
+        "ctrl+alt+shift+n",
+        "meta+alt+shift+n",
+        Supported,
+        "Focuses command notes for keyboard navigation."
     ),
     shortcut!(
         TerminalClear,

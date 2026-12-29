@@ -16,9 +16,10 @@ pub(in crate::features) use nyaterm_terminal_gpui::scrollbar::{
     TERMINAL_SCROLLBAR_TRACK_PADDING_RIGHT, TERMINAL_SCROLLBAR_TRACK_PADDING_Y,
     TerminalOverviewMarker, TerminalOverviewMarkerBucket, TerminalOverviewMarkerKind,
     TerminalScrollbarInput, TerminalScrollbarMetrics, terminal_overview_marker_buckets,
-    terminal_overview_marker_canvas, terminal_scroll_offset_from_pointer,
-    terminal_scrollbar_grab_offset_for_pointer, terminal_scrollbar_metrics,
-    terminal_scrollbar_thumb_element, terminal_scrollbar_track_color, track_height,
+    terminal_overview_marker_canvas, terminal_overview_note_at_pointer,
+    terminal_scroll_offset_from_pointer, terminal_scrollbar_grab_offset_for_pointer,
+    terminal_scrollbar_metrics, terminal_scrollbar_thumb_element, terminal_scrollbar_track_color,
+    track_height,
 };
 pub(in crate::features) use scrollbar::{
     TerminalScrollbarDragState, terminal_scrollbar_track_bounds_tracker,

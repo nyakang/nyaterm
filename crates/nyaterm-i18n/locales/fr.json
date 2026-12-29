@@ -5285,7 +5285,8 @@
       "toggleWorkspaceFocus": "Basculer la concentration du travail",
       "layoutStandard": "Utiliser la disposition standard",
       "layoutCompact": "Utiliser la disposition compacte",
-      "openLayoutMenu": "Ouvrir le menu de disposition"
+      "openLayoutMenu": "Ouvrir le menu de disposition",
+      "focusCommandNotes": "Focus sur les notes de commande"
     },
     "showInSearchMenu": "Afficher dans le menu de recherche",
     "showCommandBlocks": "Afficher la barre des blocs de commandes",
@@ -6119,7 +6120,8 @@
     "quickColorBlue": "Bleu",
     "quickColorPurple": "Violet",
     "quickColorMagenta": "Magenta",
-    "quickColorCustom": "Couleur personnalisée"
+    "quickColorCustom": "Couleur personnalisée",
+    "noCommandNotes": "Aucune note de commande"
   },
   "terminalActions": {
     "summary": "%{lines} ligne(s) visible(s) · %{chars} caractère(s) en tampon",

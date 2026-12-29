@@ -3,6 +3,7 @@ use std::sync::Arc;
 use gpui::{
     Bounds, IntoElement, Pixels, SharedString, div, fill, point, prelude::*, px, rgba, size,
 };
+use nyaterm_terminal::command_blocks::CommandBlockId;
 
 /// Zed's editor scrollbar reserves a substantial, stable hit target.
 pub const TERMINAL_SCROLLBAR_COLUMN_WIDTH: f32 = 15.0;
@@ -36,18 +37,56 @@ pub enum TerminalOverviewMarkerKind {
     SelectedOccurrence,
     SearchMatch,
     ActiveSearchMatch,
+    CommandNote,
+    FocusedCommandNote,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TerminalOverviewMarker {
     pub absolute_line: usize,
     pub kind: TerminalOverviewMarkerKind,
+    pub command_block_id: Option<CommandBlockId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TerminalOverviewMarkerBucket {
     pub y_px: usize,
     pub kind: TerminalOverviewMarkerKind,
+}
+
+/// Return the command-note marker nearest to a pointer in the overview ruler.
+/// The caller is responsible for excluding the scrollbar thumb before calling
+/// this helper. Keeping this geometry in the terminal presentation crate makes
+/// the live and fallback scrollbar implementations agree on hit testing.
+pub fn terminal_overview_note_at_pointer(
+    markers: &[TerminalOverviewMarker],
+    total_rows: usize,
+    track_height_px: usize,
+    pointer_y_px: usize,
+) -> Option<TerminalOverviewMarker> {
+    if total_rows == 0 || track_height_px == 0 {
+        return None;
+    }
+    let max_line = total_rows.saturating_sub(1).max(1);
+    let max_y = track_height_px.saturating_sub(TERMINAL_OVERVIEW_MARKER_MIN_HEIGHT_PX);
+    markers
+        .iter()
+        .filter(|marker| {
+            marker.command_block_id.is_some()
+                && matches!(
+                    marker.kind,
+                    TerminalOverviewMarkerKind::CommandNote
+                        | TerminalOverviewMarkerKind::FocusedCommandNote
+                )
+        })
+        .filter_map(|marker| {
+            let line = marker.absolute_line.min(max_line);
+            let y = ((line as f32 / max_line as f32) * max_y as f32).round() as usize;
+            let distance = y.abs_diff(pointer_y_px);
+            (distance <= TERMINAL_OVERVIEW_MARKER_MIN_HEIGHT_PX / 2).then_some((distance, *marker))
+        })
+        .min_by_key(|(distance, marker)| (*distance, marker.absolute_line))
+        .map(|(_, marker)| marker)
 }
 
 pub fn terminal_scrollbar_metrics(input: TerminalScrollbarInput) -> TerminalScrollbarMetrics {
@@ -239,7 +278,9 @@ fn terminal_overview_marker_height_px(kind: TerminalOverviewMarkerKind) -> usize
     match kind {
         TerminalOverviewMarkerKind::SelectedOccurrence
         | TerminalOverviewMarkerKind::SearchMatch
-        | TerminalOverviewMarkerKind::ActiveSearchMatch => TERMINAL_OVERVIEW_MARKER_MIN_HEIGHT_PX,
+        | TerminalOverviewMarkerKind::ActiveSearchMatch
+        | TerminalOverviewMarkerKind::CommandNote
+        | TerminalOverviewMarkerKind::FocusedCommandNote => TERMINAL_OVERVIEW_MARKER_MIN_HEIGHT_PX,
     }
 }
 
@@ -267,6 +308,8 @@ fn terminal_overview_marker_color(
         TerminalOverviewMarkerKind::SelectedOccurrence => (palette.text_muted << 8) | 0xc0,
         TerminalOverviewMarkerKind::SearchMatch => (palette.accent << 8) | 0xb0,
         TerminalOverviewMarkerKind::ActiveSearchMatch => (palette.warning << 8) | 0xd8,
+        TerminalOverviewMarkerKind::CommandNote => (palette.link << 8) | 0xd8,
+        TerminalOverviewMarkerKind::FocusedCommandNote => (palette.primary << 8) | 0xf0,
     }
 }
 
@@ -274,9 +317,9 @@ fn terminal_overview_marker_color(
 mod tests {
     use super::{
         TerminalOverviewMarker, TerminalOverviewMarkerKind, TerminalScrollbarInput,
-        terminal_overview_marker_buckets, terminal_scroll_offset_from_pointer,
-        terminal_scrollbar_grab_offset_for_pointer, terminal_scrollbar_metrics,
-        terminal_scrollbar_thumb_color, thumb_rgba,
+        terminal_overview_marker_buckets, terminal_overview_note_at_pointer,
+        terminal_scroll_offset_from_pointer, terminal_scrollbar_grab_offset_for_pointer,
+        terminal_scrollbar_metrics, terminal_scrollbar_thumb_color, thumb_rgba,
     };
 
     #[test]
@@ -462,18 +505,22 @@ mod tests {
                 TerminalOverviewMarker {
                     absolute_line: 0,
                     kind: TerminalOverviewMarkerKind::SelectedOccurrence,
+                    command_block_id: None,
                 },
                 TerminalOverviewMarker {
                     absolute_line: 50,
                     kind: TerminalOverviewMarkerKind::SearchMatch,
+                    command_block_id: None,
                 },
                 TerminalOverviewMarker {
                     absolute_line: 50,
                     kind: TerminalOverviewMarkerKind::ActiveSearchMatch,
+                    command_block_id: None,
                 },
                 TerminalOverviewMarker {
                     absolute_line: 99,
                     kind: TerminalOverviewMarkerKind::SelectedOccurrence,
+                    command_block_id: None,
                 },
             ],
             100,
@@ -489,10 +536,28 @@ mod tests {
     }
 
     #[test]
+    fn note_marker_hit_testing_prefers_nearest_note() {
+        let mut screen = nyaterm_terminal::TerminalScreen::new(20, 8);
+        screen.advance(
+            b"$ \x1b]133;B\x07one\r\n\x1b]133;C\x07out\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ ",
+        );
+        let id = screen.snapshot().command_blocks[0].id;
+        let markers = [TerminalOverviewMarker {
+            absolute_line: 20,
+            kind: TerminalOverviewMarkerKind::CommandNote,
+            command_block_id: Some(id),
+        }];
+        let hit = terminal_overview_note_at_pointer(&markers, 100, 100, 20);
+        assert_eq!(hit.and_then(|marker| marker.command_block_id), Some(id));
+        assert!(terminal_overview_note_at_pointer(&markers, 100, 100, 80).is_none());
+    }
+
+    #[test]
     fn terminal_scrollbar_marker_buckets_handle_empty_and_single_line_buffers() {
         let marker = TerminalOverviewMarker {
             absolute_line: 0,
             kind: TerminalOverviewMarkerKind::SelectedOccurrence,
+            command_block_id: None,
         };
 
         assert!(terminal_overview_marker_buckets(&[], 0, 120).is_empty());
@@ -512,6 +577,7 @@ mod tests {
             .map(|absolute_line| TerminalOverviewMarker {
                 absolute_line,
                 kind: TerminalOverviewMarkerKind::SelectedOccurrence,
+                command_block_id: None,
             })
             .collect::<Vec<_>>();
 
