@@ -29,8 +29,10 @@ use crate::models::{
 };
 
 use super::super::super::list::{
-    ConnectionEditorChoice, ConnectionEditorRenderContext, connection_editor_select, editor_field,
-    editor_stepper_field, editor_switch_row, forwarding_endpoint_editor_field, required,
+    ConnectionEditorChoice, ConnectionEditorRenderContext, EditorCalloutTone,
+    connection_editor_select, editor_callout, editor_field, editor_row_list, editor_section_group,
+    editor_stepper_field, editor_switch_row, editor_toggle_row, forwarding_endpoint_editor_field,
+    required,
 };
 
 use super::{ConnectionEditorSectionContext, recording::connection_editor_recording_section};
@@ -52,36 +54,9 @@ fn ssh_advanced_content(
     content: impl IntoElement,
 ) -> impl IntoElement {
     let title: SharedString = title.into();
-    let description = description.into();
-    div()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.bg))
-        .p_3()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight(600.))
-                        .text_color(rgb(palette.text))
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(description),
-                ),
-        )
-        .child(content)
+    let description: SharedString = description.into();
+    let description = (!description.is_empty()).then_some(description);
+    editor_section_group(palette, Some(title), description, None, content)
 }
 
 fn ssh_algorithm_move_button(
@@ -2028,132 +2003,143 @@ fn ssh_terminal(
         narrow,
         ..
     } = section;
+    let emulation_group = editor_section_group(
+        palette,
+        Some(t!("dialog.encodingSettings").into()),
+        None,
+        None,
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .when(!narrow, |this| this.flex_wrap())
+                    .when(narrow, |this| this.flex_col())
+                    .gap_3()
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "connection-editor-ssh-profile",
+                                t!("dialog.sshProfile"),
+                                ConnectionEditorSelect::SshProfile,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "connection-editor-ssh-terminal-type",
+                                t!("dialog.sshTerminalType"),
+                                ConnectionEditorSelect::SshTerminalType,
+                            )),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .when(!narrow, |this| this.flex_wrap())
+                    .when(narrow, |this| this.flex_col())
+                    .gap_3()
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "connection-editor-ssh-encoding",
+                                t!("connection.encoding"),
+                                ConnectionEditorSelect::Encoding,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .min_w(px(180.))
+                            .flex_1()
+                            .child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "connection-editor-backspace",
+                                t!("dialog.backspaceMode"),
+                                ConnectionEditorSelect::Backspace,
+                            )),
+                    ),
+            )
+            .when(
+                editor.ssh_profile == nyaterm_core::SshProfile::NetworkDevice,
+                |this| {
+                    this.child(editor_callout(
+                        palette,
+                        EditorCalloutTone::Warning,
+                        t!("dialog.sshNetworkDeviceLimitations"),
+                    ))
+                },
+            ),
+    );
+
+    let behavior_rows = editor_row_list(palette)
+        .child(editor_toggle_row(
+            palette,
+            "connection-editor-ssh-compatibility",
+            t!("dialog.sshCompatibilityMode"),
+            Some(t!("dialog.sshCompatibilityModeDesc").into()),
+            None,
+            editor.ssh_compatibility_mode,
+            true,
+            cx.listener(|this, _, _, cx| {
+                this.toggle_connection_editor_flag(
+                    ConnectionEditorToggle::SshCompatibilityMode,
+                    cx,
+                );
+            }),
+        ))
+        .child(editor_toggle_row(
+            palette,
+            "connection-editor-dynamic-tab-title",
+            t!("dialog.dynamicTabTitle"),
+            Some(t!("dialog.dynamicTabTitleDesc").into()),
+            None,
+            editor.dynamic_tab_title,
+            true,
+            cx.listener(|this, _, _, cx| {
+                this.toggle_connection_editor_flag(ConnectionEditorToggle::DynamicTabTitle, cx);
+            }),
+        ));
+
     div()
         .flex()
         .flex_col()
-        .gap_3()
-        .child(ssh_advanced_content(
+        .gap_4()
+        .child(emulation_group)
+        .child(editor_section_group(
             palette,
-            t!("dialog.encodingSettings"),
-            t!("connection.encodingFollowGlobal"),
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .when(!narrow, |this| this.flex_wrap())
-                        .when(narrow, |this| this.flex_col())
-                        .gap_3()
-                        .child(
-                            div()
-                                .min_w(px(180.))
-                                .flex_1()
-                                .child(connection_editor_select(
-                                    ConnectionEditorRenderContext {
-                                        palette,
-                                        fields,
-                                        cx,
-                                    },
-                                    "connection-editor-ssh-profile",
-                                    t!("dialog.sshProfile"),
-                                    ConnectionEditorSelect::SshProfile,
-                                )),
-                        )
-                        .child(
-                            div()
-                                .min_w(px(180.))
-                                .flex_1()
-                                .child(connection_editor_select(
-                                    ConnectionEditorRenderContext {
-                                        palette,
-                                        fields,
-                                        cx,
-                                    },
-                                    "connection-editor-ssh-terminal-type",
-                                    t!("dialog.sshTerminalType"),
-                                    ConnectionEditorSelect::SshTerminalType,
-                                )),
-                        ),
-                )
-                .child(connection_editor_select(
-                    ConnectionEditorRenderContext {
-                        palette,
-                        fields,
-                        cx,
-                    },
-                    "connection-editor-ssh-encoding",
-                    t!("connection.encoding"),
-                    ConnectionEditorSelect::Encoding,
-                ))
-                .when(
-                    editor.ssh_profile == nyaterm_core::SshProfile::NetworkDevice,
-                    |this| {
-                        this.child(
-                            div()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(rgb(palette.warning))
-                                .bg(rgba((palette.warning << 8) | 0x18))
-                                .p_2()
-                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                                .text_color(rgb(palette.text_muted))
-                                .child(t!("dialog.sshNetworkDeviceLimitations",)),
-                        )
-                    },
-                )
-                .child(editor_switch_row(
-                    palette,
-                    "connection-editor-ssh-compatibility",
-                    t!("dialog.sshCompatibilityMode"),
-                    editor.ssh_compatibility_mode,
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_connection_editor_flag(
-                            ConnectionEditorToggle::SshCompatibilityMode,
-                            cx,
-                        );
-                    }),
-                ))
-                .child(
-                    nyaterm_ui::presentation::forms::caption_with_help(
-                        palette,
-                        "connection-ssh-compatibility-help",
-                        t!("dialog.sshCompatibilityModeHint"),
-                        t!("dialog.sshCompatibilityModeDesc"),
-                    )
-                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                    .text_color(rgb(palette.text_muted)),
-                )
-                .child(editor_switch_row(
-                    palette,
-                    "connection-editor-dynamic-tab-title",
-                    t!("dialog.dynamicTabTitle"),
-                    editor.dynamic_tab_title,
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_connection_editor_flag(
-                            ConnectionEditorToggle::DynamicTabTitle,
-                            cx,
-                        );
-                    }),
-                ))
-                .child(connection_editor_recording_section(section, cx)),
+            Some(t!("dialog.sectionBehaviorCompatibility").into()),
+            None,
+            None,
+            behavior_rows,
         ))
-        .child(ssh_advanced_content(
-            palette,
-            t!("dialog.backspaceMode"),
-            t!("dialog.sshBackspaceModeDesc"),
-            connection_editor_select(
-                ConnectionEditorRenderContext {
-                    palette,
-                    fields,
-                    cx,
-                },
-                "connection-editor-backspace",
-                t!("dialog.backspaceMode"),
-                ConnectionEditorSelect::Backspace,
-            ),
-        ))
+        .child(connection_editor_recording_section(section, cx))
 }
 
 /// SFTP transfer settings.
@@ -2173,103 +2159,120 @@ fn ssh_sftp(
         fields,
         ..
     } = section;
-    div().flex().flex_col().gap_3().child(ssh_advanced_content(
+    let mut toggles = editor_row_list(palette);
+    if terminal_linked {
+        toggles = toggles.child(editor_toggle_row(
+            palette,
+            "connection-editor-sftp-enabled",
+            t!("dialog.enabled"),
+            None,
+            None,
+            editor.sftp_enabled,
+            true,
+            cx.listener(|this, _, _, cx| {
+                this.toggle_connection_editor_flag(ConnectionEditorToggle::SftpEnabled, cx);
+            }),
+        ));
+    }
+    toggles = toggles.child(editor_toggle_row(
+        palette,
+        "connection-editor-sftp-compatibility",
+        t!("dialog.sftpCompatibilityMode"),
+        None,
+        None,
+        editor.sftp_compatibility_mode,
+        true,
+        cx.listener(|this, _, _, cx| {
+            this.toggle_connection_editor_flag(
+                ConnectionEditorToggle::SftpCompatibilityMode,
+                cx,
+            );
+        }),
+    ));
+    div().flex().flex_col().gap_4().child(ssh_advanced_content(
         palette,
         t!("dialog.sftpAdvanced"),
         t!("dialog.sftpAdvancedDesc"),
         div()
             .flex()
             .flex_col()
-            .gap_2()
-            .when(terminal_linked, |panel| {
-                panel.child(editor_switch_row(
-                    palette,
-                    "connection-editor-sftp-enabled",
-                    t!("dialog.enabled"),
-                    editor.sftp_enabled,
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_connection_editor_flag(ConnectionEditorToggle::SftpEnabled, cx);
-                    }),
-                ))
-            })
-            .child(editor_switch_row(
-                palette,
-                "connection-editor-sftp-compatibility",
-                t!("dialog.sftpCompatibilityMode"),
-                editor.sftp_compatibility_mode,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_connection_editor_flag(
-                        ConnectionEditorToggle::SftpCompatibilityMode,
-                        cx,
-                    );
-                }),
-            ))
-            .when(
-                terminal_linked
-                    && !matches!(
-                        editor.kind,
-                        crate::models::ConnectionKindTab::Mosh
-                            | crate::models::ConnectionKindTab::Et
-                    ),
-                |panel| {
-                    panel.child(connection_editor_select(
+            .gap_3()
+            .child(toggles)
+            .child(
+                div()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(rgba(palette.divider_border_rgba()))
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .when(
+                        terminal_linked
+                            && !matches!(
+                                editor.kind,
+                                crate::models::ConnectionKindTab::Mosh
+                                    | crate::models::ConnectionKindTab::Et
+                            ),
+                        |panel| {
+                            panel.child(connection_editor_select(
+                                ConnectionEditorRenderContext {
+                                    palette,
+                                    fields,
+                                    cx,
+                                },
+                                "connection-editor-sftp-cwd",
+                                t!("dialog.sftpCwdFollowMode"),
+                                ConnectionEditorSelect::SftpCwdFollowMode,
+                            ))
+                        },
+                    )
+                    .when(terminal_linked, |panel| {
+                        panel.child(editor_stepper_field(
+                            palette,
+                            t!("dialog.sftpShellDetectionTimeout"),
+                            ConnectionEditorField::SftpShellDetectionTimeout,
+                            fields,
+                            cx,
+                        ))
+                    })
+                    .when(!terminal_linked, |panel| {
+                        panel
+                            .child(editor_field(
+                                palette,
+                                t!("dialog.sftpInitialDirectory"),
+                                ConnectionEditorField::SftpInitialDirectory,
+                                fields,
+                                cx,
+                            ))
+                            .child(editor_field(
+                                palette,
+                                t!("dialog.sftpLocalInitialDirectory"),
+                                ConnectionEditorField::SftpLocalInitialDirectory,
+                                fields,
+                                cx,
+                            ))
+                    })
+                    .child(connection_editor_select(
                         ConnectionEditorRenderContext {
                             palette,
                             fields,
                             cx,
                         },
-                        "connection-editor-sftp-cwd",
-                        t!("dialog.sftpCwdFollowMode"),
-                        ConnectionEditorSelect::SftpCwdFollowMode,
+                        "connection-editor-sftp-filename-encoding",
+                        t!("dialog.sftpFilenameEncoding"),
+                        ConnectionEditorSelect::SftpFilenameEncoding,
                     ))
-                },
-            )
-            .when(terminal_linked, |panel| {
-                panel.child(editor_stepper_field(
-                    palette,
-                    t!("dialog.sftpShellDetectionTimeout"),
-                    ConnectionEditorField::SftpShellDetectionTimeout,
-                    fields,
-                    cx,
-                ))
-            })
-            .when(!terminal_linked, |panel| {
-                panel
-                    .child(editor_field(
-                        palette,
-                        t!("dialog.sftpInitialDirectory"),
-                        ConnectionEditorField::SftpInitialDirectory,
-                        fields,
-                        cx,
-                    ))
-                    .child(editor_field(
-                        palette,
-                        t!("dialog.sftpLocalInitialDirectory"),
-                        ConnectionEditorField::SftpLocalInitialDirectory,
-                        fields,
-                        cx,
-                    ))
-            })
-            .child(connection_editor_select(
-                ConnectionEditorRenderContext {
-                    palette,
-                    fields,
-                    cx,
-                },
-                "connection-editor-sftp-filename-encoding",
-                t!("dialog.sftpFilenameEncoding"),
-                ConnectionEditorSelect::SftpFilenameEncoding,
-            ))
-            .child(connection_editor_select(
-                ConnectionEditorRenderContext {
-                    palette,
-                    fields,
-                    cx,
-                },
-                "connection-editor-sftp-pipeline-depth",
-                t!("dialog.sftpPipelineDepth"),
-                ConnectionEditorSelect::SftpPipelineDepth,
-            )),
+                    .child(connection_editor_select(
+                        ConnectionEditorRenderContext {
+                            palette,
+                            fields,
+                            cx,
+                        },
+                        "connection-editor-sftp-pipeline-depth",
+                        t!("dialog.sftpPipelineDepth"),
+                        ConnectionEditorSelect::SftpPipelineDepth,
+                    )),
+            ),
     ))
 }
 
@@ -2368,23 +2371,26 @@ fn ssh_algorithms(
                     })),
                 )
                 .when(!editor.defaults_mode, |view| {
-                    view.child(editor_switch_row(
-                        palette,
-                        "connection-editor-short-rsa",
-                        t!("dialog.allowShortRsaHostKeys"),
-                        editor.allow_short_rsa_host_keys,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_connection_editor_flag(
-                                ConnectionEditorToggle::AllowShortRsaHostKeys,
-                                cx,
-                            )
-                        }),
-                    ))
-                    .child(
+                    view.child(
                         div()
-                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                            .text_color(rgb(palette.warning))
-                            .child(t!("dialog.allowShortRsaHostKeysDesc")),
+                            .pt_1()
+                            .border_t_1()
+                            .border_color(rgba(palette.divider_border_rgba()))
+                            .child(editor_toggle_row(
+                                palette,
+                                "connection-editor-short-rsa",
+                                t!("dialog.allowShortRsaHostKeys"),
+                                None,
+                                Some(t!("dialog.allowShortRsaHostKeysDesc").into()),
+                                editor.allow_short_rsa_host_keys,
+                                true,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toggle_connection_editor_flag(
+                                        ConnectionEditorToggle::AllowShortRsaHostKeys,
+                                        cx,
+                                    )
+                                }),
+                            )),
                     )
                 })
                 .when(editor.ssh_algorithm_mode == "custom", |this| {

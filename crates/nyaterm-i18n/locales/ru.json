@@ -1847,7 +1847,32 @@
     "x11ForwardingDesc": "Разрешить удалённым графическим приложениям выводить окна на локальный X-сервер через SSH.",
     "browserAllowInvalidCertificates": "Принимать недоверенные сертификаты",
     "savingConnection": "Сохранение подключения…",
-    "savingDefaultSessionSettings": "Сохранение настроек сеанса по умолчанию…"
+    "savingDefaultSessionSettings": "Сохранение настроек сеанса по умолчанию…",
+    "sectionModifiedTooltip": "Изменено",
+    "rdpDisplayRendering": "Экран и рендеринг",
+    "rdpVisualEffects": "Визуальные эффекты",
+    "rdpVisualEffectsDesc": "Баланс между качеством изображения и трафиком.",
+    "rdpPreset": {
+      "performance": "Быстродействие",
+      "balanced": "Сбалансированный",
+      "highQuality": "Высокое качество",
+      "custom": "Вручную"
+    },
+    "rdpFullWindowDrag": "Отображать содержимое окна при перетаскивании",
+    "rdpFullWindowDragDesc": "При отключении рисуется только рамка окна для экономии трафика.",
+    "rdpMenuAnimations": "Анимация меню",
+    "rdpCursorShadow": "Тень курсора",
+    "rdpCursorBlinking": "Мигание курсора",
+    "rdpEngineAndReconnect": "Движок и переподключение",
+    "serialRenderRawColors": "Отображать исходные цвета COM-порта",
+    "serialRenderRawColorsDesc": "При отключении ANSI-последовательности цветов удаляются.",
+    "telnetAutoLoginPrompts": "Шаблоны приглашений",
+    "sectionBehaviorCompatibility": "Поведение и совместимость",
+    "sectionTransferMode": "Режим передачи",
+    "sectionTlsSecurity": "Безопасность TLS",
+    "sectionDirectoriesTimeout": "Каталоги и тайм-аут",
+    "sectionDeviceMode": "Режим устройства",
+    "sectionResolutionBitrate": "Разрешение и битрейт"
   },
   "dockerManager": {
     "actionRunning": "Выполнение действия с контейнером…",

@@ -958,6 +958,114 @@ impl Default for RdpDisplaySettings {
     }
 }
 
+/// Visual-experience presets derived from the eight RDP visual effect flags.
+///
+/// Presets are never persisted independently: they project onto and are
+/// inferred from [`RdpDisplaySettings`], leaving display mode, resolution,
+/// color depth, and RDPEGFX untouched so server compatibility is preserved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RdpDisplayPreset {
+    Performance,
+    Balanced,
+    HighQuality,
+    Custom,
+}
+
+impl RdpDisplayPreset {
+    pub fn from_settings(settings: &RdpDisplaySettings) -> Self {
+        let flags = (
+            settings.display_wallpaper,
+            settings.display_themes,
+            settings.enable_font_smoothing,
+            settings.enable_desktop_composition,
+            settings.disable_full_window_drag,
+            settings.disable_menu_animations,
+            settings.disable_cursor_shadow,
+            settings.disable_cursor_blinking,
+        );
+        match flags {
+            (false, false, false, false, true, true, true, false) => Self::Performance,
+            (true, true, true, false, true, true, false, false) => Self::Balanced,
+            (true, true, true, true, false, false, false, false) => Self::HighQuality,
+            _ => Self::Custom,
+        }
+    }
+
+    pub fn apply_to(self, settings: &mut RdpDisplaySettings) {
+        match self {
+            Self::Performance => {
+                settings.display_wallpaper = false;
+                settings.display_themes = false;
+                settings.enable_font_smoothing = false;
+                settings.enable_desktop_composition = false;
+                settings.disable_full_window_drag = true;
+                settings.disable_menu_animations = true;
+                settings.disable_cursor_shadow = true;
+                settings.disable_cursor_blinking = false;
+            }
+            Self::Balanced => {
+                settings.display_wallpaper = true;
+                settings.display_themes = true;
+                settings.enable_font_smoothing = true;
+                settings.enable_desktop_composition = false;
+                settings.disable_full_window_drag = true;
+                settings.disable_menu_animations = true;
+                settings.disable_cursor_shadow = false;
+                settings.disable_cursor_blinking = false;
+            }
+            Self::HighQuality => {
+                settings.display_wallpaper = true;
+                settings.display_themes = true;
+                settings.enable_font_smoothing = true;
+                settings.enable_desktop_composition = true;
+                settings.disable_full_window_drag = false;
+                settings.disable_menu_animations = false;
+                settings.disable_cursor_shadow = false;
+                settings.disable_cursor_blinking = false;
+            }
+            Self::Custom => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod rdp_display_preset_tests {
+    use super::{RdpDisplayPreset, RdpDisplaySettings};
+
+    #[test]
+    fn rdp_display_preset_matches_defaults_and_preserves_non_visual_fields() {
+        let mut settings = RdpDisplaySettings::default();
+        assert_eq!(
+            RdpDisplayPreset::from_settings(&settings),
+            RdpDisplayPreset::Balanced
+        );
+
+        settings.mode = "fixed".to_string();
+        settings.width = 2560;
+        settings.height = 1440;
+        settings.graphics_pipeline = true;
+
+        for preset in [
+            RdpDisplayPreset::Performance,
+            RdpDisplayPreset::Balanced,
+            RdpDisplayPreset::HighQuality,
+        ] {
+            preset.apply_to(&mut settings);
+            assert_eq!(RdpDisplayPreset::from_settings(&settings), preset);
+            assert_eq!(settings.mode, "fixed");
+            assert_eq!(settings.width, 2560);
+            assert_eq!(settings.height, 1440);
+            assert!(settings.graphics_pipeline);
+        }
+
+        settings.disable_cursor_blinking = true;
+        assert_eq!(
+            RdpDisplayPreset::from_settings(&settings),
+            RdpDisplayPreset::Custom
+        );
+    }
+}
+
 /// Retained for saved-connection and backup compatibility; runtime always enables RDP clipboard.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RdpClipboardSettings {
