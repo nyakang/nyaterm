@@ -12,13 +12,30 @@ pub(super) async fn finish_upload_metadata(
     default_mode: Option<u32>,
     control: &SftpTransferControl,
 ) -> anyhow::Result<()> {
-    let Some(mode) = upload_file_mode(original.and_then(|attrs| attrs.permissions), default_mode)
-    else {
-        return Ok(());
-    };
     let result = async {
-        let current = await_sftp_request(control, file.metadata()).await?;
-        let verified = if current.permissions.map(|mode| mode & 0o7777) != Some(mode) {
+        let mut current = await_sftp_request(control, file.metadata()).await?;
+        if let Some(original) = original {
+            let owner_changed = original
+                .uid
+                .zip(original.gid)
+                .is_some_and(|(uid, gid)| current.uid != Some(uid) || current.gid != Some(gid));
+            if owner_changed {
+                await_sftp_request(
+                    control,
+                    file.set_metadata(FileAttributes {
+                        uid: original.uid,
+                        gid: original.gid,
+                        ..FileAttributes::empty()
+                    }),
+                )
+                .await?;
+                current = await_sftp_request(control, file.metadata()).await?;
+            }
+        }
+        let mode = upload_file_mode(original.and_then(|attrs| attrs.permissions), default_mode);
+        let verified = if let Some(mode) = mode
+            && current.permissions.map(|value| value & 0o7777) != Some(mode)
+        {
             await_sftp_request(
                 control,
                 file.set_metadata(FileAttributes {
@@ -31,10 +48,12 @@ pub(super) async fn finish_upload_metadata(
         } else {
             current
         };
-        anyhow::ensure!(
-            verified.permissions.map(|mode| mode & 0o7777) == Some(mode),
-            "remote permissions verification failed"
-        );
+        if let Some(mode) = mode {
+            anyhow::ensure!(
+                verified.permissions.map(|value| value & 0o7777) == Some(mode),
+                "remote permissions verification failed"
+            );
+        }
         if let Some(original) = original {
             anyhow::ensure!(
                 original.uid.is_none_or(|uid| verified.uid == Some(uid))
