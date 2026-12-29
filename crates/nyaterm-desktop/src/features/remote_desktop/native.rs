@@ -169,11 +169,15 @@ impl NyaTermApp {
     pub(in crate::features) fn sync_native_child_surface_scope(
         &mut self,
         window: &mut gpui::Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> bool {
         let needs_native = self.native_surface_needed();
         if needs_native {
             if let Err(error) = nyaterm_ui::enable_native_child_overlays(window) {
+                tracing::warn!(
+                    %error,
+                    "native child surface overlays unavailable"
+                );
                 for session in self.remote_desktop.sessions.values_mut() {
                     if session.native_rdp_config.take().is_some() || session.native_rdp.is_some() {
                         session.native_rdp = None;
@@ -185,8 +189,14 @@ impl NyaTermApp {
                 // Builtin and ordinary GPUI presentation remain usable after a
                 // composition failure. Native owners are retired outside this borrow.
                 let _ = window.set_native_child_surface_mode(false);
+                // Menus go back to the window scene: an overlay layer without an
+                // overlay window is a menu nobody can see.
+                self.set_title_menu_above_native(false, cx);
                 return true;
             }
+            // The scope is up, so a menu can be presented above the child instead
+            // of forcing the page to step aside for it.
+            self.set_title_menu_above_native(true, cx);
         } else {
             // A native presentation scope must not outlive the surfaces that need
             // it. Left on, it keeps the owned input popup (raised to `HWND_TOP` on
@@ -199,6 +209,7 @@ impl NyaTermApp {
             // drops the popup and the hook and restores ordinary GPUI
             // composition for the next session.
             let _ = window.set_native_child_surface_mode(false);
+            self.set_title_menu_above_native(false, cx);
         }
         false
     }
