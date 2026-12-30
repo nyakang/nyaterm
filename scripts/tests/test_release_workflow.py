@@ -51,10 +51,23 @@ class ReleaseWorkflowTests(unittest.TestCase):
         package = WORKFLOW.with_name("native-package.yml").read_text(encoding="utf-8")
         self.assertIn("macos_x64_runner", package)
         self.assertIn('"macos-x64":"macos-15"', package.replace(" ", ""))
+        self.assertNotIn("matrix.label == 'macos-arm64' && inputs.macos_x64_runner == 'intel'", package)
         self.assertIn("TARGET == 'x86_64-apple-darwin'", package)
         self.assertIn("arch -x86_64", package)
         self.assertIn("test_macos_bundle.py", package)
         self.assertIn("NYATERM_CARGO_TIMINGS", package)
+
+    def test_release_packaging_avoids_global_two_job_throttle_and_accelerates_windows_and_focal(self):
+        package = WORKFLOW.with_name("native-package.yml").read_text(encoding="utf-8")
+        focal = WORKFLOW.with_name("linux-focal.yml").read_text(encoding="utf-8")
+        self.assertNotIn("CARGO_BUILD_JOBS: '2'", package)
+        self.assertNotIn("CARGO_BUILD_JOBS=2", focal)
+        self.assertIn("Add-MpPreference -ExclusionPath", package)
+        self.assertIn("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link", package)
+        self.assertIn("CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=lld-link", package)
+        self.assertIn("bash scripts/ci/cargo-cache.sh configure-focal", focal)
+        self.assertIn("NYATERM_FOCAL_CACHE_ROOT:/cache/focal", focal)
+        self.assertIn("actions/cache@v4", focal)
 
     def test_packaged_macos_archive_runs_the_updater_validation(self) -> None:
         package = WORKFLOW.with_name("native-package.yml").read_text(encoding="utf-8")

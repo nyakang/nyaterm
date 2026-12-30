@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 work="$PWD/target/linux-focal"
+cache_work="${NYATERM_FOCAL_OPENGL_CACHE:-$work}"
 case "$(uname -m)" in
   x86_64)
     architecture=x86_64
@@ -21,15 +22,15 @@ case "$(uname -m)" in
     ;;
   *) echo 'Unsupported focal OpenGL architecture.' >&2; exit 1 ;;
 esac
-tools="$work/opengl-tools/$architecture"
-mkdir -p "$tools"
+tools="$cache_work/opengl-tools/$architecture"
+mkdir -p "$tools" "$work"
 runtime_hash="$(sha256sum "$runtime_lock")"
 runtime_hash="${runtime_hash%% *}"
 tools_hash="$(sha256sum "$tools_lock")"
 tools_hash="${tools_hash%% *}"
 # A lock change selects a fresh prefix; old build caches are never used for a
 # new lock and are left intact for other checkouts/builds that may use them.
-runtime="${NYATERM_OPENGL_RUNTIME:-$work/opengl-env-$runtime_hash}"
+runtime="${NYATERM_OPENGL_RUNTIME:-$cache_work/opengl-env-$runtime_hash}"
 elf_tools="$tools/elf-$tools_hash"
 patchelf_bin="${NYATERM_PATCHELF:-$elf_tools/bin/patchelf}"
 stamp="$runtime/.nyaterm-lock.sha256"

@@ -9,11 +9,15 @@ changing which runners execute a workflow.
 * `cache-targets` defaults to `true`. Set it to `false` on a caller to retain
   registry/git caching while evaluating sccache without a second target archive.
   Cache archive errors are nonfatal; Cargo can rebuild missing artifacts.
-* `sccache: 'true'` enables the GitHub Actions backend on hosted runners. No cloud
-  credentials are needed. Setup failures leave Cargo using rustc directly, and
-  server I/O errors fall back to compilation. Successful setup normalizes source
-  paths using `SCCACHE_BASEDIRS`. Native tests, lint, release preflight and native
-  packaging opt in; the wasm SDK retains its separate cache configuration.
+* `sccache: 'true'` enables the GitHub Actions backend on hosted runners with
+  `SCCACHE_IDLE_TIMEOUT=0` so long single-crate release/test compilations do not
+  hit sccache's 600-second idle shutdown. No cloud credentials are needed. Setup
+  failures leave Cargo using rustc directly, and server I/O errors fall back to
+  compilation. Successful setup normalizes source paths using `SCCACHE_BASEDIRS`.
+  Native tests and lint opt in; native packaging relies on `Swatinem/rust-cache`
+  alone on hosted runners to avoid competing with thousands of per-object sccache
+  entries inside the 10 GiB repository cache quota, and the wasm SDK retains its
+  separate cache configuration.
 * `save-cache: auto` uploads Cargo archives only from the three trunk branches
   declared in the Rust workflow. PRs restore available branch/base caches.
   `always` supports release/tag jobs; `never` disables Cargo archive uploads.
