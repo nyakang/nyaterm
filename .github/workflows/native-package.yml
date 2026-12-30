@@ -65,6 +65,13 @@ jobs:
         ${{ fromJSON('{"macos-arm64":"aarch64-apple-darwin","macos-x64":"x86_64-apple-darwin",
         "linux-x64":"x86_64-unknown-linux-gnu","linux-arm64":"aarch64-unknown-linux-gnu",
         "windows-x64":"x86_64-pc-windows-msvc","windows-arm64":"aarch64-pc-windows-msvc"}')[matrix.label] }}
+      # Match monolithic desktop codegen parallelism to each runner's RAM budget:
+      # 16 GiB Windows runners thrash swap above 1 CGU, Apple Silicon peaks at 4,
+      # and high-RAM self-hosted Linux machines scale cleanly to 16.
+      CARGO_PROFILE_RELEASE_PACKAGE_NYATERM_DESKTOP_CODEGEN_UNITS: >-
+        ${{ startsWith(matrix.label, 'windows-') && '1' ||
+            (inputs.self_hosted_linux && startsWith(matrix.label, 'linux-')) && '16' ||
+            '4' }}
       NYATERM_CARGO_TIMINGS: ${{ inputs.cargo_timings && '1' || '0' }}
     steps:
       - name: Verify self-hosted Linux build environment
