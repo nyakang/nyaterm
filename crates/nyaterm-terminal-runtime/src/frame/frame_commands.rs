@@ -168,6 +168,13 @@ pub(super) enum TerminalFrameCommand {
         response_tx:
             oneshot::Sender<Result<TerminalSelectionTextResult, TerminalSelectionTextError>>,
     },
+    RequestLogicalLineSelection {
+        session_id: String,
+        absolute_row: usize,
+        history: nyaterm_terminal::TerminalHistoryState,
+        response_tx:
+            oneshot::Sender<Result<TerminalLineSelectionResult, TerminalSelectionTextError>>,
+    },
     RequestSearch {
         session_id: String,
         purpose: TerminalFrameSearchPurpose,
@@ -184,6 +191,12 @@ pub(super) enum TerminalFrameCommand {
     Fence {
         complete_tx: std::sync::mpsc::SyncSender<()>,
     },
+}
+
+#[derive(Debug)]
+pub struct TerminalLineSelectionResult {
+    pub selection: TerminalSelection,
+    pub history: nyaterm_terminal::TerminalHistoryState,
 }
 
 pub struct TerminalSelectionTextResult {

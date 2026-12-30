@@ -1,11 +1,30 @@
 use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::{Column, Line};
+use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::Flags;
 
-use super::{SelectionTextError, TerminalSelection};
+use super::{SelectionTextError, TerminalBufferCellPos, TerminalSelection};
 use crate::{CellStyle, RenderCell, TerminalScreen, cell_text, render_cell_width};
 
 impl TerminalScreen {
+    /// Resolve a retained logical line without building a paint snapshot.
+    pub fn logical_line_selection_at(
+        &self,
+        absolute_row: usize,
+    ) -> Result<TerminalSelection, SelectionTextError> {
+        if absolute_row >= self.total_rows() {
+            return Err(SelectionTextError::OutOfBounds);
+        }
+        let row = i32::try_from(absolute_row).map_err(|_| SelectionTextError::OutOfBounds)?;
+        let topmost = self.term.topmost_line();
+        let point = Point::new(Line(topmost.0 + row), Column(0));
+        let first = self.term.line_search_left(point);
+        let last = self.term.line_search_right(point);
+        Ok(TerminalSelection::from_range(
+            TerminalBufferCellPos::new((first.line.0 - topmost.0) as usize, 0),
+            TerminalBufferCellPos::new((last.line.0 - topmost.0) as usize, self.term.columns() - 1),
+        ))
+    }
+
     /// Read only the selected grid rows, independently of retained paint snapshots.
     pub fn text_for_selection(
         &self,
@@ -61,6 +80,34 @@ mod tests {
         TerminalSelectionEndpoint, TerminalSelectionMode,
     };
     use crate::TerminalScreen;
+
+    #[test]
+    fn logical_line_selection_crosses_paint_windows_and_stops_at_hard_breaks() {
+        let mut screen = TerminalScreen::new(8, 3);
+        screen.set_scrollback_limit(100);
+        let line = "01234567".repeat(50);
+        screen.advance(format!("before\r\n{line}\r\nafter").as_bytes());
+        for row in [1, 25, 50] {
+            let selection = screen.logical_line_selection_at(row).unwrap();
+            assert_eq!(selection.ordered().0, TerminalBufferCellPos::new(1, 0));
+            assert_eq!(selection.ordered().1, TerminalBufferCellPos::new(50, 7));
+            assert_eq!(
+                screen.text_for_selection(selection).unwrap(),
+                Some(line.clone())
+            );
+        }
+        for (row, text) in [(0, "before"), (51, "after")] {
+            let selection = screen.logical_line_selection_at(row).unwrap();
+            assert_eq!(
+                screen.text_for_selection(selection).unwrap().as_deref(),
+                Some(text)
+            );
+        }
+        assert_eq!(
+            screen.logical_line_selection_at(52),
+            Err(SelectionTextError::OutOfBounds)
+        );
+    }
 
     #[test]
     fn single_row_block_copy_uses_half_cell_edges_and_clips_to_the_grid() {
