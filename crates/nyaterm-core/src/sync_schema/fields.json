@@ -487,6 +487,7 @@
       "host_key_policy": "local",
       "open_new_connection_after_save": "local",
       "browser_max_live_tabs": "local",
+      "docker_relay": "local",
       "connection_type_layout": "local",
       "action_layouts": "local",
       "transfer_download_path": "local",

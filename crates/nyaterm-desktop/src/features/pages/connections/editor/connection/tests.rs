@@ -585,6 +585,7 @@ fn editor(group_id: Option<&str>, pending_group_name: Option<&str>) -> Connectio
         backspace_mode: "del".to_string(),
         encoding: String::new(),
         allow_short_rsa_host_keys: false,
+        docker_relay_enabled: false,
         ssh_compatibility_mode: false,
         ssh_profile: Default::default(),
         terminal_type: None,

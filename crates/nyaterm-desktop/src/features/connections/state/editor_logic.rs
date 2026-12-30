@@ -691,6 +691,9 @@ pub(super) fn toggle_connection_editor_flag(
         ConnectionEditorToggle::AllowShortRsaHostKeys => {
             editor.allow_short_rsa_host_keys = !editor.allow_short_rsa_host_keys;
         }
+        ConnectionEditorToggle::DockerRelay => {
+            editor.docker_relay_enabled = !editor.docker_relay_enabled
+        }
         ConnectionEditorToggle::SshCompatibilityMode => {
             editor.ssh_compatibility_mode = !editor.ssh_compatibility_mode;
         }

@@ -5686,7 +5686,13 @@
     "restoredWorkspacePaneLayout": "Расположение панелей рабочей области восстановлено",
     "restoreSkippedMissingConnection": "При восстановлении пропущено отсутствующее подключение %{id}",
     "restoreSkippedUnsupportedTab": "При восстановлении пропущена неподдерживаемая вкладка «%{title}» (%{kind})",
-    "restorePaneLayoutFailed": "Не удалось восстановить расположение панелей: %{error}"
+    "restorePaneLayoutFailed": "Не удалось восстановить расположение панелей: %{error}",
+    "dockerRelay": "Ретрансляция Docker",
+    "dockerRelayDesc": "Используется только для SSH-подключений с включённой ретрансляцией Docker.",
+    "dockerRelayServerDesc": "При глобальном включении образы Docker загружаются через этот компьютер, без попытки прямого подключения с сервера.",
+    "dockerRelayEnable": "Включить ретрансляцию Docker",
+    "dockerRelayInvalidProxy": "Недопустимый адрес прокси. Предыдущая настройка сохранена. Используйте HTTP, HTTPS или SOCKS5.",
+    "dockerRelayProxy": "Локальный адрес прокси (необязательно; пусто — маршрутизация ОС)"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "Выбранные для входа ключи SSH-агента недоступны или недействительны",

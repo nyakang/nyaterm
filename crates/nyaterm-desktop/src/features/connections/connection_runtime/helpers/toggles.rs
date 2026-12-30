@@ -9,6 +9,7 @@ pub(in crate::features) enum ConnectionEditorToggle {
     SftpEnabled,
     SftpCompatibilityMode,
     FtpAsciiMode,
+    DockerRelay,
     SshCompatibilityMode,
     AllowShortRsaHostKeys,
     RawTcp,

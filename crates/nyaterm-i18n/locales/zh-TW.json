@@ -5686,7 +5686,13 @@
     "restoredWorkspacePaneLayout": "已還原工作區窗格版面",
     "restoreSkippedMissingConnection": "還原時略過缺少的連線 %{id}",
     "restoreSkippedUnsupportedTab": "還原時略過不支援的分頁 %{title}（%{kind}）",
-    "restorePaneLayoutFailed": "無法還原窗格版面：%{error}"
+    "restorePaneLayoutFailed": "無法還原窗格版面：%{error}",
+    "dockerRelay": "Docker 網路中繼",
+    "dockerRelayDesc": "僅為個別啟用中繼的 SSH 伺服器轉送映像拉取請求。",
+    "dockerRelayServerDesc": "全域中繼啟用時，此伺服器的 SSH 終端透過本機網路拉取 Docker 映像，不嘗試伺服器直連。",
+    "dockerRelayEnable": "啟用 Docker 網路中繼",
+    "dockerRelayInvalidProxy": "代理位址無效，已保留原設定。請使用 HTTP、HTTPS 或 SOCKS5 位址。",
+    "dockerRelayProxy": "本機代理位址（選填）"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "所選 SSH Agent 登入身分無法使用或無效",

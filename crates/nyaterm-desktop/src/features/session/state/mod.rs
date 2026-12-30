@@ -40,6 +40,7 @@ pub(in crate::features) use start::{
 };
 
 pub(in crate::features) struct SessionFeatureState {
+    pub(in crate::features) relay_policy: super::docker_relay::Policy,
     pub(in crate::features) unsupported_restore_tabs: Vec<nyaterm_core::RestorableOpenTab>,
     pub(in crate::features) notices: SessionNoticeState,
     manager: Arc<SessionManager>,
@@ -145,6 +146,7 @@ impl SessionFeatureState {
         focus: SessionFeatureFocus,
     ) -> Self {
         Self {
+            relay_policy: Default::default(),
             unsupported_restore_tabs: Vec::new(),
             manager,
             input_instances: HashMap::new(),

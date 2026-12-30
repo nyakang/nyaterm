@@ -63,6 +63,9 @@ impl NyaTermApp {
         settings: AppSettingsSummary,
         cx: &mut Context<Self>,
     ) {
+        self.session
+            .relay_policy
+            .publish(settings.docker_relay.clone());
         let launch_at_login_changed =
             self.settings.summary().launch_at_login != settings.launch_at_login;
         self.request_idle_lock_refresh(cx);

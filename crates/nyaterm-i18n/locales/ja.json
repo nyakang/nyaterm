@@ -5686,7 +5686,13 @@
     "restoredWorkspacePaneLayout": "ワークスペースのペインレイアウトを復元しました",
     "restoreSkippedMissingConnection": "復元時に接続 %{id} が見つからないためスキップしました",
     "restoreSkippedUnsupportedTab": "復元時に未対応のタブ %{title}（%{kind}）をスキップしました",
-    "restorePaneLayoutFailed": "ペインレイアウトを復元できませんでした: %{error}"
+    "restorePaneLayoutFailed": "ペインレイアウトを復元できませんでした: %{error}",
+    "dockerRelay": "Docker リレー",
+    "dockerRelayDesc": "個別に有効にした SSH 接続のみが対象です。",
+    "dockerRelayServerDesc": "全体設定が有効な場合、このサーバーから直接接続せず、この端末のネットワーク経由で Docker イメージを取得します。",
+    "dockerRelayEnable": "リレーを有効にする",
+    "dockerRelayInvalidProxy": "プロキシ URL が無効です。以前の設定を保持しました。HTTP、HTTPS、SOCKS5 を使用してください。",
+    "dockerRelayProxy": "ローカルプロキシ（任意）"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "選択した SSH Agent のログイン用の鍵が利用できないか無効です",

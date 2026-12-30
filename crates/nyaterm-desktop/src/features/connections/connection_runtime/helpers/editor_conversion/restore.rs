@@ -246,6 +246,7 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         backspace_mode: "del".to_string(),
         encoding: String::new(),
         allow_short_rsa_host_keys: connection.allow_short_rsa_host_keys,
+        docker_relay_enabled: connection.extensions.docker_relay_enabled(),
         ssh_compatibility_mode: connection.ssh_compatibility_mode,
         ssh_profile: connection.ssh_profile,
         terminal_type: connection.terminal_type,

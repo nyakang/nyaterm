@@ -92,6 +92,7 @@ pub(crate) struct OpenSshShellSession {
     pub(crate) x11_multiplex_registration: Option<SshMultiplexHandle>,
     pub(crate) local_notice: Option<SessionNotice>,
     pub(crate) early_output: Vec<u8>,
+    docker_endpoint: Option<crate::DockerShellEndpoint>,
     pub(crate) prepared_shell_integration: Option<PreparedSshShellIntegration>,
     pub(crate) ready_marker: String,
     pub(crate) legacy_ready_marker: Option<String>,
@@ -592,6 +593,7 @@ pub(crate) async fn run_open_ssh_shell_session(
         x11_multiplex_registration,
         local_notice,
         early_output,
+        docker_endpoint: _docker_endpoint,
         prepared_shell_integration,
         ready_marker,
         legacy_ready_marker,
@@ -1334,7 +1336,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
         } else {
             None
         };
-    let prepared_shell_integration = match shell_kind {
+    let mut prepared_shell_integration = match shell_kind {
         Some(kind) => {
             build_ssh_shell_integration_script(
                 &handle,
@@ -1347,6 +1349,32 @@ pub(crate) async fn open_ssh_shell_from_pending(
             .await
         }
         None => None,
+    };
+    let docker_endpoint = if let (Some(factory), Some(integration)) = (
+        config.docker_relay.clone(),
+        prepared_shell_integration.as_mut(),
+    ) && terminal_shell_integration
+        && matches!(
+            shell_kind,
+            Some(ShellKind::Bash | ShellKind::Zsh | ShellKind::Fish)
+        ) {
+        let mut snapshot = config.clone();
+        snapshot.docker_relay = None;
+        let ssh = multiplex.clone();
+        match tokio::task::spawn_blocking(move || factory(snapshot, ssh)).await {
+            Ok(Ok(Some(endpoint))) => {
+                integration.bind_docker_relay(&endpoint.route);
+                Some(endpoint)
+            }
+            Ok(Ok(None)) => None,
+            Ok(Err(_)) | Err(_) => {
+                tracing::warn!("Docker Relay unavailable, blocking managed pulls for this shell");
+                integration.block_docker_pulls();
+                None
+            }
+        }
+    } else {
+        None
     };
     tracing::debug!(
         stage = "integration",
@@ -1370,6 +1398,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
         x11_multiplex_registration,
         local_notice,
         early_output,
+        docker_endpoint,
         prepared_shell_integration,
         ready_marker,
         legacy_ready_marker,

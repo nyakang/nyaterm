@@ -5686,7 +5686,13 @@
     "restoredWorkspacePaneLayout": "Disposition des volets de l'espace de travail restaurée",
     "restoreSkippedMissingConnection": "Connexion manquante %{id} ignorée lors de la restauration",
     "restoreSkippedUnsupportedTab": "Onglet non pris en charge %{title} (%{kind}) ignoré lors de la restauration",
-    "restorePaneLayoutFailed": "Impossible de restaurer la disposition des volets : %{error}"
+    "restorePaneLayoutFailed": "Impossible de restaurer la disposition des volets : %{error}",
+    "dockerRelay": "Relais Docker",
+    "dockerRelayDesc": "Seules les connexions SSH où le relais est activé utilisent ce service.",
+    "dockerRelayServerDesc": "Si le relais global est activé, télécharger les images Docker via cet ordinateur sans connexion directe du serveur.",
+    "dockerRelayEnable": "Activer le relais",
+    "dockerRelayInvalidProxy": "URL de proxy invalide. Le réglage précédent est conservé. Utilisez HTTP, HTTPS ou SOCKS5.",
+    "dockerRelayProxy": "Proxy local (facultatif)"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "Les identités de connexion SSH Agent sélectionnées sont indisponibles ou invalides",

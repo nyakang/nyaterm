@@ -5686,7 +5686,13 @@
     "restoredWorkspacePaneLayout": "Restored workspace pane layout",
     "restoreSkippedMissingConnection": "Restore skipped missing connection %{id}",
     "restoreSkippedUnsupportedTab": "Restore skipped unsupported tab %{title} (%{kind})",
-    "restorePaneLayoutFailed": "Could not restore pane layout: %{error}"
+    "restorePaneLayoutFailed": "Could not restore pane layout: %{error}",
+    "dockerRelay": "Docker Relay",
+    "dockerRelayDesc": "Only SSH connections with Docker Relay enabled use it.",
+    "dockerRelayServerDesc": "When enabled globally, pull Docker images through this computer without trying a direct connection from the server.",
+    "dockerRelayEnable": "Enable Docker Relay",
+    "dockerRelayInvalidProxy": "Invalid proxy URL. The previous setting was kept. Use HTTP, HTTPS or SOCKS5.",
+    "dockerRelayProxy": "Local proxy URL (optional, blank for OS routing)"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "Selected SSH Agent login identities are unavailable or invalid",

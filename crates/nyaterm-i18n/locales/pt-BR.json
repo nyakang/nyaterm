@@ -5686,7 +5686,13 @@
     "restoredWorkspacePaneLayout": "Layout dos painéis do espaço de trabalho restaurado",
     "restoreSkippedMissingConnection": "Conexão ausente %{id} ignorada na restauração",
     "restoreSkippedUnsupportedTab": "Aba não suportada %{title} (%{kind}) ignorada na restauração",
-    "restorePaneLayoutFailed": "Não foi possível restaurar o layout dos painéis: %{error}"
+    "restorePaneLayoutFailed": "Não foi possível restaurar o layout dos painéis: %{error}",
+    "dockerRelay": "Relay Docker",
+    "dockerRelayDesc": "Somente conexões SSH com a retransmissão ativada usam o recurso.",
+    "dockerRelayServerDesc": "Quando habilitado globalmente, baixe imagens Docker pela rede deste computador sem tentar uma conexão direta do servidor.",
+    "dockerRelayEnable": "Ativar relay",
+    "dockerRelayInvalidProxy": "URL de proxy inválida. A configuração anterior foi mantida. Use HTTP, HTTPS ou SOCKS5.",
+    "dockerRelayProxy": "Proxy local (opcional)"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "As identidades de login do SSH Agent selecionadas estão indisponíveis ou são inválidas",

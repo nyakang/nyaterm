@@ -2513,6 +2513,7 @@ fn forwarded_tcpip_dispatch_prefers_listener_specific_sender() {
     let dispatch = ForwardedTcpIpDispatch {
         fallback: Some(fallback_tx.clone()),
         by_listener: HashMap::from([(("127.0.0.1".to_string(), 2022), specific_tx.clone())]),
+        ..Default::default()
     };
 
     let exact = forwarded_tcpip_sender_for(&dispatch, "127.0.0.1", 2022).expect("specific sender");
