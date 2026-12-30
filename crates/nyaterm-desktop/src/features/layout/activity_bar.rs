@@ -73,9 +73,31 @@ impl NyaTermApp {
         target: &ActivityBarContextTarget,
     ) -> Vec<String> {
         match target {
-            ActivityBarContextTarget::Bar { side } => self.hidden_activity_entry_ids_on_side(*side),
+            // Both rails offer recovery for every hidden entry, so an item
+            // hidden on one side can be restored from the other.
+            ActivityBarContextTarget::Bar { .. } => self.all_hidden_activity_entry_ids(),
             ActivityBarContextTarget::Entry { .. } => Vec::new(),
         }
+    }
+
+    /// Dispatch a Hidden Items row click. The open menu state records which
+    /// rail was right-clicked, so an entry hidden on the opposite rail is
+    /// moved here first. The overlay rows live in the window root (not a
+    /// popup window), so this also serves as the seam the unit tests use to
+    /// exercise the exact dispatch a real row click performs.
+    fn restore_hidden_activity_entry_from_menu(
+        &mut self,
+        entry_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(&ActivityBarContextTarget::Bar { side }) = self
+            .shell
+            .activity_bar_context_menu()
+            .map(|menu| &menu.target)
+        else {
+            return;
+        };
+        self.restore_hidden_activity_entry(entry_id, side, cx);
     }
 
     pub(in crate::features) fn activity_bar_context_menu_overlay(
@@ -224,7 +246,7 @@ impl NyaTermApp {
                         .hover(|this| this.bg(rgb(palette.hover)))
                         .child(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.show_activity_entry(id.clone(), cx);
+                            this.restore_hidden_activity_entry_from_menu(id.clone(), cx)
                         })),
                 );
             }
@@ -994,13 +1016,27 @@ mod tests {
         let (_, ref mut cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
         draw(&app, cx);
 
-        // Optional tools start hidden, so the default layout has recovery items.
+        // Optional tools start hidden, so the default layout has recovery
+        // items — and BOTH rails offer the identical cross-side list.
         app.read_with(cx, |app, _| {
+            let expected = vec![
+                "networktools",
+                "gpuMonitor",
+                "ascendNpuMonitor",
+                "portsManager",
+                "servicesManager",
+            ];
             assert_eq!(
                 app.hidden_activity_entry_ids_for_target(&ActivityBarContextTarget::Bar {
                     side: PanelSide::Left,
                 }),
-                vec!["networktools"]
+                expected
+            );
+            assert_eq!(
+                app.hidden_activity_entry_ids_for_target(&ActivityBarContextTarget::Bar {
+                    side: PanelSide::Right,
+                }),
+                expected
             );
         });
         let bar_blank = gpui::point(gpui::px(20.), gpui::px(300.));
@@ -1022,7 +1058,15 @@ mod tests {
                     .move_submenu_open
             );
             app.update(cx, |app, cx| {
-                app.show_activity_entry("networktools".to_string(), cx)
+                for id in [
+                    "networktools",
+                    "gpuMonitor",
+                    "ascendNpuMonitor",
+                    "portsManager",
+                    "servicesManager",
+                ] {
+                    app.show_activity_entry(id.to_string(), cx);
+                }
             });
         });
         draw(&app, cx);
@@ -1061,7 +1105,7 @@ mod tests {
     }
 
     #[test]
-    fn hidden_recovery_is_side_scoped_and_includes_monitor_entries() {
+    fn hidden_recovery_lists_both_rails_and_filters_invalid_entries() {
         let test_dir = TestConfigDir::new("nyaterm-activity-bar-view");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -1078,11 +1122,84 @@ mod tests {
                 side: PanelSide::Right,
             });
 
-            assert_eq!(left, vec!["fileExplorer", "networktools"]);
-            assert!(right.iter().any(|id| id == "aiAssistant"));
-            assert!(!right.iter().any(|id| id == "fileExplorer"));
-            assert!(!right.iter().any(|id| id == "networktools"));
-            assert!(right.iter().any(|id| id == "gpuMonitor"));
+            // One identical recovery list on both rails, in rail-zone order.
+            assert_eq!(left, right);
+            assert_eq!(
+                left,
+                vec![
+                    "fileExplorer",
+                    "networktools",
+                    "aiAssistant",
+                    "gpuMonitor",
+                    "ascendNpuMonitor",
+                    "portsManager",
+                    "servicesManager"
+                ]
+            );
+
+            // The list has no duplicates (stale ids are filtered without
+            // reordering) and both rails read the identical recovery list.
+            let mut deduped = left.clone();
+            deduped.dedup();
+            assert_eq!(deduped, left);
+        });
+    }
+
+    #[test]
+    fn bar_menu_restore_dispatch_uses_the_clicked_rail() {
+        let test_dir = TestConfigDir::new("nyaterm-activity-bar-cross-restore");
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = test_app(&mut cx, test_dir.path());
+        cx.update_entity(&app, |app, cx| app.sync_component_theme(cx));
+        let host_app = app.clone();
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
+        draw(&app, cx);
+        cx.update_entity(&app, |app, cx| {
+            app.hide_activity_entry("aiAssistant".to_string(), cx);
+        });
+        draw(&app, cx);
+        cx.simulate_mouse_down(
+            gpui::point(gpui::px(20.), gpui::px(300.)),
+            MouseButton::Right,
+            Modifiers::default(),
+        );
+        draw(&app, cx);
+        // The left-rail blank-space menu records the clicked side and offers
+        // the right-rail entry in its Hidden Items list.
+        cx.update_entity(&app, |app, _| {
+            let menu = app
+                .shell
+                .activity_bar_context_menu()
+                .expect("bar context menu should be open");
+            assert!(matches!(
+                menu.target,
+                ActivityBarContextTarget::Bar {
+                    side: PanelSide::Left
+                }
+            ));
+            assert!(
+                app.hidden_activity_entry_ids_for_target(&menu.target)
+                    .contains(&"aiAssistant".to_string())
+            );
+        });
+        // The dispatch an overlay row click performs (restore_hidden_activity_entry_from_menu
+        // is the on_click body) restores the icon onto the clicked rail
+        // without opening any panel.
+        cx.update_entity(&app, |app, cx| {
+            app.restore_hidden_activity_entry_from_menu("aiAssistant".to_string(), cx);
+        });
+        app.read_with(cx, |app, _| {
+            let layout = app.shell.activity_bar_layout();
+            assert_eq!(layout.side_for_entry("aiAssistant"), Some(PanelSide::Left));
+            assert!(!layout.is_hidden("aiAssistant"));
+            assert!(
+                app.activity_entries_for_zone(ActivityBarZone::LeftTop)
+                    .iter()
+                    .any(|entry| entry.persistence_id() == "aiAssistant")
+            );
+            assert_eq!(app.shell.panels.active_right, None);
+            assert_eq!(app.shell.panels.active_left, None);
         });
     }
 
