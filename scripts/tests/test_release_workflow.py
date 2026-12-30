@@ -49,6 +49,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
     def test_macos_x64_uses_arm64_cross_build_and_rosetta_validation_by_default(self):
         package = WORKFLOW.with_name("native-package.yml").read_text(encoding="utf-8")
+        release = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("macos_x64_runner", package)
         self.assertIn('"macos-x64":"macos-15"', package.replace(" ", ""))
         self.assertNotIn("matrix.label == 'macos-arm64' && inputs.macos_x64_runner == 'intel'", package)
@@ -56,6 +57,9 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("arch -x86_64", package)
         self.assertIn("test_macos_bundle.py", package)
         self.assertIn("NYATERM_CARGO_TIMINGS", package)
+        # Tag pushes leave `inputs` empty; boolean reusable-workflow inputs must
+        # evaluate to an explicit boolean rather than null/empty string.
+        self.assertIn("cargo_timings: ${{ inputs.cargo_timings == true }}", release)
 
     def test_release_packaging_avoids_global_two_job_throttle_and_accelerates_windows_and_focal(self):
         package = WORKFLOW.with_name("native-package.yml").read_text(encoding="utf-8")
