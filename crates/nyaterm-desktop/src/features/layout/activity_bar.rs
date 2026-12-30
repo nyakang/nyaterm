@@ -851,8 +851,18 @@ impl NyaTermApp {
                     label: tooltip.clone(),
                     icon_path,
                 },
-                |payload, position, _, cx| {
-                    cx.new(|_| ActivityBarDragPreview::new(payload.clone(), position))
+                {
+                    let app = cx.weak_entity();
+                    move |payload, position, _, cx| {
+                        // Activation happens after drag-move capture listeners,
+                        // so a new gesture must discard the previous target here.
+                        let _ = app.update(cx, |app, cx| {
+                            if app.shell.set_activity_bar_drop_target(None) {
+                                cx.notify();
+                            }
+                        });
+                        cx.new(|_| ActivityBarDragPreview::new(payload.clone(), position))
+                    }
                 },
             )
             .on_drag_move::<ActivityBarDragPayload>({
@@ -952,8 +962,9 @@ mod tests {
     use std::path::Path;
 
     use gpui::{
-        AppContext as _, Entity, IntoElement, Modifiers, MouseButton, ParentElement, Render,
-        Styled, TestAppContext, VisualTestContext, div, px,
+        AppContext as _, Entity, InputEvent as _, InteractiveElement, IntoElement, Modifiers,
+        MouseButton, ParentElement, PointerCancelEvent, PointerCancelReason, Render, Styled,
+        TestAppContext, VisualTestContext, div, px,
     };
     use nyaterm_core::{AppRuntime, RuntimeMode};
 
@@ -970,7 +981,7 @@ mod tests {
     impl Render for AppHost {
         fn render(
             &mut self,
-            _window: &mut gpui::Window,
+            window: &mut gpui::Window,
             cx: &mut gpui::Context<Self>,
         ) -> impl IntoElement {
             let has_menu = self
@@ -985,11 +996,28 @@ mod tests {
             });
             let overlay = has_menu.then(|| {
                 self.app.update(cx, |app, cx| {
-                    app.activity_bar_context_menu_overlay(_window, cx)
+                    app.activity_bar_context_menu_overlay(window, cx)
                         .into_any_element()
                 })
             });
-            let mut root = div().size_full().relative().flex().child(bar);
+            let focus = self.app.read(cx).terminal.input_focus().clone();
+            window.focus(&focus, cx);
+            let app = self.app.clone();
+            let cancellation_layer = self
+                .app
+                .update(cx, |app, cx| app.session_tab_drag_listener_layer(cx));
+            let mut root = div()
+                .size_full()
+                .relative()
+                .flex()
+                .track_focus(&focus)
+                .capture_key_down(move |event, window, cx| {
+                    app.update(cx, |app, cx| {
+                        app.cancel_internal_drag_on_escape(event, window, cx);
+                    });
+                })
+                .child(cancellation_layer)
+                .child(bar);
             if let Some(overlay) = overlay {
                 root = root.child(overlay);
             }
@@ -1464,12 +1492,12 @@ mod tests {
             .unwrap_or_else(|| panic!("{id} icon should be rendered"))
             .center();
         cx.simulate_mouse_down(center, MouseButton::Left, Modifiers::default());
-        // gpui only activates a registered drag on the first motion after
-        // button-down; that motion is consumed by activation, so nudge the
-        // pointer once before moving to real drop targets.
-        let jitter = gpui::point(center.x, center.y + px(1.));
+        // Exceed GPUI's drag threshold while remaining inside the source.
+        // Activation consumes this motion before target hover tracking starts.
+        let jitter = gpui::point(center.x, center.y + px(4.));
         cx.simulate_mouse_move(jitter, MouseButton::Left, Modifiers::default());
         draw(app, cx);
+        cx.read(|cx| assert!(cx.has_active_drag()));
         jitter
     }
 
@@ -1496,9 +1524,6 @@ mod tests {
         start_drag(&app, cx, "activity-fileExplorer");
         let (_, last_lower) = drag_bounds(cx, "activity-securityAuth");
         // Hovering the lower half records the pending "insert after" slot.
-        // (The first move after button-down is consumed activating the drag,
-        // so a real pointer would always emit another; send a second one.)
-        cx.simulate_mouse_move(last_lower, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_move(last_lower, MouseButton::Left, Modifiers::default());
         draw(&app, cx);
         app.read_with(cx, |app, _| {
@@ -1525,7 +1550,6 @@ mod tests {
         start_drag(&app, cx, "activity-securityAuth");
         let (notes_upper, _) = drag_bounds(cx, "activity-notes");
         cx.simulate_mouse_move(notes_upper, MouseButton::Left, Modifiers::default());
-        cx.simulate_mouse_move(notes_upper, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_up(notes_upper, MouseButton::Left, Modifiers::default());
         draw(&app, cx);
         assert_eq!(
@@ -1547,7 +1571,6 @@ mod tests {
         start_drag(&app, cx, "activity-fileExplorer");
         let (_, notes_lower) = drag_bounds(cx, "activity-notes");
         cx.simulate_mouse_move(notes_lower, MouseButton::Left, Modifiers::default());
-        cx.simulate_mouse_move(notes_lower, MouseButton::Left, Modifiers::default());
         draw(&app, cx);
         app.read_with(cx, |app, _| {
             let target = app
@@ -1567,43 +1590,50 @@ mod tests {
 
     #[test]
     fn drop_on_icon_without_matching_pending_half_inserts_before() {
-        let test_dir = TestConfigDir::new("nyaterm-activity-drag-stale");
-        let mut cx = TestAppContext::single();
-        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let app = test_app(&mut cx, test_dir.path());
-        app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
-        let host_app = app.clone();
-        let (_, ref mut cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
-        draw(&app, cx);
-        start_drag(&app, cx, "activity-fileExplorer");
-        // Hover network's LOWER half, then release over securityAuth's UPPER
-        // half: the recorded half belongs to another icon, so the drop falls
-        // back to the legacy insert-before behaviour and clears the record.
-        let (_, network_lower) = drag_bounds(cx, "activity-network");
-        cx.simulate_mouse_move(network_lower, MouseButton::Left, Modifiers::default());
-        let (auth_upper, _) = drag_bounds(cx, "activity-securityAuth");
-        cx.simulate_mouse_move(auth_upper, MouseButton::Left, Modifiers::default());
-        draw(&app, cx);
-        app.read_with(cx, |app, _| {
-            let target = app
-                .shell
-                .activity_bar_drop_target()
-                .expect("latest hovered icon owns the pending half");
-            assert_eq!(target.index, 3);
-            assert!(!target.after);
-        });
-        cx.simulate_mouse_up(auth_upper, MouseButton::Left, Modifiers::default());
-        draw(&app, cx);
-        // Remove fileExplorer: [notes, network, securityAuth]; insert before
-        // visible index 2 (network was 2, but after removal securityAuth sits
-        // at index 2 as well — the legacy slot maps to insert-before 3rd).
-        assert_eq!(
-            visible_left_top(&app, cx),
-            ["notes", "network", "fileExplorer", "securityAuth"]
-        );
-        app.read_with(cx, |app, _| {
-            assert!(app.shell.activity_bar_drop_target().is_none());
-        });
+        for stale_target in [
+            None,
+            Some((ActivityBarZone::LeftTop, 2)),
+            Some((ActivityBarZone::RightTop, 3)),
+        ] {
+            let test_dir = TestConfigDir::new("nyaterm-activity-drag-stale");
+            let mut cx = TestAppContext::single();
+            let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+            let app = test_app(&mut cx, test_dir.path());
+            app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+            let host_app = app.clone();
+            let (_, ref mut cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
+            draw(&app, cx);
+            start_drag(&app, cx, "activity-fileExplorer");
+            let (auth_upper, _) = drag_bounds(cx, "activity-securityAuth");
+            cx.simulate_mouse_move(auth_upper, MouseButton::Left, Modifiers::default());
+            draw(&app, cx);
+            // Replace the valid hover immediately before release, without a
+            // move that could overwrite the missing or mismatched record.
+            cx.update(|_, cx| {
+                app.update(cx, |app, _| {
+                    let bounds = app.shell.activity_bar_drop_target().unwrap().bounds;
+                    app.shell
+                        .set_activity_bar_drop_target(stale_target.map(|(zone, index)| {
+                            ActivityBarDropTarget {
+                                zone,
+                                index,
+                                after: true,
+                                bounds,
+                            }
+                        }));
+                });
+            });
+            cx.simulate_mouse_up(auth_upper, MouseButton::Left, Modifiers::default());
+            draw(&app, cx);
+            assert_eq!(
+                visible_left_top(&app, cx),
+                ["notes", "network", "fileExplorer", "securityAuth"],
+                "missing or mismatched target {stale_target:?} must insert before"
+            );
+            app.read_with(cx, |app, _| {
+                assert!(app.shell.activity_bar_drop_target().is_none());
+            });
+        }
     }
 
     #[test]
@@ -1617,6 +1647,12 @@ mod tests {
         let (_, ref mut cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
         draw(&app, cx);
         start_drag(&app, cx, "activity-fileExplorer");
+        let (_, auth_lower) = drag_bounds(cx, "activity-securityAuth");
+        cx.simulate_mouse_move(auth_lower, MouseButton::Left, Modifiers::default());
+        draw(&app, cx);
+        app.read_with(cx, |app, _| {
+            assert!(app.shell.activity_bar_drop_target().unwrap().after);
+        });
         // The 8px end-of-zone strip sits directly below the last icon of the
         // top zone; it has no debug selector so anchor on that icon.
         let last_icon = cx
@@ -1667,6 +1703,85 @@ mod tests {
                 app.close_activity_bar_context_menu(cx);
             });
         });
+        app.read_with(cx, |app, _| {
+            assert!(app.shell.activity_bar_drop_target().is_none());
+        });
+    }
+
+    #[test]
+    fn cancelled_drag_clears_half_before_the_next_quick_drop() {
+        for reason in [
+            None,
+            Some(PointerCancelReason::CaptureLost),
+            Some(PointerCancelReason::CancelMode),
+        ] {
+            let test_dir = TestConfigDir::new("nyaterm-activity-drag-cancel");
+            let mut cx = TestAppContext::single();
+            let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+            let app = test_app(&mut cx, test_dir.path());
+            app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+            let host_app = app.clone();
+            let (_, ref mut cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
+            draw(&app, cx);
+            start_drag(&app, cx, "activity-fileExplorer");
+            let (auth_upper, auth_lower) = drag_bounds(cx, "activity-securityAuth");
+            cx.simulate_mouse_move(auth_lower, MouseButton::Left, Modifiers::default());
+            draw(&app, cx);
+            app.read_with(cx, |app, _| {
+                assert!(app.shell.activity_bar_drop_target().unwrap().after);
+            });
+            if let Some(reason) = reason {
+                cx.update(|window, cx| {
+                    window.dispatch_event(PointerCancelEvent { reason }.to_platform_input(), cx);
+                });
+            } else {
+                cx.simulate_keystrokes("escape");
+            }
+            cx.read(|cx| assert!(!cx.has_active_drag()));
+            app.read_with(cx, |app, _| {
+                assert!(app.shell.activity_bar_drop_target().is_none());
+            });
+            cx.simulate_mouse_up(auth_lower, MouseButton::Left, Modifiers::default());
+            draw(&app, cx);
+            let source = cx.debug_bounds("activity-network").unwrap().center();
+            cx.simulate_mouse_down(source, MouseButton::Left, Modifiers::default());
+            // Release after the activation motion, before another move can
+            // record the new target half. The cancelled gesture must not leak.
+            cx.simulate_mouse_move(auth_upper, MouseButton::Left, Modifiers::default());
+            cx.read(|cx| assert!(cx.has_active_drag()));
+            draw(&app, cx);
+            cx.simulate_mouse_up(auth_upper, MouseButton::Left, Modifiers::default());
+            draw(&app, cx);
+            assert_eq!(
+                visible_left_top(&app, cx),
+                ["fileExplorer", "notes", "network", "securityAuth"]
+            );
+        }
+    }
+
+    #[test]
+    fn starting_a_new_drag_discards_a_previous_half() {
+        let test_dir = TestConfigDir::new("nyaterm-activity-drag-start");
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = test_app(&mut cx, test_dir.path());
+        app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+        let host_app = app.clone();
+        let (_, ref mut cx) = cx.add_window_view(move |_, _| AppHost { app: host_app });
+        draw(&app, cx);
+        let bounds = cx.debug_bounds("activity-securityAuth").unwrap();
+        cx.update(|_, cx| {
+            app.update(cx, |app, _| {
+                app.shell
+                    .set_activity_bar_drop_target(Some(ActivityBarDropTarget {
+                        zone: ActivityBarZone::LeftTop,
+                        index: 3,
+                        after: true,
+                        bounds,
+                    }));
+            });
+        });
+        start_drag(&app, cx, "activity-network");
         app.read_with(cx, |app, _| {
             assert!(app.shell.activity_bar_drop_target().is_none());
         });

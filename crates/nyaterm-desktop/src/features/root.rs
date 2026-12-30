@@ -1424,6 +1424,9 @@ impl NyaTermApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shell.set_activity_bar_drop_target(None) {
+            cx.notify();
+        }
         self.shell.panels.clear_floating_outside_press();
         if let Some(controller) = &self.desktop_controller {
             let _ = controller.update(cx, |controller, _| {
