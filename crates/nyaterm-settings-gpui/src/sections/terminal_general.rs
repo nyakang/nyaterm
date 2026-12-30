@@ -220,7 +220,7 @@ fn render_session_behavior_section(
                             palette,
                             content_width,
                             t!("settings.terminalTabBell"),
-                            Some(SharedString::from(t!("settings.terminalTabBellDesc"))),
+                            None,
                             settings_switch(
                                 palette,
                                 "terminal-tab-bell",
@@ -238,7 +238,7 @@ fn render_session_behavior_section(
                             palette,
                             content_width,
                             t!("settings.terminalTabActivity"),
-                            Some(SharedString::from(t!("settings.terminalTabActivityDesc"))),
+                            None,
                             settings_switch(
                                 palette,
                                 "terminal-tab-activity",
@@ -257,7 +257,7 @@ fn render_session_behavior_section(
                                 palette,
                                 content_width,
                                 t!("settings.terminalTaskbarFlash"),
-                                Some(SharedString::from(t!("settings.terminalTaskbarFlashDesc"))),
+                                None,
                                 settings_switch(
                                     palette,
                                     "terminal-taskbar-flash",
@@ -289,7 +289,7 @@ fn render_session_behavior_section(
                             palette,
                             content_width,
                             t!("settings.keepAliveInterval"),
-                            Some(SharedString::from(t!("settings.keepAliveIntervalDesc"))),
+                            None,
                             keep_alive_interval_input,
                         )
                         .into_any_element(),
@@ -340,7 +340,6 @@ fn render_session_behavior_section(
                                     palette,
                                     "settings-x11-display-help",
                                     t!("settings.x11Display"),
-                                    t!("settings.x11DisplayDesc"),
                                     t!("settings.x11DisplayHelp"),
                                 )
                                 .into_any_element(),
@@ -416,7 +415,6 @@ fn render_session_behavior_section(
                                     palette,
                                     "settings-timestamp-format-help",
                                     t!("settings.timestampFormat"),
-                                    t!("settings.timestampFormatDesc"),
                                     t!("settings.timestampFormatHelp"),
                                 )
                                 .into_any_element(),
@@ -469,7 +467,7 @@ fn render_session_behavior_section(
                             palette,
                             content_width,
                             t!("settings.reconnectRestoreCwd"),
-                            Some(SharedString::from(t!("settings.reconnectRestoreCwdDesc"))),
+                            None,
                             settings_switch(
                                 palette,
                                 "terminal-reconnect-restore-cwd",
@@ -769,25 +767,14 @@ fn terminal_settings_field_meta(
     palette: ThemePalette,
     id: &'static str,
     label: impl Into<SharedString>,
-    desc: impl Into<SharedString>,
     help: impl Into<SharedString>,
 ) -> impl IntoElement {
-    let desc: SharedString = desc.into();
-    div()
-        .min_w_0()
-        .child(
-            caption_with_help(palette, id, label, help)
-                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                .font_weight(FontWeight(500.))
-                .text_color(rgb(palette.text)),
-        )
-        .child(
-            div()
-                .mt_1()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_dimmed))
-                .child(desc),
-        )
+    div().min_w_0().child(
+        caption_with_help(palette, id, label, help)
+            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+            .font_weight(FontWeight(500.))
+            .text_color(rgb(palette.text)),
+    )
 }
 
 fn terminal_action_matcher_row(

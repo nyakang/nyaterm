@@ -75,7 +75,7 @@ pub fn render_transfer_settings_section(
                                     palette,
                                     content_width,
                                     t!("settings.downloadPath"),
-                                    Some(SharedString::from(t!("settings.downloadPathDesc"))),
+                                    None,
                                     settings_input_action_control(
                                         260.,
                                         download_path_input,
@@ -311,7 +311,7 @@ fn render_transfer_editor_rows(
                         palette,
                         content_width,
                         t!("settings.defaultEditor"),
-                        Some(SharedString::from(t!("settings.defaultEditorDesc"))),
+                        None,
                         settings_input_action_control(
                             260.,
                             default_editor_input,

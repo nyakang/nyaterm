@@ -121,22 +121,9 @@ pub fn render_ftp_config_form(props: FtpFormProps) -> AnyElement {
     );
 
     let anonymous_label = div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .text_sm()
-                .text_color(rgb(palette.text))
-                .child(t!("networktools.ftp.field.allowAnonymous").to_string()),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .text_xs()
-                .text_color(rgb(palette.text_muted))
-                .child(t!("networktools.ftp.hint.anonymous").to_string()),
-        )
+        .text_sm()
+        .text_color(rgb(palette.text))
+        .child(t!("networktools.ftp.field.allowAnonymous").to_string())
         .into_any_element();
     let anonymous_row = switch_row(
         anonymous_label,
@@ -152,12 +139,7 @@ pub fn render_ftp_config_form(props: FtpFormProps) -> AnyElement {
         vec![
             anonymous_row,
             field_with_caption(
-                caption_row(
-                    t!("networktools.ftp.field.username").to_string(),
-                    t!("networktools.ftp.hint.username").to_string(),
-                    config_element_id(SERVICE, "info.username"),
-                    palette,
-                ),
+                plain_caption(t!("networktools.ftp.field.username").to_string(), palette),
                 inputs.username_input,
                 None,
                 palette,
@@ -230,22 +212,9 @@ pub fn render_ftp_config_form(props: FtpFormProps) -> AnyElement {
     );
 
     let upload_label = div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .text_sm()
-                .text_color(rgb(palette.text))
-                .child(t!("networktools.tftp.field.allowUpload").to_string()),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .text_xs()
-                .text_color(rgb(palette.text_muted))
-                .child(t!("networktools.tftp.hint.upload").to_string()),
-        )
+        .text_sm()
+        .text_color(rgb(palette.text))
+        .child(t!("networktools.tftp.field.allowUpload").to_string())
         .into_any_element();
     let upload_row = switch_row(
         upload_label,

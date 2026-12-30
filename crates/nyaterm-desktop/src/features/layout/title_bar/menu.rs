@@ -189,7 +189,7 @@ impl NyaTermApp {
                 self.set_terminal_theme(theme.as_deref(), cx)
             }
             TitleMenuCommand::SetLanguage(locale) => self.update_ui_language(locale, cx),
-            TitleMenuCommand::HideHeaderStatus => self.open_header_status_hide_confirm(window, cx),
+            TitleMenuCommand::HideHeaderStatus => self.set_header_status_visible(false, cx),
             TitleMenuCommand::ShowHeaderStatus => self.set_header_status_visible(true, cx),
             TitleMenuCommand::SetHeaderStatus(mode) => self.set_header_status_mode(*mode, cx),
             TitleMenuCommand::SessionToolbarAction { session_id, action } => {

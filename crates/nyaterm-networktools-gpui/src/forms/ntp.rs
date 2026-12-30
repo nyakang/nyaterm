@@ -2,9 +2,8 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, App, IntoElement, Window, div, prelude::*, px};
 use nyaterm_core::models::networktools::{
-    NTP_BURST_LIMIT, NTP_DISPERSION_LIMIT_MS, NTP_MAX_OFFSET_LIMIT_MS, NTP_MAX_REQUESTS_LIMIT,
-    NTP_PRECISION_MAX, NTP_PRECISION_MIN, NTP_ROOT_DISTANCE_LIMIT_MS, NTP_STRATUM_MAX,
-    NTP_UPSTREAM_LIMIT,
+    NTP_DISPERSION_LIMIT_MS, NTP_MAX_OFFSET_LIMIT_MS, NTP_MAX_REQUESTS_LIMIT, NTP_PRECISION_MAX,
+    NTP_PRECISION_MIN, NTP_ROOT_DISTANCE_LIMIT_MS, NTP_STRATUM_MAX, NTP_UPSTREAM_LIMIT,
 };
 use nyaterm_i18n::t;
 use nyaterm_ui::ThemePalette;
@@ -108,10 +107,8 @@ pub fn render_ntp_config_form(props: NtpFormProps) -> AnyElement {
         .items_start()
         .gap_3()
         .child(div().flex_1().min_w_0().child(field_with_caption(
-            caption_row(
+            plain_caption(
                 t!("networktools.ntp.field.upstreamMinPoll").to_string(),
-                t!("networktools.ntp.hint.upstreamPoll").to_string(),
-                config_element_id(SERVICE, "info.min-poll"),
                 palette,
             ),
             inputs.min_poll_input,
@@ -119,10 +116,8 @@ pub fn render_ntp_config_form(props: NtpFormProps) -> AnyElement {
             palette,
         )))
         .child(div().flex_1().min_w_0().child(field_with_caption(
-            caption_row(
+            plain_caption(
                 t!("networktools.ntp.field.upstreamMaxPoll").to_string(),
-                t!("networktools.ntp.hint.upstreamPoll").to_string(),
-                config_element_id(SERVICE, "info.max-poll"),
                 palette,
             ),
             inputs.max_poll_input,
@@ -175,10 +170,8 @@ pub fn render_ntp_config_form(props: NtpFormProps) -> AnyElement {
             palette,
         )))
         .child(div().flex_1().min_w_0().child(field_with_caption(
-            caption_row(
+            plain_caption(
                 t!("networktools.ntp.field.referenceId").to_string(),
-                t!("networktools.ntp.hint.referenceId").to_string(),
-                config_element_id(SERVICE, "info.reference-id"),
                 palette,
             ),
             inputs.reference_input,
@@ -232,12 +225,7 @@ pub fn render_ntp_config_form(props: NtpFormProps) -> AnyElement {
             )),
         )
         .child(div().flex_1().min_w_0().child(field_with_caption(
-            caption_row(
-                t!("networktools.ntp.field.burst").to_string(),
-                t!("networktools.ntp.hint.burst", max = NTP_BURST_LIMIT).to_string(),
-                config_element_id(SERVICE, "info.burst"),
-                palette,
-            ),
+            plain_caption(t!("networktools.ntp.field.burst").to_string(), palette),
             inputs.burst_input,
             errors.burst.clone(),
             palette,

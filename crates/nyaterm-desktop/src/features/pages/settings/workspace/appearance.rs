@@ -176,35 +176,31 @@ impl SettingsPanel {
             })
             .child(settings_search_item(
                 "settings.backgroundImage",
-                settings_preference_section(
-                    palette,
-                    Some(t!("settings.backgroundImage")),
-                    Some(t!("settings.backgroundImageDesc")),
-                    {
-                        let path_label = self
-                            .settings
-                            .summary()
-                            .background_image_path
-                            .as_deref()
-                            .map(|p| {
-                                if p.chars().count() > 56 {
-                                    format!(
-                                        "…{}",
-                                        p.chars()
-                                            .rev()
-                                            .take(52)
-                                            .collect::<String>()
-                                            .chars()
-                                            .rev()
-                                            .collect::<String>()
-                                    )
-                                } else {
-                                    p.to_string()
-                                }
-                            })
-                            .unwrap_or_else(|| t!("settings.backgroundImageEmpty").to_string());
-                        let has_image = self.settings.summary().background_image_path.is_some();
-                        div()
+                settings_preference_section(palette, Some(t!("settings.backgroundImage")), None, {
+                    let path_label = self
+                        .settings
+                        .summary()
+                        .background_image_path
+                        .as_deref()
+                        .map(|p| {
+                            if p.chars().count() > 56 {
+                                format!(
+                                    "…{}",
+                                    p.chars()
+                                        .rev()
+                                        .take(52)
+                                        .collect::<String>()
+                                        .chars()
+                                        .rev()
+                                        .collect::<String>()
+                                )
+                            } else {
+                                p.to_string()
+                            }
+                        })
+                        .unwrap_or_else(|| t!("settings.backgroundImageEmpty").to_string());
+                    let has_image = self.settings.summary().background_image_path.is_some();
+                    div()
                             .flex()
                             .flex_col()
                             .gap_5()
@@ -275,8 +271,7 @@ impl SettingsPanel {
                                 has_image,
                                 cx,
                             ))
-                    },
-                )
+                })
                 .into_any_element(),
                 cx,
             ))
@@ -371,17 +366,15 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
-        let (title, desc, raw, fallback) = if terminal {
+        let (title, raw, fallback) = if terminal {
             (
                 t!("settings.terminalFontFamily"),
-                t!("settings.terminalFontFamilyDesc"),
                 self.settings.summary().terminal_font_family.clone(),
                 "JetBrains Mono",
             )
         } else {
             (
                 t!("settings.uiFontFamily"),
-                t!("settings.uiFontFamilyDesc"),
                 self.settings.summary().ui_font_family.clone(),
                 "Inter",
             )
@@ -554,14 +547,8 @@ impl SettingsPanel {
             } else {
                 "settings.uiFontFamily"
             },
-            appearance_form_section_with_action(
-                palette,
-                title,
-                Some(desc.into()),
-                add_action,
-                content,
-            )
-            .into_any_element(),
+            appearance_form_section_with_action(palette, title, None, add_action, content)
+                .into_any_element(),
             cx,
         )
     }

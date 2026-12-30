@@ -141,23 +141,13 @@ pub fn render_ssh_config_form(props: SshFormProps) -> AnyElement {
         palette,
         vec![
             field_with_caption(
-                caption_row(
-                    t!("networktools.ssh.field.username").to_string(),
-                    t!("networktools.ssh.hint.username").to_string(),
-                    config_element_id(SERVICE, "info.username"),
-                    palette,
-                ),
+                plain_caption(t!("networktools.ssh.field.username").to_string(), palette),
                 inputs.username_input,
                 None,
                 palette,
             ),
             field_with_caption(
-                caption_row(
-                    t!("networktools.ssh.field.password").to_string(),
-                    t!("networktools.ssh.hint.password").to_string(),
-                    config_element_id(SERVICE, "info.password"),
-                    palette,
-                ),
+                plain_caption(t!("networktools.ssh.field.password").to_string(), palette),
                 inputs.password_input,
                 errors.login.clone(),
                 palette,
@@ -175,22 +165,9 @@ pub fn render_ssh_config_form(props: SshFormProps) -> AnyElement {
     );
 
     let shell_label = div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .text_sm()
-                .text_color(rgb(palette.text))
-                .child(t!("networktools.ssh.field.allowShell").to_string()),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .text_xs()
-                .text_color(rgb(palette.text_muted))
-                .child(t!("networktools.ssh.hint.shell").to_string()),
-        )
+        .text_sm()
+        .text_color(rgb(palette.text))
+        .child(t!("networktools.ssh.field.allowShell").to_string())
         .into_any_element();
     let shell_row = switch_row(
         shell_label,
@@ -237,10 +214,8 @@ pub fn render_ssh_config_form(props: SshFormProps) -> AnyElement {
         palette,
     );
     let shell_program_row = field_with_caption(
-        caption_row(
+        plain_caption(
             t!("networktools.ssh.field.shellProgram").to_string(),
-            t!("networktools.ssh.hint.shell").to_string(),
-            config_element_id(SERVICE, "info.shell"),
             palette,
         ),
         inputs.shell_input,
@@ -269,22 +244,9 @@ pub fn render_ssh_config_form(props: SshFormProps) -> AnyElement {
 
     let upload_row = switch_row(
         div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(palette.text))
-                    .child(t!("networktools.tftp.field.allowUpload").to_string()),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .text_xs()
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("networktools.tftp.hint.upload").to_string()),
-            )
+            .text_sm()
+            .text_color(rgb(palette.text))
+            .child(t!("networktools.tftp.field.allowUpload").to_string())
             .into_any_element(),
         NyaSwitch::new(config_element_id(SERVICE, "upload"))
             .disabled(!props.allow_sftp)

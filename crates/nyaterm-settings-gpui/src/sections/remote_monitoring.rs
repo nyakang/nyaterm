@@ -104,7 +104,7 @@ pub fn render_remote_monitoring_settings_section(
                 palette,
                 content_width,
                 t!("settings.remoteStatsShowUsers"),
-                Some(SharedString::from(t!("settings.remoteStatsShowUsersDesc"))),
+                None,
                 settings_switch(
                     palette,
                     "remote-stats-show-users",

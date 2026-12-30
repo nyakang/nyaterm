@@ -129,7 +129,7 @@ pub fn render_recording_settings_section(
                                     palette,
                                     content_width,
                                     t!("settings.recordingPath"),
-                                    Some(SharedString::from(t!("settings.recordingPathDesc"))),
+                                    None,
                                     settings_input_action_control(
                                         260.,
                                         recording_path_input,

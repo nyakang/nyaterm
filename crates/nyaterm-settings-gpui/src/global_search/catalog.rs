@@ -269,10 +269,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::AiGeneral,
         key: "ai.terminalErrorDetection",
-        description: Some("ai.terminalErrorDetectionDesc"),
+        description: None,
         parent: "__page__",
         anchor: None,
-        aliases: "",
+        aliases: "error diagnostics 错误诊断",
     },
     Definition {
         tab: SettingsTab::AiGeneral,
@@ -333,7 +333,7 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::AiGeneral,
         key: "ai.proxyPassword",
-        description: Some("ai.proxyPasswordDescription"),
+        description: None,
         parent: "ai.proxyMode",
         anchor: None,
         aliases: "",
@@ -429,10 +429,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::SyncBackup,
         key: "settings.remoteNamespace",
-        description: Some("settings.remoteNamespaceDesc"),
+        description: None,
         parent: "settings.syncProviderConfig",
         anchor: None,
-        aliases: "",
+        aliases: "prefix path 前缀 路径",
     },
     Definition {
         tab: SettingsTab::SyncBackup,
@@ -445,34 +445,34 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::SyncBackup,
         key: "settings.autoPushOnChange",
-        description: Some("settings.autoPushOnChangeDesc"),
+        description: None,
         parent: "settings.autoSyncStrategy",
         anchor: None,
-        aliases: "",
+        aliases: "upload 上传",
     },
     Definition {
         tab: SettingsTab::SyncBackup,
         key: "settings.autoPullRemoteChanges",
-        description: Some("settings.autoPullRemoteChangesDesc"),
+        description: None,
         parent: "settings.autoSyncStrategy",
         anchor: None,
-        aliases: "",
+        aliases: "download 拉取",
     },
     Definition {
         tab: SettingsTab::SyncBackup,
         key: "settings.syncDebounceSeconds",
-        description: Some("settings.syncDebounceSecondsDesc"),
+        description: None,
         parent: "settings.autoSyncStrategy",
         anchor: None,
-        aliases: "",
+        aliases: "delay debounce 延迟",
     },
     Definition {
         tab: SettingsTab::SyncBackup,
         key: "settings.s3VirtualHostStyle",
-        description: Some("settings.s3VirtualHostStyleDesc"),
+        description: None,
         parent: "__page__",
         anchor: None,
-        aliases: "",
+        aliases: "s3 virtual-hosted-style",
     },
     Definition {
         tab: SettingsTab::SyncBackup,
@@ -493,7 +493,7 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::TerminalGeneral,
         key: "settings.localShellPath",
-        description: Some("settings.localShellPathDesc"),
+        description: None,
         parent: "settings.localTerminal",
         anchor: None,
         aliases: "shell executable",
@@ -525,27 +525,27 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::TerminalGeneral,
         key: "settings.terminalTabBell",
-        description: Some("settings.terminalTabBellDesc"),
+        description: None,
         parent: "settings.sessionBehavior",
         anchor: None,
-        aliases: "",
+        aliases: "bell tab 铃铛",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
         key: "settings.terminalTabActivity",
-        description: Some("settings.terminalTabActivityDesc"),
+        description: None,
         parent: "settings.sessionBehavior",
         anchor: None,
-        aliases: "",
+        aliases: "dot output 圆点 输出",
     },
     #[cfg(windows)]
     Definition {
         tab: SettingsTab::TerminalGeneral,
         key: "settings.terminalTaskbarFlash",
-        description: Some("settings.terminalTaskbarFlashDesc"),
+        description: None,
         parent: "settings.sessionBehavior",
         anchor: None,
-        aliases: "",
+        aliases: "taskbar flash bell 任务栏 闪烁",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
@@ -558,10 +558,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::TerminalGeneral,
         key: "settings.keepAliveInterval",
-        description: Some("settings.keepAliveIntervalDesc"),
+        description: None,
         parent: "settings.sessionBehavior",
         anchor: None,
-        aliases: "",
+        aliases: "ssh keepalive heartbeat 保活 心跳",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
@@ -582,10 +582,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::TerminalGeneral,
         key: "settings.x11Display",
-        description: Some("settings.x11DisplayDesc"),
+        description: None,
         parent: "settings.sessionBehavior",
         anchor: None,
-        aliases: "",
+        aliases: "x11 display xquartz xorg xwayland",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
@@ -614,7 +614,7 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::TerminalGeneral,
         key: "settings.timestampFormat",
-        description: Some("settings.timestampFormatDesc"),
+        description: None,
         parent: "settings.sessionBehavior",
         anchor: None,
         aliases: "HH:mm:ss YYYY-MM-DD SSS",
@@ -638,10 +638,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::TerminalGeneral,
         key: "settings.reconnectRestoreCwd",
-        description: Some("settings.reconnectRestoreCwdDesc"),
+        description: None,
         parent: "settings.sessionBehavior",
         anchor: None,
-        aliases: "",
+        aliases: "cwd directory working directory 目录",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
@@ -726,10 +726,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::TerminalGeneral,
         key: "settings.recordingPath",
-        description: Some("settings.recordingPathDesc"),
+        description: None,
         parent: "settings.recordingSettings",
         anchor: None,
-        aliases: "",
+        aliases: "downloads folder 目录",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
@@ -814,10 +814,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::RemoteMonitoring,
         key: "settings.remoteStatsShowUsers",
-        description: Some("settings.remoteStatsShowUsersDesc"),
+        description: None,
         parent: "__page__",
         anchor: None,
-        aliases: "",
+        aliases: "login sessions users 登录会话",
     },
     Definition {
         tab: SettingsTab::Transfer,
@@ -902,18 +902,18 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::Transfer,
         key: "settings.defaultEditor",
-        description: Some("settings.defaultEditorDesc"),
+        description: None,
         parent: "__page__",
         anchor: None,
-        aliases: "",
+        aliases: "external editor 外部编辑器",
     },
     Definition {
         tab: SettingsTab::Transfer,
         key: "settings.downloadPath",
-        description: Some("settings.downloadPathDesc"),
+        description: None,
         parent: "settings.fileTransferSettings",
         anchor: None,
-        aliases: "",
+        aliases: "downloads folder 下载文件夹",
     },
     Definition {
         tab: SettingsTab::Transfer,
@@ -1254,10 +1254,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::Interaction,
         key: "settings.terminalZoomEnabled",
-        description: Some("settings.terminalZoomEnabledDesc"),
+        description: None,
         parent: "settings.interactionTerminalPage",
         anchor: None,
-        aliases: "",
+        aliases: "zoom wheel 缩放 滚轮",
     },
     Definition {
         tab: SettingsTab::Interaction,
@@ -1270,10 +1270,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::Interaction,
         key: "settings.credentialAutofill",
-        description: Some("settings.credentialAutofillDesc"),
+        description: None,
         parent: "settings.interactionCommandInput",
         anchor: None,
-        aliases: "",
+        aliases: "password autofill 凭据 密码",
     },
     Definition {
         tab: SettingsTab::Interaction,
@@ -1350,10 +1350,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::Appearance,
         key: "settings.windowMaterial",
-        description: Some("settings.windowMaterialDesc"),
+        description: None,
         parent: "settings.windowBackground",
         anchor: None,
-        aliases: "",
+        aliases: "mica acrylic vibrancy blur 材质 透明",
     },
     Definition {
         tab: SettingsTab::Appearance,
@@ -1398,15 +1398,15 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::Security,
         key: "settings.hostKeyPolicy",
-        description: Some("settings.hostKeyPolicyDesc"),
+        description: None,
         parent: "__page__",
         anchor: None,
-        aliases: "",
+        aliases: "known_hosts ssh host key 主机密钥",
     },
     Definition {
         tab: SettingsTab::Appearance,
         key: "settings.terminalFontFamily",
-        description: Some("settings.terminalFontFamilyDesc"),
+        description: None,
         parent: "__page__",
         anchor: None,
         aliases: "font fallback 字体 后备字体",
@@ -1414,7 +1414,7 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::Appearance,
         key: "settings.uiFontFamily",
-        description: Some("settings.uiFontFamilyDesc"),
+        description: None,
         parent: "__page__",
         anchor: None,
         aliases: "interface font 界面字体",
@@ -1774,10 +1774,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::Appearance,
         key: "settings.backgroundImage",
-        description: Some("settings.backgroundImageDesc"),
+        description: None,
         parent: "__page__",
         anchor: None,
-        aliases: "",
+        aliases: "wallpaper background 壁纸 背景图",
     },
     Definition {
         tab: SettingsTab::Appearance,
@@ -2038,10 +2038,10 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::AiAgents,
         key: "ai.mcp.terminalDisplay",
-        description: Some("ai.mcp.terminalDisplayDesc"),
+        description: None,
         parent: "__page__",
         anchor: None,
-        aliases: "",
+        aliases: "summary command block 命令摘要",
     },
     Definition {
         tab: SettingsTab::AiAgents,
