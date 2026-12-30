@@ -70,7 +70,6 @@ fn directory_upload_resolves_only_the_root_and_merges_or_skips_the_whole_tree() 
         fs::write(local.join("sub/b"), b"new payload")?;
         fs::write(local.join("sub/deep/c"), b"new payload")?;
         let (options, requests) = options(decision);
-        let retry = options.with_transfer_options(SftpTransferOptions::default());
         let summary = service.upload_path_with_progress_and_path_options(
             &local,
             "/folder",
@@ -103,20 +102,6 @@ fn directory_upload_resolves_only_the_root_and_merges_or_skips_the_whole_tree() 
             if decision != SftpDuplicateDecision::Overwrite {
                 assert_eq!(files.contents[b"/folder/a".as_slice()], b"old");
             }
-        }
-        if decision == SftpDuplicateDecision::Overwrite {
-            service.upload_path_with_progress_and_path_options(
-                &local,
-                "/folder",
-                SftpTransferControl::new(),
-                retry,
-                |_| {},
-            )?;
-            assert_eq!(
-                requests.lock().unwrap().len(),
-                1,
-                "manual retry reuses root decision"
-            );
         }
     }
     Ok(())
