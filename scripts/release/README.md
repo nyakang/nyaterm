@@ -47,17 +47,20 @@ available; there is no automatic hosted-runner fallback.
 
 ## Release size and diagnostics
 
-Ordinary release builds disable cross-crate LTO (`lto = false`) and use
-optimization level 3 and symbol stripping for the application and MCP on all
-desktop platforms. Codegen units default to
-one, with a package override of 16 for `nyaterm-app` to allow parallel code
-generation. Its dependencies and MCP retain the default of one.
+Ordinary release builds disable LTO (`lto = "off"`, which also disables
+`.rlib` bitcode embedding and intra-crate ThinLocal LTO) and default to size
+optimization (`opt-level = "s"`), `codegen-units = 16`, and symbol stripping
+for the application and MCP on all desktop platforms. Latency- and
+throughput-sensitive crates (terminal, GPUI, rendering, SSH/SFTP, files, PTY,
+and ZMODEM) explicitly pin `opt-level = 3` and `codegen-units = 1`.
+The monolithic `nyaterm-desktop` crate caps `codegen-units = 4` so 14--16 GiB
+GitHub-hosted runners saturate their CPUs without swap thrashing.
 The `nyaterm-i18n` optimization-level override remains in place for the known
-macOS x64 compiler issue. Linux Focal builds inherit the same release profile.
-Development builds and separately released native components are unaffected.
-Build time, peak memory and binary size with this profile still require
-measurement, including in the Focal builder. With `lto = false`, Cargo can still
-perform local Thin LTO within crates that use multiple codegen units.
+macOS x64 compiler issue. Linux Focal builds inherit the same release profile,
+use `lld` inside the Ubuntu 20.04 container, and mount an isolated persistent
+cache directory on self-hosted runners (or restore Cargo/OpenGL caches on hosted
+runners). Development builds and separately released native components are
+unaffected.
 
 Panic unwinding remains enabled: executor and plugin workers rely on catching
 panics. A stripped release still records the panic message and source location,

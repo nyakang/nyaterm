@@ -243,12 +243,17 @@ debug = "full"
 
 [profile.release]
 opt-level = "s"
-lto = false
+lto = "off"
 codegen-units = 16
 # Keep unwind support for executor and plugin panic isolation. Diagnostic builds
 # override stripping and debuginfo explicitly when named stack frames are needed.
 panic = "unwind"
 strip = "symbols"
+
+# Cap codegen parallelism inside the monolithic desktop crate so 14-16 GiB
+# hosted runners do not thrash swap while still saturating 4-core CPUs.
+[profile.release.package.nyaterm-desktop]
+codegen-units = 4
 
 # Allow parallel code generation in the application package while keeping
 # dependency codegen units unchanged.

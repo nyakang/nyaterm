@@ -43,8 +43,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
-  # Keep release compilation within the memory budget of the Linux runners.
-  CARGO_BUILD_JOBS: '2'
   NYATERM_GITHUB_GIST_CLIENT_ID: ${{ vars.NYATERM_GITHUB_GIST_CLIENT_ID }}
 
 jobs:
@@ -53,7 +51,6 @@ jobs:
     runs-on: >-
       ${{ inputs.self_hosted_linux && matrix.label == 'linux-x64' && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') ||
           inputs.self_hosted_linux && matrix.label == 'linux-arm64' && fromJSON('["self-hosted", "Linux", "ARM64", "nyaterm-arm64"]') ||
-          matrix.label == 'macos-arm64' && inputs.macos_x64_runner == 'intel' && 'macos-15-intel' ||
           matrix.label == 'macos-x64' && inputs.macos_x64_runner == 'intel' && 'macos-15-intel' ||
           fromJSON('{"macos-arm64":"macos-15","macos-x64":"macos-15","linux-x64":"ubuntu-22.04","linux-arm64":"ubuntu-22.04-arm","windows-x64":"windows-2025","windows-arm64":"windows-2025"}')[matrix.label] }}
     # Windows ARM and the macOS cross-build can exceed the default hosted-runner
@@ -84,6 +81,30 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.source_sha }}
+      - name: Exclude build paths from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command Add-MpPreference -ErrorAction SilentlyContinue)) {
+            Write-Host 'Windows Defender PowerShell cmdlets are unavailable; skipping exclusions.'
+            exit 0
+          }
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+          $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' }
+          $paths = @(
+            $env:GITHUB_WORKSPACE,
+            $cargoHome,
+            $rustupHome,
+            $env:RUNNER_TEMP
+          ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
+          foreach ($path in $paths) {
+            try {
+              Add-MpPreference -ExclusionPath $path
+              Write-Host "Excluded from Windows Defender: $path"
+            } catch {
+              Write-Warning "Failed to exclude $path from Windows Defender: $_"
+            }
+          }
       - name: Install Python
         uses: actions/setup-python@v5
         with:
@@ -114,10 +135,32 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           targets: ${{ env.TARGET }}
-          cache-key: package-v2-${{ inputs.release_type }}-${{ env.TARGET }}-${{ matrix.label == 'macos-x64' && inputs.macos_x64_runner || 'native' }}-mixed-release
+          cache-key: package-v3-${{ inputs.release_type }}-${{ env.TARGET }}-${{ matrix.label == 'macos-x64' && inputs.macos_x64_runner || 'native' }}-lto-off
           cache-on-failure: 'true'
           save-cache: always
-          sccache: 'true'
+      - name: Configure lld-link for Windows release builds
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $lld = Get-Command lld-link -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
+          if (-not $lld) {
+            $candidates = @(
+              'C:\Program Files\LLVM\bin\lld-link.exe'
+            ) + (Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\Llvm\x64\bin\lld-link.exe' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
+            $lld = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $lld) {
+            Write-Warning 'lld-link was not found on the runner; falling back to default MSVC link.exe.'
+            exit 0
+          }
+          $lldDir = Split-Path -Parent $lld
+          $lldDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          @(
+            'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link',
+            'CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=lld-link'
+          ) | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Using Windows linker: $lld"
+          & $lld --version
       - name: Prepare macOS cross-build environment
         if: runner.os == 'macOS'
         shell: bash
