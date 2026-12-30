@@ -138,6 +138,7 @@ impl ShellFeatureState {
                 title_menu_bar: None,
                 activity_bar_layout: init.activity_bar_layout,
                 activity_bar_context_menu: None,
+                activity_bar_drop_target: None,
                 header_status: HeaderStatusState::default(),
                 header_status_menu_open: false,
                 workspace_layout_menu_open: false,
