@@ -175,6 +175,7 @@ impl NyaTermApp {
         self.shell
             .set_status(format!("docked tab {} ({})", short_id(&tab_id), zone_label));
         self.persist_terminal_window_layout();
+        self.defer_ai_panel_snapshot_flush(cx);
         cx.notify();
     }
 
@@ -218,6 +219,7 @@ impl NyaTermApp {
         self.persist_terminal_window_layout();
         // Global pane layout is obsolete while multi-leaf is active.
         self.persist_workspace_pane_layout();
+        self.defer_ai_panel_snapshot_flush(cx);
         cx.notify();
     }
 
