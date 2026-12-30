@@ -8,11 +8,15 @@ use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaInputState, NyaSearchInput, The
 
 use crate::global_search::catalog::SearchEntry;
 
+pub type GlobalSearchAction = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type GlobalSearchNavigation = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+pub type GlobalSearchSelection = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
 pub struct GlobalSearchControlCallbacks {
-    pub on_clear: Rc<dyn Fn(&mut Window, &mut App)>,
-    pub on_vertical_navigation: Rc<dyn Fn(bool, &mut Window, &mut App)>,
-    pub on_plain_enter: Rc<dyn Fn(&mut Window, &mut App)>,
-    pub on_escape: Rc<dyn Fn(&mut Window, &mut App)>,
+    pub on_clear: GlobalSearchAction,
+    pub on_vertical_navigation: GlobalSearchNavigation,
+    pub on_plain_enter: GlobalSearchAction,
+    pub on_escape: GlobalSearchAction,
 }
 
 pub fn render_global_search_control(
@@ -44,8 +48,8 @@ pub fn render_global_search_control(
 }
 
 pub struct GlobalSearchResultsCallbacks {
-    pub on_clear: Rc<dyn Fn(&mut Window, &mut App)>,
-    pub on_select: Rc<dyn Fn(usize, &mut Window, &mut App)>,
+    pub on_clear: GlobalSearchAction,
+    pub on_select: GlobalSearchSelection,
 }
 
 pub fn render_global_search_results(
