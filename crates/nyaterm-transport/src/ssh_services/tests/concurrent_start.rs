@@ -17,6 +17,7 @@ use crate::{
 
 #[derive(Default)]
 struct Gate {
+    forward_peer: tokio::sync::OnceCell<server::Handle>,
     block_next: AtomicBool,
     entered: Notify,
     release: Notify,
@@ -43,6 +44,46 @@ fn lifecycle_output() -> Vec<u8> {
 
 impl server::Handler for Peer {
     type Error = russh::Error;
+
+    async fn tcpip_forward(
+        &mut self,
+        address: &str,
+        port: &mut u32,
+        session: &mut server::Session,
+    ) -> Result<bool, Self::Error> {
+        if address != "127.0.0.1" || *port != 0 {
+            return Ok(false);
+        }
+        *port = 35123;
+        let _ = self.gate.forward_peer.set(session.handle());
+        Ok(true)
+    }
+
+    async fn cancel_tcpip_forward(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: &mut server::Session,
+    ) -> Result<bool, Self::Error> {
+        Ok(true)
+    }
+
+    async fn streamlocal_forward(
+        &mut self,
+        path: &str,
+        session: &mut server::Session,
+    ) -> Result<bool, Self::Error> {
+        let _ = self.gate.forward_peer.set(session.handle());
+        Ok(path == "/fixture/docker.sock")
+    }
+
+    async fn cancel_streamlocal_forward(
+        &mut self,
+        _: &str,
+        _: &mut server::Session,
+    ) -> Result<bool, Self::Error> {
+        Ok(true)
+    }
 
     async fn auth_none(&mut self, _: &str) -> Result<server::Auth, Self::Error> {
         Ok(server::Auth::Accept)
@@ -154,6 +195,93 @@ async fn server(gate: Arc<Gate>) -> (SshSessionConfig, tokio::task::JoinHandle<(
         },
         task,
     )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn relay_forwards_tcp_and_unix_on_independent_multiplex_channels() {
+    // Both peers deliberately use the same remote port and socket path.
+    tokio::join!(
+        exercise_relay_channels(b"one", b"aaa"),
+        exercise_relay_channels(b"two", b"bbb")
+    );
+}
+
+async fn exercise_relay_channels(api_bytes: &[u8; 3], registry_bytes: &[u8; 3]) {
+    use crate::{SshTunnelConfig, SshTunnelManager, SshTunnelMode};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let gate = Arc::new(Gate::default());
+    let (config, peer) = server(gate.clone()).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (ssh, manager, info) = tokio::task::spawn_blocking(move || {
+        let ssh = open_ssh_multiplex_handle(config.clone()).unwrap();
+        let manager = SshTunnelManager::new();
+        let info = manager
+            .open_with_multiplex(
+                SshTunnelConfig {
+                    id: "registry".into(),
+                    ssh_config: config,
+                    mode: SshTunnelMode::Remote,
+                    bind_host: "127.0.0.1".into(),
+                    listen_port: 0,
+                    target_host: Some("127.0.0.1".into()),
+                    target_port: Some(port),
+                },
+                ssh.clone(),
+            )
+            .unwrap();
+        (ssh, manager, info)
+    })
+    .await
+    .unwrap();
+    assert_eq!(info.listen_port, 35123);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let remote = gate.forward_peer.get().unwrap();
+        let path = "/fixture/docker.sock";
+        let mut unix = ssh.forward_unix_socket(path.into()).await.unwrap();
+        assert!(ssh.forward_unix_socket(path.into()).await.is_err());
+        assert!(
+            remote
+                .channel_open_forwarded_streamlocal("/other")
+                .await
+                .is_err()
+        );
+        let mut api = remote
+            .channel_open_forwarded_streamlocal(path)
+            .await
+            .unwrap()
+            .into_stream();
+        let mut tcp = remote
+            .channel_open_forwarded_tcpip("127.0.0.1", info.listen_port.into(), "127.0.0.1", 50000)
+            .await
+            .unwrap()
+            .into_stream();
+        let mut control = unix.accept().await.unwrap();
+        let (mut data, _) = listener.accept().await.unwrap();
+        api.write_all(api_bytes).await.unwrap();
+        tcp.write_all(registry_bytes).await.unwrap();
+        let mut buf = [0; 3];
+        control.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf, api_bytes);
+        data.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf, registry_bytes);
+        unix.close().await.unwrap();
+        assert!(
+            remote
+                .channel_open_forwarded_streamlocal(path)
+                .await
+                .is_err()
+        );
+    })
+    .await
+    .unwrap();
+    tokio::task::spawn_blocking(move || {
+        manager.close("registry").unwrap();
+        drop(ssh);
+    })
+    .await
+    .unwrap();
+    peer.abort();
 }
 
 fn start(

@@ -108,6 +108,16 @@ pub(in crate::features::session::session_runtime::start) fn build_ssh_session_co
         x11_forwarding,
         x11_display: context.x11_display.clone(),
         x11_provider: None,
+        docker_relay: if matches!(connection.config, ConnectionType::Ssh { .. }) {
+            let policy = context.relay_policy.clone();
+            let id = connection.id.clone();
+            let opted_in = connection.extensions.docker_relay_enabled();
+            Some(Arc::new(move |config, ssh| {
+                policy.attach(&id, opted_in, config, ssh)
+            }))
+        } else {
+            None
+        },
         x11_connection: None,
         encoding,
         ssh_algorithms: connection

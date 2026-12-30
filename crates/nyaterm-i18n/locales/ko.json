@@ -5686,7 +5686,13 @@
     "restoredWorkspacePaneLayout": "작업 공간 창 분할 레이아웃을 복원했습니다",
     "restoreSkippedMissingConnection": "복원 중 연결 %{id}을(를) 찾지 못해 건너뛰었습니다",
     "restoreSkippedUnsupportedTab": "복원 중 지원되지 않는 탭 %{title}(%{kind})을(를) 건너뛰었습니다",
-    "restorePaneLayoutFailed": "창 분할 레이아웃을 복원하지 못했습니다: %{error}"
+    "restorePaneLayoutFailed": "창 분할 레이아웃을 복원하지 못했습니다: %{error}",
+    "dockerRelay": "Docker 릴레이",
+    "dockerRelayDesc": "개별적으로 활성화한 SSH 연결에만 적용됩니다.",
+    "dockerRelayServerDesc": "전역 설정이 켜져 있으면 서버에서 직접 연결하지 않고 이 컴퓨터의 네트워크로 Docker 이미지를 가져옵니다.",
+    "dockerRelayEnable": "릴레이 사용",
+    "dockerRelayInvalidProxy": "잘못된 프록시 주소입니다. 기존 설정을 유지했습니다. HTTP, HTTPS 또는 SOCKS5를 사용하세요.",
+    "dockerRelayProxy": "로컬 프록시 주소 (선택)"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "선택한 SSH Agent 로그인 ID를 사용할 수 없거나 유효하지 않습니다",

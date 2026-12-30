@@ -26,6 +26,7 @@ impl SettingsPanel {
         let on_action = Rc::new(
             move |action: TerminalGeneralAction, _: &mut gpui::Window, cx: &mut gpui::App| {
                 let _ = panel.update(cx, |panel, cx| match action {
+                    TerminalGeneralAction::ToggleDockerRelay => panel.toggle_docker_relay(cx),
                     TerminalGeneralAction::ToggleBell => panel.toggle_terminal_bell(cx),
                     TerminalGeneralAction::ToggleTabBell => panel.toggle_terminal_tab_bell(cx),
                     TerminalGeneralAction::ToggleTabActivity => {

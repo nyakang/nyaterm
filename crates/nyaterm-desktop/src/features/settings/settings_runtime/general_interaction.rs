@@ -366,6 +366,25 @@ impl NyaTermApp {
         self.queue_settings_save(SettingsSaveKind::General, cx);
     }
 
+    pub(in crate::features) fn update_docker_relay(
+        &mut self,
+        update: impl FnOnce(&mut nyaterm_core::models::settings::DockerRelaySettings),
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.update_docker_relay(update) {
+            if !self.settings.has_settings_draft() {
+                self.session
+                    .relay_policy
+                    .publish(self.settings.summary().docker_relay.clone());
+            }
+            self.save_general_settings(cx);
+        }
+    }
+
+    pub(in crate::features) fn toggle_docker_relay(&mut self, cx: &mut Context<Self>) {
+        self.update_docker_relay(|relay| relay.enabled = !relay.enabled, cx);
+    }
+
     pub(in crate::features) fn toggle_interaction_free_type(&mut self, cx: &mut Context<Self>) {
         self.settings.toggle_interaction_free_type();
         self.sync_terminal_free_type_policy();

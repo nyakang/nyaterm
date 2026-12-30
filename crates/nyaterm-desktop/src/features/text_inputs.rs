@@ -249,6 +249,20 @@ impl TextInputRegistry {
             cx.subscribe(
                 &entity,
                 move |app: &mut NyaTermApp, _, event, cx| match event {
+                    NyaInputEvent::Submitted(text) | NyaInputEvent::Blurred(text)
+                        if subscription_id.as_ref() == "settings.docker-relay.proxy" =>
+                    {
+                        let address = text.trim();
+                        if nyaterm_remote_ops::docker::relay::valid_proxy_setting(address) {
+                            app.update_docker_relay(|relay| relay.proxy = address.into(), cx);
+                        } else {
+                            let previous = app.settings.summary().docker_relay.proxy.clone();
+                            app.reset_text_input(&subscription_id, &previous, cx);
+                            app.shell
+                                .set_status(nyaterm_i18n::t!("settings.dockerRelayInvalidProxy"));
+                            cx.notify();
+                        }
+                    }
                     NyaInputEvent::Changed(text) => {
                         app.on_text_input_changed(subscription_id.clone(), text.clone(), cx);
                     }
