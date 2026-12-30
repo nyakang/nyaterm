@@ -1212,6 +1212,31 @@ fn tree_mode_reveals_the_cwd_target_before_its_listing_and_keeps_a_manual_select
 
 #[cfg(windows)]
 #[test]
+fn wsl_session_enables_transfers_without_changing_local_path_semantics() {
+    with_browser(|app, cx, _root| {
+        cx.update(|_, cx| {
+            app.update(cx, |app, _| {
+                assert!(!app.browser_supports_ordinary_transfer());
+                assert!(app.browser_transfer_session().is_err());
+                let SessionLaunchConfig::Local(config) =
+                    &mut app.session.metadata_mut(SESSION).unwrap().launch_config
+                else {
+                    panic!("local session");
+                };
+                config.shell_path = Some("wsl.exe".into());
+
+                assert!(app.browser_supports_ordinary_transfer());
+                assert_eq!(
+                    app.browser_transfer_session().unwrap().service.kind(),
+                    FileBrowserBackendKind::Local,
+                );
+            });
+        });
+    });
+}
+
+#[cfg(windows)]
+#[test]
 fn posix_local_shell_cwds_are_translated_for_the_windows_file_browser() {
     with_browser(|app, cx, _root| {
         cx.update(|_, cx| {

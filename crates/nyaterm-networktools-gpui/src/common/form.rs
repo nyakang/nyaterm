@@ -196,14 +196,16 @@ pub fn config_element_id(service_log_name: &str, element: &str) -> String {
     format!("networktools.{service_log_name}.config.{element}")
 }
 
+pub type ConfigWindowAction = Rc<dyn Fn(&mut Window, &mut App)>;
+
 pub struct ConfigWindowFooterProps {
     pub service_log_name: &'static str,
     pub palette: ThemePalette,
     pub running: bool,
     pub save_disabled: bool,
-    pub on_reset: Rc<dyn Fn(&mut Window, &mut App)>,
-    pub on_cancel: Rc<dyn Fn(&mut Window, &mut App)>,
-    pub on_save: Rc<dyn Fn(&mut Window, &mut App)>,
+    pub on_reset: ConfigWindowAction,
+    pub on_cancel: ConfigWindowAction,
+    pub on_save: ConfigWindowAction,
 }
 
 /// Shared scrollable body + action footer for all six service config windows.

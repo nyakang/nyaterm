@@ -410,7 +410,10 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
             .overflow_hidden()
             .bg(transparent_surface)
             .track_focus(&browser.focus)
-            .can_drop(|drag, _, _| drag.is::<gpui::ExternalPaths>())
+            .can_drop({
+                let ordinary_transfer = browser.ordinary_transfer;
+                move |drag, _, _| ordinary_transfer && drag.is::<gpui::ExternalPaths>()
+            })
             .on_drag_move(cx.listener(
                 |panel, event: &gpui::DragMoveEvent<gpui::ExternalPaths>, _, cx| {
                     panel.with_app(cx, |this, cx| {
@@ -778,12 +781,13 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                                         .text_color(rgb(palette.text))
                                         .child(t!("fileExplorer.externalDropOverlayTitle")),
                                 )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(palette.text_muted))
-                                        .child(t!("fileExplorer.externalDropOverlayHint")),
-                                ),
+                                .child(div().text_xs().text_color(rgb(palette.text_muted)).child(
+                                    t!(if browser.local_backend {
+                                        "fileExplorer.externalDropLocalCopyHint"
+                                    } else {
+                                        "fileExplorer.externalDropOverlayHint"
+                                    }),
+                                )),
                         ),
                 )
             })

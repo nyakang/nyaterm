@@ -2138,6 +2138,7 @@
     "editPath": "Нажмите, чтобы изменить путь",
     "emptyDirectory": "Пусто",
     "externalDropOverlayHint": "Файлы и папки будут загружены по SFTP",
+    "externalDropLocalCopyHint": "Файлы и папки будут скопированы в текущий каталог",
     "externalDropOverlayTitle": "Отпустите для загрузки",
     "externalDropPathsRequired": "Источник перетаскивания не передал локальные пути. Выберите «Загрузить файлы» или «Загрузить папку».",
     "externalDropTimeout": "Windows не передала локальные пути. Выберите «Загрузить файлы» или «Загрузить папку».",
