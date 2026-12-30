@@ -4627,6 +4627,11 @@ fn app_settings_summary_reads_and_updates_host_key_policy() {
     assert_eq!(summary.interaction_tab_middle_click_action, "close_tab");
     assert_eq!(summary.interaction_tab_right_click_action, "copy_tab_name");
     assert_eq!(summary.interaction_default_encoding, "GBK");
+    // The fixture predates the field, so it must default to the shipped overlap.
+    assert_eq!(
+        summary.interaction_page_scroll_overlap_lines,
+        nyaterm_core::models::settings::DEFAULT_PAGE_SCROLL_OVERLAP_LINES
+    );
     assert_eq!(summary.host_key_policy, "strict");
     assert_eq!(summary.transfer_download_path, "/tmp/downloads");
     assert!(summary.transfer_ask_save_location);
@@ -11285,6 +11290,31 @@ fn legacy_post_login_commands_keep_literal_backslashes_without_a_new_field() {
         .unwrap();
     assert!(!loaded.interpret_escapes);
     assert_eq!(serde_json::to_value(loaded).unwrap(), original);
+    drop(store);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn page_scroll_overlap_round_trips_and_clamps() {
+    let dir = unique_temp_dir("page-scroll-overlap");
+    let store = ConnectionStore::open(&dir).unwrap();
+    let mut settings = store.load_app_settings_summary().unwrap();
+    assert_eq!(
+        settings.interaction_page_scroll_overlap_lines,
+        nyaterm_core::models::settings::DEFAULT_PAGE_SCROLL_OVERLAP_LINES
+    );
+
+    for requested in [0_u32, 3, 99] {
+        settings.interaction_page_scroll_overlap_lines = requested;
+        let saved = store.save_interaction_settings(&settings).unwrap();
+        let loaded = store.load_app_settings_summary().unwrap();
+        let expected =
+            nyaterm_core::models::settings::normalize_page_scroll_overlap_lines(requested);
+        assert_eq!(saved.interaction_page_scroll_overlap_lines, expected);
+        assert_eq!(loaded.interaction_page_scroll_overlap_lines, expected);
+        let raw = store.load_settings_value().unwrap();
+        assert_eq!(raw["interaction"]["page_scroll_overlap_lines"], expected);
+    }
     drop(store);
     std::fs::remove_dir_all(dir).ok();
 }

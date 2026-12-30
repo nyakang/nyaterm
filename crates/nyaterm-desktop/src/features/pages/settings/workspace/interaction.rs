@@ -221,6 +221,22 @@ impl SettingsPanel {
                             )
                             .into_any_element(),
                             cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.pageScrollOverlapLines",
+                            settings_preference_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.pageScrollOverlapLines"),
+                                Some(SharedString::from(t!(
+                                    "settings.pageScrollOverlapLinesDesc"
+                                ))),
+                                self.existing_number_input_box(
+                                    "settings.number.page-scroll-overlap-lines",
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
                         )),
                 )
                 .into_any_element(),

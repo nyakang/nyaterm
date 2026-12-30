@@ -608,6 +608,12 @@ impl ConnectionStore {
                 &["interaction", "disable_alternate_screen"],
                 false,
             ),
+            interaction_page_scroll_overlap_lines:
+                nyaterm_core::models::settings::normalize_page_scroll_overlap_lines(json_u32(
+                    &value,
+                    &["interaction", "page_scroll_overlap_lines"],
+                    nyaterm_core::models::settings::DEFAULT_PAGE_SCROLL_OVERLAP_LINES,
+                )),
             interaction_terminal_zoom_enabled: json_bool(
                 &value,
                 &["interaction", "terminal_zoom_enabled"],
@@ -1946,6 +1952,15 @@ impl ConnectionStore {
             &mut value,
             &["interaction", "disable_alternate_screen"],
             serde_json::Value::Bool(settings.interaction_disable_alternate_screen),
+        );
+        set_nested_json_value(
+            &mut value,
+            &["interaction", "page_scroll_overlap_lines"],
+            serde_json::Value::from(
+                nyaterm_core::models::settings::normalize_page_scroll_overlap_lines(
+                    settings.interaction_page_scroll_overlap_lines,
+                ),
+            ),
         );
         set_nested_json_value(
             &mut value,

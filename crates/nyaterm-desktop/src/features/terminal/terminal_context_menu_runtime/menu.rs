@@ -121,7 +121,8 @@ impl NyaTermApp {
         let selection_pending = owns_selection
             && matches!(
                 self.terminal.selection.text.status,
-                crate::features::terminal::state::TerminalSelectionTextStatus::Pending
+                crate::features::terminal::state::TerminalSelectionTextStatus::ResolvingLine
+                    | crate::features::terminal::state::TerminalSelectionTextStatus::Pending
             );
         let copy_request = selection_pending.then(|| {
             (

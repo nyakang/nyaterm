@@ -4727,6 +4727,8 @@
     "driveRefreshTokenRequired": "必須填寫 OAuth Refresh Token。",
     "duplicateSessionCommandDelay": "複製後執行命令延遲 (ms)",
     "duplicateSessionCommandDelayDesc": "複製工作階段後執行命令的預設延遲，可在命令彈出視窗中臨時覆蓋。",
+    "pageScrollOverlapLines": "滾輪整頁捲動重疊行數",
+    "pageScrollOverlapLinesDesc": "系統滾輪設定為「一次捲動一頁」時，相鄰兩頁之間保留的行數，方便對照閱讀。0 表示正好捲動一頁。",
     "duplicateStrategy": "同名檔案處理策略",
     "duplicateStrategyDesc": "當目標位置已存在同名檔案時的處理方式。",
     "durationLabel": "耗時",

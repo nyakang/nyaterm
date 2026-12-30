@@ -2,7 +2,8 @@
 
 use super::frame_commands::{
     TerminalFrameCommand, TerminalFrameCommandSender, TerminalFrameScrollTarget,
-    TerminalSelectionTextRequest, TerminalSelectionTextResult, terminal_frame_command_channel,
+    TerminalLineSelectionResult, TerminalSelectionTextRequest, TerminalSelectionTextResult,
+    terminal_frame_command_channel,
 };
 use super::frame_events::{
     TERMINAL_FRAME_EVENT_QUEUE_CAP, TERMINAL_FRAME_EVENT_WAKE_ALL,
@@ -716,6 +717,24 @@ impl TerminalFramePipeline {
         self.request_selection_text_frame(session_id, selection, history)
             .await
             .map(|result| result.map(|frame| frame.text))
+    }
+
+    pub fn request_logical_line_selection(
+        &self,
+        session_id: String,
+        absolute_row: usize,
+        history: nyaterm_terminal::TerminalHistoryState,
+    ) -> oneshot::Receiver<Result<TerminalLineSelectionResult, TerminalSelectionTextError>> {
+        let (response_tx, response_rx) = oneshot::channel();
+        let _ = self
+            .command_tx
+            .send(TerminalFrameCommand::RequestLogicalLineSelection {
+                session_id,
+                absolute_row,
+                history,
+                response_tx,
+            });
+        response_rx
     }
 
     pub fn request_selection_text_frame(

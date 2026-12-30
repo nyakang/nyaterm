@@ -26,6 +26,38 @@ const TERMINAL_FONT_SIZE_MIN: u16 = 8;
 const TERMINAL_FONT_SIZE_MAX: u16 = 72;
 
 impl NyaTermApp {
+    /// Mirrors the page-scroll overlap into GPUI, which owns the wheel
+    /// conversion shared by every scroll container.
+    pub(in crate::features) fn apply_page_scroll_overlap(&mut self, cx: &mut Context<Self>) {
+        self.sync_page_scroll_overlap_input(cx);
+        let controller = self.desktop_controller.clone().or_else(|| {
+            cx.try_global::<crate::app_shell::DesktopControllerGlobal>()
+                .map(|global| global.0.downgrade())
+        });
+        if let Some(controller) = controller {
+            cx.defer(move |cx| {
+                let _ = controller.update(cx, |controller, cx| {
+                    controller.request_page_scroll_refresh(cx)
+                });
+            });
+        } else {
+            cx.set_global(gpui::PageScrollSettings {
+                page_scroll_overlap_lines: self
+                    .settings
+                    .summary()
+                    .interaction_page_scroll_overlap_lines,
+            });
+        }
+    }
+
+    pub(crate) fn page_scroll_overlap_preview(&self) -> Option<u32> {
+        self.settings.has_settings_draft().then(|| {
+            self.settings
+                .summary()
+                .interaction_page_scroll_overlap_lines
+        })
+    }
+
     pub(in crate::features) fn apply_gpui_settings(
         &mut self,
         settings: AppSettingsSummary,
@@ -58,6 +90,7 @@ impl NyaTermApp {
             settings.diagnostics_retention_days,
         );
         self.settings.replace_summary(settings);
+        self.apply_page_scroll_overlap(cx);
         self.sync_local_shell_inputs(cx);
         if launch_at_login_changed {
             self.reconcile_launch_at_login(cx);

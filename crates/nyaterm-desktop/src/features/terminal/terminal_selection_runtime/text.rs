@@ -75,7 +75,16 @@ impl NyaTermApp {
         if self.terminal.selection.text.key.as_ref() == Some(&key) {
             return;
         }
-        self.terminal.selection.text.invalidate_preserving_copy();
+        if matches!(
+            self.terminal.selection.text.status,
+            TerminalSelectionTextStatus::ResolvingLine
+        ) {
+            // Resolved bounds complete the same logical request. Keep menu tokens
+            // captured while resolving valid until the user changes the selection.
+            self.terminal.selection.text.status = TerminalSelectionTextStatus::Unrequested;
+        } else {
+            self.terminal.selection.text.invalidate_preserving_copy();
+        }
         // Small selections keep the snapshot fast path. Large ranges are read only
         // on the frame worker; never rebuild the entire UI-side history here.
         let immediate = self.selected_terminal_text();
@@ -252,14 +261,14 @@ impl NyaTermApp {
             self.copy_terminal_selection_with_feedback(true, cx);
             if !matches!(
                 self.terminal.selection.text.status,
-                TerminalSelectionTextStatus::Pending
+                TerminalSelectionTextStatus::ResolvingLine | TerminalSelectionTextStatus::Pending
             ) {
                 self.terminal.selection.text.deferred_copy_completed = true;
             }
         }
     }
 
-    fn copy_terminal_selection_with_feedback(
+    pub(super) fn copy_terminal_selection_with_feedback(
         &mut self,
         feedback: bool,
         cx: &mut Context<Self>,
@@ -292,7 +301,7 @@ impl NyaTermApp {
                 }
                 cx.notify();
             }
-            TerminalSelectionTextStatus::Pending => {
+            TerminalSelectionTextStatus::ResolvingLine | TerminalSelectionTextStatus::Pending => {
                 let pending = &mut self.terminal.selection.text.pending_copy;
                 *pending = Some(pending.unwrap_or(false) || feedback);
             }

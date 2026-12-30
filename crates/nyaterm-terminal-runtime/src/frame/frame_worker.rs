@@ -1,8 +1,8 @@
 //! Terminal frame processing and ordered recording coordination.
 
 use super::frame_commands::{
-    TerminalFrameCommand, TerminalFrameCommandReceiver, TerminalSelectionTextRequest,
-    TerminalSelectionTextResult,
+    TerminalFrameCommand, TerminalFrameCommandReceiver, TerminalLineSelectionResult,
+    TerminalSelectionTextRequest, TerminalSelectionTextResult,
 };
 use super::frame_events::{
     TerminalFrameEvent, TerminalFrameEventQueue, TerminalFrameOutputEvent,
@@ -1383,6 +1383,36 @@ pub(super) fn run_terminal_frame_processor(
                         let event = session.search_event(session_id, purpose, key);
                         push_event(&event_queue, TerminalFrameEvent::Search(event));
                     }
+                }
+            }
+            TerminalFrameCommand::RequestLogicalLineSelection {
+                session_id,
+                absolute_row,
+                history,
+                response_tx,
+            } => {
+                if !response_tx.is_canceled() {
+                    let result = sessions
+                        .get(&session_id)
+                        .ok_or(TerminalSelectionTextError::MissingSession)
+                        .and_then(|session| {
+                            let current = session.screen.history_state();
+                            let change = current
+                                .changes_since(history)
+                                .ok_or(TerminalSelectionTextError::StaleHistory)?;
+                            let row = absolute_row
+                                .checked_sub(change.evicted)
+                                .ok_or(TerminalSelectionTextError::InvalidRange)?;
+                            let selection = session
+                                .screen
+                                .logical_line_selection_at(row)
+                                .map_err(|_| TerminalSelectionTextError::InvalidRange)?;
+                            Ok(TerminalLineSelectionResult {
+                                selection,
+                                history: current,
+                            })
+                        });
+                    let _ = response_tx.send(result);
                 }
             }
             TerminalFrameCommand::RequestSelectionText {

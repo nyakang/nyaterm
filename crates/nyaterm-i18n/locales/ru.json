@@ -4727,6 +4727,8 @@
     "driveRefreshTokenRequired": "Укажите токен обновления OAuth.",
     "duplicateSessionCommandDelay": "Задержка команды в копии сеанса (мс)",
     "duplicateSessionCommandDelayDesc": "Задержка по умолчанию перед запуском команды в копии сеанса. Её можно изменить в окне команды.",
+    "pageScrollOverlapLines": "Перекрытие прокрутки на экран (строки)",
+    "pageScrollOverlapLinesDesc": "Сколько строк остаётся между соседними экранами, когда системная настройка колеса прокручивает один экран за раз. 0 — ровно один экран.",
     "duplicateStrategy": "При совпадении имён файлов",
     "duplicateStrategyDesc": "Что делать, если целевой файл уже существует.",
     "durationLabel": "Длительность",
