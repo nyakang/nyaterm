@@ -313,7 +313,7 @@ jobs:
       release_type: release
       artifact_prefix: NyaTerm
       macos_x64_runner: ${{ inputs.macos_x64_runner || 'arm64-cross' }}
-      cargo_timings: ${{ inputs.cargo_timings }}
+      cargo_timings: ${{ inputs.cargo_timings == true }}
       self_hosted_linux: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.self_hosted_linux)) }}
 
   focal:
