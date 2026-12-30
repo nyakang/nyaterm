@@ -358,14 +358,6 @@ codegen-units = 1
 opt-level = 3
 codegen-units = 1
 
-# Work around the Rust 1.99.1 / LLVM SIGBUS in clearKillsForDef on macOS x64
-# while optimizing rust-i18n's large generated catalog initializer at level 3.
-# Revalidate on macOS x64 before removing this override (Actions job 134067038748).
-[profile.release.package.nyaterm-i18n]
-opt-level = 1
-# Bound LLVM parallelism for the generated catalog on memory-limited runners.
-codegen-units = 1
-
 [patch.crates-io]
 ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "e8200634e49c752421621584cc0ade154e063a03" }
 suppaftp = { git = "https://github.com/nyakang/suppaftp", rev = "8d8ea39d79579b80111f2050aff17dcbce02b303" }
