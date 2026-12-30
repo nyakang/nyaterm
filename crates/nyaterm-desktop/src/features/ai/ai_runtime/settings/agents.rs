@@ -100,7 +100,7 @@ impl NyaTermApp {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(rust_i18n::t!("ai.acp.chooseExecutable").into()),
+            prompt: Some(nyaterm_i18n::t!("ai.acp.chooseExecutable").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = picker.await else {
@@ -117,8 +117,9 @@ impl NyaTermApp {
                     return;
                 }
                 let Some(path) = path.to_str() else {
-                    app.ai
-                        .set_agent_management_error(rust_i18n::t!("ai.acp.invalidProfile").into());
+                    app.ai.set_agent_management_error(
+                        nyaterm_i18n::t!("ai.acp.invalidProfile").into(),
+                    );
                     app.request_settings_panel_refresh(cx);
                     return;
                 };
@@ -244,7 +245,7 @@ impl NyaTermApp {
                 self.notify_operation(
                     "copy-mcp-config",
                     nyaterm_ui::notification::NyaNotificationKind::Error,
-                    rust_i18n::t!("common.copyFailed").to_string(),
+                    nyaterm_i18n::t!("common.copyFailed").to_string(),
                     cx,
                 );
             }

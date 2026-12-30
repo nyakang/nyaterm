@@ -32,6 +32,7 @@ use std::time::Duration;
 use gpui::{AnyElement, Context};
 use nyaterm_core::models::networktools::NetworkToolsSettings;
 use nyaterm_core::models::port_scan::PortScanSettings;
+use nyaterm_i18n::t;
 use nyaterm_store::StoreDomain;
 use nyaterm_transport::host_scan::HostScanConfig;
 use nyaterm_transport::networktools::{
@@ -40,7 +41,6 @@ use nyaterm_transport::networktools::{
 use nyaterm_transport::ping::PingSweepConfig;
 use nyaterm_ui::NyaWindowHandle;
 use nyaterm_ui::notification::NyaNotificationKind;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::networktools::common::ids;
@@ -770,8 +770,8 @@ pub(in crate::features) fn ping_link_targets(target: &str) -> Option<Vec<String>
 
 #[cfg(test)]
 mod descriptor_tests {
+    use nyaterm_i18n::t;
     use nyaterm_transport::networktools::NetworkToolKind;
-    use rust_i18n::t;
 
     #[test]
     fn every_service_descriptor_resolves_in_the_catalog() {

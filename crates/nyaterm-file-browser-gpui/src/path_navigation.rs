@@ -1,7 +1,7 @@
 use nyaterm_files::file_browser::{FileBrowserBackendKind, file_browser_name, file_browser_parent};
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry};
+use nyaterm_i18n::t;
 use nyaterm_ui::file_navigation::Breadcrumb;
-use rust_i18n::t;
 pub fn breadcrumbs(
     kind: FileBrowserBackendKind,
     path: &RemoteFilePath,
@@ -49,6 +49,13 @@ pub fn breadcrumbs(
 }
 
 pub fn child_paths(entries: &[SftpFileEntry], hidden: bool) -> Vec<(String, RemoteFilePath)> {
+    child_directories(entries, hidden)
+        .into_iter()
+        .map(|entry| (entry.name.clone(), entry.remote_path()))
+        .collect()
+}
+
+pub(crate) fn child_directories(entries: &[SftpFileEntry], hidden: bool) -> Vec<&SftpFileEntry> {
     let mut entries = entries
         .iter()
         .filter(|entry| {
@@ -63,11 +70,7 @@ pub fn child_paths(entries: &[SftpFileEntry], hidden: bool) -> Vec<(String, Remo
             .then_with(|| a.name.cmp(&b.name))
     });
     entries
-        .into_iter()
-        .map(|entry| (entry.name.clone(), entry.remote_path()))
-        .collect()
 }
-
 #[cfg(test)]
 mod tests {
     use super::breadcrumbs;

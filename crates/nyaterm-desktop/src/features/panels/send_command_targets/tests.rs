@@ -71,7 +71,7 @@ fn same_names_follow_both_layout_levels_and_actual_tab_order_without_retargeting
         assert!(
             resolution.rows[0]
                 .location
-                .contains(&rust_i18n::t!("serialSend.targets.tab", number = 1).to_string())
+                .contains(&nyaterm_i18n::t!("serialSend.targets.tab", number = 1).to_string())
         );
         let old_location = resolution.rows[3].location.clone();
         assert_eq!(resolution.ids(), ["d"]);
@@ -103,7 +103,10 @@ fn same_names_follow_both_layout_levels_and_actual_tab_order_without_retargeting
         assert_eq!(resolution.unavailable(), 1);
         let closed = resolution.rows.iter().find(|row| row.id == "d").unwrap();
         assert!(closed.closed && closed.selected);
-        assert_ne!(closed.name, rust_i18n::t!("serialSend.targetUnavailable"));
+        assert_ne!(
+            closed.name,
+            nyaterm_i18n::t!("serialSend.targetUnavailable")
+        );
         app.send_command
             .toggle_target_session("d".into(), SessionKind::LocalPty);
         assert_eq!(app.resolve_send_command_targets().unavailable(), 0);

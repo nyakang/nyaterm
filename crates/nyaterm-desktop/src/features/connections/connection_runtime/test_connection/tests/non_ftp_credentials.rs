@@ -55,7 +55,7 @@ fn non_ftp_test_connection_rejects_missing_credentials_and_loads_locked_records(
         connection_credentials_from_draft(&connection, "connection-user", &context)
     };
 
-    let missing = rust_i18n::t!("passwordManager.missingAccount").to_string();
+    let missing = nyaterm_i18n::t!("passwordManager.missingAccount").to_string();
     for auth in [
         json!({"mode": "password", "password_source": "account"}),
         json!({"mode": "password", "password_source": "account", "password": "stale"}),
@@ -64,7 +64,7 @@ fn non_ftp_test_connection_rejects_missing_credentials_and_loads_locked_records(
         assert_eq!(call(auth).unwrap_err(), missing);
     }
 
-    let locked = rust_i18n::t!("passwordManager.lockedConnectionPassword").to_string();
+    let locked = nyaterm_i18n::t!("passwordManager.lockedConnectionPassword").to_string();
     for password_id in ["missing-vault".to_string(), empty.clone()] {
         assert_eq!(
             call(json!({
@@ -93,7 +93,7 @@ fn non_ftp_test_connection_rejects_missing_credentials_and_loads_locked_records(
             "account_id": empty,
         }))
         .unwrap_err(),
-        rust_i18n::t!("passwordManager.emptyOrLockedPassword").to_string()
+        nyaterm_i18n::t!("passwordManager.emptyOrLockedPassword").to_string()
     );
 
     // A locked inline value is never sent as plaintext; its record is loaded.

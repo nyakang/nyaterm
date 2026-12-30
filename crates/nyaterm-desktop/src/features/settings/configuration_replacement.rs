@@ -1,6 +1,6 @@
 use gpui::{AsyncApp, Context, WeakEntity};
+use nyaterm_i18n::t;
 use nyaterm_store::LoadBootstrap;
-use rust_i18n::t;
 
 use crate::app_shell::DesktopController;
 use crate::app_shell::configuration_replacement::{
@@ -310,7 +310,7 @@ mod tests {
             app.apply_cloud_sync_v3_preview(cx);
             assert_eq!(
                 app.cloud_sync.status(),
-                rust_i18n::t!("settings.configurationSessionInAnotherWindow")
+                nyaterm_i18n::t!("settings.configurationSessionInAnotherWindow")
             );
         });
         first.update(&mut cx, |app, _| {

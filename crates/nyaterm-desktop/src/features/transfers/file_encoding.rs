@@ -4,8 +4,8 @@ use gpui::{Context, Entity, Window};
 use nyaterm_core::file_encoding::{
     FileEncoding, FileEncodingError, FileReadEncoding, FileTextFormat,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
-use rust_i18n::t;
 
 pub(in crate::features) fn encoding_error_message(error: &anyhow::Error) -> String {
     let Some(error) = error.downcast_ref::<FileEncodingError>() else {

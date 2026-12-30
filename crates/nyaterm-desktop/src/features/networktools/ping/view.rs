@@ -9,6 +9,7 @@ use gpui::{
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Subscription,
     Window, div, px, rgb, rgba,
 };
+use nyaterm_i18n::t;
 use nyaterm_transport::ping::{PingSweepConfig, TargetParseError, parse_targets};
 use nyaterm_ui::child_window::shell::ChildWindowSpec;
 use nyaterm_ui::{
@@ -16,7 +17,6 @@ use nyaterm_ui::{
     NyaMenuItem, NyaNumberInput, NyaNumberInputOptions, NyaNumberInputState, NyaSwitch,
     activate_child_window, nya_root,
 };
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::networktools::common::target_error_message;

@@ -1,5 +1,5 @@
 use nyaterm_core::CloudSyncHistoryEntry;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use time::{OffsetDateTime, UtcOffset};
 
 pub(in crate::features) fn cloud_sync_history_trigger(trigger: &str) -> String {
@@ -122,21 +122,21 @@ mod tests {
             "manual_provider_push",
             None,
             None,
-            rust_i18n::t!("settings.syncUpToDate", locale = "en").to_string(),
+            nyaterm_i18n::t!("settings.syncUpToDate", locale = "en").to_string(),
         );
         assert_eq!(
             cloud_sync_history_summary(&entry),
-            rust_i18n::t!("settings.syncUpToDate")
+            nyaterm_i18n::t!("settings.syncUpToDate")
         );
         entry.message = "unknown technical result".to_string();
         assert_eq!(
             cloud_sync_history_summary(&entry),
-            rust_i18n::t!("settings.syncHistory.completed")
+            nyaterm_i18n::t!("settings.syncHistory.completed")
         );
         entry.status = "conflict".to_string();
         assert_eq!(
             cloud_sync_history_summary(&entry),
-            rust_i18n::t!("settings.syncHistory.conflict")
+            nyaterm_i18n::t!("settings.syncHistory.conflict")
         );
     }
 
@@ -154,7 +154,7 @@ mod tests {
         assert_eq!(formatter.clock(timestamp), "23:50");
         assert_eq!(
             formatter.day(timestamp),
-            rust_i18n::t!("settings.syncHistory.yesterday")
+            nyaterm_i18n::t!("settings.syncHistory.yesterday")
         );
         assert_eq!(formatter.full(timestamp), "2025-12-31 23:50:00");
         let earlier = (now - time::Duration::days(2)).unix_timestamp_nanos() / 1_000_000;

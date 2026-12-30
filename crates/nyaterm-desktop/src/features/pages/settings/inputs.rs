@@ -16,7 +16,7 @@
 //! honoured on the frame that created the input. Building at tab activation keeps that
 //! exactly, because activation is the moment that first frame used to be.
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::Context;
 use nyaterm_ui::NyaNumberInputOptions;
@@ -1599,7 +1599,7 @@ mod tests {
             assert!(
                 nyaterm_i18n::available_locales().iter().any(|locale| {
                     app.cloud_sync.status()
-                        == rust_i18n::t!("settings.syncSettingsEdited", locale = locale.as_ref())
+                        == nyaterm_i18n::t!("settings.syncSettingsEdited", locale = locale.as_ref())
                 }),
                 "the event handler must set the edited status"
             );

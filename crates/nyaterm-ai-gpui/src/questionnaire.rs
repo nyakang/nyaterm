@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use gpui::{App, Entity, FontWeight, IntoElement, SharedString, Window, div, prelude::*, rgb};
+use nyaterm_i18n::t;
 use nyaterm_ui::questionnaire::{NyaQuestionnaire, NyaQuestionnaireLabels, NyaQuestionnaireState};
 use nyaterm_ui::{NyaButton, NyaButtonVariant, ThemePalette};
-use rust_i18n::t;
 
 pub type CancelQuestionnaireHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 

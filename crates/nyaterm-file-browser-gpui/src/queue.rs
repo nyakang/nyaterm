@@ -12,7 +12,7 @@ mod row;
 mod tests;
 
 use self::row::queue_row;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::rc::Rc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileManagerQueueFilter {

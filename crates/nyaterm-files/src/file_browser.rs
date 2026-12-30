@@ -1172,7 +1172,7 @@ pub fn file_browser_identity(kind: FileBrowserBackendKind, path: &str) -> String
 
 // Host/share names use Windows semantics, but the guest path belongs to Linux.
 // Canonicalize both WSL aliases and the verbatim form returned by canonicalize.
-fn wsl_unc_identity(path: &str) -> Option<String> {
+pub(crate) fn wsl_unc_identity(path: &str) -> Option<String> {
     let unc = if path
         .get(..8)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case(r"\\?\UNC\"))

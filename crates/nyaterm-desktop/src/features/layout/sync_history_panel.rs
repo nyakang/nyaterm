@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
 use nyaterm_core::{CloudConflictKind, truncate_preview};
@@ -667,7 +667,7 @@ mod tests {
             assert!(state.settings.has_settings_draft());
             assert_eq!(
                 state.cloud_sync.status(),
-                rust_i18n::t!("settings.syncMasterPasswordRequired")
+                nyaterm_i18n::t!("settings.syncMasterPasswordRequired")
             );
             assert!(!state.cloud_sync.job_running());
         });

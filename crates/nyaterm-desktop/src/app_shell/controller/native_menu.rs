@@ -2,8 +2,8 @@
 use gpui::{App, Context, Menu, MenuItem, OsAction, SystemMenuType};
 use nyaterm_core::WorkspaceId;
 use nyaterm_core::app_identity::AppFlavor;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaCopy, NyaCut, NyaPaste, NyaRedo, NyaSelectAll, NyaUndo};
-use rust_i18n::t;
 
 #[cfg(target_os = "macos")]
 use crate::app_shell::NativeNewWindow;

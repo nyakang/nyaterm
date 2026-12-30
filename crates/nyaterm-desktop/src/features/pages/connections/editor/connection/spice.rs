@@ -1,7 +1,7 @@
 use gpui::prelude::{FluentBuilder, InteractiveElement, ParentElement, Styled};
 use gpui::{Context, Div, IntoElement, SharedString, div, px, rgb, rgba};
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaInputShell;
-use rust_i18n::t;
 
 use super::super::super::list::{
     ConnectionEditorRenderContext, connection_editor_select, editor_field, editor_row_list,

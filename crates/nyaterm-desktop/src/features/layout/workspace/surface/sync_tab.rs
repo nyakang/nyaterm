@@ -1,8 +1,8 @@
 use gpui::{
     AnyElement, Context, IntoElement, MouseButton, SharedString, div, prelude::*, px, rgb, svg,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaContextMenu, NyaIconButton, NyaMenuItem};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::sync_input::tab_state::{TabSyncPane, TabSyncState};
@@ -432,7 +432,7 @@ mod tests {
     use crate::models::{WorkspacePaneNode, WorkspaceSplitDirection};
     use crate::test_support::{TestAppCleanup, TestConfigDir};
     use gpui::{AppContext as _, Context, TestAppContext};
-    use rust_i18n::t;
+    use nyaterm_i18n::t;
 
     fn with_split_app(test: impl FnOnce(&mut NyaTermApp, &mut Context<NyaTermApp>)) {
         let root = TestConfigDir::new("nyaterm-sync-tab-menu");

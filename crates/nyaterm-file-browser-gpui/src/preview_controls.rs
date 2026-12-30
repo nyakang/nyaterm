@@ -1,9 +1,9 @@
 //! Preview chrome consumes display metadata and sends actions to the workspace owner.
 use gpui::{App, IntoElement, SharedString, Window, div, prelude::*, px, rgb, svg};
 use nyaterm_core::file_encoding::{FileEncoding, FileReadEncoding, FileTextFormat};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
 use nyaterm_ui::{NyaScrollable as _, NyaTooltip, ThemePalette};
-use rust_i18n::t;
 use std::rc::Rc;
 
 #[derive(Clone)]

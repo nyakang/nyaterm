@@ -1,11 +1,11 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::{borrow::Cow, cell::RefCell, rc::Rc};
 
 use gpui::{
     Anchor, AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent,
-    MouseButton, Point, Render, SharedString, Window, anchored, deferred, div, point, prelude::*,
-    px, rgb, rgba, svg, uniform_list,
+    MouseButton, SharedString, Window, anchored, deferred, div, point, prelude::*, px, rgb, svg,
+    uniform_list,
 };
 
 use super::super::{filtered_quick_commands, quick_command_category_options};
@@ -14,9 +14,7 @@ use crate::features::{
 };
 use crate::models::{QuickCommandSortMode, QuickCommandViewMode};
 use crate::widgets::small_button;
-use nyaterm_ui::{
-    NyaContextMenu, NyaDropdownMenu, NyaIconButton, NyaMenuItem, NyaScrollable, NyaSearchInput,
-};
+use nyaterm_ui::{NyaContextMenu, NyaIconButton, NyaScrollable, NyaSearchInput};
 
 mod command_bar;
 mod rows;
@@ -26,84 +24,14 @@ mod sidebar_tree;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum QuickCommandDragKind {
-    Command,
-    Category,
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct QuickCommandDragPayload {
-    pub kind: QuickCommandDragKind,
-    pub id: String,
-    pub label: String,
-}
-
-pub(super) struct QuickCommandDragPreview {
-    pub payload: QuickCommandDragPayload,
-    pub position: Point<gpui::Pixels>,
-}
-
-impl Render for QuickCommandDragPreview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let icon = match self.payload.kind {
-            QuickCommandDragKind::Command => "icons/conn/terminal.svg",
-            QuickCommandDragKind::Category => "icons/conn/folder.svg",
-        };
-        div()
-            .absolute()
-            .left(self.position.x - px(88.))
-            .top(self.position.y - px(16.))
-            .w(px(196.))
-            .h(px(34.))
-            .px_3()
-            .flex()
-            .items_center()
-            .gap_2()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(0x388bfd))
-            .bg(rgba(0x0d1117ee))
-            .shadow_lg()
-            .child(svg().size(px(13.)).path(icon).text_color(rgb(0x58a6ff)))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .text_xs()
-                    .font_weight(FontWeight(600.))
-                    .text_color(rgb(0xe5edf7))
-                    .overflow_hidden()
-                    .child(nyaterm_core::truncate_preview(&self.payload.label, 24)),
-            )
-    }
-}
+use nyaterm_commands_gpui::drag::{
+    QuickCommandDragKind, QuickCommandDragPayload, QuickCommandDragPreview,
+};
 
 #[derive(Clone, Copy)]
 struct QuickCommandToolbarContext {
     palette: crate::theme::ThemePalette,
     popover_bg: gpui::Rgba,
-}
-
-struct QuickCommandSortMenuConfig {
-    current: QuickCommandSortMode,
-    sort_label: Cow<'static, str>,
-    created_label: Cow<'static, str>,
-    name_label: Cow<'static, str>,
-    usage_label: Cow<'static, str>,
-    custom_label: Cow<'static, str>,
-}
-
-struct QuickCommandViewMenuConfig {
-    id: &'static str,
-    current: QuickCommandViewMode,
-    icon_path: &'static str,
-    view_label: Cow<'static, str>,
-    list_label: Cow<'static, str>,
-    compact_label: Cow<'static, str>,
-    tile_label: Cow<'static, str>,
-    command_bar_label: Cow<'static, str>,
-    sidebar_label: Cow<'static, str>,
 }
 
 struct QuickCommandAiPopoverConfig {
@@ -189,7 +117,6 @@ impl NyaTermApp {
                 }))
                 .into_any_element()
         });
-        let view_icon = self.commands.quick_view_mode().icon_path();
 
         let category_sidebar = self.quick_command_category_sidebar(categories, palette, cx);
         let view_mode = self.commands.quick_view_mode();
@@ -391,29 +318,14 @@ impl NyaTermApp {
                             ),
                     )
                     .child(quick_command_toolbar_divider(palette))
-                    .child(quick_command_sort_menu_button(
-                        QuickCommandSortMenuConfig {
-                            current: self.commands.quick_sort_mode(),
-                            sort_label: t!("quickCommands.sort"),
-                            created_label: t!("quickCommands.sortByCreated"),
-                            name_label: t!("quickCommands.sortByName"),
-                            usage_label: t!("quickCommands.sortByUseCount"),
-                            custom_label: t!("quickCommands.sortCustom"),
-                        },
+                    .child(quick_command_sort_menu_button_with_id(
+                        "quick-command-sort",
+                        self.commands.quick_sort_mode(),
                         cx,
                     ))
-                    .child(quick_command_view_menu_button(
-                        QuickCommandViewMenuConfig {
-                            id: "quick-command-view",
-                            current: self.commands.quick_view_mode(),
-                            icon_path: view_icon,
-                            view_label: t!("quickCommands.viewMode"),
-                            list_label: t!("quickCommands.listMode"),
-                            compact_label: t!("quickCommands.compactListMode"),
-                            tile_label: t!("quickCommands.tileMode"),
-                            command_bar_label: t!("quickCommands.commandBarMode"),
-                            sidebar_label: t!("quickCommands.sidebarMode"),
-                        },
+                    .child(quick_command_view_menu_button_with_id(
+                        "quick-command-view",
+                        self.commands.quick_view_mode(),
                         cx,
                     ))
                     .child(quick_command_toolbar_divider(palette))
@@ -568,205 +480,25 @@ pub(super) fn quick_command_sort_menu_button_with_id(
     current: QuickCommandSortMode,
     cx: &mut Context<NyaTermApp>,
 ) -> impl IntoElement {
-    let sort_label = t!("quickCommands.sort");
-    let created_label = t!("quickCommands.sortByCreated");
-    let name_label = t!("quickCommands.sortByName");
-    let usage_label = t!("quickCommands.sortByUseCount");
-    let custom_label = t!("quickCommands.sortCustom");
-    NyaDropdownMenu::new(id)
-        .icon("icons/conn/sort.svg")
-        .icon_size(px(14.))
-        .selected(current != QuickCommandSortMode::Created)
-        .tooltip(format!(
-            "{} · {}",
-            sort_label,
-            quick_command_sort_mode_label(
-                current,
-                created_label.clone(),
-                name_label.clone(),
-                usage_label.clone(),
-                custom_label.clone(),
-            )
-        ))
-        .min_width(px(154.))
-        .items([
-            NyaMenuItem::action(created_label)
-                .checked(current == QuickCommandSortMode::Created)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_quick_command_sort_mode(QuickCommandSortMode::Created, cx);
-                })),
-            NyaMenuItem::action(name_label)
-                .checked(current == QuickCommandSortMode::Name)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_quick_command_sort_mode(QuickCommandSortMode::Name, cx);
-                })),
-            NyaMenuItem::action(usage_label)
-                .checked(current == QuickCommandSortMode::Usage)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_quick_command_sort_mode(QuickCommandSortMode::Usage, cx);
-                })),
-            NyaMenuItem::action(custom_label)
-                .checked(current == QuickCommandSortMode::Custom)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_quick_command_sort_mode(QuickCommandSortMode::Custom, cx);
-                })),
-        ])
+    let app = cx.weak_entity();
+    nyaterm_commands_gpui::menus::sort_menu(id, current, move |mode, _, cx| {
+        app.update(cx, |app, cx| app.set_quick_command_sort_mode(mode, cx))
+            .ok();
+    })
 }
-
-fn quick_command_sort_menu_button(
-    config: QuickCommandSortMenuConfig,
-    cx: &mut Context<NyaTermApp>,
-) -> impl IntoElement {
-    let QuickCommandSortMenuConfig {
-        current,
-        sort_label,
-        created_label,
-        name_label,
-        usage_label,
-        custom_label,
-    } = config;
-    NyaDropdownMenu::new("quick-command-sort")
-        .icon("icons/conn/sort.svg")
-        .icon_size(px(14.))
-        .selected(current != QuickCommandSortMode::Created)
-        .tooltip(format!(
-            "{} · {}",
-            sort_label,
-            quick_command_sort_mode_label(
-                current,
-                created_label.clone(),
-                name_label.clone(),
-                usage_label.clone(),
-                custom_label.clone(),
-            )
-        ))
-        .min_width(px(154.))
-        .items([
-            NyaMenuItem::action(created_label)
-                .checked(current == QuickCommandSortMode::Created)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_quick_command_sort_mode(QuickCommandSortMode::Created, cx);
-                })),
-            NyaMenuItem::action(name_label)
-                .checked(current == QuickCommandSortMode::Name)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_quick_command_sort_mode(QuickCommandSortMode::Name, cx);
-                })),
-            NyaMenuItem::action(usage_label)
-                .checked(current == QuickCommandSortMode::Usage)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_quick_command_sort_mode(QuickCommandSortMode::Usage, cx);
-                })),
-            NyaMenuItem::action(custom_label)
-                .checked(current == QuickCommandSortMode::Custom)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_quick_command_sort_mode(QuickCommandSortMode::Custom, cx);
-                })),
-        ])
-}
-
 pub(super) fn quick_command_view_menu_button_with_id(
     id: &'static str,
     current: QuickCommandViewMode,
     cx: &mut Context<NyaTermApp>,
 ) -> impl IntoElement {
-    quick_command_view_menu_button(
-        QuickCommandViewMenuConfig {
-            id,
-            current,
-            icon_path: current.icon_path(),
-            view_label: t!("quickCommands.viewMode"),
-            list_label: t!("quickCommands.listMode"),
-            compact_label: t!("quickCommands.compactListMode"),
-            tile_label: t!("quickCommands.tileMode"),
-            command_bar_label: t!("quickCommands.commandBarMode"),
-            sidebar_label: t!("quickCommands.sidebarMode"),
-        },
-        cx,
-    )
+    let app = cx.weak_entity();
+    nyaterm_commands_gpui::menus::view_menu(id, current, move |mode, window, cx| {
+        app.update(cx, |app, cx| {
+            app.set_quick_command_view_mode_in_window(mode, window, cx)
+        })
+        .ok();
+    })
 }
-
-fn quick_command_view_menu_button(
-    config: QuickCommandViewMenuConfig,
-    cx: &mut Context<NyaTermApp>,
-) -> impl IntoElement {
-    let QuickCommandViewMenuConfig {
-        id,
-        current,
-        icon_path,
-        view_label,
-        list_label,
-        compact_label,
-        tile_label,
-        command_bar_label,
-        sidebar_label,
-    } = config;
-    NyaDropdownMenu::new(id)
-        .icon(icon_path)
-        .icon_size(px(14.))
-        .tooltip(format!(
-            "{} · {}",
-            view_label,
-            quick_command_view_mode_label(
-                current,
-                list_label.clone(),
-                compact_label.clone(),
-                tile_label.clone(),
-                command_bar_label.clone(),
-                sidebar_label.clone(),
-            )
-        ))
-        .min_width(px(154.))
-        .items([
-            NyaMenuItem::action(list_label)
-                .checked(current == QuickCommandViewMode::List)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.set_quick_command_view_mode_in_window(
-                        QuickCommandViewMode::List,
-                        window,
-                        cx,
-                    );
-                })),
-            NyaMenuItem::action(compact_label)
-                .checked(current == QuickCommandViewMode::Compact)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.set_quick_command_view_mode_in_window(
-                        QuickCommandViewMode::Compact,
-                        window,
-                        cx,
-                    );
-                })),
-            NyaMenuItem::action(tile_label)
-                .checked(current == QuickCommandViewMode::Tile)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.set_quick_command_view_mode_in_window(
-                        QuickCommandViewMode::Tile,
-                        window,
-                        cx,
-                    );
-                })),
-            NyaMenuItem::separator(),
-            NyaMenuItem::action(command_bar_label)
-                .checked(current == QuickCommandViewMode::CommandBar)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.set_quick_command_view_mode_in_window(
-                        QuickCommandViewMode::CommandBar,
-                        window,
-                        cx,
-                    );
-                })),
-            NyaMenuItem::action(sidebar_label)
-                .checked(current == QuickCommandViewMode::Sidebar)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.set_quick_command_view_mode_in_window(
-                        QuickCommandViewMode::Sidebar,
-                        window,
-                        cx,
-                    );
-                })),
-        ])
-}
-
 fn quick_command_ai_popover_button(
     context: QuickCommandToolbarContext,
     config: QuickCommandAiPopoverConfig,
@@ -928,36 +660,4 @@ pub(super) fn quick_command_toolbar_divider(
         .w(px(1.))
         .flex_none()
         .bg(rgb(palette.border))
-}
-
-fn quick_command_view_mode_label(
-    mode: QuickCommandViewMode,
-    list_label: Cow<'static, str>,
-    compact_label: Cow<'static, str>,
-    tile_label: Cow<'static, str>,
-    command_bar_label: Cow<'static, str>,
-    sidebar_label: Cow<'static, str>,
-) -> Cow<'static, str> {
-    match mode {
-        QuickCommandViewMode::List => list_label,
-        QuickCommandViewMode::Compact => compact_label,
-        QuickCommandViewMode::Tile => tile_label,
-        QuickCommandViewMode::CommandBar => command_bar_label,
-        QuickCommandViewMode::Sidebar => sidebar_label,
-    }
-}
-
-fn quick_command_sort_mode_label(
-    mode: QuickCommandSortMode,
-    created_label: Cow<'static, str>,
-    name_label: Cow<'static, str>,
-    usage_label: Cow<'static, str>,
-    custom_label: Cow<'static, str>,
-) -> Cow<'static, str> {
-    match mode {
-        QuickCommandSortMode::Created => created_label,
-        QuickCommandSortMode::Name => name_label,
-        QuickCommandSortMode::Usage => usage_label,
-        QuickCommandSortMode::Custom => custom_label,
-    }
 }

@@ -1,7 +1,7 @@
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_core::terminal_macro::runner::PauseReason;
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaButtonVariant;
-use rust_i18n::t;
 
 use super::button;
 use crate::features::NyaTermApp;

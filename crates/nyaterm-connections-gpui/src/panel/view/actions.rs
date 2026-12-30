@@ -6,7 +6,7 @@ use gpui::{
     prelude::{InteractiveElement, ParentElement, Styled},
     px, rgb,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::forms::icon_action_button;
 use crate::panel::{ConnectionPanel, actions::ConnectionPanelAction as A};

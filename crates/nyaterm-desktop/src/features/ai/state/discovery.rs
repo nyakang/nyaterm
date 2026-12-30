@@ -4,7 +4,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 #[cfg(test)]
 use futures::channel::mpsc::UnboundedSender;
 #[cfg(test)]
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 /// Model discovery job and the model picker it feeds.
 pub(super) struct AiDiscoveryState {

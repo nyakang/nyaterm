@@ -3,10 +3,10 @@ use std::sync::Arc;
 use gpui::{Context, Window};
 use nyaterm_core::SecretString;
 use nyaterm_core::models::ssh_runtime_auth::SshCredentialSaveIntent;
+use nyaterm_i18n::t;
 use nyaterm_store::{StoreDomain, runtime_auth::PreparedCredentialSave};
 use nyaterm_transport::SshKeyAuthConfig;
 use nyaterm_transport::ssh_authentication::{SshAuthenticationMaterial, SshAuthenticationResponse};
-use rust_i18n::t;
 
 use super::state::{AuthMethod, RuntimeAuthenticationForm, SaveDestination};
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_result};

@@ -3,8 +3,8 @@ use crate::features::NyaTermApp;
 use crate::models::{TransferBrowserContextTarget, TransferPathPromptKind};
 use gpui::Context;
 use nyaterm_files::sftp::SftpFileEntry;
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaMenuItem;
-use rust_i18n::t;
 
 impl NyaTermApp {
     fn transfer_context_action_bar(
@@ -117,7 +117,11 @@ impl NyaTermApp {
         } else {
             nyaterm_files::file_browser::FileBrowserBackendKind::Remote
         };
-        for node in transfer_visible_context_menu_nodes(policy, backend) {
+        for node in transfer_visible_context_menu_nodes(
+            policy,
+            backend,
+            self.browser_supports_ordinary_transfer(),
+        ) {
             let item = match node {
                 Node::Separator => NyaMenuItem::separator(),
                 Node::Action(Action::Refresh) => NyaMenuItem::action(t!("fileExplorer.cmRefresh"))
@@ -323,7 +327,11 @@ impl NyaTermApp {
         } else {
             nyaterm_files::file_browser::FileBrowserBackendKind::Remote
         };
-        for node in transfer_visible_context_menu_nodes(policy, backend) {
+        for node in transfer_visible_context_menu_nodes(
+            policy,
+            backend,
+            self.browser_supports_ordinary_transfer(),
+        ) {
             let item = match node {
                 Node::Separator => NyaMenuItem::separator(),
                 Node::Action(

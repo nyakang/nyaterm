@@ -4,8 +4,8 @@ use crate::features::NyaTermApp;
 use crate::models::TranslationSecretDraft;
 use gpui::Context;
 use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
+use nyaterm_i18n::t;
 use nyaterm_store::StoreDomain;
-use rust_i18n::t;
 
 type QuakeChange = (
     std::rc::Rc<()>,

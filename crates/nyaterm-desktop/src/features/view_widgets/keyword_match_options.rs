@@ -6,8 +6,8 @@
 use crate::models::KeywordMatchOption;
 use crate::theme::ThemePalette;
 use gpui::{App, ClickEvent, IntoElement, SharedString, Window, div, prelude::*, px, rgb, rgba};
+use nyaterm_i18n::t;
 use nyaterm_ui::{IconName, NyaIcon, NyaTooltip};
-use rust_i18n::t;
 use std::rc::Rc;
 
 /// The handler that receives a toggled option.

@@ -34,7 +34,7 @@ mod tags;
 mod telnet;
 mod vnc;
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::collections::{HashMap, HashSet};
 

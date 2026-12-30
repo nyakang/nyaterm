@@ -18,7 +18,7 @@ impl FileManagerPaneInputs {
             }),
             search: cx.new(|cx| {
                 NyaInputState::new(cx, "")
-                    .placeholder(rust_i18n::t!("fileExplorer.searchPlaceholder"))
+                    .placeholder(nyaterm_i18n::t!("fileExplorer.searchPlaceholder"))
             }),
         }
     }

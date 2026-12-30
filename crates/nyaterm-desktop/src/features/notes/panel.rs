@@ -8,11 +8,11 @@ use gpui::{
 };
 
 use nyaterm_core::NoteNodeKind;
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaContextMenu, NyaDropdownMenu, NyaInputEvent, NyaInputState,
     NyaMenuItem, NyaScrollable as _, NyaSearchInput,
 };
-use rust_i18n::t;
 
 use crate::features::{NyaTermApp, view_widgets::mono_icon};
 
@@ -760,7 +760,7 @@ mod tests {
             let note =
                 note_context_menu_items(Some("note".into()), app_weak.clone(), panel.clone(), cx);
             assert_eq!(note.len(), 5);
-            assert_eq!(note[1].test_label(), rust_i18n::t!("notes.openWindow"));
+            assert_eq!(note[1].test_label(), nyaterm_i18n::t!("notes.openWindow"));
             assert_eq!(
                 note[0].test_presentation().1.as_deref(),
                 Some("icons/menu/external.svg")

@@ -3,9 +3,9 @@ use super::{
     resource_section_card_with_action,
 };
 use gpui::{div, prelude::*};
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::stats::RemoteStats;
 use nyaterm_ui::ThemePalette;
-use rust_i18n::t;
 
 pub(super) fn card(palette: ThemePalette, stats: &RemoteStats, show_users: bool) -> gpui::Div {
     let system_label = t!("resourceMonitor.system").to_string();

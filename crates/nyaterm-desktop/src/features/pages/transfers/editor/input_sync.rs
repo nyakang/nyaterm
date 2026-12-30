@@ -108,7 +108,7 @@ impl NyaTermApp {
             .is_some_and(|id| self.file_sudo_status(id).is_busy())
         {
             self.shell
-                .set_status(rust_i18n::t!("fileSudo.changing").to_string());
+                .set_status(nyaterm_i18n::t!("fileSudo.changing").to_string());
             cx.notify();
             return;
         }

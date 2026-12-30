@@ -9,8 +9,8 @@ use crate::models::{
 };
 use gpui::{Context, Window};
 use nyaterm_core::AiAction;
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaDialogWindowExt as _;
-use rust_i18n::t;
 use std::sync::Arc;
 
 impl NyaTermApp {

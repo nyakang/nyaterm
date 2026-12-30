@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::borrow::Cow;
 
 use std::collections::{HashMap, HashSet};
@@ -2089,10 +2089,6 @@ impl ConnectionFeatureState {
         self.network.active_tab()
     }
 
-    pub fn network_tab_is(&self, tab: NetworkTab) -> bool {
-        self.network.tab_is(tab)
-    }
-
     pub fn network_section_is_expanded(&self, section_key: &str) -> bool {
         self.network.section_is_expanded(section_key)
     }
@@ -3026,10 +3022,6 @@ fn connection_editor_number_options(field: ConnectionEditorField) -> Option<NyaN
 impl NetworkFeatureState {
     pub fn active_tab(&self) -> NetworkTab {
         self.tab
-    }
-
-    pub fn tab_is(&self, tab: NetworkTab) -> bool {
-        self.tab == tab
     }
 
     pub fn section_is_expanded(&self, section_key: &str) -> bool {

@@ -1,25 +1,26 @@
-use super::transfer_progress_ratio;
 use crate::features::formatting::format_rate;
 use crate::features::pages::transfers::panel::TransferPanel;
-use crate::features::transfers::format_file_size;
 use crate::models::{TransferJobKind, TransferJobRowSnapshot, TransferJobStatus};
 use crate::theme::ThemePalette;
 use gpui::{Context, IntoElement};
 use nyaterm_core::truncate_preview;
 use nyaterm_file_browser_gpui::transfer_view::models::{TransferDirection, TransferQueueRow};
+use nyaterm_file_browser_gpui::{queue::QueueStatus, transfer_view::progress};
+pub(in crate::features::pages::transfers) use progress::TransferJobRowLabels;
+#[cfg(test)]
+use progress::format_transfer_row_time;
 
-#[derive(Clone)]
-pub(in crate::features::pages::transfers) struct TransferJobRowLabels {
-    pub(in crate::features::pages::transfers) queued: String,
-    pub(in crate::features::pages::transfers) transferring: String,
-    pub(in crate::features::pages::transfers) paused: String,
-    pub(in crate::features::pages::transfers) cancelling: String,
-    pub(in crate::features::pages::transfers) cancelled: String,
-    pub(in crate::features::pages::transfers) completed: String,
-    pub(in crate::features::pages::transfers) failed: String,
-    pub(in crate::features::pages::transfers) unknown_size: String,
+fn queue_status(status: TransferJobStatus) -> QueueStatus {
+    match status {
+        TransferJobStatus::Queued => QueueStatus::Queued,
+        TransferJobStatus::Running => QueueStatus::Running,
+        TransferJobStatus::Paused => QueueStatus::Paused,
+        TransferJobStatus::Cancelling => QueueStatus::Cancelling,
+        TransferJobStatus::Cancelled => QueueStatus::Cancelled,
+        TransferJobStatus::Completed => QueueStatus::Completed,
+        TransferJobStatus::Failed => QueueStatus::Failed,
+    }
 }
-
 pub(in crate::features::pages::transfers) fn transfer_job_row(
     palette: ThemePalette,
     metrics: nyaterm_ui::sizing::UiMetrics,
@@ -29,15 +30,7 @@ pub(in crate::features::pages::transfers) fn transfer_job_row(
     selected_job_id: Option<String>,
     cx: &mut Context<TransferPanel>,
 ) -> impl IntoElement {
-    let status = match job.status {
-        TransferJobStatus::Queued => nyaterm_file_browser_gpui::queue::QueueStatus::Queued,
-        TransferJobStatus::Running => nyaterm_file_browser_gpui::queue::QueueStatus::Running,
-        TransferJobStatus::Paused => nyaterm_file_browser_gpui::queue::QueueStatus::Paused,
-        TransferJobStatus::Cancelling => nyaterm_file_browser_gpui::queue::QueueStatus::Cancelling,
-        TransferJobStatus::Cancelled => nyaterm_file_browser_gpui::queue::QueueStatus::Cancelled,
-        TransferJobStatus::Completed => nyaterm_file_browser_gpui::queue::QueueStatus::Completed,
-        TransferJobStatus::Failed => nyaterm_file_browser_gpui::queue::QueueStatus::Failed,
-    };
+    let status = queue_status(job.status);
     let file_name = transfer_job_file_name(&job);
     let detail = transfer_job_detail(&job, directory_progress, &labels);
     let detail = job
@@ -115,92 +108,26 @@ fn transfer_job_detail(
     directory_progress: Option<String>,
     labels: &TransferJobRowLabels,
 ) -> String {
-    let time = format_transfer_row_time(job.created_at_ms);
-    let size_detail = job.progress.as_ref().and_then(|progress| {
-        if let Some(total) = progress.total_bytes.filter(|total| *total > 0) {
-            return Some(format!(
-                "{} / {}",
-                format_file_size(Some(progress.bytes_transferred)),
-                format_file_size(Some(total))
-            ));
-        }
-        (progress.bytes_transferred > 0).then(|| {
-            format!(
-                "{} / {}",
-                format_file_size(Some(progress.bytes_transferred)),
-                labels.unknown_size
-            )
-        })
-    });
-    let completed_size = job.summary.as_ref().and_then(|summary| {
-        (summary.bytes > 0).then(|| {
-            format!(
-                "{} / {}",
-                format_file_size(Some(summary.bytes)),
-                format_file_size(Some(summary.bytes))
-            )
-        })
-    });
-    let size = if job.status == TransferJobStatus::Completed {
-        completed_size.or(size_detail)
-    } else {
-        size_detail.or(completed_size)
-    };
-    let text = match (directory_progress, size) {
-        (Some(items), Some(size)) => Some(format!("{items} · {size}")),
-        (items, size) => items.or(size),
-    }
-    .or_else(|| (job.status == TransferJobStatus::Failed).then(|| job.detail.clone()))
-    .filter(|value| !value.trim().is_empty());
-    match text {
-        Some(text) => format!("{time} · {text}"),
-        None => time,
-    }
-}
-
-fn transfer_job_progress_percent(job: &TransferJobRowSnapshot) -> Option<f32> {
-    matches!(
-        job.status,
-        TransferJobStatus::Queued | TransferJobStatus::Running | TransferJobStatus::Paused
+    progress::transfer_job_detail(
+        queue_status(job.status),
+        job.created_at_ms,
+        job.progress.as_ref(),
+        job.summary.as_ref().map(|s| s.bytes),
+        &job.detail,
+        directory_progress,
+        labels,
     )
-    .then(|| {
-        job.progress.as_ref().and_then(|progress| {
-            if matches!(job.kind, TransferJobKind::SendTo { .. }) && progress.total_bytes.is_none()
-            {
-                None
-            } else {
-                transfer_progress_ratio(progress)
-            }
-        })
-    })
-    .flatten()
 }
-
+fn transfer_job_progress_percent(job: &TransferJobRowSnapshot) -> Option<f32> {
+    progress::transfer_job_progress_percent(
+        queue_status(job.status),
+        matches!(job.kind, TransferJobKind::SendTo { .. }),
+        job.progress.as_ref(),
+    )
+}
 fn transfer_job_status_label(status: TransferJobStatus, labels: &TransferJobRowLabels) -> &str {
-    match status {
-        TransferJobStatus::Queued => &labels.queued,
-        TransferJobStatus::Running => &labels.transferring,
-        TransferJobStatus::Paused => &labels.paused,
-        TransferJobStatus::Cancelling => &labels.cancelling,
-        TransferJobStatus::Cancelled => &labels.cancelled,
-        TransferJobStatus::Completed => &labels.completed,
-        TransferJobStatus::Failed => &labels.failed,
-    }
+    progress::transfer_job_status_label(queue_status(status), labels)
 }
-
-fn format_transfer_row_time(created_at_ms: u128) -> String {
-    let timestamp = i64::try_from(created_at_ms / 1000).unwrap_or(i64::MAX);
-    let Ok(datetime) = time::OffsetDateTime::from_unix_timestamp(timestamp) else {
-        return "--:--:--".to_string();
-    };
-    let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
-    let format = time::macros::format_description!("[hour]:[minute]:[second]");
-    datetime
-        .to_offset(offset)
-        .format(&format)
-        .unwrap_or_else(|_| "--:--:--".to_string())
-}
-
 fn transfer_job_direction(kind: &TransferJobKind) -> TransferDirection {
     match kind {
         TransferJobKind::Upload { .. }
@@ -251,7 +178,7 @@ mod tests {
 
     fn labels() -> TransferJobRowLabels {
         TransferJobRowLabels {
-            queued: rust_i18n::t!("fileTransfer.queued").to_string(),
+            queued: nyaterm_i18n::t!("fileTransfer.queued").to_string(),
             transferring: "transferring-i18n".to_string(),
             paused: "paused-i18n".to_string(),
             cancelling: "cancelling-i18n".to_string(),

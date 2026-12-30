@@ -13,6 +13,7 @@ use crate::features::selects::SelectRegistry;
 use crate::features::settings::spacing::TerminalSpacing;
 use crate::features::translation::state::settings::TranslationSettingsView;
 use crate::theme::ThemePalette;
+pub(in crate::features::pages::settings) use controls::DesktopSettingsHost;
 use controls::FontSelectOptionCache;
 use gpui::AppContext as _;
 use gpui::Context;

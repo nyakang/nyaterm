@@ -1457,7 +1457,7 @@ fn history_and_auto_execution_confirmations_transition_on_the_owner() {
     assert!(state.confirm_agent_auto_execution(&target));
     assert_eq!(
         state.panel_status(),
-        rust_i18n::t!("ai.status.agentModeAuto")
+        nyaterm_i18n::t!("ai.status.agentModeAuto")
     );
 }
 
@@ -1645,7 +1645,7 @@ fn chat_start_stream_and_finish_are_reduced_by_the_owner() {
     assert!(state.apply_chat_delta(job_id, &text_delta, reasoning_delta.as_deref()));
     assert_eq!(
         state.chat_response_preview(),
-        format!("{}working", rust_i18n::t!("ai.status.runningAgentStep"))
+        format!("{}working", nyaterm_i18n::t!("ai.status.runningAgentStep"))
     );
     assert_eq!(
         state.chat_messages()[1].reasoning_content.as_deref(),
@@ -1687,7 +1687,7 @@ fn localized_request_preview_is_replaced_by_the_first_delta() {
     let launch = state.begin_chat_request("inspect".into(), AiMode::Ask, None);
     assert!(state.chat.response_preview_placeholder);
     state.chat.response_preview =
-        rust_i18n::t!("ai.status.runningRequest", locale = "zh-CN").into_owned();
+        nyaterm_i18n::t!("ai.status.runningRequest", locale = "zh-CN").into_owned();
     assert!(state.apply_chat_delta(launch.job_id, "answer", None));
     assert_eq!(state.chat_response_preview(), "answer");
     assert!(!state.chat.response_preview_placeholder);
@@ -1736,7 +1736,7 @@ fn chat_cancel_invalidates_the_job_and_clears_agent_lifecycle() {
     assert!(!state.chat_is_pending());
     assert_eq!(
         state.chat_response_preview(),
-        rust_i18n::t!("ai.status.requestCancelled")
+        nyaterm_i18n::t!("ai.status.requestCancelled")
     );
     assert_eq!(state.agent_steps()[0].status, AiAgentStepStatus::Cancelled);
     assert!(

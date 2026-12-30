@@ -1,7 +1,7 @@
 use gpui::{App, ClickEvent, FontWeight, IntoElement, Window, div, prelude::*, px, rgb, svg};
 use nyaterm_core::CloudSyncHistoryEntry;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
-use rust_i18n::t;
 
 use crate::features::formatting::{
     SyncHistoryTimeFormatter, cloud_sync_history_summary, cloud_sync_history_trigger,

@@ -1,8 +1,8 @@
 use gpui::{Context, Window};
 use nyaterm_core::SecretString;
 use nyaterm_core::models::credentials::DecryptedSavedPassword;
+use nyaterm_i18n::t;
 use nyaterm_transport::SessionKind;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::models::SecurityUnlockAction;

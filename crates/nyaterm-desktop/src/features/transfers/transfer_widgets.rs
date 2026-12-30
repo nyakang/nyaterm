@@ -1,8 +1,8 @@
 use nyaterm_files::sftp_transfer_types::{
     SftpDuplicateDecision, SftpDuplicatePolicy, SftpTransferProgress,
 };
+use nyaterm_i18n::t;
 pub(in crate::features) use nyaterm_ui::presentation::format_file_size;
-use rust_i18n::t;
 
 pub(in crate::features) fn duplicate_policy_label(policy: SftpDuplicatePolicy) -> &'static str {
     match policy {

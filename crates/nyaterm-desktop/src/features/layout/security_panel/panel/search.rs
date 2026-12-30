@@ -1,6 +1,6 @@
 use gpui::{App, Context, FontWeight, Keystroke, SharedString, Window, div, prelude::*, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDialogWindowExt, NyaIconButton, NyaSearchInput};
-use rust_i18n::t;
 
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use crate::models::SecurityAuthTab;

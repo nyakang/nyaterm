@@ -10,7 +10,7 @@ use gpui::{
     prelude::{FluentBuilder, ParentElement, Styled},
     px, rgb, rgba,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 pub(super) fn settings(
     section: ConnectionEditorSectionContext<'_>,

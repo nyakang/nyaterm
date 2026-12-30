@@ -3,8 +3,8 @@ use crate::features::pages::settings::settings_preference_section;
 use std::collections::HashMap;
 
 use gpui::{Context, FocusHandle, FontWeight, IntoElement, div, prelude::*, px, rgb, rgba};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaDropdownMenu, NyaMenuItem, NyaSelectOption};
-use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::translation::state::settings::{

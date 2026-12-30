@@ -1,9 +1,9 @@
 use gpui::{IntoElement, SharedString, div, img, prelude::*, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_preview::delimited::PreviewDelimited;
 use nyaterm_ui::markdown::{NyaMarkdown, NyaMarkdownImagePolicy};
 use nyaterm_ui::text::{NyaTextState, NyaTextStyle};
 use nyaterm_ui::{NyaScrollable, ThemePalette};
-use rust_i18n::t;
 pub const PDF_MIN_ZOOM: f32 = 0.5;
 pub const PDF_MAX_ZOOM: f32 = 3.0;
 pub struct ImagePresentation<'a> {

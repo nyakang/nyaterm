@@ -7,7 +7,7 @@ use nyaterm_core::{
     KEYWORD_HIGHLIGHT_QUICK_COLORS, KeywordHighlightRule, keyword_highlight_content_key,
     keyword_highlight_rule_content_key,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 /// The last curated color is reserved for the custom-color indicator. It stays
 /// out of the normal swatch row and only appears when the current text already

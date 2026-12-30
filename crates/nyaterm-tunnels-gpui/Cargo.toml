@@ -1,0 +1,16 @@
+[package]
+name = "nyaterm-tunnels-gpui"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+gpui.workspace = true
+nyaterm-core.workspace = true
+nyaterm-ui.workspace = true
+nyaterm-i18n.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

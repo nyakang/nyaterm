@@ -40,7 +40,7 @@ fn opening_file_manager_rechecks_deleted_changed_and_disabled_connections_before
                 app.connection_state
                     .replace_loaded(replacement.into_iter().collect(), Vec::new());
                 app.open_saved_connection_file_manager_by_id("saved", window, cx);
-                assert_eq!(app.shell.status(), rust_i18n::t!(error));
+                assert_eq!(app.shell.status(), nyaterm_i18n::t!(error));
                 assert!(!app.session.start_has_pending());
                 assert_eq!(app.session.session_ids().collect::<Vec<_>>(), ["existing"]);
                 assert_eq!(app.session.active_id(), Some("existing"));

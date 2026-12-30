@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::borrow::Cow;
 
@@ -670,7 +670,7 @@ impl NyaTermApp {
             self.notify_operation(
                 "copy-session-name",
                 nyaterm_ui::notification::NyaNotificationKind::Warning,
-                rust_i18n::t!("common.nothingToCopy").to_string(),
+                nyaterm_i18n::t!("common.nothingToCopy").to_string(),
                 cx,
             );
             cx.notify();
@@ -688,7 +688,7 @@ impl NyaTermApp {
             self.notify_operation(
                 "copy-session-host",
                 nyaterm_ui::notification::NyaNotificationKind::Warning,
-                rust_i18n::t!("common.nothingToCopy").to_string(),
+                nyaterm_i18n::t!("common.nothingToCopy").to_string(),
                 cx,
             );
             cx.notify();
@@ -700,7 +700,7 @@ impl NyaTermApp {
             self.notify_operation(
                 "copy-session-host",
                 nyaterm_ui::notification::NyaNotificationKind::Warning,
-                rust_i18n::t!("common.nothingToCopy").to_string(),
+                nyaterm_i18n::t!("common.nothingToCopy").to_string(),
                 cx,
             );
             cx.notify();
@@ -743,7 +743,7 @@ impl NyaTermApp {
             self.notify_operation(
                 "copy-session-info",
                 nyaterm_ui::notification::NyaNotificationKind::Warning,
-                rust_i18n::t!("common.nothingToCopy").to_string(),
+                nyaterm_i18n::t!("common.nothingToCopy").to_string(),
                 cx,
             );
             cx.notify();

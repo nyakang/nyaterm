@@ -3,7 +3,7 @@ use gpui::{
     div,
 };
 use nyaterm_core::{AppRuntime, RuntimeMode, WorkspaceId, uuid};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use super::{NativeMenuProjection, NativeMenuState, selected_workspace};
 use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};

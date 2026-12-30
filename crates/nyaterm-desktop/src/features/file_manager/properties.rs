@@ -5,8 +5,8 @@ use crate::features::formatting::format_permissions_octal;
 use crate::features::runtime_jobs::await_blocking_job;
 use gpui::{Context, Window};
 use nyaterm_files::sftp::{RemoteFilePath, SftpAttributeUpdate, SftpFileProperties};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDialogHandle, NyaDialogWindowExt};
-use rust_i18n::t;
 
 /// A property dialog keeps its source even when the active pane/session changes.
 #[derive(Clone)]

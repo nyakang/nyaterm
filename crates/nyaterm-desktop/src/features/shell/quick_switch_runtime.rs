@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{AppContext as _, Context, Focusable as _, Window};
 use nyaterm_ui::NyaCommandState;

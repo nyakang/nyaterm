@@ -1,5 +1,5 @@
 use crate::models::ConnectionEditorSection;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     Context, div,

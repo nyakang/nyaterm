@@ -4,13 +4,13 @@ use crate::actions::RemoteMonitorAction;
 use gpui::{
     Context, Entity, FontWeight, Hsla, IntoElement, ScrollHandle, div, prelude::*, px, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::stats::{NetworkInfo, NetworkRateStatus};
 use nyaterm_ui::plot::{NyaLinePlot, NyaLineSeries};
 use nyaterm_ui::{
     NYA_FORM_CONTROL_HEIGHT_PX, NyaCollapsible, NyaScrollable, NyaSelect, NyaSelectState,
     NyaTooltip,
 };
-use rust_i18n::t;
 
 use super::{format_resource_rate, resource_section_card_with_action};
 use crate::panels::RemoteMonitorPanel;

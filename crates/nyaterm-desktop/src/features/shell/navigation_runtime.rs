@@ -2,7 +2,7 @@ use gpui::{Context, Window};
 
 use crate::features::NyaTermApp;
 use crate::models::{NavItem, PanelSide, RightFocus, SettingsTab};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_page(&mut self, item: NavItem, cx: &mut Context<Self>) {

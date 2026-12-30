@@ -3,11 +3,11 @@ use gpui::{
     svg,
 };
 use nyaterm_core::terminal_macro::TerminalMacro;
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButtonVariant, NyaConfirmDialog, NyaDialogFooter, NyaDialogWindowExt as _, NyaDropdownMenu,
     NyaMenuItem, NyaScrollable as _, NyaSelectOption, NyaSwitch, NyaTooltip,
 };
-use rust_i18n::t;
 
 use super::{button, field_label, footer};
 use crate::features::commands::automation::{AutomationKind, AutomationPage};

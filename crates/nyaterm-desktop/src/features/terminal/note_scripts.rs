@@ -3,8 +3,8 @@ use gpui::Context;
 use nyaterm_core::completion::types::ShellDialect;
 use nyaterm_core::terminal::editing::EditPhase;
 use nyaterm_core::terminal::script::{ScriptEnvironment, normalize_script};
+use nyaterm_i18n::t;
 use nyaterm_transport::SessionKind;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 

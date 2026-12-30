@@ -14,13 +14,13 @@ use gpui::{
     WeakEntity, Window, div, prelude::*, px, rgb,
 };
 use nyaterm_core::{NoteDocument, NotesSnapshot};
+use nyaterm_i18n::t;
 use nyaterm_store::{StoreDomain, store_request};
 use nyaterm_ui::text::{NyaTextFormat, NyaTextState};
 use nyaterm_ui::{
     NyaConfirmDialog, NyaDialogFooter, NyaDialogWindowExt as _, NyaDocumentEditorEvent,
     NyaDocumentEditorState, NyaInput, NyaInputEvent, NyaInputShell, NyaInputState,
 };
-use rust_i18n::t;
 
 use crate::features::{
     NyaTermApp,

@@ -24,7 +24,7 @@ impl NyaTermApp {
             let field = self.text_input(
                 "ai.history-search",
                 &query,
-                crate::features::text_inputs::TextInputSetup::placeholder(rust_i18n::t!(
+                crate::features::text_inputs::TextInputSetup::placeholder(nyaterm_i18n::t!(
                     "ai.historySearchPlaceholder"
                 )),
                 cx,

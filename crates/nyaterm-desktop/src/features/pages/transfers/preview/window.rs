@@ -18,7 +18,7 @@ use nyaterm_file_browser_gpui::preview::{
     PDF_MAX_ZOOM, PDF_MIN_ZOOM, centered_message, delimited_headers, delimited_row, error_message,
     format_size_and_time, json_body, markdown_body, session_badge_element, text_surface_body,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::rc::Rc;
 

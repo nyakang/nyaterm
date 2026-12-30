@@ -3,9 +3,9 @@ use crate::models::{NavItem, WorkspaceTabId};
 use gpui::{AppContext as _, Context, Window, div, prelude::*};
 use nyaterm_core::InternalEditorDisplay;
 use nyaterm_files::remote_file::RemoteTextGeneration;
+use nyaterm_i18n::t;
 use nyaterm_ui::document_snapshot::NyaDocumentSnapshot;
 use nyaterm_ui::{NyaButton, NyaDialogWindowExt};
-use rust_i18n::t;
 use std::collections::HashMap;
 
 /// Result of the referenced-tab hide check in `hide_referenced_session_tab`

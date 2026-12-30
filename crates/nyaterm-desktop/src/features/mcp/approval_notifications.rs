@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use gpui::{Context, SystemNotification, SystemNotificationAction, Window};
 use nyaterm_core::WorkspaceId;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

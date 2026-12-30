@@ -1,8 +1,8 @@
+use nyaterm_i18n::t;
 use nyaterm_terminal_gpui::gutter::{
     TerminalTimestampFormatter, terminal_gutter_labels, terminal_gutter_row_count,
     terminal_timestamp_format_width_chars,
 };
-use rust_i18n::t;
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};

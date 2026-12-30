@@ -44,7 +44,11 @@ impl NyaTermApp {
             return;
         }
         if new_file {
-            self.finish_zmodem_progress(session_id, &rust_i18n::t!("fileTransfer.completed"), true);
+            self.finish_zmodem_progress(
+                session_id,
+                &nyaterm_i18n::t!("fileTransfer.completed"),
+                true,
+            );
             self.session
                 .zmodem_state_mut_or_default(session_id)
                 .terminal_progress = Some(ZmodemTerminalProgressState {
@@ -63,7 +67,7 @@ impl NyaTermApp {
             .unwrap();
         let id = state.id;
         let status = if progress.cancelling {
-            rust_i18n::t!("fileTransfer.cancelling").into_owned()
+            nyaterm_i18n::t!("fileTransfer.cancelling").into_owned()
         } else {
             String::new()
         };
@@ -123,10 +127,10 @@ impl NyaTermApp {
         let progress = job.and_then(|job| job.progress.as_ref());
         let title = match job.map(|job| &job.kind) {
             Some(TransferJobKind::ZmodemUpload { file_name, .. }) => {
-                rust_i18n::t!("zmodem.sendingFile", fileName = file_name.as_str()).into_owned()
+                nyaterm_i18n::t!("zmodem.sendingFile", fileName = file_name.as_str()).into_owned()
             }
             Some(TransferJobKind::ZmodemDownload { file_name, .. }) => {
-                rust_i18n::t!("zmodem.receivingFile", fileName = file_name.as_str()).into_owned()
+                nyaterm_i18n::t!("zmodem.receivingFile", fileName = file_name.as_str()).into_owned()
             }
             _ => String::new(),
         };

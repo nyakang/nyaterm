@@ -5,8 +5,8 @@ use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window,
     div, prelude::*, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDocumentEditor, NyaDocumentEditorState, NyaWindowHandle, nya_root};
-use rust_i18n::t;
 
 use crate::features::{
     NyaTermApp,

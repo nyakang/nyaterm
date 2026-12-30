@@ -158,7 +158,7 @@ impl NyaTermApp {
             self.notify_operation(
                 "update-unsaved",
                 nyaterm_ui::notification::NyaNotificationKind::Warning,
-                rust_i18n::t!("updater.saveEditorsFirst").to_string(),
+                nyaterm_i18n::t!("updater.saveEditorsFirst").to_string(),
                 cx,
             );
             return;

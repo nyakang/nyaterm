@@ -9,13 +9,13 @@ use gpui::{
 use nyaterm_core::{
     ConnectionType, SavedConnection, collect_descendant_group_ids, is_ungrouped_connection,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::icons::resolve_connection_icon;
 use nyaterm_ui::presentation::gpui_code_font_family;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaDialog, NyaDialogFooter, NyaDialogWindowExt as _,
     NyaInput, NyaNumberInput, NyaScrollable, NyaSearchInput, NyaSelect, ThemePalette,
 };
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::monitoring::{

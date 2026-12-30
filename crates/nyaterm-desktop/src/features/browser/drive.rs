@@ -15,9 +15,9 @@ use gpui::{Context, Window};
 use nyaterm_browser::{
     BrowserCommand, BrowserHelper, PROTOCOL_VERSION, PhysicalRect, SpawnOptions,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaDialogWindowExt as _;
 use raw_window_handle::RawWindowHandle;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::browser::{BrowserFeature, BrowserTab};

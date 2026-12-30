@@ -12,9 +12,9 @@ use gpui::{
     prelude::*, rgb,
 };
 use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
+use nyaterm_i18n::t;
 use nyaterm_store::{BootstrapSnapshot, LoadBootstrap, PreparedPortableImport, StoreDomain};
 use nyaterm_ui::NyaDialogWindowExt;
-use rust_i18n::t;
 use std::sync::Arc;
 
 fn snapshot_password_status(kind: SnapshotPasswordPromptKind) -> std::borrow::Cow<'static, str> {
@@ -1179,7 +1179,7 @@ mod tests {
                 assert!(app.settings.snapshot_password_prompt_active());
                 assert!(!app.settings.snapshot_validating());
                 assert_eq!(app.settings.pending_portable_import_path(), path);
-                let required = rust_i18n::t!("settings.nyaPasswordRequired");
+                let required = nyaterm_i18n::t!("settings.nyaPasswordRequired");
                 assert_eq!(
                     app.settings.snapshot_validation_error(),
                     Some(required.as_ref())

@@ -1,6 +1,6 @@
 use gpui::{Context, Window};
 use nyaterm_core::{ConnectionType, uuid};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::shell::tab_mouse::TabActionTarget;

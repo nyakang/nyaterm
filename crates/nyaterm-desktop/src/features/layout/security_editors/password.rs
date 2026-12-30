@@ -1,7 +1,7 @@
 use gpui::{Context, FontWeight, IntoElement, KeyDownEvent, div, prelude::*, px, rgb};
 use nyaterm_core::models::credentials::PasswordUpdate;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDropdownMenu, NyaInputShell, NyaMenuItem};
-use rust_i18n::t;
 
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use crate::models::SecurityPasswordEditorState;

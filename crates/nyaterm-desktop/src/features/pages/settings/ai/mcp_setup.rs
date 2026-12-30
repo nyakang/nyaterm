@@ -2,8 +2,8 @@ use crate::features::pages::settings::panel::SettingsPanel;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_core::ai::mcp_client::{ConfigTransport, McpClient, client_config};
 use nyaterm_core::ai::mcp_http::McpTransport;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaScrollable, NyaSelectOption};
-use rust_i18n::t;
 
 impl SettingsPanel {
     pub(in crate::features::pages::settings) fn mcp_setup_content(
