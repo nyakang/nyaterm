@@ -187,7 +187,7 @@ impl TransferDragExportService {
         anyhow::ensure!(
             virtual_supported,
             "{}",
-            rust_i18n::t!("fileExplorer.dragPlatformUnsupported")
+            nyaterm_i18n::t!("fileExplorer.dragPlatformUnsupported")
         );
         let service = service.ok_or_else(|| anyhow::anyhow!("source session is closed"))?;
         let aggregate = super::drag_aggregate::DragAggregate::new(

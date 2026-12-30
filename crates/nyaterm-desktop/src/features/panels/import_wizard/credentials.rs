@@ -7,7 +7,7 @@
 //! written standalone with the login filled in, which is what the status column
 //! reports.
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, SharedString, Window, div,

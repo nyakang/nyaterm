@@ -1,7 +1,7 @@
 use gpui::{Context, Div, div, prelude::*, px, rgb};
 use nyaterm_core::ConnectionUsernameSource;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaInputShell, NyaTabItem, NyaTabs};
-use rust_i18n::t;
 
 use super::super::super::list::{
     ConnectionEditorFields, ConnectionEditorRenderContext, connection_editor_select, editor_field,

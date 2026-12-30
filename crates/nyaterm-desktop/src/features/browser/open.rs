@@ -9,9 +9,9 @@ use gpui::{AppContext as _, Context};
 use nyaterm_browser::{BrowserCommand, BrowserHelper};
 use nyaterm_core::SavedConnection;
 use nyaterm_core::browser::normalize_browser_url;
+use nyaterm_i18n::t;
 use nyaterm_store::StoreDomain;
 use nyaterm_ui::{NyaInputEvent, NyaInputState};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::browser::credentials::{

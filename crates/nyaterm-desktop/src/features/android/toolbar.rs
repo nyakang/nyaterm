@@ -1,8 +1,8 @@
 use crate::features::NyaTermApp;
 use gpui::{Context, IntoElement, Window, div, prelude::*, px, rgb};
 use nyaterm_android::ipc::Control;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDropdownMenu, NyaIconButton, NyaMenuItem};
-use rust_i18n::t;
 
 #[derive(Clone, Copy)]
 enum Action {

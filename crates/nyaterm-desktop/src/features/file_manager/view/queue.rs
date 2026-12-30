@@ -2,7 +2,7 @@ use gpui::{AnyElement, Context};
 use nyaterm_file_browser_gpui::queue::{
     QueueAction, QueueActionHandler, QueueRow, QueueSnapshot, QueueStatus,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::file_manager::workspace::{FileManagerQueueFilter, FileManagerWorkspace};
 use crate::features::pages::transfers::format_browser_file_size;

@@ -5,10 +5,10 @@ use gpui::{
     Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px, relative, rgb, svg,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::presentation::{gpui_code_font_family, panel_header_with_actions_with_metrics};
 use nyaterm_ui::sizing::UiMetrics;
 use nyaterm_ui::{NyaScrollable, NyaTooltip, ThemePalette};
-use rust_i18n::t;
 use std::time::Duration;
 
 pub fn transfer_job_row<H: TransferQueueHost>(

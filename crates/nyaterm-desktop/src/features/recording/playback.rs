@@ -7,10 +7,10 @@ use crate::models::{SessionLaunchConfig, SessionRuntimeMetadata, WorkspacePaneNo
 use futures::{SinkExt, StreamExt, channel::mpsc};
 use gpui::Context;
 use nyaterm_core::AiExecutionProfile;
+use nyaterm_i18n::t;
 use nyaterm_recording::asciicast::{AsciicastReader, parse_resize};
 use nyaterm_terminal::playback::PlaybackTextFilter;
 use nyaterm_transport::LocalSessionConfig;
-use rust_i18n::t;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};

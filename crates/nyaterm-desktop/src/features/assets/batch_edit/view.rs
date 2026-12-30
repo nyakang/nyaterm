@@ -7,11 +7,11 @@ use super::fields::{
 use crate::features::NyaTermApp;
 use crate::features::assets::BatchEditMode;
 use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaInputShell, NyaScrollable, NyaSelect, NyaTabItem,
     NyaTabs,
 };
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn asset_batch_edit_window_view(

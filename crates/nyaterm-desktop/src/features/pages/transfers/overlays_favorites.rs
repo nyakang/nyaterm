@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     Context, InteractiveElement as _, IntoElement, MouseDownEvent, ParentElement as _,

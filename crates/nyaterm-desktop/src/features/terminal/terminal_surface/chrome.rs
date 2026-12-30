@@ -2,8 +2,8 @@ use gpui::{
     Context, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, SharedString, div, prelude::*,
     px, rgb, rgba,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, NyaInput, NyaTooltip};
-use rust_i18n::t;
 
 use crate::features::terminal::state::TerminalSearchMode;
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};

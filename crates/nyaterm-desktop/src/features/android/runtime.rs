@@ -13,7 +13,7 @@ use nyaterm_core::models::android::AndroidViewKind;
 use nyaterm_core::{AiExecutionProfile, ConnectionType, SavedConnection, uuid};
 use nyaterm_files::adb::AdbFileService;
 use nyaterm_files::sftp::RemoteFilePath;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::sync::Arc;
 
 /// Sessions that need a live adb server, not just a device listing.
@@ -411,7 +411,7 @@ impl NyaTermApp {
         if config.is_mtp() {
             if kind != AndroidViewKind::Files {
                 self.shell
-                    .set_status(rust_i18n::t!("android.mtpFilesOnly").into_owned());
+                    .set_status(nyaterm_i18n::t!("android.mtpFilesOnly").into_owned());
                 return;
             }
             let key = config.device_key.clone();

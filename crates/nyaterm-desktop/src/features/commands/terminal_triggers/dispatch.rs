@@ -144,7 +144,7 @@ impl NyaTermApp {
                 timestamp: now,
             });
             self.reconcile_session_triggers(&session_id);
-            let message = rust_i18n::t!(
+            let message = nyaterm_i18n::t!(
                 "trigger.loopTrippedNotice",
                 session = session_name,
                 rule = document.name

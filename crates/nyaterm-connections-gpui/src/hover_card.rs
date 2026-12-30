@@ -2,9 +2,9 @@ use crate::details::ConnectionDetailRow;
 use gpui::{
     ClipboardItem, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaIconButton;
 use nyaterm_ui::notification::{NyaNotificationKind, NyaNotificationWindowExt as _};
-use rust_i18n::t;
 use std::sync::Arc;
 /// Interactive label/value card shown after hovering a saved connection.
 ///

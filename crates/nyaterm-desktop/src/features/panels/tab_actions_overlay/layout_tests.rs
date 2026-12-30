@@ -5,8 +5,8 @@ use gpui::{
     Window, div, prelude::*, px, size,
 };
 use nyaterm_core::models::workspace_layout::BaseLayoutMode;
+use nyaterm_i18n::t;
 use nyaterm_remote_desktop::{RdpBackend, RdpSessionConfig};
-use rust_i18n::t;
 
 use crate::features::{NyaTermApp, test_support::app_with_visible_local_session};
 use crate::models::SessionLaunchConfig;

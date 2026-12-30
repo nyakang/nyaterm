@@ -37,12 +37,12 @@ pub(in crate::features) fn encoding_error_text(
     use nyaterm_core::character_encoding::EncodingError;
     match error {
         EncodingError::UnsupportedEncoding => {
-            rust_i18n::t!("terminal.encodingUnsupported").to_string()
+            nyaterm_i18n::t!("terminal.encodingUnsupported").to_string()
         }
         EncodingError::InvalidUtf8Input => {
-            rust_i18n::t!("terminal.encodingInvalidInput").to_string()
+            nyaterm_i18n::t!("terminal.encodingInvalidInput").to_string()
         }
-        EncodingError::UnrepresentableText(encoding) => rust_i18n::t!(
+        EncodingError::UnrepresentableText(encoding) => nyaterm_i18n::t!(
             "terminal.encodingUnrepresentable",
             encoding = encoding.label()
         )

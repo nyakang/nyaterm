@@ -1,6 +1,9 @@
+use std::rc::Rc;
+use std::time::Duration;
+
 use super::{
     PendingJump,
-    catalog::{DEFINITIONS, SettingsItemId},
+    catalog::{SettingsItemId, fallback_chain},
 };
 use crate::features::NyaTermApp;
 use crate::features::pages::settings::panel::SettingsPanel;
@@ -9,9 +12,11 @@ use gpui::{
     AnyElement, App, Context, Focusable as _, IntoElement, RenderOnce, WeakEntity, Window, canvas,
     div, prelude::*, px, rgb, rgba,
 };
-use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaSearchInput};
-use rust_i18n::t;
-use std::time::Duration;
+use nyaterm_i18n::t;
+use nyaterm_settings_gpui::global_search::{
+    GlobalSearchControlCallbacks, GlobalSearchResultsCallbacks, render_global_search_control,
+    render_global_search_results,
+};
 
 /// Explicit IDs are independent of translations and never contain setting values.
 pub(in crate::features::pages::settings) fn item(
@@ -19,10 +24,18 @@ pub(in crate::features::pages::settings) fn item(
     content: impl IntoElement,
     cx: &mut Context<SettingsPanel>,
 ) -> gpui::Div {
+    item_with_panel(key, content.into_any_element(), cx.weak_entity())
+}
+
+pub(in crate::features::pages::settings) fn item_with_panel(
+    key: &'static str,
+    content: AnyElement,
+    panel: WeakEntity<SettingsPanel>,
+) -> gpui::Div {
     div().min_w_0().w_full().child(SearchAnchor {
         key,
-        content: content.into_any_element(),
-        panel: cx.weak_entity(),
+        content,
+        panel,
     })
 }
 
@@ -161,29 +174,28 @@ impl SettingsPanel {
         &self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let clear_panel = cx.entity();
+        let nav_panel = cx.entity();
         let enter_panel = cx.entity();
         let escape_panel = cx.entity();
-        let clear = NyaButton::new("settings-search-clear", "×")
-            .variant(NyaButtonVariant::Ghost)
-            .tooltip(t!("settings.globalSearch.clear"))
-            .on_click(cx.listener(|panel, _, window, cx| {
-                panel.clear_global_search(cx);
-                panel.focus_global_search(window, cx);
-            }));
-        div()
-            .w_full()
-            .min_w_0()
-            .h(px(self.ui_metrics().form_control_height()))
-            .debug_selector(|| "settings-global-search-control".into())
-            .child(
-                NyaSearchInput::new("settings-global-search", &self.search.input)
-                    .when(!self.search.query.is_empty(), |input| input.trailing(clear))
-                    .on_vertical_navigation(cx.listener(|panel, down: &bool, window, cx| {
+        render_global_search_control(
+            &self.search.input,
+            !self.search.query.is_empty(),
+            self.ui_metrics().form_control_height(),
+            GlobalSearchControlCallbacks {
+                on_clear: Rc::new(move |window, cx| {
+                    clear_panel.update(cx, |panel, cx| {
+                        panel.clear_global_search(cx);
+                        panel.focus_global_search(window, cx);
+                    });
+                }),
+                on_vertical_navigation: Rc::new(move |down, window, cx| {
+                    nav_panel.update(cx, |panel, cx| {
                         let count = panel.search.results.len();
                         if count == 0 {
                             return;
                         }
-                        panel.search.selected = if *down {
+                        panel.search.selected = if down {
                             (panel.search.selected + 1).min(count - 1)
                         } else {
                             panel.search.selected.saturating_sub(1)
@@ -191,93 +203,52 @@ impl SettingsPanel {
                         panel.search.anchors[panel.search.selected].scroll_to(window, cx);
                         window.refresh();
                         cx.notify();
-                    }))
-                    .on_plain_enter(move |window, cx| {
-                        enter_panel.update(cx, |panel, cx| {
-                            panel.open_global_search_result(panel.search.selected, window, cx)
-                        })
-                    })
-                    .on_escape(move |window, cx| {
-                        escape_panel.update(cx, |panel, cx| {
-                            if !panel.search.query.is_empty() {
-                                panel.clear_global_search(cx);
-                            } else {
-                                window.focus(&panel.focus_handle(cx), cx);
-                            }
-                        })
-                    }),
-            )
+                    });
+                }),
+                on_plain_enter: Rc::new(move |window, cx| {
+                    enter_panel.update(cx, |panel, cx| {
+                        panel.open_global_search_result(panel.search.selected, window, cx)
+                    });
+                }),
+                on_escape: Rc::new(move |window, cx| {
+                    escape_panel.update(cx, |panel, cx| {
+                        if !panel.search.query.is_empty() {
+                            panel.clear_global_search(cx);
+                        } else {
+                            window.focus(&panel.focus_handle(cx), cx);
+                        }
+                    });
+                }),
+            },
+        )
     }
 
     pub(in crate::features::pages::settings) fn global_search_results(
         &self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let mut rows = div().min_w_0().flex().flex_col();
-        if self.search.results.is_empty() {
-            return rows
-                .child(
-                    div()
-                        .py_6()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("settings.globalSearch.empty")),
-                )
-                .child(
-                    NyaButton::new(
-                        "settings-search-empty-clear",
-                        t!("settings.globalSearch.clear"),
-                    )
-                    .on_click(cx.listener(|panel, _, window, cx| {
+        let clear_panel = cx.entity();
+        let select_panel = cx.entity();
+        render_global_search_results(
+            self.theme_palette(),
+            &self.search.entries,
+            &self.search.results,
+            &self.search.anchors,
+            self.search.selected,
+            GlobalSearchResultsCallbacks {
+                on_clear: Rc::new(move |window, cx| {
+                    clear_panel.update(cx, |panel, cx| {
                         panel.clear_global_search(cx);
                         panel.focus_global_search(window, cx);
-                    })),
-                )
-                .into_any_element();
-        }
-        for (position, &index) in self.search.results.iter().enumerate() {
-            let entry = &self.search.entries[index];
-            rows = rows.child(
-                div()
-                    .id(("settings-search-result", position))
-                    .min_w_0()
-                    .px_3()
-                    .py_3()
-                    .anchor_scroll(Some(self.search.anchors[position].clone()))
-                    .border_b_1()
-                    .border_color(rgb(palette.border))
-                    .cursor_pointer()
-                    .when(position == self.search.selected, |row| {
-                        row.bg(rgba((palette.primary << 8) | 0x18))
-                    })
-                    .hover(|row| row.bg(rgb(palette.hover)))
-                    .on_click(cx.listener(move |panel, _, window, cx| {
+                    });
+                }),
+                on_select: Rc::new(move |position, window, cx| {
+                    select_panel.update(cx, |panel, cx| {
                         panel.open_global_search_result(position, window, cx)
-                    }))
-                    .child(
-                        div()
-                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                            .text_color(rgb(palette.text_muted))
-                            .child(entry.path.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(nyaterm_ui::typography::UI_BODY_REMS)
-                            .text_color(rgb(palette.text))
-                            .child(entry.label.clone()),
-                    )
-                    .when(!entry.description.is_empty(), |row| {
-                        row.child(
-                            div()
-                                .mt_1()
-                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                .text_color(rgb(palette.text_muted))
-                                .child(entry.description.clone()),
-                        )
-                    }),
-            );
-        }
-        rows.into_any_element()
+                    });
+                }),
+            },
+        )
     }
 
     pub(in crate::features) fn reveal_action_layout(
@@ -319,21 +290,7 @@ impl SettingsPanel {
             return;
         };
         self.clear_global_search(cx);
-        let mut candidates = vec![entry.target];
-        let mut parent = entry.fallback;
-        while !candidates.contains(&parent) {
-            candidates.push(parent);
-            if parent.key == "__page__" {
-                break;
-            }
-            parent = SettingsItemId::new(
-                parent.tab,
-                DEFINITIONS
-                    .iter()
-                    .find(|def| def.tab == parent.tab && def.key == parent.key)
-                    .map_or("__page__", |def| def.parent),
-            );
-        }
+        let candidates = fallback_chain(&entry);
         for id in &candidates {
             self.search
                 .focus

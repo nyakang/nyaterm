@@ -6,11 +6,11 @@ use gpui::{
     },
     px, rgb, rgba, svg,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaScrollable, NyaSelect, NyaSelectState, NyaTabItem, NyaTabs,
     NyaTooltip,
 };
-use rust_i18n::t;
 
 /// Everything the shared chrome renders from, with no application state.
 ///

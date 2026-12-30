@@ -220,11 +220,11 @@ fn command_send_target_picker_keeps_multiselect_open_and_restores_keyboard_focus
 
     crate::preload_i18n().unwrap();
     assert_eq!(
-        rust_i18n::t!("serialSend.chooseSessions", locale = "zh-CN"),
+        nyaterm_i18n::t!("serialSend.chooseSessions", locale = "zh-CN"),
         "选择会话"
     );
     assert_eq!(
-        rust_i18n::t!("serialSend.selectedTargets", locale = "zh-CN", count = 2),
+        nyaterm_i18n::t!("serialSend.selectedTargets", locale = "zh-CN", count = 2),
         "已选 2 个会话"
     );
     let root = TestConfigDir::new("nyaterm-send-target-picker");
@@ -1004,7 +1004,7 @@ fn command_send_payload_menu_toggles_escapes_only_for_idle_text_tabs() {
         let state = app.send_command_bar_view_state(cx);
         app.send_command_payload_menu(&state, cx)
             .into_iter()
-            .find(|item| item.test_label() == rust_i18n::t!("dialog.interpretEscapes").as_ref())
+            .find(|item| item.test_label() == nyaterm_i18n::t!("dialog.interpretEscapes").as_ref())
     };
     let handler = app.update(&mut cx, |app, cx| {
         app.sync_component_theme(cx);

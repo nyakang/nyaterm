@@ -187,22 +187,22 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
         )
         .child(transfer_browser_detail_row(
             palette,
-            rust_i18n::t!("fileExplorer.mtime").to_string(),
+            nyaterm_i18n::t!("fileExplorer.mtime").to_string(),
             modified_display.clone(),
         ))
         .child(transfer_browser_detail_row(
             palette,
-            rust_i18n::t!("fileExplorer.size").to_string(),
+            nyaterm_i18n::t!("fileExplorer.size").to_string(),
             size_display.clone(),
         ))
         .child(transfer_browser_detail_row(
             palette,
-            rust_i18n::t!("fileExplorer.permissions").to_string(),
+            nyaterm_i18n::t!("fileExplorer.permissions").to_string(),
             permissions_display.clone(),
         ))
         .child(transfer_browser_detail_row(
             palette,
-            rust_i18n::t!("fileExplorer.owner").to_string(),
+            nyaterm_i18n::t!("fileExplorer.owner").to_string(),
             if entry.owner.is_empty() {
                 "-".to_string()
             } else {
@@ -211,7 +211,7 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
         ))
         .child(transfer_browser_detail_row(
             palette,
-            rust_i18n::t!("fileExplorer.group").to_string(),
+            nyaterm_i18n::t!("fileExplorer.group").to_string(),
             if entry.group.is_empty() {
                 "-".to_string()
             } else {

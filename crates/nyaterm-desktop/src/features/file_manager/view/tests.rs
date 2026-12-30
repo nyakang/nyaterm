@@ -112,11 +112,11 @@ fn context_menu_keeps_five_slots_and_disables_rename_and_properties_for_multiple
                 .map(|item| item.test_label().to_string())
                 .collect::<Vec<_>>(),
             [
-                rust_i18n::t!("menu.cut").to_string(),
-                rust_i18n::t!("menu.copy").to_string(),
-                rust_i18n::t!("menu.paste").to_string(),
-                rust_i18n::t!("fileExplorer.cmRename").to_string(),
-                rust_i18n::t!("fileExplorer.delete").to_string(),
+                nyaterm_i18n::t!("menu.cut").to_string(),
+                nyaterm_i18n::t!("menu.copy").to_string(),
+                nyaterm_i18n::t!("menu.paste").to_string(),
+                nyaterm_i18n::t!("fileExplorer.cmRename").to_string(),
+                nyaterm_i18n::t!("fileExplorer.delete").to_string(),
             ]
         );
         assert!(!commands[0].test_presentation().3);
@@ -139,7 +139,7 @@ fn context_menu_keeps_five_slots_and_disables_rename_and_properties_for_multiple
         );
         let paths = items
             .iter()
-            .find(|item| item.test_label() == rust_i18n::t!("fileExplorer.cmCopyPath"))
+            .find(|item| item.test_label() == nyaterm_i18n::t!("fileExplorer.cmCopyPath"))
             .unwrap();
         assert_eq!(paths.children().unwrap().len(), 3);
         for shortcut in ["Enter", "F3", "F4", "F5", "F6"] {
@@ -170,15 +170,15 @@ fn directory_context_menu_only_offers_open_and_labels_the_opposite_pane(cx: &mut
                     Some("F3" | "F4")
                 ))
             );
-            let side = rust_i18n::t!(if pane == PaneId::Left {
+            let side = nyaterm_i18n::t!(if pane == PaneId::Left {
                 "fileManager.rightSide"
             } else {
                 "fileManager.leftSide"
             });
-            let expected = rust_i18n::t!(
+            let expected = nyaterm_i18n::t!(
                 "fileManager.copyToPane",
                 side = side.as_ref(),
-                target = rust_i18n::t!("fileManager.local").as_ref()
+                target = nyaterm_i18n::t!("fileManager.local").as_ref()
             );
             assert!(items.iter().any(|item| item.test_label() == expected));
             workspace.pane_mut(pane).disconnected = true;
@@ -2031,7 +2031,7 @@ fn system_file_drop_on_an_offline_adb_pane_paints_a_localized_error_notification
         let app = app.read(cx);
         assert_eq!(
             app.shell.status(),
-            rust_i18n::t!("fileExplorer.transferSourceUnavailable").to_string(),
+            nyaterm_i18n::t!("fileExplorer.transferSourceUnavailable").to_string(),
         );
         assert!(app.transfer.transfer_jobs().is_empty());
     });

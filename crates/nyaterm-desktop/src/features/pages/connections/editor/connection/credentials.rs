@@ -8,8 +8,8 @@ use crate::models::{
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, px, rgb, rgba};
 use nyaterm_core::truncate_preview;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaCheckbox, NyaScrollArea, NyaScrollable};
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features::pages::connections::editor) fn connection_editor_credential_manager(

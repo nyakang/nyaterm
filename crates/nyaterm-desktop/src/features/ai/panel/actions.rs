@@ -5,7 +5,7 @@ use crate::models::AiPreparedRequest;
 use gpui::Context;
 use gpui::Window;
 use nyaterm_core::{AiAction, AiPermissionMode};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn dismiss_ai_detected_error(&mut self, cx: &mut Context<Self>) {

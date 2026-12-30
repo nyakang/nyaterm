@@ -710,7 +710,7 @@ fn quake_mode_rejected_registration_rolls_back_only_the_shortcut() {
     app.update(&mut cx, |app, cx| {
         assert_eq!(
             app.settings.store_status().message,
-            rust_i18n::t!("settings.quakeInvalid")
+            nyaterm_i18n::t!("settings.quakeInvalid")
         );
         assert!(app.settings.summary().quake_mode_hotkey.is_empty());
         assert!(app.settings.summary().minimize_to_tray);

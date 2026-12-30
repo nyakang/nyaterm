@@ -4,10 +4,10 @@ use gpui::{
     prelude::*, px, rgb,
 };
 use nyaterm_core::ai::{AiAgentStepStatus, AiCommandCard};
+use nyaterm_i18n::t;
 use nyaterm_ui::chat::{NyaDisclosure, NyaShimmerText, running_indicator};
 use nyaterm_ui::notification::{NyaNotificationKind, NyaNotificationWindowExt as _};
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, ThemePalette};
-use rust_i18n::t;
 pub fn disclosure(
     id: String,
     label: impl Into<SharedString>,

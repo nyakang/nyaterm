@@ -24,6 +24,7 @@ use gpui::{
 };
 use nyaterm_core::KeywordHighlightRule;
 use nyaterm_core::regex_engine::RegexEnginePolicy;
+use nyaterm_i18n::t;
 use nyaterm_terminal_gpui::keywords::validation::KeywordPatternDiagnostic;
 use nyaterm_ui::{
     ChildWindowSlot, ColorSelect, IconName, NyaButton, NyaButtonVariant, NyaColorPickerEvent,
@@ -31,7 +32,6 @@ use nyaterm_ui::{
     NyaListState as ListState, NyaScrollable, NyaTooltip, NyaWindowHandle, activate_child_window,
     nya_root,
 };
-use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;

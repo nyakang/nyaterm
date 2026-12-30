@@ -8,13 +8,13 @@ use gpui::{
     Window, div, list, prelude::*, px, rgb, rgba, svg,
 };
 
+use nyaterm_i18n::t;
 use nyaterm_recording::{
     library::{RecordingFileMetadata, RecordingLibrary, is_cast_path},
     recording::{RecordingMode, RecordingStatus, RecordingStatusState},
 };
 use nyaterm_transport::SessionInfo;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem, NyaScrollable, NyaSearchInput};
-use rust_i18n::t;
 use std::sync::Arc;
 use std::time::Instant;
 

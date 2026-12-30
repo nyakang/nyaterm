@@ -1,7 +1,7 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use crate::features::pages::settings::settings_preference_toggle_row;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::borrow::Cow;
 

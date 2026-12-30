@@ -183,7 +183,7 @@ fn recording_failures_and_closed_sessions_release_busy_state(cx: &mut TestAppCon
             app.read(cx)
                 .shell
                 .status()
-                .contains(rust_i18n::t!("recording.startFailed").as_ref())
+                .contains(nyaterm_i18n::t!("recording.startFailed").as_ref())
         )
     });
     assert_eq!(fs::read(root.join("blocked")).unwrap(), b"existing data");
@@ -198,7 +198,7 @@ fn recording_failures_and_closed_sessions_release_busy_state(cx: &mut TestAppCon
             app.read(cx)
                 .shell
                 .status()
-                .contains(rust_i18n::t!("recording.saveFailed").as_ref())
+                .contains(nyaterm_i18n::t!("recording.saveFailed").as_ref())
         )
     });
     cx.update_entity(&app, |app, cx| {
@@ -214,7 +214,7 @@ fn recording_failures_and_closed_sessions_release_busy_state(cx: &mut TestAppCon
     cx.read(|cx| {
         assert_eq!(
             app.read(cx).shell.status(),
-            rust_i18n::t!("recording.startCancelled").as_ref()
+            nyaterm_i18n::t!("recording.startCancelled").as_ref()
         )
     });
     cx.update_entity(&app, |app, cx| {
@@ -306,7 +306,7 @@ fn cast_opens_a_read_only_tab_and_renders_at_recorded_size(cx: &mut TestAppConte
             && app
                 .shell
                 .status()
-                .contains(&rust_i18n::t!("recording.restarted").to_string())
+                .contains(&nyaterm_i18n::t!("recording.restarted").to_string())
     });
     cx.update_entity(&app, |app, cx| {
         app.flush_terminal_frames_for_test(cx);

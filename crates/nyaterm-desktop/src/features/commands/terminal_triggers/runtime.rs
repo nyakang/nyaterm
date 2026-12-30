@@ -222,7 +222,7 @@ impl NyaTermApp {
                     }
                     Err(_) => {
                         this.commands.triggers.status =
-                            rust_i18n::t!("macro.saveFailed").into_owned();
+                            nyaterm_i18n::t!("macro.saveFailed").into_owned();
                     }
                 }
                 cx.notify();

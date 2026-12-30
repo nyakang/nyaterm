@@ -9,7 +9,7 @@ use nyaterm_core::ai::{
     redact_sensitive_text,
     skills::{MAX_BYTES, Skill, SkillContext, extraction_input},
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::sync::{Arc, atomic::Ordering};
 use tokio_util::sync::CancellationToken;
 

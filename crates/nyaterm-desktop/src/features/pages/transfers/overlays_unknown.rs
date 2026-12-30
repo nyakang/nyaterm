@@ -3,8 +3,8 @@ use crate::features::NyaTermApp;
 use crate::models::TransferUnknownFileState;
 use gpui::{Context, ParentElement as _, Styled as _, Window, div, rgb};
 use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaDialogWindowExt};
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_transfer_unknown_file_component_dialog(

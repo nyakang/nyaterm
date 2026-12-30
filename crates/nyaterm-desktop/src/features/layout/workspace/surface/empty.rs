@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::view_widgets::connection_failure::FailedConnectionTarget;
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb};

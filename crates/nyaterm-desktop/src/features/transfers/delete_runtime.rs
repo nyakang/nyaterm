@@ -1,5 +1,5 @@
 use gpui::{Context, Window};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use super::state::TransferDeleteOutcome;
 use crate::features::NyaTermApp;

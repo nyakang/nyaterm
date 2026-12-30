@@ -34,7 +34,7 @@ pub(super) fn spice_error(error: SpiceErrorKind) -> RemoteDesktopError {
     let key = format!("spice.errors.{key}");
     RemoteDesktopError {
         category,
-        message: rust_i18n::t!(&key).to_string(),
+        message: nyaterm_i18n::t!(&key).to_string(),
     }
 }
 
@@ -56,7 +56,7 @@ impl NyaTermApp {
         let config = SpiceLaunchConfig {
             // A provider title can contain a ticket too. Keep it out of runtime
             // tab names used by diagnostics and workspace persistence.
-            name: rust_i18n::t!("spice.temporaryTitle").to_string(),
+            name: nyaterm_i18n::t!("spice.temporaryTitle").to_string(),
             session: nyaterm_remote_desktop::spice::protocol::SpiceSessionConfig {
                 session_id: id.clone(),
                 endpoint: document.endpoint.into(),
@@ -126,8 +126,8 @@ impl NyaTermApp {
             {
                 self.saved_remote_desktop_launch_config(connection, None)
             }
-            Some(_) => Err(rust_i18n::t!("terminal.savedConnectionProtocolChanged").to_string()),
-            None => Err(rust_i18n::t!("terminal.savedConnectionDeleted").to_string()),
+            Some(_) => Err(nyaterm_i18n::t!("terminal.savedConnectionProtocolChanged").to_string()),
+            None => Err(nyaterm_i18n::t!("terminal.savedConnectionDeleted").to_string()),
         };
         let mut config = match result {
             Ok(SessionLaunchConfig::Spice(config)) => config,

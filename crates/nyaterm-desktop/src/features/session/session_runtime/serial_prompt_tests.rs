@@ -661,7 +661,7 @@ fn reconnecting_onto_a_device_another_session_holds_is_refused() {
             assert_eq!(app.session.start.pending_count(), 0);
             assert_eq!(
                 app.shell.status(),
-                rust_i18n::t!("dialog.serialPortInUse").as_ref()
+                nyaterm_i18n::t!("dialog.serialPortInUse").as_ref()
             );
         })
     });

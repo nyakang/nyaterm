@@ -7,11 +7,11 @@ use crate::features::{NyaTermApp, session::SerialUploadProtocol};
 use crate::models::{AiPreparedRequest, NavItem, SettingsTab};
 use gpui::Context;
 use nyaterm_core::{AiAction, AiContext};
+use nyaterm_i18n::t;
 use nyaterm_recording::recording::{RecordingMode, RecordingStatus};
 use nyaterm_transport::SessionKind;
 use nyaterm_ui::NyaMenuItem;
 use nyaterm_ui::icons::known_search_engine_icon;
-use rust_i18n::t;
 
 /// Parse a `#rrggbb` swatch into the packed RGB value the menu renderer uses.
 fn swatch_rgb(hex: &str) -> u32 {

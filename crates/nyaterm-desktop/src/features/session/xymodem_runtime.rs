@@ -3,11 +3,11 @@ use crate::features::NyaTermApp;
 use crate::models::{TransferJobKind, TransferJobState, TransferJobStatus};
 use gpui::{Context, PathPromptOptions, SharedString, Window};
 use nyaterm_files::sftp_transfer_types::SftpTransferProgress;
+use nyaterm_i18n::t;
 use nyaterm_transport::SessionKind;
 use nyaterm_transport::xymodem::{
     XymodemAction, XymodemError, XymodemOptions, XymodemProgress, XymodemProtocol, XymodemSender,
 };
-use rust_i18n::t;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;

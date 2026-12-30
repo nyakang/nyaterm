@@ -3,10 +3,10 @@ use gpui::{Context, Entity, IntoElement, Window, div, prelude::*, px};
 use nyaterm_core::models::android::{
     AndroidScreenSettings, CaptureOrientation, ScreenQualityPreset,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaNumberInput, NyaNumberInputOptions, NyaNumberInputState, NyaSelectOption, NyaSwitch,
 };
-use rust_i18n::t;
 
 pub(super) struct ScreenSettingsDraft {
     settings: AndroidScreenSettings,

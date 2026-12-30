@@ -4,7 +4,7 @@
 //! only performs the blocking work: browse for files, parse the chosen source,
 //! recompute plans when the catalog moved, and commit once.
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};

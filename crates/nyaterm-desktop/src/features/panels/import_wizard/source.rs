@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, Context, IntoElement, SharedString, Window, div,

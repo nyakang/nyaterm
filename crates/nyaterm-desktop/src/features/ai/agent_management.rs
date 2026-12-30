@@ -150,7 +150,7 @@ impl AgentManagementState {
                     self.worker = Some(worker);
                 }
                 Err(_) => {
-                    self.set_error(rust_i18n::t!("ai.acp.startupFailed").into());
+                    self.set_error(nyaterm_i18n::t!("ai.acp.startupFailed").into());
                     return false;
                 }
             }
@@ -165,7 +165,7 @@ impl AgentManagementState {
                 .is_ok()
         });
         if !self.view.pending {
-            self.set_error(rust_i18n::t!("ai.acp.startupFailed").into());
+            self.set_error(nyaterm_i18n::t!("ai.acp.startupFailed").into());
         }
         self.view.pending
     }

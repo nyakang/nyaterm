@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::Context;
 use nyaterm_ui::notification::NyaNotificationKind;

@@ -4,13 +4,13 @@ use gpui::{Context, Window};
 use nyaterm_core::completion::types::ShellDialect;
 use nyaterm_file_browser_gpui::transfer_view::actions::BrowserPath;
 use nyaterm_files::file_browser::terminal_path::local_browser_path_to_shell_path;
+use nyaterm_i18n::t;
 use nyaterm_transport::directory_command::format_path_for_terminal;
 use nyaterm_transport::local_shell::LocalShellPathStyle;
 use nyaterm_transport::{
     DirectoryShell, SessionKind, build_directory_change_command, build_ssh_reconnect_cwd_command,
     local_directory_shell, valid_terminal_directory_path,
 };
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::models::{SessionLaunchConfig, StartupCommandRequest};

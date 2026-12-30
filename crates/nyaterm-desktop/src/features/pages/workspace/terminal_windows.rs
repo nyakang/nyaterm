@@ -6,7 +6,7 @@ use gpui::{
     Context, FontWeight, IntoElement, SharedString, canvas, div, prelude::*, px, relative, rgb,
     rgba,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     // Keep recursion separate from chrome construction: in unoptimized Windows

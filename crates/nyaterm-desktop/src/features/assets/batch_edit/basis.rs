@@ -10,7 +10,7 @@ use nyaterm_core::models::{
     ConnectionType, SavedConnection, SftpCwdFollowMode, SshAlgorithmMode, SshProfile,
     SshTerminalType,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::collections::HashMap;
 
 /// Renders the counts with the editor's own protocol labels, never raw

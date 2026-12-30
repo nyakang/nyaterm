@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use gpui::{Context, PathPromptOptions};
 use nyaterm_core::models::notes::NotesSnapshot;
 use nyaterm_core::note_export::{ExportNames, NoteExportPlan, plan_note_export};
+use nyaterm_i18n::t;
 use nyaterm_store::{StoreDomain, store_request};
-use rust_i18n::t;
 
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job};
 

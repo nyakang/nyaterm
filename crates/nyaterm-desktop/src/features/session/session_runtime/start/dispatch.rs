@@ -10,12 +10,12 @@ use crate::models::{FtpSessionConfig, SessionLaunchConfig};
 use gpui::{Context, Window};
 use nyaterm_core::terminal::connection_input::{UnclosedShellQuote, parse_shell_args};
 use nyaterm_core::{AiExecutionProfile, ConnectionType, SavedConnection};
+use nyaterm_i18n::t;
 use nyaterm_remote_desktop::parse_rdp_backend;
 use nyaterm_store::{StoreDomain, store_request};
 use nyaterm_transport::{
     LocalSessionConfig, SerialSessionConfig, TelnetAutoLoginConfig, TelnetSessionConfig,
 };
-use rust_i18n::t;
 use std::sync::Arc;
 
 impl NyaTermApp {
@@ -631,7 +631,7 @@ impl NyaTermApp {
                 let shell_args = match parse_shell_args(&shell_args) {
                     Ok(args) => args,
                     Err(_) => {
-                        let message = rust_i18n::t!("dialog.shellArgsUnclosedQuote").to_string();
+                        let message = nyaterm_i18n::t!("dialog.shellArgsUnclosedQuote").to_string();
                         self.fail_start_preparation(&options, message.clone(), cx);
                         self.complete_mcp_session_open_failure(
                             options.mcp_open_operation_id.as_deref().unwrap_or(""),

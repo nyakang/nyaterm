@@ -1,5 +1,5 @@
+use nyaterm_i18n::t;
 use nyaterm_ui::icons::{IconDef, resolve_connection_icon};
-use rust_i18n::t;
 
 use crate::window_chrome::WindowChrome;
 use gpui::{

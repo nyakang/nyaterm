@@ -6,7 +6,7 @@ use crate::models::{NavItem, PanelSide, WorkspaceTabId};
 use gpui::{Context, div, prelude::*};
 use nyaterm_core::{FileManagerPaneRestore, FileManagerPaneSide, FileManagerSourceRestore};
 use nyaterm_files::sftp::RemoteFilePath;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_file_manager_tab(

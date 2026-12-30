@@ -17,7 +17,7 @@ use nyaterm_core::ai::external_agents::{
     display_name, is_enabled, model_label as model_label_for_agent, profiles,
 };
 use nyaterm_core::truncate_preview;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::sync::Arc;
 
 impl NyaTermApp {

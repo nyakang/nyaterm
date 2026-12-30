@@ -12,13 +12,13 @@ use gpui::{
     Context, Entity, IntoElement, ListAlignment, ListOffset, ListState, Render, Rgba, ScrollHandle,
     ScrollStrategy, Task, UniformListScrollHandle, Window, div, prelude::*, px,
 };
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::ascend_npu::RemoteNpuProcess;
 use nyaterm_remote_ops::gpu::RemoteGpuProcess;
 use nyaterm_remote_ops::process_control::ProcessControlCapabilities;
 use nyaterm_remote_ops::remote_process::RemoteProcess;
 use nyaterm_ui::ThemePalette;
 use nyaterm_ui::{NyaInputState, NyaNumberInputState, NyaSelectState};
-use rust_i18n::t;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

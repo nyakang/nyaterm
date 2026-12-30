@@ -110,7 +110,7 @@ impl NyaTermApp {
             {
                 native.retry_dynamic_resize();
                 self.shell
-                    .set_status(rust_i18n::t!("remoteDesktop.refitRequested").to_string());
+                    .set_status(nyaterm_i18n::t!("remoteDesktop.refitRequested").to_string());
                 cx.notify();
             }
             return;
@@ -123,7 +123,7 @@ impl NyaTermApp {
         // The refit is backdated past the debounce, so this sends immediately.
         self.remote_desktop.drive_resize_debounce(now);
         self.shell
-            .set_status(rust_i18n::t!("remoteDesktop.refitRequested").to_string());
+            .set_status(nyaterm_i18n::t!("remoteDesktop.refitRequested").to_string());
         cx.notify();
     }
 

@@ -3,7 +3,7 @@ use crate::features::ai::panel::{AiPanel, AiPanelSnapshot};
 use gpui::{Context, IntoElement};
 pub(super) use nyaterm_ai_gpui::transcript::{AiTranscriptRow, AiTranscriptUpdate};
 use nyaterm_ai_gpui::transcript::{ExternalRowKey, TranscriptInvalidation};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl AiPanel {
     pub(super) fn ai_transcript_row(

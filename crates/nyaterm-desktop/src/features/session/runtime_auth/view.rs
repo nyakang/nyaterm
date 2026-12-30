@@ -1,11 +1,11 @@
 use gpui::{AnyElement, Context, FontWeight, KeyDownEvent, SharedString, div, prelude::*, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_transport::SshCredentialPromptReason;
 use nyaterm_transport::ssh_authentication::{SshAuthMessages, SshAuthenticationMethod};
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaScrollArea, NyaSelect, NyaSelectOption,
     NyaTabItem, NyaTabs,
 };
-use rust_i18n::t;
 
 use super::state::{AuthMethod, SaveDestination};
 use crate::features::root::SSH_AUTH_OVERLAY_PADDING_PX;

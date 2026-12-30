@@ -78,6 +78,9 @@ PRESENTATION_DEPENDENCIES = {
     "nyaterm-ai-gpui": {"nyaterm-mcp-protocol"},
     "nyaterm-notes-gpui": set(),
     "nyaterm-connections-gpui": set(),
+    "nyaterm-settings-gpui": set(),
+    "nyaterm-networktools-gpui": set(),
+    "nyaterm-tunnels-gpui": set(),
 }
 PRESENTATION_BASE = {"nyaterm-core", "nyaterm-ui", "nyaterm-i18n"}
 

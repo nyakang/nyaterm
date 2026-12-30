@@ -5,11 +5,11 @@ use nyaterm_core::{
     AppSettingsSummary, ExistingFileBehavior as CoreExistingFileBehavior, Group,
     RecordingMode as CoreRecordingMode, RecordingRotationPolicy as CoreRecordingRotationPolicy,
 };
+use nyaterm_i18n::t;
 use nyaterm_recording::recording::{
     ExistingFileBehavior as TransportExistingFileBehavior, RecordingContext, RecordingMode,
     RecordingProfile, RecordingRotationPolicy as TransportRecordingRotationPolicy,
 };
-use rust_i18n::t;
 use std::collections::HashSet;
 #[cfg(test)]
 use std::path::Path;

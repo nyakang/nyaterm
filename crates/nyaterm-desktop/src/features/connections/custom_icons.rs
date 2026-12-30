@@ -147,7 +147,7 @@ impl NyaTermApp {
                                 origin_window,
                                 "icon-save",
                                 nyaterm_ui::notification::NyaNotificationKind::Error,
-                                rust_i18n::t!("dialog.customIconFailed").to_string(),
+                                nyaterm_i18n::t!("dialog.customIconFailed").to_string(),
                                 cx,
                             ),
                         },
@@ -158,7 +158,7 @@ impl NyaTermApp {
                     origin_window,
                     "icon-import",
                     nyaterm_ui::notification::NyaNotificationKind::Error,
-                    rust_i18n::t!("dialog.customIconFailed").to_string(),
+                    nyaterm_i18n::t!("dialog.customIconFailed").to_string(),
                     cx,
                 ),
             });
@@ -185,7 +185,7 @@ impl NyaTermApp {
                 Err(_) => app.notify_operation(
                     "icon-delete",
                     nyaterm_ui::notification::NyaNotificationKind::Error,
-                    rust_i18n::t!("dialog.customIconFailed").to_string(),
+                    nyaterm_i18n::t!("dialog.customIconFailed").to_string(),
                     cx,
                 ),
             },

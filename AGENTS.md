@@ -41,6 +41,18 @@ must include explicit conversion logic and tests.
   * `nyaterm-notes-gpui`: note tree rows, visible-tree projection and editor
     presentation/formatting.
     Desktop owns document/input entities, 800ms autosave, conflicts and closing.
+  * `nyaterm-settings-gpui`: settings tab/chrome models, form and navigation
+    presentation, global search catalog/indexing/results, theme designer state
+    and views, and pure settings section renderers. Desktop owns `NyaTermApp`
+    wiring, input/select/picker entities, snapshot delivery, and store persistence.
+  * `nyaterm-networktools-gpui`: network-tool service config forms and pure
+    validation, bind-address option projection, host/port scan result tables,
+    port-scan preset group logic, and virtualized ping grid presentation.
+    Desktop owns listeners, scan runners, child windows, text-input registries,
+    and store persistence.
+  * `nyaterm-tunnels-gpui`: tunnel/proxy tab and editor models, section grouping,
+    row/section/page presentation, overflow menus, and tunnel/proxy editor layouts.
+    Desktop owns SSH tunnel jobs, batch runs, input entities, and store persistence.
   * `nyaterm-connections-gpui`: connection list panel, immutable snapshots,
     typed interactions, menus, drag presentation, connection details, secret-free editor
     option projections, batch field/layout metadata, and shared
@@ -60,10 +72,13 @@ must include explicit conversion logic and tests.
   Desktop resolves hosts and SSH leases, pushes appearance and visibility, and
   presents confirmation requests. Its default-off `test-support` exposes only
   controlled fixtures and observations for integration tests.
-* `crates/nyaterm-i18n`: shared translation catalogs, locale normalization and
-  one-time preload. No workspace dependencies, including tests. Desktop retains
-  language settings and component-label updates, using the public rust-i18n
-  backend bridge rather than compiling another catalog.
+* `crates/nyaterm-i18n`: shared translation catalogs, locale normalization,
+  one-time preload, and the declarative `nyaterm_i18n::t!` lookup macro (backed
+  by non-generic functions to avoid proc-macro expansion bloat across consumer
+  crates). No workspace dependencies, including tests. Desktop and presentation
+  crates call `nyaterm_i18n::t!` rather than compiling another catalog or
+  expanding `rust_i18n::t!` per call site; desktop retains language settings
+  and component-label updates.
 * `crates/nyaterm-completion-runtime`: UI-independent completion worker, bounded
   queue, history caches, user-spec loader and progressive result publication. Only core is allowed as a workspace
   dependency, including tests. Desktop injects the blocking history repository

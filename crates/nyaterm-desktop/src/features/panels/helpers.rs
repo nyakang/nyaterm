@@ -3,8 +3,8 @@ use std::borrow::Cow;
 
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb, svg};
 use nyaterm_core::{QuickCommand, QuickCommandCategory, quick_command_category_sibling_order};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaSwitch, NyaTooltip};
-use rust_i18n::t;
 
 use crate::features::{
     NyaTermApp, commands::quick_command_category_label, text_inputs::TextInputSetup,

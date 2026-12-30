@@ -1,7 +1,7 @@
 use gpui::{Context, IntoElement, div, prelude::*, px};
 use nyaterm_core::models::workspace_layout::BaseLayoutMode;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaDropdownMenu, NyaMenuItem};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::models::{ActivityBarEntry, TitleMenu};
@@ -139,8 +139,8 @@ impl NyaTermApp {
 mod tests {
     use gpui::TestAppContext;
     use nyaterm_core::models::workspace_layout::BaseLayoutMode;
+    use nyaterm_i18n::t;
     use nyaterm_ui::NyaMenuItem;
-    use rust_i18n::t;
 
     use crate::features::test_support::app_with_visible_local_session;
     use crate::test_support::{TestAppCleanup, TestConfigDir};

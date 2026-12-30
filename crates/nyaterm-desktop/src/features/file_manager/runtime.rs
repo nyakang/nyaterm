@@ -12,7 +12,7 @@ use crate::features::view_widgets::dialogs::ConfirmationOptions;
 use gpui::{Context, Window, prelude::*};
 use nyaterm_files::file_browser::{FileBrowserBackendKind, FileBrowserService};
 use nyaterm_files::sftp::RemoteFilePath;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::time::Duration;
 
 /// Whether a listing failure is one a retry cannot fix.

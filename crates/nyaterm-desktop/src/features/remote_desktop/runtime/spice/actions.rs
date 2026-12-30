@@ -119,7 +119,7 @@ impl NyaTermApp {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some(rust_i18n::t!("spice.sendFiles").into()),
+            prompt: Some(nyaterm_i18n::t!("spice.sendFiles").into()),
         });
         cx.spawn(async move |this, cx| {
             let paths = picker.await;
@@ -154,7 +154,7 @@ impl NyaTermApp {
                 let Some(paths) = paths.filter(|paths| !paths.is_empty() && paths.len() <= 128)
                 else {
                     this.shell
-                        .set_status(rust_i18n::t!("spice.invalidFiles").to_string());
+                        .set_status(nyaterm_i18n::t!("spice.invalidFiles").to_string());
                     cx.notify();
                     return;
                 };

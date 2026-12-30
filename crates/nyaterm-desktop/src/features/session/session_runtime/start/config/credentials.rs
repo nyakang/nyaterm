@@ -35,7 +35,7 @@ pub(in crate::features::session::session_runtime::start) fn account_auth_error_m
         AccountAuthError::EmptyOrLockedAccountPassword => "passwordManager.emptyOrLockedPassword",
         AccountAuthError::LockedConnectionPassword => "passwordManager.lockedConnectionPassword",
     };
-    rust_i18n::t!(key).to_string()
+    nyaterm_i18n::t!(key).to_string()
 }
 #[cfg(test)]
 pub(in crate::features::session::session_runtime::start) fn load_ssh_connection_password_with_context(
@@ -72,7 +72,7 @@ pub(in crate::features::session::session_runtime::start) fn ftp_login_from_auth(
         return Ok(FtpLogin::anonymous(username.to_string()));
     }
     if auth.has_password {
-        return Err(rust_i18n::t!("passwordManager.lockedConnectionPassword").to_string());
+        return Err(nyaterm_i18n::t!("passwordManager.lockedConnectionPassword").to_string());
     }
     Ok(FtpLogin::password(
         username.to_string(),

@@ -3,8 +3,8 @@ use crate::features::NyaTermApp;
 use crate::models::{TransferBrowserContextTarget, TransferPathPromptKind};
 use gpui::Context;
 use nyaterm_files::sftp::SftpFileEntry;
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaMenuItem;
-use rust_i18n::t;
 
 impl NyaTermApp {
     fn transfer_context_action_bar(

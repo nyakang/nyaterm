@@ -2,8 +2,8 @@ use super::{Manager, Operation, Review};
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use gpui::{AnyElement, Context, IntoElement, Window, div, prelude::*, px, rgb};
 use nyaterm_core::ai::{AiAgentKind, AiMessageRole, skills::Skill};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaDialogWindowExt as _};
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_skills(

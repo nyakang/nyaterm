@@ -3,8 +3,8 @@ use gpui::{
     Context, IntoElement, PathPromptOptions, SharedString, Window, div, prelude::*, px, rgb,
 };
 use nyaterm_core::app_identity::AppFlavor;
+use nyaterm_i18n::t;
 use nyaterm_store::data_directory::{self, DataDirectoryError, PreparedSwitch, SwitchMode};
-use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_button;

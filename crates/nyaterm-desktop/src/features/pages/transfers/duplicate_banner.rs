@@ -14,8 +14,8 @@ use gpui::{
     Context, FocusHandle, IntoElement, Render, Subscription, Window, div, prelude::*, px, rgb,
 };
 use nyaterm_files::sftp_transfer_types::SftpDuplicateDecision;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDialogWindowExt as _, NyaDropdownMenu, NyaMenuItem};
-use rust_i18n::t;
 
 struct DuplicatePromptDialogContent {
     focus: FocusHandle,

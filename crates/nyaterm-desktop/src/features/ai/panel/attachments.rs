@@ -1,7 +1,7 @@
 use gpui::{AnyElement, Context, IntoElement, SharedString, div, img, prelude::*, px};
 use nyaterm_core::ai::AiAttachment;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, NyaScrollable as _};
-use rust_i18n::t;
 
 use super::{AiPanel, AiPanelSnapshot};
 use crate::features::ai::state::attachments::DraftAttachment;

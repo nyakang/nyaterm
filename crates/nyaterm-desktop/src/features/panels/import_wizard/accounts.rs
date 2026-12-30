@@ -5,7 +5,7 @@
 //! separate steps now: this one decides accounts, the next one decides SSH keys
 //! and the terminal autofill credentials that follow an account.
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, SharedString, Window, div,

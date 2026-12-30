@@ -1,0 +1,408 @@
+use std::rc::Rc;
+
+use gpui::{AnyElement, App, IntoElement, SharedString, Window, div, prelude::*, px, rgb, svg};
+use nyaterm_core::{
+    AppSettingsSummary, ExistingFileBehavior, RecordingMode, RecordingRotationPolicy,
+};
+use nyaterm_i18n::t;
+use nyaterm_ui::presentation::forms::caption_with_help;
+use nyaterm_ui::{NyaButton, NyaSelectOption, NyaTooltip, ThemePalette};
+
+use crate::forms::{
+    settings_input_action_control, settings_input_control, settings_preference_row,
+    settings_preference_rows, settings_preference_section, settings_preference_toggle_row,
+    settings_switch,
+};
+use crate::models::SettingsControlHost;
+
+pub enum RecordingSectionAction {
+    BrowsePath,
+    ToggleAutoStart,
+    ToggleSessionMetadata,
+    ToggleIncludeInput,
+    ToggleIoLabels,
+    ToggleTimestamps,
+    ToggleBinaryTransferPayloads,
+}
+
+pub type RecordingSectionHandler = Rc<dyn Fn(RecordingSectionAction, &mut Window, &mut App)>;
+
+pub fn render_recording_settings_section(
+    palette: ThemePalette,
+    content_width: f32,
+    summary: &AppSettingsSummary,
+    host: &mut dyn SettingsControlHost,
+    on_action: RecordingSectionHandler,
+) -> AnyElement {
+    let recording_path_input = host.text_input_box("settings.recording.path", false);
+    let recording_template_input = host.text_input_box("settings.recording.path-template", false);
+    let rotation_value = match summary.recording_rotation {
+        RecordingRotationPolicy::Daily => "daily",
+        RecordingRotationPolicy::Size { .. } => "size",
+        RecordingRotationPolicy::Session => "session",
+    };
+    let mode_value = match summary.recording_default_mode {
+        RecordingMode::Raw => "raw",
+        RecordingMode::Transcript => "transcript",
+        RecordingMode::Asciicast => "asciicast",
+    };
+    let existing_value = match summary.recording_existing_file_behavior {
+        ExistingFileBehavior::Append => "append",
+        ExistingFileBehavior::Overwrite => "overwrite",
+        ExistingFileBehavior::Unique => "unique",
+    };
+
+    let mode_select = settings_input_control(host.form_select_control(
+        "settings.recording.default-mode",
+        vec![
+            NyaSelectOption::new("transcript", t!("settings.recordingModeTranscript")),
+            NyaSelectOption::new("raw", t!("settings.recordingModeRaw")),
+            NyaSelectOption::new("asciicast", t!("recording.asciicast")),
+        ],
+        mode_value,
+        false,
+    ));
+    let rotation_select = settings_input_control(host.form_select_control(
+        "settings.recording.rotation",
+        vec![
+            NyaSelectOption::new("session", t!("settings.recordingRotationSession")),
+            NyaSelectOption::new("daily", t!("settings.recordingRotationDaily")),
+            NyaSelectOption::new("size", t!("settings.recordingRotationSize")),
+        ],
+        rotation_value,
+        false,
+    ));
+    let rotation_size_input = matches!(
+        summary.recording_rotation,
+        RecordingRotationPolicy::Size { .. }
+    )
+    .then(|| host.number_input_box("settings.number.recording-rotation-size"));
+    let existing_select = settings_input_control(host.form_select_control(
+        "settings.recording.existing-file",
+        vec![
+            NyaSelectOption::new("unique", t!("settings.recordingExistingUnique")),
+            NyaSelectOption::new("append", t!("settings.recordingExistingAppend")),
+            NyaSelectOption::new("overwrite", t!("settings.recordingExistingOverwrite")),
+        ],
+        existing_value,
+        false,
+    ));
+    let memory_limit_input = host.number_input_box("settings.number.recording-memory-limit");
+
+    let on_browse = on_action.clone();
+    let on_auto = on_action.clone();
+    let on_meta = on_action.clone();
+    let on_input = on_action.clone();
+    let on_labels = on_action.clone();
+    let on_ts = on_action.clone();
+    let on_binary = on_action;
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_6()
+        .child(
+            host.wrap_search_item(
+                "settings.recordingSettings",
+                settings_preference_section(
+                    palette,
+                    Some(t!("settings.recordingSettings")),
+                    None,
+                    settings_preference_rows(palette)
+                        .child(
+                            host.wrap_search_item(
+                                "settings.recordingDefaultMode",
+                                settings_preference_row(
+                                    palette,
+                                    content_width,
+                                    t!("settings.recordingDefaultMode"),
+                                    Some(SharedString::from(t!("recording.castHelp"))),
+                                    mode_select,
+                                )
+                                .into_any_element(),
+                            ),
+                        )
+                        .child(
+                            host.wrap_search_item(
+                                "settings.recordingPath",
+                                settings_preference_row(
+                                    palette,
+                                    content_width,
+                                    t!("settings.recordingPath"),
+                                    Some(SharedString::from(t!("settings.recordingPathDesc"))),
+                                    settings_input_action_control(
+                                        260.,
+                                        recording_path_input,
+                                        NyaButton::new(
+                                            "settings-recording-path-browse",
+                                            t!("settings.browse"),
+                                        )
+                                        .form_control()
+                                        .on_click(
+                                            move |_, window, cx| {
+                                                on_browse(
+                                                    RecordingSectionAction::BrowsePath,
+                                                    window,
+                                                    cx,
+                                                )
+                                            },
+                                        ),
+                                    ),
+                                )
+                                .into_any_element(),
+                            ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
+                                    caption_with_help(
+                                        palette,
+                                        "settings-recording-template-help",
+                                        t!("settings.recordingPathTemplate"),
+                                        t!("settings.recordingPathTemplateDesc"),
+                                    )
+                                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                                    .text_color(rgb(palette.text)),
+                                )
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .max_w(px(576.))
+                                        .child(recording_template_input),
+                                ),
+                        )
+                        .child(
+                            host.wrap_search_item(
+                                "settings.recordingAutoStart",
+                                settings_preference_toggle_row(
+                                    palette,
+                                    content_width,
+                                    t!("settings.recordingAutoStart"),
+                                    None,
+                                    settings_switch(
+                                        palette,
+                                        "settings-recording-auto",
+                                        summary.recording_auto_start,
+                                        move |_, window, cx| {
+                                            on_auto(
+                                                RecordingSectionAction::ToggleAutoStart,
+                                                window,
+                                                cx,
+                                            )
+                                        },
+                                    ),
+                                )
+                                .into_any_element(),
+                            ),
+                        )
+                        .child(
+                            host.wrap_search_item(
+                                "settings.recordingIncludeMetadata",
+                                settings_preference_toggle_row(
+                                    palette,
+                                    content_width,
+                                    t!("settings.recordingIncludeMetadata"),
+                                    Some(SharedString::from(t!(
+                                        "settings.recordingIncludeMetadataDesc"
+                                    ))),
+                                    settings_switch(
+                                        palette,
+                                        "settings-recording-metadata",
+                                        summary.recording_include_session_metadata,
+                                        move |_, window, cx| {
+                                            on_meta(
+                                                RecordingSectionAction::ToggleSessionMetadata,
+                                                window,
+                                                cx,
+                                            )
+                                        },
+                                    ),
+                                )
+                                .into_any_element(),
+                            ),
+                        )
+                        .child(
+                            host.wrap_search_item(
+                                "settings.recordingIncludeInput",
+                                settings_preference_toggle_row(
+                                    palette,
+                                    content_width,
+                                    t!("settings.recordingIncludeInput"),
+                                    Some(SharedString::from(t!(
+                                        "settings.recordingIncludeInputDesc"
+                                    ))),
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .id("settings-recording-input-help")
+                                                .child(
+                                                    svg()
+                                                        .size(px(13.))
+                                                        .path("icons/menu/info.svg")
+                                                        .text_color(rgb(palette.text_dimmed)),
+                                                )
+                                                .tooltip(|window, cx| {
+                                                    NyaTooltip::new(t!(
+                                                        "settings.recordingIncludeInputHelp"
+                                                    ))
+                                                    .build(window, cx)
+                                                }),
+                                        )
+                                        .child(settings_switch(
+                                            palette,
+                                            "settings-recording-input",
+                                            summary.recording_include_input,
+                                            move |_, window, cx| {
+                                                on_input(
+                                                    RecordingSectionAction::ToggleIncludeInput,
+                                                    window,
+                                                    cx,
+                                                )
+                                            },
+                                        )),
+                                )
+                                .into_any_element(),
+                            ),
+                        )
+                        .child(
+                            host.wrap_search_item(
+                                "settings.recordingIncludeIoLabels",
+                                settings_preference_toggle_row(
+                                    palette,
+                                    content_width,
+                                    t!("settings.recordingIncludeIoLabels"),
+                                    None,
+                                    settings_switch(
+                                        palette,
+                                        "settings-recording-labels",
+                                        summary.recording_include_io_labels,
+                                        move |_, window, cx| {
+                                            on_labels(
+                                                RecordingSectionAction::ToggleIoLabels,
+                                                window,
+                                                cx,
+                                            )
+                                        },
+                                    ),
+                                )
+                                .into_any_element(),
+                            ),
+                        )
+                        .child(
+                            host.wrap_search_item(
+                                "settings.recordingIncludeTimestamps",
+                                settings_preference_toggle_row(
+                                    palette,
+                                    content_width,
+                                    t!("settings.recordingIncludeTimestamps"),
+                                    None,
+                                    settings_switch(
+                                        palette,
+                                        "settings-recording-timestamps",
+                                        summary.recording_include_timestamps,
+                                        move |_, window, cx| {
+                                            on_ts(
+                                                RecordingSectionAction::ToggleTimestamps,
+                                                window,
+                                                cx,
+                                            )
+                                        },
+                                    ),
+                                )
+                                .into_any_element(),
+                            ),
+                        )
+                        .child(
+                            host.wrap_search_item(
+                                "settings.recordingRotation",
+                                settings_preference_row(
+                                    palette,
+                                    content_width,
+                                    t!("settings.recordingRotation"),
+                                    None,
+                                    rotation_select,
+                                )
+                                .into_any_element(),
+                            ),
+                        )
+                        .when_some(rotation_size_input, |this, input| {
+                            this.child(
+                                host.wrap_search_item(
+                                    "settings.recordingRotationSizeLimit",
+                                    settings_preference_row(
+                                        palette,
+                                        content_width,
+                                        t!("settings.recordingRotationSizeLimit"),
+                                        None,
+                                        input,
+                                    )
+                                    .into_any_element(),
+                                ),
+                            )
+                        })
+                        .child(
+                            host.wrap_search_item(
+                                "settings.recordingExistingFileBehavior",
+                                settings_preference_row(
+                                    palette,
+                                    content_width,
+                                    t!("settings.recordingExistingFileBehavior"),
+                                    None,
+                                    existing_select,
+                                )
+                                .into_any_element(),
+                            ),
+                        )
+                        .child(
+                            host.wrap_search_item(
+                                "settings.recordingIncludeBinaryTransfers",
+                                settings_preference_toggle_row(
+                                    palette,
+                                    content_width,
+                                    t!("settings.recordingIncludeBinaryTransfers"),
+                                    Some(SharedString::from(t!(
+                                        "settings.recordingIncludeBinaryTransfersDesc"
+                                    ))),
+                                    settings_switch(
+                                        palette,
+                                        "settings-recording-binary-transfer-payloads",
+                                        summary.recording_include_binary_transfer_payloads,
+                                        move |_, window, cx| {
+                                            on_binary(
+                                        RecordingSectionAction::ToggleBinaryTransferPayloads,
+                                        window,
+                                        cx,
+                                    )
+                                        },
+                                    ),
+                                )
+                                .into_any_element(),
+                            ),
+                        )
+                        .child(
+                            host.wrap_search_item(
+                                "settings.recordingMemoryLimit",
+                                settings_preference_row(
+                                    palette,
+                                    content_width,
+                                    t!("settings.recordingMemoryLimit"),
+                                    Some(SharedString::from(t!(
+                                        "settings.recordingMemoryLimitDesc"
+                                    ))),
+                                    memory_limit_input,
+                                )
+                                .into_any_element(),
+                            ),
+                        ),
+                )
+                .into_any_element(),
+            ),
+        )
+        .into_any_element()
+}

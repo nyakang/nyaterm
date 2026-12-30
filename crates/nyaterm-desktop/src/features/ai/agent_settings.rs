@@ -137,7 +137,7 @@ impl AgentSettingsEditor {
                     let mut profile = profiles[index].clone();
                     profile.id = nyaterm_core::uuid();
                     profile.reset_permissions();
-                    profile.name = format!("{} ({})", profile.name, rust_i18n::t!("ai.copy"));
+                    profile.name = format!("{} ({})", profile.name, nyaterm_i18n::t!("ai.copy"));
                     profile.enabled = false;
                     for variable in &mut profile.environment {
                         variable.value = Default::default();

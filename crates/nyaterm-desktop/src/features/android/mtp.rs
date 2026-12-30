@@ -56,7 +56,7 @@ impl NyaTermApp {
                             _ => {
                                 app.android.mtp.devices.clear();
                                 app.android.mtp.error =
-                                    Some(rust_i18n::t!("android.mtpUnavailable").into_owned());
+                                    Some(nyaterm_i18n::t!("android.mtpUnavailable").into_owned());
                             }
                         }
                         cx.notify();
@@ -147,7 +147,7 @@ impl NyaTermApp {
                             }
                             _ => app.fail_start_preparation(
                                 &options,
-                                rust_i18n::t!("android.mtpUnavailable").into_owned(),
+                                nyaterm_i18n::t!("android.mtpUnavailable").into_owned(),
                                 cx,
                             ),
                         }

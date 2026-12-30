@@ -9,9 +9,9 @@ use super::status::compose_status_label;
 use crate::actions::RemoteMonitorAction;
 use crate::formatting::docker_compose_project_key;
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb, svg};
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::docker::{DockerComposeProject, DockerComposeService};
 use nyaterm_ui::empty_panel;
-use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
 
 pub(crate) struct DockerComposePanelState<'a> {

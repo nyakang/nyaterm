@@ -10,9 +10,9 @@
 use std::collections::HashMap;
 
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb, rgba, svg};
+use nyaterm_i18n::t;
 use nyaterm_transport::tmux::{TmuxStatePayload, TmuxUiNode, TmuxWindowInfo};
 use nyaterm_ui::NyaScrollable as _;
-use rust_i18n::t;
 
 use super::NyaTermApp;
 use super::text_inputs::TextInputSetup;

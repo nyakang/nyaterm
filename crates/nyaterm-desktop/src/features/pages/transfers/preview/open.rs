@@ -15,7 +15,7 @@ use gpui::{Context, Window};
 use nyaterm_core::{PreviewCategory, preview_within_limit};
 use nyaterm_files::remote_file::RemoteTextGeneration;
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_transfer_preview_for_session(

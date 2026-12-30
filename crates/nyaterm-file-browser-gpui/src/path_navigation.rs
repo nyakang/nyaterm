@@ -1,7 +1,7 @@
 use nyaterm_files::file_browser::{FileBrowserBackendKind, file_browser_name, file_browser_parent};
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry};
+use nyaterm_i18n::t;
 use nyaterm_ui::file_navigation::Breadcrumb;
-use rust_i18n::t;
 pub fn breadcrumbs(
     kind: FileBrowserBackendKind,
     path: &RemoteFilePath,

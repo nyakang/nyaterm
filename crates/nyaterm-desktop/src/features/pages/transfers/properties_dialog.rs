@@ -11,11 +11,11 @@ use crate::theme::ThemePalette;
 use gpui::{AnyElement, Context, Hsla, IntoElement, MouseButton, div, prelude::*, px, rgb, svg};
 use nyaterm_core::truncate_preview;
 use nyaterm_files::sftp::{SftpFileProperties, SftpFileType};
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaCheckbox, NyaIconButton, NyaInputShell, NyaPopover, NyaPopoverAlign, NyaPopoverGroup,
     NyaPopoverPlacement, NyaScrollable,
 };
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn transfer_properties_dialog_content(

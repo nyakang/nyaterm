@@ -5,7 +5,7 @@ use crate::models::{
 };
 use gpui::{Context, Window};
 use nyaterm_files::file_browser::file_browser_join;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_transfer_new_folder_dialog(

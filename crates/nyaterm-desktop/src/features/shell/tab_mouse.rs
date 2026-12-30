@@ -1,5 +1,5 @@
+use nyaterm_i18n::t;
 use nyaterm_ui::notification::{NyaNotificationKind, NyaNotificationWindowExt as _};
-use rust_i18n::t;
 
 use gpui::{
     ClickEvent, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,

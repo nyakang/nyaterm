@@ -375,7 +375,7 @@ impl NyaTermApp {
             })
         {
             self.file_open_error(
-                rust_i18n::t!("fileExplorer.externalEditorRequired").to_string(),
+                nyaterm_i18n::t!("fileExplorer.externalEditorRequired").to_string(),
                 cx,
             );
             return;
@@ -513,7 +513,7 @@ impl NyaTermApp {
                         // System applications get a private copy with no write-back target.
                         let Some(default_editor) = editor_command else {
                             open_local_path_with_system_default(local_path, true).map_err(
-                                |_| rust_i18n::t!("fileExplorer.openSystemFailed").into_owned(),
+                                |_| nyaterm_i18n::t!("fileExplorer.openSystemFailed").into_owned(),
                             )?;
                             return Ok(TransferJobOutput::SystemOpened {
                                 local_path: local_path.to_path_buf(),

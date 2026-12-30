@@ -117,7 +117,7 @@ pub(super) fn finish_settings_apply(app: &gpui::Entity<NyaTermApp>, cx: &mut Tes
     loop {
         cx.run_until_parked();
         if app.read_with(cx, |app, _| {
-            app.settings.store_status().message == rust_i18n::t!("settings.applied")
+            app.settings.store_status().message == nyaterm_i18n::t!("settings.applied")
         }) {
             break;
         }

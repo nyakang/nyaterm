@@ -87,13 +87,13 @@ impl From<TerminalInputBlockReason> for String {
     fn from(reason: TerminalInputBlockReason) -> Self {
         match reason {
             TerminalInputBlockReason::ReadingMode => {
-                rust_i18n::t!("terminalCtx.localModeStatus").to_string()
+                nyaterm_i18n::t!("terminalCtx.localModeStatus").to_string()
             }
             TerminalInputBlockReason::ProtocolTransfer => {
-                rust_i18n::t!("zmodem.inputBlocked").to_string()
+                nyaterm_i18n::t!("zmodem.inputBlocked").to_string()
             }
             TerminalInputBlockReason::EncodingChange => {
-                rust_i18n::t!("terminalCtx.encodingSwitching").to_string()
+                nyaterm_i18n::t!("terminalCtx.encodingSwitching").to_string()
             }
         }
     }
@@ -124,7 +124,7 @@ impl StagedQuickCommandWriteError {
     fn message(self) -> String {
         match self {
             Self::Backpressure => "transport input queue is full".into(),
-            Self::ReadingMode => rust_i18n::t!("terminalCtx.localModeStatus").to_string(),
+            Self::ReadingMode => nyaterm_i18n::t!("terminalCtx.localModeStatus").to_string(),
             Self::Failed(message) => message,
         }
     }
@@ -1815,7 +1815,7 @@ impl NyaTermApp {
             .session_info(session_id)
             .is_some_and(|session| session.kind == nyaterm_transport::SessionKind::AdbShell)
         {
-            rust_i18n::t!("android.errors.inputFailed").into_owned()
+            nyaterm_i18n::t!("android.errors.inputFailed").into_owned()
         } else {
             error.to_string()
         }
@@ -1843,7 +1843,7 @@ impl NyaTermApp {
         {
             format!(
                 "\n# {}: {error}\n",
-                rust_i18n::t!("sessionNotice.writeFailed")
+                nyaterm_i18n::t!("sessionNotice.writeFailed")
             )
         } else {
             terminal_session_write_failure_log(context, error)
