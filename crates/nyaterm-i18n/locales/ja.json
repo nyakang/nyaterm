@@ -4781,6 +4781,8 @@
     "driveRefreshTokenRequired": "OAuth リフレッシュトークンは必須です。",
     "duplicateSessionCommandDelay": "複製コマンドの遅延 (ms)",
     "duplicateSessionCommandDelayDesc": "複製したセッションでコマンドを実行するまでの既定の遅延。コマンドダイアログで上書きできます。",
+    "pageScrollOverlapLines": "ホイール1画面スクロールの重なり行数",
+    "pageScrollOverlapLinesDesc": "システムのホイール設定が「1画面ずつスクロール」のとき、連続するページの間に残す行数。0 はちょうど1画面分スクロールします。",
     "duplicateStrategy": "重複ファイルの処理",
     "duplicateStrategyDesc": "ターゲットファイルが既に存在する場合の動作。",
     "durationLabel": "所要時間",

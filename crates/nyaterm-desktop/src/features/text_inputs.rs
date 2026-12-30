@@ -752,6 +752,7 @@ impl NyaTermApp {
             "duplicate-session-command-delay" => {
                 self.set_duplicate_session_command_delay(value, cx)
             }
+            "page-scroll-overlap-lines" => self.set_page_scroll_overlap_lines(value, cx),
             "idle-lock-minutes" => self.set_idle_lock_minutes(value, cx),
             "terminal-keep-alive-interval" => self.set_terminal_keep_alive_interval(value, cx),
             "remote-stats-interval" => self.set_remote_stats_interval(value, cx),

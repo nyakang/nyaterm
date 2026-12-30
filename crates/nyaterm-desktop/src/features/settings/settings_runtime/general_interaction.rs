@@ -500,6 +500,29 @@ impl NyaTermApp {
         self.save_interaction_settings(cx);
     }
 
+    pub(in crate::features) fn set_page_scroll_overlap_lines(
+        &mut self,
+        value: u32,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.set_page_scroll_overlap_lines(value);
+        self.save_interaction_settings(cx);
+        self.sync_page_scroll_overlap_input(cx);
+        self.apply_page_scroll_overlap(cx);
+    }
+
+    /// Rebase the overlap input after a save, rollback or external reload.
+    pub(in crate::features) fn sync_page_scroll_overlap_input(&self, cx: &mut Context<Self>) {
+        let value = self
+            .settings
+            .summary()
+            .interaction_page_scroll_overlap_lines
+            .to_string();
+        if let Some(input) = self.existing_text_input("settings.number.page-scroll-overlap-lines") {
+            input.update(cx, |state, cx| state.set_content_silent(&value, cx));
+        }
+    }
+
     pub(in crate::features) fn toggle_alt_as_meta(&mut self, cx: &mut Context<Self>) {
         self.settings.toggle_alt_as_meta();
         self.save_interaction_settings(cx);

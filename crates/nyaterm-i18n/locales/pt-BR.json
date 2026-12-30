@@ -4781,6 +4781,8 @@
     "driveRefreshTokenRequired": "O token de atualização OAuth é obrigatório.",
     "duplicateSessionCommandDelay": "Atraso de comando duplicado (ms)",
     "duplicateSessionCommandDelayDesc": "Atraso padrão antes de executar um comando em uma sessão duplicada. Você pode substituí-lo na caixa de diálogo de comando.",
+    "pageScrollOverlapLines": "Sobreposição da rolagem por página (linhas)",
+    "pageScrollOverlapLinesDesc": "Linhas mantidas entre duas páginas quando a configuração do sistema rola uma tela por vez. 0 rola exatamente uma tela.",
     "duplicateStrategy": "Estratégia de arquivos duplicados",
     "duplicateStrategyDesc": "O que fazer quando o arquivo de destino já existir.",
     "durationLabel": "Duração",

@@ -4781,6 +4781,8 @@
     "driveRefreshTokenRequired": "OAuth 리프레시 토큰이 필요합니다.",
     "duplicateSessionCommandDelay": "세션 복제 명령 지연(ms)",
     "duplicateSessionCommandDelayDesc": "복제된 세션에서 명령을 실행하기 전의 기본 지연 시간입니다. 명령 대화상자에서 재정의할 수 있습니다.",
+    "pageScrollOverlapLines": "휠 한 화면 스크롤 겹침 줄 수",
+    "pageScrollOverlapLinesDesc": "시스템 휠 설정이 「한 번에 한 화면」일 때 연속 페이지 사이에 남겨 둘 줄 수입니다. 0이면 정확히 한 화면만큼 스크롤합니다.",
     "duplicateStrategy": "중복 파일 처리 방식",
     "duplicateStrategyDesc": "대상 파일이 이미 있을 때 수행할 작업입니다.",
     "durationLabel": "기간",
