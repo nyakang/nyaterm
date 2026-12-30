@@ -578,6 +578,7 @@ impl NyaTermApp {
         app.ensure_settings_tab_inputs(crate::models::SettingsTab::General, cx);
         app.sync_quick_command_selected_category(cx);
         app.refresh_command_shortcuts();
+        app.apply_page_scroll_overlap(cx);
         // Portable installations can move between releases or directories. The
         // persisted preference is local to this device, so repair the Run entry
         // against the executable that actually started this process.

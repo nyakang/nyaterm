@@ -507,7 +507,6 @@ impl NyaTermApp {
     ) {
         self.settings.set_page_scroll_overlap_lines(value);
         self.save_interaction_settings(cx);
-        self.sync_page_scroll_overlap_input(cx);
         self.apply_page_scroll_overlap(cx);
     }
 
