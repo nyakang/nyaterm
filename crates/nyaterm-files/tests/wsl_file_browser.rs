@@ -6,7 +6,8 @@ use nyaterm_files::file_browser::{
     local_shell_cwd_to_browser_path_with_distro,
 };
 use nyaterm_files::remote_file::RemoteTextWriteResult;
-use nyaterm_files::sftp::RemoteFilePath;
+use nyaterm_files::sftp::{RemoteFilePath, SftpTransferControl};
+use nyaterm_files::sftp_transfer_types::SftpPathTransferOptions;
 use nyaterm_transport::local_shell::LocalShellPathStyle;
 use std::process::Command;
 
@@ -95,6 +96,40 @@ fn wsl_unc_browser_operates_on_case_distinct_guest_directories() {
     let new_dir = service.child_path(&lower, "新建 notes").unwrap();
     service.create_dir_remote_path(&new_dir, None).unwrap();
     assert!(service.list_dir_path(&new_dir).unwrap().is_empty());
+    let host = tempfile::tempdir().unwrap();
+    let source = host.path().join("source");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(source.join("data.bin"), [0_u8, 1, 255]).unwrap();
+    let guest = service.child_path(&new_dir, "uploaded").unwrap();
+    let upload = service
+        .upload_remote_path_with_progress_and_path_options(
+            source,
+            &guest,
+            SftpTransferControl::new(),
+            SftpPathTransferOptions::default(),
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(upload.bytes, 3);
+    assert_eq!(
+        std::fs::read(std::path::Path::new(&guest.display_path).join("data.bin")).unwrap(),
+        [0, 1, 255]
+    );
+    let downloaded = host.path().join("downloaded");
+    let download = service
+        .download_remote_path_with_progress_and_path_options(
+            &guest,
+            downloaded.clone(),
+            SftpTransferControl::new(),
+            SftpPathTransferOptions::default(),
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(download.bytes, 3);
+    assert_eq!(
+        std::fs::read(downloaded.join("data.bin")).unwrap(),
+        [0, 1, 255]
+    );
     assert!(file_browser_path_eq(
         backend,
         &service.parent_path(&new_dir).unwrap().display_path,

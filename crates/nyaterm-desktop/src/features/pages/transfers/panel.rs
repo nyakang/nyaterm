@@ -45,6 +45,7 @@ pub(in crate::features) struct TransferBrowserPresentation {
     pub tree: crate::features::transfers::TransferTreePresentation,
     pub tree_focus: FocusHandle,
     pub local_backend: bool,
+    pub ordinary_transfer: bool,
     pub upload_shortcut: String,
     pub download_shortcut: String,
     pub path: String,

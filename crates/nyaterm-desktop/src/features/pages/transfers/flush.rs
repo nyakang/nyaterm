@@ -184,6 +184,7 @@ impl NyaTermApp {
             tree_focus,
             local_backend: self.session.active_file_browser_backend()
                 == Some(nyaterm_files::file_browser::FileBrowserBackendKind::Local),
+            ordinary_transfer: self.browser_supports_ordinary_transfer(),
             path: browser.path.clone(),
             terminal_cwd: active_session_id
                 .as_deref()

@@ -34,6 +34,7 @@ pub(super) enum TransferContextMenuAction {
 pub(super) fn transfer_context_action_visible_for_backend(
     action: TransferContextMenuAction,
     backend: nyaterm_files::file_browser::FileBrowserBackendKind,
+    ordinary_transfer: bool,
 ) -> bool {
     match action {
         TransferContextMenuAction::NewSymlink => {
@@ -41,9 +42,7 @@ pub(super) fn transfer_context_action_visible_for_backend(
         }
         TransferContextMenuAction::Upload
         | TransferContextMenuAction::Download
-        | TransferContextMenuAction::DownloadToDirectory => {
-            backend != nyaterm_files::file_browser::FileBrowserBackendKind::Local
-        }
+        | TransferContextMenuAction::DownloadToDirectory => ordinary_transfer,
         _ => true,
     }
 }
@@ -51,11 +50,12 @@ pub(super) fn transfer_context_action_visible_for_backend(
 pub(super) fn transfer_visible_context_menu_nodes(
     nodes: impl IntoIterator<Item = TransferContextMenuNode>,
     backend: nyaterm_files::file_browser::FileBrowserBackendKind,
+    ordinary_transfer: bool,
 ) -> Vec<TransferContextMenuNode> {
     let mut visible = Vec::new();
     for node in nodes {
         if let TransferContextMenuNode::Action(action) = node
-            && !transfer_context_action_visible_for_backend(action, backend)
+            && !transfer_context_action_visible_for_backend(action, backend, ordinary_transfer)
         {
             continue;
         }
@@ -220,20 +220,24 @@ mod tests {
         ] {
             assert!(transfer_context_action_visible_for_backend(
                 action,
-                FileBrowserBackendKind::Adb
+                FileBrowserBackendKind::Adb,
+                true
             ));
             assert!(transfer_context_action_visible_for_backend(
                 action,
-                FileBrowserBackendKind::Remote
+                FileBrowserBackendKind::Remote,
+                true
             ));
             assert!(!transfer_context_action_visible_for_backend(
                 action,
-                FileBrowserBackendKind::Local
+                FileBrowserBackendKind::Local,
+                false
             ));
         }
         assert!(!transfer_context_action_visible_for_backend(
             TransferContextMenuAction::NewSymlink,
-            FileBrowserBackendKind::Adb
+            FileBrowserBackendKind::Adb,
+            true
         ));
     }
     use super::{
@@ -279,16 +283,26 @@ mod tests {
             Action::DownloadToDirectory,
             Action::NewSymlink,
         ] {
-            assert!(!transfer_context_action_visible_for_backend(action, Local));
-            assert!(transfer_context_action_visible_for_backend(action, Remote));
+            assert!(!transfer_context_action_visible_for_backend(
+                action, Local, false
+            ));
+            assert!(transfer_context_action_visible_for_backend(
+                action, Remote, true
+            ));
+            assert_eq!(
+                transfer_context_action_visible_for_backend(action, Local, true),
+                action != Action::NewSymlink
+            );
         }
         assert!(transfer_context_action_visible_for_backend(
             Action::Properties,
-            Local
+            Local,
+            false
         ));
         assert!(transfer_context_action_visible_for_backend(
             Action::SendTo,
-            Local
+            Local,
+            false
         ));
     }
 
@@ -459,6 +473,7 @@ mod tests {
                 ..Default::default()
             }),
             Local,
+            false,
         );
         assert!(!nodes.contains(&Node::Action(Action::Upload)));
         assert!(!nodes.contains(&Node::Action(Action::Download)));

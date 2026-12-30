@@ -2129,6 +2129,7 @@
     "editPath": "点击编辑路径",
     "emptyDirectory": "空目录",
     "externalDropOverlayHint": "文件或文件夹将以 SFTP 方式上传",
+    "externalDropLocalCopyHint": "文件或文件夹将复制到当前目录",
     "externalDropOverlayTitle": "拖动以上传",
     "externalDropPathsRequired": "此次拖拽没有暴露本机文件路径，请改用“上传文件”或“上传文件夹”。",
     "externalDropTimeout": "Windows 没有提供此次拖拽的本机文件路径，请改用“上传文件”或“上传文件夹”。",
