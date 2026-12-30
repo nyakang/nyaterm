@@ -2118,21 +2118,24 @@ mod tests {
         );
         let (app, ref mut vcx) = host_app(&mut cx, app);
         assert!(vcx.activate_accessibility());
-        for (selector, kind, hint) in [
+        for (selector, kind, hint, shows_hint) in [
             (
                 "transfer-browser-upload-menu-files",
                 TransferPathPromptKind::UploadFile,
                 nyaterm_i18n::t!("fileExplorer.uploadFilesHint"),
+                false,
             ),
             (
                 "transfer-browser-upload-menu-folder",
                 TransferPathPromptKind::UploadDirectory,
                 nyaterm_i18n::t!("fileExplorer.uploadFolderHint"),
+                false,
             ),
             (
                 "transfer-browser-upload-menu-folder-contents",
                 TransferPathPromptKind::UploadDirectoryContents,
                 nyaterm_i18n::t!("fileExplorer.uploadFolderContentsHint"),
+                true,
             ),
         ] {
             vcx.update(|_, cx| {
@@ -2157,9 +2160,10 @@ mod tests {
                 let tree = window
                     .debug_a11y_tree_json()
                     .expect("accessible upload menu");
-                assert!(
+                assert_eq!(
                     tree.contains(hint.as_ref()),
-                    "missing tooltip for {selector}"
+                    shows_hint,
+                    "unexpected tooltip visibility for {selector}"
                 );
             });
             vcx.simulate_click(item.center(), Modifiers::none());
