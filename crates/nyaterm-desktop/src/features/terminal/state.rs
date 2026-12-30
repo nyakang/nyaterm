@@ -340,7 +340,15 @@ impl TerminalSelectionState {
             .and_then(|anchor| anchor.after_eviction(change.evicted));
         self.source_history = Some(current);
         if clipped {
+            let resolving_line =
+                matches!(self.text.status, TerminalSelectionTextStatus::ResolvingLine);
             self.text.invalidate_preserving_copy();
+            if resolving_line {
+                // A partial paint range cannot replace an unresolved logical line.
+                self.selection = None;
+                self.text.status =
+                    TerminalSelectionTextStatus::Failed(TerminalSelectionTextError::StaleHistory);
+            }
             if self.selection.is_none() {
                 self.dragging = false;
                 self.block_gesture = None;
@@ -362,6 +370,7 @@ impl TerminalSelectionState {
 pub(super) enum TerminalSelectionTextStatus {
     #[default]
     Unrequested,
+    ResolvingLine,
     Pending,
     Ready(Option<String>),
     Failed(TerminalSelectionTextError),
@@ -371,6 +380,7 @@ impl std::fmt::Debug for TerminalSelectionTextStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Unrequested => f.write_str("Unrequested"),
+            Self::ResolvingLine => f.write_str("ResolvingLine"),
             Self::Pending => f.write_str("Pending"),
             Self::Ready(_) => f.write_str("Ready(<redacted>)"),
             Self::Failed(error) => f.debug_tuple("Failed").field(error).finish(),

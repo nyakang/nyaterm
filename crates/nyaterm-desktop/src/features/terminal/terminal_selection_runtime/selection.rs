@@ -176,7 +176,9 @@ impl NyaTermApp {
         {
             match &self.terminal.selection.text.status {
                 TerminalSelectionTextStatus::Ready(text) => return text.clone(),
-                TerminalSelectionTextStatus::Pending | TerminalSelectionTextStatus::Failed(_) => {
+                TerminalSelectionTextStatus::ResolvingLine
+                | TerminalSelectionTextStatus::Pending
+                | TerminalSelectionTextStatus::Failed(_) => {
                     return None;
                 }
                 TerminalSelectionTextStatus::Unrequested => {}
@@ -396,6 +398,16 @@ impl NyaTermApp {
             // `wraps_to_next` inside the snapshot.
             let wrapped_line =
                 terminal_wrapped_line_selection_at_pointer(event.position, &endpoint, &geometry);
+            let resolve_line = editable.is_none()
+                && logical_line.is_none()
+                && wrapped_line.is_some_and(|selection| {
+                    !terminal_wrapped_line_selection_is_complete(
+                        event.position,
+                        selection,
+                        &endpoint,
+                        &geometry,
+                    )
+                });
             self.terminal.selection.selection =
                 editable.or(logical_line).or(wrapped_line).or_else(|| {
                     Some(TerminalSelection::from_range(
@@ -406,6 +418,21 @@ impl NyaTermApp {
             self.terminal.selection.session_id = selection_session_id;
             self.terminal.selection.dragging = false;
             self.terminal.selection.block_gesture = None;
+            if resolve_line
+                && let (Some(id), Some(history), Some(selection)) = (
+                    self.terminal.selection.session_id.clone(),
+                    self.terminal.selection.source_history,
+                    self.terminal.selection.selection,
+                )
+            {
+                self.resolve_terminal_logical_line_selection(
+                    id,
+                    endpoint.position.line,
+                    selection,
+                    history,
+                    cx,
+                );
+            }
             self.shell
                 .set_status(format!("selected line {}", cell.row + 1));
             self.notify_terminal_selection_owner_surface(cx);
@@ -1382,9 +1409,10 @@ fn terminal_logical_selection_at_pointer(
 ///
 /// Character wrap mode keeps no logical-line index, so the group is the
 /// contiguous run of snapshot rows linked by `wrapped` / `wraps_to_next`.
-/// The run is clipped to the snapshot window for lines longer than the frame
-/// margin, and a row that does not wrap reports `None` so the caller keeps its
-/// single-row fallback. `endpoint` is already re-anchored to the current
+/// This provisional range is clipped to the paint window. The caller must check
+/// its edges and resolve clipped groups on the worker before copying. A row that
+/// does not wrap reports `None`, retaining the single-row fallback.
+/// `endpoint` is already re-anchored to the current
 /// history, so group offsets inside the same snapshot convert directly.
 fn terminal_wrapped_line_selection_at_pointer(
     position: gpui::Point<gpui::Pixels>,
@@ -1414,7 +1442,11 @@ fn terminal_wrapped_line_selection_at_pointer(
     {
         last += 1;
     }
-    if first == last {
+    if first == last
+        && snapshot
+            .row(row)
+            .is_none_or(|row| !row.wrapped && !row.wraps_to_next)
+    {
         return None;
     }
     let start = endpoint.position.line.saturating_sub(row - first);
@@ -1424,6 +1456,24 @@ fn terminal_wrapped_line_selection_at_pointer(
         TerminalBufferCellPos::new(start, 0),
         TerminalBufferCellPos::new(end, last_col),
     ))
+}
+
+fn terminal_wrapped_line_selection_is_complete(
+    position: gpui::Point<gpui::Pixels>,
+    selection: TerminalSelection,
+    endpoint: &TerminalSelectionEndpoint,
+    geometry: &TerminalHitTestGeometry,
+) -> bool {
+    let row = terminal_snapshot_row_for_visual_geometry(position, geometry)
+        .min(geometry.snapshot_rows.saturating_sub(1));
+    let (start, end) = selection.ordered();
+    let first = row.saturating_sub(endpoint.position.line.saturating_sub(start.line));
+    let last = row.saturating_add(end.line.saturating_sub(endpoint.position.line));
+    geometry.snapshot.row(first).is_some_and(|row| !row.wrapped)
+        && geometry
+            .snapshot
+            .row(last)
+            .is_some_and(|row| !row.wraps_to_next)
 }
 
 fn terminal_word_bounds_for_visual_geometry(
@@ -1777,6 +1827,116 @@ mod tests {
             click_terminal_cell_with_click_count(app, "s1", 1, 5, false, 3, cx);
             assert_eq!(app.selected_terminal_text().as_deref(), Some(line.as_str()));
         });
+    }
+
+    #[test]
+    fn triple_click_marks_snapshot_clipped_groups_for_worker_resolution() {
+        for rows in [1, 3] {
+            let mut screen = TerminalScreen::new(8, rows);
+            screen.set_scrollback_limit(100);
+            screen.advance("01234567".repeat(50).as_bytes());
+            let snapshot = Arc::new(screen.viewport_snapshot(0));
+            let geometry = wrapped_line_geometry(&snapshot, 8, usize::from(rows), 0, 18.);
+            let pointer = gpui::point(px(2.), px(9.));
+            let endpoint =
+                NyaTermApp::terminal_selection_endpoint_for_visual_geometry(pointer, &geometry)
+                    .unwrap();
+            let selection =
+                super::terminal_wrapped_line_selection_at_pointer(pointer, &endpoint, &geometry)
+                    .unwrap();
+            assert!(!super::terminal_wrapped_line_selection_is_complete(
+                pointer, selection, &endpoint, &geometry
+            ));
+        }
+    }
+
+    #[test]
+    fn triple_click_copies_the_complete_line_beyond_the_snapshot_window() {
+        let dir = TestConfigDir::new("nyaterm-triple-click-long-line");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "s1");
+        let line = "0123456789".repeat(4000);
+        app.update(&mut cx, |app, cx| {
+            seed_click_selection_fixture(app);
+            let mut settings = app.settings.summary().clone();
+            settings.terminal_wrap_mode =
+                nyaterm_core::models::settings::TerminalWrapMode::Character;
+            app.settings.replace_summary(settings);
+            app.terminal
+                .seed_session_view("s1".into(), line.clone(), "UTF-8");
+            app.terminal
+                .view
+                .frame_pipeline
+                .seed_session("s1", &line, "UTF-8", 1000);
+            app.terminal.view.frame_pipeline.flush_for_test();
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("unchanged".into()),
+            );
+            click_terminal_cell_with_click_count(app, "s1", 1, 5, false, 3, cx);
+            assert!(matches!(
+                app.terminal.selection.text.status,
+                crate::features::terminal::state::TerminalSelectionTextStatus::ResolvingLine
+            ));
+            assert!(app.selected_terminal_text().is_none());
+            assert!(app.copy_terminal_selection(cx));
+            assert_eq!(
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("unchanged")
+            );
+            app.terminal.view.frame_pipeline.flush_for_test();
+        });
+        cx.run_until_parked();
+        app.update(&mut cx, |app, cx| {
+            app.terminal.view.frame_pipeline.flush_for_test();
+            app.ensure_terminal_selection_text(cx);
+        });
+        cx.run_until_parked();
+        app.update(&mut cx, |app, cx| {
+            assert_eq!(app.selected_terminal_text().as_deref(), Some(line.as_str()));
+            assert_eq!(
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some(line.as_str())
+            );
+        });
+    }
+
+    #[test]
+    fn triple_click_line_response_cannot_replace_a_new_selection() {
+        let dir = TestConfigDir::new("nyaterm-triple-click-stale-line");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "s1");
+        app.update(&mut cx, |app, cx| {
+            seed_click_selection_fixture(app);
+            let mut settings = app.settings.summary().clone();
+            settings.terminal_wrap_mode =
+                nyaterm_core::models::settings::TerminalWrapMode::Character;
+            app.settings.replace_summary(settings);
+            let line = "0123456789".repeat(4000);
+            app.terminal
+                .seed_session_view("s1".into(), line.clone(), "UTF-8");
+            app.terminal
+                .view
+                .frame_pipeline
+                .seed_session("s1", &line, "UTF-8", 1000);
+            app.terminal.view.frame_pipeline.flush_for_test();
+            click_terminal_cell_with_click_count(app, "s1", 1, 5, false, 3, cx);
+            click_terminal_cell_with_click_count(app, "s1", 1, 5, false, 2, cx);
+            assert!(!matches!(
+                app.terminal.selection.text.status,
+                crate::features::terminal::state::TerminalSelectionTextStatus::ResolvingLine
+            ));
+            app.terminal.view.frame_pipeline.flush_for_test();
+        });
+        let selection = cx.read(|cx| app.read(cx).terminal.selection.selection);
+        cx.run_until_parked();
+        cx.read(|cx| assert_eq!(app.read(cx).terminal.selection.selection, selection));
     }
 
     pub(super) fn click_terminal_cell(
