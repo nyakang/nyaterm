@@ -1253,6 +1253,14 @@ pub const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::Interaction,
+        key: "settings.pageScrollOverlapLines",
+        description: Some("settings.pageScrollOverlapLinesDesc"),
+        parent: "settings.interactionClipboardMouse",
+        anchor: None,
+        aliases: "scroll wheel page overlap lines",
+    },
+    Definition {
+        tab: SettingsTab::Interaction,
         key: "settings.terminalZoomEnabled",
         description: None,
         parent: "settings.interactionTerminalPage",

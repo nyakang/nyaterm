@@ -118,11 +118,11 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "q
 same-file = "1"
 tempfile = "3"
 glob = "0.3.4"
-gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "29c2a6fd" }
-gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "fc510b2fd0e950b429a0c4c21a4897f35976a9bc" }
-gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "fc510b2fd0e950b429a0c4c21a4897f35976a9bc" }
-gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "fc510b2fd0e950b429a0c4c21a4897f35976a9bc" }
-gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "29c2a6fd" }
+gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "a53dcbb9b33309f8f3fd9cce22392b9f154adecb" }
+gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "8f15c0a7616ed3a774fde5ccb6faa2c34399871b" }
+gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "8f15c0a7616ed3a774fde5ccb6faa2c34399871b" }
+gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "8f15c0a7616ed3a774fde5ccb6faa2c34399871b" }
+gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "a53dcbb9b33309f8f3fd9cce22392b9f154adecb" }
 # Pure-Rust, `#![forbid(unsafe)]` PDF rasterizer (MIT OR Apache-2.0). Pinned
 # exactly: the crate is pre-1.0 and explicitly experimental, so a caret range
 # could pull in a breaking 0.8 without review. `embed-fonts` bundles the 14

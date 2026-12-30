@@ -4727,6 +4727,8 @@
     "driveRefreshTokenRequired": "必须填写 OAuth Refresh Token。",
     "duplicateSessionCommandDelay": "复制后执行命令延迟 (ms)",
     "duplicateSessionCommandDelayDesc": "复制会话后执行命令的默认延迟，可在命令弹窗中临时覆盖。",
+    "pageScrollOverlapLines": "滚轮整屏滚动重叠行数",
+    "pageScrollOverlapLinesDesc": "系统滚轮设置为「一次滚动一屏」时，相邻两屏之间保留的行数，方便对照阅读。0 表示正好滚动一屏。",
     "duplicateStrategy": "同名文件处理策略",
     "duplicateStrategyDesc": "当目标位置已存在同名文件时的处理方式。",
     "durationLabel": "耗时",

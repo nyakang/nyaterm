@@ -4727,6 +4727,8 @@
     "driveRefreshTokenRequired": "Le jeton d'actualisation OAuth est requis.",
     "duplicateSessionCommandDelay": "Délai de commande de duplication (ms)",
     "duplicateSessionCommandDelayDesc": "Délai par défaut avant d'exécuter une commande dans une session dupliquée. Vous pouvez le remplacer dans la boîte de dialogue de commande.",
+    "pageScrollOverlapLines": "Chevauchement du défilement par page (lignes)",
+    "pageScrollOverlapLinesDesc": "Lignes conservées entre deux pages lorsque le réglage système de la molette fait défiler un écran à la fois. 0 fait défiler exactement un écran.",
     "duplicateStrategy": "Stratégie de fichier en double",
     "duplicateStrategyDesc": "Que faire lorsque le fichier cible existe déjà.",
     "durationLabel": "Durée",
