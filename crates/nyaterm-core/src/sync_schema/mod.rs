@@ -536,7 +536,7 @@ fn project_connection(source: &Value) -> Result<Value, String> {
         "rdp" => &["type", "host", "port", "username", "domain"],
         "vnc" => &["type", "host", "port", "username"],
         "spice" => &["type", "endpoint", "username"],
-        "ftp" => &["type", "host", "port", "username"],
+        "ftp" | "sftp" => &["type", "host", "port", "username"],
         "browser" => &["type", "url", "username", "open_mode"],
         "adb" => &["type", "device"],
         "local" | "local_terminal" | "serial" => &["type"],
