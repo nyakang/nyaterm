@@ -972,10 +972,7 @@ fn default_page_scroll_overlap_lines() -> u32 {
 
 /// Keeps the page-scroll overlap inside the supported range.
 pub fn normalize_page_scroll_overlap_lines(lines: u32) -> u32 {
-    lines.clamp(
-        MIN_PAGE_SCROLL_OVERLAP_LINES,
-        MAX_PAGE_SCROLL_OVERLAP_LINES,
-    )
+    lines.clamp(MIN_PAGE_SCROLL_OVERLAP_LINES, MAX_PAGE_SCROLL_OVERLAP_LINES)
 }
 
 pub fn normalize_terminal_scrollback_lines(lines: u32) -> u32 {
