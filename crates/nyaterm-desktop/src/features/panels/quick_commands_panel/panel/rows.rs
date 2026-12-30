@@ -1,6 +1,6 @@
 use std::{cell::RefCell, rc::Rc};
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, AppContext as _, ClickEvent, Context, FontWeight, IntoElement, MouseButton,

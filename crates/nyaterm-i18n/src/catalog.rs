@@ -1,5 +1,7 @@
 //! The single compiled catalog, its consumer bridge and startup initialization.
 
+use std::borrow::Cow;
+
 // One registry controls picker order, incremental rebuild tracking and fixtures.
 // Production tracks source bytes without retaining a second runtime catalog.
 macro_rules! catalogs {
@@ -69,4 +71,51 @@ impl rust_i18n::Backend for SharedCatalogBackend {
         let _ = crate::preload();
         crate::_rust_i18n_backend().messages_for_locale(locale)
     }
+}
+
+/// Translate a static key using the current process-wide locale without
+/// invoking the `rust-i18n` procedural macro at call sites.
+pub fn tr_static(key: &'static str) -> Cow<'static, str> {
+    let locale = rust_i18n::locale();
+    tr_locale_static(locale.as_ref(), key)
+}
+
+/// Translate a static key against an explicit locale, falling back to English
+/// and finally borrowing `key` with zero allocation.
+pub fn tr_locale_static(locale: &str, key: &'static str) -> Cow<'static, str> {
+    let _ = crate::preload();
+    crate::_rust_i18n_try_translate(locale, key).unwrap_or(Cow::Borrowed(key))
+}
+
+/// Translate a dynamic key using the current process-wide locale.
+pub fn tr(key: &str) -> Cow<'static, str> {
+    let locale = rust_i18n::locale();
+    tr_locale(locale.as_ref(), key)
+}
+
+/// Translate a dynamic key against an explicit locale.
+pub fn tr_locale(locale: &str, key: &str) -> Cow<'static, str> {
+    let _ = crate::preload();
+    crate::_rust_i18n_try_translate(locale, key).unwrap_or_else(|| Cow::Owned(key.to_owned()))
+}
+
+/// Translate a key with `%{name}` placeholder substitutions using the current
+/// process-wide locale.
+pub fn tr_args(key: &str, keys: &[&str], values: &[String]) -> Cow<'static, str> {
+    let locale = rust_i18n::locale();
+    tr_locale_args(locale.as_ref(), key, keys, values)
+}
+
+/// Translate a key with `%{name}` placeholder substitutions against an
+/// explicit locale.
+pub fn tr_locale_args(
+    locale: &str,
+    key: &str,
+    keys: &[&str],
+    values: &[String],
+) -> Cow<'static, str> {
+    let _ = crate::preload();
+    let template = crate::_rust_i18n_try_translate(locale, key);
+    let source = template.as_deref().unwrap_or(key);
+    Cow::Owned(rust_i18n::replace_patterns(source, keys, values))
 }

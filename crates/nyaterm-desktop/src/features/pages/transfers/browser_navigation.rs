@@ -5,7 +5,7 @@ use gpui::{Context, Window};
 use nyaterm_files::file_browser::navigation::remote_ancestor_selection;
 use nyaterm_files::file_browser::{FileBrowserBackendKind, file_browser_parent};
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::collections::VecDeque;
 
 #[cfg(test)]

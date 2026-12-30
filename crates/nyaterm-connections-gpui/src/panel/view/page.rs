@@ -1,5 +1,5 @@
 use crate::panel::actions::{ConnectionMenuKind, ConnectionPanelAction as A};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, Context, IntoElement, KeyDownEvent, ListHorizontalSizingBehavior, MouseButton,
@@ -558,7 +558,7 @@ impl ConnectionPanel {
                 palette,
                 "connections-header-sort",
                 sort_label,
-                rust_i18n::t!(match sort_mode {
+                nyaterm_i18n::t!(match sort_mode {
                     ConnectionSortMode::Default => "savedConnections.sortDefault",
                     ConnectionSortMode::NameAsc => "savedConnections.sortNameAsc",
                     ConnectionSortMode::NameDesc => "savedConnections.sortNameDesc",

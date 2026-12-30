@@ -1,8 +1,8 @@
 use gpui::Context;
 use nyaterm_core::CloudSyncError;
 use nyaterm_core::cloud_sync::control::CloudSyncOperationControl;
+use nyaterm_i18n::t;
 use nyaterm_store::StoreDomain;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::sync::coordinator as cloud_sync_v4;

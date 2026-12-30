@@ -15,7 +15,7 @@
 
 use std::cmp::Ordering;
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, App, Context, Div, Entity, IntoElement, SharedString, Stateful, Window, div,

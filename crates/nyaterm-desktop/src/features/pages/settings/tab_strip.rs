@@ -2,9 +2,9 @@ use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, div, prelude::*, px, rgb, rgba,
     svg,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::tab_close::NyaTabCloseButton;
 use nyaterm_ui::{NyaContextMenu, NyaMenuItem, NyaTooltip};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::shell::session_tabs::SessionStripTabId;

@@ -40,14 +40,14 @@ impl NyaTermApp {
             let error = match result {
                 Ok(ActivationAction::Activate) => None,
                 Ok(ActivationAction::Connect(request)) => (!self.activation.enqueue(request))
-                    .then(|| rust_i18n::t!("externalOpen.queueFull").to_string()),
+                    .then(|| nyaterm_i18n::t!("externalOpen.queueFull").to_string()),
                 Err(ActivationParseError::InvalidShell) => {
-                    Some(rust_i18n::t!("externalOpen.invalidShell").to_string())
+                    Some(nyaterm_i18n::t!("externalOpen.invalidShell").to_string())
                 }
                 Err(ActivationParseError::ConflictingWindowOptions) => {
-                    Some(rust_i18n::t!("externalOpen.conflictingWindowOptions").to_string())
+                    Some(nyaterm_i18n::t!("externalOpen.conflictingWindowOptions").to_string())
                 }
-                Err(_) => Some(rust_i18n::t!("externalOpen.invalidUrl").to_string()),
+                Err(_) => Some(nyaterm_i18n::t!("externalOpen.invalidUrl").to_string()),
             };
             if let Some(error) = error {
                 errors.push(format!("#{}: {error}", index + 1));
@@ -118,13 +118,13 @@ impl NyaTermApp {
                 ExternalDialog::Confirm { connection, mode } => {
                     self.open_confirm_dialog_with_cancel(
                         (
-                            rust_i18n::t!("dialog.postLoginExternalTitle").to_string(),
-                            rust_i18n::t!(
+                            nyaterm_i18n::t!("dialog.postLoginExternalTitle").to_string(),
+                            nyaterm_i18n::t!(
                                 "dialog.postLoginExternalMessage",
                                 name = connection.name.clone()
                             )
                             .to_string(),
-                            rust_i18n::t!("common.confirm").to_string(),
+                            nyaterm_i18n::t!("common.confirm").to_string(),
                             true,
                             move |app, window, cx| {
                                 app.activation.dialog = None;

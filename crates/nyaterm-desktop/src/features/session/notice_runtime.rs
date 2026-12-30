@@ -1,8 +1,8 @@
 use crate::features::NyaTermApp;
 use crate::features::session::notices::SessionNoticeKind;
 use nyaterm_core::ai::sanitize_ai_diagnostic;
+use nyaterm_i18n::t;
 use nyaterm_transport::session_notice::SessionNotice;
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn publish_session_notice(

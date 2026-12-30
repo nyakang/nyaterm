@@ -1779,7 +1779,7 @@ fn stored_password_placeholder_is_fixed_and_disappears_when_deleted_or_replaced(
                 assert!(app.connection_state.delete_editor_stored_password(cx));
                 assert_eq!(
                     app.connection_state.editor_password_placeholder(),
-                    rust_i18n::t!("authForm.connectionPasswordEnter")
+                    nyaterm_i18n::t!("authForm.connectionPasswordEnter")
                 );
                 assert!(app.connection_state.editor_password_is_draft());
                 assert!(input.read(cx).value(cx).is_empty());

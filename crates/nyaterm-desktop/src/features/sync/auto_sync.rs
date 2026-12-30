@@ -7,8 +7,8 @@ use nyaterm_core::{
     AppRuntime, CloudRemoteCheckDecision, CloudSyncError, CloudSyncResult, CloudSyncSettings,
     CloudSyncState, LocalCloudSyncOptions,
 };
+use nyaterm_i18n::t;
 use nyaterm_store::{StoreBlockingClient, StoreDomain};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 
@@ -495,7 +495,7 @@ mod tests {
             // operation. Match the message key using explicit catalog locales.
             assert!(nyaterm_i18n::available_locales().iter().any(|locale| {
                 app.cloud_sync.status()
-                    == rust_i18n::t!("settings.syncRemoteAvailable", locale = locale.as_ref())
+                    == nyaterm_i18n::t!("settings.syncRemoteAvailable", locale = locale.as_ref())
             }));
             let state = CloudSyncState {
                 last_checked_at_ms: Some(123),
@@ -504,7 +504,7 @@ mod tests {
             app.apply_auto_cloud_sync_result(&Ok(AutoSyncResult::UpToDate(Box::new(state))), cx);
             assert!(nyaterm_i18n::available_locales().iter().any(|locale| {
                 app.cloud_sync.status()
-                    == rust_i18n::t!("settings.syncUpToDate", locale = locale.as_ref())
+                    == nyaterm_i18n::t!("settings.syncUpToDate", locale = locale.as_ref())
             }));
             assert_eq!(app.cloud_sync.state().last_checked_at_ms, Some(123));
             assert!(app.cloud_sync.state().last_synced_at_ms.is_none());

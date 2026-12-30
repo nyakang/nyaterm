@@ -15,8 +15,8 @@ use nyaterm_core::models::{
     SavedConnection, SerialFlowControl, SftpCwdFollowMode, SshAgentEndpoint,
     SshAgentForwardingPolicy, SshAlgorithmMode, SshProfile, SshTerminalType,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::ChildWindowSlot;
-use rust_i18n::t;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

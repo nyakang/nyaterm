@@ -256,7 +256,7 @@ where
                             .child(format!("CPU {:.1}%", process.cpu_percent))
                             .child(format!(
                                 "{} {:.1}%",
-                                rust_i18n::t!("processManager.sortMemory"),
+                                nyaterm_i18n::t!("processManager.sortMemory"),
                                 process.memory_percent
                             )),
                     ),

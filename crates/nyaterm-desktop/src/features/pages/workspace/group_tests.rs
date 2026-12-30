@@ -34,7 +34,7 @@ impl Render for WorkspaceFixture {
                     app.build_title_menu_items(TitleMenu::Terminal, cx)
                         .into_iter()
                         .find_map(|item| {
-                            (item.test_label() == rust_i18n::t!("menu.smartSplit").as_ref())
+                            (item.test_label() == nyaterm_i18n::t!("menu.smartSplit").as_ref())
                                 .then(|| item.children().unwrap().to_vec())
                         })
                         .expect("the three smart tiling entries")

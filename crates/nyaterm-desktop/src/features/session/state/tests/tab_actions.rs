@@ -297,7 +297,7 @@ fn start_tab_actions_follow_state_and_configuration_and_never_fall_back_to_anoth
             assert!(app.session.start_request_cancelled("retry"));
             assert!(app.quick_switch_items().iter().any(|item| matches!(item,
                 crate::models::QuickSwitchItem::Pending { request_id, subtitle, .. }
-                    if request_id == "retry" && subtitle.starts_with(rust_i18n::t!("terminal.connectionCancelled").as_ref()))));
+                    if request_id == "retry" && subtitle.starts_with(nyaterm_i18n::t!("terminal.connectionCancelled").as_ref()))));
             assert!(app.tab_target_action_enabled(&target, "reconnect_session"));
             app.apply_session_start_event(
                 success(

@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use gpui::{Context, IntoElement as _, KeyDownEvent, PathPromptOptions, SharedString, Window};
 use nyaterm_core::SshKey;
+use nyaterm_i18n::t;
 use nyaterm_transport::ssh_keys::{SshKeyAlgorithm, SshPrivateKeyFormat};
 use nyaterm_ui::{NyaDialog, NyaDialogFooter, NyaDialogWindowExt as _};
-use rust_i18n::t;
 
 use crate::features::{
     NyaTermApp, formatting::compact_id, runtime_jobs::await_blocking_job,

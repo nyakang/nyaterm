@@ -3,7 +3,7 @@ use crate::features::pages::settings::settings_preference_toggle_row;
 use crate::features::pages::settings::{
     settings_preference_row, settings_preference_rows, settings_preference_section,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div,

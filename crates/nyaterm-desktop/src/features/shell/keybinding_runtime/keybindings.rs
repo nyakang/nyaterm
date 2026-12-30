@@ -7,7 +7,7 @@ use crate::features::settings::KeybindingRecordingMode;
 use crate::shortcuts::{
     ShortcutBinding, ShortcutId, conflicting_shortcut, keystroke_to_hotkey_string,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     /// First display chord for empty-workspace / UI labels (Tauri-style chips).

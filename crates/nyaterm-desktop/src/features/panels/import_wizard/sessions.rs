@@ -1,6 +1,6 @@
 //! Step 2: the imported session table and its duplicate decisions.
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, SharedString, Window, div,

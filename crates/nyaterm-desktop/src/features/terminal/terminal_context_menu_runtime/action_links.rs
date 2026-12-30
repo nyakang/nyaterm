@@ -250,12 +250,12 @@ impl NyaTermApp {
                 for (group, title, icon) in [
                     (
                         "network",
-                        rust_i18n::t!("terminal.actionLinkNetworkTools").to_string(),
+                        nyaterm_i18n::t!("terminal.actionLinkNetworkTools").to_string(),
                         "icons/network.svg",
                     ),
                     (
                         "connections",
-                        rust_i18n::t!("terminal.actionLinkConnections").to_string(),
+                        nyaterm_i18n::t!("terminal.actionLinkConnections").to_string(),
                         "icons/conn/connect.svg",
                     ),
                 ] {

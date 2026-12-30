@@ -3,8 +3,8 @@ use nyaterm_core::terminal_macro::TerminalMacro;
 use nyaterm_core::terminal_macro::trigger::{
     TriggerAction, TriggerDocument, TriggerKey, TriggerMatchMode, TriggerScope,
 };
+use nyaterm_i18n::t;
 use nyaterm_store::{StoreDomain, store_mutation};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::commands::automation::AutomationPage;

@@ -125,7 +125,7 @@ impl NyaTermApp {
     ) {
         let default_title = self
             .notes
-            .unique_name_for_parent(parent_id.as_deref(), &rust_i18n::t!("notes.newNote"));
+            .unique_name_for_parent(parent_id.as_deref(), &nyaterm_i18n::t!("notes.newNote"));
         self.submit_store_request(
             0,
             nyaterm_store::store_mutation(StoreDomain::Notes, move |store| {
@@ -177,7 +177,7 @@ impl NyaTermApp {
     ) {
         let default_name = self
             .notes
-            .unique_name_for_parent(parent_id.as_deref(), &rust_i18n::t!("notes.newFolder"));
+            .unique_name_for_parent(parent_id.as_deref(), &nyaterm_i18n::t!("notes.newFolder"));
         self.submit_store_request(
             0,
             nyaterm_store::store_mutation(StoreDomain::Notes, move |store| {
@@ -267,7 +267,7 @@ impl NyaTermApp {
         };
         let (folder_count, note_count) = self.notes.delete_counts(&node_id).unwrap_or_default();
         let message = match kind {
-            NoteNodeKind::Folder => rust_i18n::t!(
+            NoteNodeKind::Folder => nyaterm_i18n::t!(
                 "notes.deleteFolderDescription",
                 name = name,
                 folders = folder_count.saturating_sub(1),
@@ -275,7 +275,7 @@ impl NyaTermApp {
             )
             .to_string(),
             NoteNodeKind::Note => {
-                rust_i18n::t!("notes.deleteNoteDescription", name = name).to_string()
+                nyaterm_i18n::t!("notes.deleteNoteDescription", name = name).to_string()
             }
         };
         let app = cx.weak_entity();
@@ -287,12 +287,12 @@ impl NyaTermApp {
                     .title(
                         div()
                             .debug_selector(|| "notes-delete-dialog-title".to_string())
-                            .child(rust_i18n::t!("notes.deleteTitle").to_string()),
+                            .child(nyaterm_i18n::t!("notes.deleteTitle").to_string()),
                     )
                     .width(420.),
                 NyaDialogFooter::new(
-                    rust_i18n::t!("common.cancel").to_string(),
-                    rust_i18n::t!("common.delete").to_string(),
+                    nyaterm_i18n::t!("common.cancel").to_string(),
+                    nyaterm_i18n::t!("common.delete").to_string(),
                 )
                 .danger(),
             )

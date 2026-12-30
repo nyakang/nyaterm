@@ -9,8 +9,8 @@
 use gpui::{Context, Window};
 use nyaterm_core::SavedConnection;
 use nyaterm_core::models::connection::SerialConnectPrompt;
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaDialogWindowExt as _;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::session::SessionStartFocusTarget;

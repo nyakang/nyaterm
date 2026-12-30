@@ -2712,7 +2712,7 @@ fn connection_editor_test_button_probes_a_telnet_draft_without_saving(cx: &mut T
         .expect("test button renders");
     vcx.simulate_click(test_button.center(), Modifiers::default());
 
-    let expected = rust_i18n::t!("dialog.testConnectionTcpOk").to_string();
+    let expected = nyaterm_i18n::t!("dialog.testConnectionTcpOk").to_string();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         vcx.run_until_parked();

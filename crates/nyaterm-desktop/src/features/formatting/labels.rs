@@ -30,9 +30,9 @@ pub(in crate::features) fn session_kind_label(kind: SessionKind) -> std::borrow:
         SessionKind::Rdp => "rdp".into(),
         SessionKind::Vnc => "vnc".into(),
         SessionKind::Spice => "spice".into(),
-        SessionKind::AdbShell => rust_i18n::t!("android.shell"),
-        SessionKind::AdbFiles => rust_i18n::t!("android.files"),
-        SessionKind::AdbScreen => rust_i18n::t!("android.screen"),
+        SessionKind::AdbShell => nyaterm_i18n::t!("android.shell"),
+        SessionKind::AdbFiles => nyaterm_i18n::t!("android.files"),
+        SessionKind::AdbScreen => nyaterm_i18n::t!("android.screen"),
         SessionKind::Ftp => "FTP".into(),
     }
 }
@@ -222,17 +222,6 @@ pub(in crate::features) fn tunnel_name(tunnel: &TunnelConfig) -> String {
         tunnel.id.clone()
     } else {
         tunnel.name.clone()
-    }
-}
-
-pub(in crate::features) fn tunnel_endpoint(tunnel: &TunnelConfig, listen: &str) -> String {
-    match tunnel.tunnel_type.as_str() {
-        "dynamic" => format!("{listen} SOCKS5"),
-        "remote" => format!(
-            "remote {} -> {}:{}",
-            tunnel.listen_port, tunnel.target_host, tunnel.target_port
-        ),
-        _ => format!("{listen} -> {}:{}", tunnel.target_host, tunnel.target_port),
     }
 }
 

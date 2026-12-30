@@ -223,7 +223,7 @@ impl NyaTermApp {
         }
         if self.is_spice_session(session_id) {
             self.shell
-                .set_status(rust_i18n::t!("spice.guestImeNotice").to_string());
+                .set_status(nyaterm_i18n::t!("spice.guestImeNotice").to_string());
             return false;
         }
         if !self

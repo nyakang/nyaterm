@@ -8084,6 +8084,7 @@ dependencies = [
  "nyaterm-i18n",
  "nyaterm-mcp-host",
  "nyaterm-mcp-protocol",
+ "nyaterm-networktools-gpui",
  "nyaterm-notes-gpui",
  "nyaterm-otp",
  "nyaterm-plugin-host",
@@ -8092,6 +8093,7 @@ dependencies = [
  "nyaterm-remote-desktop",
  "nyaterm-remote-monitor-gpui",
  "nyaterm-remote-ops",
+ "nyaterm-settings-gpui",
  "nyaterm-store",
  "nyaterm-sync",
  "nyaterm-terminal",
@@ -8099,6 +8101,7 @@ dependencies = [
  "nyaterm-terminal-runtime",
  "nyaterm-translation-client",
  "nyaterm-transport",
+ "nyaterm-tunnels-gpui",
  "nyaterm-ui",
  "nyaterm-updater",
  "nyaterm-windows-rdp",
@@ -8319,6 +8322,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nyaterm-networktools-gpui"
+version = "2.2.1"
+dependencies = [
+ "gpui",
+ "nyaterm-core",
+ "nyaterm-i18n",
+ "nyaterm-ui",
+]
+
+[[package]]
 name = "nyaterm-notes-gpui"
 version = "2.2.1"
 dependencies = [
@@ -8441,6 +8454,16 @@ dependencies = [
  "tracing",
  "windows-sys 0.61.2",
  "zeroize",
+]
+
+[[package]]
+name = "nyaterm-settings-gpui"
+version = "2.2.1"
+dependencies = [
+ "gpui",
+ "nyaterm-core",
+ "nyaterm-i18n",
+ "nyaterm-ui",
 ]
 
 [[package]]
@@ -8595,6 +8618,16 @@ dependencies = [
  "zeroize",
  "zmodem2",
  "zstd",
+]
+
+[[package]]
+name = "nyaterm-tunnels-gpui"
+version = "2.2.1"
+dependencies = [
+ "gpui",
+ "nyaterm-core",
+ "nyaterm-i18n",
+ "nyaterm-ui",
 ]
 
 [[package]]

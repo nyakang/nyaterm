@@ -12,7 +12,7 @@ use nyaterm_files::file_browser::{
     file_browser_path_is_root,
 };
 use nyaterm_files::sftp::RemoteFilePath;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_transfer_move_dialog(

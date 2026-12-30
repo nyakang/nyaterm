@@ -599,9 +599,9 @@ impl NyaTermApp {
             self.shell.set_workspace_pane_layout_restored(true);
             let skipped = self.stores.startup_restore.read(cx).specified_skipped();
             self.shell.set_status(if skipped == 0 {
-                rust_i18n::t!("settings.startupOpened").to_string()
+                nyaterm_i18n::t!("settings.startupOpened").to_string()
             } else {
-                rust_i18n::t!("settings.startupSkipped", count = skipped).to_string()
+                nyaterm_i18n::t!("settings.startupSkipped", count = skipped).to_string()
             });
             cx.notify();
             return;

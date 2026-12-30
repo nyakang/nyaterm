@@ -3,6 +3,7 @@ use crate::features::remote::remote_runtime::host_tools::HostInteractionIdentity
 use crate::features::text_inputs::TextInputSetup;
 use crate::models::NavItem;
 use gpui::{AppContext as _, Context, Entity, WeakEntity, Window};
+use nyaterm_i18n::t;
 use nyaterm_remote_monitor_gpui::actions::{
     HostInteractionToken, RemoteMonitorAction, RemoteMonitorActionHandler,
 };
@@ -12,7 +13,6 @@ use nyaterm_remote_monitor_gpui::panels::{
     RemoteMonitorSnapshot,
 };
 use nyaterm_ui::{NyaNumberInputOptions, NyaSelectOption};
-use rust_i18n::t;
 use std::rc::Rc;
 use std::time::Instant;
 trait RemoteMonitorNavigation {
@@ -1754,7 +1754,7 @@ mod tests {
             app.refresh_processes(cx);
             app.refresh_docker(cx);
             app.load_docker_details("container".into(), cx);
-            assert!(app.shell.status().contains(&rust_i18n::t!("panel.sshCompatibilityModeUnavailable").to_string()));
+            assert!(app.shell.status().contains(&nyaterm_i18n::t!("panel.sshCompatibilityModeUnavailable").to_string()));
             assert!(!app.remote_ops.stats_is_pending());
             assert!(!app.remote_ops.gpu_is_pending());
             assert!(!app.remote_ops.npu_is_pending());

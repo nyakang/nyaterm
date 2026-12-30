@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use gpui::{App, Context, Modifiers, Subscription};
 use nyaterm_core::SecretString;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use super::ConnectionFeatureState;
 use crate::features::NyaTermApp;

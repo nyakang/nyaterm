@@ -6,7 +6,7 @@ use gpui::{
     Transformation, Window, div, prelude::*, px, rgb, svg, turns,
 };
 use nyaterm_core::ai::RiskLevel;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::presentation::AiAgentStepView;
 use crate::presentation::AiCommandPhase;

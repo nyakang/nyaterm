@@ -1,5 +1,5 @@
 use crate::app_shell::idle_lock::ScreenLockReason;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, KeyDownEvent, Window};
 use nyaterm_core::{

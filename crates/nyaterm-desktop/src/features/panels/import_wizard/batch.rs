@@ -1,7 +1,7 @@
 //! Shared controls for the two deciding steps: the bulk toolbars, the search
 //! field and the small origin badges.
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, Context, IntoElement, div,

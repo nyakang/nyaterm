@@ -119,9 +119,9 @@ impl NyaTermApp {
                     let focus = input.read(cx).focus_handle();
                     app.open_form_dialog(
                         (
-                            rust_i18n::t!("sshAuth.missingPassword").to_string(),
+                            nyaterm_i18n::t!("sshAuth.missingPassword").to_string(),
                             400.,
-                            rust_i18n::t!("common.confirm").to_string(),
+                            nyaterm_i18n::t!("common.confirm").to_string(),
                             move |_, _, _| {
                                 gpui::div()
                                     .w_full()
@@ -299,13 +299,13 @@ impl NyaTermApp {
             .find(|connection| &connection.id == id)
             .cloned();
         let result = match connection.as_ref() {
-            None => Err(rust_i18n::t!("terminal.savedConnectionDeleted").to_string()),
+            None => Err(nyaterm_i18n::t!("terminal.savedConnectionDeleted").to_string()),
             Some(connection)
                 if !metadata
                     .launch_config
                     .matches_saved_protocol(&connection.config) =>
             {
-                Err(rust_i18n::t!("terminal.savedConnectionProtocolChanged").to_string())
+                Err(nyaterm_i18n::t!("terminal.savedConnectionProtocolChanged").to_string())
             }
             Some(connection) => {
                 // Resolve authentication for the selected backend: Builtin's no-auth
@@ -520,7 +520,7 @@ impl NyaTermApp {
             self.remote_desktop.insert_failed_session(
                 session_id.to_string(),
                 RdpErrorKind::Transport,
-                rust_i18n::t!("remoteDesktop.rdpRouteUnavailable").to_string(),
+                nyaterm_i18n::t!("remoteDesktop.rdpRouteUnavailable").to_string(),
             );
             self.settle_remote_desktop_restore(cx);
             cx.notify();

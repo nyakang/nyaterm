@@ -12,9 +12,9 @@ use crate::models::ConnectionKindTab;
 use errors::ConnectionTestError;
 use gpui::{Context, Window};
 use nyaterm_core::SavedConnection;
+use nyaterm_i18n::t;
 use nyaterm_transport::connection_attempt::ConnectionAttempt;
 use runtime::{helper_available_beside_exe, needed_native_component, run_connection_test};
-use rust_i18n::t;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},

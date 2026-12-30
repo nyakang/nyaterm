@@ -13,21 +13,12 @@ use gpui::Context;
 use nyaterm_connections_gpui::models::ConnectionKindTab;
 use nyaterm_core::models::connection_batch::ConnectionBatchKind;
 use nyaterm_core::{ConnectionType, SavedConnection};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::session::SavedConnectionStartOptions;
 
-/// What one open protocol cell stands for.
-#[derive(Clone)]
-pub(in crate::features) struct HostScanTarget {
-    pub ip: Ipv4Addr,
-    /// Name the resolver reported for this address. It only seeds the suggested
-    /// name in the prefilled editor; reuse is decided by address and type alone.
-    pub hostname: Option<String>,
-    pub kind: ConnectionBatchKind,
-    pub port: u16,
-}
+pub(in crate::features) use nyaterm_networktools_gpui::tables::host_scan::HostScanTarget;
 
 /// Open the saved connection for this endpoint, or the prefilled editor.
 ///

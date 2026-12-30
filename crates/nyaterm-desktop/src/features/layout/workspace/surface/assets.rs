@@ -11,11 +11,11 @@ use nyaterm_core::{
     format_asset_address, format_asset_card_address, format_asset_port, format_bytes,
     format_cpu_summary, format_disk_summary,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaContextMenu, NyaHorizontalScrollbar,
     NyaIconButton, NyaScrollable, NyaSearchInput, NyaSelect, NyaUniformListScrollbar, ThemePalette,
 };
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::assets::{

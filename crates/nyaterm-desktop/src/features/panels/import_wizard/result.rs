@@ -5,7 +5,7 @@
 //! destination, a click on one of its chips narrows it further to one outcome,
 //! and clicking the active one again takes the filter off.
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, SharedString, Window, div,

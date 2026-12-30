@@ -1,5 +1,5 @@
 use gpui::{Context, IntoElement, Rgba, anchored, div, point, prelude::*, px, rgb};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::action_links::{ActionLinkAction, ActionLinkTarget};
 use crate::features::NyaTermApp;

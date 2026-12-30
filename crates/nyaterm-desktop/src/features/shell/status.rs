@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::borrow::Cow;
 
 /// Keep operation arguments until display so language changes also update pending work.

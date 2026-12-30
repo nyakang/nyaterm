@@ -1,5 +1,5 @@
+use nyaterm_i18n::t;
 use nyaterm_ui::icons::QUICK_COMMAND_ICON_OPTIONS;
-use rust_i18n::t;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent, Rgba,

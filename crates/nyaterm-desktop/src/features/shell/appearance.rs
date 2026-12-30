@@ -1,5 +1,5 @@
+use nyaterm_i18n::t;
 pub(in crate::features) use nyaterm_ui::presentation::gpui_code_font_family;
-use rust_i18n::t;
 
 use std::sync::Arc;
 use std::time::Duration;

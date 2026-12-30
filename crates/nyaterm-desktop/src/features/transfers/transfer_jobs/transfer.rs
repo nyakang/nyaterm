@@ -11,7 +11,7 @@ use nyaterm_files::sftp::{RemoteFilePath, SftpTransferControl};
 use nyaterm_files::sftp_transfer_types::{
     SftpDuplicatePolicy, SftpDuplicateResolver, SftpPathTransferOptions,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;

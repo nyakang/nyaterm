@@ -12,8 +12,8 @@ use gpui::{
 };
 use nyaterm_core::TransferBrowserViewMode;
 use nyaterm_core::models::settings::action_layout::ActionSurface;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem, NyaSearchInput};
-use rust_i18n::t;
 use std::collections::HashSet;
 
 /// An open menu must not operate on a newly selected session, directory or file.
@@ -675,7 +675,7 @@ mod tests {
             assert_eq!(upload.len(), 3);
             assert_eq!(
                 upload[2].test_label(),
-                rust_i18n::t!("fileExplorer.uploadFolderContents")
+                nyaterm_i18n::t!("fileExplorer.uploadFolderContents")
             );
             assert!(items[1].test_presentation().3, "download needs a selection");
             assert!(items[2].test_presentation().3, "delete needs a selection");
@@ -685,7 +685,7 @@ mod tests {
             );
             assert_eq!(
                 items.last().unwrap().test_label(),
-                rust_i18n::t!("settings.customizeActions")
+                nyaterm_i18n::t!("settings.customizeActions")
             );
         });
         app.update(&mut cx, |app, cx| {

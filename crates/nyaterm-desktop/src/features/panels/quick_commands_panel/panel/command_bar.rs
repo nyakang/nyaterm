@@ -10,11 +10,11 @@ use gpui::{
     deferred, div, point, prelude::*, px, rgb, rgba, svg,
 };
 use nyaterm_core::QuickCommand;
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaContextMenu, NyaDropdownMenu, NyaHoverCard, NyaMenuItem, NyaPopoverPlacement, NyaScrollable,
     NyaSearchInput, NyaTooltip,
 };
-use rust_i18n::t;
 
 use super::super::super::{
     filtered_quick_commands, quick_command_category_options, quick_command_icon_mark,

@@ -4,8 +4,8 @@ use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window,
     div, prelude::*, px, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDialogWindowExt as _, NyaWindowHandle, nya_root};
-use rust_i18n::t;
 
 use super::AutomationPage;
 use crate::features::NyaTermApp;

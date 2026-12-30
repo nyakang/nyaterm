@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     Context, FontWeight, IntoElement, KeyDownEvent, SharedString, Window, div, prelude::*, px, rgb,

@@ -7,7 +7,7 @@ use super::registry::{
     ShortcutScope,
 };
 use gpui::{KeyContext, Keystroke};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::collections::HashMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ShortcutDiagnosticKind {

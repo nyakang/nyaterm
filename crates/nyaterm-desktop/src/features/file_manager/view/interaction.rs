@@ -7,7 +7,7 @@ use gpui::{Context, KeyDownEvent, Modifiers, Render, Window, div, prelude::*};
 use nyaterm_core::FileExplorerTypingMode;
 use nyaterm_files::file_browser::file_browser_copy_destination_invalid;
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;

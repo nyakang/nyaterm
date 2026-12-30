@@ -5,10 +5,10 @@ use crate::features::pages::settings::{
 };
 use gpui::{Context, IntoElement, SharedString, div, prelude::*};
 use nyaterm_core::models::settings::action_layout::ActionSurface;
+use nyaterm_i18n::t;
 use nyaterm_ui::action_layout::{
     DualLayoutEditorLabels, LayoutEditorLabels, LayoutRow, dual_layout_editor, layout_editor,
 };
-use rust_i18n::t;
 
 fn action_label(id: &str) -> String {
     let key = match id {

@@ -15,8 +15,8 @@ use nyaterm_core::ai::provider_settings::{
     provider_requires_api_key,
 };
 use nyaterm_core::ai::{AiModelSource, AiProviderKind};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, NyaSelectOption, NyaTooltip};
-use rust_i18n::t;
 
 #[cfg(test)]
 mod tests;

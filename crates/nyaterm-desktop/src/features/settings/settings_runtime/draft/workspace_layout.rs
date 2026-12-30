@@ -2,7 +2,7 @@ use gpui::Context;
 use nyaterm_core::models::workspace_layout::{
     BaseLayoutMode, LayoutActivityBars, LayoutBottomPanel, LayoutTitleBar,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::settings::{SettingsWorkspaceLayoutDraft, WorkspaceLayoutPreferenceDraft};

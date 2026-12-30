@@ -1,6 +1,6 @@
 use gpui::{Context, Modifiers, Window};
 use nyaterm_core::SecretString;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::models::SecurityUnlockAction;

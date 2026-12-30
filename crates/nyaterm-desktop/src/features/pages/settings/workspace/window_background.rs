@@ -2,8 +2,8 @@ use crate::features::pages::settings::global_search::item as settings_search_ite
 use crate::features::pages::settings::settings_preference_rows;
 use gpui::{Context, IntoElement, KeyDownEvent, MouseButton, SharedString, div, prelude::*, rgb};
 use nyaterm_core::models::window_material::WindowMaterial;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaSelectOption, NyaSlider};
-use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::{settings_preference_row, settings_preference_section};

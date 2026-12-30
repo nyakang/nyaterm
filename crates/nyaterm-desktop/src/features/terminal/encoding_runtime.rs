@@ -93,7 +93,7 @@ impl NyaTermApp {
                                 "terminalCtx.encodingUnavailable"
                             }
                         };
-                        this.shell.set_status(rust_i18n::t!(key).to_string());
+                        this.shell.set_status(nyaterm_i18n::t!(key).to_string());
                         this.sync_session_event_bridge_session_policy(&id);
                         cx.notify();
                     }
@@ -122,7 +122,7 @@ impl NyaTermApp {
             );
             self.sync_session_event_bridge_config();
             self.shell.set_status(
-                rust_i18n::t!("terminalCtx.encodingChanged", encoding = encoding.label())
+                nyaterm_i18n::t!("terminalCtx.encodingChanged", encoding = encoding.label())
                     .to_string(),
             );
             cx.notify();

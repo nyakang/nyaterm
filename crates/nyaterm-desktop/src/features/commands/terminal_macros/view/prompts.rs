@@ -1,6 +1,6 @@
 use gpui::{AnyElement, Context, FontWeight, IntoElement, div, prelude::*, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButtonVariant, NyaScrollable as _};
-use rust_i18n::t;
 
 use super::{button, field_label, footer};
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};

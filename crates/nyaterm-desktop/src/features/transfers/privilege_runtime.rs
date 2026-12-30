@@ -5,8 +5,8 @@ use crate::models::{TransferJobKind, TransferJobStatus};
 use gpui::{AnyWindowHandle, Context, Window};
 use nyaterm_core::SecretString;
 use nyaterm_files::remote_file::RemoteFileService;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDialogHandle, NyaDialogWindowExt as _};
-use rust_i18n::t;
 
 pub(in crate::features) const PASSWORD_INPUT: &str = "transfers.sudo.password";
 

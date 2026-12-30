@@ -251,7 +251,7 @@ mod tests {
 
     fn labels() -> TransferJobRowLabels {
         TransferJobRowLabels {
-            queued: rust_i18n::t!("fileTransfer.queued").to_string(),
+            queued: nyaterm_i18n::t!("fileTransfer.queued").to_string(),
             transferring: "transferring-i18n".to_string(),
             paused: "paused-i18n".to_string(),
             cancelling: "cancelling-i18n".to_string(),

@@ -1,5 +1,5 @@
 use crate::features::view_widgets::dialogs::ConfirmationOptions;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, KeyDownEvent, MouseDownEvent, Window};
 

@@ -13,6 +13,7 @@ use nyaterm_core::command_draft::DraftOrigin;
 use nyaterm_core::plugins::invocation::{ActionInput, ActionResult, parse_parameter};
 use nyaterm_core::plugins::manifest::{ParameterKind, ResultKind};
 use nyaterm_core::plugins::{ErrorCode, MAX_TEXT_BYTES, PluginError};
+use nyaterm_i18n::t;
 use nyaterm_plugin_host::manager::{
     CatalogSnapshot, Contribution, InvocationLease, PluginSnapshot,
 };
@@ -22,7 +23,6 @@ use nyaterm_ui::presentation::progress_bar;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaInput, NyaInputEvent, NyaInputState, NyaScrollable,
 };
-use rust_i18n::t;
 
 struct ParameterInput {
     id: String,

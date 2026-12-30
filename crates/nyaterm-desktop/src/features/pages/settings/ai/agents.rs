@@ -8,8 +8,8 @@ use crate::features::pages::settings::panel::SettingsPanel;
 use gpui::{Context, IntoElement, div, prelude::*, rgb};
 use nyaterm_core::ai::mcp_execution::McpTerminalExecutionMode;
 use nyaterm_core::{AiPermissionMode, McpTerminalDisplayMode};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaSelectOption};
-use rust_i18n::t;
 
 fn permissions() -> Vec<NyaSelectOption> {
     [

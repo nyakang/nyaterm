@@ -132,6 +132,11 @@ pub fn apply_locale(language: &str) {
     rust_i18n::set_locale(&normalize_locale(language));
 }
 
+/// Return the currently active process-wide locale id.
+pub fn current_locale() -> String {
+    rust_i18n::locale().to_string()
+}
+
 /// The locales NyaTerm ships a catalog for, in a stable, authoritative order.
 ///
 /// Order is fixed by the shared catalog registry rather than by

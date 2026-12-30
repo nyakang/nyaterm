@@ -149,7 +149,7 @@ impl NyaTermApp {
             self.remote_desktop.insert_failed_session(
                 session_id.to_string(),
                 nyaterm_remote_desktop::RdpErrorKind::Transport,
-                rust_i18n::t!("settings.configurationReplacementInProgress").to_string(),
+                nyaterm_i18n::t!("settings.configurationReplacementInProgress").to_string(),
             );
             return;
         }

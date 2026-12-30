@@ -14,8 +14,8 @@ use gpui::{
 use nyaterm_core::truncate_preview;
 use nyaterm_files::file_browser::listing::natural_compare;
 use nyaterm_files::sftp::SftpFileEntry;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaInputShell, NyaScrollable};
-use rust_i18n::t;
 
 /// The browser path bar.
 ///

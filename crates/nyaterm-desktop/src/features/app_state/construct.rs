@@ -46,11 +46,11 @@ use crate::terminal::initial_terminal_screen;
 use gpui::{AppContext as _, Context};
 use nyaterm_core::{AppRuntime, WorkspaceUiState, uuid};
 use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
+use nyaterm_i18n::t;
 use nyaterm_store::BootstrapSnapshot;
 #[cfg(test)]
 use nyaterm_store::{LoadBootstrap, StoreConfig, StoreRuntime};
 use nyaterm_terminal::TerminalOutputDecoder;
-use rust_i18n::t;
 use std::collections::HashMap;
 use std::sync::Arc;
 impl NyaTermApp {

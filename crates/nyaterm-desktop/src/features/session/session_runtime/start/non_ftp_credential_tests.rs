@@ -208,7 +208,7 @@ fn non_ftp_saved_start_rejects_account_source_without_an_account_id() {
             assert!(!app.remote_desktop.has_sessions(), "{protocol}");
             assert_eq!(
                 app.shell.status(),
-                rust_i18n::t!("passwordManager.missingAccount").to_string(),
+                nyaterm_i18n::t!("passwordManager.missingAccount").to_string(),
                 "{protocol}"
             );
         });
@@ -217,7 +217,7 @@ fn non_ftp_saved_start_rejects_account_source_without_an_account_id() {
 
 #[test]
 fn non_ftp_saved_start_reports_missing_account_for_a_deleted_reference() {
-    let expected = rust_i18n::t!("passwordManager.missingAccount").to_string();
+    let expected = nyaterm_i18n::t!("passwordManager.missingAccount").to_string();
     for protocol in ["telnet", "rdp", "vnc", "spice"] {
         let name = format!("{protocol}-missing-account");
         let root = TestConfigDir::new("nyaterm-non-ftp-deleted-account");
@@ -274,7 +274,7 @@ fn non_ftp_saved_start_reports_missing_account_for_a_deleted_reference() {
 #[test]
 fn non_ftp_saved_start_reports_empty_saved_account_passwords() {
     let account = "empty-account-fixture";
-    let expected = rust_i18n::t!("passwordManager.emptyOrLockedPassword").to_string();
+    let expected = nyaterm_i18n::t!("passwordManager.emptyOrLockedPassword").to_string();
     for protocol in ["telnet", "rdp", "vnc", "spice"] {
         let name = format!("{protocol}-empty-account");
         let root = TestConfigDir::new("nyaterm-non-ftp-empty-account");

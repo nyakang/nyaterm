@@ -1,8 +1,8 @@
 use crate::features::NyaTermApp;
 use crate::features::transfers::privilege_runtime::PASSWORD_INPUT;
 use gpui::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaInputShell;
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn file_sudo_busy_view(&self, _cx: &mut Context<Self>) -> AnyElement {

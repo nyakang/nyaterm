@@ -10,7 +10,7 @@ use nyaterm_core::ai::{
     AiAgentKind, AiMode,
     skills::{Skill, SkillContext, invocation},
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::path::PathBuf;
 
 #[derive(Default)]

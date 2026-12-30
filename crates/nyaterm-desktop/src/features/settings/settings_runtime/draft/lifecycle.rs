@@ -3,7 +3,7 @@ use crate::features::NyaTermApp;
 use crate::features::settings::SettingsDraftSnapshot;
 use gpui::Context;
 use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn begin_settings_draft(&mut self, cx: &mut Context<Self>) {

@@ -5,8 +5,8 @@ use nyaterm_ai_gpui::tool_call::{
     tool_call_header,
 };
 use nyaterm_core::ai::AiCommandCard;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaMenuItem};
-use rust_i18n::t;
 
 use crate::features::ai::panel::components::ai_command_target_label;
 use crate::features::ai::panel::messages::disclosure;

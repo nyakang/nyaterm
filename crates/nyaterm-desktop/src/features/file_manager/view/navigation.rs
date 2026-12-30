@@ -3,8 +3,8 @@ use crate::features::file_manager::pane::{PaneEndpoint, PaneId};
 use crate::features::file_manager::workspace::FileManagerWorkspace;
 use crate::theme::ThemePalette;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem, NyaSearchInput};
-use rust_i18n::t;
 
 impl FileManagerWorkspace {
     pub(super) fn navigation_view(

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AppContext as _, Context, Entity, FontWeight, IntoElement, Render, SharedString,

@@ -1,6 +1,6 @@
 mod group;
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, FontWeight, div, prelude::*, px, rgb};
 use nyaterm_core::truncate_preview;

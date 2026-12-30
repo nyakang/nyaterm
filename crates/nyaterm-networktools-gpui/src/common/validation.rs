@@ -1,14 +1,11 @@
 //! Field rules shared by every network tool form.
-//!
-//! Services add protocol-specific checks on top (such as TFTP block size)
-//! and call this for the fields they all expose.
 
 use nyaterm_core::models::networktools::TFTP_MAX_CONCURRENCY_LIMIT;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 /// Per-field validation messages. `None` means the field is valid.
 #[derive(Default, Clone)]
-pub(in crate::features) struct FieldErrors {
+pub struct FieldErrors {
     pub bind: Option<String>,
     pub port: Option<String>,
     pub root: Option<String>,
@@ -17,7 +14,7 @@ pub(in crate::features) struct FieldErrors {
 }
 
 impl FieldErrors {
-    pub(in crate::features) fn any(&self) -> bool {
+    pub fn any(&self) -> bool {
         self.bind.is_some()
             || self.port.is_some()
             || self.root.is_some()
@@ -28,7 +25,7 @@ impl FieldErrors {
 
 /// Pure field validation. Directory existence/readability is passed in from a
 /// probe because it is IO; everything else is derived from the current values.
-pub(in crate::features) fn field_errors(
+pub fn field_errors(
     bind: &str,
     port: &str,
     root: &str,

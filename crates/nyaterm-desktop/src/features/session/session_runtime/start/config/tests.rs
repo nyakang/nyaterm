@@ -731,7 +731,7 @@ fn ftp_login_from_auth_preserves_empty_and_whitespace_passwords() {
     };
     assert_eq!(
         ftp_login_from_auth(Some(&locked), "ftp-user", None).unwrap_err(),
-        rust_i18n::t!("passwordManager.lockedConnectionPassword").to_string()
+        nyaterm_i18n::t!("passwordManager.lockedConnectionPassword").to_string()
     );
 
     let anonymous = ConnectionAuth {

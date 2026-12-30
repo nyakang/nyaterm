@@ -2,8 +2,8 @@
 use super::super::state::CodexControls;
 use super::AiPanel;
 use gpui::{AnyElement, Context, div, prelude::*, px};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuAnchor, NyaMenuItem};
-use rust_i18n::t;
 
 fn effort_label(value: &str) -> String {
     serde_json::from_value(serde_json::Value::String(value.to_owned()))

@@ -5,7 +5,7 @@ use crate::features::transfers::file_operations::{
 use gpui::{Context, Window};
 use nyaterm_files::file_browser::FileBrowserBackendKind;
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry, SftpFileType};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::path::PathBuf;
 
 #[cfg(test)]

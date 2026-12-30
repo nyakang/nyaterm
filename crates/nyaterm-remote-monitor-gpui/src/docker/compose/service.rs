@@ -6,10 +6,10 @@ use super::status::compose_status_label;
 use crate::actions::RemoteMonitorAction;
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb};
 use nyaterm_core::truncate_preview;
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::docker::DockerComposeService;
 use nyaterm_ui::presentation::compact_id;
 use nyaterm_ui::small_button;
-use rust_i18n::t;
 
 pub(super) struct DockerComposeServicesPanel<'a> {
     pub project_name: String,

@@ -23,12 +23,6 @@ pub(in crate::features) fn input_prefix(kind: NetworkToolKind) -> String {
     format!("networktools.{}.config.", kind.log_name())
 }
 
-/// Non-input element inside the configuration window, such as its scroll area
-/// or an info tooltip.
-pub(in crate::features) fn config_element(kind: NetworkToolKind, element: &str) -> String {
-    networktools_id(kind, &format!("config.{element}"))
-}
-
 /// Element id inside the service's panel row.
 pub(in crate::features) fn panel_element(kind: NetworkToolKind, element: &str) -> String {
     networktools_id(kind, &format!("panel.{element}"))

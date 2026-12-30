@@ -2,11 +2,11 @@ use gpui::{
     AppContext as _, Context, Entity, IntoElement, Render, SharedString, Subscription, Window, div,
     prelude::*, px, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::text::{NyaTextFormat, NyaTextState, NyaTextStyle};
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDialogHandle, NyaDialogWindowExt as _, NyaSelectableText,
 };
-use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
 use super::McpApprovalDecision;

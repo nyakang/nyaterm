@@ -53,16 +53,16 @@ const ACCENT: &str = "\x1b[2;38;5;141m";
 
 fn execution_label(status: TerminalExecutionStatus, exit_code: Option<i32>) -> String {
     match status {
-        TerminalExecutionStatus::TimedOut => rust_i18n::t!("ai.executionTimedOut").to_string(),
-        TerminalExecutionStatus::Cancelled => rust_i18n::t!("ai.executionCancelled").to_string(),
+        TerminalExecutionStatus::TimedOut => nyaterm_i18n::t!("ai.executionTimedOut").to_string(),
+        TerminalExecutionStatus::Cancelled => nyaterm_i18n::t!("ai.executionCancelled").to_string(),
         TerminalExecutionStatus::Disconnected => {
-            rust_i18n::t!("ai.executionDisconnected").to_string()
+            nyaterm_i18n::t!("ai.executionDisconnected").to_string()
         }
-        TerminalExecutionStatus::Failed => rust_i18n::t!("ai.executionFailed").to_string(),
+        TerminalExecutionStatus::Failed => nyaterm_i18n::t!("ai.executionFailed").to_string(),
         TerminalExecutionStatus::Completed => match exit_code {
             Some(0) => "✓ exit 0".into(),
             Some(code) => format!("✗ exit {code}"),
-            None => format!("? {}", rust_i18n::t!("ai.executionUnknownExit")),
+            None => format!("? {}", nyaterm_i18n::t!("ai.executionUnknownExit")),
         },
     }
 }

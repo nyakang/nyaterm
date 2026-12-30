@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use nyaterm_core::cloud_sync::{CloudSyncRemote, control::CloudSyncOperationControl};
 use nyaterm_core::sync_schema::{FIXED_CLOUD_SYNC_SCOPE, SyncFieldId, encryption};
 use nyaterm_core::{CloudSyncError, CloudSyncSettings, LocalCloudSyncOptions};
+use nyaterm_i18n::t;
 use nyaterm_store::sync_v4::{LocalReplica, PreparedApply};
 use nyaterm_store::{StoreBlockingClient, StoreClientError, StoreDomain};
 use nyaterm_sync::engine::{SyncReplica, digest, prepare};
@@ -15,7 +16,6 @@ use nyaterm_sync::protocol::{
     MAX_PUBLICATION_BYTES, PendingPublication, ProviderCapabilities, PublicationId,
     PublishedReplica,
 };
-use rust_i18n::t;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 

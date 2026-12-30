@@ -67,7 +67,7 @@ impl NyaTermApp {
         );
     }
     fn macro_status(&mut self, key: &'static str) {
-        self.commands.macros.status = rust_i18n::t!(key).into_owned();
+        self.commands.macros.status = nyaterm_i18n::t!(key).into_owned();
         if !self.commands.scripts.ui.busy {
             self.commands.scripts.ui.status.clear();
         }
@@ -75,7 +75,7 @@ impl NyaTermApp {
     pub(in crate::features) fn new_terminal_macro(&mut self, cx: &mut Context<Self>) {
         let document = TerminalMacro::new(
             nyaterm_core::uuid(),
-            rust_i18n::t!("macro.untitled").into_owned(),
+            nyaterm_i18n::t!("macro.untitled").into_owned(),
         );
         self.edit_terminal_macro(document, None, cx);
     }
@@ -284,7 +284,7 @@ impl NyaTermApp {
         };
         let mut document = TerminalMacro::new(
             nyaterm_core::uuid(),
-            rust_i18n::t!("macro.untitled").into_owned(),
+            nyaterm_i18n::t!("macro.untitled").into_owned(),
         );
         document.steps = recording
             .recorder

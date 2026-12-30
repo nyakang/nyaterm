@@ -2,7 +2,7 @@
 
 use crate::features::NyaTermApp;
 use crate::models::ConnectionEditorSelect;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn focus_connection_editor_select(

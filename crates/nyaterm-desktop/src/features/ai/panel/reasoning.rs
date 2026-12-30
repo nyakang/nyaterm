@@ -6,11 +6,11 @@ use gpui::{
     Context, Entity, FocusHandle, IntoElement, MouseButton, Subscription, div, prelude::*, px, rgb,
 };
 use nyaterm_core::AiReasoningEffort;
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaIconButton, NyaSlider, NyaSliderEvent, NyaSliderState,
     NyaSliderValue,
 };
-use rust_i18n::t;
 
 use super::{AiPanel, AiPanelSnapshot};
 use crate::features::NyaTermApp;

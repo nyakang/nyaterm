@@ -231,7 +231,7 @@ impl TransferAdmission {
             task.admitted = true;
             job.status = TransferJobStatus::Running;
             job.detail = if matches!(task.direction, Direction::Delete) {
-                rust_i18n::t!(
+                nyaterm_i18n::t!(
                     "fileTransfer.detailDeleting",
                     path = job.display_name.clone()
                 )

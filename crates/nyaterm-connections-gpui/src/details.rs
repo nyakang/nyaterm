@@ -1,5 +1,5 @@
 use nyaterm_core::SavedConnection;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectionDetailRow {
@@ -484,7 +484,7 @@ mod tests {
                 .collect::<Vec<_>>();
             let expected = expected_keys
                 .into_iter()
-                .map(|key| rust_i18n::t!(key).into_owned())
+                .map(|key| nyaterm_i18n::t!(key).into_owned())
                 .collect::<Vec<_>>();
 
             assert_eq!(
@@ -515,8 +515,8 @@ mod tests {
             let summary = super::connection_share_text(&connection, &rows);
             assert!(summary.starts_with(&format!(
                 "{}: Test\n{}: {}\n",
-                rust_i18n::t!("savedConnections.connectionName"),
-                rust_i18n::t!("savedConnections.connectionType"),
+                nyaterm_i18n::t!("savedConnections.connectionName"),
+                nyaterm_i18n::t!("savedConnections.connectionType"),
                 connection.kind_label(),
             )));
             for row in &rows {
@@ -531,7 +531,7 @@ mod tests {
             assert_eq!(&tagged_rows[..rows.len() - 1], &rows[..rows.len() - 1]);
             assert_eq!(tagged_rows.last(), rows.last());
             let tags = &tagged_rows[tagged_rows.len() - 2];
-            assert_eq!(tags.label, rust_i18n::t!("savedConnections.tags"));
+            assert_eq!(tags.label, nyaterm_i18n::t!("savedConnections.tags"));
             assert_eq!(tags.value, "production · 上海数据库 · gpu · critical");
             assert!(tags.multiline);
             assert!(tags.copy_value.is_none());
@@ -557,15 +557,15 @@ mod tests {
         assert_eq!(local_rows.len(), 3, "blank shell args must be omitted");
         assert_eq!(
             local_rows[0].value,
-            rust_i18n::t!("savedConnections.notSet").to_string()
+            nyaterm_i18n::t!("savedConnections.notSet").to_string()
         );
         assert_eq!(
             local_rows[1].value,
-            rust_i18n::t!("savedConnections.notSet").to_string()
+            nyaterm_i18n::t!("savedConnections.notSet").to_string()
         );
         assert_eq!(
             local_rows[2].value,
-            rust_i18n::t!("savedConnections.noDescription").to_string()
+            nyaterm_i18n::t!("savedConnections.noDescription").to_string()
         );
 
         assert!(
@@ -582,7 +582,7 @@ mod tests {
         let vnc_rows = super::connection_detail_rows(&vnc, &HashMap::new());
         assert_eq!(
             vnc_rows[2].value,
-            rust_i18n::t!("savedConnections.notSet").to_string(),
+            nyaterm_i18n::t!("savedConnections.notSet").to_string(),
             "Tauri renders the unavailable VNC username as not set"
         );
         assert_eq!(
@@ -607,13 +607,13 @@ mod tests {
         let summary = super::connection_share_text(&local, &local_rows);
         assert!(summary.contains(&format!(
             "{}: {}",
-            rust_i18n::t!("savedConnections.terminalPath"),
-            rust_i18n::t!("savedConnections.notSet")
+            nyaterm_i18n::t!("savedConnections.terminalPath"),
+            nyaterm_i18n::t!("savedConnections.notSet")
         )));
         assert!(summary.ends_with(&format!(
             "{}: {}",
-            rust_i18n::t!("savedConnections.description"),
-            rust_i18n::t!("savedConnections.noDescription")
+            nyaterm_i18n::t!("savedConnections.description"),
+            nyaterm_i18n::t!("savedConnections.noDescription")
         )));
     }
 
@@ -633,12 +633,12 @@ mod tests {
             super::connection_share_text(&connection, &rows),
             format!(
                 "{}: Production host\n{}: SSH\n{}: a-very-long-hostname-for-the-production-server.example.com\n{}: 2222\n{}: operator\n{}: First line\nSecond line",
-                rust_i18n::t!("savedConnections.connectionName"),
-                rust_i18n::t!("savedConnections.connectionType"),
-                rust_i18n::t!("savedConnections.host"),
-                rust_i18n::t!("savedConnections.port"),
-                rust_i18n::t!("savedConnections.user"),
-                rust_i18n::t!("savedConnections.description"),
+                nyaterm_i18n::t!("savedConnections.connectionName"),
+                nyaterm_i18n::t!("savedConnections.connectionType"),
+                nyaterm_i18n::t!("savedConnections.host"),
+                nyaterm_i18n::t!("savedConnections.port"),
+                nyaterm_i18n::t!("savedConnections.user"),
+                nyaterm_i18n::t!("savedConnections.description"),
             )
         );
     }
@@ -688,7 +688,7 @@ mod tests {
         assert!(
             super::connection_share_text(&target, &rows).contains(&format!(
                 "{}: Bastion -> Outer bastion",
-                rust_i18n::t!("savedConnections.jumpHostChain")
+                nyaterm_i18n::t!("savedConnections.jumpHostChain")
             ))
         );
 
@@ -697,7 +697,7 @@ mod tests {
         assert!(
             super::connection_share_text(&target, &rows).contains(&format!(
                 "Bastion -> {}",
-                rust_i18n::t!("savedConnections.jumpHostMissing")
+                nyaterm_i18n::t!("savedConnections.jumpHostMissing")
             ))
         );
 
@@ -706,7 +706,7 @@ mod tests {
         assert!(
             super::connection_share_text(&target, &rows).contains(&format!(
                 "Bastion -> {}",
-                rust_i18n::t!("savedConnections.jumpHostCycle")
+                nyaterm_i18n::t!("savedConnections.jumpHostCycle")
             ))
         );
     }

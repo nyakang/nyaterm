@@ -1,8 +1,8 @@
 use gpui::{
     Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, px, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaCheckbox;
-use rust_i18n::t;
 
 use crate::features::{NyaTermApp, shell::gpui_code_font_family};
 use crate::models::TransferPermissionTarget;

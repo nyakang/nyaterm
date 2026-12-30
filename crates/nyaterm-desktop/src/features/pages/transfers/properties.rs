@@ -12,7 +12,7 @@ use crate::models::{
 use gpui::{Context, Window};
 use nyaterm_core::truncate_preview;
 use nyaterm_files::sftp::{RemoteFilePath, SftpAttributeUpdate, SftpFileEntry, SftpFileType};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_file_manager_properties_dialog(

@@ -6,7 +6,7 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, ObjectFit, Render,
     SharedString, Stateful, Window, canvas, deferred, div, img, prelude::*, px, rgb, rgba, svg,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use super::NyaTermApp;
 use super::ai::AiFullAccessSetting;
@@ -182,8 +182,8 @@ impl NyaTermApp {
         text: String,
         cx: &mut Context<Self>,
     ) -> bool {
+        use nyaterm_i18n::t;
         use nyaterm_ui::notification::NyaNotificationKind;
-        use rust_i18n::t;
 
         // Preserve whitespace and never include clipboard contents in feedback.
         let copied = !text.is_empty();

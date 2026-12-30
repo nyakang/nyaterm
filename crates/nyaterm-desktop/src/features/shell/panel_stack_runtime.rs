@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -1967,7 +1967,7 @@ mod tests {
                 cx.update(|_, cx| {
                     assert_eq!(
                         app.read(cx).ai_header_presentation().conversation_title,
-                        rust_i18n::t!("ai.newChat")
+                        nyaterm_i18n::t!("ai.newChat")
                     );
                 });
             }

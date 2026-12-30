@@ -11,8 +11,8 @@ use gpui::{
     rgb, rgba,
 };
 use nyaterm_core::mosh::MoshPrediction;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaTabItem, NyaTabs};
-use rust_i18n::t;
 
 pub(super) fn settings(
     section: ConnectionEditorSectionContext<'_>,
