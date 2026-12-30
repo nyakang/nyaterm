@@ -1,4 +1,5 @@
 use super::ShellFeatureState;
+use crate::features::shell::ActivityBarDropTarget;
 use crate::models::{
     ActivityBarContextMenuState, ActivityBarLayoutState, HeaderStatusMode, HeaderStatusState,
 };
@@ -19,6 +20,7 @@ pub(in crate::features::shell) struct ShellChromeState {
     pub(in crate::features::shell) title_menu_bar: Option<Entity<NyaAppMenuBar>>,
     pub(in crate::features::shell) activity_bar_layout: ActivityBarLayoutState,
     pub(in crate::features::shell) activity_bar_context_menu: Option<ActivityBarContextMenuState>,
+    pub(in crate::features::shell) activity_bar_drop_target: Option<ActivityBarDropTarget>,
     pub(in crate::features::shell) header_status: HeaderStatusState,
     pub(in crate::features::shell) header_status_menu_open: bool,
     pub(in crate::features::shell) workspace_layout_menu_open: bool,
@@ -92,6 +94,22 @@ impl ShellFeatureState {
         &self,
     ) -> Option<&ActivityBarContextMenuState> {
         self.chrome.activity_bar_context_menu.as_ref()
+    }
+
+    pub(in crate::features) fn activity_bar_drop_target(&self) -> Option<ActivityBarDropTarget> {
+        self.chrome.activity_bar_drop_target
+    }
+
+    /// Records the hovered drop half; returns whether the visual state changed.
+    pub(in crate::features) fn set_activity_bar_drop_target(
+        &mut self,
+        target: Option<ActivityBarDropTarget>,
+    ) -> bool {
+        if self.chrome.activity_bar_drop_target == target {
+            return false;
+        }
+        self.chrome.activity_bar_drop_target = target;
+        true
     }
 
     pub(in crate::features) fn workspace_layout_menu_open(&self) -> bool {
