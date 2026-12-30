@@ -557,6 +557,7 @@ impl DesktopController {
         if self.settings_owner == Some(workspace_id) {
             self.settings_owner = None;
             self.request_idle_lock_refresh(cx);
+            self.request_page_scroll_refresh(cx);
             crate::window_chrome::request_window_decoration_refresh(cx);
         }
     }

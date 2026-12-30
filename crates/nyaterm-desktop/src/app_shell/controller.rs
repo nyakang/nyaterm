@@ -39,6 +39,7 @@ mod mcp_attention;
 pub(crate) mod mcp_http;
 pub(crate) mod native_menu;
 mod notes;
+mod page_scroll;
 mod privacy_shield;
 mod restart;
 mod shutdown;
