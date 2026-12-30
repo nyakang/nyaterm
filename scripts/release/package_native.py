@@ -275,6 +275,9 @@ def build_binary(package: str, name: str, target: str) -> Path:
 
 def build_binaries(binaries: tuple[tuple[str, str], ...], target: str) -> list[Path]:
     command = ["cargo", "build", "--release", "--target", target, "--locked"]
+    if target.endswith("-windows-msvc"):
+        # Cargo does not read package-specific profile overrides from environment variables.
+        command.extend(("--config", "profile.release.package.nyaterm-desktop.codegen-units=1"))
     for package, name in binaries:
         command.extend(("-p", package, "--bin", name))
     if os.environ.get("NYATERM_CARGO_TIMINGS") == "1":

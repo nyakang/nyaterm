@@ -363,6 +363,8 @@ codegen-units = 1
 # Revalidate on macOS x64 before removing this override (Actions job 134067038748).
 [profile.release.package.nyaterm-i18n]
 opt-level = 1
+# Bound LLVM parallelism for the generated catalog on memory-limited runners.
+codegen-units = 1
 
 [patch.crates-io]
 ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "e8200634e49c752421621584cc0ade154e063a03" }
