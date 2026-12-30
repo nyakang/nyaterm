@@ -237,6 +237,10 @@ fn rdp_display_presets_and_positive_polarity_switches_update_underlying_flags(
         assert!(display.graphics_pipeline);
     });
 
+    app.read_with(vcx, |app, _| app.connection_state.editor_scroll())
+        .set_offset(point(px(0.), px(-200.)));
+    draw_editor(&app, vcx);
+
     let row = vcx
         .debug_bounds("connection-rdp-full-window-drag-row")
         .expect("full window drag row");

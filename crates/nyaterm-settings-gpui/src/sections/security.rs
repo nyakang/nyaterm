@@ -56,7 +56,6 @@ pub fn render_security_settings_section(
     let idle_lock_label = t!("settings.idleLockMinutes");
     let idle_lock_desc = t!("settings.idleLockMinutesDesc");
     let host_key_label = t!("settings.hostKeyPolicy");
-    let host_key_desc = t!("settings.hostKeyPolicyDesc");
 
     let on_master = on_action.clone();
     let on_startup = on_action.clone();
@@ -238,7 +237,7 @@ pub fn render_security_settings_section(
                             palette,
                             content_width,
                             host_key_label,
-                            Some(SharedString::from(host_key_desc)),
+                            None,
                             host_key_select,
                         )
                         .into_any_element(),

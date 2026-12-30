@@ -114,10 +114,8 @@ pub fn render_telnet_config_form(props: TelnetFormProps) -> AnyElement {
         vec![
             plaintext_note,
             field_with_caption(
-                caption_row(
+                plain_caption(
                     t!("networktools.telnet.field.username").to_string(),
-                    t!("networktools.telnet.hint.username").to_string(),
-                    config_element_id(SERVICE, "info.username"),
                     palette,
                 ),
                 inputs.username_input,
@@ -125,10 +123,8 @@ pub fn render_telnet_config_form(props: TelnetFormProps) -> AnyElement {
                 palette,
             ),
             field_with_caption(
-                caption_row(
+                plain_caption(
                     t!("networktools.telnet.field.password").to_string(),
-                    t!("networktools.telnet.hint.password").to_string(),
-                    config_element_id(SERVICE, "info.password"),
                     palette,
                 ),
                 inputs.password_input,
@@ -168,21 +164,14 @@ pub fn render_telnet_config_form(props: TelnetFormProps) -> AnyElement {
         palette,
         vec![
             field_with_caption(
-                caption_row(
-                    t!("networktools.common.field.rootDir").to_string(),
-                    t!("networktools.telnet.hint.workingDir").to_string(),
-                    config_element_id(SERVICE, "info.root"),
-                    palette,
-                ),
+                plain_caption(t!("networktools.common.field.rootDir").to_string(), palette),
                 directory_picker.into_any_element(),
                 errors.working_dir.clone(),
                 palette,
             ),
             field_with_caption(
-                caption_row(
+                plain_caption(
                     t!("networktools.telnet.field.shellProgram").to_string(),
-                    t!("networktools.telnet.hint.shell").to_string(),
-                    config_element_id(SERVICE, "info.shell"),
                     palette,
                 ),
                 inputs.shell_input,
@@ -190,12 +179,7 @@ pub fn render_telnet_config_form(props: TelnetFormProps) -> AnyElement {
                 palette,
             ),
             field_with_caption(
-                caption_row(
-                    t!("networktools.telnet.field.term").to_string(),
-                    t!("networktools.telnet.hint.term").to_string(),
-                    config_element_id(SERVICE, "info.term"),
-                    palette,
-                ),
+                plain_caption(t!("networktools.telnet.field.term").to_string(), palette),
                 inputs.term_input,
                 None,
                 palette,

@@ -126,46 +126,37 @@ fn rdp_drive_picker(
         let available = local_drive_letters();
         if !available.is_empty() {
             let selected = parse_rdp_drive_letters(&editor.rdp_redirection.drive_letters);
-            picker = picker
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("dialog.rdpDrivePickerHint")),
-                )
-                .child({
-                    let mut letters = div().flex().flex_wrap().gap_2();
-                    for letter in available {
-                        let id = format!("connection-rdp-drive-{letter}");
-                        let checked = selected.contains(&letter);
-                        let app = cx.weak_entity();
-                        letters = letters.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .child(NyaCheckbox::new(id).checked(checked).on_click(
-                                    move |_, _, cx| {
-                                        let _ = app.update(cx, |app, cx| {
-                                            app.toggle_connection_editor_flag(
-                                                ConnectionEditorToggle::RdpRedirectDriveLetter(
-                                                    letter,
-                                                ),
-                                                cx,
-                                            );
-                                        });
-                                    },
-                                ))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(palette.text))
-                                        .child(format!("{letter}:")),
-                                ),
-                        );
-                    }
-                    letters
-                });
+            picker = picker.child({
+                let mut letters = div().flex().flex_wrap().gap_2();
+                for letter in available {
+                    let id = format!("connection-rdp-drive-{letter}");
+                    let checked = selected.contains(&letter);
+                    let app = cx.weak_entity();
+                    letters = letters.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(NyaCheckbox::new(id).checked(checked).on_click(
+                                move |_, _, cx| {
+                                    let _ = app.update(cx, |app, cx| {
+                                        app.toggle_connection_editor_flag(
+                                            ConnectionEditorToggle::RdpRedirectDriveLetter(letter),
+                                            cx,
+                                        );
+                                    });
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette.text))
+                                    .child(format!("{letter}:")),
+                            ),
+                    );
+                }
+                letters
+            });
         }
 
         let custom_checked = !editor.rdp_redirection.custom_drive_path.trim().is_empty();
@@ -213,21 +204,14 @@ fn rdp_drive_picker(
                 )),
         );
     } else {
-        picker = picker
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("dialog.rdpCustomDriveHint")),
-            )
-            .child(rdp_drive_directory_picker(
-                palette,
-                editor,
-                fields,
-                "connection-editor-rdp-custom-drive-picker",
-                t!("dialog.rdpCustomDrive"),
-                cx,
-            ));
+        picker = picker.child(rdp_drive_directory_picker(
+            palette,
+            editor,
+            fields,
+            "connection-editor-rdp-custom-drive-picker",
+            t!("dialog.rdpCustomDrive"),
+            cx,
+        ));
     }
 
     Some(picker)
@@ -682,7 +666,7 @@ fn rdp_display(
     let visual_effects = editor_section_group(
         palette,
         Some(t!("dialog.rdpVisualEffects").into()),
-        Some(t!("dialog.rdpVisualEffectsDesc").into()),
+        None,
         Some(rdp_preset_bar(palette, active_preset, cx).into_any_element()),
         visual_rows,
     );
@@ -764,7 +748,7 @@ fn rdp_session(
                             palette,
                             "connection-rdp-auto-reconnect",
                             t!("dialog.rdpAutoReconnect"),
-                            Some(t!("dialog.rdpAutoReconnectDesc").into()),
+                            None,
                             editor.rdp_reconnect.enabled,
                             ConnectionEditorToggle::RdpReconnect,
                             cx,
