@@ -369,6 +369,118 @@ fn modified_enter_and_tab_do_not_change_suggestion_selection() {
 }
 
 #[test]
+fn ctrl_n_and_ctrl_p_navigate_suggestions_with_or_without_selection() {
+    for (name, direction) in [("n", 1i32), ("p", -1i32)] {
+        for mode in [CompletionMode::Token, CompletionMode::History] {
+            let mut f = Fixture::new();
+            f.suggest("dock", "docker");
+            f.update(|app, cx, id| {
+                let popup = app.terminal.assist.commands.popup.as_mut().unwrap();
+                popup.mode = mode;
+                popup.items = vec![popup.items[0].clone(); 3];
+                popup.selected_index = None;
+                let version = app.terminal.editing.state().unwrap().model.version;
+                let mut press = key(name);
+                press.keystroke.modifiers.control = true;
+                // A previous remote press must not own this popup's keys.
+                app.terminal
+                    .view
+                    .views
+                    .get_mut(id)
+                    .unwrap()
+                    .pressed_keys
+                    .insert(name.into());
+
+                let expected_steps = if direction > 0 {
+                    [Some(0), Some(1), Some(2), None]
+                } else {
+                    [Some(2), Some(1), Some(0), None]
+                };
+                for expected in expected_steps {
+                    assert!(app.handle_command_suggestion_key(&press, cx));
+                    assert_eq!(
+                        app.terminal
+                            .assist
+                            .commands
+                            .popup
+                            .as_ref()
+                            .unwrap()
+                            .selected_index,
+                        expected
+                    );
+                }
+                assert_eq!(app.terminal.editing.state().unwrap().model.version, version);
+                assert_eq!(app.terminal.editing.predicted_input().value, "dock");
+                assert!(!app.terminal.view.views[id].pressed_keys.contains(name));
+            });
+            f.assert_quiet();
+        }
+    }
+}
+
+#[test]
+fn extra_modifiers_with_n_or_p_do_not_change_suggestion_selection() {
+    let mut f = Fixture::new();
+    f.suggest("dock", "docker");
+    f.update(|app, cx, _| {
+        for name in ["n", "p"] {
+            for (control, alt, platform, shift) in [
+                (false, false, false, false),
+                (false, true, false, false),
+                (false, false, true, false),
+                (true, true, false, false),
+                (true, false, true, false),
+                (true, false, false, true),
+            ] {
+                let mut press = key(name);
+                press.keystroke.modifiers.control = control;
+                press.keystroke.modifiers.alt = alt;
+                press.keystroke.modifiers.platform = platform;
+                press.keystroke.modifiers.shift = shift;
+                assert!(!app.handle_command_suggestion_key(&press, cx));
+                assert_eq!(
+                    app.terminal
+                        .assist
+                        .commands
+                        .popup
+                        .as_ref()
+                        .unwrap()
+                        .selected_index,
+                    Some(0)
+                );
+                assert_eq!(app.terminal.editing.predicted_input().value, "dock");
+            }
+        }
+    });
+    f.assert_quiet();
+}
+
+#[test]
+fn refreshing_candidates_dismiss_without_capturing_ctrl_n_or_ctrl_p() {
+    for name in ["n", "p"] {
+        let mut f = Fixture::new();
+        f.suggest_in_shell("git", "git status");
+        f.update(|app, cx, _| {
+            app.note_shell_editing_input(b"x", cx);
+            assert!(
+                app.terminal
+                    .assist
+                    .commands
+                    .popup
+                    .as_ref()
+                    .unwrap()
+                    .refreshing
+            );
+            let mut press = key(name);
+            press.keystroke.modifiers.control = true;
+            assert!(!app.handle_command_suggestion_key(&press, cx));
+            assert!(app.terminal.assist.commands.popup.is_none());
+        });
+        f.assert_quiet();
+    }
+}
+
+#[test]
 fn history_navigation_echo_does_not_reopen_suggestions() {
     let mut f = Fixture::new();
     f.suggest_in_shell("", "git status");

@@ -102,9 +102,9 @@ impl NyaTermApp {
         let footer = format!(
             "{} {} · Enter {} · Esc {}",
             if state.selected_index.is_some() {
-                "↑↓ / Tab / Shift+Tab"
+                "↑↓ / Ctrl+N / Ctrl+P / Tab / Shift+Tab"
             } else {
-                "↑↓"
+                "↑↓ / Ctrl+N / Ctrl+P"
             },
             t!("suggestions.select"),
             t!("suggestions.acceptSelected"),
