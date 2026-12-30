@@ -706,6 +706,10 @@ pub struct AppSettingsSummary {
     /// Host policy: keep future full-screen output on the primary screen.
     #[serde(default)]
     pub interaction_disable_alternate_screen: bool,
+    /// Lines kept visible between two consecutive pages when the system wheel
+    /// setting scrolls one screen at a time. Zero scrolls exactly one viewport.
+    #[serde(default = "default_page_scroll_overlap_lines")]
+    pub interaction_page_scroll_overlap_lines: u32,
     #[serde(default = "default_true")]
     pub interaction_terminal_zoom_enabled: bool,
     pub interaction_command_suggestions_enabled: bool,
@@ -952,6 +956,28 @@ pub fn normalize_browser_max_live_tabs(tabs: u8) -> u8 {
     tabs.clamp(MIN_BROWSER_MAX_LIVE_TABS, MAX_BROWSER_MAX_LIVE_TABS)
 }
 
+/// Smallest allowed overlap between two pages of a one-screen wheel scroll.
+pub const MIN_PAGE_SCROLL_OVERLAP_LINES: u32 = 0;
+/// Largest allowed overlap between two pages of a one-screen wheel scroll.
+///
+/// The overlap is capped at half the viewport at scroll time, so a bigger value
+/// buys nothing while still being reachable from a hand-edited configuration.
+pub const MAX_PAGE_SCROLL_OVERLAP_LINES: u32 = 8;
+/// Default overlap between two pages, matching the GPUI default.
+pub const DEFAULT_PAGE_SCROLL_OVERLAP_LINES: u32 = 3;
+
+fn default_page_scroll_overlap_lines() -> u32 {
+    DEFAULT_PAGE_SCROLL_OVERLAP_LINES
+}
+
+/// Keeps the page-scroll overlap inside the supported range.
+pub fn normalize_page_scroll_overlap_lines(lines: u32) -> u32 {
+    lines.clamp(
+        MIN_PAGE_SCROLL_OVERLAP_LINES,
+        MAX_PAGE_SCROLL_OVERLAP_LINES,
+    )
+}
+
 pub fn normalize_terminal_scrollback_lines(lines: u32) -> u32 {
     match lines {
         0 => 0,
@@ -1086,6 +1112,7 @@ impl Default for AppSettingsSummary {
             interaction_terminal_right_click_action: TerminalRightClickAction::Menu,
             interaction_mouse_events_require_alt: false,
             interaction_alternate_scroll: true,
+            interaction_page_scroll_overlap_lines: DEFAULT_PAGE_SCROLL_OVERLAP_LINES,
             interaction_disable_alternate_screen: false,
             interaction_terminal_zoom_enabled: true,
             interaction_command_suggestions_enabled: true,
@@ -1391,6 +1418,32 @@ mod tests {
         assert_eq!(
             normalize_browser_max_live_tabs(u8::MAX),
             MAX_BROWSER_MAX_LIVE_TABS
+        );
+    }
+
+    #[test]
+    fn page_scroll_overlap_defaults_on_for_legacy_settings_and_clamps() {
+        use super::{
+            AppSettingsSummary, DEFAULT_PAGE_SCROLL_OVERLAP_LINES, MAX_PAGE_SCROLL_OVERLAP_LINES,
+            normalize_page_scroll_overlap_lines,
+        };
+
+        let mut legacy = serde_json::to_value(AppSettingsSummary::default()).unwrap();
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("interaction_page_scroll_overlap_lines");
+        let settings: AppSettingsSummary = serde_json::from_value(legacy).unwrap();
+        assert_eq!(
+            settings.interaction_page_scroll_overlap_lines,
+            DEFAULT_PAGE_SCROLL_OVERLAP_LINES
+        );
+
+        assert_eq!(normalize_page_scroll_overlap_lines(0), 0);
+        assert_eq!(normalize_page_scroll_overlap_lines(3), 3);
+        assert_eq!(
+            normalize_page_scroll_overlap_lines(u32::MAX),
+            MAX_PAGE_SCROLL_OVERLAP_LINES
         );
     }
 

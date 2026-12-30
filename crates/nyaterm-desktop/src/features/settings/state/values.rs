@@ -209,6 +209,10 @@ impl SettingsFeatureState {
     pub(in crate::features) fn set_duplicate_session_command_delay(&mut self, value_ms: u32) {
         self.summary.interaction_duplicate_session_command_delay_ms = value_ms.clamp(0, 60_000);
     }
+    pub(in crate::features) fn set_page_scroll_overlap_lines(&mut self, value: u32) {
+        self.summary.interaction_page_scroll_overlap_lines =
+            nyaterm_core::models::settings::normalize_page_scroll_overlap_lines(value);
+    }
     pub(in crate::features) fn toggle_alt_as_meta(&mut self) {
         self.summary.interaction_alt_as_meta = !self.summary.interaction_alt_as_meta;
     }

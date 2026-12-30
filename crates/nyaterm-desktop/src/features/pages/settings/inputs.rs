@@ -339,6 +339,7 @@ impl NyaTermApp {
         let min_chars = summary.interaction_command_suggestion_min_chars;
         let max_chars = summary.interaction_command_suggestion_max_chars;
         let delay_ms = summary.interaction_duplicate_session_command_delay_ms;
+        let page_scroll_overlap = summary.interaction_page_scroll_overlap_lines;
         self.ensure_number_input(
             "settings.number.command-suggestion-min-chars",
             &min_chars.to_string(),
@@ -362,6 +363,17 @@ impl NyaTermApp {
                 .range(0.0, 60_000.0)
                 .step(100.0)
                 .suffix("ms"),
+            cx,
+        );
+        self.ensure_number_input(
+            "settings.number.page-scroll-overlap-lines",
+            &page_scroll_overlap.to_string(),
+            NyaNumberInputOptions::default()
+                .range(
+                    nyaterm_core::models::settings::MIN_PAGE_SCROLL_OVERLAP_LINES as f64,
+                    nyaterm_core::models::settings::MAX_PAGE_SCROLL_OVERLAP_LINES as f64,
+                )
+                .step(1.0),
             cx,
         );
     }

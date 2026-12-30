@@ -26,6 +26,19 @@ const TERMINAL_FONT_SIZE_MIN: u16 = 8;
 const TERMINAL_FONT_SIZE_MAX: u16 = 72;
 
 impl NyaTermApp {
+    /// Mirrors the page-scroll overlap into GPUI, which owns the wheel
+    /// conversion shared by every scroll container.
+    pub(in crate::features) fn apply_page_scroll_overlap(&mut self, cx: &mut Context<Self>) {
+        let page_scroll_overlap_lines = self
+            .settings
+            .summary()
+            .interaction_page_scroll_overlap_lines;
+        cx.set_global(gpui::PageScrollSettings {
+            page_scroll_overlap_lines,
+        });
+        self.sync_page_scroll_overlap_input(cx);
+    }
+
     pub(in crate::features) fn apply_gpui_settings(
         &mut self,
         settings: AppSettingsSummary,
@@ -58,6 +71,7 @@ impl NyaTermApp {
             settings.diagnostics_retention_days,
         );
         self.settings.replace_summary(settings);
+        self.apply_page_scroll_overlap(cx);
         self.sync_local_shell_inputs(cx);
         if launch_at_login_changed {
             self.reconcile_launch_at_login(cx);

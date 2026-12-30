@@ -4781,6 +4781,8 @@
     "driveRefreshTokenRequired": "OAuth refresh token is required.",
     "duplicateSessionCommandDelay": "Duplicate command delay (ms)",
     "duplicateSessionCommandDelayDesc": "Default delay before running a command in a duplicated session. You can override it in the command dialog.",
+    "pageScrollOverlapLines": "Page scroll overlap (lines)",
+    "pageScrollOverlapLinesDesc": "Lines kept visible between two pages when the system wheel setting scrolls one screen at a time. 0 scrolls exactly one screen.",
     "duplicateStrategy": "Duplicate File Strategy",
     "duplicateStrategyDesc": "What to do when the target file already exists.",
     "durationLabel": "Duration",
