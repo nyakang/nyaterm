@@ -19,6 +19,20 @@ pub(in crate::features) struct ActivityBarDragPayload {
     pub icon_path: &'static str,
 }
 
+/// A pending activity-bar drag-sort drop target recorded while a drag hovers
+/// an icon: the dragged entry will be inserted before (`after: false`) or
+/// after (`after: true`) the visible slot `(zone, index)`. Transient view
+/// state; never persisted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::features) struct ActivityBarDropTarget {
+    pub zone: ActivityBarZone,
+    pub index: usize,
+    pub after: bool,
+    /// The hovered icon's bounds, used to drop the record once the pointer
+    /// leaves it.
+    pub bounds: gpui::Bounds<gpui::Pixels>,
+}
+
 pub(in crate::features) struct ActivityBarDragPreview {
     payload: ActivityBarDragPayload,
     position: gpui::Point<gpui::Pixels>,
@@ -434,6 +448,9 @@ impl NyaTermApp {
 
     pub(in crate::features) fn close_activity_bar_context_menu(&mut self, cx: &mut Context<Self>) {
         self.shell.chrome.activity_bar_context_menu = None;
+        // A menu closing mid-drag ends the gesture's visual context; never
+        // let a pending before/after half survive it.
+        self.shell.set_activity_bar_drop_target(None);
         cx.notify();
     }
 
