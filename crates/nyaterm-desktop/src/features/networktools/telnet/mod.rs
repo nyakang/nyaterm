@@ -7,8 +7,8 @@ mod validation;
 
 use gpui::{App, Context, PathPromptOptions, SharedString};
 use nyaterm_core::models::networktools::{DEFAULT_TELNET_BIND_ADDRESS, TelnetSettings};
+use nyaterm_i18n::t;
 use nyaterm_transport::networktools::NetworkToolKind;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::networktools::common::ids;

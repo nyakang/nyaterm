@@ -4,8 +4,8 @@ use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, KeyDownEvent, Render, Subscription, Window,
     div, prelude::*, px, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDialogWindowExt as _, NyaWindowHandle, activate_child_window, nya_root};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::view_widgets::{

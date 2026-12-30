@@ -202,7 +202,7 @@ impl AiFeatureState {
             .errors
             .values()
             .next()
-            .map(|key| rust_i18n::t!(*key).to_string())
+            .map(|key| nyaterm_i18n::t!(*key).to_string())
     }
 
     pub(in crate::features) fn cancel_agent_management(&mut self) {
@@ -780,10 +780,10 @@ impl AiFeatureState {
         self.settings.config.agent_command_execution_mode = mode.clone();
         self.panel.status = match mode {
             AgentCommandExecutionMode::ConfirmEach => {
-                rust_i18n::t!("ai.status.agentModeConfirmEach")
+                nyaterm_i18n::t!("ai.status.agentModeConfirmEach")
             }
-            AgentCommandExecutionMode::Smart => rust_i18n::t!("ai.status.agentModeSmart"),
-            AgentCommandExecutionMode::Auto => rust_i18n::t!("ai.status.agentModeAuto"),
+            AgentCommandExecutionMode::Smart => nyaterm_i18n::t!("ai.status.agentModeSmart"),
+            AgentCommandExecutionMode::Auto => nyaterm_i18n::t!("ai.status.agentModeAuto"),
         }
         .to_string();
         true

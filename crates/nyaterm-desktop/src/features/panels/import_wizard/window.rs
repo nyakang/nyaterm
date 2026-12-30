@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window,

@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, IntoElement, ParentElement as _, Styled as _, div, px, rgb};
 
@@ -53,7 +53,7 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
             );
         } else {
             let row_labels = TransferJobRowLabels {
-                queued: rust_i18n::t!("fileTransfer.queued").to_string(),
+                queued: nyaterm_i18n::t!("fileTransfer.queued").to_string(),
                 transferring: t!("fileTransfer.transferring").to_string(),
                 paused: t!("fileTransfer.paused").to_string(),
                 cancelling: t!("fileTransfer.cancelling").to_string(),

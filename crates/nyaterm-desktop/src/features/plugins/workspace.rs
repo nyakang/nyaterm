@@ -1,7 +1,7 @@
 use gpui::{AppContext, Context, IntoElement, SharedString, div, prelude::*, px, rgb};
 use nyaterm_core::plugins::management::PluginKey;
+use nyaterm_i18n::t;
 use nyaterm_ui::tab_close::NyaTabCloseButton;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::plugins::view::PluginPanel;

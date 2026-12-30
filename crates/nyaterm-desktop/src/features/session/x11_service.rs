@@ -8,11 +8,11 @@ use gpui::Context;
 use nyaterm_core::WorkspaceId;
 use nyaterm_core::plugins::native::NativeComponentId;
 use nyaterm_core::x11::{X11Connection, X11Error, X11PreparationChoice};
+use nyaterm_i18n::t;
 use nyaterm_plugin_host::native::{NativeAction, NativeService};
 use nyaterm_ui::NyaDialogWindowExt;
 use nyaterm_ui::notification::NyaNotificationKind;
 use nyaterm_x11::manager::{StartContext, X11ServerManager};
-use rust_i18n::t;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 

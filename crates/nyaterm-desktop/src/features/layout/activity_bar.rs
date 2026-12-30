@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::borrow::Cow;
 
@@ -1200,7 +1200,7 @@ mod tests {
 
             for entry in entries {
                 let key = entry.short_label_i18n_key();
-                let zh = rust_i18n::t!(key, locale = "zh-CN");
+                let zh = nyaterm_i18n::t!(key, locale = "zh-CN");
                 assert_ne!(zh.as_ref(), key);
                 assert!(
                     measure(&zh) <= compact_inner_w,
@@ -1208,7 +1208,7 @@ mod tests {
                     measure(&zh)
                 );
 
-                let en = rust_i18n::t!(key, locale = "en");
+                let en = nyaterm_i18n::t!(key, locale = "en");
                 assert_ne!(en.as_ref(), key);
                 for word in en.split_whitespace() {
                     assert!(

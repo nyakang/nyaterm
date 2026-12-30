@@ -1,5 +1,5 @@
 use crate::features::NyaTermApp;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn pending_settings_cloud_error(&self) -> Option<String> {

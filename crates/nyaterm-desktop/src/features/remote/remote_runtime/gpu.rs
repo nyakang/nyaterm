@@ -44,7 +44,7 @@ impl NyaTermApp {
     fn refresh_gpu_with_mode(&mut self, skip_unavailable: bool, cx: &mut Context<Self>) {
         if self.local_host_tools_unsupported() {
             self.remote_ops
-                .set_gpu_status(rust_i18n::t!("hostTools.localWindowsUnsupported").to_string());
+                .set_gpu_status(nyaterm_i18n::t!("hostTools.localWindowsUnsupported").to_string());
             cx.notify();
             return;
         }
@@ -173,7 +173,7 @@ impl NyaTermApp {
     fn refresh_npu_with_mode(&mut self, skip_unavailable: bool, cx: &mut Context<Self>) {
         if self.local_host_tools_unsupported() {
             self.remote_ops
-                .set_npu_status(rust_i18n::t!("hostTools.localWindowsUnsupported").to_string());
+                .set_npu_status(nyaterm_i18n::t!("hostTools.localWindowsUnsupported").to_string());
             cx.notify();
             return;
         }

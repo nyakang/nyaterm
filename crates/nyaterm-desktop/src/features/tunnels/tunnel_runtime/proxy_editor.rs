@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, Window};
 use nyaterm_core::{ProxyConfig, uuid};

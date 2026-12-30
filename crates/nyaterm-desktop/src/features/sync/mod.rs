@@ -9,7 +9,6 @@ mod coordinator;
 pub(crate) mod io_runtime;
 pub(crate) mod operation;
 mod state;
-pub(in crate::features) use cloud_sync_v4::ConflictSummary as V4ConflictSummary;
 pub(in crate::features) use cloud_sync_v4::PreviewSummary as V4PreviewSummary;
 #[cfg(test)]
 pub(crate) use cloud_sync_v4::SyncReport as V4SyncReport;

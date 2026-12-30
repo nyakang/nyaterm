@@ -40,13 +40,17 @@ FAST_CARGO_CRATES = (
     "nyaterm-file-browser-gpui",
     "nyaterm-mcp-protocol",
     "nyaterm-mosh",
+    "nyaterm-networktools-gpui",
     "nyaterm-otp",
     "nyaterm-plugin-api",
     "nyaterm-preview",
     "nyaterm-recording",
     "nyaterm-remote-monitor-gpui",
+    "nyaterm-settings-gpui",
     "nyaterm-terminal",
     "nyaterm-terminal-gpui",
+    "nyaterm-commands-gpui",
+    "nyaterm-tunnels-gpui",
 )
 
 # OS-sensitive crates exercised on Windows and macOS during fast PR/push runs

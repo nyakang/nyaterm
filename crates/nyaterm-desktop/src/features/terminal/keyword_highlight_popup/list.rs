@@ -12,11 +12,11 @@ use gpui::{
     prelude::*, px, rgb, rgba,
 };
 use nyaterm_core::KeywordHighlightRule;
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     IconName, NyaIndexPath as IndexPath, NyaListDelegate as ListDelegate,
     NyaListState as ListState, NyaSelectable as Selectable, NyaSwitch,
 };
-use rust_i18n::t;
 
 use super::{KeywordHighlightWindow, RuleScope, popup_icon_button};
 use crate::theme::ThemePalette;

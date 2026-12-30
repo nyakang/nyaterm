@@ -5,7 +5,7 @@ use crate::features::ai::presentation::AiAgentStepKind;
 use crate::features::runtime_jobs::{AiAgentLoopState, AiAgentStepStatus, AiAgentStepView};
 use futures::channel::mpsc::UnboundedReceiver;
 use nyaterm_core::{AgentCommandExecutionMode, AiAgentKind, AiMessage, AiMessageRole, uuid};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::collections::HashSet;
 use std::sync::Arc;
 

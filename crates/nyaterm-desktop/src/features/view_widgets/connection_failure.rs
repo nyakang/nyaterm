@@ -3,9 +3,9 @@ use gpui::{
     SharedString, Window, div, prelude::*, px, rgb, svg,
 };
 use nyaterm_core::truncate_preview;
+use nyaterm_i18n::t;
 use nyaterm_transport::SessionKind;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaDialogWindowExt as _, NyaScrollable as _};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::formatting::session_kind_label;

@@ -150,7 +150,7 @@ impl NyaTermApp {
                     "new_folder" => ("savedConnections.newFolder", "icons/fe/new-folder.svg"),
                     _ => ("savedConnections.newConnection", "icons/conn/add.svg"),
                 };
-                NyaMenuItem::action(rust_i18n::t!(label))
+                NyaMenuItem::action(nyaterm_i18n::t!(label))
                     .icon(icon)
                     .on_click(cx.listener(move |app, _, window, cx| {
                         let action = match id {
@@ -164,7 +164,7 @@ impl NyaTermApp {
                     }))
             })
             .collect();
-        let customize = NyaMenuItem::action(rust_i18n::t!("settings.customizeActions"))
+        let customize = NyaMenuItem::action(nyaterm_i18n::t!("settings.customizeActions"))
             .icon("icons/settings.svg")
             .on_click(
                 cx.listener(move |app, _, _, cx| app.open_action_layout_settings(surface, cx)),
@@ -275,7 +275,10 @@ mod tests {
             );
             let items = app.connection_more_menu_items(cx);
             let labels: Vec<_> = items.iter().map(NyaMenuItem::test_label).collect();
-            assert_eq!(labels[0], rust_i18n::t!("savedConnections.newConnection"));
+            assert_eq!(
+                labels[0],
+                nyaterm_i18n::t!("savedConnections.newConnection")
+            );
             for key in [
                 "savedConnections.newConnection",
                 "savedConnections.newFolder",
@@ -286,14 +289,14 @@ mod tests {
                 assert_eq!(
                     labels
                         .iter()
-                        .filter(|label| **label == rust_i18n::t!(key))
+                        .filter(|label| **label == nyaterm_i18n::t!(key))
                         .count(),
                     1
                 );
             }
             assert_eq!(
                 *labels.last().unwrap(),
-                rust_i18n::t!("savedConnections.clearAll")
+                nyaterm_i18n::t!("savedConnections.clearAll")
             );
             assert!(items.last().unwrap().test_presentation().5);
         });
@@ -328,8 +331,8 @@ mod tests {
             });
             app.connection_state
                 .replace_loaded(connections.to_vec(), Vec::new());
-            let enabled_label = rust_i18n::t!("savedConnections.openFileManager");
-            let disabled_label = rust_i18n::t!("savedConnections.openFileManagerSftpDisabled");
+            let enabled_label = nyaterm_i18n::t!("savedConnections.openFileManager");
+            let disabled_label = nyaterm_i18n::t!("savedConnections.openFileManagerSftpDisabled");
             for connection in &connections {
                 for menu in [
                     app.connection_context_menu_items(connection.clone(), cx),
@@ -418,19 +421,22 @@ mod tests {
                     .collect::<Vec<_>>()
             };
             let mut expected_labels = vec![
-                format!("{} (2)", rust_i18n::t!("savedConnections.connectSelected")),
-                rust_i18n::t!("savedConnections.edit").to_string(),
+                format!(
+                    "{} (2)",
+                    nyaterm_i18n::t!("savedConnections.connectSelected")
+                ),
+                nyaterm_i18n::t!("savedConnections.edit").to_string(),
                 String::new(),
-                rust_i18n::t!("savedConnections.rename").to_string(),
-                rust_i18n::t!("savedConnections.copySelected").to_string(),
-                rust_i18n::t!("savedConnections.moveToGroup").to_string(),
+                nyaterm_i18n::t!("savedConnections.rename").to_string(),
+                nyaterm_i18n::t!("savedConnections.copySelected").to_string(),
+                nyaterm_i18n::t!("savedConnections.moveToGroup").to_string(),
                 String::new(),
-                rust_i18n::t!("savedConnections.delete").to_string(),
+                nyaterm_i18n::t!("savedConnections.delete").to_string(),
             ];
             let selected = app.connection_context_menu_items(connections[0].clone(), cx);
             assert_eq!(menu_labels(&selected), expected_labels);
-            expected_labels[0] = rust_i18n::t!("savedConnections.connect").to_string();
-            expected_labels[4] = rust_i18n::t!("savedConnections.duplicate").to_string();
+            expected_labels[0] = nyaterm_i18n::t!("savedConnections.connect").to_string();
+            expected_labels[4] = nyaterm_i18n::t!("savedConnections.duplicate").to_string();
             let unselected = app.connection_context_menu_items(connections[2].clone(), cx);
             assert_eq!(menu_labels(&unselected), expected_labels);
             let asset = app.connection_target_menu_items("first".into(), vec!["first".into()], cx);

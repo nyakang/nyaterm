@@ -12,8 +12,8 @@ use crate::features::NyaTermApp;
 use crate::features::pages::remote::{HostContext, HostResolution, HostToolKind, HostToolsPanel};
 use gpui::{AppContext as _, Context, Entity, WeakEntity};
 use nyaterm_host_tools_gpui::{HostToolConfirmationHandler, HostToolsAppearance};
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::host::HostTarget;
-use rust_i18n::t;
 use std::rc::Rc;
 
 /// A captured interaction stays bound to both its session and concrete lease.

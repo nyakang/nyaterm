@@ -1,10 +1,10 @@
 use gpui::{AnyElement, Context, FontWeight, IntoElement, KeyDownEvent, div, prelude::*, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_transport::ssh_keys::{SshKeyAlgorithm, SshPrivateKeyFormat};
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaDialogFooter, NyaInputKind, NyaScrollable,
     NyaSelectableText, NyaTabItem, NyaTabs,
 };
-use rust_i18n::t;
 
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use crate::models::{SecurityKeyEditorState, SecurityKeyGeneratedSummary, SecurityKeySourceMode};

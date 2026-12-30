@@ -71,9 +71,9 @@ pub(super) fn session_info_from_metadata(
                     std::borrow::Cow::Borrowed(config.name.as_str())
                 }
                 SessionLaunchConfig::AdbFiles(_) => {
-                    rust_i18n::t!("android.filesTitle", name = config.name)
+                    nyaterm_i18n::t!("android.filesTitle", name = config.name)
                 }
-                _ => rust_i18n::t!("android.screenTitle", name = config.name),
+                _ => nyaterm_i18n::t!("android.screenTitle", name = config.name),
             }
             .into_owned(),
             kind: match metadata.launch_config {

@@ -29,8 +29,10 @@ pub(crate) fn actions_for_match_on(
     if item.kind == ActionLinkKind::Mac {
         for action in &mut actions {
             action.label = match action.target {
-                ActionLinkTarget::CopyText(_) => rust_i18n::t!("terminal.macCopy").to_string(),
-                ActionLinkTarget::PasteText(_) => rust_i18n::t!("terminal.macInsert").to_string(),
+                ActionLinkTarget::CopyText(_) => nyaterm_i18n::t!("terminal.macCopy").to_string(),
+                ActionLinkTarget::PasteText(_) => {
+                    nyaterm_i18n::t!("terminal.macInsert").to_string()
+                }
                 _ => action.label.clone(),
             };
         }
@@ -41,12 +43,12 @@ pub(crate) fn actions_for_match_on(
                 continue;
             };
             let label = match action.id.as_str() {
-                "net-ping" => rust_i18n::t!("terminal.actionLinkPing", target = target.as_str()),
+                "net-ping" => nyaterm_i18n::t!("terminal.actionLinkPing", target = target.as_str()),
                 "net-host-scan" => {
-                    rust_i18n::t!("terminal.actionLinkHostScan", target = target.as_str())
+                    nyaterm_i18n::t!("terminal.actionLinkHostScan", target = target.as_str())
                 }
                 "net-port-scan" => {
-                    rust_i18n::t!("terminal.actionLinkPortScan", target = target.as_str())
+                    nyaterm_i18n::t!("terminal.actionLinkPortScan", target = target.as_str())
                 }
                 _ => continue,
             };

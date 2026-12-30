@@ -166,7 +166,7 @@ impl ConnectionPanel {
         }
         names.reverse();
         if names.is_empty() {
-            rust_i18n::t!("savedConnections.dropRoot").to_string()
+            nyaterm_i18n::t!("savedConnections.dropRoot").to_string()
         } else {
             names.join(" / ")
         }

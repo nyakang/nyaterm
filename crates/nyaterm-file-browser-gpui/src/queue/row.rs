@@ -1,10 +1,10 @@
 use gpui::{AnyElement, IntoElement, SharedString, div, prelude::*, px, relative, rgb, svg};
+use nyaterm_i18n::t;
 use nyaterm_ui::sizing::UiMetrics;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaIconButton, NyaPopover, NyaPopoverAlign, NyaPopoverPlacement,
     NyaScrollable, NyaSelectableText, NyaTooltip, ThemePalette,
 };
-use rust_i18n::t;
 
 use super::{QueueAction, QueueActionHandler, QueueRow, QueueStatus, on_action};
 

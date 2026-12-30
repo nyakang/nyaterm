@@ -4,11 +4,11 @@ use crate::features::ai::state::acp::{PendingQuestions, QuestionView};
 use gpui::{Context, Entity, IntoElement, div, prelude::*, rgb};
 use nyaterm_agent_client::acp::questions::AgentQuestions;
 use nyaterm_core::ai::harness::{AgentRunStatus, AgentVerificationStatus};
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaScrollable as _;
 use nyaterm_ui::questionnaire::{
     NyaQuestionnaireEvent, NyaQuestionnaireItem, NyaQuestionnaireOption, NyaQuestionnaireState,
 };
-use rust_i18n::t;
 
 use super::texts::TextOwner;
 use super::{AiPanel, AiPanelSnapshot};

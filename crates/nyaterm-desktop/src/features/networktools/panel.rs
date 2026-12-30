@@ -10,9 +10,9 @@ use gpui::{
     prelude::*, px, rgb,
 };
 use nyaterm_core::assets::{AssetDisplayLabels, format_bytes as core_format_bytes};
+use nyaterm_i18n::t;
 use nyaterm_transport::networktools::{NetworkToolKind, TransferDirection, TransferSnapshot};
 use nyaterm_ui::{NyaButton, NyaScrollable, NyaSwitch, NyaTooltip};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::networktools::common::ids;

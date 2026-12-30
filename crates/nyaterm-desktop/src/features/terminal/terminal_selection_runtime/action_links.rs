@@ -479,12 +479,12 @@ impl NyaTermApp {
             None => (kind.expect("a connection action always has a kind"), None),
         };
         let label = match existing_name.as_deref() {
-            Some(name) => rust_i18n::t!(
+            Some(name) => nyaterm_i18n::t!(
                 "terminal.actionLinkOpenExistingConnection",
                 name = nyaterm_core::truncate_preview(name, 16)
             )
             .to_string(),
-            None => rust_i18n::t!(
+            None => nyaterm_i18n::t!(
                 "terminal.actionLinkNewConnection",
                 kind = ConnectionKindTab::from_batch_kind(kind).label()
             )
@@ -807,7 +807,7 @@ impl NyaTermApp {
                     ClipboardItem::new_string(text),
                 );
                 self.shell
-                    .set_status(rust_i18n::t!("terminal.macCopied").to_string());
+                    .set_status(nyaterm_i18n::t!("terminal.macCopied").to_string());
                 cx.notify();
             }
             ActionLinkTarget::PasteText(text) => self.paste_terminal_text(text, window, cx),
@@ -842,7 +842,7 @@ impl NyaTermApp {
                 cx,
             );
             self.shell.set_status(
-                rust_i18n::t!("networktools.hostScan.openedExisting", name = name.as_str())
+                nyaterm_i18n::t!("networktools.hostScan.openedExisting", name = name.as_str())
                     .to_string(),
             );
             cx.notify();

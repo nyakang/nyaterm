@@ -9,6 +9,7 @@ use gpui::{
 };
 use nyaterm_core::plugins::management::{OperationPhase, PluginKey};
 use nyaterm_core::plugins::native::NativeComponentId;
+use nyaterm_i18n::t;
 use nyaterm_plugin_host::native::NativeAction;
 use nyaterm_plugin_host::service::PluginOperation;
 use nyaterm_ui::icons::{color_icon, mono_icon};
@@ -17,7 +18,6 @@ use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaMenuItem, NyaScrollable, NyaSearchInput,
     NyaTabItem, NyaTabs, NyaTabsVariant,
 };
-use rust_i18n::t;
 
 pub(super) fn phase_label(phase: OperationPhase) -> String {
     t!(match phase {

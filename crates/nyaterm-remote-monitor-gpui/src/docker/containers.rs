@@ -8,12 +8,12 @@ use gpui::{
     Context, IntoElement, MouseButton, SharedString, UniformListScrollHandle, div, prelude::*, px,
     rgb, uniform_list,
 };
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::docker::DockerContainer;
 use nyaterm_ui::NyaScrollable;
 use nyaterm_ui::ThemePalette;
 use nyaterm_ui::empty_panel;
 use nyaterm_ui::presentation::compact_id;
-use rust_i18n::t;
 use std::sync::Arc;
 
 pub(crate) struct DockerContainersPanelState {

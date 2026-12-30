@@ -33,24 +33,7 @@ pub(in crate::features::pages::transfers) fn remote_parent_path(path: &str) -> S
     }
 }
 
-pub(in crate::features::pages::transfers) fn remote_child_path(
-    parent: &str,
-    child_name: &str,
-) -> String {
-    if looks_like_native_path(parent) {
-        return Path::new(parent)
-            .join(child_name)
-            .to_string_lossy()
-            .into_owned();
-    }
-    let trimmed = parent.trim_end_matches('/');
-    match trimmed {
-        "" if parent.starts_with('/') => format!("/{child_name}"),
-        "" | "." => child_name.to_string(),
-        parent => format!("{parent}/{child_name}"),
-    }
-}
-
+pub(in crate::features::pages::transfers) use nyaterm_file_browser_gpui::transfer_view::navigation::remote_child_path;
 pub(in crate::features::pages::transfers) fn normalized_transfer_browser_path(
     path: &str,
 ) -> String {
@@ -102,20 +85,5 @@ pub(in crate::features::pages::transfers) fn transfer_path_part_value(
         TransferPathPart::Full => path.to_string(),
         TransferPathPart::Name => remote_file_name(path),
         TransferPathPart::Directory => remote_parent_path(path),
-    }
-}
-
-pub(in crate::features) use nyaterm_file_browser_gpui::formatting::format_sftp_modified;
-
-#[cfg(test)]
-mod tests {
-    use super::remote_child_path;
-
-    #[test]
-    fn remote_child_path_preserves_filesystem_root() {
-        assert_eq!(remote_child_path("/", "var"), "/var");
-        assert_eq!(remote_child_path("///", "var"), "/var");
-        assert_eq!(remote_child_path("/var/", "log"), "/var/log");
-        assert_eq!(remote_child_path(".", "relative"), "relative");
     }
 }

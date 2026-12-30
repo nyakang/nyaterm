@@ -3,8 +3,8 @@ use crate::features::ai::state::{PermissionEdit, ProfilePolicy};
 use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_core::AiPermissionMode;
 use nyaterm_core::ai::external_agents::permissions::{AgentPermissions, Operation, Rule};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable};
-use rust_i18n::t;
 
 pub(super) fn preset_label(preset: Option<&AiPermissionMode>) -> String {
     match preset {

@@ -13,8 +13,8 @@ use gpui::{
     rgb,
 };
 use nyaterm_browser::{BrowserCommand, PhysicalRect};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaContextMenu, NyaIconButton, NyaInput, NyaMenuItem, NyaTooltip};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::browser::{
@@ -1109,7 +1109,7 @@ mod tests {
     use super::{FailureContext, browser_error_text, browser_phys_rect};
     use crate::features::browser::BrowserTab;
     use gpui::{Bounds, point, px, size};
-    use rust_i18n::t;
+    use nyaterm_i18n::t;
 
     #[test]
     fn the_viewport_is_reported_in_physical_pixels() {

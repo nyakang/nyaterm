@@ -1,6 +1,6 @@
 use std::sync::mpsc::{self, Receiver};
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOGCONFIG, TDCBF_CLOSE_BUTTON, TDE_CONTENT, TDE_MAIN_INSTRUCTION, TDF_CALLBACK_TIMER,

@@ -21,6 +21,7 @@ use nyaterm_core::{
     MonitoringDashboardLayout, MonitoringDashboardTarget, MonitoringDashboardsDocument,
     build_group_path, natural_compare,
 };
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::{
     ascend_npu::RemoteNpuService,
     gpu::RemoteGpuService,
@@ -33,7 +34,6 @@ use nyaterm_ui::{
     NyaNumberInputEvent, NyaNumberInputOptions, NyaNumberInputState, NyaSelectEvent,
     NyaSelectOption, NyaSelectState,
 };
-use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
 mod dashboard_view;

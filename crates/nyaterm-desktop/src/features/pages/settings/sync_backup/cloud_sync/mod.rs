@@ -3,7 +3,7 @@ use crate::features::pages::settings::settings_preference_toggle_row;
 use crate::features::pages::settings::{
     settings_preference_row, settings_preference_rows, settings_preference_section,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div,
@@ -565,7 +565,7 @@ impl SettingsPanel {
                             settings_form_row(
                                 palette,
                                 t!("settings.remoteNamespace"),
-                                Some(SharedString::from(t!("settings.remoteNamespaceDesc"))),
+                                None,
                                 self.cloud_sync_input(
                                     "cloud-sync-remote-root",
                                     t!("settings.remoteNamespace"),
@@ -616,7 +616,7 @@ impl SettingsPanel {
                                 palette,
                                 self.content_width,
                                 t!("settings.autoPushOnChange"),
-                                Some(SharedString::from(t!("settings.autoPushOnChangeDesc"))),
+                                None,
                                 settings_switch_with_enabled(
                                     palette,
                                     "cloud-auto-push",
@@ -636,7 +636,7 @@ impl SettingsPanel {
                                 palette,
                                 self.content_width,
                                 t!("settings.autoPullRemoteChanges"),
-                                Some(SharedString::from(t!("settings.autoPullRemoteChangesDesc"))),
+                                None,
                                 settings_switch_with_enabled(
                                     palette,
                                     "cloud-auto-pull-remote-changes",
@@ -656,7 +656,7 @@ impl SettingsPanel {
                                 palette,
                                 self.content_width,
                                 t!("settings.syncDebounceSeconds"),
-                                Some(SharedString::from(t!("settings.syncDebounceSecondsDesc"))),
+                                None,
                                 self.existing_number_input_box("cloud-sync.number.debounce"),
                             )
                             .into_any_element(),

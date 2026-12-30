@@ -1,10 +1,10 @@
 use crate::features::NyaTermApp;
 use gpui::prelude::{FluentBuilder, ParentElement, Styled};
 use gpui::{Context, Div, div, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_remote_desktop::spice::keyboard::GuestShortcut;
 use nyaterm_remote_desktop::spice::protocol::SpiceTransferState;
 use nyaterm_ui::{NyaButton, NyaDropdownMenu, NyaMenuItem};
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(super) fn spice_toolbar(&self, id: &str, cx: &mut Context<Self>) -> Option<Div> {

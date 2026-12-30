@@ -393,7 +393,9 @@ impl SendCommandFeatureState {
         if nyaterm_core::send_command::parse_interval_ms(&self.active().options.interval_input)
             .is_none()
         {
-            return Err(rust_i18n::t!("quickCommands.errorSegmentedIntervalInvalid").to_string());
+            return Err(
+                nyaterm_i18n::t!("quickCommands.errorSegmentedIntervalInvalid").to_string(),
+            );
         }
         if self.active().options.data_type == SendCommandDataType::Hex
             && self.active().composer.hex.read(cx).error().is_some()

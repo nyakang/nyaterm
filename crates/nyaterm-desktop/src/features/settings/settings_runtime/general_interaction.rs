@@ -234,7 +234,7 @@ impl NyaTermApp {
                 }
                 Err(error) => {
                     let message =
-                        rust_i18n::t!("settings.launchAtLoginFailed", error = error.as_str())
+                        nyaterm_i18n::t!("settings.launchAtLoginFailed", error = error.as_str())
                             .to_string();
                     app.settings.update_store_status(message.clone(), false);
                     app.shell.set_status(message);
@@ -259,7 +259,7 @@ impl NyaTermApp {
             if let Err(error) = result {
                 let _ = this.update(cx, |app, cx| {
                     let message =
-                        rust_i18n::t!("settings.launchAtLoginFailed", error = error.as_str())
+                        nyaterm_i18n::t!("settings.launchAtLoginFailed", error = error.as_str())
                             .to_string();
                     app.settings.update_store_status(message.clone(), false);
                     app.shell.set_status(message);

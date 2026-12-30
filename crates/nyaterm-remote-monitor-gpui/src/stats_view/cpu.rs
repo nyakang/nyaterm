@@ -1,8 +1,8 @@
 use gpui::{Context, FontWeight, IntoElement, div, prelude::*, rgb};
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::stats::RemoteStats;
 use nyaterm_ui::ThemePalette;
 use nyaterm_ui::presentation::resource_progress_bar;
-use rust_i18n::t;
 
 use super::history_chart::{TimeAxis, percent_chart};
 use super::{

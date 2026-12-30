@@ -66,6 +66,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
         focal = WORKFLOW.with_name("linux-focal.yml").read_text(encoding="utf-8")
         self.assertNotIn("CARGO_BUILD_JOBS: '2'", package)
         self.assertNotIn("CARGO_BUILD_JOBS=2", focal)
+        self.assertNotIn("CARGO_PROFILE_RELEASE_PACKAGE_NYATERM_DESKTOP_CODEGEN_UNITS", package)
+        self.assertRegex(package, r"if \(\$env:TARGET -eq 'aarch64-pc-windows-msvc'\) \{\s+\$env:CARGO_BUILD_JOBS = '2'")
         self.assertIn("Add-MpPreference -ExclusionPath", package)
         self.assertIn("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link", package)
         self.assertIn("CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=lld-link", package)

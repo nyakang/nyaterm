@@ -4,7 +4,7 @@ use gpui::{ClipboardEntry, Context, Image};
 use nyaterm_core::terminal::file_drop::format_pasted_paths;
 use nyaterm_files::file_browser::FileBrowserService;
 use nyaterm_files::sftp::SftpTransferControl;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job};
 use crate::image_presentation::image_format_extension;

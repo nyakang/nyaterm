@@ -275,7 +275,7 @@ fn recovery_rejects_deleted_targets_and_preserves_no_auth_nla_policy() {
                 .as_ref()
                 .unwrap()
                 .message,
-            rust_i18n::t!("terminal.savedConnectionDeleted").to_string(),
+            nyaterm_i18n::t!("terminal.savedConnectionDeleted").to_string(),
         );
         assert!(app.remote_desktop.helper_launches.is_empty());
     });

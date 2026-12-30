@@ -272,7 +272,7 @@ fn assets_connect_only_on_left_double_click_and_keep_editor_buttons_separate() {
                 if count == 2 {
                     assert_eq!(
                         app.shell.status(),
-                        rust_i18n::t!("dialog.shellArgsUnclosedQuote")
+                        nyaterm_i18n::t!("dialog.shellArgsUnclosedQuote")
                     );
                 } else {
                     assert_eq!(app.shell.status(), "untouched");
@@ -301,7 +301,7 @@ fn assets_connect_only_on_left_double_click_and_keep_editor_buttons_separate() {
         app.read_with(cx, |app, _| {
             assert_ne!(
                 app.shell.status(),
-                rust_i18n::t!("dialog.shellArgsUnclosedQuote")
+                nyaterm_i18n::t!("dialog.shellArgsUnclosedQuote")
             );
             assert_eq!(
                 app.connection_state
@@ -416,7 +416,7 @@ fn asset_menu_on_an_unselected_asset_connects_copies_moves_and_deletes_only_that
         app.read_with(cx, |app, _| {
             assert_eq!(
                 app.shell.status(),
-                rust_i18n::t!("dialog.shellArgsUnclosedQuote")
+                nyaterm_i18n::t!("dialog.shellArgsUnclosedQuote")
             );
             assert_eq!(app.session.session_order_len(), 0);
         });
@@ -1188,11 +1188,11 @@ fn stale_batch_completion_preserves_a_new_editor_and_refresh_failure_reports_sav
             assert!(
                 app.shell
                     .status()
-                    .contains(rust_i18n::t!("assets.batch.refreshFailed").as_ref())
+                    .contains(nyaterm_i18n::t!("assets.batch.refreshFailed").as_ref())
             );
             assert!(
                 app.shell.status().contains(
-                    rust_i18n::t!(
+                    nyaterm_i18n::t!(
                         "assets.batch.saved",
                         updated = 1,
                         unchanged = 0,

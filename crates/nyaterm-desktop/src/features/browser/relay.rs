@@ -18,10 +18,10 @@ use std::hash::{Hash, Hasher};
 
 use gpui::Context;
 use nyaterm_core::SavedConnection;
+use nyaterm_i18n::t;
 use nyaterm_store::StoreDomain;
 use nyaterm_transport::SshProxyConfig;
 use nyaterm_transport::browser_relay::{BrowserRelay, BrowserRelayConfig};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::runtime_jobs::await_blocking_result;

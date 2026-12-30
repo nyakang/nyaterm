@@ -5,8 +5,8 @@ use gpui::{
     AppContext as _, Context, Entity, IntoElement, Render, Subscription, Window, div, prelude::*,
     px, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
-use rust_i18n::t;
 
 /// Retained per document, including while another tab hides its surface.
 pub(in crate::features) struct WorkspaceEditorView {

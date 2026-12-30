@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use super::state::SendCommandBarViewState;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};

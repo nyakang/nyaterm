@@ -1,5 +1,5 @@
 use super::ConnectionEditorChoice;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 // These projections deliberately omit passwords, private keys, OTP seeds and tokens.
 #[derive(Clone)]

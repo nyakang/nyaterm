@@ -246,7 +246,7 @@ impl NyaTermApp {
                 download_path: download_path
                     .map(|path| nyaterm_core::truncate_preview(&path, 64))
                     .unwrap_or_else(|| {
-                        format!("{}: -", rust_i18n::t!("fileTransfer.downloadPath"))
+                        format!("{}: -", nyaterm_i18n::t!("fileTransfer.downloadPath"))
                     }),
                 ..queue
             },
@@ -312,7 +312,7 @@ impl NyaTermApp {
                 if let Some(operation) = self.transfer.file_operation(&job.id) {
                     row.operation_label = Some(format!(
                         "{} · {} → {}",
-                        rust_i18n::t!(operation.action_key()),
+                        nyaterm_i18n::t!(operation.action_key()),
                         operation.source_label,
                         operation.target_label
                     ));

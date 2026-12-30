@@ -1,5 +1,4 @@
 use crate::models::{TransferJobKind, TransferJobState, TransferJobStatus};
-use nyaterm_files::sftp_transfer_types::SftpTransferProgress;
 
 pub(in crate::features::pages::transfers) fn transfer_job_has_local_target(
     job: &TransferJobState,
@@ -39,23 +38,8 @@ pub(in crate::features::pages::transfers) fn transfer_job_can_retry(
     )
 }
 
-pub(in crate::features::pages::transfers) fn transfer_progress_ratio(
-    progress: &SftpTransferProgress,
-) -> Option<f32> {
-    if let Some(total) = progress.total_bytes.filter(|total| *total > 0) {
-        return Some((progress.bytes_transferred as f32 / total as f32).clamp(0., 1.));
-    }
-    progress
-        .item_count_total
-        .filter(|total| *total > 0)
-        .zip(progress.item_count_completed)
-        .map(|(total, completed)| (completed as f32 / total as f32).clamp(0., 1.))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::transfer_progress_ratio;
-    use nyaterm_files::sftp_transfer_types::SftpTransferProgress;
 
     #[test]
     fn drag_export_never_offers_an_invented_local_target_or_retry() {
@@ -72,7 +56,15 @@ mod tests {
             display_name: String::new(),
             entries: Vec::new(),
             summary: None,
-            progress: Some(progress(4, Some(8), None, None)),
+            progress: Some(nyaterm_files::sftp_transfer_types::SftpTransferProgress {
+                phase: None,
+                remote_path: "/remote".into(),
+                local_path: "/local".into(),
+                bytes_transferred: 4,
+                total_bytes: Some(8),
+                item_count_completed: None,
+                item_count_total: None,
+            }),
             control: Some(nyaterm_files::sftp::SftpTransferControl::new()),
             speed: Default::default(),
         };
@@ -81,42 +73,5 @@ mod tests {
         assert!(!super::transfer_job_can_retry(&job));
         job.status = crate::models::TransferJobStatus::Completed;
         assert!(!super::transfer_job_has_local_target(&job));
-    }
-
-    fn progress(
-        bytes_transferred: u64,
-        total_bytes: Option<u64>,
-        item_count_completed: Option<u64>,
-        item_count_total: Option<u64>,
-    ) -> SftpTransferProgress {
-        SftpTransferProgress {
-            phase: None,
-            remote_path: "/remote".to_string(),
-            local_path: std::path::PathBuf::from("/local"),
-            bytes_transferred,
-            total_bytes,
-            item_count_completed,
-            item_count_total,
-        }
-    }
-
-    #[test]
-    fn progress_ratio_prefers_bytes_and_falls_back_to_items() {
-        assert_eq!(
-            transfer_progress_ratio(&progress(50, Some(200), Some(3), Some(4))),
-            Some(0.25)
-        );
-        assert_eq!(
-            transfer_progress_ratio(&progress(0, None, Some(3), Some(4))),
-            Some(0.75)
-        );
-        assert_eq!(
-            transfer_progress_ratio(&progress(0, None, Some(5), Some(4))),
-            Some(1.0)
-        );
-        assert_eq!(
-            transfer_progress_ratio(&progress(0, None, None, None)),
-            None
-        );
     }
 }

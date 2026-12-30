@@ -3,12 +3,12 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, Context, IntoElement, Subscription, div, prelude::*, px, rgb};
 use nyaterm_core::AiMessageRole;
+use nyaterm_i18n::t;
 use nyaterm_ui::notification::{NyaNotificationKind, NyaNotificationWindowExt as _};
 use nyaterm_ui::text::{
     NyaSelectableCode, NyaTextFormat, NyaTextScope, NyaTextState, NyaTextStyle,
 };
 use nyaterm_ui::{NyaContextMenu, NyaIconButton, NyaMarkdown, NyaMenuItem, NyaSelectableText};
-use rust_i18n::t;
 
 use super::components::ai_command_target_label;
 use super::messages::{command_heading, localized_risk, text_preview};

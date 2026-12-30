@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, ParentElement as _, Window, div};
 use nyaterm_core::{QuickCommandCategory, uuid};

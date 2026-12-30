@@ -1,9 +1,9 @@
 //! Source-preserving Markdown edits. Parsing and document ownership stay with the caller.
 use std::ops::Range;
 
+use nyaterm_i18n::t;
 use nyaterm_ui::document_editor::NyaDocumentEdit;
 use nyaterm_ui::markdown::navigation::{NyaMarkdownNode, NyaMarkdownNodeType, NyaMarkdownSyntax};
-use rust_i18n::t;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkdownCommand {

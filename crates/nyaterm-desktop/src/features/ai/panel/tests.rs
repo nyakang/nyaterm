@@ -263,7 +263,7 @@ fn ai_header_running_transition_notifies_root() {
 
         let idle = app.ai_header_presentation();
         assert!(!idle.running);
-        assert_eq!(idle.conversation_title, rust_i18n::t!("ai.newChat"));
+        assert_eq!(idle.conversation_title, nyaterm_i18n::t!("ai.newChat"));
         let launch = app
             .ai
             .begin_chat_request("inspect".to_string(), AiMode::Ask, None);
@@ -376,7 +376,7 @@ fn ai_header_running_transition_notifies_root() {
         let before_new = app.ai_header_presentation();
         app.start_new_ai_chat(cx);
         let new_chat = app.ai_header_presentation();
-        assert_eq!(new_chat.conversation_title, rust_i18n::t!("ai.newChat"));
+        assert_eq!(new_chat.conversation_title, nyaterm_i18n::t!("ai.newChat"));
         assert!(app.notify_root_if_ai_header_changed(before_new, cx));
     });
 }

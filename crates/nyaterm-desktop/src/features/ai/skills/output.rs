@@ -2,12 +2,12 @@ use super::{Destination, Editor, Review};
 use crate::features::{NyaTermApp, notes::NotesCatalogEvent};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*};
 use nyaterm_core::{NoteSummary, ai::skills::Skill};
+use nyaterm_i18n::t;
 use nyaterm_store::{StoreDomain, store_mutation};
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaMarkdown, NyaMenuItem,
     markdown::NyaMarkdownImagePolicy,
 };
-use rust_i18n::t;
 
 fn review_text(doc: &Skill) -> String {
     format!("# {}\n\n{}\n\n{}", doc.title, doc.description, doc.body)

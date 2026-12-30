@@ -16,7 +16,7 @@ use nyaterm_files::operations::{
 };
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry, SftpTransferControl};
 use nyaterm_files::sftp_transfer_types::{SftpDuplicatePolicy, SftpDuplicateResolver};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(in crate::features) enum FileOperationEndpoint {

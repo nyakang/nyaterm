@@ -1,8 +1,8 @@
 //! Menu presentation with frozen targets. The host revalidates them on activation.
 use gpui::{App, ClickEvent, Window};
 use nyaterm_core::{ConnectionType, Group, SavedConnection};
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaMenuItem;
-use rust_i18n::t;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -426,9 +426,9 @@ mod tests {
                 ConnectionMenuSource::Sidebar,
             );
             let item = items.iter().find(|item| {
-                item.test_label() == rust_i18n::t!("savedConnections.openFileManager")
+                item.test_label() == nyaterm_i18n::t!("savedConnections.openFileManager")
                     || item.test_label()
-                        == rust_i18n::t!("savedConnections.openFileManagerSftpDisabled")
+                        == nyaterm_i18n::t!("savedConnections.openFileManagerSftpDisabled")
             });
             assert_eq!(item.is_some(), present);
             if let Some(item) = item {
@@ -465,7 +465,7 @@ mod tests {
         );
         let copy = original
             .iter()
-            .find(|item| item.test_label() == rust_i18n::t!("savedConnections.duplicate"))
+            .find(|item| item.test_label() == nyaterm_i18n::t!("savedConnections.duplicate"))
             .unwrap();
         let (_, ref mut vcx) = cx.add_window_view(|_, _| MenuHost);
         vcx.update(|window, cx| {
@@ -478,7 +478,7 @@ mod tests {
             ] {
                 items
                     .iter()
-                    .find(|item| item.test_label() == rust_i18n::t!(label))
+                    .find(|item| item.test_label() == nyaterm_i18n::t!(label))
                     .unwrap()
                     .test_on_click()
                     .unwrap()(&Default::default(), window, cx);

@@ -11,7 +11,7 @@ use gpui::{
 };
 use nyaterm_ui::{NyaInputEvent, NyaInputState};
 use std::collections::HashMap;
-pub(super) use view::item;
+pub(super) use view::{item, item_with_panel};
 
 pub(super) struct PendingJump {
     generation: u64,
@@ -46,7 +46,7 @@ impl SettingsSearchState {
     pub fn new(cx: &mut Context<SettingsPanel>) -> Self {
         let input = cx.new(|cx| {
             NyaInputState::new(cx, "")
-                .placeholder(rust_i18n::t!("settings.globalSearch.placeholder"))
+                .placeholder(nyaterm_i18n::t!("settings.globalSearch.placeholder"))
         });
         let subscription = cx.subscribe(&input, |panel, _, event, cx| {
             if let NyaInputEvent::Changed(query) = event {
@@ -139,7 +139,7 @@ impl SettingsSearchState {
         self.selected = 0;
         cx.notify();
         self.input.update(cx, |input, cx| {
-            input.set_placeholder(rust_i18n::t!("settings.globalSearch.placeholder"), cx)
+            input.set_placeholder(nyaterm_i18n::t!("settings.globalSearch.placeholder"), cx)
         });
     }
 }

@@ -286,7 +286,7 @@ impl NyaTermApp {
                     self.notify_operation(
                         "copy-terminal-selection",
                         NyaNotificationKind::Success,
-                        rust_i18n::t!("common.copied").to_string(),
+                        nyaterm_i18n::t!("common.copied").to_string(),
                         cx,
                     );
                 }
@@ -303,7 +303,7 @@ impl NyaTermApp {
                     self.notify_operation(
                         "copy-terminal-selection",
                         NyaNotificationKind::Error,
-                        rust_i18n::t!("common.copyFailed").to_string(),
+                        nyaterm_i18n::t!("common.copyFailed").to_string(),
                         cx,
                     );
                 }

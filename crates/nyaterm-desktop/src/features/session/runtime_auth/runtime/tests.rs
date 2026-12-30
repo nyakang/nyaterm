@@ -450,7 +450,7 @@ fn credential_save_failure_keeps_the_session_and_reports_a_warning(cx: &mut gpui
             cx,
         );
     });
-    let warning = rust_i18n::t!("sshAuth.saveFailed").to_string();
+    let warning = nyaterm_i18n::t!("sshAuth.saveFailed").to_string();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         cx.run_until_parked();

@@ -9,8 +9,8 @@ use nyaterm_files::file_browser::{
     FileBrowserBackendKind, file_browser_parent, listing::compare_entries,
 };
 use nyaterm_files::sftp::SftpFileEntry;
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaMenuItem;
-use rust_i18n::t;
 
 #[derive(Clone, Copy)]
 enum PathPart {

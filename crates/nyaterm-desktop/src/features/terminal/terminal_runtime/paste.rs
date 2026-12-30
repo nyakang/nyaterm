@@ -4,9 +4,9 @@ use nyaterm_core::completion::types::supports_full_command_fill;
 use nyaterm_core::terminal::editing::{EditIntent, plan_edit};
 use nyaterm_core::terminal::input_tracker::apply_terminal_input_data_in_place;
 use nyaterm_core::terminal_input_fanout_status;
+use nyaterm_i18n::t;
 use nyaterm_transport::SessionKind;
 use nyaterm_ui::{NyaDocumentEditorEvent, NyaDocumentEditorState};
-use rust_i18n::t;
 use std::time::Instant;
 
 use crate::features::NyaTermApp;

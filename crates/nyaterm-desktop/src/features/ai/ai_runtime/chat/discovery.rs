@@ -2,7 +2,7 @@ use futures::StreamExt as _;
 use gpui::Context;
 
 use nyaterm_core::AiModelDiscovery;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::{NyaTermApp, runtime_jobs::AiDiscoveryJobResult};
 

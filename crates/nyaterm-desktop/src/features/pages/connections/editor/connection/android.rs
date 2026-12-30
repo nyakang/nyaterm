@@ -7,7 +7,7 @@ use crate::features::NyaTermApp;
 use crate::features::android::labels::device_status_label;
 use crate::models::{ConnectionEditorField, ConnectionEditorSection};
 use gpui::{Context, div, prelude::*, px, rgb, rgba};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 pub(super) fn section(
     app: &mut NyaTermApp,

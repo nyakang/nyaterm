@@ -1,5 +1,5 @@
 use crate::models::{ConnectionEditorField, ConnectionEditorSection, ConnectionEditorSelect};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     Context, div,
@@ -11,8 +11,8 @@ use crate::features::{NyaTermApp, connections::ConnectionEditorToggle};
 use nyaterm_ui::NyaRadioGroup;
 
 use super::super::super::list::{
-    ConnectionEditorRenderContext, EditorCalloutTone, connection_editor_select, editor_callout,
-    editor_field, editor_section_group, editor_stepper_field, editor_toggle_row, required,
+    ConnectionEditorRenderContext, connection_editor_select, editor_field, editor_section_group,
+    editor_stepper_field, editor_toggle_row, required,
 };
 use super::ConnectionEditorSectionContext;
 
@@ -162,12 +162,7 @@ fn ftp_charset(
                     .text_xs()
                     .text_color(rgb(palette.text_muted))
                     .child(t!("dialog.filenameEncodingScope")),
-            )
-            .child(editor_callout(
-                palette,
-                EditorCalloutTone::Warning,
-                t!("dialog.filenameEncodingWarning"),
-            )),
+            ),
     ))
 }
 

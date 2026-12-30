@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use nyaterm_core::plugins::management::{InstallProgress, PluginKey};
 use nyaterm_core::plugins::native::{NativeComponentId, NativeStatus};
 use nyaterm_core::plugins::{PluginError, PluginStatus};
+use nyaterm_i18n::t;
 use nyaterm_plugin_host::manager::PluginSource;
-use rust_i18n::t;
 
 use crate::features::plugins::native::{native_description, native_display_name};
 use crate::features::plugins::process::PluginProcess;

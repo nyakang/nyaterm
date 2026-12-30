@@ -3150,7 +3150,7 @@ impl Render for TerminalSurface {
                                     .text_xs()
                                     .text_color(rgb(palette.text_dimmed))
                                     .child(
-                                        rust_i18n::t!("settings.terminalWrapGridFallback")
+                                        nyaterm_i18n::t!("settings.terminalWrapGridFallback")
                                             .to_string(),
                                     ),
                             )

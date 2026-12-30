@@ -11,7 +11,7 @@ use crate::{available_locales, locale_display_name, normalize_locale};
 /// so no test has to touch `rust_i18n::set_locale` and race the others.
 fn text(language: &str, key: &'static str) -> Cow<'static, str> {
     let locale = normalize_locale(language);
-    rust_i18n::t!(key, locale = locale.as_ref())
+    crate::t!(key, locale = locale.as_ref())
 }
 
 fn catalog_source(locale: &str) -> &'static str {
@@ -94,7 +94,7 @@ fn every_android_label_and_error_is_translated_in_all_catalogs() {
                 "{locale}: {key}"
             );
             assert_eq!(
-                rust_i18n::t!(key.as_str(), locale = *locale),
+                crate::t!(key.as_str(), locale = *locale),
                 value.as_str(),
                 "{locale}: {key}"
             );
@@ -125,7 +125,7 @@ fn browser_proxy_labels_are_translated_in_all_catalogs() {
                 "{locale}: {key} placeholders"
             );
             assert_eq!(
-                rust_i18n::t!(key, locale = *locale),
+                crate::t!(key, locale = *locale),
                 value.as_str(),
                 "{locale}: {key}"
             );
@@ -298,7 +298,7 @@ fn available_locales_follow_the_canonical_menu_order() {
         "language picker catalogs changed"
     );
 
-    let loaded = rust_i18n::available_locales!()
+    let loaded = crate::available_locales()
         .into_iter()
         .map(|locale| locale.into_owned())
         .collect::<HashSet<_>>();
@@ -519,7 +519,7 @@ fn title_bar_date_renders_through_the_catalog() {
     assert_eq!(text("en", "titleBar.weekday.monday"), "Mon");
     assert_eq!(text("zh-CN", "titleBar.weekday.monday"), "周一");
     assert_eq!(
-        rust_i18n::t!(
+        crate::t!(
             "titleBar.dateTime",
             locale = "en",
             date = "2026-07-27",
@@ -529,7 +529,7 @@ fn title_bar_date_renders_through_the_catalog() {
         "Mon, 2026-07-27 09:05"
     );
     assert_eq!(
-        rust_i18n::t!(
+        crate::t!(
             "titleBar.dateTime",
             locale = "zh-CN",
             date = "2026-07-27",
@@ -548,7 +548,7 @@ fn connection_editor_algorithm_and_telnet_labels_are_localized() {
     assert_eq!(text("en", "dialog.telnetAutoLogin"), "Auto Login");
     assert_eq!(text("zh-CN", "dialog.telnetAutoLogin"), "自动登录");
     assert_eq!(
-        rust_i18n::t!(
+        crate::t!(
             "dialog.algorithmUnsupportedError",
             locale = "en",
             algorithm = "future-kex",

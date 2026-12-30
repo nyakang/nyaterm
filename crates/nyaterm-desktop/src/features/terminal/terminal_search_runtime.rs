@@ -11,9 +11,9 @@ use crate::models::{
 use crate::terminal::TerminalBufferMatch;
 use futures::StreamExt as _;
 use gpui::{Context, KeyDownEvent, Window};
+use nyaterm_i18n::t;
 use nyaterm_terminal::command_blocks::CommandBlockId;
 use nyaterm_terminal::search::TerminalSearchSelection;
-use rust_i18n::t;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
