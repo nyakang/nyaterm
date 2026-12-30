@@ -55,7 +55,8 @@ pub(super) fn toolbar(
         .iter()
         .copied()
         .filter(|id| {
-            Action::from_id(id).is_some_and(|action| action.applicable(browser.local_backend, tree))
+            Action::from_id(id)
+                .is_some_and(|action| action.applicable(browser.ordinary_transfer, tree))
         })
         .collect();
     let (pinned, overflow) = browser
@@ -121,7 +122,7 @@ fn upload_items(panel: &TransferPanel, cx: &mut Context<TransferPanel>) -> Vec<N
     let Some(snapshot) = panel.snapshot() else {
         return Vec::new();
     };
-    if snapshot.browser.local_backend {
+    if !snapshot.browser.ordinary_transfer {
         return Vec::new();
     }
     let target = snapshot.browser.toolbar_target.clone();
@@ -181,7 +182,7 @@ fn overflow_items(
     };
     let mut items = Vec::new();
     for &action in overflow {
-        if !action.applicable(browser.local_backend, tree) {
+        if !action.applicable(browser.ordinary_transfer, tree) {
             continue;
         }
         let (_, icon, label, enabled, active) =
@@ -250,7 +251,7 @@ impl NyaTermApp {
             .copied()
             .filter(|id| {
                 Action::from_id(id)
-                    .is_some_and(|action| action.applicable(browser.local_backend, tree))
+                    .is_some_and(|action| action.applicable(browser.ordinary_transfer, tree))
             })
             .collect();
         let (pinned, overflow_ids) = browser.toolbar_layout.header_toolbar(
@@ -559,7 +560,7 @@ mod tests {
                 .catalog()
                 .iter()
                 .copied()
-                .filter(|id| Action::from_id(id).unwrap().applicable(local, tree))
+                .filter(|id| Action::from_id(id).unwrap().applicable(!local, tree))
                 .collect();
             let (pinned, overflow) = ActionLayout::default().toolbar(&catalog, capacity(160.));
             assert_eq!(pinned.len(), 4);

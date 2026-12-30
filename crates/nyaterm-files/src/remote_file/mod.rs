@@ -21,6 +21,7 @@ mod copy_tests;
 mod download_tests;
 #[cfg(test)]
 mod editor_save_tests;
+mod local_copy;
 #[cfg(test)]
 mod normal_listing_tests;
 pub(crate) mod path_copy;
@@ -1903,6 +1904,11 @@ impl FileCopyRequest {
         {
             return path_copy::execute(self, progress);
         }
+        if matches!(self.source, FileTransferEndpoint::Local(_))
+            && matches!(self.destination, FileTransferEndpoint::Local(_))
+        {
+            return local_copy::execute(self, progress);
+        }
         let browser_endpoint = |endpoint: &FileTransferEndpoint| match endpoint {
             FileTransferEndpoint::Local(path) => (
                 crate::file_browser::FileBrowserService::local(),
@@ -1978,36 +1984,8 @@ impl FileCopyRequest {
             (FileTransferEndpoint::Ftp { .. }, _) | (_, FileTransferEndpoint::Ftp { .. }) => {
                 unreachable!("FTP copies use the shared copy adapter")
             }
-            (FileTransferEndpoint::Local(source), FileTransferEndpoint::Local(destination)) => {
-                let Some(destination) = resolve_copy_local_target(
-                    &source,
-                    &destination,
-                    &options,
-                    SftpTransferDirection::Copy,
-                )?
-                else {
-                    return Ok(FileCopySummary {
-                        retained_backups: Vec::new(),
-                        bytes: 0,
-                        used_local_staging: false,
-                        destination_path: destination.to_string_lossy().into_owned(),
-                        copied: false,
-                    });
-                };
-                control.wait_if_paused_blocking()?;
-                Ok(FileCopySummary {
-                    retained_backups: Vec::new(),
-                    bytes: copy_local_path(
-                        &source,
-                        &destination,
-                        &control,
-                        options.transfer_options(),
-                        &progress,
-                    )?,
-                    used_local_staging: false,
-                    destination_path: destination.to_string_lossy().into_owned(),
-                    copied: true,
-                })
+            (FileTransferEndpoint::Local(_), FileTransferEndpoint::Local(_)) => {
+                unreachable!("local copies use their preflight plan")
             }
             (
                 FileTransferEndpoint::Local(source),
@@ -2254,72 +2232,6 @@ impl Drop for RemoteCopyStaging {
             tracing::warn!(error = %error, "failed to remove remote copy staging directory");
         }
     }
-}
-
-fn copy_local_path(
-    source: &Path,
-    destination: &Path,
-    control: &SftpTransferControl,
-    options: &SftpTransferOptions,
-    progress: &CopyProgress,
-) -> anyhow::Result<u64> {
-    use std::io::{Read as _, Write as _};
-
-    control.wait_if_paused_blocking()?;
-    let metadata = fs::symlink_metadata(source)?;
-    anyhow::ensure!(
-        !metadata.file_type().is_symlink(),
-        "copying local symbolic links is not supported"
-    );
-    let bytes = if metadata.is_dir() {
-        fs::create_dir_all(destination)?;
-        let mut bytes = 0_u64;
-        for entry in fs::read_dir(source)? {
-            let entry = entry?;
-            bytes = bytes.saturating_add(copy_local_path(
-                &entry.path(),
-                &destination.join(entry.file_name()),
-                control,
-                options,
-                progress,
-            )?);
-        }
-        bytes
-    } else {
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        if destination.exists() {
-            anyhow::ensure!(
-                !same_file::is_same_file(source, destination)?,
-                "cannot copy a local file onto itself"
-            );
-        }
-        let mut input = crate::download_path::open_without_following(source, false, false)?;
-        let root = crate::download_path::root_for_target(destination);
-        let (temporary, mut output) =
-            crate::download_path::DownloadTemporary::create(root, destination)?;
-        let mut buffer = vec![0_u8; options.buffer_size_bytes()];
-        let mut bytes = 0_u64;
-        loop {
-            control.wait_if_paused_blocking()?;
-            let read = input.read(&mut buffer)?;
-            if read == 0 {
-                break;
-            }
-            output.write_all(&buffer[..read])?;
-            bytes = bytes.saturating_add(read as u64);
-            progress.add_bytes(read as u64);
-        }
-        output.sync_all()?;
-        drop(output);
-        control.wait_if_paused_blocking()?;
-        temporary.commit(root, destination)?;
-        fs::set_permissions(destination, metadata.permissions())?;
-        bytes
-    };
-    progress.finish_item();
-    Ok(bytes)
 }
 
 fn resolve_copy_local_target(

@@ -2138,6 +2138,7 @@
     "editPath": "點選編輯路徑",
     "emptyDirectory": "空目錄",
     "externalDropOverlayHint": "檔案或資料夾將以 SFTP 方式上傳",
+    "externalDropLocalCopyHint": "檔案或資料夾將複製到目前目錄",
     "externalDropOverlayTitle": "拖曳以上傳",
     "externalDropPathsRequired": "系統未提供拖曳項目的本機路徑，請改用「上傳檔案」或「上傳資料夾」。",
     "externalDropTimeout": "Windows 未提供拖曳項目的本機路徑，請改用「上傳檔案」或「上傳資料夾」。",

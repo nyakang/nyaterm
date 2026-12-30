@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
@@ -11,7 +10,7 @@ use nyaterm_core::{ProxyConfig, ProxyGroup, truncate_preview};
 use nyaterm_i18n::t;
 use nyaterm_ui::ThemePalette;
 
-use crate::common::{NetworkItemMenuConfig, network_item_overflow_menu};
+use crate::common::{NetworkAction, NetworkItemMenuConfig, network_item_overflow_menu};
 use crate::models::{NetworkProxyEditorState, proxy_protocol_label};
 
 #[derive(Debug, Clone)]
@@ -142,7 +141,7 @@ pub struct ProxySectionFrameProps {
     pub collapsed: bool,
     pub group_menu: Option<AnyElement>,
     pub rows: Vec<AnyElement>,
-    pub on_toggle: Rc<dyn Fn(&mut Window, &mut App)>,
+    pub on_toggle: NetworkAction,
 }
 
 pub fn render_proxy_section_frame(props: ProxySectionFrameProps) -> AnyElement {

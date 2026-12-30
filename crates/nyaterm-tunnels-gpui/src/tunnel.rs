@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
@@ -13,7 +12,7 @@ use nyaterm_core::{
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaSelectOption, NyaSwitch, ThemePalette, status_pill};
 
-use crate::common::{NetworkItemMenuConfig, network_item_overflow_menu};
+use crate::common::{NetworkAction, NetworkItemMenuConfig, network_item_overflow_menu};
 use crate::models::{
     NetworkTunnelEditorState, TunnelBatchProgressView, TunnelHealthStatus, TunnelRuntimeSnapshot,
     tunnel_endpoint, tunnel_is_supported, tunnel_name,
@@ -224,7 +223,7 @@ pub struct TunnelSectionFrameProps {
     pub batch_progress: Option<TunnelBatchProgressView>,
     pub group_menu: Option<AnyElement>,
     pub rows: Vec<AnyElement>,
-    pub on_toggle: Rc<dyn Fn(&mut Window, &mut App)>,
+    pub on_toggle: NetworkAction,
 }
 
 pub fn render_tunnel_section_frame(props: TunnelSectionFrameProps) -> AnyElement {
@@ -348,7 +347,7 @@ pub struct TunnelEditorProps<'a> {
     pub editor: &'a NetworkTunnelEditorState,
     pub code_font_family: SharedString,
     pub inputs: TunnelEditorInputs,
-    pub on_toggle_auto_open: Rc<dyn Fn(&mut Window, &mut App)>,
+    pub on_toggle_auto_open: NetworkAction,
 }
 
 pub fn render_tunnel_editor(props: TunnelEditorProps<'_>) -> AnyElement {

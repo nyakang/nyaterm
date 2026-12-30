@@ -6,6 +6,9 @@ use gpui::{AnyElement, App, ClickEvent, IntoElement, Window, div, px, rgb};
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem, ThemePalette};
 
+pub type NetworkAction = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type NetworkGroupMoveAction = Rc<dyn Fn(Option<String>, &mut Window, &mut App)>;
+
 pub struct NetworkItemMenuConfig {
     pub palette: ThemePalette,
     pub id: String,
@@ -60,7 +63,7 @@ pub fn network_item_overflow_menu(
 pub fn network_move_menu_items(
     current_group_id: Option<&str>,
     groups: impl IntoIterator<Item = (String, String)>,
-    on_move: Rc<dyn Fn(Option<String>, &mut Window, &mut App)>,
+    on_move: NetworkGroupMoveAction,
 ) -> Vec<NyaMenuItem> {
     let groups = groups.into_iter().collect::<Vec<_>>();
     let current_group_id =

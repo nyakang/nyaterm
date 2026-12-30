@@ -6,6 +6,24 @@ use nyaterm_files::file_browser::{FileBrowserBackendKind, FileTransferEntryError
 use nyaterm_ui::notification::NyaNotificationKind;
 
 impl NyaTermApp {
+    fn is_wsl_file_browser_session(&self, id: &str) -> bool {
+        cfg!(windows)
+            && self.local_shell_path_style_for_session(id)
+                == nyaterm_transport::local_shell::LocalShellPathStyle::Wsl
+    }
+
+    pub(in crate::features) fn browser_supports_ordinary_transfer(&self) -> bool {
+        self.session
+            .active_file_browser_backend()
+            .is_some_and(|backend| {
+                backend != FileBrowserBackendKind::Local
+                    || self
+                        .session
+                        .active_id()
+                        .is_some_and(|id| self.is_wsl_file_browser_session(id))
+            })
+    }
+
     pub(in crate::features) fn browser_transfer_session(
         &mut self,
     ) -> anyhow::Result<FileTransferSession> {
@@ -19,7 +37,9 @@ impl NyaTermApp {
         );
         let service = self.file_browser_service_for_session(&id)?;
         anyhow::ensure!(
-            service.capabilities().ordinary_transfer,
+            service.capabilities().ordinary_transfer
+                || (service.kind() == FileBrowserBackendKind::Local
+                    && self.is_wsl_file_browser_session(&id)),
             FileTransferEntryError::UnsupportedBackend
         );
         if let nyaterm_files::file_browser::FileBrowserService::Adb(service) = &service {

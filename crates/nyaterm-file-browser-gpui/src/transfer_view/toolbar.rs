@@ -231,9 +231,9 @@ impl Action {
         })
     }
 
-    pub fn applicable(self, local: bool, tree: bool) -> bool {
+    pub fn applicable(self, ordinary_transfer: bool, tree: bool) -> bool {
         match self {
-            Self::Upload | Self::Download => !local,
+            Self::Upload | Self::Download => ordinary_transfer,
             Self::GoUp | Self::Search => !tree,
             Self::Reveal => tree,
             _ => true,
@@ -374,12 +374,22 @@ pub fn action_id_suffix(action: Action) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        compact_transfer_toolbar_button, compact_transfer_toolbar_button_active,
+        Action, compact_transfer_toolbar_button, compact_transfer_toolbar_button_active,
         compact_transfer_toolbar_button_enabled,
     };
     use gpui::{Context, IntoElement, Render, TestAppContext, Window, div, prelude::*, px};
     use std::cell::Cell;
     use std::rc::Rc;
+
+    #[test]
+    fn transfer_actions_follow_session_capability_in_both_view_modes() {
+        for tree in [false, true] {
+            for action in [Action::Upload, Action::Download] {
+                assert!(action.applicable(true, tree));
+                assert!(!action.applicable(false, tree));
+            }
+        }
+    }
 
     struct ToolbarFixture(Rc<Cell<usize>>);
     impl Render for ToolbarFixture {
