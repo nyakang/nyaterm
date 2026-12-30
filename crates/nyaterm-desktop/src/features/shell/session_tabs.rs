@@ -259,6 +259,9 @@ impl NyaTermApp {
             self.persist_terminal_window_layout();
         }
         self.settle_session_start_tab_placements_if_idle();
+        // Moving non-session or start tabs changes terminal numbers without
+        // going through the session-switch snapshot refresh.
+        self.defer_ai_panel_snapshot_flush(cx);
         cx.notify();
     }
 
