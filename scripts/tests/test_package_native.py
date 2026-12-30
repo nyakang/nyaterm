@@ -126,19 +126,25 @@ class PackageNativeTests(unittest.TestCase):
                 subprocess.run(["sh", str(script), "configure"], check=True)
                 self.assertEqual(unrelated.stat().st_mode & 0o777, 0o600)
 
-    def test_release_limits_catalog_and_windows_desktop_codegen(self) -> None:
+    def test_release_uses_compressed_catalog_and_configurable_desktop_codegen(self) -> None:
         manifest = tomllib.loads((package_native.ROOT_DIR / "Cargo.toml").read_text(encoding="utf-8"))
         profiles = manifest["profile"]["release"]["package"]
-        self.assertEqual(profiles["nyaterm-i18n"]["codegen-units"], 1)
-        self.assertEqual(profiles["nyaterm-i18n"]["opt-level"], 1)
         override = ("--config", "profile.release.package.nyaterm-desktop.codegen-units=1")
         for target in package_native.TARGETS:
             with (self.subTest(target=target),
                   mock.patch.object(package_native, "release_binary_path", return_value=Path(__file__)),
-                  mock.patch.object(package_native, "run") as run):
+                  mock.patch.object(package_native, "run") as run,
+                  mock.patch.dict(package_native.os.environ, {}, clear=False)):
                 package_native.build_application(target)
                 command = run.call_args.args[0]
-                self.assertEqual(override in zip(command, command[1:]), target.endswith("-windows-msvc"))
+                self.assertNotIn(override[0], command)
+
+        with (mock.patch.object(package_native, "release_binary_path", return_value=Path(__file__)),
+              mock.patch.object(package_native, "run") as run,
+              mock.patch.dict(package_native.os.environ, {"NYATERM_DESKTOP_CODEGEN_UNITS": "1"}, clear=False)):
+            package_native.build_application("x86_64-pc-windows-msvc")
+            command = run.call_args.args[0]
+            self.assertIn(override, list(zip(command, command[1:])))
 
     def test_windows_release_builds_use_one_static_crt_and_preserve_existing_flags(self) -> None:
         for target in ("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc", "x86_64-unknown-linux-gnu"):

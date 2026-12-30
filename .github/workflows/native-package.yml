@@ -66,6 +66,9 @@ jobs:
         "linux-x64":"x86_64-unknown-linux-gnu","linux-arm64":"aarch64-unknown-linux-gnu",
         "windows-x64":"x86_64-pc-windows-msvc","windows-arm64":"aarch64-pc-windows-msvc"}')[matrix.label] }}
       NYATERM_CARGO_TIMINGS: ${{ inputs.cargo_timings && '1' || '0' }}
+      # Keep memory-limited hosted Windows runners conservative while allowing
+      # local and high-memory builds to use the Cargo.toml default of four.
+      NYATERM_DESKTOP_CODEGEN_UNITS: ${{ startsWith(matrix.label, 'windows-') && '1' || '' }}
     steps:
       - name: Verify self-hosted Linux build environment
         if: inputs.self_hosted_linux && runner.os == 'Linux'

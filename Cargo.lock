@@ -8236,6 +8236,7 @@ dependencies = [
 name = "nyaterm-i18n"
 version = "2.2.1"
 dependencies = [
+ "flate2",
  "regex",
  "rust-i18n",
  "serde",

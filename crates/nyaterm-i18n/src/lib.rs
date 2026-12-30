@@ -1,7 +1,5 @@
 //! Shared NyaTerm catalogs. No UI or application state is owned here.
 
-rust_i18n::i18n!("locales", fallback = "en");
-
 mod catalog;
 mod locale;
 
