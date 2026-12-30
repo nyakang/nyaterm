@@ -739,11 +739,9 @@ fn sftp_connections_project_their_endpoint_and_keep_local_paths_device_local() {
     let projection =
         project_entities(&entities, &crate::sync_schema::FIXED_CLOUD_SYNC_SCOPE).unwrap();
     assert!(projection.complete.contains("connection"));
-    assert!(
-        projection
-            .values
-            .contains_key(&SyncFieldId::new(SyncResourceId::new("connection", "sftp-nas"), "endpoint").key())
-    );
+    assert!(projection.values.contains_key(
+        &SyncFieldId::new(SyncResourceId::new("connection", "sftp-nas"), "endpoint").key()
+    ));
 }
 
 #[test]

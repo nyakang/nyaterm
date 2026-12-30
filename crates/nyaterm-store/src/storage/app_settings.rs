@@ -608,8 +608,8 @@ impl ConnectionStore {
                 &["interaction", "disable_alternate_screen"],
                 false,
             ),
-            interaction_page_scroll_overlap_lines: nyaterm_core::models::settings::
-                normalize_page_scroll_overlap_lines(json_u32(
+            interaction_page_scroll_overlap_lines:
+                nyaterm_core::models::settings::normalize_page_scroll_overlap_lines(json_u32(
                     &value,
                     &["interaction", "page_scroll_overlap_lines"],
                     nyaterm_core::models::settings::DEFAULT_PAGE_SCROLL_OVERLAP_LINES,
