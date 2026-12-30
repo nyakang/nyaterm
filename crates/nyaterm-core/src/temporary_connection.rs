@@ -631,7 +631,7 @@ fn is_unsupported_open_ssh_option(option_text: &str) -> bool {
 }
 
 fn option_consumes_value(token: &str) -> bool {
-    matches!(token, "-A" | "-a" | "-E" | "-e" | "-Q")
+    matches!(token, "-E" | "-e" | "-Q")
 }
 
 fn parse_port_token(value: &str) -> Result<u16, TemporaryLinkError> {
@@ -730,6 +730,22 @@ mod tests {
         assert_eq!(parsed.host, "example.test");
         assert_eq!(parsed.port, 2222);
         assert_eq!(parsed.username, "admin");
+    }
+
+    #[test]
+    fn ssh_agent_forwarding_flags_take_no_value() {
+        for (input, name) in [
+            ("ssh -A root@192.0.2.1", "root@192.0.2.1:22"),
+            ("ssh -a root@192.0.2.1", "root@192.0.2.1:22"),
+            ("ssh -A -p 2222 ops@example.com", "ops@example.com:2222"),
+            ("ssh -A bastion uptime", "root@bastion:22"),
+            // These do take one.
+            ("ssh -E ssh.log root@192.0.2.1", "root@192.0.2.1:22"),
+            ("ssh -e none root@192.0.2.1", "root@192.0.2.1:22"),
+        ] {
+            let parsed = parse_temporary_ssh_link(input).map(|config| config.name);
+            assert_eq!(parsed.as_deref(), Ok(name), "{input}");
+        }
     }
 
     #[test]
