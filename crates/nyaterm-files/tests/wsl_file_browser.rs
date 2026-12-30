@@ -7,7 +7,7 @@ use nyaterm_files::file_browser::{
 };
 use nyaterm_files::remote_file::RemoteTextWriteResult;
 use nyaterm_files::sftp::{RemoteFilePath, SftpTransferControl};
-use nyaterm_files::sftp_transfer_types::SftpPathTransferOptions;
+use nyaterm_files::sftp_transfer_types::{SftpPathTransferOptions, SftpTransferOptions};
 use nyaterm_transport::local_shell::LocalShellPathStyle;
 use std::process::Command;
 
@@ -93,20 +93,83 @@ fn wsl_unc_browser_operates_on_case_distinct_guest_directories() {
             .is_err()
     );
 
+    let host = tempfile::tempdir().unwrap();
+    for existing in [false, true] {
+        let target = host.path().join(if existing { "existing" } else { "new" });
+        if existing {
+            std::fs::create_dir(&target).unwrap();
+            std::fs::write(target.join("keep.txt"), b"untouched").unwrap();
+        }
+        let error = service
+            .download_remote_path_with_progress_and_path_options(
+                &root_path,
+                target.clone(),
+                SftpTransferControl::new(),
+                SftpPathTransferOptions::default(),
+                |_| {},
+            )
+            .unwrap_err();
+        assert!(matches!(
+            error.downcast_ref(),
+            Some(nyaterm_files::file_browser::FileTransferEntryError::InvalidDestination)
+        ));
+        if existing {
+            assert_eq!(
+                std::fs::read(target.join("keep.txt")).unwrap(),
+                b"untouched"
+            );
+            assert_eq!(std::fs::read_dir(target).unwrap().count(), 1);
+        } else {
+            assert!(!target.exists());
+        }
+    }
+    // A WSL destination can represent both names and must not apply NTFS folding.
+    let guest_copy = tempfile::Builder::new()
+        .prefix("nyaterm-wsl-copy-")
+        .tempdir_in(mapped("/var/tmp"))
+        .unwrap();
+    let copied = guest_copy.path().join("copied");
+    service
+        .upload_remote_path_with_progress_and_path_options(
+            root.path().to_path_buf(),
+            &RemoteFilePath::new(copied.to_str().unwrap()),
+            SftpTransferControl::new(),
+            SftpPathTransferOptions::default(),
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(
+        std::fs::read(copied.join("Project/marker.txt")).unwrap(),
+        b"UPPER"
+    );
+    assert_eq!(
+        std::fs::read(copied.join("project/marker.txt")).unwrap(),
+        b"lower"
+    );
+    guest_copy.close().unwrap();
+
     let new_dir = service.child_path(&lower, "新建 notes").unwrap();
     service.create_dir_remote_path(&new_dir, None).unwrap();
     assert!(service.list_dir_path(&new_dir).unwrap().is_empty());
-    let host = tempfile::tempdir().unwrap();
     let source = host.path().join("source");
     std::fs::create_dir(&source).unwrap();
     std::fs::write(source.join("data.bin"), [0_u8, 1, 255]).unwrap();
+    let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    std::fs::File::options()
+        .write(true)
+        .open(source.join("data.bin"))
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    let options = SftpPathTransferOptions::default()
+        .with_transfer_options(SftpTransferOptions::default().with_preserve_timestamps(true));
     let guest = service.child_path(&new_dir, "uploaded").unwrap();
     let upload = service
         .upload_remote_path_with_progress_and_path_options(
             source,
             &guest,
             SftpTransferControl::new(),
-            SftpPathTransferOptions::default(),
+            options.clone(),
             |_| {},
         )
         .unwrap();
@@ -115,13 +178,20 @@ fn wsl_unc_browser_operates_on_case_distinct_guest_directories() {
         std::fs::read(std::path::Path::new(&guest.display_path).join("data.bin")).unwrap(),
         [0, 1, 255]
     );
+    assert_eq!(
+        std::fs::metadata(std::path::Path::new(&guest.display_path).join("data.bin"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        modified
+    );
     let downloaded = host.path().join("downloaded");
     let download = service
         .download_remote_path_with_progress_and_path_options(
             &guest,
             downloaded.clone(),
             SftpTransferControl::new(),
-            SftpPathTransferOptions::default(),
+            options,
             |_| {},
         )
         .unwrap();
@@ -129,6 +199,13 @@ fn wsl_unc_browser_operates_on_case_distinct_guest_directories() {
     assert_eq!(
         std::fs::read(downloaded.join("data.bin")).unwrap(),
         [0, 1, 255]
+    );
+    assert_eq!(
+        std::fs::metadata(downloaded.join("data.bin"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        modified
     );
     assert!(file_browser_path_eq(
         backend,
