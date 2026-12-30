@@ -3,11 +3,11 @@ use std::{rc::Rc, sync::Arc};
 
 use gpui::{Context, IntoElement, MouseButton, Pixels, Window, div, prelude::*, px, rgb};
 use nyaterm_core::models::notes::editor_preferences::NotesEditorPreferenceChange;
+use nyaterm_i18n::t;
 use nyaterm_notes_gpui::editor::{EditorPane, NoteBodyLayout, NoteViewMode};
 use nyaterm_notes_gpui::outline::{OutlineAction, OutlineHandler};
 use nyaterm_ui::markdown::navigation::{NyaMarkdownLayout, NyaMarkdownLayoutHandler};
 use nyaterm_ui::{NyaPopover, NyaPopoverAlign, NyaPopoverPlacement, ThemePalette};
-use rust_i18n::t;
 
 use super::NoteEditor;
 use super::navigation::{NoteSurface, ScrollBlock, effective_split_fraction, map_scroll};

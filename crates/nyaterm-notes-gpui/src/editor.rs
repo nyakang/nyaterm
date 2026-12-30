@@ -1,4 +1,5 @@
 use gpui::{App, Entity, IntoElement, SharedString, Window, div, prelude::*, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_ui::icons::mono_icon;
 use nyaterm_ui::markdown::{NyaMarkdown, NyaMarkdownImagePolicy};
 use nyaterm_ui::sizing::UiMetrics;
@@ -7,7 +8,6 @@ use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDocumentEditor, NyaDocumentEditorState, NyaDropdownMenu,
     NyaIconButton, NyaMenuItem, NyaScrollable as _, NyaTabItem, NyaTabs, NyaTooltip, ThemePalette,
 };
-use rust_i18n::t;
 use std::rc::Rc;
 
 pub use crate::formatting::{

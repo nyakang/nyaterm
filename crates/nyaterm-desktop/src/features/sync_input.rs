@@ -203,7 +203,7 @@ impl SyncInputFeatureState {
         let index = self.groups.len();
         let group = SyncInputGroup {
             id: format!("sync-group-{}", uuid()),
-            name: rust_i18n::t!("syncGroup.defaultGroupName", index = index + 1).to_string(),
+            name: nyaterm_i18n::t!("syncGroup.defaultGroupName", index = index + 1).to_string(),
             color: self.next_group_color(),
             session_ids: Vec::new(),
             paused_session_ids: Vec::new(),
@@ -696,12 +696,13 @@ impl NyaTermApp {
         let Some(group) = self.sync_input.pending_delete_group() else {
             return;
         };
-        let message = rust_i18n::t!("syncGroup.deleteGroupConfirm", name = &group.name).to_string();
+        let message =
+            nyaterm_i18n::t!("syncGroup.deleteGroupConfirm", name = &group.name).to_string();
         self.open_confirm_dialog_with_cancel(
             (
-                rust_i18n::t!("syncGroup.deleteGroup").to_string(),
+                nyaterm_i18n::t!("syncGroup.deleteGroup").to_string(),
                 message,
-                rust_i18n::t!("syncGroup.deleteGroup").to_string(),
+                nyaterm_i18n::t!("syncGroup.deleteGroup").to_string(),
                 true,
                 |app, _, cx| {
                     app.confirm_delete_sync_group(cx);
@@ -1006,12 +1007,12 @@ impl NyaTermApp {
             return;
         }
         let receive_state = if receive {
-            rust_i18n::t!("syncTab.enabled")
+            nyaterm_i18n::t!("syncTab.enabled")
         } else {
-            rust_i18n::t!("syncTab.disabled")
+            nyaterm_i18n::t!("syncTab.disabled")
         };
         self.shell
-            .set_status(rust_i18n::t!("syncTab.receive", state = receive_state).to_string());
+            .set_status(nyaterm_i18n::t!("syncTab.receive", state = receive_state).to_string());
         self.align_command_suggestion_sync_revision(cx);
         cx.notify();
     }

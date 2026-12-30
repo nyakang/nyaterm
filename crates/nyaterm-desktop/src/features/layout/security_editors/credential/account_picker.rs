@@ -1,10 +1,10 @@
 use gpui::{Context, KeyDownEvent, div, prelude::*, px, rgb};
 use nyaterm_core::models::credentials::CredentialAuthSource;
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaCheckbox, NyaInput, NyaPopover, NyaPopoverAlign, NyaPopoverPlacement,
     NyaScrollable,
 };
-use rust_i18n::t;
 
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use crate::models::SecurityCredentialEditorState;

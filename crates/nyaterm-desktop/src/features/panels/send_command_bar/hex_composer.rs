@@ -1,8 +1,8 @@
 use super::state::{SendCommandBarViewState, SendCommandDensity};
 use crate::features::NyaTermApp;
 use gpui::IntoElement;
+use nyaterm_i18n::t;
 use nyaterm_ui::hex_editor::NyaHexEditor;
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(super) fn send_command_hex_composer(

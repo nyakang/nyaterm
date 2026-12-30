@@ -1,5 +1,5 @@
+use nyaterm_i18n::t;
 use nyaterm_ui::notification::{NyaNotificationKind, NyaNotificationWindowExt as _};
-use rust_i18n::t;
 
 use gpui::{
     ClickEvent, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
@@ -599,6 +599,7 @@ impl NyaTermApp {
                 self.shell.restore_terminal_window_tree(Some(root));
                 self.select_session(dragged_session_id, cx);
                 self.persist_open_tabs();
+                self.defer_ai_panel_snapshot_flush(cx);
             }
             self.clear_session_tab_drag(cx);
             return;
@@ -637,6 +638,7 @@ impl NyaTermApp {
         } else if self.terminal_windows_is_multi_leaf() {
             self.persist_terminal_window_layout();
         }
+        self.defer_ai_panel_snapshot_flush(cx);
         cx.notify();
     }
 
@@ -681,6 +683,7 @@ impl NyaTermApp {
         } else if self.terminal_windows_is_multi_leaf() {
             self.persist_terminal_window_layout();
         }
+        self.defer_ai_panel_snapshot_flush(cx);
         cx.notify();
     }
 

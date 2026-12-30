@@ -15,7 +15,6 @@ use crate::models::GithubGistAuthState;
 use crate::models::KeywordHighlightEditorField;
 use crate::models::SettingsTab;
 use crate::models::SnapshotPasswordPromptState;
-use crate::theme::ThemePalette;
 use gpui::Context;
 use gpui::Entity;
 use gpui::SharedString;
@@ -33,38 +32,9 @@ use std::sync::Arc;
 
 use super::SettingsPanel;
 
-/// Background colours are resolved by the app because the panel is cached: it
-/// only repaints when a new snapshot arrives, so wallpaper, window material, and
-/// content opacity must travel inside the snapshot to reach it.
-#[derive(Clone, Copy, PartialEq)]
-pub(in crate::features) struct SettingsChrome {
-    pub metrics: nyaterm_ui::sizing::UiMetrics,
-    pub palette: ThemePalette,
-    /// The page's single tinted layer, honouring content opacity.
-    pub surface: gpui::Rgba,
-    pub transparent_bg: gpui::Rgba,
-    pub transparent_surface: gpui::Rgba,
-    pub transparent_section_header: gpui::Rgba,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::features) enum SettingsSectionPresentation {
-    General,
-    Appearance,
-    Interaction,
-    Keybindings,
-    TerminalGeneral,
-    RemoteMonitoring,
-    Search,
-    Translation,
-    AiGeneral,
-    AiModels,
-    AiRules,
-    AiAgents,
-    Transfer,
-    Security,
-    SyncBackup,
-}
+pub(in crate::features) use nyaterm_settings_gpui::{
+    MasterPasswordPresentation, SettingsChrome, SettingsSectionPresentation,
+};
 
 #[derive(Clone)]
 pub(in crate::features) struct SettingsSnapshot {
@@ -215,12 +185,6 @@ impl SettingsPresentation {
             data_directory_sync_client: None,
         }
     }
-}
-
-#[derive(Clone, Default, PartialEq, Eq)]
-pub(in crate::features) struct MasterPasswordPresentation {
-    pub enabled: bool,
-    pub draft: nyaterm_core::SecretString,
 }
 
 impl SettingsPresentation {

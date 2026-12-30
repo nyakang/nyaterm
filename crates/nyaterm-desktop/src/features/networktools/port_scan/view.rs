@@ -16,6 +16,7 @@ use nyaterm_core::models::port_scan::{
     MAX_CONCURRENCY, MAX_CONNECT_TIMEOUT_MS, MIN_CONCURRENCY, MIN_CONNECT_TIMEOUT_MS,
     PortScanGroupError, PortScanGroupKind, PortSpecError, parse_port_spec,
 };
+use nyaterm_i18n::t;
 use nyaterm_transport::port_scan::SCAN_DEADLINE;
 use nyaterm_ui::child_window::shell::ChildWindowSpec;
 use nyaterm_ui::{
@@ -23,7 +24,6 @@ use nyaterm_ui::{
     NyaNumberInputOptions, NyaNumberInputState, NyaScrollable, NyaSelect, NyaSelectEvent,
     NyaSelectState, NyaSwitch, NyaUniformListScrollbar, activate_child_window, nya_root,
 };
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::networktools::common::worst_case_ms;

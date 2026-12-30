@@ -534,32 +534,198 @@ fn note_picker_tab_attaches_highlighted_note_and_closed_picker_allows_caret_move
     });
 }
 
-#[test]
-fn session_picker_enter_selects_the_session_highlighted_by_down() {
+fn register_picker_session(app: &mut NyaTermApp, id: &str, name: &str, disconnected: bool) {
     use crate::models::{SessionLaunchConfig, SessionRuntimeMetadata};
 
+    app.session.register_session_metadata(
+        id,
+        SessionRuntimeMetadata {
+            temporary_encoding: None,
+            confirmed_ssh_runtime_mode: None,
+            pending_ssh_startup_command: None,
+            ssh_config: None,
+            ssh_multiplex_key: None,
+            source_connection_id: None,
+            ai_execution_profile: nyaterm_core::AiExecutionProfile::Posix,
+            launch_config: SessionLaunchConfig::Local(Default::default()),
+            disconnected,
+        },
+    );
+    app.session.set_custom_name(id.into(), name.into());
+}
+
+#[test]
+fn session_picker_uses_tab_positions_for_duplicate_names() {
+    use crate::models::{TerminalWindowNode, WorkspaceTabId};
+
+    let root = TestConfigDir::new("nyaterm-session-picker-tabs");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
+    app.update(vcx, |app, _| {
+        register_picker_session(app, "first", "same SSH", false);
+        register_picker_session(app, "second", "same SSH", false);
+        register_picker_session(app, "other", "other", false);
+        register_picker_session(app, "closed", "closed", true);
+        let tabs = vec![
+            "closed".into(),
+            WorkspaceTabId::Settings.layout_key(),
+            "second".into(),
+            "other".into(),
+            "first".into(),
+        ];
+        app.shell
+            .restore_terminal_window_tree(Some(TerminalWindowNode::leaf(tabs, None)));
+        let strip = app.session_strip_tabs(&app.shell.first_terminal_group());
+        assert_eq!(strip[2].id.layout_key(), "second");
+        assert_eq!(strip[4].id.layout_key(), "first");
+    });
+    focus_prompt(&app, vcx, "check @");
+    app.read_with(vcx, |app, cx| {
+        let candidates = &app.ai_panel.read(cx).snapshot().unwrap().mention_candidates;
+        assert_eq!(candidates.len(), 3);
+        assert_eq!(candidates[0].session_id, "first");
+        assert_eq!(candidates[0].label, "5. same SSH");
+        assert_eq!(candidates[1].session_id, "second");
+        assert_eq!(candidates[1].label, "3. same SSH");
+        assert_eq!(candidates[2].label, "other");
+    });
+    focus_prompt(&app, vcx, "check @first");
+    app.read_with(vcx, |app, cx| {
+        let candidates = &app.ai_panel.read(cx).snapshot().unwrap().mention_candidates;
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].label, "5. same SSH");
+    });
+    vcx.simulate_keystrokes("enter");
+    compact_draw(&app, vcx);
+    app.read_with(vcx, |app, cx| {
+        let ids = app.ai.chat_target_session_ids();
+        assert_eq!(ids, &["first"]);
+        let snapshot = app.ai_panel.read(cx).snapshot().unwrap();
+        assert_eq!(snapshot.target_sessions[0].label, "5. same SSH");
+        let targets = app.ai_terminal_targets_for_sessions(ids);
+        assert_eq!(targets[0].label, "5. same SSH");
+    });
+}
+
+#[test]
+fn session_labels_refresh_after_reordering_a_non_session_tab() {
+    use crate::models::{TerminalWindowNode, WorkspaceTabId};
+
+    for tab in [
+        WorkspaceTabId::Note("note".into()),
+        WorkspaceTabId::Browser("browser".into()),
+    ] {
+        let root = TestConfigDir::new("nyaterm-session-picker-reorder");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let (app, ref mut vcx) = compact_host(&mut cx, root.path());
+        let key = tab.layout_key();
+        app.update(vcx, |app, cx| {
+            register_picker_session(app, "first", "same SSH", false);
+            register_picker_session(app, "second", "same SSH", false);
+            app.shell
+                .restore_terminal_window_tree(Some(TerminalWindowNode::leaf(
+                    vec!["first".into(), "second".into(), key.clone()],
+                    Some("first".into()),
+                )));
+            app.select_session("first".into(), cx);
+        });
+        focus_prompt(&app, vcx, "check @first");
+        vcx.simulate_keystrokes("enter");
+        focus_prompt(&app, vcx, "check @");
+        app.read_with(vcx, |app, cx| {
+            let snapshot = app.ai_panel.read(cx).snapshot().unwrap();
+            assert_eq!(snapshot.target_sessions[0].label, "1. same SSH");
+            assert_eq!(snapshot.mention_candidates[1].label, "2. same SSH");
+        });
+
+        app.update(vcx, |app, cx| {
+            let group = app.shell.first_terminal_group();
+            app.commit_session_strip_order(
+                &group,
+                &[key.clone(), "first".into(), "second".into()],
+                &key,
+                cx,
+            );
+        });
+        compact_draw(&app, vcx);
+        app.read_with(vcx, |app, cx| {
+            assert_eq!(app.session.active_id(), Some("first"));
+            assert_eq!(app.ai.chat_target_session_ids(), &["first"]);
+            let snapshot = app.ai_panel.read(cx).snapshot().unwrap();
+            assert_eq!(snapshot.target_sessions[0].label, "2. same SSH");
+            assert_eq!(snapshot.mention_candidates[0].label, "2. same SSH");
+            assert_eq!(snapshot.mention_candidates[1].label, "3. same SSH");
+            let targets = app.ai_terminal_targets_for_sessions(app.ai.chat_target_session_ids());
+            assert_eq!(targets[0].label, snapshot.target_sessions[0].label);
+        });
+    }
+}
+
+#[test]
+fn session_labels_refresh_after_tiling_without_switching_sessions() {
+    use crate::models::SmartSplitMode;
+
+    let root = TestConfigDir::new("nyaterm-session-picker-tile");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = compact_host(&mut cx, root.path());
+    app.update(vcx, |app, cx| {
+        register_picker_session(app, "first", "same SSH", false);
+        register_picker_session(app, "second", "same SSH", false);
+        app.select_session("first".into(), cx);
+    });
+    focus_prompt(&app, vcx, "check @first");
+    vcx.simulate_keystrokes("enter");
+    focus_prompt(&app, vcx, "check @");
+    app.update(vcx, |app, cx| {
+        app.apply_smart_split(SmartSplitMode::Vertical, cx)
+    });
+    compact_draw(&app, vcx);
+    app.read_with(vcx, |app, cx| {
+        assert_eq!(app.session.active_id(), Some("first"));
+        let snapshot = app.ai_panel.read(cx).snapshot().unwrap();
+        assert_eq!(snapshot.target_sessions[0].label, "1. same SSH (first)");
+        assert_eq!(snapshot.mention_candidates[0].label, "1. same SSH (first)");
+        assert_eq!(snapshot.mention_candidates[1].label, "1. same SSH (second)");
+    });
+}
+
+#[test]
+fn session_picker_distinguishes_same_numbered_tabs_in_split_groups() {
+    use crate::models::SmartSplitMode;
+
+    let root = TestConfigDir::new("nyaterm-session-picker-split");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = compact_app(&mut cx, root.path());
+    app.update(&mut cx, |app, _| {
+        register_picker_session(app, "left", "same SSH", false);
+        register_picker_session(app, "right", "same SSH", false);
+        app.shell
+            .apply_smart_split(
+                &["left".into(), "right".into()],
+                SmartSplitMode::Vertical,
+                None,
+            )
+            .unwrap();
+        let labels = app.ai_session_display_labels();
+        assert!(labels["left"].starts_with("1. same SSH"));
+        assert!(labels["right"].starts_with("1. same SSH"));
+        assert_ne!(labels["left"], labels["right"]);
+    });
+}
+
+#[test]
+fn session_picker_enter_selects_the_session_highlighted_by_down() {
     let root = TestConfigDir::new("nyaterm-session-picker-keys");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let (app, ref mut vcx) = compact_host(&mut cx, root.path());
     app.update(vcx, |app, _| {
         for id in ["first", "second"] {
-            app.session.register_session_metadata(
-                id,
-                SessionRuntimeMetadata {
-                    temporary_encoding: None,
-                    confirmed_ssh_runtime_mode: None,
-                    pending_ssh_startup_command: None,
-                    ssh_config: None,
-                    ssh_multiplex_key: None,
-                    source_connection_id: None,
-                    ai_execution_profile: nyaterm_core::AiExecutionProfile::Posix,
-                    launch_config: SessionLaunchConfig::Local(Default::default()),
-                    disconnected: false,
-                },
-            );
-            app.session
-                .set_custom_name(id.to_string(), "same SSH".into());
+            register_picker_session(app, id, "same SSH", false);
         }
     });
     focus_prompt(&app, vcx, "check @");

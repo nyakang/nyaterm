@@ -5,11 +5,11 @@ use gpui::{
     prelude::*, px, rgb, rgba,
 };
 use nyaterm_core::{AgentCommandExecutionMode, AiAgentKind, AiMode};
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaInputShell, NyaMenuAnchor, NyaMenuItem,
     NyaScrollable, NyaSearchInput,
 };
-use rust_i18n::t;
 
 use super::components::{ai_send_button, execution_mode_label};
 use super::layout::COMPOSER_HEIGHT_MAX;

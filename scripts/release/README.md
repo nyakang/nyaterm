@@ -53,10 +53,13 @@ optimization (`opt-level = "s"`), `codegen-units = 16`, and symbol stripping
 for the application and MCP on all desktop platforms. Latency- and
 throughput-sensitive crates (terminal, GPUI, rendering, SSH/SFTP, files, PTY,
 and ZMODEM) explicitly pin `opt-level = 3` and `codegen-units = 1`.
-The monolithic `nyaterm-desktop` crate caps `codegen-units = 4` so 14--16 GiB
-GitHub-hosted runners saturate their CPUs without swap thrashing.
-The `nyaterm-i18n` optimization-level override remains in place for the known
-macOS x64 compiler issue. Linux Focal builds inherit the same release profile,
+The default for `nyaterm-desktop` is four codegen units. Windows packaging
+uses Cargo's `--config` to reduce this to one. The Windows ARM64 packaging
+step also limits Cargo to two parallel jobs. Windows jobs log CPU use,
+available memory, committed memory and paging activity once per minute.
+The generated `nyaterm-i18n` catalog uses one codegen unit and keeps
+`opt-level = 1` for the known macOS x64 compiler issue.
+Linux Focal builds inherit the same release profile,
 use `lld` inside the Ubuntu 20.04 container, and mount an isolated persistent
 cache directory on self-hosted runners (or restore Cargo/OpenGL caches on hosted
 runners). Development builds and separately released native components are

@@ -12,10 +12,10 @@ use nyaterm_core::AiSettings;
 use nyaterm_core::ai::external_agents::{
     AGENT_PRESETS, ExternalAgentProfile, profile_id, profiles,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaMenuItem, NyaSelectOption, NyaSwitch,
 };
-use rust_i18n::t;
 
 impl SettingsPanel {
     pub(super) fn ai_agent_profiles_content(

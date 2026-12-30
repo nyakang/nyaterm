@@ -1,9 +1,9 @@
 use gpui::{AnyElement, Context, IntoElement, SharedString, Window, div, prelude::*, px, rgb};
 use nyaterm_automation_runtime::syntax::{BindingKind, DiagnosticSeverity};
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaDocumentEditor, NyaScrollable, NyaSelectOption,
 };
-use rust_i18n::t;
 
 use super::ui_state::{ScriptRunPrompt, ScriptSource};
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};

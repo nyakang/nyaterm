@@ -16,7 +16,7 @@ impl NyaTermApp {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(rust_i18n::t!("macro.import").into_owned().into()),
+            prompt: Some(nyaterm_i18n::t!("macro.import").into_owned().into()),
         });
         let store = self.store_blocking_client();
         let scheduler = self.blocking_jobs.clone();
@@ -56,7 +56,7 @@ impl NyaTermApp {
                     Ok(None) => {}
                     Err(error) => {
                         this.commands.macros.status =
-                            rust_i18n::t!(error.message_key()).into_owned()
+                            nyaterm_i18n::t!(error.message_key()).into_owned()
                     }
                 }
                 cx.notify();
@@ -103,12 +103,13 @@ impl NyaTermApp {
                 this.commands.macros.busy = false;
                 match result {
                     Ok(true) => {
-                        this.commands.macros.status = rust_i18n::t!("macro.exported").into_owned()
+                        this.commands.macros.status =
+                            nyaterm_i18n::t!("macro.exported").into_owned()
                     }
                     Ok(false) => {}
                     Err(error) => {
                         this.commands.macros.status =
-                            rust_i18n::t!(error.message_key()).into_owned()
+                            nyaterm_i18n::t!(error.message_key()).into_owned()
                     }
                 }
                 cx.notify();

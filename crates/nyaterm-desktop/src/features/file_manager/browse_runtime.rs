@@ -5,7 +5,7 @@ use crate::features::transfers::directory_browser::DirectoryKey;
 use gpui::{Context, Entity};
 use nyaterm_files::file_browser::FileBrowserService;
 use nyaterm_files::sftp::RemoteFilePath;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 pub(super) struct PaneBrowseRequest {
     pub pane: PaneId,

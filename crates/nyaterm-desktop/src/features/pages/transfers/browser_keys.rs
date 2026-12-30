@@ -60,11 +60,7 @@ impl NyaTermApp {
 
     fn transfer_browser_file_shortcuts_available(&self) -> bool {
         let browser = self.transfer.browser_view();
-        self.session
-            .active_file_browser_backend()
-            .is_some_and(|backend| {
-                backend != nyaterm_files::file_browser::FileBrowserBackendKind::Local
-            })
+        self.browser_supports_ordinary_transfer()
             && !browser.path_editing
             && !browser.search_expanded
             && !self.transfer.rename_dialog_is_open()

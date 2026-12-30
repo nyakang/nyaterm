@@ -3,13 +3,13 @@ use std::collections::HashSet;
 use gpui::{
     Bounds, Context, IntoElement, ParentElement as _, Pixels, Styled as _, canvas, div, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_remote_desktop::activex::{
     NativeRdpConnectionEvent, NativeRdpDisconnectInfo, NativeRdpRect, NativeRdpSessionDetails,
 };
 use nyaterm_remote_desktop::{RdpError, RdpErrorKind, RemoteDesktopViewState};
 use nyaterm_windows_rdp::NativeRdpControl;
 use raw_window_handle::RawWindowHandle;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 
@@ -70,7 +70,7 @@ impl NyaTermApp {
                     .items_center()
                     .justify_center()
                     .text_color(rgb(0x999999))
-                    .child(rust_i18n::t!("remoteDesktop.connecting").to_string()),
+                    .child(nyaterm_i18n::t!("remoteDesktop.connecting").to_string()),
             ));
         }
         view.into_any_element()
@@ -531,7 +531,7 @@ mod tests {
         };
         assert_eq!(
             native_disconnect_message(&info),
-            rust_i18n::t!("remoteDesktop.nativeTakenOver").to_string()
+            nyaterm_i18n::t!("remoteDesktop.nativeTakenOver").to_string()
         );
     }
 
@@ -545,7 +545,7 @@ mod tests {
             };
             assert_eq!(
                 native_disconnect_message(&info),
-                rust_i18n::t!("remoteDesktop.nativeLoggedOff")
+                nyaterm_i18n::t!("remoteDesktop.nativeLoggedOff")
             );
             assert!(!super::retryable_native_error_kind(
                 super::native_disconnect_error_kind(&info)
@@ -561,28 +561,28 @@ mod tests {
                     extended_reason: Some(3),
                     ..Default::default()
                 },
-                rust_i18n::t!("remoteDesktop.nativeTimedOut").to_string(),
+                nyaterm_i18n::t!("remoteDesktop.nativeTimedOut").to_string(),
             ),
             (
                 NativeRdpDisconnectInfo {
                     extended_reason: Some(4),
                     ..Default::default()
                 },
-                rust_i18n::t!("remoteDesktop.nativeTimedOut").to_string(),
+                nyaterm_i18n::t!("remoteDesktop.nativeTimedOut").to_string(),
             ),
             (
                 NativeRdpDisconnectInfo {
                     extended_reason: Some(8),
                     ..Default::default()
                 },
-                rust_i18n::t!("remoteDesktop.nativeDenied").to_string(),
+                nyaterm_i18n::t!("remoteDesktop.nativeDenied").to_string(),
             ),
             (
                 NativeRdpDisconnectInfo {
                     basic_reason: Some(3),
                     ..Default::default()
                 },
-                rust_i18n::t!("remoteDesktop.nativeTakenOverByServer").to_string(),
+                nyaterm_i18n::t!("remoteDesktop.nativeTakenOverByServer").to_string(),
             ),
             (
                 NativeRdpDisconnectInfo {
@@ -590,28 +590,28 @@ mod tests {
                     extended_reason: Some(0),
                     ..Default::default()
                 },
-                rust_i18n::t!("remoteDesktop.nativeEndedByRemoteUser").to_string(),
+                nyaterm_i18n::t!("remoteDesktop.nativeEndedByRemoteUser").to_string(),
             ),
             (
                 NativeRdpDisconnectInfo {
                     basic_reason: Some(0),
                     ..Default::default()
                 },
-                rust_i18n::t!("remoteDesktop.nativeEndedUnexpectedly").to_string(),
+                nyaterm_i18n::t!("remoteDesktop.nativeEndedUnexpectedly").to_string(),
             ),
             (
                 NativeRdpDisconnectInfo {
                     basic_reason: Some(99),
                     ..Default::default()
                 },
-                rust_i18n::t!("remoteDesktop.nativeDisconnectedReason", code = 99).to_string(),
+                nyaterm_i18n::t!("remoteDesktop.nativeDisconnectedReason", code = 99).to_string(),
             ),
             (
                 NativeRdpDisconnectInfo {
                     extended_reason: Some(99),
                     ..Default::default()
                 },
-                rust_i18n::t!("remoteDesktop.nativeEndedReason", code = 99).to_string(),
+                nyaterm_i18n::t!("remoteDesktop.nativeEndedReason", code = 99).to_string(),
             ),
         ] {
             assert_eq!(native_disconnect_message(&info), expected, "{info:?}");

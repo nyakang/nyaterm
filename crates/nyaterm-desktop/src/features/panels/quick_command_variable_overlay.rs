@@ -1,19 +1,12 @@
-use rust_i18n::t;
-
-use gpui::{
-    Context, FontWeight, IntoElement, KeyDownEvent, SharedString, Window, div, prelude::*, px, rgb,
-    rgba,
-};
-use nyaterm_ui::{NyaScrollable, NyaSelectOption};
+use gpui::{Context, IntoElement, KeyDownEvent, SharedString, Window, div, prelude::*, rgb};
+use nyaterm_ui::NyaSelectOption;
 
 use crate::features::commands::state::quick_command_variable_input_id;
-use crate::features::view_widgets::dialog_action_button;
 use crate::features::{
     NyaTermApp,
     text_inputs::{TextInputSetup, ordinary_input_box},
 };
 use crate::models::QuickCommandVariablePromptState;
-use crate::widgets::small_button;
 
 /// The first parameter that renders a text box. Option-backed parameters are
 /// selects, so they are skipped; display order is the iterated order.
@@ -97,144 +90,36 @@ impl NyaTermApp {
             );
         }
 
-        div()
-            .id(SharedString::from("quick-command-variable-overlay"))
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .bg(rgba(0x00000080))
-            .flex()
-            .items_center()
-            .justify_center()
-            .track_focus(self.commands.quick_variable_focus())
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+        use nyaterm_commands_gpui::dialogs::{VariableDialogProps, variable_dialog};
+        variable_dialog(
+            VariableDialogProps {
+                palette,
+                focus: self.commands.quick_variable_focus().clone(),
+                viewport: self.shell.viewport_size(),
+                surface: self.shell_surface_color(palette.bg),
+                execute: prompt.execute,
+                rows: rows.into_any_element(),
+                preview,
+            },
+            cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.handle_quick_command_variable_key_down(event, cx) {
                     this.focus_terminal_input(window, cx);
                     cx.stop_propagation();
                 }
-            }))
-            .child(
-                div()
-                    .id("quick-command-variable-backdrop")
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        window.focus(this.commands.quick_variable_focus(), cx);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                div()
-                    .id(SharedString::from("quick-command-variable-dialog"))
-                    // Occlude the backdrop so its click handler cannot steal focus
-                    // from a variable field the pointer just landed on. GPUI reports
-                    // every hitbox under the pointer as hovered, even when another
-                    // element is painted on top.
-                    .occlude()
-                    .w(px((self.shell.viewport_size().0 - 32.).clamp(280., 400.)))
-                    .max_w_full()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(palette.border))
-                    .bg(self.shell_surface_color(palette.bg))
-                    .shadow_lg()
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .px_5()
-                            .py_3()
-                            .border_b_1()
-                            .border_color(rgb(palette.border))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette.text))
-                                    .child(t!("quickCommands.fillVariables")),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("quick-command-variable-body")
-                            .p_5()
-                            .max_h(px((self.shell.viewport_size().1 * 0.6).clamp(180., 420.)))
-                            .overflow_y_scrollbar()
-                            .child(rows)
-                            .child(
-                                div()
-                                    .mt_4()
-                                    .rounded_sm()
-                                    .bg(rgb(palette.input))
-                                    .p_2()
-                                    .child(
-                                        div()
-                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                            .text_color(rgb(palette.text_muted))
-                                            .child(t!("quickCommands.preview")),
-                                    )
-                                    .child(
-                                        // The resolved command in full: this is the last
-                                        // look before it runs, so nothing is cut off.
-                                        div()
-                                            .mt_1()
-                                            .font_family(
-                                                crate::features::shell::gpui_code_font_family(),
-                                            )
-                                            .text_xs()
-                                            .line_height(gpui::rems(1.125))
-                                            .text_color(rgb(palette.text_muted))
-                                            .child(if preview.trim().is_empty() {
-                                                t!("quickCommands.emptyCommand").to_string()
-                                            } else {
-                                                preview
-                                            }),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .px_5()
-                            .py_3()
-                            .border_t_1()
-                            .border_color(rgb(palette.border))
-                            .flex()
-                            .items_center()
-                            .justify_end()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .debug_selector(|| "quick-command-variable-cancel".into())
-                                    .child(small_button(
-                                        palette,
-                                        "quick-command-variable-cancel",
-                                        t!("common.cancel"),
-                                        cx.listener(|this, _, window, cx| {
-                                            this.cancel_quick_command_variable_prompt(cx);
-                                            this.focus_terminal_input(window, cx);
-                                        }),
-                                    )),
-                            )
-                            .child(dialog_action_button(
-                                palette,
-                                "quick-command-variable-submit",
-                                if prompt.execute {
-                                    t!("quickCommands.run")
-                                } else {
-                                    t!("quickCommands.appendOnly")
-                                },
-                                false,
-                                cx.listener(|this, _, window, cx| {
-                                    this.submit_quick_command_variable_prompt(cx);
-                                    this.focus_terminal_input(window, cx);
-                                }),
-                            )),
-                    ),
-            )
+            }),
+            cx.listener(|this, _, window, cx| {
+                window.focus(this.commands.quick_variable_focus(), cx);
+                cx.notify();
+            }),
+            cx.listener(|this, _, window, cx| {
+                this.cancel_quick_command_variable_prompt(cx);
+                this.focus_terminal_input(window, cx);
+            }),
+            cx.listener(|this, _, window, cx| {
+                this.submit_quick_command_variable_prompt(cx);
+                this.focus_terminal_input(window, cx);
+            }),
+        )
     }
 
     /// Schedule the first-field focus once the overlay has mounted.

@@ -18,7 +18,7 @@ impl NyaTermApp {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(rust_i18n::t!("spice.openFile").into()),
+            prompt: Some(nyaterm_i18n::t!("spice.openFile").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picker.await {
@@ -31,7 +31,7 @@ impl NyaTermApp {
                                 });
                         if !accepted {
                             this.shell
-                                .set_status(rust_i18n::t!("externalOpen.queueFull").to_string());
+                                .set_status(nyaterm_i18n::t!("externalOpen.queueFull").to_string());
                         }
                         this.ensure_external_activation_clock(cx);
                     }
@@ -68,7 +68,7 @@ impl NyaTermApp {
                     }
                     None => this
                         .shell
-                        .set_status(rust_i18n::t!("spice.fileInvalid").to_string()),
+                        .set_status(nyaterm_i18n::t!("spice.fileInvalid").to_string()),
                 }
                 this.ensure_external_activation_clock(cx);
                 cx.notify();
@@ -80,9 +80,9 @@ impl NyaTermApp {
     pub(super) fn open_spice_import_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_form_dialog(
             (
-                rust_i18n::t!("spice.openFile").to_string(),
+                nyaterm_i18n::t!("spice.openFile").to_string(),
                 560.,
-                rust_i18n::t!("savedConnections.connect").to_string(),
+                nyaterm_i18n::t!("savedConnections.connect").to_string(),
                 |app: &mut Self, _, cx| {
                     let Some(ExternalDialog::Spice {
                         imported,
@@ -99,11 +99,11 @@ impl NyaTermApp {
                         .flex_col()
                         .gap_3()
                         .max_h(gpui::px(400.))
-                        .child(rust_i18n::t!("spice.temporaryNotice").to_string())
+                        .child(nyaterm_i18n::t!("spice.temporaryNotice").to_string())
                         .child(if document.settings.security.require_tls {
-                            rust_i18n::t!("spice.tlsNotice").to_string()
+                            nyaterm_i18n::t!("spice.tlsNotice").to_string()
                         } else {
-                            rust_i18n::t!("spice.plaintextNotice").to_string()
+                            nyaterm_i18n::t!("spice.plaintextNotice").to_string()
                         });
                     let host = document.endpoint.host.expose_secret();
                     let visible_host = if !host.contains(':')
@@ -115,10 +115,10 @@ impl NyaTermApp {
                     {
                         host.to_owned()
                     } else {
-                        rust_i18n::t!("spice.ticketEndpoint").to_string()
+                        nyaterm_i18n::t!("spice.ticketEndpoint").to_string()
                     };
                     content = content.child(
-                        rust_i18n::t!(
+                        nyaterm_i18n::t!(
                             "spice.importTarget",
                             host = visible_host,
                             port = document
@@ -150,12 +150,17 @@ impl NyaTermApp {
                             .collect::<Vec<_>>()
                             .join(", ");
                         content = content.child(
-                            rust_i18n::t!("spice.unsupportedOptions", count = count, names = names)
-                                .to_string(),
+                            nyaterm_i18n::t!(
+                                "spice.unsupportedOptions",
+                                count = count,
+                                names = names
+                            )
+                            .to_string(),
                         );
                     }
                     if document.delete_after_open {
-                        content = content.child(rust_i18n::t!("spice.deleteRequested").to_string());
+                        content =
+                            content.child(nyaterm_i18n::t!("spice.deleteRequested").to_string());
                     }
                     content
                         .child(
@@ -163,7 +168,7 @@ impl NyaTermApp {
                                 .flex()
                                 .justify_between()
                                 .gap_3()
-                                .child(rust_i18n::t!("spice.fullscreen").to_string())
+                                .child(nyaterm_i18n::t!("spice.fullscreen").to_string())
                                 .child(
                                     NyaSwitch::new("spice-import-fullscreen")
                                         .checked(*fullscreen)
@@ -183,7 +188,7 @@ impl NyaTermApp {
                                 .flex()
                                 .justify_between()
                                 .gap_3()
-                                .child(rust_i18n::t!("spice.deleteSource").to_string())
+                                .child(nyaterm_i18n::t!("spice.deleteSource").to_string())
                                 .child(
                                     NyaSwitch::new("spice-import-delete")
                                         .checked(*delete_source)
@@ -201,7 +206,7 @@ impl NyaTermApp {
                                 ),
                         )
                         .when(!ImportedSpiceFile::source_deletion_supported(), |content| {
-                            content.child(rust_i18n::t!("spice.deleteManually").to_string())
+                            content.child(nyaterm_i18n::t!("spice.deleteManually").to_string())
                         })
                         .overflow_y_scrollbar()
                         .into_any_element()
@@ -229,7 +234,7 @@ impl NyaTermApp {
                             if !matches!(await_blocking_job(task).await, Ok(Ok(()))) {
                                 let _ = this.update(cx, |this, cx| {
                                     this.shell.set_status(
-                                        rust_i18n::t!("spice.deleteFailed").to_string(),
+                                        nyaterm_i18n::t!("spice.deleteFailed").to_string(),
                                     );
                                     cx.notify();
                                 });

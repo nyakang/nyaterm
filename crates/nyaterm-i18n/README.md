@@ -26,9 +26,11 @@ catalog is initialized once on a joined worker with a 16 MiB stack. Repeated
 calls return the same result. `apply_locale()` projects the persisted setting
 into rust-i18n's process-wide locale; it owns no persisted settings.
 
-Consumers retain ordinary `rust_i18n::t!` calls with an empty local catalog and
-`rust_i18n::i18n!("i18n-bridge", fallback = "en", backend = SharedCatalogBackend)`.
-The public backend adapter borrows the single catalog. Desktop still configures
+Consumers call `nyaterm_i18n::t!`, a declarative macro that expands directly
+to non-generic lookup functions (`tr_static`, `tr`, `tr_locale*`, `tr_args*`)
+borrowing the single catalog without invoking `rust-i18n`'s proc-macro at each
+call site. `SharedCatalogBackend` remains available for callers or tests that
+inspect catalogs through `rust_i18n::Backend`. Desktop still configures
 component labels and owns language-setting persistence.
 
 ## Maintaining translations

@@ -2,10 +2,10 @@
 use std::rc::Rc;
 
 use gpui::{App, FocusHandle, IntoElement, ScrollHandle, Window, div, prelude::*, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_ui::markdown::navigation::NyaMarkdownHeading;
 use nyaterm_ui::sizing::UiMetrics;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable as _, ThemePalette};
-use rust_i18n::t;
 
 const EMPTY_HEIGHT: f32 = 48.;
 

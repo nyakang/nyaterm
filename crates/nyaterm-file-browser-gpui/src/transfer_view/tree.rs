@@ -6,9 +6,9 @@ use gpui::{
 };
 use nyaterm_files::file_browser::{FileBrowserBackendKind, file_browser_parent};
 use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
+use nyaterm_i18n::t;
 use nyaterm_ui::icons::transfer_entry_icon;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaHoverCard, ThemePalette};
-use rust_i18n::t;
 use std::ops::Range;
 
 pub struct TreeRowPresentation {

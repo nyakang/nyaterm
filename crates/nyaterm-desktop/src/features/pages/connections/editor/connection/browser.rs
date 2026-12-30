@@ -7,7 +7,7 @@
 //! credential can be copied from the connection later.
 
 use crate::models::{ConnectionEditorField, ConnectionEditorSection, ConnectionEditorSelect};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     Context, div,

@@ -133,7 +133,7 @@ impl Fixture {
             assert!(tab.credentials.is_none());
             assert_eq!(
                 tab.error.as_deref(),
-                Some(rust_i18n::t!("browser.credentialsUnavailable").as_ref())
+                Some(nyaterm_i18n::t!("browser.credentialsUnavailable").as_ref())
             );
         });
     }

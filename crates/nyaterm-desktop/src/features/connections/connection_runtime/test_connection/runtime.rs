@@ -17,9 +17,9 @@ use nyaterm_files::ftp::{
     FtpConfig, FtpFileService, FtpFilenameEncodingMode, FtpPassiveMode, FtpSecurityMode,
     FtpTlsVersion,
 };
+use nyaterm_i18n::t;
 use nyaterm_transport::connection_attempt::ConnectionAttempt;
 use nyaterm_transport::{SerialSessionConfig, TelnetProbeOutcome};
-use rust_i18n::t;
 use std::time::Duration;
 
 pub(super) fn run_connection_test(

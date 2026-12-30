@@ -5,21 +5,21 @@
 //! separate steps now: this one decides accounts, the next one decides SSH keys
 //! and the terminal autofill credentials that follow an account.
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, SharedString, Window, div,
     prelude::{ParentElement as _, Styled as _},
     px, rgb,
 };
-use gpui_kit::component::table::{DataTable, TableState};
-use gpui_kit::component::{Sizable as _, Size};
+use nyaterm_ui::table::{NyaDataTable as DataTable, NyaTableState as TableState};
+use nyaterm_ui::table::{NyaTableSize as Size, NyaTableSizing as _};
 
 use crate::features::NyaTermApp;
 use crate::features::connections::state::import_wizard::{CredentialSection, WizardFilter};
 use crate::theme::ThemePalette;
 
-use super::batch::{self, BulkState};
+use super::batch;
 use super::credential_table::{CredentialTableDelegate, CredentialTableMode, CredentialTableRow};
 use super::sessions::empty_state;
 
@@ -54,7 +54,7 @@ impl NyaTermApp {
                     wizard.filter = WizardFilter::All;
                 }
                 (
-                    BulkState::read_for(wizard, section),
+                    batch::read_for(wizard, section),
                     wizard.filter,
                     wizard.is_editable(),
                     wizard.filter != WizardFilter::All || !wizard.query.trim().is_empty(),
@@ -110,9 +110,18 @@ impl NyaTermApp {
                     .flex_wrap()
                     .gap_2()
                     .child(search)
-                    .child(super::filter_row(palette, filter, &filters, cx)),
+                    .child(super::filter_row(
+                        palette,
+                        filter,
+                        &filters,
+                        super::wizard_handler(cx),
+                    )),
             )
-            .child(batch::accounts_toolbar(bulk, palette, cx))
+            .child(batch::accounts_toolbar(
+                bulk,
+                palette,
+                super::wizard_handler(cx),
+            ))
             .child(table)
             .into_any_element()
     }
@@ -130,7 +139,7 @@ impl NyaTermApp {
         let state = match self.import_account_table.clone() {
             Some(state) => state,
             None => {
-                let app = cx.entity();
+                let app = super::wizard_handler(cx);
                 let state = cx.new(|cx| {
                     TableState::new(
                         CredentialTableDelegate::new(app, palette, CredentialTableMode::Accounts),

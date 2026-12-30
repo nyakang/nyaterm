@@ -1,74 +1,22 @@
-use rust_i18n::t;
+use std::collections::HashMap;
+use std::rc::Rc;
 
-use std::collections::{HashMap, HashSet};
-
-use gpui::prelude::*;
-use gpui::{Context, FontWeight, IntoElement, SharedString, div, px, rgb, rgba, svg};
+use gpui::{AnyElement, Context, IntoElement, px};
+use nyaterm_core::TunnelGroup;
+use nyaterm_i18n::t;
+use nyaterm_transport::{SshTunnelInfo, SshTunnelStatus};
+use nyaterm_tunnels_gpui::models::TunnelBatchProgressView;
+pub(in crate::features::pages::tunnels) use nyaterm_tunnels_gpui::tunnel::{
+    TunnelSection, tunnel_sections,
+};
+use nyaterm_tunnels_gpui::tunnel::{TunnelSectionFrameProps, render_tunnel_section_frame};
+use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
 
 use super::super::common::{NetworkItemMenuConfig, network_move_menu_items};
 use super::row::{TunnelNetworkRow, tunnel_network_row};
 use crate::features::tunnels::TunnelBatchAction;
 use crate::features::{NyaTermApp, formatting::tunnel_name};
 use crate::models::NetworkTab;
-use nyaterm_core::{TunnelConfig, TunnelGroup, truncate_preview};
-use nyaterm_transport::{SshTunnelInfo, SshTunnelStatus};
-use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
-
-#[derive(Debug, Clone)]
-pub(in crate::features::pages::tunnels) struct TunnelSection {
-    id: String,
-    label: String,
-    group: Option<TunnelGroup>,
-    tunnels: Vec<TunnelConfig>,
-}
-
-pub(in crate::features::pages::tunnels) fn tunnel_sections(
-    tunnels: &[TunnelConfig],
-    groups: &[TunnelGroup],
-    ungrouped_label: impl Into<SharedString>,
-) -> Vec<TunnelSection> {
-    let ungrouped_label: SharedString = ungrouped_label.into();
-    let valid_group_ids = groups
-        .iter()
-        .map(|group| group.id.as_str())
-        .collect::<HashSet<_>>();
-    let mut by_group = HashMap::<String, Vec<TunnelConfig>>::new();
-    let mut ungrouped = Vec::<TunnelConfig>::new();
-
-    for tunnel in tunnels {
-        match tunnel.group_id.as_deref() {
-            Some(group_id) if valid_group_ids.contains(group_id) => {
-                by_group
-                    .entry(group_id.to_string())
-                    .or_default()
-                    .push(tunnel.clone());
-            }
-            _ => ungrouped.push(tunnel.clone()),
-        }
-    }
-
-    let mut sections = groups
-        .iter()
-        .cloned()
-        .map(|group| TunnelSection {
-            id: group.id.clone(),
-            label: group.name.clone(),
-            tunnels: by_group.remove(&group.id).unwrap_or_default(),
-            group: Some(group),
-        })
-        .collect::<Vec<_>>();
-
-    if !ungrouped.is_empty() || sections.is_empty() {
-        sections.push(TunnelSection {
-            id: "__ungrouped__".to_string(),
-            label: ungrouped_label.to_string(),
-            group: None,
-            tunnels: ungrouped,
-        });
-    }
-
-    sections
-}
 
 pub(in crate::features::pages::tunnels) fn tunnel_section(
     palette: crate::theme::ThemePalette,
@@ -76,27 +24,16 @@ pub(in crate::features::pages::tunnels) fn tunnel_section(
     tunnel_snapshots: &HashMap<String, (SshTunnelInfo, SshTunnelStatus)>,
     app: &NyaTermApp,
     cx: &mut Context<NyaTermApp>,
-) -> impl IntoElement {
+) -> AnyElement {
     let item_count = section.tunnels.len();
     let section_key = format!("tunnel:{}", section.id);
     let collapsed = !app
         .connection_state
         .network_section_is_expanded(&section_key);
-    let section_id_for_toggle = section.id.clone();
-    let mut rows = div().flex().flex_col();
-    if section.tunnels.is_empty() {
-        rows = rows.child(
-            div()
-                .border_t_1()
-                .border_color(rgb(palette.border))
-                .px_2()
-                .py_2()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(t!("network.groupEmpty")),
-        );
-    } else {
-        for (index, tunnel) in section.tunnels.into_iter().enumerate() {
+    let rows = section
+        .tunnels
+        .into_iter()
+        .map(|tunnel| {
             let snapshot = tunnel_snapshots.get(&tunnel.id);
             let pending = app.tunnel_state.is_pending(&tunnel.id);
             let connection_label = tunnel
@@ -121,166 +58,94 @@ pub(in crate::features::pages::tunnels) fn tunnel_section(
             let tunnel_id_for_copy = tunnel.id.clone();
             let tunnel_id_for_delete = tunnel.id.clone();
             let tunnel_label_for_delete = tunnel_name(&tunnel);
-            rows = rows.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .when(index + 1 < item_count, |this| {
-                        this.border_b_1().border_color(rgb(palette.border))
-                    })
-                    .child(tunnel_network_row(
-                        TunnelNetworkRow {
-                            tunnel: &tunnel,
-                            connection_label,
-                            snapshot,
-                            pending,
-                            mode_label,
-                            menu: NetworkItemMenuConfig {
-                                extra_actions: vec![
-                                    NyaMenuItem::action(t!("network.copyTunnel"))
-                                        .icon("icons/copy.svg")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.copy_network_tunnel(
-                                                tunnel_id_for_copy.clone(),
-                                                window,
-                                                cx,
-                                            );
-                                        })),
-                                ],
-                                palette,
-                                id: format!("network-tunnel-actions-{}", tunnel.id),
-                                more_label: t!("common.more"),
-                                edit_label: t!("common.edit"),
-                                move_label: t!("network.moveToGroup"),
-                                delete_label: t!("common.delete"),
-                                move_items: network_move_menu_items(
-                                    NetworkTab::Tunnels,
-                                    &tunnel.id,
-                                    tunnel.group_id.as_deref(),
-                                    app.tunnel_state
-                                        .tunnel_groups()
-                                        .iter()
-                                        .map(|group| (group.id.clone(), group.name.clone())),
-                                    cx,
-                                ),
-                            },
-                        },
-                        cx.listener(move |this, _, window, cx| {
-                            this.start_tunnel_job(tunnel_for_open.clone(), window, cx);
-                        }),
-                        cx.listener(move |this, _, _, cx| {
-                            this.close_tunnel_job(tunnel_id_for_close.clone(), cx);
-                        }),
-                        cx.listener(move |this, _, window, cx| {
-                            this.open_network_tunnel_editor(
-                                Some(tunnel_id_for_edit.clone()),
-                                window,
-                                cx,
-                            );
-                        }),
-                        cx.listener(move |this, _, window, cx| {
-                            this.open_network_delete_confirm(
-                                NetworkTab::Tunnels,
-                                tunnel_id_for_delete.clone(),
-                                tunnel_label_for_delete.clone(),
-                                window,
-                                cx,
-                            );
-                        }),
-                    )),
-            );
-        }
-    }
-
-    div()
-        .id(gpui::SharedString::from(format!(
-            "tunnel-section-{}",
-            section.id
-        )))
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .child(
-            div()
-                .id(gpui::SharedString::from(format!(
-                    "tunnel-section-header-{}",
-                    section.id
-                )))
-                .h(px(32.))
-                .px_3()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .bg(rgba((palette.hover << 8) | 0x8c))
-                .cursor_pointer()
-                .hover(|this| this.bg(rgb(palette.hover)))
-                .on_click({
-                    let section_id_for_toggle = section_id_for_toggle.clone();
-                    cx.listener(move |this, _, _, cx| {
-                        this.toggle_network_section(
+            tunnel_network_row(
+                TunnelNetworkRow {
+                    tunnel: &tunnel,
+                    connection_label,
+                    snapshot,
+                    pending,
+                    mode_label,
+                    menu: NetworkItemMenuConfig {
+                        extra_actions: vec![
+                            NyaMenuItem::action(t!("network.copyTunnel"))
+                                .icon("icons/copy.svg")
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.copy_network_tunnel(
+                                        tunnel_id_for_copy.clone(),
+                                        window,
+                                        cx,
+                                    );
+                                })),
+                        ],
+                        palette,
+                        id: format!("network-tunnel-actions-{}", tunnel.id),
+                        more_label: t!("common.more"),
+                        edit_label: t!("common.edit"),
+                        move_label: t!("network.moveToGroup"),
+                        delete_label: t!("common.delete"),
+                        move_items: network_move_menu_items(
                             NetworkTab::Tunnels,
-                            section_id_for_toggle.clone(),
+                            &tunnel.id,
+                            tunnel.group_id.as_deref(),
+                            app.tunnel_state
+                                .tunnel_groups()
+                                .iter()
+                                .map(|group| (group.id.clone(), group.name.clone())),
                             cx,
-                        );
-                    })
-                })
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            svg()
-                                .size(px(16.))
-                                .flex_none()
-                                .path(if collapsed {
-                                    "icons/fe/forward.svg"
-                                } else {
-                                    "icons/chevron-down.svg"
-                                })
-                                .text_color(rgb(palette.text_muted)),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight(600.))
-                                .text_color(rgb(palette.text))
-                                .child(truncate_preview(&section.label, 48)),
-                        )
-                        .child(
-                            div()
-                                .rounded_full()
-                                .px_1()
-                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                                .text_color(rgb(palette.text_muted))
-                                .bg(rgba((palette.text_muted << 8) | 0x1f))
-                                .child(item_count.to_string()),
                         ),
-                )
-                .when_some(section.group.clone(), |this, group| {
-                    this.when_some(
-                        app.tunnel_state.batch_progress(&group.id),
-                        |this, progress| {
-                            this.child(
-                                div()
-                                    .flex_none()
-                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                                    .text_color(rgb(palette.text_muted))
-                                    .child(t!(
-                                        "network.batchProgress",
-                                        done = progress.done,
-                                        total = progress.total
-                                    )),
-                            )
-                        },
-                    )
-                    .child(tunnel_group_overflow_menu(group, cx))
+                    },
+                },
+                cx.listener(move |this, _, window, cx| {
+                    this.start_tunnel_job(tunnel_for_open.clone(), window, cx);
                 }),
-        )
-        .when(!collapsed, |this| this.child(rows))
+                cx.listener(move |this, _, _, cx| {
+                    this.close_tunnel_job(tunnel_id_for_close.clone(), cx);
+                }),
+                cx.listener(move |this, _, window, cx| {
+                    this.open_network_tunnel_editor(Some(tunnel_id_for_edit.clone()), window, cx);
+                }),
+                cx.listener(move |this, _, window, cx| {
+                    this.open_network_delete_confirm(
+                        NetworkTab::Tunnels,
+                        tunnel_id_for_delete.clone(),
+                        tunnel_label_for_delete.clone(),
+                        window,
+                        cx,
+                    );
+                }),
+            )
+            .into_any_element()
+        })
+        .collect();
+
+    let batch_progress = section.group.as_ref().and_then(|group| {
+        app.tunnel_state
+            .batch_progress(&group.id)
+            .map(|progress| TunnelBatchProgressView {
+                done: progress.done,
+                total: progress.total,
+            })
+    });
+    let group_menu = section
+        .group
+        .map(|group| tunnel_group_overflow_menu(group, cx).into_any_element());
+    let section_id = section.id.clone();
+    let toggle_app = cx.entity().downgrade();
+    render_tunnel_section_frame(TunnelSectionFrameProps {
+        palette,
+        id: section.id,
+        label: section.label,
+        item_count,
+        collapsed,
+        batch_progress,
+        group_menu,
+        rows,
+        on_toggle: Rc::new(move |_, cx| {
+            let _ = toggle_app.update(cx, |this, cx| {
+                this.toggle_network_section(NetworkTab::Tunnels, section_id.clone(), cx);
+            });
+        }),
+    })
 }
 
 fn tunnel_group_overflow_menu(
@@ -312,7 +177,6 @@ fn tunnel_group_overflow_menu(
                 let delete_label = group.name.clone();
                 let mut items = Vec::new();
                 if item_count > 0 {
-                    // Keep the opposite action available to supersede a running batch.
                     items.extend([
                         NyaMenuItem::action(t!("network.startAll"))
                             .icon("icons/transfer/play.svg")

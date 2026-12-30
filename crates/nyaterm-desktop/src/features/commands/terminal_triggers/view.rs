@@ -6,11 +6,11 @@ use nyaterm_core::terminal_macro::MAX_WAIT_MS;
 use nyaterm_core::terminal_macro::trigger::{
     TriggerAction, TriggerKey, TriggerMatchMode, TriggerScope, TriggerValidationError,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaNumberInputOptions, NyaScrollable as _,
     NyaSelectOption, NyaSwitch, ThemePalette,
 };
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::commands::automation::AutomationPage;

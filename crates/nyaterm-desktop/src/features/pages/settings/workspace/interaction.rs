@@ -1,7 +1,7 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use crate::features::pages::settings::settings_preference_toggle_row;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::borrow::Cow;
 
@@ -9,7 +9,6 @@ use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, 
 use nyaterm_ui::NyaSelectOption;
 
 use crate::features::{pages::settings::panel::SettingsPanel, shell::TAB_MOUSE_ACTIONS};
-use crate::theme::ThemePalette;
 
 use super::super::{settings_preference_row, settings_preference_section, settings_switch};
 
@@ -255,7 +254,7 @@ impl SettingsPanel {
                             palette,
                             self.content_width,
                             t!("settings.terminalZoomEnabled"),
-                            Some(SharedString::from(t!("settings.terminalZoomEnabledDesc"))),
+                            None,
                             settings_switch(
                                 palette,
                                 "interaction-terminal-zoom",
@@ -304,7 +303,7 @@ impl SettingsPanel {
                                 palette,
                                 self.content_width,
                                 t!("settings.credentialAutofill"),
-                                Some(SharedString::from(t!("settings.credentialAutofillDesc"))),
+                                None,
                                 settings_switch(
                                     palette,
                                     "interaction-credential-autofill",
@@ -352,11 +351,14 @@ impl SettingsPanel {
                                 .flex()
                                 .flex_col()
                                 .gap_2()
-                                .child(settings_field_meta(
-                                    palette,
-                                    t!("settings.wordSeparators"),
-                                    t!("settings.wordSeparatorsDesc"),
-                                ))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                                        .font_weight(FontWeight(500.))
+                                        .text_color(rgb(palette.text))
+                                        .child(t!("settings.wordSeparators")),
+                                )
                                 .child(div().w_full().max_w(px(640.)).child(word_separators_input)),
                         )
                         .child(settings_search_item(
@@ -473,31 +475,6 @@ struct TabMouseActionPresentation<'a> {
     description: Option<Cow<'static, str>>,
     id: &'static str,
     current: &'a str,
-}
-
-fn settings_field_meta(
-    palette: ThemePalette,
-    label: impl Into<SharedString>,
-    desc: impl Into<SharedString>,
-) -> impl IntoElement {
-    let label: SharedString = label.into();
-    let desc: SharedString = desc.into();
-    div()
-        .min_w_0()
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                .font_weight(FontWeight(500.))
-                .text_color(rgb(palette.text))
-                .child(label),
-        )
-        .child(
-            div()
-                .mt_1()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_dimmed))
-                .child(desc),
-        )
 }
 
 fn normalized_tab_mouse_action(action: &str) -> &'static str {

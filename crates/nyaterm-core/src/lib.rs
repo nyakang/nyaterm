@@ -40,6 +40,7 @@ pub mod packaging;
 pub mod plugins;
 pub mod portable_snapshot;
 pub mod quick_command_import;
+pub mod quick_command_list;
 pub mod quick_command_script;
 pub mod raw_cli_capture;
 pub mod regex_engine;

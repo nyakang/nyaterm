@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::borrow::Cow;
 
@@ -189,7 +189,7 @@ impl NyaTermApp {
                 self.set_terminal_theme(theme.as_deref(), cx)
             }
             TitleMenuCommand::SetLanguage(locale) => self.update_ui_language(locale, cx),
-            TitleMenuCommand::HideHeaderStatus => self.open_header_status_hide_confirm(window, cx),
+            TitleMenuCommand::HideHeaderStatus => self.set_header_status_visible(false, cx),
             TitleMenuCommand::ShowHeaderStatus => self.set_header_status_visible(true, cx),
             TitleMenuCommand::SetHeaderStatus(mode) => self.set_header_status_mode(*mode, cx),
             TitleMenuCommand::SessionToolbarAction { session_id, action } => {
@@ -1122,7 +1122,7 @@ mod tests {
             let item = &items[temporary];
             assert_eq!(
                 item.label.as_ref(),
-                rust_i18n::t!("temporarySsh.title").as_ref()
+                nyaterm_i18n::t!("temporarySsh.title").as_ref()
             );
             assert_eq!(item.shortcut.as_deref(), Some("Ctrl+Alt+N"));
             assert!(!item.disabled);
@@ -1224,7 +1224,7 @@ mod tests {
         let check_labels = nyaterm_i18n::available_locales()
             .iter()
             .map(|locale| {
-                rust_i18n::t!("menu.checkForUpdates", locale = locale.as_ref()).to_string()
+                nyaterm_i18n::t!("menu.checkForUpdates", locale = locale.as_ref()).to_string()
             })
             .collect::<Vec<_>>();
         let (item, color) = cx.update_entity(&app, |app, cx| {
@@ -1255,7 +1255,7 @@ mod tests {
         let statuses = nyaterm_i18n::available_locales()
             .iter()
             .map(|locale| {
-                rust_i18n::t!("updater.hasNewVersion", locale = locale.as_ref()).to_string()
+                nyaterm_i18n::t!("updater.hasNewVersion", locale = locale.as_ref()).to_string()
             })
             .collect::<Vec<_>>();
         assert!(check_labels.iter().any(|label| label == item.test_label()));

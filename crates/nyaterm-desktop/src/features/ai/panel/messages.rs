@@ -6,7 +6,7 @@ use nyaterm_ai_gpui::tool_call::{
     ToolCallHeader, command_surface, output_disclosure, tool_call_header,
 };
 use nyaterm_core::ai::{AiAgentStepStatus, AiCommandCard, AiMessage, AiMessageRole, RiskLevel};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::ai::panel::texts::TextOwner;
 use crate::features::ai::panel::tool_call::AiToolCallView;

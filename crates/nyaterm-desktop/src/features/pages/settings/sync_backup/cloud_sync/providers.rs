@@ -1,5 +1,5 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, div, prelude::*, rgb};
 use nyaterm_core::truncate_preview;
@@ -125,7 +125,7 @@ impl SettingsPanel {
                 settings_form_row(
                     palette,
                     t!("settings.s3VirtualHostStyle"),
-                    Some(SharedString::from(t!("settings.s3VirtualHostStyleDesc"))),
+                    None,
                     settings_switch_with_enabled(
                         palette,
                         "cloud-s3-url-style",

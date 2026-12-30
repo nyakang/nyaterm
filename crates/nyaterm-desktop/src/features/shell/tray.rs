@@ -315,7 +315,7 @@ impl NyaTermApp {
                     self.notify_operation(
                         "tray-unavailable",
                         nyaterm_ui::notification::NyaNotificationKind::Warning,
-                        rust_i18n::t!("tray.unavailable").to_string(),
+                        nyaterm_i18n::t!("tray.unavailable").to_string(),
                         cx,
                     );
                     minimize_window_if_supported(window);

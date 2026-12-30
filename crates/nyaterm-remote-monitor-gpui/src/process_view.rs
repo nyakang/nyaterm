@@ -8,6 +8,7 @@ use crate::actions::RemoteMonitorAction;
 use crate::models::RemoteProcessSortKey;
 use crate::presentation::ProcessPresentationState;
 use gpui::{Context, Entity, IntoElement, ListState, SharedString, div, list, prelude::*, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::process_control::ProcessControlCapabilities;
 use nyaterm_remote_ops::remote_process::{PROCESS_LIST_UNSUPPORTED_ERROR, RemoteProcess};
 use nyaterm_ui::empty_panel_with_icon;
@@ -16,7 +17,6 @@ use nyaterm_ui::{
     NyaButton, NyaInputState, NyaNumberInputState, NyaScrollable, NyaSearchInput, NyaSelect,
     NyaSelectState,
 };
-use rust_i18n::t;
 use std::borrow::Cow;
 use std::sync::Arc;
 

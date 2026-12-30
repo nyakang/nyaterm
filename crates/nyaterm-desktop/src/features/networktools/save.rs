@@ -3,10 +3,10 @@ use super::{common::ids, state::NetworkToolDraft};
 use crate::features::NyaTermApp;
 use gpui::Context;
 use nyaterm_core::models::networktools::NetworkToolsSettings;
+use nyaterm_i18n::t;
 use nyaterm_store::StoreDomain;
 use nyaterm_transport::networktools::{NetworkToolKind, runtime::RuntimeCommand};
 use nyaterm_ui::notification::NyaNotificationKind;
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(super) fn persist_networktools_config(

@@ -2,8 +2,8 @@ use gpui::{
     Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled, div, px, rgb,
 };
 use nyaterm_core::plugins::management::PluginKey;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable, NyaTabItem, NyaTabs, NyaTabsVariant};
-use rust_i18n::t;
 
 use crate::features::plugins::projection::entries;
 use crate::features::plugins::view::{PluginPanel, list};

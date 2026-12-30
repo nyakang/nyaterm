@@ -5,9 +5,9 @@ use crate::theme::ThemePalette;
 use gpui::{AnyElement, Context, IntoElement, SharedString, deferred, div, prelude::*, px, rgb};
 use nyaterm_files::file_browser::file_browser_name;
 use nyaterm_files::sftp::RemoteFilePath;
+use nyaterm_i18n::t;
 use nyaterm_ui::file_navigation::{BreadcrumbMenu, BreadcrumbRow, PathMetrics, breadcrumb_row};
 use nyaterm_ui::{NyaInputShell, NyaScrollable};
-use rust_i18n::t;
 
 use nyaterm_file_browser_gpui::path_navigation::{breadcrumbs, child_paths};
 

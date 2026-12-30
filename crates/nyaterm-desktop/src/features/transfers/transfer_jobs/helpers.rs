@@ -1,12 +1,20 @@
 use crate::blocking_jobs::{BlockingJobScheduler, JobHandle, JobOutcome};
 use crate::models::{TransferJobEvent, TransferJobKind, TransferJobResult, TransferJobState};
 use futures::channel::mpsc::UnboundedSender;
-pub(super) use nyaterm_files::file_browser::transfer_paths::remote_parent_path as transfer_job_remote_parent_path;
+use nyaterm_files::file_browser::{FileBrowserBackendKind, file_browser_parent};
 use nyaterm_files::sftp::SFTP_TRANSFER_CANCELLED;
 use nyaterm_files::sftp_transfer_types::SftpTransferProgress;
 use nyaterm_files::sftp_transfer_types::progress::TransferProgressGate;
 use std::path::PathBuf;
 use std::time::Instant;
+
+pub(super) fn transfer_job_destination_parent(kind: FileBrowserBackendKind, path: &str) -> String {
+    if kind == FileBrowserBackendKind::Local {
+        file_browser_parent(kind, path)
+    } else {
+        nyaterm_files::file_browser::transfer_paths::remote_parent_path(path)
+    }
+}
 
 pub(in crate::features) fn submit_transfer_blocking_job(
     scheduler: &BlockingJobScheduler,

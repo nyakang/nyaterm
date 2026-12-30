@@ -1,5 +1,5 @@
 use nyaterm_files::ftp::FtpError;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 pub(in crate::features) fn error_message(error: &FtpError) -> String {
     match error {

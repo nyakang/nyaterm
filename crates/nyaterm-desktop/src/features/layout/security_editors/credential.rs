@@ -1,6 +1,6 @@
 mod account_picker;
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::borrow::Cow;
 

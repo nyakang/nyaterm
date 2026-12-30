@@ -1,5 +1,5 @@
 use super::menu_input::menu_input_boundary;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,

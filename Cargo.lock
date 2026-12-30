@@ -7969,6 +7969,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nyaterm-commands-gpui"
+version = "2.2.1"
+dependencies = [
+ "gpui",
+ "nyaterm-core",
+ "nyaterm-i18n",
+ "nyaterm-ui",
+]
+
+[[package]]
 name = "nyaterm-completion-runtime"
 version = "2.2.1"
 dependencies = [
@@ -8059,7 +8069,6 @@ dependencies = [
  "futures",
  "global-hotkey",
  "gpui",
- "gpui-kit",
  "gpui-kit-assets",
  "gpui_platform",
  "gtk",
@@ -8074,6 +8083,7 @@ dependencies = [
  "nyaterm-automation-runtime",
  "nyaterm-browser",
  "nyaterm-cloud-storage",
+ "nyaterm-commands-gpui",
  "nyaterm-completion-runtime",
  "nyaterm-connections-gpui",
  "nyaterm-core",
@@ -8084,6 +8094,7 @@ dependencies = [
  "nyaterm-i18n",
  "nyaterm-mcp-host",
  "nyaterm-mcp-protocol",
+ "nyaterm-networktools-gpui",
  "nyaterm-notes-gpui",
  "nyaterm-otp",
  "nyaterm-plugin-host",
@@ -8092,6 +8103,7 @@ dependencies = [
  "nyaterm-remote-desktop",
  "nyaterm-remote-monitor-gpui",
  "nyaterm-remote-ops",
+ "nyaterm-settings-gpui",
  "nyaterm-store",
  "nyaterm-sync",
  "nyaterm-terminal",
@@ -8099,6 +8111,7 @@ dependencies = [
  "nyaterm-terminal-runtime",
  "nyaterm-translation-client",
  "nyaterm-transport",
+ "nyaterm-tunnels-gpui",
  "nyaterm-ui",
  "nyaterm-updater",
  "nyaterm-windows-rdp",
@@ -8223,6 +8236,7 @@ dependencies = [
 name = "nyaterm-i18n"
 version = "2.2.1"
 dependencies = [
+ "flate2",
  "regex",
  "rust-i18n",
  "serde",
@@ -8316,6 +8330,16 @@ dependencies = [
  "thiserror 2.0.21",
  "url",
  "zeroize",
+]
+
+[[package]]
+name = "nyaterm-networktools-gpui"
+version = "2.2.1"
+dependencies = [
+ "gpui",
+ "nyaterm-core",
+ "nyaterm-i18n",
+ "nyaterm-ui",
 ]
 
 [[package]]
@@ -8441,6 +8465,16 @@ dependencies = [
  "tracing",
  "windows-sys 0.61.2",
  "zeroize",
+]
+
+[[package]]
+name = "nyaterm-settings-gpui"
+version = "2.2.1"
+dependencies = [
+ "gpui",
+ "nyaterm-core",
+ "nyaterm-i18n",
+ "nyaterm-ui",
 ]
 
 [[package]]
@@ -8595,6 +8629,16 @@ dependencies = [
  "zeroize",
  "zmodem2",
  "zstd",
+]
+
+[[package]]
+name = "nyaterm-tunnels-gpui"
+version = "2.2.1"
+dependencies = [
+ "gpui",
+ "nyaterm-core",
+ "nyaterm-i18n",
+ "nyaterm-ui",
 ]
 
 [[package]]

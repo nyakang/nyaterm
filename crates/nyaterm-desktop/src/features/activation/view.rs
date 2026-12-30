@@ -11,7 +11,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         self.open_content_dialog(
-            rust_i18n::t!("externalOpen.matchTitle").to_string(),
+            nyaterm_i18n::t!("externalOpen.matchTitle").to_string(),
             480.,
             |app, _, cx| {
                 let Some(ExternalDialog::Choose { connections, .. }) =
@@ -24,7 +24,7 @@ impl NyaTermApp {
                     .flex_col()
                     .gap_2()
                     .max_h(gpui::px(400.))
-                    .child(rust_i18n::t!("externalOpen.matchDescription").to_string());
+                    .child(nyaterm_i18n::t!("externalOpen.matchDescription").to_string());
                 for (index, connection) in connections.into_iter().enumerate() {
                     content = content.child(
                         NyaButton::new(
@@ -42,7 +42,7 @@ impl NyaTermApp {
                     .child(
                         NyaButton::new(
                             "external-temporary",
-                            rust_i18n::t!("externalOpen.useTemporary"),
+                            nyaterm_i18n::t!("externalOpen.useTemporary"),
                         )
                         .on_click(cx.listener(|app, _, window, cx| {
                             app.choose_external_connection(None, window, cx)

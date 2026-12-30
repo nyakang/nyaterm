@@ -8,6 +8,7 @@ use gpui::{
 use nyaterm_core::{
     MonitoringDashboard, MonitoringDashboardLayout, MonitoringDashboardTarget, SavedConnection,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::icons::resolve_connection_icon;
 use nyaterm_ui::plot::{NyaLinePlot, NyaLinePoint, NyaLineSeries};
 use nyaterm_ui::presentation::{gpui_code_font_family, resource_progress_bar};
@@ -16,7 +17,6 @@ use nyaterm_ui::{
     NyaMenuAnchor, NyaMenuItem, NyaScrollable, NyaSelect, NyaTooltip, NyaUniformListScrollbar,
     ThemePalette,
 };
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::formatting::format_history_timestamp_ms;

@@ -1,5 +1,5 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FontWeight, IntoElement, KeyDownEvent,

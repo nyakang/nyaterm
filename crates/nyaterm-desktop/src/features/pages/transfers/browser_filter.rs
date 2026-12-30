@@ -3,7 +3,7 @@ use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use gpui::{Context, KeyDownEvent, Window};
 use nyaterm_files::file_browser::listing::FileBrowserSortColumn;
 use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::collections::HashSet;
 use std::sync::Arc;
 

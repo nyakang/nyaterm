@@ -45,6 +45,7 @@ pub(in crate::features) struct TransferBrowserPresentation {
     pub tree: crate::features::transfers::TransferTreePresentation,
     pub tree_focus: FocusHandle,
     pub local_backend: bool,
+    pub ordinary_transfer: bool,
     pub upload_shortcut: String,
     pub download_shortcut: String,
     pub path: String,
@@ -904,7 +905,7 @@ mod tests {
                     app.update(cx, |app, _| {
                         assert_eq!(
                             app.shell.status(),
-                            rust_i18n::t!("fileExplorer.dragPlatformUnsupported").as_ref()
+                            nyaterm_i18n::t!("fileExplorer.dragPlatformUnsupported").as_ref()
                         );
                         assert!(!app.transfer.transfer_jobs().iter().any(|job| matches!(
                             job.kind,
@@ -2118,21 +2119,24 @@ mod tests {
         );
         let (app, ref mut vcx) = host_app(&mut cx, app);
         assert!(vcx.activate_accessibility());
-        for (selector, kind, hint) in [
+        for (selector, kind, hint, shows_hint) in [
             (
                 "transfer-browser-upload-menu-files",
                 TransferPathPromptKind::UploadFile,
-                rust_i18n::t!("fileExplorer.uploadFilesHint"),
+                nyaterm_i18n::t!("fileExplorer.uploadFilesHint"),
+                false,
             ),
             (
                 "transfer-browser-upload-menu-folder",
                 TransferPathPromptKind::UploadDirectory,
-                rust_i18n::t!("fileExplorer.uploadFolderHint"),
+                nyaterm_i18n::t!("fileExplorer.uploadFolderHint"),
+                false,
             ),
             (
                 "transfer-browser-upload-menu-folder-contents",
                 TransferPathPromptKind::UploadDirectoryContents,
-                rust_i18n::t!("fileExplorer.uploadFolderContentsHint"),
+                nyaterm_i18n::t!("fileExplorer.uploadFolderContentsHint"),
+                true,
             ),
         ] {
             vcx.update(|_, cx| {
@@ -2157,21 +2161,22 @@ mod tests {
                 let tree = window
                     .debug_a11y_tree_json()
                     .expect("accessible upload menu");
-                assert!(
+                assert_eq!(
                     tree.contains(hint.as_ref()),
-                    "missing tooltip for {selector}"
+                    shows_hint,
+                    "unexpected tooltip visibility for {selector}"
                 );
             });
             vcx.simulate_click(item.center(), Modifiers::none());
             let expected_status = match kind {
                 TransferPathPromptKind::UploadFile => {
-                    rust_i18n::t!("fileExplorer.uploadSelectingFiles")
+                    nyaterm_i18n::t!("fileExplorer.uploadSelectingFiles")
                 }
                 TransferPathPromptKind::UploadDirectory => {
-                    rust_i18n::t!("fileExplorer.uploadSelectingDirectories")
+                    nyaterm_i18n::t!("fileExplorer.uploadSelectingDirectories")
                 }
                 TransferPathPromptKind::UploadDirectoryContents => {
-                    rust_i18n::t!("fileExplorer.uploadSelectingDirectoryContents")
+                    nyaterm_i18n::t!("fileExplorer.uploadSelectingDirectoryContents")
                 }
                 TransferPathPromptKind::DownloadDirectory => unreachable!(),
             };
@@ -2192,11 +2197,11 @@ mod tests {
                 assert!(options.multiple);
                 let expected_prompt = match kind {
                     TransferPathPromptKind::UploadFile => {
-                        rust_i18n::t!("fileExplorer.uploadSelectFiles")
+                        nyaterm_i18n::t!("fileExplorer.uploadSelectFiles")
                     }
                     TransferPathPromptKind::UploadDirectory
                     | TransferPathPromptKind::UploadDirectoryContents => {
-                        rust_i18n::t!("fileExplorer.uploadSelectDirectories")
+                        nyaterm_i18n::t!("fileExplorer.uploadSelectDirectories")
                     }
                     TransferPathPromptKind::DownloadDirectory => unreachable!(),
                 };
@@ -2206,7 +2211,7 @@ mod tests {
             vcx.run_until_parked();
             vcx.update(|_, cx| {
                 let app = app.read(cx);
-                let cancelled = rust_i18n::t!("fileExplorer.uploadSelectionCancelled");
+                let cancelled = nyaterm_i18n::t!("fileExplorer.uploadSelectionCancelled");
                 assert!(!app.transfer.path_prompt_is_open());
                 assert_eq!(app.shell.status(), cancelled.as_ref());
                 assert!(

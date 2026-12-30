@@ -325,7 +325,7 @@ fn failed_ftp_retry_still_rejects_a_real_protocol_change() {
             let failed = app.session.start.failed("ftp-failure").unwrap();
             assert_eq!(
                 failed.error,
-                rust_i18n::t!("terminal.savedConnectionProtocolChanged").to_string()
+                nyaterm_i18n::t!("terminal.savedConnectionProtocolChanged").to_string()
             );
             assert_eq!(failed.pending.source_connection_id.as_deref(), Some("ftp"));
         })

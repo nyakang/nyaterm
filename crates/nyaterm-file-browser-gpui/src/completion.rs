@@ -112,15 +112,13 @@ pub fn path_candidates(
                         div()
                             .px_2()
                             .py_1()
-                            .child(rust_i18n::t!(message).to_string()),
+                            .child(nyaterm_i18n::t!(message).to_string()),
                     )
                 })
                 .when(model.truncated, |body| {
-                    body.child(
-                        div().px_2().py_1().child(
-                            rust_i18n::t!("fileExplorer.pathCompletionTruncated").to_string(),
-                        ),
-                    )
+                    body.child(div().px_2().py_1().child(
+                        nyaterm_i18n::t!("fileExplorer.pathCompletionTruncated").to_string(),
+                    ))
                 }),
         )
         .vertical_scrollbar(scroll)

@@ -2,8 +2,8 @@ use crate::features::NyaTermApp;
 use crate::models::SessionLaunchConfig;
 use gpui::Context;
 use nyaterm_core::character_encoding::CharacterEncoding;
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaMenuItem;
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(super) fn terminal_encoding_menu(

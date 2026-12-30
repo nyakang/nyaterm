@@ -783,7 +783,7 @@ impl NyaTermApp {
         let log = if android {
             format!(
                 "\n# {}: {log_reason}\n",
-                rust_i18n::t!("sessionNotice.disconnected")
+                nyaterm_i18n::t!("sessionNotice.disconnected")
             )
         } else {
             format!("\n# session disconnected: {log_reason}\n")
@@ -808,7 +808,7 @@ impl NyaTermApp {
                         crate::models::SessionLaunchConfig::AdbShell(_)
                     )
                 }) {
-                    rust_i18n::t!("android.errors.disconnected").into_owned()
+                    nyaterm_i18n::t!("android.errors.disconnected").into_owned()
                 } else {
                     format!("session disconnected {}", short_id(&session_id))
                 },
@@ -851,7 +851,7 @@ impl NyaTermApp {
         let log = if android {
             format!(
                 "\n# {}: {log_message}\n",
-                rust_i18n::t!("sessionNotice.error")
+                nyaterm_i18n::t!("sessionNotice.error")
             )
         } else {
             format!("\n# session error: {log_message}\n")

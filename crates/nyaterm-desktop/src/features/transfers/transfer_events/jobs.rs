@@ -10,7 +10,7 @@ use crate::models::{
 use gpui::{Context, Window};
 use nyaterm_files::sftp::SFTP_TRANSFER_CANCELLED;
 use nyaterm_files::sftp_transfer_types::SftpTransferProgress;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(super) fn apply_transfer_jobs_event(

@@ -8,8 +8,8 @@ use crate::features::pages::settings::panel::SettingsPanel;
 use gpui::{Context, IntoElement, div, prelude::*, rgb};
 use nyaterm_core::ai::mcp_execution::McpTerminalExecutionMode;
 use nyaterm_core::{AiPermissionMode, McpTerminalDisplayMode};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaSelectOption};
-use rust_i18n::t;
 
 fn permissions() -> Vec<NyaSelectOption> {
     [
@@ -220,7 +220,14 @@ impl SettingsPanel {
                             settings_form_row(
                                 palette,
                                 t!("ai.mcp.httpFixedToken"),
-                                Some(t!("ai.mcp.httpFixedTokenDescription").into()),
+                                Some(
+                                    if fixed_http_token {
+                                        t!("ai.mcp.httpFixedTokenDescription")
+                                    } else {
+                                        t!("ai.mcp.httpTokenHint")
+                                    }
+                                    .into(),
+                                ),
                                 settings_switch(
                                     palette,
                                     "ai-mcp-http-fixed-token",
@@ -235,11 +242,6 @@ impl SettingsPanel {
                             .into_any_element(),
                             cx,
                         ))
-                        .child(div().text_sm().child(if fixed_http_token {
-                            t!("ai.mcp.httpFixedTokenHint")
-                        } else {
-                            t!("ai.mcp.httpTokenHint")
-                        }))
                         .when(fixed_http_token, |this| {
                             this.child(
                                 NyaButton::new(
@@ -336,13 +338,8 @@ impl SettingsPanel {
                     ))
                     .child(settings_search_item(
                         "ai.mcp.terminalDisplay",
-                        ai_field(
-                            palette,
-                            t!("ai.mcp.terminalDisplay"),
-                            Some(t!("ai.mcp.terminalDisplayDesc").into()),
-                            display_mode,
-                        )
-                        .into_any_element(),
+                        ai_field(palette, t!("ai.mcp.terminalDisplay"), None, display_mode)
+                            .into_any_element(),
                         cx,
                     )),
             )

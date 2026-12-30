@@ -4,10 +4,10 @@ use crate::features::session::telnet_account_reference_id;
 use nyaterm_core::models::credentials::{AccountAuthError, ConnectionPasswordSource};
 use nyaterm_core::{ConnectionType, SavedConnection, SecretString};
 use nyaterm_files::ftp::FtpLogin;
+use nyaterm_i18n::t;
 use nyaterm_store::StoreDomain;
 use nyaterm_transport::TelnetSessionConfig;
 use nyaterm_transport::network_route::NetworkRoute;
-use rust_i18n::t;
 use std::sync::Arc;
 
 pub(super) fn telnet_config_from_draft(

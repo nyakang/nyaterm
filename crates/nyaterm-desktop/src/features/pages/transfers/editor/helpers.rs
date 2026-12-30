@@ -94,7 +94,7 @@ pub(super) fn open_local_path_with_system_default(
             .spawn()
             .map_err(|error| format!("failed to open {}: {error}", path.display()))?;
         if _check_status && !child.wait().map_err(|error| error.to_string())?.success() {
-            return Err(rust_i18n::t!("fileExplorer.openSystemFailed").into_owned());
+            return Err(nyaterm_i18n::t!("fileExplorer.openSystemFailed").into_owned());
         }
         Ok(())
     }

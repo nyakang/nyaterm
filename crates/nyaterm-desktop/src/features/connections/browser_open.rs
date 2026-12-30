@@ -1,7 +1,7 @@
 use gpui::Context;
 use nyaterm_core::SavedConnection;
 use nyaterm_core::browser::{BrowserOpenMode, browser_url_host, normalize_browser_url};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::browser::BrowserFeature;

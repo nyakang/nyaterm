@@ -6,9 +6,9 @@ use gpui::{
     Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window, div,
     prelude::*, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::docker::{DockerContainer, DockerContainerDetails};
 use nyaterm_ui::{NyaButton, NyaDialogHandle, NyaDialogWindowExt};
-use rust_i18n::t;
 
 /// Owns only the dialog lifetime. RemoteOps remains authoritative for its data.
 struct DockerDetailsView {

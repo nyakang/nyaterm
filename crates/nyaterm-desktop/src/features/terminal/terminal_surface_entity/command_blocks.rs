@@ -23,9 +23,9 @@ impl NyaTermApp {
         };
         let note = view.command_blocks.note(id);
         let title = if note.is_some() {
-            rust_i18n::t!("terminalCommandNoteEdit")
+            nyaterm_i18n::t!("terminalCommandNoteEdit")
         } else {
-            rust_i18n::t!("terminalCommandNoteTitle")
+            nyaterm_i18n::t!("terminalCommandNoteTitle")
         };
         let field = cx.new(|cx| {
             NyaInputState::new(cx, note.unwrap_or_default().to_owned()).max_chars(Some(256))
@@ -37,7 +37,7 @@ impl NyaTermApp {
             (
                 title.to_string(),
                 440.,
-                rust_i18n::t!("common.save").to_string(),
+                nyaterm_i18n::t!("common.save").to_string(),
                 move |_, _, _| {
                     NyaInputShell::new("terminal-command-note", &render_field)
                         .height(px(32.))
@@ -390,7 +390,7 @@ impl TerminalSurface {
             let app = self.app.clone();
             let session_id = self.session_id.clone();
             let mut label =
-                rust_i18n::t!("terminalCommandOutputCollapsed", count = block.output_lines)
+                nyaterm_i18n::t!("terminalCommandOutputCollapsed", count = block.output_lines)
                     .to_string();
             if let Some(note) = self.command_blocks.note(id) {
                 label.push_str(" · ");
@@ -449,7 +449,7 @@ impl TerminalSurface {
                         )
                         .size(px(height.min(22.)))
                         .icon_size(px(height.min(14.)))
-                        .tooltip(rust_i18n::t!("terminalCommandNoteEdit").to_string())
+                        .tooltip(nyaterm_i18n::t!("terminalCommandNoteEdit").to_string())
                         .on_click(move |_, window, cx| {
                             cx.stop_propagation();
                             if let Some(app) = edit_app.as_ref().and_then(WeakEntity::upgrade) {

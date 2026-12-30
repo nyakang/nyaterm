@@ -9,11 +9,11 @@ use std::ops::Range;
 
 pub type CommandGrouping =
     Arc<dyn Fn(ScriptLanguage, &str) -> Option<Vec<Range<usize>>> + Send + Sync>;
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaIconButton, NyaMenuItem, NyaScrollable as _,
     NyaTooltip, ThemePalette,
 };
-use rust_i18n::t;
 use std::sync::Arc;
 
 #[derive(Clone)]

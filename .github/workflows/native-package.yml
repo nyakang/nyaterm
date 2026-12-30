@@ -66,6 +66,9 @@ jobs:
         "linux-x64":"x86_64-unknown-linux-gnu","linux-arm64":"aarch64-unknown-linux-gnu",
         "windows-x64":"x86_64-pc-windows-msvc","windows-arm64":"aarch64-pc-windows-msvc"}')[matrix.label] }}
       NYATERM_CARGO_TIMINGS: ${{ inputs.cargo_timings && '1' || '0' }}
+      # Keep memory-limited hosted Windows runners conservative while allowing
+      # local and high-memory builds to use the Cargo.toml default of four.
+      NYATERM_DESKTOP_CODEGEN_UNITS: ${{ startsWith(matrix.label, 'windows-') && '1' || '' }}
     steps:
       - name: Verify self-hosted Linux build environment
         if: inputs.self_hosted_linux && runner.os == 'Linux'
@@ -231,8 +234,30 @@ jobs:
             throw "Expected Visual Studio MSVC linker, got: $linker"
           }
           Write-Host "Using MSVC linker: $linker"
-          python scripts/release/package_native.py "$env:TARGET"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:TARGET -eq 'aarch64-pc-windows-msvc') {
+            $env:CARGO_BUILD_JOBS = '2'
+          }
+          $monitor = Start-ThreadJob -StreamingHost $Host -ScriptBlock {
+            while ($true) {
+              try {
+                $mem = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory -ErrorAction Stop
+                $cpu = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -ErrorAction Stop
+                Write-Host ("CPU {0}% | available {1} MiB | committed {2}/{3} MiB | pages in/out per second {4}/{5}" -f
+                  $cpu.PercentProcessorTime, $mem.AvailableMBytes, [int]($mem.CommittedBytes / 1MB),
+                  [int]($mem.CommitLimit / 1MB), $mem.PagesInputPersec, $mem.PagesOutputPersec)
+              } catch {
+                Write-Warning "Windows performance counters unavailable"
+                break
+              }
+              Start-Sleep -Seconds 60
+            }
+          }
+          try {
+            python scripts/release/package_native.py "$env:TARGET"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Job -Job $monitor -Force
+          }
       - name: Verify native package
         shell: bash
         env:

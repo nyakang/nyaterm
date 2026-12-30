@@ -1,11 +1,11 @@
 use gpui::{AppContext, Context, Window};
 use nyaterm_automation_runtime::syntax;
 use nyaterm_core::terminal_macro::TerminalMacro;
+use nyaterm_i18n::t;
 use nyaterm_store::{StoreDomain, store_mutation};
 use nyaterm_ui::{
     NyaDocumentEditorEvent, NyaDocumentEditorState, document_snapshot::NyaDocumentSnapshot,
 };
-use rust_i18n::t;
 
 use super::ui_state::{ScriptEditor, ScriptSource};
 use crate::features::{

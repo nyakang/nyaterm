@@ -13,11 +13,11 @@ use gpui::{
 };
 use nyaterm_files::file_browser::listing::{FileBrowserSortColumn, FileBrowserSortDirection};
 use nyaterm_files::sftp::SftpFileEntry;
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaContextMenu, NyaHorizontalScrollbar, NyaMenuItem,
     NyaUniformListScrollbar,
 };
-use rust_i18n::t;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;

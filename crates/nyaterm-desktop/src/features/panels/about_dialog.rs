@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     Animation, AnimationExt as _, AppContext as _, Context, Entity, FontWeight, Instant,

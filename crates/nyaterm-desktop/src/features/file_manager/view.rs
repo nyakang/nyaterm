@@ -10,8 +10,8 @@ use gpui::{
     MouseDownEvent, ParentElement as _, Render, SharedString, Styled as _, Window, div, prelude::*,
     px, relative, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
-use rust_i18n::t;
 
 use super::pane::PaneId;
 use super::workspace::FileManagerWorkspace;

@@ -1,4 +1,4 @@
-use super::helpers::{TransferProgressEventSender, transfer_job_remote_parent_path};
+use super::helpers::{TransferProgressEventSender, transfer_job_destination_parent};
 use crate::features::NyaTermApp;
 use crate::features::transfers::FileTransferSession;
 use crate::features::view_widgets::dialogs::ConfirmationOptions;
@@ -11,7 +11,7 @@ use nyaterm_files::sftp::{RemoteFilePath, SftpTransferControl};
 use nyaterm_files::sftp_transfer_types::{
     SftpDuplicatePolicy, SftpDuplicateResolver, SftpPathTransferOptions,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
@@ -219,7 +219,8 @@ impl NyaTermApp {
                         if summary.skipped {
                             return TransferJobOutput::Summary(summary);
                         }
-                        let parent_path = transfer_job_remote_parent_path(&summary.remote_path);
+                        let parent_path =
+                            transfer_job_destination_parent(service.kind(), &summary.remote_path);
                         match service.list_dir_path(&RemoteFilePath::new(&parent_path)) {
                             Ok(entries) => TransferJobOutput::Uploaded {
                                 summary,
@@ -721,8 +722,10 @@ impl NyaTermApp {
                                     if summary.skipped {
                                         return TransferJobOutput::Summary(summary);
                                     }
-                                    let parent_path =
-                                        transfer_job_remote_parent_path(&summary.remote_path);
+                                    let parent_path = transfer_job_destination_parent(
+                                        service.kind(),
+                                        &summary.remote_path,
+                                    );
                                     match service.list_dir_path(&RemoteFilePath::new(&parent_path))
                                     {
                                         Ok(entries) => TransferJobOutput::Uploaded {

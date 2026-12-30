@@ -10,7 +10,7 @@ use nyaterm_files::sftp::RemoteFilePath;
 use nyaterm_files::sftp_transfer_types::{
     SftpDuplicatePolicy, SftpDuplicateResolver, SftpPathTransferOptions,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -196,7 +196,9 @@ impl NyaTermApp {
         let directory = directory
             .or_else(|| self.resolved_transfer_download_dir())
             .unwrap_or_else(|| PathBuf::from("."));
-        transfer_download_targets(remote_paths, directory, explicit)
+        let local = self.session.active_file_browser_backend()
+            == Some(nyaterm_files::file_browser::FileBrowserBackendKind::Local);
+        transfer_download_targets(remote_paths, directory, explicit, local)
     }
 
     pub(in crate::features) fn prompt_transfer_download_directory_and_start(
@@ -442,9 +444,8 @@ impl NyaTermApp {
                     this.report_transfer_entry_error("download", service.kind(), &FileTransferEntryError::Unavailable.into(), cx);
                     return;
                 }
-                let targets = match this
-                    .resolve_transfer_download_targets(remote_paths, Some(directory.clone()))
-                {
+                let local = service.kind() == nyaterm_files::file_browser::FileBrowserBackendKind::Local;
+                let targets = match transfer_download_targets(remote_paths, directory.clone(), None, local) {
                     Ok(targets) => targets,
                     Err(error) => {
                         this.report_transfer_entry_error(
@@ -572,6 +573,7 @@ impl NyaTermApp {
         hover: bool,
         cx: &mut Context<Self>,
     ) {
+        let hover = hover && self.browser_supports_ordinary_transfer();
         if self.transfer.set_browser_external_drop_hover(hover) {
             cx.notify();
         }
@@ -584,9 +586,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         self.transfer.set_browser_external_drop_hover(false);
-        if self.session.active_file_browser_backend()
-            == Some(nyaterm_files::file_browser::FileBrowserBackendKind::Local)
-        {
+        if !self.browser_supports_ordinary_transfer() {
             self.report_browser_transfer_error(
                 "drop-upload",
                 &FileTransferEntryError::UnsupportedBackend.into(),
@@ -723,6 +723,17 @@ impl NyaTermApp {
             return;
         }
         let total = paths.len();
+        if service.kind() == nyaterm_files::file_browser::FileBrowserBackendKind::Local
+            && !std::path::Path::new(&remote_path).is_absolute()
+        {
+            self.report_transfer_entry_error(
+                "upload-target",
+                service.kind(),
+                &FileTransferEntryError::InvalidDestination.into(),
+                cx,
+            );
+            return;
+        }
         if total > 1 && path_options.duplicate_policy() == SftpDuplicatePolicy::Ask {
             path_options = crate::features::transfers::transfer_options::path_options(
                 SftpDuplicatePolicy::Ask,
@@ -804,6 +815,7 @@ fn transfer_download_targets(
     remote_paths: Vec<RemoteFilePath>,
     directory: PathBuf,
     explicit: Option<PathBuf>,
+    local: bool,
 ) -> anyhow::Result<Vec<(RemoteFilePath, PathBuf)>> {
     if remote_paths.len() == 1
         && let Some(target) = explicit
@@ -817,8 +829,18 @@ fn transfer_download_targets(
     remote_paths
         .into_iter()
         .map(|remote_path| {
-            let name = nyaterm_files::download_path::file_name(&remote_path.display_path)
-                .map_err(|_| FileTransferEntryError::InvalidDestination)?;
+            let name = if local {
+                let name = std::path::Path::new(&remote_path.display_path)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or(FileTransferEntryError::InvalidDestination)?;
+                nyaterm_files::download_path::validate_name(name)
+                    .map_err(|_| FileTransferEntryError::InvalidDestination)?;
+                name
+            } else {
+                nyaterm_files::download_path::file_name(&remote_path.display_path)
+                    .map_err(|_| FileTransferEntryError::InvalidDestination)?
+            };
             anyhow::ensure!(
                 names.insert(nyaterm_files::download_path::target_key(name)),
                 FileTransferEntryError::InvalidDestination
@@ -989,7 +1011,7 @@ mod tests {
             assert_eq!(app.transfer.transfer_jobs().len(), count);
             assert_eq!(
                 app.transfer.browser.status,
-                rust_i18n::t!("fileExplorer.transferSourceUnavailable").as_ref()
+                nyaterm_i18n::t!("fileExplorer.transferSourceUnavailable").as_ref()
             );
         });
     }
@@ -1016,12 +1038,12 @@ mod tests {
                 (
                     TransferPathPromptKind::UploadDirectoryContents,
                     TransferPathPromptResult::Cancelled,
-                    Some(rust_i18n::t!("fileExplorer.uploadSelectionCancelled")),
+                    Some(nyaterm_i18n::t!("fileExplorer.uploadSelectionCancelled")),
                 ),
                 (
                     TransferPathPromptKind::UploadDirectoryContents,
                     TransferPathPromptResult::Selected(Vec::new()),
-                    Some(rust_i18n::t!("fileExplorer.uploadFolderContentsEmpty")),
+                    Some(nyaterm_i18n::t!("fileExplorer.uploadFolderContentsEmpty")),
                 ),
             ] {
                 let session = app.browser_transfer_session().unwrap();
@@ -1159,7 +1181,7 @@ mod tests {
                 );
                 assert_eq!(
                     app.transfer.browser.status,
-                    rust_i18n::t!("fileExplorer.transferSourceUnavailable").as_ref()
+                    nyaterm_i18n::t!("fileExplorer.transferSourceUnavailable").as_ref()
                 );
             })
         });
@@ -1322,10 +1344,14 @@ mod tests {
             vec![source.clone()],
             PathBuf::from("."),
             Some(explicit.clone()),
+            false,
         )
         .unwrap();
         assert_eq!(targets, vec![(source.clone(), explicit)]);
-        assert!(super::transfer_download_targets(vec![source], PathBuf::from("."), None).is_err());
+        assert!(
+            super::transfer_download_targets(vec![source], PathBuf::from("."), None, false)
+                .is_err()
+        );
         assert!(
             super::transfer_download_targets(
                 vec![
@@ -1334,9 +1360,23 @@ mod tests {
                 ],
                 PathBuf::from("."),
                 None,
+                false,
             )
             .is_err()
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn wsl_download_target_uses_the_unc_basename() {
+        use nyaterm_files::sftp::RemoteFilePath;
+
+        let source = RemoteFilePath::new(r"\\wsl.localhost\Ubuntu\home\user\notes.txt");
+        let directory = PathBuf::from(r"C:\Downloads");
+        let targets =
+            super::transfer_download_targets(vec![source.clone()], directory.clone(), None, true)
+                .unwrap();
+        assert_eq!(targets, vec![(source, directory.join("notes.txt"))]);
     }
 
     #[test]

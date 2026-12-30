@@ -1,8 +1,8 @@
 //! Note menu projections. Callers validate available destinations and execute actions.
 use gpui::{App, Window, px};
 use nyaterm_core::{NoteFolder, NoteNodeKind};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
-use rust_i18n::t;
 use std::{
     collections::{HashMap, HashSet},
     rc::Rc,

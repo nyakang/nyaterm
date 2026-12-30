@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, IntoElement, KeyDownEvent, MouseButton, div, prelude::*, px};
 use nyaterm_ui::{NyaScrollable, NyaTabItem, NyaTabs};

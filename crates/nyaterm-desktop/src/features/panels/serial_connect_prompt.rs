@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use gpui::{
     AnyElement, Context, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_transport::{SerialPortInfo, SerialPortTransport};
 use nyaterm_ui::NyaSelectOption;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::session::serial_connect_prompt::SERIAL_PROMPT_CUSTOM_PORT;

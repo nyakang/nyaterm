@@ -275,6 +275,11 @@ def build_binary(package: str, name: str, target: str) -> Path:
 
 def build_binaries(binaries: tuple[tuple[str, str], ...], target: str) -> list[Path]:
     command = ["cargo", "build", "--release", "--target", target, "--locked"]
+    desktop_codegen_units = os.environ.get("NYATERM_DESKTOP_CODEGEN_UNITS")
+    if desktop_codegen_units:
+        if not desktop_codegen_units.isdecimal() or int(desktop_codegen_units) < 1:
+            raise ValueError("NYATERM_DESKTOP_CODEGEN_UNITS must be a positive integer")
+        command.extend(("--config", f"profile.release.package.nyaterm-desktop.codegen-units={desktop_codegen_units}"))
     for package, name in binaries:
         command.extend(("-p", package, "--bin", name))
     if os.environ.get("NYATERM_CARGO_TIMINGS") == "1":

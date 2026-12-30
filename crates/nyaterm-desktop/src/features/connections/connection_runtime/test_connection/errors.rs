@@ -1,5 +1,5 @@
+use nyaterm_i18n::t;
 use nyaterm_remote_desktop::probe::ProbeError;
-use rust_i18n::t;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum ConnectionTestError {

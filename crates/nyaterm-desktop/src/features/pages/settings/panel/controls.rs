@@ -479,6 +479,59 @@ impl SettingsPanel {
     }
 }
 
+pub(in crate::features::pages::settings) struct DesktopSettingsHost<'a, 'b> {
+    panel: &'a mut SettingsPanel,
+    cx: &'a mut Context<'b, SettingsPanel>,
+}
+
+impl<'a, 'b> DesktopSettingsHost<'a, 'b> {
+    pub(in crate::features::pages::settings) fn new(
+        panel: &'a mut SettingsPanel,
+        cx: &'a mut Context<'b, SettingsPanel>,
+    ) -> Self {
+        Self { panel, cx }
+    }
+}
+
+impl nyaterm_settings_gpui::SettingsControlHost for DesktopSettingsHost<'_, '_> {
+    fn text_input_box(&mut self, id: &str, multiline: bool) -> AnyElement {
+        self.panel.existing_text_input_box(id.to_owned(), multiline)
+    }
+
+    fn number_input_box(&mut self, id: &str) -> AnyElement {
+        self.panel
+            .existing_number_input_box(id.to_owned())
+            .into_any_element()
+    }
+
+    fn form_select_control(
+        &mut self,
+        id: &str,
+        options: Vec<NyaSelectOption>,
+        selected: &str,
+        disabled: bool,
+    ) -> AnyElement {
+        self.panel
+            .form_select_control(
+                id.to_owned(),
+                options,
+                Some(selected.to_owned()),
+                disabled,
+                self.cx,
+            )
+            .into_any_element()
+    }
+
+    fn wrap_search_item(&self, key: &'static str, content: AnyElement) -> AnyElement {
+        crate::features::pages::settings::global_search::item_with_panel(
+            key,
+            content,
+            self.cx.weak_entity(),
+        )
+        .into_any_element()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::FontSelectOptionCache;

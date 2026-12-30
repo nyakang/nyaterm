@@ -2,9 +2,9 @@ pub(super) mod work;
 
 use gpui::{AppContext as _, Context, Window};
 use nyaterm_core::{SecretString, SshKey};
+use nyaterm_i18n::t;
 use nyaterm_transport::ssh_keys::SshPrivateKeyFormat;
 use nyaterm_ui::{NyaDialogWindowExt as _, NyaInputKind, NyaInputState};
-use rust_i18n::t;
 use std::sync::{Arc, atomic::AtomicBool};
 
 use super::jobs::SecurityStoreLocation;

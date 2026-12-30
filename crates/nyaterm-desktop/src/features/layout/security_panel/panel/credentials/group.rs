@@ -1,7 +1,7 @@
 use gpui::{Context, div, prelude::*, rgb};
 use nyaterm_core::{SavedCredential, truncate_preview};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaIconButton, NyaSwitch};
-use rust_i18n::t;
 
 use super::super::drag::security_drag_handle;
 use crate::features::NyaTermApp;

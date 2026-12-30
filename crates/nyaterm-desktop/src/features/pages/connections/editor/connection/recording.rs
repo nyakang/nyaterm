@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     Context, div,
@@ -49,7 +49,7 @@ pub(super) fn connection_editor_recording_section(
             palette,
             "connection-recording-auto-start",
             t!("dialog.recordingAutoStart"),
-            Some(t!("dialog.recordingAutoStartDesc").into()),
+            None,
             None,
             auto_start,
             true,
@@ -62,7 +62,7 @@ pub(super) fn connection_editor_recording_section(
     editor_section_group(
         palette,
         Some(t!("dialog.connectionRecording").into()),
-        Some(t!("dialog.connectionRecordingDesc").into()),
+        None,
         None,
         div()
             .flex()

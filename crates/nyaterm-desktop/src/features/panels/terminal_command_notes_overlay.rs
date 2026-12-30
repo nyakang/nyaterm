@@ -4,8 +4,8 @@ use gpui::{
     Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, SharedString, div, prelude::*, px,
     rgb, rgba, svg, uniform_list,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaIconButton, NyaScrollable as _, NyaSearchInput, NyaTooltip};
-use rust_i18n::t;
 
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 

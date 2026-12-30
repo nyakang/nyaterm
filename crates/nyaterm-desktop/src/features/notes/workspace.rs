@@ -1,9 +1,9 @@
 //! One retained editor per note; moving its host never reloads its document.
 use gpui::{App, AppContext as _, Context, Entity, IntoElement, Window, div, prelude::*};
 use nyaterm_core::{NoteDocument, NoteNodeKind};
+use nyaterm_i18n::t;
 use nyaterm_store::{StoreDomain, store_request};
 use nyaterm_ui::{NyaButton, NyaDialogWindowExt, NyaWindowHandle, nya_root};
-use rust_i18n::t;
 use std::cell::Cell;
 use std::rc::Rc;
 

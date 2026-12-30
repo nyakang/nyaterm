@@ -1,6 +1,6 @@
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaIconButton, NyaInput, NyaTag};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::pages::connections::list::ConnectionEditorFields;

@@ -6,8 +6,8 @@ use gpui::{
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, canvas, div, point,
     prelude::*, px, rgb, size,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaButton;
-use rust_i18n::t;
 
 use super::RemoteDesktopFullscreenWindow;
 use crate::shortcuts::{ShortcutId, format_label_with_shortcut};

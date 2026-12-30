@@ -1,9 +1,9 @@
 use gpui::{Context, FontWeight, IntoElement, KeyDownEvent, div, prelude::*, px, rgb, rgba};
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaPopover, NyaPopoverAlign, NyaPopoverPlacement,
     NyaScrollable, NyaTooltip,
 };
-use rust_i18n::t;
 
 use super::state::SendCommandBarViewState;
 use crate::features::NyaTermApp;

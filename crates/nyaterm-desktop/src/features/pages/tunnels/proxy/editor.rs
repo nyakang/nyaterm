@@ -1,22 +1,22 @@
-use rust_i18n::t;
-
 use std::borrow::Cow;
 
 use gpui::prelude::*;
-use gpui::{Context, IntoElement, SharedString, div, px, rgb};
+use gpui::{AnyElement, Context, IntoElement, SharedString, div, rgb};
+use nyaterm_i18n::t;
+use nyaterm_tunnels_gpui::proxy::{ProxyEditorInputs, render_proxy_editor};
+use nyaterm_ui::{NyaNumberInputOptions, NyaSelectOption};
 
 use super::super::tunnel::tunnel_editor_selector;
 use super::helpers::proxy_protocol_label;
 use crate::features::{NyaTermApp, selects::NO_SELECTION_VALUE, text_inputs::TextInputSetup};
 use crate::models::{NetworkProxyEditorField, NetworkProxyEditorState};
-use nyaterm_ui::{NyaNumberInputOptions, NyaSelectOption};
 
 pub(in crate::features::pages::tunnels) fn network_proxy_editor_content(
     palette: crate::theme::ThemePalette,
     editor: NetworkProxyEditorState,
     app: &mut NyaTermApp,
     cx: &mut Context<NyaTermApp>,
-) -> impl IntoElement {
+) -> AnyElement {
     let protocol_options = ["socks5", "http", "proxycommand"]
         .into_iter()
         .map(|protocol| NyaSelectOption::new(protocol, proxy_protocol_label(protocol)))
@@ -42,8 +42,6 @@ pub(in crate::features::pages::tunnels) fn network_proxy_editor_content(
         .clone()
         .filter(|id| group_options.iter().any(|option| option.value() == id))
         .unwrap_or_else(|| NO_SELECTION_VALUE.to_string());
-    // A stored password is never shown, so the box says so in its placeholder
-    // rather than putting a row of asterisks where the text would go.
     let password_placeholder = if editor.existing_password.is_some() || editor.password_id.is_some()
     {
         t!("network.proxyPasswordKeep")
@@ -116,71 +114,41 @@ pub(in crate::features::pages::tunnels) fn network_proxy_editor_content(
             cx,
         )
     });
+    let protocol_selector = tunnel_editor_selector(
+        app,
+        palette,
+        "network-proxy-editor-protocol",
+        t!("settings.proxyProtocol"),
+        protocol_options,
+        selected_protocol,
+        cx,
+    )
+    .into_any_element();
+    let group_selector = tunnel_editor_selector(
+        app,
+        palette,
+        "network-proxy-editor-group",
+        t!("network.group"),
+        group_options,
+        selected_group,
+        cx,
+    )
+    .into_any_element();
 
-    div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(t!("network.proxyDialogDescription")),
-        )
-        .child(
-            div()
-                .flex()
-                .gap_3()
-                .child(div().w(px(144.)).flex_none().child(tunnel_editor_selector(
-                    app,
-                    palette,
-                    "network-proxy-editor-protocol",
-                    t!("settings.proxyProtocol"),
-                    protocol_options,
-                    selected_protocol,
-                    cx,
-                )))
-                .child(div().flex_1().min_w_0().child(name_input)),
-        )
-        .child(tunnel_editor_selector(
-            app,
-            palette,
-            "network-proxy-editor-group",
-            t!("network.group"),
-            group_options,
-            selected_group,
-            cx,
-        ))
-        .when(editor.is_proxy_command(), |this| {
-            this.child(div().min_h(px(104.)).children(command_input))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("network.proxyCommandHint")),
-                )
-        })
-        .when(!editor.is_proxy_command(), |this| {
-            this.child(
-                div()
-                    .grid()
-                    .grid_cols(2)
-                    .gap_2()
-                    .children(host_input)
-                    .children(port_input),
-            )
-            .child(
-                div()
-                    .grid()
-                    .grid_cols(2)
-                    .gap_2()
-                    .children(username_input)
-                    .children(password_input),
-            )
-        })
-        .when_some(editor.error.clone(), |this, error| {
-            this.child(div().text_xs().text_color(rgb(palette.danger)).child(error))
-        })
+    render_proxy_editor(
+        palette,
+        &editor,
+        ProxyEditorInputs {
+            protocol_selector,
+            name_input,
+            group_selector,
+            command_input,
+            host_input,
+            port_input,
+            username_input,
+            password_input,
+        },
+    )
 }
 
 pub(in crate::features::pages::tunnels) fn proxy_editor_input(
@@ -190,7 +158,7 @@ pub(in crate::features::pages::tunnels) fn proxy_editor_input(
     value: String,
     setup: TextInputSetup,
     cx: &mut Context<NyaTermApp>,
-) -> gpui::AnyElement {
+) -> AnyElement {
     let caption: SharedString = caption.into();
     if field == NetworkProxyEditorField::Port {
         let palette = app.theme_palette();
@@ -224,7 +192,6 @@ pub(in crate::features::pages::tunnels) fn proxy_editor_input(
     .into_any_element()
 }
 
-/// The stable part of a proxy field's input id.
 fn proxy_editor_field_key(field: NetworkProxyEditorField) -> &'static str {
     match field {
         NetworkProxyEditorField::Name => "name",

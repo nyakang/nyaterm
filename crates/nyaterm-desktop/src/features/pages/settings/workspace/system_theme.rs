@@ -2,8 +2,8 @@ use crate::features::pages::settings::global_search::item as settings_search_ite
 use crate::features::pages::settings::settings_preference_rows;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_core::themes::appearance::{AppIconColor, SystemAppearance, ThemeMode};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaSelectOption, ThemePalette};
-use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_preference_row;

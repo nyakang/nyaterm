@@ -1,10 +1,10 @@
 use gpui::{AnyElement, Context, FontWeight, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_core::terminal_macro::{MAX_STEPS, MAX_WAIT_MS, MacroStep};
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButtonVariant, NyaCheckbox, NyaDropdownMenu, NyaMenuItem, NyaNumberInputOptions,
     NyaScrollable as _, NyaSelectOption,
 };
-use rust_i18n::t;
 
 use super::interaction::{KEYS, key_label, step_summary, step_title};
 use super::{button, field_label, footer};

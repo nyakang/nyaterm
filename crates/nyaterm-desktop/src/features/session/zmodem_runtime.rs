@@ -167,9 +167,9 @@ impl NyaTermApp {
         if self.tmux.is_control_session(session_id)
             || self.tmux.pane_for_session(session_id).is_some()
         {
-            rust_i18n::t!("tmux.modemDisabled").to_string()
+            nyaterm_i18n::t!("tmux.modemDisabled").to_string()
         } else {
-            rust_i18n::t!("dialog.serialSoftwareFlowControlModemDisabled").to_string()
+            nyaterm_i18n::t!("dialog.serialSoftwareFlowControlModemDisabled").to_string()
         }
     }
 
@@ -201,7 +201,7 @@ impl NyaTermApp {
     ) {
         self.finish_zmodem_progress(
             session_id,
-            &rust_i18n::t!("sessionNotice.disconnected"),
+            &nyaterm_i18n::t!("sessionNotice.disconnected"),
             false,
         );
         if self.session.remove_zmodem_session_runtime(session_id) {
@@ -212,7 +212,7 @@ impl NyaTermApp {
         self.finish_zmodem_transfer_jobs(
             session_id,
             false,
-            Some(&rust_i18n::t!("sessionNotice.disconnected")),
+            Some(&nyaterm_i18n::t!("sessionNotice.disconnected")),
             cx,
         );
     }
@@ -461,20 +461,24 @@ impl NyaTermApp {
                 );
                 if matches_session && job.status == TransferJobStatus::Running {
                     job.status = TransferJobStatus::Cancelling;
-                    job.detail = rust_i18n::t!("fileTransfer.cancelling").to_string();
+                    job.detail = nyaterm_i18n::t!("fileTransfer.cancelling").to_string();
                 }
             });
             self.defer_transfer_panel_snapshot_flush(cx);
             self.present_zmodem_progress(session_id, true);
             self.shell
-                .set_status(rust_i18n::t!("zmodem.cancelling").to_string());
+                .set_status(nyaterm_i18n::t!("zmodem.cancelling").to_string());
             cx.notify();
             return;
         }
         self.cancel_zmodem_transfer_jobs(session_id, cx);
-        self.finish_zmodem_progress(session_id, &rust_i18n::t!("fileTransfer.cancelled"), false);
+        self.finish_zmodem_progress(
+            session_id,
+            &nyaterm_i18n::t!("fileTransfer.cancelled"),
+            false,
+        );
         self.shell
-            .set_status(rust_i18n::t!("zmodem.cancelled").to_string());
+            .set_status(nyaterm_i18n::t!("zmodem.cancelled").to_string());
         cx.notify();
     }
 
@@ -839,13 +843,13 @@ impl NyaTermApp {
                         "zmodem-download-complete"
                     },
                     nyaterm_ui::notification::NyaNotificationKind::Success,
-                    rust_i18n::t!("zmodem.complete").to_string(),
+                    nyaterm_i18n::t!("zmodem.complete").to_string(),
                     cx,
                 );
                 self.finish_zmodem_transfer_jobs(session_id, true, None, cx);
                 self.finish_zmodem_progress(
                     session_id,
-                    &rust_i18n::t!("fileTransfer.completed"),
+                    &nyaterm_i18n::t!("fileTransfer.completed"),
                     true,
                 );
                 if let Some(target) = self
@@ -863,11 +867,11 @@ impl NyaTermApp {
                     .is_some_and(|state| state.cancel_requested);
                 if cancelled {
                     self.shell
-                        .set_status(rust_i18n::t!("zmodem.cancelled").to_string());
+                        .set_status(nyaterm_i18n::t!("zmodem.cancelled").to_string());
                     self.cancel_zmodem_transfer_jobs(session_id, cx);
                     self.finish_zmodem_progress(
                         session_id,
-                        &rust_i18n::t!("fileTransfer.cancelled"),
+                        &nyaterm_i18n::t!("fileTransfer.cancelled"),
                         false,
                     );
                 } else {
@@ -875,13 +879,13 @@ impl NyaTermApp {
                     self.notify_background_operation(
                         "zmodem-transfer-failed",
                         nyaterm_ui::notification::NyaNotificationKind::Error,
-                        rust_i18n::t!("zmodem.failed", reason = reason.as_str()).to_string(),
+                        nyaterm_i18n::t!("zmodem.failed", reason = reason.as_str()).to_string(),
                         cx,
                     );
                     self.finish_zmodem_transfer_jobs(session_id, false, Some(reason.as_str()), cx);
                     self.finish_zmodem_progress(
                         session_id,
-                        &rust_i18n::t!("zmodem.failed", reason = reason.as_str()),
+                        &nyaterm_i18n::t!("zmodem.failed", reason = reason.as_str()),
                         false,
                     );
                 }
@@ -980,7 +984,7 @@ impl NyaTermApp {
                     )
                 {
                     job.status = TransferJobStatus::Completed;
-                    job.detail = rust_i18n::t!("fileTransfer.completed").to_string();
+                    job.detail = nyaterm_i18n::t!("fileTransfer.completed").to_string();
                 }
             });
         }
@@ -990,11 +994,11 @@ impl NyaTermApp {
         {
             job.update_progress(progress);
             job.detail = if completed {
-                rust_i18n::t!("fileTransfer.completed").to_string()
+                nyaterm_i18n::t!("fileTransfer.completed").to_string()
             } else if let Some(reason) = fail_reason {
-                rust_i18n::t!("zmodem.failed", reason = reason).to_string()
+                nyaterm_i18n::t!("zmodem.failed", reason = reason).to_string()
             } else if cancelling {
-                rust_i18n::t!("fileTransfer.cancelling").to_string()
+                nyaterm_i18n::t!("fileTransfer.cancelling").to_string()
             } else if total_size > 0 {
                 format!(
                     "{:.0}%",
@@ -1028,9 +1032,9 @@ impl NyaTermApp {
             .map(|reason| format!("Failed: {reason}"))
             .unwrap_or_else(|| {
                 if completed {
-                    rust_i18n::t!("fileTransfer.completed").to_string()
+                    nyaterm_i18n::t!("fileTransfer.completed").to_string()
                 } else if cancelling {
-                    rust_i18n::t!("fileTransfer.cancelling").to_string()
+                    nyaterm_i18n::t!("fileTransfer.cancelling").to_string()
                 } else {
                     format!("Transferring {file_name}")
                 }
@@ -1084,12 +1088,12 @@ impl NyaTermApp {
             }
             if success {
                 job.status = TransferJobStatus::Completed;
-                job.detail = rust_i18n::t!("fileTransfer.completed").to_string();
+                job.detail = nyaterm_i18n::t!("fileTransfer.completed").to_string();
             } else {
                 job.status = TransferJobStatus::Failed;
                 job.detail = fail_reason
-                    .map(|reason| rust_i18n::t!("zmodem.failed", reason = reason).to_string())
-                    .unwrap_or_else(|| rust_i18n::t!("fileTransfer.failed").to_string());
+                    .map(|reason| nyaterm_i18n::t!("zmodem.failed", reason = reason).to_string())
+                    .unwrap_or_else(|| nyaterm_i18n::t!("fileTransfer.failed").to_string());
             }
             changed = true;
         });
@@ -1114,7 +1118,7 @@ impl NyaTermApp {
                 )
             {
                 job.status = TransferJobStatus::Cancelled;
-                job.detail = rust_i18n::t!("fileTransfer.cancelled").to_string();
+                job.detail = nyaterm_i18n::t!("fileTransfer.cancelled").to_string();
                 changed = true;
             }
         });

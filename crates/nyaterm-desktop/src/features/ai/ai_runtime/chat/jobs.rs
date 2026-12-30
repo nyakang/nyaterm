@@ -4,8 +4,8 @@ use nyaterm_core::{
     AiAction, AiAgentKind, AiBackendKind, AiChatRequest, AiContext, AiMode, AiSessionScope,
     AiSessionScopeType, AiTargetContext, AiTerminalTarget,
 };
+use nyaterm_i18n::t;
 use nyaterm_transport::SessionInfo;
-use rust_i18n::t;
 use std::collections::HashMap;
 
 use crate::features::{
@@ -602,39 +602,49 @@ impl NyaTermApp {
             .collect()
     }
 
-    /// Returns the labels shown for AI session targets. Duplicate names get a
-    /// stable ordinal based on the session catalog order so the picker and the
-    /// selected-target chips remain distinguishable without changing tab names.
     pub(in crate::features) fn ai_session_display_labels(&self) -> HashMap<String, String> {
-        let sessions = self
-            .session
-            .ordered_sessions()
-            .into_iter()
-            .filter(|session| !self.session.is_disconnected(&session.id))
-            .map(|session| {
-                let label = self.session.display_name_by_info(&session);
-                (session.id, label)
-            })
-            .collect::<Vec<_>>();
+        let mut labels = HashMap::new();
         let mut counts = HashMap::<String, usize>::new();
-        for (_, label) in &sessions {
+        for session in self.session.ordered_sessions() {
+            if self.session.is_disconnected(&session.id) {
+                continue;
+            }
+            let label = self.session.display_name_by_info(&session);
             *counts.entry(label.clone()).or_default() += 1;
+            labels.insert(session.id, label);
+        }
+        if counts.values().all(|&count| count == 1) {
+            return labels;
         }
 
-        let mut ordinals = HashMap::<String, usize>::new();
-        sessions
-            .into_iter()
-            .map(|(session_id, label)| {
-                let display = if counts.get(&label).copied().unwrap_or_default() > 1 {
-                    let ordinal = ordinals.entry(label.clone()).or_default();
-                    *ordinal += 1;
-                    format!("{ordinal}. {label}")
-                } else {
-                    label
-                };
-                (session_id, display)
-            })
-            .collect()
+        let groups = self
+            .shell
+            .terminal_window_tree_ref()
+            .map(|tree| tree.leaf_ids().into_iter().map(Some).collect::<Vec<_>>())
+            .unwrap_or_else(|| vec![None]);
+        let mut tab_numbers = HashMap::new();
+        for group in groups {
+            for (index, tab) in self.session_strip_tabs(&group).into_iter().enumerate() {
+                tab_numbers.insert(tab.id.layout_key(), index + 1);
+            }
+        }
+
+        let mut display_counts = HashMap::<String, usize>::new();
+        for (id, label) in &mut labels {
+            if counts[label.as_str()] > 1
+                && let Some(number) = tab_numbers.get(&self.tab_root_for_session(id))
+            {
+                *label = format!("{number}. {label}");
+            }
+            *display_counts.entry(label.clone()).or_default() += 1;
+        }
+        // Split groups number their tabs independently, and panes can share a tab.
+        for (id, label) in &mut labels {
+            if display_counts[label.as_str()] > 1 {
+                *label = format!("{label} ({})", compact_id(id));
+            }
+        }
+        labels
     }
 
     pub(in crate::features) fn ai_mention_candidates(&self) -> Vec<SessionInfo> {
