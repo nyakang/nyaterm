@@ -2138,6 +2138,7 @@
     "editPath": "클릭하여 경로 편집",
     "emptyDirectory": "비어 있음",
     "externalDropOverlayHint": "파일과 폴더가 SFTP로 업로드됩니다",
+    "externalDropLocalCopyHint": "파일과 폴더가 현재 디렉터리로 복사됩니다",
     "externalDropOverlayTitle": "놓으면 업로드",
     "externalDropPathsRequired": "이 드래그 소스에는 로컬 경로가 없습니다. 파일 업로드 또는 폴더 업로드를 사용하세요.",
     "externalDropTimeout": "Windows가 로컬 경로를 제공하지 않았습니다. 파일 업로드 또는 폴더 업로드를 사용하세요.",

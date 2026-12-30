@@ -2138,6 +2138,7 @@
     "editPath": "Cliquez pour modifier le chemin",
     "emptyDirectory": "Vide",
     "externalDropOverlayHint": "Les fichiers et dossiers seront téléversés via SFTP",
+    "externalDropLocalCopyHint": "Les fichiers et dossiers seront copiés dans le répertoire actuel",
     "externalDropOverlayTitle": "Déposez pour téléverser",
     "externalDropPathsRequired": "Aucun chemin local depuis cette source de glissement. Utilisez Téléverser des fichiers ou Téléverser un dossier.",
     "externalDropTimeout": "Windows n'a pas fourni de chemins locaux. Utilisez Téléverser des fichiers ou Téléverser un dossier.",

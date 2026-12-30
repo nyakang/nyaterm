@@ -2138,6 +2138,7 @@
     "editPath": "クリックしてパスを編集",
     "emptyDirectory": "空",
     "externalDropOverlayHint": "ファイルとフォルダーは SFTP でアップロードされます",
+    "externalDropLocalCopyHint": "ファイルとフォルダーは現在のディレクトリにコピーされます",
     "externalDropOverlayTitle": "ドロップしてアップロード",
     "externalDropPathsRequired": "このドラッグ元からローカルパスを取得できません。ファイルのアップロードまたはフォルダーのアップロードを使用してください。",
     "externalDropTimeout": "Windows がローカルパスを提供しませんでした。ファイルのアップロードまたはフォルダーのアップロードを使用してください。",
