@@ -1,16 +1,12 @@
 use super::{
-    format_owner_group, format_permissions_symbolic, format_sftp_modified, parse_transfer_mode,
-    property_row, property_section_heading, remote_parent_path,
+    format_permissions_symbolic, parse_transfer_mode, property_row, property_section_heading,
+    remote_parent_path,
 };
-use crate::features::{
-    NyaTermApp, shell::gpui_code_font_family, text_inputs::TextInputSetup,
-    transfers::format_file_size,
-};
-use crate::models::{TransferPermissionTarget, TransferPropertiesField, TransferPropertiesState};
+use crate::features::{NyaTermApp, shell::gpui_code_font_family, text_inputs::TextInputSetup};
+use crate::models::{TransferPermissionTarget, TransferPropertiesField};
 use crate::theme::ThemePalette;
 use gpui::{AnyElement, Context, Hsla, IntoElement, MouseButton, div, prelude::*, px, rgb, svg};
-use nyaterm_core::truncate_preview;
-use nyaterm_files::sftp::{SftpFileProperties, SftpFileType};
+use nyaterm_files::sftp::SftpFileType;
 use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaCheckbox, NyaIconButton, NyaInputShell, NyaPopover, NyaPopoverAlign, NyaPopoverGroup,
@@ -122,88 +118,93 @@ impl NyaTermApp {
             .w_full()
             .min_w_0()
             .when_some(properties, |this, properties| {
-                this.child(properties_summary(palette, &state, &properties, location))
-                    .when(symlink && (!manager_properties || editable), |this| {
-                        this.child(property_input(
+                this.child(properties_summary(
+                    palette,
+                    &state.entry,
+                    &properties,
+                    location,
+                ))
+                .when(symlink && (!manager_properties || editable), |this| {
+                    this.child(property_input(
+                        palette,
+                        t!("fileExplorer.symlinkTarget"),
+                        link_input,
+                    ))
+                })
+                .when(symlink && manager_properties && !editable, |this| {
+                    this.child(property_row(
+                        palette,
+                        t!("fileExplorer.symlinkTarget"),
+                        state.symlink_target_value.clone(),
+                    ))
+                })
+                .when(editable, |this| {
+                    this.child(
+                        div()
+                            .mt_5()
+                            .pt_5()
+                            .border_t_1()
+                            .border_color(rgb(palette.border))
+                            .child(property_section_heading(
+                                palette,
+                                t!("fileExplorer.ownership"),
+                            )),
+                    )
+                })
+                .child(
+                    div()
+                        .flex()
+                        .when(symlink, |this| this.hidden())
+                        .when(manager_properties && !editable, |this| this.hidden())
+                        .flex_col()
+                        .gap_3()
+                        .child(property_input(
                             palette,
-                            t!("fileExplorer.symlinkTarget"),
-                            link_input,
+                            t!("fileExplorer.owner"),
+                            owner_input,
                         ))
-                    })
-                    .when(symlink && manager_properties && !editable, |this| {
-                        this.child(property_row(
+                        .child(property_input(
                             palette,
-                            t!("fileExplorer.symlinkTarget"),
-                            state.symlink_target_value.clone(),
+                            t!("fileExplorer.group"),
+                            group_input,
                         ))
-                    })
-                    .when(editable, |this| {
-                        this.child(
+                        .child(
                             div()
-                                .mt_5()
-                                .pt_5()
+                                .mt_1()
+                                .pt_4()
                                 .border_t_1()
                                 .border_color(rgb(palette.border))
                                 .child(property_section_heading(
                                     palette,
-                                    t!("fileExplorer.ownership"),
+                                    t!("fileExplorer.permissions"),
                                 )),
                         )
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .when(symlink, |this| this.hidden())
-                            .when(manager_properties && !editable, |this| this.hidden())
-                            .flex_col()
-                            .gap_3()
-                            .child(property_input(
-                                palette,
-                                t!("fileExplorer.owner"),
-                                owner_input,
-                            ))
-                            .child(property_input(
-                                palette,
-                                t!("fileExplorer.group"),
-                                group_input,
-                            ))
-                            .child(
-                                div()
-                                    .mt_1()
-                                    .pt_4()
-                                    .border_t_1()
-                                    .border_color(rgb(palette.border))
-                                    .child(property_section_heading(
-                                        palette,
-                                        t!("fileExplorer.permissions"),
-                                    )),
+                        .child(self.transfer_permission_grid(
+                            palette,
+                            property_mode,
+                            TransferPermissionTarget::Properties,
+                            cx,
+                        ))
+                        .child(property_input(
+                            palette,
+                            t!("fileExplorer.octal"),
+                            mode_input,
+                        ))
+                        .when(entry.is_directory(), |this| {
+                            this.child(
+                                NyaCheckbox::new("transfer-properties-recursive")
+                                    .checked(state.recursive)
+                                    .label(t!("fileExplorer.applyRecursively"))
+                                    .disabled(state.saving)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = app.update(cx, |app, cx| {
+                                            app.transfer.toggle_properties_recursive();
+                                            cx.notify();
+                                        });
+                                    }),
                             )
-                            .child(self.transfer_permission_grid(
-                                palette,
-                                property_mode,
-                                TransferPermissionTarget::Properties,
-                                cx,
-                            ))
-                            .child(property_input(
-                                palette,
-                                t!("fileExplorer.octal"),
-                                mode_input,
-                            ))
-                            .when(entry.is_directory(), |this| {
-                                this.child(
-                                    NyaCheckbox::new("transfer-properties-recursive")
-                                        .checked(state.recursive)
-                                        .label(t!("fileExplorer.applyRecursively"))
-                                        .disabled(state.saving)
-                                        .on_click(move |_, _, cx| {
-                                            let _ = app.update(cx, |app, cx| {
-                                                app.transfer.toggle_properties_recursive();
-                                                cx.notify();
-                                            });
-                                        }),
-                                )
-                            }),
-                    )
+                        }),
+                )
             })
             .when(loading, |this| {
                 this.child(
@@ -500,86 +501,7 @@ fn field_name(field: TransferPropertiesField) -> &'static str {
     }
 }
 
-fn properties_summary(
-    palette: ThemePalette,
-    state: &TransferPropertiesState,
-    properties: &SftpFileProperties,
-    location: String,
-) -> impl IntoElement {
-    let entry = &state.entry;
-    let entry_type_label = match entry.file_type {
-        SftpFileType::Directory => t!("fileExplorer.folder"),
-        SftpFileType::File => t!("fileExplorer.file"),
-        SftpFileType::Symlink => t!("fileExplorer.newSymlink"),
-        SftpFileType::Other => t!("fileExplorer.special"),
-    };
-    div()
-        .child(property_section_heading(
-            palette,
-            t!("fileExplorer.general"),
-        ))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(10.))
-                .child(property_row(
-                    palette,
-                    t!("fileExplorer.type"),
-                    entry_type_label,
-                ))
-                .child(property_row(
-                    palette,
-                    t!("fileExplorer.location"),
-                    truncate_preview(&location, 76),
-                ))
-                .child(property_row(
-                    palette,
-                    t!("fileExplorer.size"),
-                    format_file_size(properties.size.or(entry.size)),
-                ))
-                .child(property_row(
-                    palette,
-                    t!("fileExplorer.mtime"),
-                    format_sftp_modified(properties.modified_at.or(entry.modified_at)),
-                ))
-                .child(property_row(
-                    palette,
-                    t!("fileExplorer.atime"),
-                    format_sftp_modified(properties.accessed_at),
-                ))
-                .child(property_row(
-                    palette,
-                    t!("fileExplorer.owner"),
-                    format_owner_group(&properties.owner, properties.uid),
-                ))
-                .child(property_row(
-                    palette,
-                    t!("fileExplorer.group"),
-                    format_owner_group(&properties.group, properties.gid),
-                )),
-        )
-}
-
-fn property_input(
-    palette: ThemePalette,
-    label: impl IntoElement,
-    input: impl IntoElement,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .gap_3()
-        .child(
-            div()
-                .w(px(88.))
-                .flex_none()
-                .text_xs()
-                .text_color(rgb(palette.text_muted))
-                .child(label),
-        )
-        .child(div().flex_1().min_w_0().child(input))
-}
+use nyaterm_file_browser_gpui::transfer_view::properties::{properties_summary, property_input};
 
 #[cfg(test)]
 mod tests {

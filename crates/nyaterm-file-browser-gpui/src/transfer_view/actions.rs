@@ -23,6 +23,18 @@ pub fn middle_click_path<H: BrowserViewHost>(
 
 /// Synchronous interaction intent. The host resolves and validates its current target.
 pub enum BrowserAction<'a> {
+    EditPath,
+    Favorites(&'a MouseDownEvent),
+    CancelPath,
+    AcceptCandidate(usize, &'a nyaterm_files::sftp::RemoteFilePath),
+    OpenPath(String),
+    History(String),
+    Children(String, Option<String>, &'a MouseDownEvent),
+    Overflow(
+        Vec<super::navigation::TransferBrowserBreadcrumbSegment>,
+        &'a MouseDownEvent,
+    ),
+    UploadMenu(&'a MouseDownEvent),
     SendPathToTerminal(&'a BrowserPath),
     ParentOpen,
     ParentContext,

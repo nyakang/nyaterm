@@ -13,8 +13,7 @@ pub(in crate::features) const QUICK_COMMAND_COLOR_OPTIONS: [Option<&str>; 6] = [
 
 mod helpers;
 pub(in crate::features) use helpers::{
-    quick_command_category_label, quick_command_sort_mode_from_setting,
-    quick_command_view_mode_from_setting,
+    quick_command_sort_mode_from_setting, quick_command_view_mode_from_setting,
 };
 
 mod catalog;

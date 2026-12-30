@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
-use nyaterm_core::session_import::{SessionImportNotice, SessionImportNoticeKind};
+use nyaterm_core::session_import::SessionImportNotice;
 use nyaterm_core::{
     CatalogFingerprint, CredentialAction, CredentialCandidate, CredentialConfidence,
     CredentialKind, CredentialPlan, DuplicateConfidence, ImportAction, ImportPlan,
@@ -57,26 +57,18 @@ impl WizardStep {
     }
 }
 
-/// Which half of the credential plan a step decides.
-///
-/// Accounts and SSH keys arrive in one plan because they are compared the same
-/// way, but they are written to different places and the user decides them one
-/// table at a time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::features) enum CredentialSection {
-    Accounts,
-    Credentials,
-}
-
-impl CredentialSection {
-    fn matches(self, kind: CredentialKind) -> bool {
-        match self {
-            Self::Accounts => kind == CredentialKind::Account,
-            Self::Credentials => kind != CredentialKind::Account,
-        }
+pub(in crate::features) use nyaterm_connections_gpui::import_wizard::models::{
+    ACTION_SLOTS, CredentialSection, DecisionOrigin, ResultBucket, ResultTarget, WizardAutofillRow,
+    WizardCredentialRow, WizardFilter, WizardOutcomeKind, WizardResultReason, WizardResultRow,
+    WizardSessionRow,
+};
+fn result_target(target: ImportOutcomeTarget) -> ResultTarget {
+    match target {
+        ImportOutcomeTarget::Connection => ResultTarget::Connection,
+        ImportOutcomeTarget::Account => ResultTarget::Account,
+        ImportOutcomeTarget::SshKey => ResultTarget::SshKey,
     }
 }
-
 /// What the wizard is doing right now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::features) enum WizardPhase {
@@ -95,33 +87,6 @@ pub(in crate::features) enum WizardPhase {
     Failed(String),
 }
 
-/// Row filter shared by the session and credential tables.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(in crate::features) enum WizardFilter {
-    #[default]
-    All,
-    /// Entries that matched a stored record.
-    Duplicate,
-    /// Only name matched, so the decision is a guess.
-    Suspect,
-    /// Entries without a stored counterpart.
-    New,
-    /// Suspect entries nobody looked at yet.
-    Undecided,
-}
-
-impl WizardFilter {}
-
-/// Where a row's current action came from. Later layers overwrite earlier ones:
-/// single row > bulk > rule default.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(in crate::features) enum DecisionOrigin {
-    #[default]
-    Default,
-    Bulk,
-    Manual,
-}
-
 /// Default-action template. Strict keeps suspects out of the database, loose
 /// merges everything that matched by name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -131,24 +96,7 @@ pub(in crate::features) enum RuleProfile {
     Loose,
 }
 
-/// Which rows a bulk action touches.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(in crate::features) enum BulkScope {
-    #[default]
-    All,
-    Filtered,
-    Selected,
-    Undecided,
-}
-
-/// Which of the three result cards a row belongs to. Clicking a card narrows
-/// the result table to that destination.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::features) enum ResultBucket {
-    Sessions,
-    Accounts,
-    Credentials,
-}
+pub(in crate::features) use nyaterm_connections_gpui::import_wizard::models::BulkScope;
 
 /// Failures are what a user must act on, so a finished import opens on them when
 /// there are any and on the whole list otherwise.
@@ -156,21 +104,9 @@ fn default_result_outcome(counts: (usize, usize, usize)) -> Option<WizardOutcome
     (counts.2 > 0).then_some(WizardOutcomeKind::Failed)
 }
 
-/// Browsable file slots of step 1. Passwords are typed, not browsed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::features) enum WizardSlot {
-    Session,
-    Passwords,
-}
-
-/// What step 1 still needs before parsing can start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::features) enum MissingRequirement {
-    Source,
-    SessionPath,
-    MasterPassword,
-}
-
+pub(in crate::features) use nyaterm_connections_gpui::import_wizard::models::{
+    MissingRequirement, WizardSlot,
+};
 /// The unparsed draft: source choice, file slots and non-secret switches.
 /// Passwords live in the masked text inputs and are only read when parsing.
 #[derive(Clone, Debug, Default)]
@@ -267,68 +203,6 @@ impl SourceDraft {
     }
 }
 
-/// One session row of step 2.
-#[derive(Clone, Debug)]
-pub(in crate::features) struct WizardSessionRow {
-    pub entry_index: usize,
-    pub name: String,
-    pub endpoint: String,
-    pub kind: String,
-    pub group: String,
-    pub existing_name: Option<String>,
-    pub differing: usize,
-    pub confidence: Option<DuplicateConfidence>,
-    pub action: ImportAction,
-    pub origin: DecisionOrigin,
-}
-
-impl WizardSessionRow {
-    pub(in crate::features) fn is_duplicate(&self) -> bool {
-        self.confidence.is_some()
-    }
-
-    pub(in crate::features) fn is_suspect(&self) -> bool {
-        matches!(self.confidence, Some(DuplicateConfidence::Suspect))
-    }
-
-    pub(in crate::features) fn is_undecided(&self) -> bool {
-        self.is_suspect() && self.origin == DecisionOrigin::Default
-    }
-}
-
-/// One account or SSH key row of step 3.
-#[derive(Clone, Debug)]
-pub(in crate::features) struct WizardCredentialRow {
-    pub kind: CredentialKind,
-    pub index: usize,
-    /// Position in `CredentialPlan::entries`.
-    pub entry_index: usize,
-    pub name: String,
-    /// Username for accounts, `None` for SSH keys.
-    pub username: Option<String>,
-    /// The source carried a secret for this row; the table only shows a mask.
-    pub has_password: bool,
-    pub existing_id: Option<String>,
-    pub existing_name: Option<String>,
-    pub confidence: Option<CredentialConfidence>,
-    pub action: CredentialAction,
-    pub origin: DecisionOrigin,
-}
-
-impl WizardCredentialRow {
-    pub(in crate::features) fn is_duplicate(&self) -> bool {
-        self.confidence.is_some()
-    }
-
-    pub(in crate::features) fn is_suspect(&self) -> bool {
-        matches!(self.confidence, Some(CredentialConfidence::SameNameOnly))
-    }
-
-    pub(in crate::features) fn is_undecided(&self) -> bool {
-        self.is_suspect() && self.origin == DecisionOrigin::Default
-    }
-}
-
 /// Whether an imported session row survives one filter, query aside.
 fn session_row_matches_filter(row: &WizardSessionRow, filter: WizardFilter) -> bool {
     match filter {
@@ -361,86 +235,6 @@ fn autofill_row_matches_filter(row: &WizardAutofillRow, filter: WizardFilter) ->
         WizardFilter::Suspect | WizardFilter::Undecided => false,
     }
 }
-
-/// One autofill credential the source defined next to an account.
-///
-/// Credentials are not planned as rows: each one follows the account it points
-/// at, so step 3 only reports which account it rides along with and what that
-/// account's decision does to it. A credential with no account to follow is
-/// written on its own instead, carrying its own login.
-#[derive(Clone, Debug)]
-pub(in crate::features) struct WizardAutofillRow {
-    /// Position in `PreparedSessionImport::credentials`.
-    pub index: usize,
-    pub name: String,
-    /// Account the credential ends up pointing at.
-    pub account_name: String,
-    /// No account to follow, so the credential is written standalone with the
-    /// imported account's username and password filled in.
-    pub standalone: bool,
-    /// Username the standalone credential is filled with, when the source
-    /// account is known.
-    pub username: Option<String>,
-    /// A secret the credential can offer, either its own or its account's.
-    pub has_password: bool,
-    /// The user chose not to import this credential.
-    pub skipped: bool,
-    /// Name of an already stored credential with the same name and username, so
-    /// the row can say it will be ignored instead of claiming to be new.
-    pub duplicate_of: Option<String>,
-    pub username_prompt_regex: Option<String>,
-    pub password_prompt_regex: Option<String>,
-}
-
-/// One row of the step 4 tables.
-#[derive(Clone, Debug)]
-pub(in crate::features) struct WizardResultRow {
-    pub target: ImportOutcomeTarget,
-    pub name: String,
-    pub outcome: WizardOutcomeKind,
-    /// Existing record the row was merged into or replaced from.
-    pub detail: Option<String>,
-    pub reason: WizardResultReason,
-    /// A terminal autofill credential: it is written next to its account instead
-    /// of being planned, so it carries no plan target of its own.
-    pub autofill: bool,
-}
-
-impl WizardResultRow {
-    /// Card of the result page this row is listed under.
-    pub(in crate::features) fn bucket(&self) -> ResultBucket {
-        match self.target {
-            ImportOutcomeTarget::Connection => ResultBucket::Sessions,
-            ImportOutcomeTarget::Account => ResultBucket::Accounts,
-            ImportOutcomeTarget::SshKey => ResultBucket::Credentials,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::features) enum WizardOutcomeKind {
-    Written,
-    Ignored,
-    Failed,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::features) enum WizardResultReason {
-    /// Written without further comment.
-    None,
-    /// The user chose to skip the row.
-    UserSkipped,
-    /// A name-only match left at the default policy.
-    DuplicateUnconfirmed,
-    /// Nothing was written because the stored credential was kept as it is.
-    ReusedExisting,
-    /// The parser dropped the entry before it reached the tables.
-    ParsingNotice(SessionImportNoticeKind),
-    Failed(String),
-}
-
-/// Every 0-based action slot, for fast distribution counters.
-pub(in crate::features) const ACTION_SLOTS: usize = 4;
 
 pub(in crate::features) fn action_slot(action: ImportAction) -> usize {
     match action {
@@ -2289,7 +2083,7 @@ impl ImportWizard {
                 ),
             };
             rows.push(WizardResultRow {
-                target: outcome.target,
+                target: result_target(outcome.target),
                 name,
                 outcome: outcome_kind,
                 detail,
@@ -2302,7 +2096,7 @@ impl ImportWizard {
                 continue;
             }
             rows.push(WizardResultRow {
-                target: ImportOutcomeTarget::Connection,
+                target: ResultTarget::Connection,
                 name: notice.session_name.clone(),
                 outcome: WizardOutcomeKind::Ignored,
                 detail: None,
@@ -2335,7 +2129,7 @@ impl ImportWizard {
                 (WizardOutcomeKind::Written, WizardResultReason::None)
             };
             rows.push(WizardResultRow {
-                target: ImportOutcomeTarget::SshKey,
+                target: ResultTarget::SshKey,
                 name: row.name,
                 outcome,
                 detail: row.duplicate_of,
@@ -2513,15 +2307,6 @@ fn credential_rule_action(
     }
 }
 
-pub(in crate::features) fn action_of_credential(action: &CredentialAction) -> ImportAction {
-    match action {
-        CredentialAction::Create | CredentialAction::Reuse(_) => ImportAction::Create,
-        CredentialAction::Merge(_) => ImportAction::Merge,
-        CredentialAction::Replace(_) => ImportAction::Replace,
-        CredentialAction::Skip => ImportAction::Skip,
-    }
-}
-
 fn rebind(action: CredentialAction, primary: &CredentialCandidate) -> CredentialAction {
     let existing = primary.existing.clone();
     match action {
@@ -2529,26 +2314,6 @@ fn rebind(action: CredentialAction, primary: &CredentialCandidate) -> Credential
         CredentialAction::Reuse(_) => CredentialAction::Reuse(existing),
         CredentialAction::Merge(_) => CredentialAction::Merge(existing),
         CredentialAction::Replace(_) => CredentialAction::Replace(existing),
-    }
-}
-
-/// Actions offered for a credential row, most conservative first. A row without
-/// a stored counterpart can only be created or skipped.
-pub(in crate::features) fn credential_actions(row: &WizardCredentialRow) -> Vec<CredentialAction> {
-    let existing = row
-        .existing_id
-        .clone()
-        .map(|id| nyaterm_core::ExistingCredential {
-            id,
-            name: row.existing_name.clone().unwrap_or_default(),
-        });
-    match existing {
-        Some(existing) => vec![
-            CredentialAction::Merge(existing.clone()),
-            CredentialAction::Skip,
-            CredentialAction::Replace(existing),
-        ],
-        None => vec![CredentialAction::Create, CredentialAction::Skip],
     }
 }
 

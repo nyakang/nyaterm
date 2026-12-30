@@ -3,16 +3,14 @@
 use std::borrow::Cow;
 
 use gpui::{
-    AnyElement, FontWeight, IntoElement, SharedString, WeakEntity, div, prelude::*, px, rgb, rgba,
-    svg,
+    AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba, svg,
 };
 use nyaterm_core::QuickCommand;
 use nyaterm_ui::NyaScrollable;
 
-use super::super::quick_command_icon_mark;
-use crate::features::NyaTermApp;
+use crate::components::quick_command_icon_mark;
 
-pub(in crate::features) struct QuickCommandCardContent<'a> {
+pub struct QuickCommandCardContent<'a> {
     pub command: &'a QuickCommand,
     /// Execution badge beside the title.
     pub execution_mode: Option<QuickCommandCardExecutionMode>,
@@ -21,14 +19,14 @@ pub(in crate::features) struct QuickCommandCardContent<'a> {
 }
 
 #[derive(Clone)]
-pub(in crate::features) struct QuickCommandCardExecutionMode {
+pub struct QuickCommandCardExecutionMode {
     pub append: bool,
     pub segmented: bool,
     pub label: Cow<'static, str>,
 }
 
-pub(in crate::features) fn quick_command_detail_card(
-    palette: crate::theme::ThemePalette,
+pub fn quick_command_detail_card(
+    palette: nyaterm_ui::ThemePalette,
     content: QuickCommandCardContent<'_>,
 ) -> impl IntoElement {
     let QuickCommandCardContent {
@@ -147,7 +145,7 @@ pub(in crate::features) fn quick_command_detail_card(
                                 .bg(rgba((palette.bg << 8) | 0x80))
                                 .p(px(10.))
                                 .when(copy_button.is_some(), |this| this.pr(px(36.)))
-                                .font_family(crate::features::shell::gpui_code_font_family())
+                                .font_family(nyaterm_ui::presentation::gpui_code_font_family())
                                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .line_height(gpui::rems(1.0625))
                                 .text_color(rgb(palette.text))
@@ -160,12 +158,12 @@ pub(in crate::features) fn quick_command_detail_card(
 }
 
 /// The hover-card wrapper owns opening and dismissal; this content owns no state.
-pub(in crate::features) fn quick_command_hover_card(
-    palette: crate::theme::ThemePalette,
+pub fn quick_command_hover_card(
+    palette: nyaterm_ui::ThemePalette,
     surface: gpui::Rgba,
     command: &QuickCommand,
     execution_mode: QuickCommandCardExecutionMode,
-    app: WeakEntity<NyaTermApp>,
+    copy: impl Fn(String, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
     let copy_text = command.command.clone();
     let copy_button = div()
@@ -191,8 +189,7 @@ pub(in crate::features) fn quick_command_hover_card(
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
             let text = copy_text.clone();
-            app.update(cx, |app, cx| app.copy_quick_command_text(text, cx))
-                .ok();
+            copy(text, cx);
         })
         .into_any_element();
 

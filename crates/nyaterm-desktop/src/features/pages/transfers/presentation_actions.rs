@@ -80,6 +80,43 @@ impl BrowserViewHost for TransferPanel {
                     return;
                 };
                 match action {
+                    BrowserAction::Favorites(event) => {
+                        app.open_transfer_browser_favorites_menu(event, window, cx)
+                    }
+                    BrowserAction::CancelPath => app.cancel_transfer_browser_path_edit(window, cx),
+                    BrowserAction::AcceptCandidate(index, expected_path) => {
+                        if app
+                            .transfer
+                            .browser_view()
+                            .completion
+                            .presentation
+                            .candidates
+                            .get(index)
+                            .is_some_and(|c| &c.path == expected_path)
+                        {
+                            app.accept_transfer_path_candidate(index, window, cx);
+                        }
+                    }
+                    BrowserAction::EditPath => app.begin_transfer_browser_path_edit(window, cx),
+                    BrowserAction::OpenPath(path) => {
+                        app.open_transfer_browser_directory(path, window, cx)
+                    }
+                    BrowserAction::History(path) => {
+                        app.transfer.dismiss_browser_path_edit();
+                        app.open_transfer_browser_directory(path, window, cx);
+                        app.restore_transfer_browser_focus(window, cx);
+                    }
+                    BrowserAction::Children(path, branch, event) => {
+                        window.focus(app.transfer.browser_view().focus, cx);
+                        app.open_transfer_browser_children_menu(path, branch, event, cx);
+                    }
+                    BrowserAction::Overflow(segments, event) => {
+                        window.focus(app.transfer.browser_view().focus, cx);
+                        app.open_transfer_browser_breadcrumb_overflow(segments, event, cx);
+                    }
+                    BrowserAction::UploadMenu(event) => {
+                        app.open_transfer_browser_upload_menu(event, cx)
+                    }
                     BrowserAction::SendPathToTerminal(path) => {
                         if app.transfer_context_terminal_available() {
                             app.send_transfer_path_to_terminal(

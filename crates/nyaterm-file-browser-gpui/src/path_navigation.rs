@@ -49,6 +49,13 @@ pub fn breadcrumbs(
 }
 
 pub fn child_paths(entries: &[SftpFileEntry], hidden: bool) -> Vec<(String, RemoteFilePath)> {
+    child_directories(entries, hidden)
+        .into_iter()
+        .map(|entry| (entry.name.clone(), entry.remote_path()))
+        .collect()
+}
+
+pub(crate) fn child_directories(entries: &[SftpFileEntry], hidden: bool) -> Vec<&SftpFileEntry> {
     let mut entries = entries
         .iter()
         .filter(|entry| {
@@ -63,11 +70,7 @@ pub fn child_paths(entries: &[SftpFileEntry], hidden: bool) -> Vec<(String, Remo
             .then_with(|| a.name.cmp(&b.name))
     });
     entries
-        .into_iter()
-        .map(|entry| (entry.name.clone(), entry.remote_path()))
-        .collect()
 }
-
 #[cfg(test)]
 mod tests {
     use super::breadcrumbs;

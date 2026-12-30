@@ -1533,18 +1533,9 @@ struct QuickCommandListState {
     sidebar_scroll: ScrollHandle,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::features) enum QuickCommandDropPosition {
-    Before,
-    After,
-    Inside,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::features) struct QuickCommandDropTarget {
-    pub id: String,
-    pub position: QuickCommandDropPosition,
-}
+pub(in crate::features) use nyaterm_commands_gpui::drag::{
+    QuickCommandDropPosition, QuickCommandDropTarget,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::features) enum QuickCommandCategoryChoice {

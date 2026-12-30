@@ -4,34 +4,30 @@
 
 mod accounts;
 mod batch;
-pub(in crate::features) mod credential_table;
 mod credentials;
 mod result;
-pub(in crate::features) mod result_table;
-mod rows;
-pub(in crate::features) mod session_table;
 mod sessions;
 mod source;
 mod window;
 
 use nyaterm_i18n::t;
 
-use gpui::{
-    AnyElement, Context, IntoElement, SharedString, Window, div,
-    prelude::{InteractiveElement as _, ParentElement as _, Styled as _},
-    px, rgb,
+use gpui::{AnyElement, Context, IntoElement, Window, div};
+use nyaterm_connections_gpui::import_wizard::chrome::{Footer, Navigation, footer, surface};
+use nyaterm_connections_gpui::import_wizard::{
+    ALL_FILTERS, ImportWizardAction, WizardHandler, credential_table, filter_row,
+    models::ResultTarget, result_table, rows, session_table, step_bar,
 };
-use nyaterm_core::{CredentialKind, DuplicateConfidence, ImportAction};
-use nyaterm_ui::{NyaButton, NyaButtonVariant, activate_child_window};
+
+use nyaterm_core::{CredentialKind, ImportAction};
+use nyaterm_ui::activate_child_window;
 
 use crate::features::NyaTermApp;
 use crate::features::connections::state::import_wizard::{
-    ACTION_SLOTS, BulkScope, CredentialSection, ImportWizard, ResultBucket, WizardFilter,
-    WizardOutcomeKind, WizardPhase, WizardStep,
+    BulkScope, CredentialSection, ImportWizard, ResultBucket, WizardFilter, WizardOutcomeKind,
+    WizardPhase, WizardStep,
 };
 use crate::theme::ThemePalette;
-
-use rows::toolbar_button;
 
 impl NyaTermApp {
     /// Open the wizard on step 1. This is the only import entry point.
@@ -99,11 +95,18 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.theme_palette();
-        let Some((step, phase, stepper)) = self
-            .connection_state
-            .import_wizard()
-            .map(|wizard| (wizard.step, wizard.phase.clone(), step_bar(palette, wizard)))
-        else {
+        let Some((step, phase, stepper)) = self.connection_state.import_wizard().map(|wizard| {
+            (
+                wizard.step,
+                wizard.phase.clone(),
+                step_bar(
+                    palette,
+                    wizard.step.index(),
+                    wizard.has_accounts(),
+                    wizard.has_credential_entries(),
+                ),
+            )
+        }) else {
             return div().into_any_element();
         };
         let body = match step {
@@ -114,31 +117,7 @@ impl NyaTermApp {
             WizardStep::Result => self.import_wizard_result_step(window, cx),
         };
         let footer = self.import_wizard_footer(step, &phase, palette, cx);
-
-        div()
-            .id("import-wizard")
-            .debug_selector(|| "import-wizard".to_owned())
-            .flex()
-            .flex_col()
-            .size_full()
-            .min_h_0()
-            .gap_3()
-            .px(px(20.))
-            .pt(px(16.))
-            .pb(px(16.))
-            .child(stepper)
-            .child(
-                div()
-                    .id("import-wizard-body")
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .child(body),
-            )
-            .child(footer)
-            .into_any_element()
+        surface(stepper, body, footer)
     }
 
     fn import_wizard_footer(
@@ -148,46 +127,9 @@ impl NyaTermApp {
         palette: ThemePalette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut left = div().flex().items_center().gap_2();
-        let mut right = div().flex().items_center().gap_2();
-        // After the commit the tables are a record, not a decision surface.
-        let read_only = matches!(phase, WizardPhase::Done);
-
-        match (step, phase) {
-            (_, WizardPhase::Committing) => {
-                left = left.child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("savedConnections.importWizardCommitting")),
-                );
-                right = right.child(
-                    NyaButton::new(
-                        "import-wizard.close-committing",
-                        t!("savedConnections.importWizardClose").to_string(),
-                    )
-                    .variant(NyaButtonVariant::Secondary)
-                    .disabled(true),
-                );
-            }
-            (WizardStep::Source, WizardPhase::Parsing) => {
-                left = left.child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("savedConnections.importWizardParsing")),
-                );
-                right = right.child(
-                    NyaButton::new(
-                        "import-wizard.cancel-parse",
-                        t!("savedConnections.importWizardCancelParsing").to_string(),
-                    )
-                    .variant(NyaButtonVariant::Secondary)
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.cancel_import_wizard_parse(cx);
-                    })),
-                );
-            }
+        let state = match (step, phase) {
+            (_, WizardPhase::Committing) => Footer::Committing,
+            (WizardStep::Source, WizardPhase::Parsing) => Footer::Parsing,
             (WizardStep::Source, _) => {
                 let can_parse = self.import_wizard_can_parse(cx);
                 let can_resume = self
@@ -206,50 +148,11 @@ impl NyaTermApp {
                 } else {
                     self.import_wizard_missing_hint(cx)
                 };
-                if let Some(missing) = missing {
-                    left = left.child(
-                        div()
-                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                            .text_color(rgb(palette.text_muted))
-                            .child(missing),
-                    );
+                Footer::Source {
+                    can_parse,
+                    can_resume,
+                    missing,
                 }
-                right = right.child(
-                    NyaButton::new("import-wizard.cancel", t!("common.cancel").to_string())
-                        .variant(NyaButtonVariant::Secondary)
-                        .on_click(cx.listener(|app, _, window, cx| {
-                            app.close_import_wizard(window, cx);
-                        })),
-                );
-                if can_resume {
-                    // Re-reading throws every decision away, so going back to the
-                    // tables is offered as its own action.
-                    right = right.child(
-                        NyaButton::new(
-                            "import-wizard.resume",
-                            t!("savedConnections.importWizardResume").to_string(),
-                        )
-                        .variant(NyaButtonVariant::Secondary)
-                        .on_click(cx.listener(|app, _, _, cx| {
-                            app.import_wizard_resume(cx);
-                        })),
-                    );
-                }
-                right = right.child(
-                    NyaButton::new(
-                        "import-wizard.parse",
-                        if can_resume {
-                            t!("savedConnections.importWizardReparse").to_string()
-                        } else {
-                            t!("savedConnections.importWizardNext").to_string()
-                        },
-                    )
-                    .variant(NyaButtonVariant::Primary)
-                    .disabled(!can_parse)
-                    .on_click(cx.listener(|app, _, window, cx| {
-                        app.begin_import_wizard_parse(window, cx);
-                    })),
-                );
             }
             (WizardStep::Result, WizardPhase::Done) => {
                 let (written, ignored, failed) = self
@@ -257,240 +160,73 @@ impl NyaTermApp {
                     .import_wizard()
                     .map(ImportWizard::result_counts)
                     .unwrap_or_default();
-                left = left.child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!(
-                            "savedConnections.importWizardResultSummary",
-                            written = written,
-                            ignored = ignored,
-                            failed = failed
-                        )),
-                );
-                // The import is over: the table below already holds the result,
-                // so the footer only offers to leave.
-                right = right.child(
-                    NyaButton::new(
-                        "import-wizard.close-done",
-                        t!("savedConnections.importWizardClose").to_string(),
-                    )
-                    .variant(NyaButtonVariant::Primary)
-                    .on_click(cx.listener(|app, _, window, cx| {
-                        app.close_import_wizard(window, cx);
-                    })),
-                );
+                Footer::Done {
+                    written,
+                    ignored,
+                    failed,
+                }
             }
-            (WizardStep::Result, WizardPhase::Failed(_)) => {
-                left = left.child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.danger))
-                        .child(t!("savedConnections.importWizardFailedHint")),
-                );
-                right = right
-                    .child(
-                        NyaButton::new(
-                            "import-wizard.retry",
-                            t!("savedConnections.importWizardRetry").to_string(),
-                        )
-                        .variant(NyaButtonVariant::Primary)
-                        .on_click(cx.listener(|app, _, window, cx| {
-                            app.import_wizard_retry(window, cx);
-                        })),
-                    )
-                    .child(
-                        NyaButton::new(
-                            "import-wizard.review",
-                            t!("savedConnections.importWizardReview").to_string(),
-                        )
-                        .variant(NyaButtonVariant::Secondary)
-                        .on_click(cx.listener(|app, _, _, cx| {
-                            app.import_wizard_back(cx);
-                        })),
-                    );
+            (WizardStep::Result, WizardPhase::Failed(_)) => Footer::Failed,
+            (WizardStep::Result, _) => Footer::Review,
+            (_, WizardPhase::Done) => Footer::ReadOnly,
+            _ => {
+                let has_next =
+                    self.connection_state
+                        .import_wizard()
+                        .is_some_and(|wizard| match step {
+                            WizardStep::Sessions => {
+                                wizard.has_accounts() || wizard.has_credential_entries()
+                            }
+                            WizardStep::Accounts => wizard.has_credential_entries(),
+                            _ => false,
+                        });
+                // Count what this step still needs, not the whole import: the
+                // account table cannot be blamed for an undecided key on step 4.
+                let pending = self
+                    .connection_state
+                    .import_wizard_mut()
+                    .map(|wizard| match step.section() {
+                        Some(section) => wizard.credential_undecided_count_in(section),
+                        None => wizard.session_undecided_count(),
+                    })
+                    .unwrap_or(0);
+                Footer::Decisions { has_next, pending }
             }
-            (WizardStep::Result, _) => {
-                // The last click before the write must stay reversible.
-                left = left.child(
-                    NyaButton::new(
-                        "import-wizard.back-review",
-                        t!("savedConnections.importWizardBack").to_string(),
-                    )
-                    .variant(NyaButtonVariant::Secondary)
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.import_wizard_back(cx);
-                    })),
-                );
-                right = right.child(
-                    NyaButton::new(
-                        "import-wizard.start",
-                        t!("savedConnections.importWizardStart").to_string(),
-                    )
-                    .variant(NyaButtonVariant::Primary)
-                    .on_click(cx.listener(|app, _, window, cx| {
-                        app.submit_import_wizard(window, cx);
-                    })),
-                );
-            }
-            (
-                WizardStep::Sessions | WizardStep::Accounts | WizardStep::Credentials,
-                WizardPhase::Done,
-            ) => {
-                // The read-only note already sits above the table; the footer
-                // only offers the way back.
-                right = right
-                    .child(
-                        NyaButton::new(
-                            "import-wizard.back-to-result",
-                            t!("savedConnections.importWizardBackToResult").to_string(),
-                        )
-                        .variant(NyaButtonVariant::Secondary)
-                        .on_click(cx.listener(|app, _, _, cx| {
-                            app.import_wizard_show_result(cx);
-                        })),
-                    )
-                    .child(
-                        NyaButton::new(
-                            "import-wizard.close-readonly",
-                            t!("savedConnections.importWizardClose").to_string(),
-                        )
-                        .variant(NyaButtonVariant::Primary)
-                        .on_click(cx.listener(|app, _, window, cx| {
-                            app.close_import_wizard(window, cx);
-                        })),
-                    );
-            }
-            (WizardStep::Sessions, _) => {
-                left = left.child(
-                    NyaButton::new(
-                        "import-wizard.back",
-                        t!("savedConnections.importWizardBack").to_string(),
-                    )
-                    .variant(NyaButtonVariant::Secondary)
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.import_wizard_back(cx);
-                    })),
-                );
-                right = right.child(
-                    NyaButton::new(
-                        "import-wizard.next",
-                        if self.connection_state.import_wizard().is_some_and(|wizard| {
-                            wizard.has_accounts() || wizard.has_credential_entries()
-                        }) {
-                            t!("savedConnections.importWizardNext").to_string()
-                        } else {
-                            t!("savedConnections.importWizardReview").to_string()
-                        },
-                    )
-                    .variant(NyaButtonVariant::Primary)
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.import_wizard_next(cx);
-                    })),
-                );
-            }
-            (WizardStep::Accounts, _) => {
-                left = left.child(
-                    NyaButton::new(
-                        "import-wizard.back",
-                        t!("savedConnections.importWizardBack").to_string(),
-                    )
-                    .variant(NyaButtonVariant::Secondary)
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.import_wizard_back(cx);
-                    })),
-                );
-                right = right.child(
-                    NyaButton::new(
-                        "import-wizard.next",
-                        if self
-                            .connection_state
-                            .import_wizard()
-                            .is_some_and(ImportWizard::has_credential_entries)
-                        {
-                            t!("savedConnections.importWizardNext").to_string()
-                        } else {
-                            t!("savedConnections.importWizardReview").to_string()
-                        },
-                    )
-                    .variant(NyaButtonVariant::Primary)
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.import_wizard_next(cx);
-                    })),
-                );
-            }
-            (WizardStep::Credentials, _) => {
-                left = left.child(
-                    NyaButton::new(
-                        "import-wizard.back",
-                        t!("savedConnections.importWizardBack").to_string(),
-                    )
-                    .variant(NyaButtonVariant::Secondary)
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.import_wizard_back(cx);
-                    })),
-                );
-                right = right.child(
-                    NyaButton::new(
-                        "import-wizard.next",
-                        t!("savedConnections.importWizardReview").to_string(),
-                    )
-                    .variant(NyaButtonVariant::Primary)
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.import_wizard_next(cx);
-                    })),
-                );
-            }
-        }
-
-        if matches!(
-            step,
-            WizardStep::Sessions | WizardStep::Accounts | WizardStep::Credentials
-        ) && !read_only
-        {
-            // Count what this step still needs, not the whole import: the
-            // account table cannot be blamed for an undecided key on step 4.
-            let pending = self
-                .connection_state
-                .import_wizard_mut()
-                .map(|wizard| match step.section() {
-                    Some(section) => wizard.credential_undecided_count_in(section),
-                    None => wizard.session_undecided_count(),
-                })
-                .unwrap_or(0);
-            if pending > 0 {
-                left = left.child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.warning))
-                        .child(t!(
-                            "savedConnections.importWizardPendingNotice",
-                            count = pending
-                        )),
-                );
-            }
-            right = right.child(
-                NyaButton::new("import-wizard.cancel", t!("common.cancel").to_string())
-                    .variant(NyaButtonVariant::Secondary)
-                    .on_click(cx.listener(|app, _, window, cx| {
-                        app.close_import_wizard(window, cx);
-                    })),
-            );
-        }
-
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .border_t_1()
-            .border_color(rgb(palette.border))
-            .pt_3()
-            .child(left)
-            .child(right)
-            .into_any_element()
+        };
+        let app = cx.weak_entity();
+        footer(state, palette, move |action, window, cx| {
+            app.update(cx, |app, cx| match action {
+                Navigation::CancelParse => {
+                    app.cancel_import_wizard_parse(cx);
+                }
+                Navigation::Close => {
+                    app.close_import_wizard(window, cx);
+                }
+                Navigation::Resume => {
+                    app.import_wizard_resume(cx);
+                }
+                Navigation::Parse => {
+                    app.begin_import_wizard_parse(window, cx);
+                }
+                Navigation::Retry => {
+                    app.import_wizard_retry(window, cx);
+                }
+                Navigation::Back => {
+                    app.import_wizard_back(cx);
+                }
+                Navigation::Submit => {
+                    app.submit_import_wizard(window, cx);
+                }
+                Navigation::ShowResult => {
+                    app.import_wizard_show_result(cx);
+                }
+                Navigation::Next => {
+                    app.import_wizard_next(cx);
+                }
+            })
+            .ok();
+        })
     }
-
     // ---- navigation ----------------------------------------------------
 
     pub(in crate::features) fn import_wizard_next(&mut self, cx: &mut Context<Self>) {
@@ -849,280 +585,65 @@ impl NyaTermApp {
     }
 }
 
-/// Five-node step indicator. Steps the import does not need stay dimmed.
-fn step_bar(palette: ThemePalette, wizard: &ImportWizard) -> AnyElement {
-    let current = wizard.step.index();
-    let accounts_available = wizard.has_accounts();
-    let credentials_available = wizard.has_credential_entries();
-    let labels = [
-        (
-            t!("savedConnections.importWizardStepSource").to_string(),
-            true,
-        ),
-        (
-            t!("savedConnections.importWizardStepSessions").to_string(),
-            true,
-        ),
-        (
-            t!("savedConnections.importWizardStepAccounts").to_string(),
-            accounts_available,
-        ),
-        (
-            t!("savedConnections.importWizardStepCredentials").to_string(),
-            credentials_available,
-        ),
-        (
-            t!("savedConnections.importWizardStepResult").to_string(),
-            true,
-        ),
-    ];
-    let last = labels.len();
-
-    let mut bar = div().flex().items_center().gap_2().w_full();
-    for (index, (label, available)) in labels.into_iter().enumerate() {
-        let active = index == current;
-        let done = index < current;
-        let color = if active {
-            palette.primary
-        } else if done {
-            palette.success
-        } else if available {
-            palette.text_muted
-        } else {
-            palette.text_dimmed
-        };
-        bar = bar.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .flex_none()
-                        .size(px(18.))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(rgb(color))
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                        .text_color(rgb(color))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(SharedString::from(format!("{}", index + 1))),
-                )
-                .child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(color))
-                        .child(SharedString::from(label)),
-                ),
-        );
-        if index + 1 < last {
-            bar = bar.child(
-                div()
-                    .flex_1()
-                    .h(px(1.))
-                    .bg(rgb(palette.border))
-                    .min_w(px(16.)),
-            );
-        }
-    }
-    bar.into_any_element()
-}
-
-/// Confidence label shared by the session and credential tables.
-pub(super) fn confidence_label(confidence: DuplicateConfidence) -> SharedString {
-    SharedString::from(match confidence {
-        DuplicateConfidence::ExactSourceId => {
-            t!("savedConnections.importWizardStatusDuplicateId").to_string()
-        }
-        DuplicateConfidence::ExactFingerprint => {
-            t!("savedConnections.importWizardStatusDuplicate").to_string()
-        }
-        DuplicateConfidence::Suspect => {
-            t!("savedConnections.importWizardStatusSuspect").to_string()
-        }
+fn wizard_handler(cx: &Context<NyaTermApp>) -> WizardHandler {
+    let app = cx.weak_entity();
+    std::rc::Rc::new(move |action, cx| {
+        app.update(cx, |app, cx| match action {
+            ImportWizardAction::ApplySessions(action) => {
+                app.import_wizard_apply_session_bulk(action, cx)
+            }
+            ImportWizardAction::ResetSessions => app.import_wizard_reset_sessions(cx),
+            ImportWizardAction::ApplyCredentials(section, action) => {
+                app.import_wizard_apply_credential_bulk_in(Some(section), action, cx)
+            }
+            ImportWizardAction::ResetCredentials(section) => {
+                app.import_wizard_reset_credentials_in(Some(section), cx)
+            }
+            ImportWizardAction::Scope(scope) => app.import_wizard_set_bulk_scope(scope, cx),
+            ImportWizardAction::Undo => app.import_wizard_undo(cx),
+            ImportWizardAction::Redo => app.import_wizard_redo(cx),
+            ImportWizardAction::SessionSelection(all) => {
+                if all {
+                    app.import_wizard_clear_selection(false, cx)
+                } else {
+                    app.import_wizard_select_all(false, cx)
+                }
+            }
+            ImportWizardAction::CredentialSelection(section, indices, all) => {
+                if all {
+                    app.import_wizard_clear_selection_in(section, cx)
+                } else {
+                    app.import_wizard_select_all_in(section, cx)
+                }
+                app.import_wizard_set_autofill_skipped_all(indices, all, cx);
+            }
+            ImportWizardAction::Toggle(index, credential) => {
+                app.import_wizard_toggle_select(index, credential, cx)
+            }
+            ImportWizardAction::Session(index, action) => {
+                app.import_wizard_set_session_action(index, action, cx)
+            }
+            ImportWizardAction::Credential(kind, index, action) => {
+                app.import_wizard_set_credential_action(kind, index, action, cx)
+            }
+            ImportWizardAction::SkipAutofill(index, skip) => {
+                app.import_wizard_set_autofill_skipped(index, skip, cx)
+            }
+            ImportWizardAction::Filter(filter) => app.import_wizard_set_filter(filter, cx),
+            ImportWizardAction::Bucket(bucket) => app.import_wizard_set_result_bucket(bucket, cx),
+            ImportWizardAction::Outcome(bucket, outcome) => {
+                app.import_wizard_set_result_outcome(bucket, outcome, cx)
+            }
+            ImportWizardAction::Locate(target, name) => app.import_wizard_locate(
+                match target {
+                    ResultTarget::Connection => nyaterm_store::ImportOutcomeTarget::Connection,
+                    ResultTarget::Account => nyaterm_store::ImportOutcomeTarget::Account,
+                    ResultTarget::SshKey => nyaterm_store::ImportOutcomeTarget::SshKey,
+                },
+                name,
+                cx,
+            ),
+        })
+        .ok();
     })
-}
-
-/// Tone of one decision, shared by the status cells and the count chips so a
-/// glance at the toolbar matches a glance at the table.
-pub(super) fn action_tone(palette: ThemePalette, action: ImportAction) -> u32 {
-    match action {
-        ImportAction::Create => palette.success,
-        ImportAction::Merge => palette.accent,
-        ImportAction::Replace => palette.warning,
-        ImportAction::Skip => palette.text_muted,
-    }
-}
-
-/// Outcome counts as coloured chips. A count of zero stays dimmed so the eye
-/// lands on the decisions that actually happen.
-pub(super) fn distribution_chips(
-    palette: ThemePalette,
-    counts: [usize; ACTION_SLOTS],
-) -> AnyElement {
-    let mut row = div().flex().items_center().flex_wrap().gap_3();
-    for (action, key, count) in [
-        (
-            ImportAction::Create,
-            "savedConnections.importWizardActionCreate",
-            counts[0],
-        ),
-        (
-            ImportAction::Merge,
-            "savedConnections.importWizardActionMerge",
-            counts[1],
-        ),
-        (
-            ImportAction::Replace,
-            "savedConnections.importWizardActionReplace",
-            counts[2],
-        ),
-        (
-            ImportAction::Skip,
-            "savedConnections.importWizardActionSkip",
-            counts[3],
-        ),
-    ] {
-        let tone = if count == 0 {
-            palette.text_dimmed
-        } else {
-            action_tone(palette, action)
-        };
-        row = row.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(div().flex_none().size(px(6.)).rounded_full().bg(rgb(tone)))
-                .child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                        .text_color(rgb(tone))
-                        .child(SharedString::from(format!("{} {count}", t!(key)))),
-                ),
-        );
-    }
-    row.into_any_element()
-}
-
-/// Status cell of a deciding row. It reports the evidence the decision rests on,
-/// never the action wording: a duplicate reads as "重复 → 名称" and a plain new
-/// row reads as "新建". The decision is carried by the tone of the text and a
-/// small dot, so a 1000-row table stays scannable while the bulk bar keeps the
-/// per-action counts.
-pub(super) fn decision_status(
-    palette: ThemePalette,
-    action: ImportAction,
-    undecided: bool,
-    evidence: Option<SharedString>,
-) -> AnyElement {
-    let fallback = match action {
-        ImportAction::Create => t!("savedConnections.importWizardStatusNew"),
-        ImportAction::Merge => t!("savedConnections.importWizardActionMerge"),
-        ImportAction::Replace => t!("savedConnections.importWizardActionReplace"),
-        ImportAction::Skip => t!("savedConnections.importWizardActionSkip"),
-    };
-    let tone = action_tone(palette, action);
-    let color = if undecided { palette.warning } else { tone };
-    let mut text: SharedString = evidence.unwrap_or_else(|| fallback.to_string().into());
-    if undecided {
-        text = SharedString::from(format!(
-            "{} · {}",
-            text,
-            t!("savedConnections.importWizardNeedsDecision")
-        ));
-    }
-    // The dot is the only decision marker; plain creations stay quiet.
-    let dot = (!matches!(action, ImportAction::Create) || undecided)
-        .then(|| div().flex_none().size(px(5.)).rounded_full().bg(rgb(color)));
-    let mut cell = div()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .gap_2()
-        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-        .text_color(rgb(color));
-    if let Some(dot) = dot {
-        cell = cell.child(dot);
-    }
-    cell.child(div().min_w_0().truncate().child(text))
-        .into_any_element()
-}
-
-/// Every filter, in display order: the steps that always have all five kinds of
-/// row pass this array.
-pub(super) const ALL_FILTERS: [WizardFilter; 5] = [
-    WizardFilter::All,
-    WizardFilter::Duplicate,
-    WizardFilter::Suspect,
-    WizardFilter::New,
-    WizardFilter::Undecided,
-];
-
-/// Filter toggle shared by the deciding steps. `available` lists the filters
-/// that can match a row of the current step, in display order.
-pub(super) fn filter_row(
-    palette: ThemePalette,
-    filter: WizardFilter,
-    available: &[WizardFilter],
-    cx: &mut Context<NyaTermApp>,
-) -> AnyElement {
-    let mut row = div()
-        .flex()
-        .items_center()
-        .gap_2()
-        // Caption so the filter toggles are not mistaken for the bulk scope
-        // buttons that sit on the same line.
-        .child(
-            div()
-                .flex_none()
-                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                .text_color(rgb(palette.text_dimmed))
-                .child(t!("savedConnections.importWizardFilterCaption").to_string()),
-        );
-    for (value, key) in [
-        (WizardFilter::All, "savedConnections.importWizardFilterAll"),
-        (
-            WizardFilter::Duplicate,
-            "savedConnections.importWizardFilterDuplicate",
-        ),
-        (
-            WizardFilter::Suspect,
-            "savedConnections.importWizardFilterSuspect",
-        ),
-        (WizardFilter::New, "savedConnections.importWizardFilterNew"),
-        (
-            WizardFilter::Undecided,
-            "savedConnections.importWizardFilterUndecided",
-        ),
-    ] {
-        // Every step shows the same five toggles, so they sit in the same place
-        // everywhere. One that cannot match a row of the current data is shown
-        // greyed out: a click can never empty the table.
-        row = row.child(
-            toolbar_button(
-                format!("import-wizard.filter.{}", filter_slug(value)),
-                t!(key).to_string(),
-                filter == value,
-            )
-            .disabled(!available.contains(&value))
-            .on_click(cx.listener(move |app, _, _, cx| {
-                app.import_wizard_set_filter(value, cx);
-            })),
-        );
-    }
-
-    row.into_any_element()
-}
-
-pub(super) fn filter_slug(filter: WizardFilter) -> &'static str {
-    match filter {
-        WizardFilter::All => "all",
-        WizardFilter::Duplicate => "duplicate",
-        WizardFilter::Suspect => "suspect",
-        WizardFilter::New => "new",
-        WizardFilter::Undecided => "undecided",
-    }
 }
