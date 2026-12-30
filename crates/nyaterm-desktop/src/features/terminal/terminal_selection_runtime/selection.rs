@@ -1852,12 +1852,21 @@ mod tests {
 
     #[test]
     fn triple_click_copies_the_complete_line_beyond_the_snapshot_window() {
+        complete_line_copy_case(true);
+    }
+
+    #[test]
+    fn triple_click_menu_opened_during_resolution_copies_after_the_reply() {
+        complete_line_copy_case(false);
+    }
+
+    fn complete_line_copy_case(copy_before_reply: bool) {
         let dir = TestConfigDir::new("nyaterm-triple-click-long-line");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
         let app = app_with_visible_local_session(&mut cx, dir.path(), "s1");
         let line = "0123456789".repeat(4000);
-        app.update(&mut cx, |app, cx| {
+        let request = app.update(&mut cx, |app, cx| {
             seed_click_selection_fixture(app);
             let mut settings = app.settings.summary().clone();
             settings.terminal_wrap_mode =
@@ -1880,7 +1889,22 @@ mod tests {
                 crate::features::terminal::state::TerminalSelectionTextStatus::ResolvingLine
             ));
             assert!(app.selected_terminal_text().is_none());
-            assert!(app.copy_terminal_selection(cx));
+            let menu = app.terminal_context_menu_items_for_session("s1".into(), cx);
+            assert!(
+                !menu
+                    .iter()
+                    .find(|item| item.test_label() == "Copy")
+                    .unwrap()
+                    .test_presentation()
+                    .3
+            );
+            let request = (
+                app.terminal.selection.text.key.clone().unwrap(),
+                app.terminal.selection.text.generation,
+            );
+            if copy_before_reply {
+                assert!(app.copy_terminal_selection(cx));
+            }
             assert_eq!(
                 cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
@@ -1888,6 +1912,7 @@ mod tests {
                 Some("unchanged")
             );
             app.terminal.view.frame_pipeline.flush_for_test();
+            request
         });
         cx.run_until_parked();
         app.update(&mut cx, |app, cx| {
@@ -1897,6 +1922,15 @@ mod tests {
         cx.run_until_parked();
         app.update(&mut cx, |app, cx| {
             assert_eq!(app.selected_terminal_text().as_deref(), Some(line.as_str()));
+            if !copy_before_reply {
+                assert_eq!(
+                    cx.read_clipboard(gpui::ClipboardKind::Standard)
+                        .and_then(|item| item.text())
+                        .as_deref(),
+                    Some("unchanged")
+                );
+                app.copy_terminal_selection_request(&request.0, request.1, cx);
+            }
             assert_eq!(
                 cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())

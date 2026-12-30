@@ -95,7 +95,7 @@ impl NyaTermApp {
                             Ok(selection) => {
                                 this.terminal.selection.selection = Some(selection);
                                 this.terminal.selection.source_history = Some(current);
-                                this.terminal.selection.text.invalidate_preserving_copy();
+                                this.terminal.selection.text.key = None;
                                 this.ensure_terminal_selection_text(cx);
                             }
                             Err(error) => {

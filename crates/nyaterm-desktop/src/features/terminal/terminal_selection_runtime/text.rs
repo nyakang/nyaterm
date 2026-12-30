@@ -75,7 +75,16 @@ impl NyaTermApp {
         if self.terminal.selection.text.key.as_ref() == Some(&key) {
             return;
         }
-        self.terminal.selection.text.invalidate_preserving_copy();
+        if matches!(
+            self.terminal.selection.text.status,
+            TerminalSelectionTextStatus::ResolvingLine
+        ) {
+            // Resolved bounds complete the same logical request. Keep menu tokens
+            // captured while resolving valid until the user changes the selection.
+            self.terminal.selection.text.status = TerminalSelectionTextStatus::Unrequested;
+        } else {
+            self.terminal.selection.text.invalidate_preserving_copy();
+        }
         // Small selections keep the snapshot fast path. Large ranges are read only
         // on the frame worker; never rebuild the entire UI-side history here.
         let immediate = self.selected_terminal_text();
