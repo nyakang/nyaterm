@@ -121,22 +121,77 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn hidden_activity_entry_ids_on_side(
-        &self,
-        side: PanelSide,
-    ) -> Vec<String> {
-        let zones = match side {
-            PanelSide::Left => [ActivityBarZone::LeftTop, ActivityBarZone::LeftBottom],
-            PanelSide::Right => [ActivityBarZone::RightTop, ActivityBarZone::RightBottom],
-        };
-        zones
-            .into_iter()
-            .flat_map(|zone| self.workspace_activity_zones(zone))
-            .flat_map(|zone| self.shell.chrome.activity_bar_layout.zone(*zone))
-            .filter(|id| self.shell.chrome.activity_bar_layout.is_hidden(id))
-            .filter(|id| ActivityBarEntry::from_persistence_id(id).is_some())
-            .cloned()
-            .collect()
+    /// Every valid hidden entry across both rails, in rail-zone order. The
+    /// bar context menu lists both sides so an entry hidden on one rail can
+    /// be recovered from the other (`Hidden Items` cross-side recovery).
+    /// Unknown ids are ignored and duplicates across zone lists are removed.
+    pub(in crate::features) fn all_hidden_activity_entry_ids(&self) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        let mut ordered = Vec::new();
+        for zone in ActivityBarZone::all() {
+            for id in self.shell.chrome.activity_bar_layout.zone(zone) {
+                if self.shell.chrome.activity_bar_layout.is_hidden(id)
+                    && ActivityBarEntry::from_persistence_id(id).is_some()
+                    && seen.insert(id)
+                {
+                    ordered.push(id.clone());
+                }
+            }
+        }
+        ordered
+    }
+
+    /// The zone on `side` that shares the row (top/bottom) with `zone`.
+    fn matching_activity_zone_for_side(zone: ActivityBarZone, side: PanelSide) -> ActivityBarZone {
+        match (side, zone) {
+            (PanelSide::Left, ActivityBarZone::LeftTop | ActivityBarZone::RightTop) => {
+                ActivityBarZone::LeftTop
+            }
+            (PanelSide::Left, ActivityBarZone::LeftBottom | ActivityBarZone::RightBottom) => {
+                ActivityBarZone::LeftBottom
+            }
+            (PanelSide::Right, ActivityBarZone::LeftTop | ActivityBarZone::RightTop) => {
+                ActivityBarZone::RightTop
+            }
+            (PanelSide::Right, ActivityBarZone::LeftBottom | ActivityBarZone::RightBottom) => {
+                ActivityBarZone::RightBottom
+            }
+        }
+    }
+
+    /// Recover a hidden entry chosen from a bar menu opened on `menu_side`.
+    /// Same effective side (including single-rail overrides, where both raw
+    /// sides share the visible rail): plain unhide in the original zone.
+    /// Opposite side: move to the matching top/bottom zone of the menu side
+    /// first so the icon lands on the rail the user is looking at, then
+    /// unhide. Neither branch auto-opens the panel, matching the existing
+    /// Hidden Items restore semantics.
+    pub(in crate::features) fn restore_hidden_activity_entry(
+        &mut self,
+        entry_id: String,
+        menu_side: PanelSide,
+        cx: &mut Context<Self>,
+    ) {
+        let entry_zone = self
+            .shell
+            .chrome
+            .activity_bar_layout
+            .find_entry(&entry_id)
+            .map(|(zone, _)| zone);
+        let crosses_sides = entry_zone.is_some_and(|zone| {
+            self.workspace_panel_side(Self::activity_zone_side(zone))
+                != self.workspace_panel_side(menu_side)
+        });
+        if let Some(zone) = entry_zone
+            && crosses_sides
+        {
+            // Opposite effective rail: move to the same row on the menu side
+            // first (the entry stays hidden through the move), so its icon
+            // reappears on the rail the user is looking at.
+            let target_zone = Self::matching_activity_zone_for_side(zone, menu_side);
+            self.move_activity_entry(entry_id.clone(), target_zone, None, cx);
+        }
+        self.show_activity_entry(entry_id, cx);
     }
 
     pub(in crate::features) fn normalize_activity_bar_layout(&mut self) {
@@ -777,11 +832,12 @@ mod tests {
                 assert!(app.side_overlay_panel(side).is_none());
                 assert!(app.panel_is_rendered(NavItem::Transfers));
                 assert!(app.panel_is_rendered(NavItem::Stats));
-                assert!(
-                    app.hidden_activity_entry_ids_on_side(side)
-                        .contains(&"aiAssistant".to_string())
-                );
-                assert!(app.hidden_activity_entry_ids_on_side(other).is_empty());
+                // Cross-side recovery list: hidden entries are listed once
+                // regardless of their raw zone, and single-rail layouts must
+                // not duplicate them across the merged rails.
+                let hidden = app.all_hidden_activity_entry_ids();
+                assert!(hidden.contains(&"aiAssistant".to_string()));
+                assert_eq!(hidden.iter().filter(|id| *id == "aiAssistant").count(), 1);
                 app.show_activity_entry("aiAssistant".into(), cx);
             }
             app.ensure_panel_in_stack(NavItem::AiAssistant, cx);
@@ -1288,6 +1344,261 @@ mod tests {
             );
             assert_eq!(app.shell.active_left_panel(), None);
             assert_eq!(app.shell.active_right_panel(), None);
+        });
+    }
+
+    #[test]
+    fn hidden_menu_lists_all_entries_in_rail_order_without_duplicates() {
+        let test_dir = TestConfigDir::new("nyaterm-activity-hidden-order");
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = test_app(&mut cx, test_dir.path());
+        cx.update_entity(&app, |app, cx| {
+            // Fresh installs already hide the right-rail optional tools.
+            assert_eq!(
+                app.all_hidden_activity_entry_ids(),
+                [
+                    "networktools",
+                    "gpuMonitor",
+                    "ascendNpuMonitor",
+                    "portsManager",
+                    "servicesManager"
+                ]
+            );
+            app.hide_activity_entry("fileExplorer".to_string(), cx);
+            app.hide_activity_entry("quickCmdBar".to_string(), cx);
+            // Rail-zone order: left top, left bottom, right top, right bottom.
+            assert_eq!(
+                app.all_hidden_activity_entry_ids(),
+                [
+                    "fileExplorer",
+                    "networktools",
+                    "gpuMonitor",
+                    "ascendNpuMonitor",
+                    "portsManager",
+                    "servicesManager",
+                    "quickCmdBar"
+                ]
+            );
+            // Unknown ids (stale hidden entries or ids without a known entry)
+            // never appear, and zone-list duplicates collapse to one row.
+            app.shell
+                .chrome
+                .activity_bar_layout
+                .hidden_items
+                .push("ghostPanel".into());
+            app.shell
+                .chrome
+                .activity_bar_layout
+                .left_bottom
+                .push("retiredPanel".into());
+            app.shell
+                .chrome
+                .activity_bar_layout
+                .hidden_items
+                .push("retiredPanel".into());
+            app.hide_activity_entry("notes".to_string(), cx);
+            app.shell
+                .chrome
+                .activity_bar_layout
+                .right_bottom
+                .push("notes".into());
+            let listed = app.all_hidden_activity_entry_ids();
+            assert!(!listed.iter().any(|id| id == "ghostPanel"));
+            assert!(!listed.iter().any(|id| id == "retiredPanel"));
+            assert_eq!(listed.iter().filter(|id| *id == "notes").count(), 1);
+            let mut deduped = listed.clone();
+            deduped.dedup();
+            assert_eq!(deduped, listed);
+        });
+    }
+
+    #[test]
+    fn cross_side_hidden_restore_moves_entry_to_the_menu_rail() {
+        let test_dir = TestConfigDir::new("nyaterm-activity-cross-side-restore");
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = test_app(&mut cx, test_dir.path());
+        let store = app.update(&mut cx, |app, _| app.store_blocking_client());
+        cx.update_entity(&app, |app, cx| {
+            app.start_shell_persistence_debounce(cx);
+            app.shell.viewport.size = (1440., 900.);
+            app.hide_activity_entry("aiAssistant".to_string(), cx);
+            assert_eq!(
+                app.shell
+                    .activity_bar_layout()
+                    .side_for_entry("aiAssistant"),
+                Some(PanelSide::Right)
+            );
+            let right_collapsed_before = app.shell.panels.right_collapsed;
+            // Restored from the LEFT bar menu: the icon moves to the left
+            // rail's top zone, matching the existing top/bottom mapping.
+            app.restore_hidden_activity_entry("aiAssistant".to_string(), PanelSide::Left, cx);
+            let layout = app.shell.activity_bar_layout();
+            assert_eq!(layout.side_for_entry("aiAssistant"), Some(PanelSide::Left));
+            assert!(!layout.is_hidden("aiAssistant"));
+            assert!(
+                app.activity_entries_for_zone(ActivityBarZone::LeftTop)
+                    .iter()
+                    .any(|entry| entry.persistence_id() == "aiAssistant")
+            );
+            assert!(
+                !app.activity_entries_for_zone(ActivityBarZone::RightTop)
+                    .iter()
+                    .any(|entry| entry.persistence_id() == "aiAssistant")
+            );
+            // Restore shows the icon but never auto-opens the panel.
+            assert_eq!(app.shell.panels.active_right, None);
+            assert_eq!(app.shell.panels.active_left, None);
+            assert!(!app.panel_is_rendered(NavItem::AiAssistant));
+            assert_eq!(app.shell.panels.right_collapsed, right_collapsed_before);
+            assert_eq!(app.shell.status(), "aiAssistant shown");
+            // The layout update reaches the settings summary immediately.
+            let summary = app.settings.summary();
+            assert!(
+                summary
+                    .ui_activity_bar_left_top
+                    .iter()
+                    .any(|id| id == "aiAssistant")
+            );
+            assert!(
+                !summary
+                    .ui_activity_bar_right_top
+                    .iter()
+                    .any(|id| id == "aiAssistant")
+            );
+            assert!(
+                !summary
+                    .ui_activity_bar_hidden_items
+                    .iter()
+                    .any(|id| id == "aiAssistant")
+            );
+        });
+        // The debounced persistence path must land the moved layout.
+        cx.run_until_parked();
+        cx.advance_clock(std::time::Duration::from_secs(30));
+        cx.run_until_parked();
+        store
+            .request(0, nyaterm_store::FlushBarrier)
+            .expect("flush barrier")
+            .outcome
+            .expect("flush outcome");
+        let saved = store
+            .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
+                store.load_app_settings_summary()
+            })
+            .expect("load layout");
+        assert!(
+            saved
+                .ui_activity_bar_left_top
+                .iter()
+                .any(|id| id == "aiAssistant")
+        );
+        assert!(
+            !saved
+                .ui_activity_bar_right_top
+                .iter()
+                .any(|id| id == "aiAssistant")
+        );
+        assert!(
+            !saved
+                .ui_activity_bar_hidden_items
+                .iter()
+                .any(|id| id == "aiAssistant")
+        );
+    }
+
+    #[test]
+    fn cross_side_hidden_restore_from_right_maps_bottom_zone() {
+        let test_dir = TestConfigDir::new("nyaterm-activity-cross-side-right");
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = test_app(&mut cx, test_dir.path());
+        cx.update_entity(&app, |app, cx| {
+            // syncBackupHistory lives in the left bottom zone.
+            app.hide_activity_entry("syncBackupHistory".to_string(), cx);
+            assert_eq!(
+                app.shell
+                    .activity_bar_layout()
+                    .side_for_entry("syncBackupHistory"),
+                Some(PanelSide::Left)
+            );
+            // Restored from the RIGHT bar menu: bottom maps to bottom.
+            app.restore_hidden_activity_entry(
+                "syncBackupHistory".to_string(),
+                PanelSide::Right,
+                cx,
+            );
+            let layout = app.shell.activity_bar_layout();
+            assert_eq!(
+                layout.side_for_entry("syncBackupHistory"),
+                Some(PanelSide::Right)
+            );
+            assert!(!layout.is_hidden("syncBackupHistory"));
+            assert!(
+                app.activity_entries_for_zone(ActivityBarZone::RightBottom)
+                    .iter()
+                    .any(|entry| entry.persistence_id() == "syncBackupHistory")
+            );
+            assert_eq!(app.shell.panels.active_left, None);
+            assert_eq!(app.shell.panels.active_right, None);
+        });
+    }
+
+    #[test]
+    fn same_side_hidden_restore_only_unhides_in_place() {
+        let test_dir = TestConfigDir::new("nyaterm-activity-same-side-restore");
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = test_app(&mut cx, test_dir.path());
+        cx.update_entity(&app, |app, cx| {
+            app.hide_activity_entry("notes".to_string(), cx);
+            let zone_before = app.shell.chrome.activity_bar_layout.left_top.clone();
+            app.restore_hidden_activity_entry("notes".to_string(), PanelSide::Left, cx);
+            let layout = app.shell.activity_bar_layout();
+            assert!(!layout.is_hidden("notes"));
+            // No move happened: the raw zone list is untouched, so the
+            // restored icon keeps its original slot.
+            assert_eq!(layout.left_top, zone_before);
+            assert_eq!(layout.side_for_entry("notes"), Some(PanelSide::Left));
+            assert_eq!(app.shell.panels.active_left, None);
+        });
+    }
+
+    #[test]
+    fn single_rail_hidden_restore_shows_without_cross_rail_move() {
+        let test_dir = TestConfigDir::new("nyaterm-activity-single-rail-restore");
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = test_app(&mut cx, test_dir.path());
+        cx.update_entity(&app, |app, cx| {
+            app.shell.viewport.size = (1440., 900.);
+            app.update_workspace_layout_profile_preferences(
+                BaseLayoutMode::Standard,
+                WorkspaceLayoutOverrides {
+                    activity_bars: LayoutActivityBars::Left,
+                    ..Default::default()
+                },
+                "docked".into(),
+                cx,
+            );
+            app.hide_activity_entry("aiAssistant".to_string(), cx);
+            // With one visible rail, right-rail entries are already
+            // effectively on the left: restore unhides in place, the raw
+            // zone (and its ordering) is never rewritten, and nothing
+            // duplicates in the menu list.
+            app.restore_hidden_activity_entry("aiAssistant".to_string(), PanelSide::Left, cx);
+            let layout = app.shell.activity_bar_layout();
+            assert_eq!(layout.side_for_entry("aiAssistant"), Some(PanelSide::Right));
+            assert!(!layout.is_hidden("aiAssistant"));
+            assert!(
+                app.activity_entries_for_zone(ActivityBarZone::LeftTop)
+                    .iter()
+                    .filter(|entry| entry.persistence_id() == "aiAssistant")
+                    .count()
+                    == 1
+            );
+            assert_eq!(app.shell.panels.active_right, None);
         });
     }
 }
