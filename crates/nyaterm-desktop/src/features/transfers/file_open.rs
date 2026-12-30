@@ -11,8 +11,8 @@ use nyaterm_files::file_browser::{
     FileBrowserBackendKind, FileBrowserService, FileTransferEntryError,
 };
 use nyaterm_files::sftp::{SftpFileEntry, SftpTransferControl};
+use nyaterm_i18n::t;
 use nyaterm_ui::notification::NyaNotificationKind;
-use rust_i18n::t;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::features) enum FileOpenMode {

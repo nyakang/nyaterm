@@ -503,6 +503,9 @@ mod tests {
             groups: Vec::new(),
             passwords,
             ssh_keys,
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             credential_fingerprint: 0,
         }
     }
@@ -515,6 +518,9 @@ mod tests {
             passwords,
             ssh_keys,
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections: Vec::new(),
             notices: Vec::new(),
         }

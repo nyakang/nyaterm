@@ -3,13 +3,14 @@ use std::hash::{Hash, Hasher};
 
 use redb::ReadableDatabase;
 
+use nyaterm_core::session_import::{SessionImportNotice, SessionImportNoticeKind};
 use nyaterm_core::{
     CatalogFingerprint, ConnectionPasswordSource, ConnectionUsernameSource, CredentialAction,
     CredentialAuthSource, CredentialKind, CredentialPlan, ExistingCredential, Group, ImportAction,
-    ImportCatalog, ImportPlan, PreparedSessionConnection, PreparedSessionImport, SavedConnection,
-    SavedCredential, SavedPassword, SecretString, SshKey, credential_login_matches_account,
-    merge_connection, merge_password, merge_ssh_key, password_has_secret, replace_connection,
-    replace_password, replace_ssh_key, ssh_key_has_secret,
+    ImportCatalog, ImportPlan, OtpEntry, PreparedSessionConnection, PreparedSessionImport,
+    ProxyConfig, ProxyGroup, SavedConnection, SavedCredential, SavedPassword, SecretString, SshKey,
+    credential_login_matches_account, merge_connection, merge_password, merge_ssh_key,
+    password_has_secret, replace_connection, replace_password, replace_ssh_key, ssh_key_has_secret,
 };
 
 use super::vault::bump_ssh_key_revision;
@@ -117,6 +118,7 @@ pub struct ImportOutcome {
 pub struct ImportCommitReport {
     pub summary: ImportCommitSummary,
     pub outcomes: Vec<ImportOutcome>,
+    pub notices: Vec<SessionImportNotice>,
 }
 
 /// Build a deterministic, secret-free token for the autofill credential
@@ -174,6 +176,12 @@ impl ConnectionStore {
             groups: self.list_groups()?,
             passwords: self.list_passwords()?,
             ssh_keys: self.list_ssh_keys()?,
+            otp_entries: self.list_otp_entries()?,
+            // Keep proxy secrets ciphertext-only while building the import
+            // catalog. Duplicate planning only needs stable ids and routing,
+            // and a malformed legacy secret must not block unrelated imports.
+            proxies: self.list_json_by_prefix(super::PROXIES_TABLE, super::PROXY_PREFIX)?,
+            proxy_groups: self.list_proxy_groups()?,
             credential_fingerprint: credential_catalog_fingerprint(&credentials),
         };
         Ok((catalog, credentials))
@@ -222,6 +230,7 @@ impl ConnectionStore {
     ) -> Result<ImportCommitReport, StorageError> {
         let mut summary = ImportCommitSummary::default();
         let mut outcomes = Vec::new();
+        let mut notices = std::mem::take(&mut prepared.notices);
         let count = prepared.connections.len();
         if plan.entries.len() != count {
             return Err(StorageError::InvalidData(
@@ -308,7 +317,7 @@ impl ConnectionStore {
             .into_iter()
             .chain(unlinked_key_ids)
             .collect::<HashSet<_>>();
-        let credentials = resolve_credentials(
+        let (credentials, credential_remap) = resolve_credentials(
             std::mem::take(&mut prepared.credentials),
             &password_remap,
             &unlinked_ids,
@@ -333,6 +342,33 @@ impl ConnectionStore {
         let mut final_ids: HashMap<String, String> = HashMap::new();
         let mut skipped_ids: HashSet<String> = HashSet::new();
         let mut preserved_password_ids: HashSet<String> = HashSet::new();
+
+        let (otp_entries, otp_remap) = resolve_otp_entries(
+            std::mem::take(&mut prepared.otp_entries),
+            &catalog.otp_entries,
+        );
+        let (mut proxies, proxy_remap) = resolve_proxies(
+            std::mem::take(&mut prepared.proxies),
+            &catalog.proxies,
+            &password_remap,
+        );
+        let (proxy_groups, proxy_group_remap) = resolve_proxy_groups(
+            std::mem::take(&mut prepared.proxy_groups),
+            &catalog.proxy_groups,
+        );
+        for proxy in &mut proxies {
+            if let Some(group_id) = proxy.group_id.clone() {
+                if let Some(mapped) = proxy_group_remap.get(&group_id) {
+                    proxy.group_id = Some(mapped.clone());
+                } else {
+                    proxy.group_id = None;
+                    notices.push(SessionImportNotice {
+                        session_name: proxy.name.clone(),
+                        kind: SessionImportNoticeKind::MissingProxyGroupReference,
+                    });
+                }
+            }
+        }
 
         for ((index, connection), action) in
             prepared.connections.into_iter().enumerate().zip(actions)
@@ -389,7 +425,28 @@ impl ConnectionStore {
                     last_used_at_ms: None,
                 },
             };
-            remap_auth_credentials(imported.auth.as_mut(), &password_remap, &key_remap);
+            remap_auth_credentials(
+                imported.auth.as_mut(),
+                &password_remap,
+                &key_remap,
+                &otp_remap,
+                &display_name,
+                &mut notices,
+            );
+            remap_connection_network(
+                imported.network.as_mut(),
+                &proxy_remap,
+                &display_name,
+                &mut notices,
+            );
+            remap_post_login(
+                imported.post_login.as_mut(),
+                &otp_remap,
+                &credential_remap,
+                &password_remap,
+                &display_name,
+                &mut notices,
+            );
 
             let target = plan.entry(index).and_then(|entry| {
                 entry
@@ -542,6 +599,8 @@ impl ConnectionStore {
         let needs_master_key = passwords.iter().any(password_has_secret)
             || ssh_keys.iter().any(ssh_key_has_secret)
             || credentials.iter().any(credential_has_secret)
+            || otp_entries.iter().any(|entry| entry.secret.is_some())
+            || proxies.iter().any(|proxy| proxy.password.is_some())
             || connections
                 .iter()
                 .any(connection_inline_password_requires_encryption);
@@ -565,6 +624,14 @@ impl ConnectionStore {
         let credentials = credentials
             .into_iter()
             .map(|entry| prepare_credential(entry, &crypto, master_key))
+            .collect::<Result<Vec<_>, _>>()?;
+        let otp_entries = otp_entries
+            .into_iter()
+            .map(|entry| prepare_otp(entry, &crypto, master_key))
+            .collect::<Result<Vec<_>, _>>()?;
+        let proxies = proxies
+            .into_iter()
+            .map(|entry| prepare_proxy(entry, &crypto, master_key))
             .collect::<Result<Vec<_>, _>>()?;
         let prepared_connections =
             prepare_connections_for_storage(&connections, &crypto, master_key)?;
@@ -604,6 +671,36 @@ impl ConnectionStore {
                 credential,
             )?;
         }
+        for entry in &otp_entries {
+            write_json_in_txn(
+                &txn,
+                super::OTP_ACCOUNTS_TABLE,
+                &entity_key(super::OTP_PREFIX, &entry.id),
+                entry,
+            )?;
+        }
+        for proxy in &proxies {
+            write_json_in_txn(
+                &txn,
+                super::PROXIES_TABLE,
+                &entity_key(super::PROXY_PREFIX, &proxy.id),
+                proxy,
+            )?;
+        }
+        if !proxy_group_remap.is_empty() || !proxy_groups.is_empty() {
+            let groups = catalog
+                .proxy_groups
+                .iter()
+                .cloned()
+                .chain(proxy_groups.iter().cloned())
+                .collect::<Vec<_>>();
+            write_json_in_txn(
+                &txn,
+                super::SETTINGS_TABLE,
+                super::SETTINGS_PROXY_GROUPS,
+                &serde_json::json!({ "groups": groups }),
+            )?;
+        }
         for group in &groups[existing_group_count..] {
             save_group_in_txn(&txn, group)?;
         }
@@ -625,10 +722,17 @@ impl ConnectionStore {
         if !credentials.is_empty() {
             self.invalidate_credential_inputs();
         }
+        if !otp_entries.is_empty() {
+            self.invalidate_credential_inputs();
+        }
         if !ssh_keys.is_empty() {
             bump_ssh_key_revision();
         }
-        Ok(ImportCommitReport { summary, outcomes })
+        Ok(ImportCommitReport {
+            summary,
+            outcomes,
+            notices,
+        })
     }
 
     /// Re-attach the stored ciphertext of an inline connection password.
@@ -706,9 +810,9 @@ fn resolve_credentials(
     existing: &[SavedCredential],
     source_accounts: &HashMap<String, SavedPassword>,
     linked_accounts: &HashMap<&str, &SavedPassword>,
-) -> Vec<SavedCredential> {
+) -> (Vec<SavedCredential>, HashMap<String, String>) {
     if entries.is_empty() {
-        return Vec::new();
+        return (Vec::new(), HashMap::new());
     }
     let referenced: HashSet<&str> = existing
         .iter()
@@ -730,8 +834,13 @@ fn resolve_credentials(
         .max()
         .unwrap_or(-1);
     let mut write = Vec::new();
+    let mut remap = existing
+        .iter()
+        .map(|credential| (credential.id.clone(), credential.id.clone()))
+        .collect::<HashMap<_, _>>();
     for mut entry in entries {
         let source_id = entry.account_id.clone();
+        let source_credential_id = entry.id.clone();
         // The account this credential could point at: a stored record the plan
         // named, or a newly written account that keeps its source id. It only
         // becomes a link when the credential carries that account's exact login.
@@ -791,11 +900,12 @@ fn resolve_credentials(
             }
         }
         entry.id = uuid::Uuid::new_v4().to_string();
+        remap.insert(source_credential_id, entry.id.clone());
         next_order += 1;
         entry.sort_order = next_order;
         write.push(entry);
     }
-    write
+    (write, remap)
 }
 
 fn fold_credential_key(value: &str) -> String {
@@ -1076,6 +1186,9 @@ fn remap_auth_credentials(
     auth: Option<&mut nyaterm_core::ConnectionAuth>,
     passwords: &HashMap<String, String>,
     keys: &HashMap<String, String>,
+    otps: &HashMap<String, String>,
+    session_name: &str,
+    notices: &mut Vec<SessionImportNotice>,
 ) {
     let Some(auth) = auth else {
         return;
@@ -1088,6 +1201,193 @@ fn remap_auth_credentials(
     if let Some(remapped) = auth.key_id.as_deref().and_then(|id| keys.get(id)) {
         auth.key_id = Some(remapped.clone());
     }
+    if let Some(id) = auth.otp_id.clone() {
+        if let Some(remapped) = otps.get(&id) {
+            auth.otp_id = Some(remapped.clone());
+        } else {
+            auth.otp_id = None;
+            notices.push(SessionImportNotice {
+                session_name: session_name.to_string(),
+                kind: SessionImportNoticeKind::MissingOtpReference,
+            });
+        }
+    }
+}
+
+fn remap_connection_network(
+    network: Option<&mut nyaterm_core::ConnectionNetwork>,
+    proxies: &HashMap<String, String>,
+    session_name: &str,
+    notices: &mut Vec<SessionImportNotice>,
+) {
+    let Some(network) = network else { return };
+    if let Some(id) = network.proxy_id.clone() {
+        if let Some(remapped) = proxies.get(&id) {
+            network.proxy_id = Some(remapped.clone());
+        } else {
+            network.proxy_id = None;
+            notices.push(SessionImportNotice {
+                session_name: session_name.to_string(),
+                kind: SessionImportNoticeKind::MissingProxyReference,
+            });
+        }
+    }
+    if let Some(id) = network.proxy_jump_id.clone()
+        && let Some(remapped) = proxies.get(&id)
+    {
+        network.proxy_jump_id = Some(remapped.clone());
+    }
+}
+
+fn remap_post_login(
+    post_login: Option<&mut nyaterm_core::ConnectionPostLogin>,
+    otps: &HashMap<String, String>,
+    credentials: &HashMap<String, String>,
+    passwords: &HashMap<String, String>,
+    session_name: &str,
+    notices: &mut Vec<SessionImportNotice>,
+) {
+    let Some(post_login) = post_login else { return };
+    for step in &mut post_login.steps {
+        for candidate in &mut step.candidates {
+            match &mut candidate.send {
+                nyaterm_core::PostLoginSend::Otp { otp_id } => {
+                    if let Some(remapped) = otps.get(otp_id) {
+                        *otp_id = remapped.clone();
+                    } else {
+                        candidate.send = nyaterm_core::PostLoginSend::Literal(String::new());
+                        notices.push(SessionImportNotice {
+                            session_name: session_name.to_string(),
+                            kind: SessionImportNoticeKind::MissingOtpReference,
+                        });
+                    }
+                }
+                nyaterm_core::PostLoginSend::Password {
+                    credential_id,
+                    account_id,
+                } => {
+                    if let Some(remapped) = credentials.get(credential_id) {
+                        *credential_id = remapped.clone();
+                    } else {
+                        candidate.send = nyaterm_core::PostLoginSend::Literal(String::new());
+                        notices.push(SessionImportNotice {
+                            session_name: session_name.to_string(),
+                            kind: SessionImportNoticeKind::MissingCredentialReference,
+                        });
+                        continue;
+                    }
+                    if let Some(id) = account_id.as_deref().and_then(|id| passwords.get(id)) {
+                        *account_id = Some(id.clone());
+                    }
+                }
+                nyaterm_core::PostLoginSend::Literal(_) => {}
+            }
+        }
+    }
+}
+
+fn resolve_otp_entries(
+    entries: Vec<OtpEntry>,
+    existing: &[OtpEntry],
+) -> (Vec<OtpEntry>, HashMap<String, String>) {
+    let existing_ids: HashSet<&str> = existing.iter().map(|entry| entry.id.as_str()).collect();
+    let mut write = Vec::new();
+    let mut remap = existing
+        .iter()
+        .map(|entry| (entry.id.clone(), entry.id.clone()))
+        .collect::<HashMap<_, _>>();
+    for mut entry in entries {
+        let source = entry.id.clone();
+        if existing_ids.contains(source.as_str()) {
+            remap.insert(source, entry.id.clone());
+        } else {
+            entry.id = uuid::Uuid::new_v4().to_string();
+            remap.insert(source, entry.id.clone());
+            write.push(entry);
+        }
+    }
+    (write, remap)
+}
+
+fn resolve_proxies(
+    entries: Vec<ProxyConfig>,
+    existing: &[ProxyConfig],
+    passwords: &HashMap<String, String>,
+) -> (Vec<ProxyConfig>, HashMap<String, String>) {
+    let existing_ids: HashSet<&str> = existing.iter().map(|entry| entry.id.as_str()).collect();
+    let mut remap = existing
+        .iter()
+        .map(|entry| (entry.id.clone(), entry.id.clone()))
+        .collect::<HashMap<_, _>>();
+    let mut write = Vec::new();
+    for mut entry in entries {
+        let source = entry.id.clone();
+        if existing_ids.contains(source.as_str()) {
+            remap.insert(source, entry.id.clone());
+            continue;
+        }
+        entry.id = uuid::Uuid::new_v4().to_string();
+        if let Some(id) = entry
+            .password_id
+            .as_deref()
+            .and_then(|id| passwords.get(id))
+        {
+            entry.password_id = Some(id.clone());
+        } else if entry.password_id.is_some() {
+            entry.password_id = None;
+        }
+        remap.insert(source, entry.id.clone());
+        write.push(entry);
+    }
+    (write, remap)
+}
+
+fn resolve_proxy_groups(
+    entries: Vec<ProxyGroup>,
+    existing: &[ProxyGroup],
+) -> (Vec<ProxyGroup>, HashMap<String, String>) {
+    let existing_ids: HashSet<&str> = existing.iter().map(|entry| entry.id.as_str()).collect();
+    let mut remap = existing
+        .iter()
+        .map(|entry| (entry.id.clone(), entry.id.clone()))
+        .collect::<HashMap<_, _>>();
+    let mut write = Vec::new();
+    for mut entry in entries {
+        let source = entry.id.clone();
+        if existing_ids.contains(source.as_str()) {
+            remap.insert(source, entry.id.clone());
+        } else {
+            entry.id = uuid::Uuid::new_v4().to_string();
+            remap.insert(source, entry.id.clone());
+            write.push(entry);
+        }
+    }
+    (write, remap)
+}
+
+fn prepare_otp(
+    mut entry: OtpEntry,
+    crypto: &nyaterm_core::CredentialCrypto,
+    master_key: Option<&str>,
+) -> Result<OtpEntry, StorageError> {
+    entry.secret = encrypt_import_secret(entry.secret, crypto, master_key)?;
+    entry.has_secret = entry.secret.is_some();
+    Ok(entry)
+}
+
+fn prepare_proxy(
+    mut entry: ProxyConfig,
+    crypto: &nyaterm_core::CredentialCrypto,
+    master_key: Option<&str>,
+) -> Result<ProxyConfig, StorageError> {
+    if let Some(password) = entry.password.take().filter(|value| !value.is_empty()) {
+        let encrypted = crypto.encrypt_secret(
+            master_key.ok_or(StorageError::MissingMasterKey)?,
+            password.expose_secret(),
+        )?;
+        entry.password = Some(format!("{}{}", super::PROXY_SECRET_PREFIX, encrypted).into());
+    }
+    Ok(entry)
 }
 
 fn prepare_password(
@@ -1547,6 +1847,9 @@ mod tests {
             }],
             ssh_keys: Vec::new(),
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections: vec![connection],
             notices: Vec::new(),
         };
@@ -1602,6 +1905,9 @@ mod tests {
             passwords: Vec::new(),
             ssh_keys: Vec::new(),
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections: vec![jump, target],
             notices: Vec::new(),
         };
@@ -1648,6 +1954,9 @@ mod tests {
             passwords: Vec::new(),
             ssh_keys: Vec::new(),
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections: vec![connection],
             notices: Vec::new(),
         };
@@ -1693,6 +2002,9 @@ mod tests {
             }],
             ssh_keys: Vec::new(),
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections: vec![PreparedSessionConnection {
                 saved: None,
                 name: "Imported shell".to_string(),
@@ -1789,6 +2101,9 @@ mod tests {
             passwords: Vec::new(),
             ssh_keys: Vec::new(),
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections: vec![connection],
             notices: Vec::new(),
         }
@@ -2025,6 +2340,9 @@ mod tests {
             passwords: base.passwords,
             ssh_keys: Vec::new(),
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections: vec![connection],
             notices: Vec::new(),
         };
@@ -2195,6 +2513,9 @@ mod tests {
             passwords: base.passwords,
             ssh_keys: Vec::new(),
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections: vec![connection],
             notices: Vec::new(),
         }
@@ -2211,6 +2532,9 @@ mod tests {
             passwords: Vec::new(),
             ssh_keys: Vec::new(),
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections: vec![
                 prepared_saved_ssh("source-jump", "Jump", None),
                 prepared_saved_ssh("source-target", "Target", Some("source-jump")),
@@ -2233,6 +2557,9 @@ mod tests {
             passwords: Vec::new(),
             ssh_keys: Vec::new(),
             credentials: Vec::new(),
+            otp_entries: Vec::new(),
+            proxies: Vec::new(),
+            proxy_groups: Vec::new(),
             connections: vec![
                 prepared_saved_ssh("source-jump", "Jump", None),
                 prepared_saved_ssh("source-target", "Target", Some("source-jump")),

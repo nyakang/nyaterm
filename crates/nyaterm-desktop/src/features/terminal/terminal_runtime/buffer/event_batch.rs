@@ -37,6 +37,7 @@ pub(super) fn pop_terminal_frame_critical_events_for_apply(
                 | TerminalFrameEvent::Snapshot(_)
                 | TerminalFrameEvent::ClearExceptInput(_)
                 | TerminalFrameEvent::Rekeyed { .. }
+                | TerminalFrameEvent::TriggerMatched { .. }
         )
     }) else {
         return (Vec::new(), 0);
@@ -48,6 +49,7 @@ pub(super) fn pop_terminal_frame_critical_events_for_apply(
             TerminalFrameEvent::Snapshot(_)
                 | TerminalFrameEvent::ClearExceptInput(_)
                 | TerminalFrameEvent::Rekeyed { .. }
+                | TerminalFrameEvent::TriggerMatched { .. }
         )
     ) {
         let Some(event) = events.remove(first_critical_index) else {

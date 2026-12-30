@@ -12,8 +12,8 @@ use gpui::{
     rgba, svg,
 };
 use nyaterm_core::{CredentialPromptKind, truncate_preview};
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaScrollable;
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn credential_suggestions_overlay(

@@ -120,6 +120,41 @@ class CargoCacheTests(unittest.TestCase):
         self.assertIn("symlinked", result.stderr)
         self.assertFalse((self.root / "cargo-calls").exists())
 
+    def test_focal_cache_isolates_directories_and_resets_when_oversized(self):
+        result = self.run_helper("configure-focal", CACHE_TARGETS="x64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        root = Path((self.root / "environment").read_text().splitlines()[-1].split("=", 1)[1])
+        self.assertTrue(root.is_relative_to(self.home / ".cache/nyaterm-ci"))
+        for subdir in ("cargo", "target", "opengl"):
+            self.assertTrue((root / subdir).is_dir())
+        sentinel = root / "target/stale"
+        sentinel.write_text("old")
+        cargo_keep = root / "cargo/keep"
+        cargo_keep.write_text("registry")
+        result = self.run_helper("configure-focal", CACHE_TARGETS="x64",
+                                 TEST_SIZE_KIB=str(100 * 1024**2 + 1))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(sentinel.exists())
+        self.assertTrue((root / "target").is_dir())
+        self.assertEqual(cargo_keep.read_text(), "registry")
+
+    def test_focal_cache_rejects_repository_traversal_and_symlinks(self):
+        result = self.run_helper("configure-focal", GITHUB_REPOSITORY="owner/../other",
+                                 CACHE_TARGETS="arm64")
+        self.assertNotEqual(result.returncode, 0)
+        if os.name != "nt":
+            result = self.run_helper("configure-focal", CACHE_TARGETS="arm64")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            root = Path((self.root / "environment").read_text().splitlines()[-1].split("=", 1)[1])
+            (root / "target").rmdir()
+            outside = self.root / "outside-focal"
+            outside.mkdir()
+            (root / "target").symlink_to(outside, target_is_directory=True)
+            result = self.run_helper("configure-focal", CACHE_TARGETS="arm64",
+                                     TEST_SIZE_KIB=str(101 * 1024**2))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("symlinked", result.stderr)
+
     def test_hosted_summary_reports_restore_and_directory_sizes(self):
         for directory in (self.home / ".cargo/registry", self.home / ".cargo/git", self.root / "target"):
             directory.mkdir(parents=True)
@@ -185,6 +220,7 @@ class CargoCacheWorkflowTests(unittest.TestCase):
             self.assertIn("continue-on-error: true", by_name[name])
         self.assertIn("steps.sccache.outcome == 'success'", by_name["Route rustc through sccache"])
         self.assertIn("SCCACHE_GHA_ENABLED=true", by_name["Route rustc through sccache"])
+        self.assertIn("SCCACHE_IDLE_TIMEOUT=0", by_name["Route rustc through sccache"])
         self.assertIn("SCCACHE_IGNORE_SERVER_IO_ERROR=1", by_name["Route rustc through sccache"])
         self.assertLess(action.index("- name: Restore Cargo cache"), action.index("- name: Route rustc through sccache"))
         self.assertIn("cache-targets: ${{ inputs.cache-targets }}", by_name["Restore Cargo cache"])
@@ -194,12 +230,19 @@ class CargoCacheWorkflowTests(unittest.TestCase):
         self.assertIn("refs/heads/migration/standalone-gpui", by_name["Restore Cargo cache"])
 
     def test_workspace_build_jobs_enable_sccache_and_report_even_on_failure(self):
-        for name in ("rust", "rust-tests", "native-package", "release"):
+        # Release packaging relies on rust-cache alone on hosted runners so
+        # sccache-gha object entries do not evict target archives inside the
+        # 10 GiB repository cache quota.
+        for name in ("rust", "rust-tests"):
             with self.subTest(workflow=name):
                 workflow = (ROOT / f".github/workflows/{name}.yml").read_text()
                 self.assertIn("sccache: 'true'", workflow)
                 self.assertIn("if: always() && env.NYATERM_CACHE_STARTED != ''", workflow)
                 self.assertIn("uses: ./.github/actions/report-rust-cache", workflow)
+        native_package = (ROOT / ".github/workflows/native-package.yml").read_text()
+        self.assertNotIn("sccache: 'true'", native_package)
+        self.assertIn("if: always() && env.NYATERM_CACHE_STARTED != ''", native_package)
+        self.assertIn("uses: ./.github/actions/report-rust-cache", native_package)
         rust = (ROOT / ".github/workflows/rust.yml").read_text()
         for job in ("tmux-linux-compatibility", "tmux-macos-compatibility", "plugin-sdk", "python"):
             block = re.search(rf"^  {job}:\n(.*?)(?=^  [a-z]|\Z)", rust, re.M | re.S).group(1)

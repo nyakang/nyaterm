@@ -3,7 +3,7 @@ use gpui::{
     rgb, rgba,
 };
 use nyaterm_core::truncate_preview;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::{NyaTermApp, runtime_jobs::ActivitySide, view_widgets::mono_icon};
 use crate::models::{

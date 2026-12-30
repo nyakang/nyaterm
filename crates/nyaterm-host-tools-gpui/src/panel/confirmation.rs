@@ -1,7 +1,7 @@
 //! The caller presents confirmation; the request retains its original panel and host.
 use super::HostToolsPanel;
 use gpui::{App, WeakEntity, Window};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::cell::Cell;
 use std::rc::Rc;
 

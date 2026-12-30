@@ -513,6 +513,10 @@ impl NyaTermApp {
     /// ignored rather than panicking — a field can outlive one frame of the
     /// panel that made it.
     fn on_text_input_changed(&mut self, id: SharedString, text: String, cx: &mut Context<Self>) {
+        if let Some(field) = id.strip_prefix("trigger.") {
+            self.apply_trigger_input(field, text, cx);
+            return;
+        }
         if let Some(field) = id.strip_prefix("script.") {
             self.apply_script_input(field, text, cx);
             return;
@@ -652,6 +656,8 @@ impl NyaTermApp {
             self.apply_snapshot_password_input(text, cx);
         } else if id.as_ref() == "terminal.search.query" {
             self.apply_terminal_search_query(text, cx);
+        } else if id.as_ref() == "terminal.command-notes.search" {
+            self.apply_terminal_command_notes_query(text, cx);
         } else if let Some(field_id) = id.strip_prefix("keyword.highlight.") {
             self.apply_keyword_highlight_input(field_id, text, cx);
         } else if let Some(field_id) = id.strip_prefix("ai.settings.action.") {
@@ -749,6 +755,7 @@ impl NyaTermApp {
             "idle-lock-minutes" => self.set_idle_lock_minutes(value, cx),
             "terminal-keep-alive-interval" => self.set_terminal_keep_alive_interval(value, cx),
             "remote-stats-interval" => self.set_remote_stats_interval(value, cx),
+            "browser-live-tabs" => self.set_browser_max_live_tabs(value, cx),
             "gpu-monitor-interval" => self.set_gpu_monitor_interval(value, cx),
             "ascend-npu-monitor-interval" => self.set_ascend_npu_monitor_interval(value, cx),
             "process-manager-interval" => self.set_process_manager_interval(value, cx),

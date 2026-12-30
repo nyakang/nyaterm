@@ -1,13 +1,16 @@
 use crate::models::{ConnectionEditorSection, ConnectionKindTab};
 use gpui::{
-    AnyElement, Context, Entity, IntoElement, KeyDownEvent, SharedString, Window, div,
-    prelude::{FluentBuilder, InteractiveElement, ParentElement, Styled},
-    px, rgb, rgba,
+    AnyElement, Context, Entity, FontWeight, IntoElement, KeyDownEvent, SharedString, Window, div,
+    prelude::{
+        FluentBuilder, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled,
+    },
+    px, rgb, rgba, svg,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaScrollable, NyaSelect, NyaSelectState, NyaTabItem, NyaTabs,
+    NyaTooltip,
 };
-use rust_i18n::t;
 
 /// Everything the shared chrome renders from, with no application state.
 ///
@@ -117,15 +120,18 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
     } else {
         t!("dialog.testConnection")
     };
-    let navigation = div()
+
+    let nav_list = div()
         .id("connection-editor-navigation")
+        .debug_selector(|| "connection-editor-nav-list".to_string())
         .track_focus(&navigation_focus)
+        .flex_1()
+        .min_h_0()
+        .w_full()
         .flex()
         .flex_col()
         .gap_1()
         .p_3()
-        .w(px(navigation_width))
-        .flex_none()
         .overflow_y_scrollbar()
         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
             if this.editor_frame_navigation_key(event, window, cx) {
@@ -133,28 +139,113 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
             }
         }))
         .children(sections.iter().copied().map(|section| {
-            NyaButton::new(
-                format!("connection-editor-nav-{}", section.id()),
-                section.label(),
-            )
-            .variant(NyaButtonVariant::Ghost)
-            .full_width()
-            .height(px(40.))
-            .label_left()
-            .cursor_pointer()
-            .tooltip(section.label())
-            .selected(chrome.section == section)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.editor_frame_select_section(section, true, window, cx);
-            }))
+            let selected = chrome.section == section;
+            let label = section.label();
+            let tooltip = label.to_string();
+            div()
+                .id(SharedString::from(format!(
+                    "connection-editor-nav-{}",
+                    section.id()
+                )))
+                .debug_selector(move || format!("connection-editor-nav-{}", section.id()))
+                .w_full()
+                .min_h(px(36.))
+                .px_2p5()
+                .py_1()
+                .flex()
+                .items_center()
+                .gap_2()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .bg(if selected {
+                    rgba((palette.primary << 8) | if palette.is_dark() { 0x24 } else { 0x18 })
+                } else {
+                    rgba(0x00000000)
+                })
+                .text_size(nyaterm_ui::typography::UI_BODY_REMS)
+                .font_weight(if selected {
+                    nyaterm_ui::typography::UI_WEIGHT_ACTIVE
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if selected {
+                    rgb(palette.text)
+                } else {
+                    rgb(palette.text_muted)
+                })
+                .hover(move |this| {
+                    this.bg(if selected {
+                        rgba((palette.primary << 8) | if palette.is_dark() { 0x2e } else { 0x22 })
+                    } else {
+                        rgb(palette.hover)
+                    })
+                    .text_color(rgb(palette.text))
+                })
+                .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.editor_frame_select_section(section, true, window, cx);
+                }))
+                .child(
+                    svg()
+                        .size(px(15.))
+                        .flex_none()
+                        .path(section.icon_path())
+                        .text_color(if selected {
+                            rgb(palette.primary)
+                        } else {
+                            rgb(palette.text_muted)
+                        }),
+                )
+                .child(div().min_w_0().flex_1().truncate().child(label))
         }));
-    let navigation = div()
+
+    let sidebar = div()
         .debug_selector(|| "connection-editor-navigation".to_string())
         .w(px(navigation_width))
         .h_full()
         .min_h_0()
         .flex_none()
-        .child(navigation.size_full());
+        .flex()
+        .flex_col()
+        .border_r_1()
+        .border_color(rgba(palette.hairline_border_rgba()))
+        .bg(rgba((palette.surface_elevated << 8) | 0x33))
+        .child(nav_list);
+
+    let main_column = div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .flex()
+                .child(content)
+                .vertical_scrollbar(&scroll),
+        )
+        .when_some(validation_error.clone(), |this, error| {
+            this.child(
+                div()
+                    .id("connection-editor-error")
+                    .mx_6()
+                    .mb_3()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(rgb(palette.danger))
+                    .bg(rgba((palette.danger << 8) | 0x18))
+                    .px_3()
+                    .py_2()
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .text_color(rgb(palette.danger))
+                    .child(error),
+            )
+        });
 
     let card = div()
         .id(SharedString::from("connection-editor-panel"))
@@ -188,15 +279,17 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
             div()
                 .flex_none()
                 .px(px(20.))
-                .pt(px(20.))
+                .pt(px(16.))
                 .when(!native_window, |this| this.pt_3())
+                .pb_3()
+                .border_b_1()
+                .border_color(rgba(palette.hairline_border_rgba()))
                 .child(
                     div()
                         .debug_selector(|| "connection-editor-protocols".to_string())
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .pb_3()
                         .when(wide, |this| {
                             this.child(
                                 NyaTabs::new("connection-kind-tabs")
@@ -234,30 +327,15 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
                 .flex_1()
                 .min_h_0()
                 .min_w_0()
-                .child(navigation)
-                .child(content)
-                .vertical_scrollbar(&scroll),
+                .child(sidebar)
+                .child(main_column),
         )
-        .when_some(validation_error.clone(), |this, error| {
-            this.child(
-                div()
-                    .id("connection-editor-error")
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(rgb(palette.danger))
-                    .bg(rgba((palette.danger << 8) | 0x18))
-                    .p_2()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.danger))
-                    .child(error),
-            )
-        })
         .child(
             div()
                 .h(px(60.))
                 .flex_none()
                 .border_t_1()
-                .border_color(rgb(palette.border))
+                .border_color(rgba(palette.hairline_border_rgba()))
                 .bg(rgb(palette.section_header))
                 .px_5()
                 .py_3()
@@ -337,12 +415,12 @@ fn connection_editor_footer_button(
         disabled_tooltip,
         loading,
     } = options;
-    let mut button = nyaterm_ui::NyaButton::new(id, label)
+    let mut button = NyaButton::new(id, label)
         .height(px(36.))
         .variant(if primary {
-            nyaterm_ui::NyaButtonVariant::Primary
+            NyaButtonVariant::Primary
         } else {
-            nyaterm_ui::NyaButtonVariant::Secondary
+            NyaButtonVariant::Secondary
         })
         .disabled(!enabled || loading)
         .loading(loading)

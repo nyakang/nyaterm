@@ -208,7 +208,7 @@ impl NyaTermApp {
             .iter()
             .any(|id| crate::models::is_playback_session_id(id))
         {
-            return Err(rust_i18n::t!("recording.cannotTransfer").to_string());
+            return Err(nyaterm_i18n::t!("recording.cannotTransfer").to_string());
         }
         self.session
             .can_transfer_sessions(&session_ids)
@@ -349,7 +349,7 @@ impl NyaTermApp {
         }
         if !self.android.can_attach_tab(&bundle.android) {
             return Err(Box::new((
-                rust_i18n::t!("android.errors.leaseConflict").into_owned(),
+                nyaterm_i18n::t!("android.errors.leaseConflict").into_owned(),
                 bundle,
             )));
         }

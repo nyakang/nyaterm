@@ -1,8 +1,8 @@
 use gpui::{AppContext, Context, Window};
 use nyaterm_core::SecretString;
+use nyaterm_i18n::t;
 use nyaterm_transport::ssh_keys::{PublicKeyCopyError, derive_public_key_for_copy};
 use nyaterm_ui::{NyaDialogWindowExt as _, NyaInputState};
-use rust_i18n::t;
 
 use super::jobs::SecurityStoreLocation;
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job};

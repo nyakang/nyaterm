@@ -375,7 +375,7 @@ impl NyaTermApp {
                 )
                 .contains(config.port_name.trim())
         {
-            let message = rust_i18n::t!("dialog.serialPortInUse").to_string();
+            let message = nyaterm_i18n::t!("dialog.serialPortInUse").to_string();
             self.fail_start_preparation(&options, message.clone(), cx);
             self.complete_mcp_session_open_failure(
                 options.mcp_open_operation_id.as_deref().unwrap_or(""),
@@ -437,7 +437,7 @@ impl NyaTermApp {
                 workspace_split,
                 tab_placement,
                 status_message: if kind == nyaterm_transport::SessionKind::AdbShell {
-                    rust_i18n::t!("android.connecting", name = connection_name).into_owned()
+                    nyaterm_i18n::t!("android.connecting", name = connection_name).into_owned()
                 } else {
                     format!("connecting to {connection_name}")
                 },
@@ -786,7 +786,7 @@ impl NyaTermApp {
             config.x11_connection = None;
             config.x11_provider = None;
             self.shell
-                .set_status(rust_i18n::t!("x11.independentConnection").to_string());
+                .set_status(nyaterm_i18n::t!("x11.independentConnection").to_string());
             (None, None)
         } else {
             (existing_multiplex, existing_multiplex_key)
@@ -981,7 +981,7 @@ impl NyaTermApp {
                 })
         {
             // Dropping the replaced result closes a successful stale channel.
-            event.result = Err(rust_i18n::t!("android.errors.disconnected").into_owned());
+            event.result = Err(nyaterm_i18n::t!("android.errors.disconnected").into_owned());
         }
         let connection_name = event.connection_name.clone();
         let kind = pending
@@ -1133,6 +1133,7 @@ impl NyaTermApp {
                         self.session.notices.clear(old_id);
                     }
                     self.recording.rekey_session(old_id, &session_id);
+                    self.rekey_trigger_session(old_id, &session_id);
                     self.register_session_for_reconnect(&session_id, metadata);
                 } else {
                     let encoding = metadata
@@ -1230,7 +1231,7 @@ impl NyaTermApp {
                 self.enter_connect_settle();
                 self.terminal.enter_session_render_degraded(&session_id);
                 self.shell.set_status(if kind == SessionKind::AdbShell {
-                    rust_i18n::t!("android.connected", name = event.connection_name).into_owned()
+                    nyaterm_i18n::t!("android.connected", name = event.connection_name).into_owned()
                 } else {
                     format!(
                         "running {} · {}",
@@ -1318,7 +1319,7 @@ impl NyaTermApp {
                         .set_last_connect_failure(connection_name.clone(), error.clone());
                 }
                 self.shell.set_status(if kind == SessionKind::AdbShell {
-                    rust_i18n::t!(
+                    nyaterm_i18n::t!(
                         "savedConnections.startFailed",
                         name = connection_name,
                         error = error
@@ -1364,7 +1365,7 @@ impl NyaTermApp {
             || !self.session.has_session(new_id)
         {
             let error = if completion.kind == SessionKind::AdbShell {
-                rust_i18n::t!("android.errors.operationFailed").into_owned()
+                nyaterm_i18n::t!("android.errors.operationFailed").into_owned()
             } else {
                 "terminal history could not be transferred".to_string()
             };
@@ -1391,7 +1392,7 @@ impl NyaTermApp {
             }
             self.shell
                 .set_status(if completion.kind == SessionKind::AdbShell {
-                    format!("{}: {error}", rust_i18n::t!("terminal.reconnectFailed"))
+                    format!("{}: {error}", nyaterm_i18n::t!("terminal.reconnectFailed"))
                 } else {
                     format!("reconnect failed: {error}")
                 });
@@ -1426,7 +1427,8 @@ impl NyaTermApp {
         self.terminal.enter_session_render_degraded(new_id);
         self.shell
             .set_status(if completion.kind == SessionKind::AdbShell {
-                rust_i18n::t!("android.connected", name = completion.connection_name).into_owned()
+                nyaterm_i18n::t!("android.connected", name = completion.connection_name)
+                    .into_owned()
             } else {
                 format!(
                     "running {} · {}",

@@ -602,7 +602,7 @@ impl NyaTermApp {
                             nyaterm_ui::notification::NyaNotificationKind::Error,
                             format!(
                                 "{} · {host}:{port}\n{detail}",
-                                rust_i18n::t!("sshAuth.failed")
+                                nyaterm_i18n::t!("sshAuth.failed")
                             ),
                             cx,
                         );

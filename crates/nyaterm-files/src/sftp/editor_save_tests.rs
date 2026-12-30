@@ -400,6 +400,11 @@ pub(super) fn seeded_service(supports_posix_rename: bool) -> (SftpService, Arc<M
                 sftp: Arc::new(SftpSession::new(client).await?),
                 connection: Arc::new(Mutex::new(Some(OpenSftpConnection::Multiplex))),
                 persistent: true,
+                lane: None,
+                lane_handle: None,
+                lane_permit: None,
+                keeps_connection: false,
+                owner: None,
             })
         })
         .unwrap();

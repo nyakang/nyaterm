@@ -34,12 +34,12 @@ mod tags;
 mod telnet;
 mod vnc;
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::collections::{HashMap, HashSet};
 
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, IntoElement, SharedString, div,
+    AnyElement, App, Context, Entity, IntoElement, SharedString, div,
     prelude::{
         FluentBuilder, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled,
     },
@@ -902,8 +902,8 @@ impl NyaTermApp {
             (viewport.1 - 26.).min(680.)
         };
         let wide = width >= 760.;
-        let navigation_width = if wide { 180. } else { 128. };
-        let narrow = width - navigation_width < 500.;
+        let navigation_width = if wide { 188. } else { 136. };
+        let narrow = width - navigation_width < 480.;
         let mut retained = vec![editor.kind];
         if let Some(original) = editor.id.as_ref().and_then(|id| {
             self.connection_state
@@ -1194,27 +1194,12 @@ impl NyaTermApp {
                 })),
             );
 
-        let content = div()
-            .id(SharedString::from(format!(
-                "connection-editor-scroll-{}",
-                editor.section.id()
-            )))
-            .debug_selector(|| "connection-editor-scroll".to_string())
-            .relative()
-            .min_w_0()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&scroll)
-            .on_scroll(cx.listener(|this, _: &gpui::ScrollEvent, window, cx| {
-                if this.connection_editor_select_menu_is_focused(window, cx) {
-                    cx.stop_propagation();
-                }
-            }))
-            .p(px(20.))
+        let section_body = div()
+            .w_full()
+            .max_w(px(640.))
             .flex()
             .flex_col()
-            .gap_3()
+            .gap_4()
             .child(
                 div()
                     .id("connection-editor-section-heading")
@@ -1222,8 +1207,9 @@ impl NyaTermApp {
                     .track_focus(&section_focus)
                     .tab_index(-1)
                     .debug_selector(|| "connection-editor-section-title".to_string())
-                    .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
-                    .font_weight(FontWeight(600.))
+                    .text_size(nyaterm_ui::typography::UI_PAGE_TITLE_REMS)
+                    .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
+                    .text_color(rgb(palette.text))
                     .child(editor.section.label()),
             )
             .when(editor.section == ConnectionEditorSection::Basic, |this| {
@@ -1322,6 +1308,27 @@ impl NyaTermApp {
                     cx,
                 ))
             });
+
+        let content = div()
+            .id(SharedString::from(format!(
+                "connection-editor-scroll-{}",
+                editor.section.id()
+            )))
+            .debug_selector(|| "connection-editor-scroll".to_string())
+            .relative()
+            .min_w_0()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .on_scroll(cx.listener(|this, _: &gpui::ScrollEvent, window, cx| {
+                if this.connection_editor_select_menu_is_focused(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .when(narrow, |this| this.px_4().py_4())
+            .when(!narrow, |this| this.px_6().py_5())
+            .child(section_body);
         let card = layout::connection_editor_frame(
             layout::ConnectionEditorFrame {
                 palette,

@@ -13,9 +13,9 @@ use nyaterm_core::models::connection_batch::{
     ConnectionBatchKind, ConnectionBatchSkipCounts, apply_connection_batch_edit,
     validate_connection_batch_edit,
 };
+use nyaterm_i18n::t;
 use nyaterm_store::StoreDomain;
 use nyaterm_ui::notification::NyaNotificationKind;
-use rust_i18n::t;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::features) struct AssetBatchSaveSummary {

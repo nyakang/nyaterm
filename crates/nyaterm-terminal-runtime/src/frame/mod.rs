@@ -6,6 +6,7 @@ mod frame_search;
 mod frame_worker;
 mod observation;
 mod output_stream;
+mod trigger_tap;
 pub use observation::{OutputCondition, OutputObservation, OutputSubscription};
 pub use output_stream::{OutputStreamReceiver, OutputStreamSubscription};
 
@@ -68,3 +69,6 @@ mod local_progress_tests;
 
 #[cfg(test)]
 mod output_stream_tests;
+
+#[cfg(test)]
+mod trigger_tap_tests;

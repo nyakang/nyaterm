@@ -3,8 +3,8 @@ use gpui::{Context, IntoElement, div, prelude::*, px, rgb, rgba};
 use nyaterm_core::connection_tree::NodeKind;
 use nyaterm_core::models::sessions::{Group, SavedConnection};
 use nyaterm_core::models::startup::{StartupMode, supports_automatic_start};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaRadioGroup, NyaScrollable, NyaSelect, NyaSelectOption};
-use rust_i18n::t;
 use std::collections::HashMap;
 
 use crate::features::pages::settings::panel::SettingsPanel;

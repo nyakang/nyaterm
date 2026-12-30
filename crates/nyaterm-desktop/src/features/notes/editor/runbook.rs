@@ -2,8 +2,8 @@ use gpui::{App, AppContext as _, Context, Window};
 use nyaterm_core::terminal::script::{
     ScriptDispatch, ScriptEnvironment, ScriptLanguage, normalize_script, plan_script,
 };
+use nyaterm_i18n::t;
 use nyaterm_notes_gpui::runbook::{Review, RunbookAction, RunbookHandler, RunbookView, Target};
-use rust_i18n::t;
 use std::{
     collections::HashMap,
     ops::Range,

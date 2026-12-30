@@ -10,7 +10,7 @@ use nyaterm_files::sftp::RemoteFilePath;
 use nyaterm_files::sftp_transfer_types::{
     SftpDuplicatePolicy, SftpDuplicateResolver, SftpPathTransferOptions,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -1011,7 +1011,7 @@ mod tests {
             assert_eq!(app.transfer.transfer_jobs().len(), count);
             assert_eq!(
                 app.transfer.browser.status,
-                rust_i18n::t!("fileExplorer.transferSourceUnavailable").as_ref()
+                nyaterm_i18n::t!("fileExplorer.transferSourceUnavailable").as_ref()
             );
         });
     }
@@ -1038,12 +1038,12 @@ mod tests {
                 (
                     TransferPathPromptKind::UploadDirectoryContents,
                     TransferPathPromptResult::Cancelled,
-                    Some(rust_i18n::t!("fileExplorer.uploadSelectionCancelled")),
+                    Some(nyaterm_i18n::t!("fileExplorer.uploadSelectionCancelled")),
                 ),
                 (
                     TransferPathPromptKind::UploadDirectoryContents,
                     TransferPathPromptResult::Selected(Vec::new()),
-                    Some(rust_i18n::t!("fileExplorer.uploadFolderContentsEmpty")),
+                    Some(nyaterm_i18n::t!("fileExplorer.uploadFolderContentsEmpty")),
                 ),
             ] {
                 let session = app.browser_transfer_session().unwrap();
@@ -1181,7 +1181,7 @@ mod tests {
                 );
                 assert_eq!(
                     app.transfer.browser.status,
-                    rust_i18n::t!("fileExplorer.transferSourceUnavailable").as_ref()
+                    nyaterm_i18n::t!("fileExplorer.transferSourceUnavailable").as_ref()
                 );
             })
         });

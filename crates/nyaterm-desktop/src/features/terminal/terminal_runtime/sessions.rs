@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::time::Duration;
 
@@ -624,7 +624,7 @@ impl NyaTermApp {
             self.notify_operation(
                 "tray-unavailable",
                 nyaterm_ui::notification::NyaNotificationKind::Warning,
-                rust_i18n::t!("tray.unavailable").to_string(),
+                nyaterm_i18n::t!("tray.unavailable").to_string(),
                 cx,
             );
             // Only consume the close request when the platform can minimize.
@@ -650,7 +650,7 @@ impl NyaTermApp {
             self.notify_operation(
                 "update-in-progress",
                 nyaterm_ui::notification::NyaNotificationKind::Warning,
-                rust_i18n::t!("updater.waitForInstall").to_string(),
+                nyaterm_i18n::t!("updater.waitForInstall").to_string(),
                 cx,
             );
             return;
@@ -1265,7 +1265,9 @@ mod tests {
                 CloseRequest::ExplicitQuit => {
                     app.handle_window_close_request_with_count(0, window, cx)
                 }
-                CloseRequest::TrayHide => app.handle_tray_action(TrayAction::Hide, window, cx),
+                CloseRequest::TrayHide => {
+                    app.handle_tray_action(TrayAction::Hide, false, window, cx)
+                }
             });
         })
         .unwrap();

@@ -59,7 +59,7 @@ impl NyaTermApp {
         };
         if crate::models::is_playback_session_id(&source_session_id) {
             self.shell
-                .set_status(rust_i18n::t!("recording.readOnly").to_string());
+                .set_status(nyaterm_i18n::t!("recording.readOnly").to_string());
             cx.notify();
             return;
         }
@@ -361,7 +361,7 @@ impl NyaTermApp {
     ) {
         if crate::models::is_playback_session_id(&session_id) {
             self.shell
-                .set_status(rust_i18n::t!("recording.readOnly").to_string());
+                .set_status(nyaterm_i18n::t!("recording.readOnly").to_string());
             cx.notify();
             return;
         }
@@ -514,7 +514,7 @@ impl NyaTermApp {
     ) {
         if crate::models::is_playback_session_id(&session_id) {
             self.shell
-                .set_status(rust_i18n::t!("recording.readOnly").to_string());
+                .set_status(nyaterm_i18n::t!("recording.readOnly").to_string());
             cx.notify();
             return;
         }
@@ -561,7 +561,7 @@ impl NyaTermApp {
                 .cloned()
             else {
                 self.shell
-                    .set_status(rust_i18n::t!("terminal.savedConnectionDeleted"));
+                    .set_status(nyaterm_i18n::t!("terminal.savedConnectionDeleted"));
                 cx.notify();
                 return;
             };
@@ -570,7 +570,7 @@ impl NyaTermApp {
                 .matches_saved_protocol(&connection.config)
             {
                 self.shell
-                    .set_status(rust_i18n::t!("terminal.savedConnectionProtocolChanged"));
+                    .set_status(nyaterm_i18n::t!("terminal.savedConnectionProtocolChanged"));
                 cx.notify();
                 return;
             }
@@ -609,7 +609,7 @@ impl NyaTermApp {
                     .contains(config.port_name.trim())
                 {
                     self.shell
-                        .set_status(rust_i18n::t!("dialog.serialPortInUse"));
+                        .set_status(nyaterm_i18n::t!("dialog.serialPortInUse"));
                     cx.notify();
                     return;
                 }
@@ -747,7 +747,7 @@ impl NyaTermApp {
                     );
                 } else {
                     self.shell
-                        .set_status(rust_i18n::t!("android.connectionUnavailable").into_owned());
+                        .set_status(nyaterm_i18n::t!("android.connectionUnavailable").into_owned());
                 }
             }
             SessionLaunchConfig::Local(mut config) => {

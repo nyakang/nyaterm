@@ -16,7 +16,7 @@ use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry, SftpTransferControl};
 use nyaterm_files::sftp_transfer_types::{
     SftpDuplicatePolicy, SftpDuplicateResolver, SftpPathTransferOptions, SftpTransferSummary,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 /// A session the current selection can be sent to.
 #[derive(Debug, Clone, PartialEq, Eq)]

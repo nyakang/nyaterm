@@ -28,6 +28,10 @@ mod ai_attachments;
 mod ai_history;
 mod app_settings;
 pub use app_settings::WorkspaceStartupRestore;
+mod backup_import;
+pub use backup_import::{
+    BackupImportError, BackupImportSource, prepare_backup_import as prepare_backup_import_source,
+};
 mod cloud_sync;
 mod cloud_sync_v4;
 mod command_history;

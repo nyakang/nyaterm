@@ -105,7 +105,7 @@ fn ftp_draft_credential_sources_preserve_priority_and_reject_missing_secrets() {
             }
             Err(key) => assert_eq!(
                 result.expect_err(name),
-                rust_i18n::t!(key).to_string(),
+                nyaterm_i18n::t!(key).to_string(),
                 "{name}"
             ),
         }

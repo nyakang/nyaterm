@@ -1,7 +1,7 @@
 use gpui::{Context, Div, div, prelude::*, px, rgb};
 use nyaterm_core::ConnectionUsernameSource;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaInputShell, NyaTabItem, NyaTabs};
-use rust_i18n::t;
 
 use super::super::super::list::{
     ConnectionEditorFields, ConnectionEditorRenderContext, connection_editor_select, editor_field,
@@ -362,14 +362,6 @@ fn password_source_rows(
                 .text_xs()
                 .text_color(rgb(palette.danger))
                 .child(error.clone()),
-        );
-    }
-    if editor.kind == ConnectionKindTab::Vnc && editor.password_account_id().is_none() {
-        body = body.child(
-            div()
-                .text_xs()
-                .text_color(rgb(palette.text_muted))
-                .child(t!("dialog.vncPasswordLimit")),
         );
     }
     body

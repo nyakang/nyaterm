@@ -6,8 +6,8 @@ pub(crate) fn configure_input_labels(cx: &mut gpui::App) {
     nyaterm_ui::set_nya_input_label_provider(
         || {
             nyaterm_ui::NyaInputLabels::new(
-                rust_i18n::t!("input.showSecret"),
-                rust_i18n::t!("input.hideSecret"),
+                nyaterm_i18n::t!("input.showSecret"),
+                nyaterm_i18n::t!("input.hideSecret"),
             )
         },
         cx,
@@ -31,7 +31,7 @@ mod tests {
     use std::collections::HashMap;
     fn text(language: &str, key: &'static str) -> Cow<'static, str> {
         crate::preload_i18n().unwrap();
-        rust_i18n::t!(
+        nyaterm_i18n::t!(
             key,
             locale = nyaterm_i18n::normalize_locale(language).as_ref()
         )
@@ -93,7 +93,7 @@ mod tests {
         );
         assert_eq!(switch_tab_label, "切换到标签 1-9");
         assert_eq!(
-            rust_i18n::t!(
+            nyaterm_i18n::t!(
                 "settings.keybindingsConflict",
                 locale = "zh-CN",
                 name = switch_tab_label

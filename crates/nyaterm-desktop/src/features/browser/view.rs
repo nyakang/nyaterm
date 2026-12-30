@@ -13,8 +13,8 @@ use gpui::{
     rgb,
 };
 use nyaterm_browser::{BrowserCommand, PhysicalRect};
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaContextMenu, NyaIconButton, NyaInput, NyaMenuItem, NyaTooltip};
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::browser::{
@@ -578,7 +578,8 @@ impl NyaTermApp {
     /// Budget badge: how many pages are live, and what they are assumed to cost.
     fn browser_usage_button(&mut self, id: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
         let palette = self.theme_palette();
-        let usage = self.browser.usage();
+        let budget = usize::from(self.settings.summary().browser_max_live_tabs).max(1);
+        let usage = self.browser.usage(budget);
         let app = cx.weak_entity();
         let badge = div()
             .id(gpui::SharedString::from(format!("browser-usage-{id}")))
@@ -618,7 +619,11 @@ impl NyaTermApp {
                         (id.clone(), format!("{}  ·  {}", tab.display_title(), state))
                     })
                     .collect();
-                (items, app.browser.usage())
+                (
+                    items,
+                    app.browser
+                        .usage(usize::from(app.settings.summary().browser_max_live_tabs).max(1)),
+                )
             };
             let mut menu = vec![NyaMenuItem::label(format!(
                 "{} · ~{} MB / {}",
@@ -1078,7 +1083,7 @@ impl NyaTermApp {
     pub(in crate::features) fn browser_tab_title(&self, id: &str) -> String {
         self.browser
             .get(id)
-            .map(|tab| tab.display_title().to_string())
+            .map(|tab| tab.display_title())
             .unwrap_or_default()
     }
 }
@@ -1104,7 +1109,7 @@ mod tests {
     use super::{FailureContext, browser_error_text, browser_phys_rect};
     use crate::features::browser::BrowserTab;
     use gpui::{Bounds, point, px, size};
-    use rust_i18n::t;
+    use nyaterm_i18n::t;
 
     #[test]
     fn the_viewport_is_reported_in_physical_pixels() {

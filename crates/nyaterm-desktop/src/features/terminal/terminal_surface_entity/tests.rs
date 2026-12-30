@@ -277,6 +277,7 @@ fn overview_marker_buckets_reuse_arc_until_key_or_height_changes() {
             vec![TerminalOverviewMarker {
                 absolute_line: 50,
                 kind: TerminalOverviewMarkerKind::SelectedOccurrence,
+                command_block_id: None,
             }]
             .into(),
             100,
@@ -2322,6 +2323,7 @@ fn overview_marker_fast_scroll_benchmark() {
         .map(|index| TerminalOverviewMarker {
             absolute_line: index * 50,
             kind: TerminalOverviewMarkerKind::SelectedOccurrence,
+            command_block_id: None,
         })
         .collect::<Vec<_>>();
     surface.set_overview_markers(markers.into(), 100_000, 9);

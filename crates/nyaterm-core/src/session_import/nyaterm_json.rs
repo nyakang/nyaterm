@@ -314,6 +314,9 @@ fn prepare_nyaterm_json_import(file: NyatermJsonImportFile) -> AppResult<Prepare
         passwords,
         ssh_keys,
         credentials: Vec::new(),
+        otp_entries: Vec::new(),
+        proxies: Vec::new(),
+        proxy_groups: Vec::new(),
         connections,
         notices: Vec::new(),
     })

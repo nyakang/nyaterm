@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::app_shell::idle_lock::ScreenLockReason;
 use crate::window_chrome::WindowChrome;
@@ -612,7 +612,7 @@ mod tests {
         assert!(!input.read_with(cx, |input, _| input.is_masked()));
         app.update(cx, |app, cx| {
             app.security.clear_screen_lock_password_with_status(
-                rust_i18n::t!("lockScreen.wrongPassword").to_string(),
+                nyaterm_i18n::t!("lockScreen.wrongPassword").to_string(),
             );
             app.clear_lock_password_input(cx);
             app.request_lock_password_focus(cx);
@@ -625,7 +625,7 @@ mod tests {
             assert!(input.read(cx).component_focus_handle(cx).is_focused(window));
         });
         assert!(app.read_with(cx, |app, _| {
-            app.security.screen_lock_status() == rust_i18n::t!("lockScreen.wrongPassword")
+            app.security.screen_lock_status() == nyaterm_i18n::t!("lockScreen.wrongPassword")
         }));
         assert_input_border(cx, palette.danger);
         assert_eq!(

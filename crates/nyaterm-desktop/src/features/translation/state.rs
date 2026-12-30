@@ -6,7 +6,7 @@ use self::settings::{TranslationProvider, TranslationSettingsState};
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use nyaterm_core::{TranslateResult, TranslationSettings};
 

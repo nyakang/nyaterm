@@ -1,19 +1,20 @@
 use gpui::{Context, Div, InteractiveElement, Stateful, Window};
 
 use crate::features::NyaTermApp;
-use crate::models::{NavItem, StartupCommandAction, WorkspaceTabId};
+use crate::models::{StartupCommandAction, WorkspaceTabId};
 use crate::shortcuts::{
     BrowserFillCredentials, CloseTab, CommandShortcutTarget, CopySelectedConnections,
-    DownloadFiles, DuplicateSession, DuplicateSessionWithCommand, LockScreen, ManageSyncGroups,
-    MultiplexSsh, MultiplexSshWithCommand, NewLocalTerminal, NewSession, NextTab,
-    NextTerminalGroup, OpenChat, OpenLayoutMenu, OpenNewSessionMenu, OpenSettings, PreviousTab,
-    PreviousTerminalGroup, QuickSwitch, RenameFile, ResetZoom, SetCompactLayout, SetStandardLayout,
-    ShortcutId, ShortcutInvocation, ShowAllCommands, ShowCommandSuggestions, SwitchToTab,
-    TemporarySshLink, TerminalClear, TerminalClearAll, TerminalCommandNext,
-    TerminalCommandPrevious, TerminalCommandSelect, TerminalCopy, TerminalCopyOrInterrupt,
-    TerminalFind, TerminalLocalMode, TerminalPaste, TerminalPasteSelected, TerminalSelectAll,
-    ToggleLeftSidebar, ToggleNativeFullscreen, TogglePaneFocus, ToggleRdpFullscreen,
-    ToggleRecording, ToggleRightSidebar, ToggleWorkspaceFocus, UploadFile, ZoomIn, ZoomOut,
+    DownloadFiles, DuplicateSession, DuplicateSessionWithCommand, FocusTerminalCommandNotes,
+    LockScreen, ManageSyncGroups, MultiplexSsh, MultiplexSshWithCommand, NewLocalTerminal,
+    NewSession, NextTab, NextTerminalGroup, OpenChat, OpenLayoutMenu, OpenNewSessionMenu,
+    OpenSettings, PreviousTab, PreviousTerminalGroup, QuickSwitch, RenameFile, ResetZoom,
+    SetCompactLayout, SetStandardLayout, ShortcutId, ShortcutInvocation, ShowAllCommands,
+    ShowCommandSuggestions, SwitchToTab, TemporarySshLink, TerminalClear, TerminalClearAll,
+    TerminalCommandNext, TerminalCommandPrevious, TerminalCommandSelect, TerminalCopy,
+    TerminalCopyOrInterrupt, TerminalFind, TerminalLocalMode, TerminalPaste, TerminalPasteSelected,
+    TerminalSelectAll, ToggleLeftSidebar, ToggleNativeFullscreen, TogglePaneFocus,
+    ToggleRdpFullscreen, ToggleRecording, ToggleRightSidebar, ToggleWorkspaceFocus, UploadFile,
+    ZoomIn, ZoomOut,
 };
 use nyaterm_core::models::workspace_layout::BaseLayoutMode;
 
@@ -30,6 +31,7 @@ fn shortcut_interceptor_dispatches(id: ShortcutId) -> bool {
             | ShortcutId::TerminalCommandPrevious
             | ShortcutId::TerminalCommandNext
             | ShortcutId::TerminalCommandSelect
+            | ShortcutId::FocusTerminalCommandNotes
             | ShortcutId::ToggleWorkspaceFocus
     )
 }
@@ -67,6 +69,11 @@ impl NyaTermApp {
                             return false;
                         }
                         this.record_keybinding_keystroke(&event.keystroke, cx);
+                        return true;
+                    }
+                    if this.terminal.command_note_navigation_active()
+                        && this.handle_terminal_command_note_keystroke(&event.keystroke, cx)
+                    {
                         return true;
                     }
                     // Interceptors run before the keymap's text-input preference.
@@ -214,6 +221,12 @@ impl NyaTermApp {
                 nyaterm_terminal::command_navigation::CommandNavigationAction::Select,
                 cx,
             ),
+            ShortcutId::FocusTerminalCommandNotes => {
+                self.focus_terminal_command_notes(window, cx);
+            }
+            ShortcutId::ToggleTerminalCommandNotesPanel => {
+                self.toggle_terminal_command_notes_panel(window, cx);
+            }
             ShortcutId::TerminalSelectAll => {
                 self.execute_title_menu_command(&TitleMenuCommand::TerminalSelectAll, window, cx)
             }
@@ -345,10 +358,7 @@ impl NyaTermApp {
                 self.execute_title_menu_command(&TitleMenuCommand::OpenSettings, window, cx)
             }
             ShortcutId::OpenChat => {
-                self.ensure_panel_open(NavItem::AiAssistant, cx);
-                window.focus(self.ai.chat_focus(), cx);
-                self.shell.set_status("AI panel focused".to_string());
-                cx.notify();
+                self.toggle_ai_panel(window, cx);
             }
             ShortcutId::ShowAllCommands => {
                 self.toggle_quick_commands_panel(window, cx);
@@ -443,6 +453,10 @@ impl NyaTermApp {
             .on_action(direct_handler!(
                 TerminalCommandSelect,
                 TerminalCommandSelect
+            ))
+            .on_action(direct_handler!(
+                FocusTerminalCommandNotes,
+                FocusTerminalCommandNotes
             ))
             .on_action(direct_handler!(TerminalSelectAll, TerminalSelectAll))
             .on_action(direct_handler!(TerminalLocalMode, TerminalLocalMode))

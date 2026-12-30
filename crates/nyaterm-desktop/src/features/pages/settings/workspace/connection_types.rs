@@ -2,11 +2,11 @@ use gpui::{
     Context, CursorStyle, DragMoveEvent, FontWeight, IntoElement, Point, Render, SharedString,
     Window, div, prelude::*, px, rgb, rgba,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::icons::{connection_type_icon, mono_icon, resolve_connection_icon};
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaMenuItem, NyaSwitch, NyaTooltip, ThemePalette,
 };
-use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_preference_disclosure_row;

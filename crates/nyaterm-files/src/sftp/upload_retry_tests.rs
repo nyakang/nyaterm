@@ -114,19 +114,23 @@ fn different_path_and_handle_modes_allow_new_overwrite_and_retried_uploads() -> 
                     );
                     assert_eq!(
                         files.open_permissions[0],
-                        if existing || configured.is_empty() {
+                        if existing {
+                            Some(mode & 0o7777)
+                        } else if configured.is_empty() {
                             None
                         } else {
                             Some(u32::from_str_radix(configured, 8)?)
                         }
                     );
                     assert!(files.open_permissions.iter().skip(1).all(Option::is_none));
-                    assert!(
-                        files
-                            .attribute_updates
-                            .iter()
-                            .all(|attrs| attrs.permissions.is_none())
-                    );
+                    if !existing {
+                        assert!(
+                            files
+                                .attribute_updates
+                                .iter()
+                                .all(|attrs| attrs.permissions.is_none())
+                        );
+                    }
                     assert_eq!(files.open_flags.len(), if retry { 2 } else { 1 });
                     assert_eq!(files.open_handles, 0);
                     assert_eq!(calls.load(Ordering::SeqCst), usize::from(existing));
@@ -337,12 +341,18 @@ fn existing_targets_keep_one_decision_and_the_same_rename_across_automatic_retri
             };
             assert_eq!(summary.remote_path, target);
             assert_eq!(files.contents[target.as_bytes()], payload);
-            assert!(
-                files
-                    .open_flags
-                    .iter()
-                    .all(|(path, _)| path == target.as_bytes())
-            );
+            if decision == SftpDuplicateDecision::Overwrite {
+                assert!(files.open_flags.iter().all(|(path, _)| {
+                    path != target.as_bytes() && path.starts_with(target.as_bytes())
+                }));
+            } else {
+                assert!(
+                    files
+                        .open_flags
+                        .iter()
+                        .all(|(path, _)| path == target.as_bytes())
+                );
+            }
             assert_eq!(files.open_flags.len(), 2);
         }
         if decision != SftpDuplicateDecision::Overwrite {
@@ -425,17 +435,14 @@ fn restarting_an_unsafe_upload_rechecks_conflicts_without_adopting_old_targets()
         std::fs::write(&local, &payload)?;
         let (initial, calls) = options(SftpDuplicateDecision::Rename, 0);
         let retained = initial.with_transfer_options(initial.transfer_options().clone());
-        assert!(
-            service
-                .upload_path_with_progress_and_path_options(
-                    &local,
-                    "/file",
-                    SftpTransferControl::new(),
-                    initial,
-                    |_| {},
-                )
-                .is_err()
+        let result = service.upload_path_with_progress_and_path_options(
+            &local,
+            "/file",
+            SftpTransferControl::new(),
+            initial,
+            |_| {},
         );
+        assert!(result.is_err());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert!(!retained.upload_restart_required());
         // A changed target invalidates the checkpoint and permanently blocks the old attempt.
@@ -954,27 +961,39 @@ fn files_appearing_or_changing_during_open_are_not_truncated() -> anyhow::Result
         let local = root.path().join("source");
         std::fs::write(&local, b"uploaded")?;
         let (options, _) = options(SftpDuplicateDecision::Overwrite, 2);
-        assert!(
-            service
-                .upload_path_with_progress_and_path_options(
-                    &local,
-                    "/file",
-                    SftpTransferControl::new(),
-                    options,
-                    |_| {},
-                )
-                .is_err()
+        let observed = std::sync::Arc::clone(&files);
+        let result = service.upload_path_with_progress_and_path_options(
+            &local,
+            "/file",
+            SftpTransferControl::new(),
+            options,
+            move |progress| {
+                if race == "fstat mismatch" && progress.bytes_transferred > 0 {
+                    observed.lock().unwrap().attributes.insert(
+                        b"/file".to_vec(),
+                        russh_sftp::protocol::FileAttributes {
+                            permissions: Some(0o100600),
+                            atime: Some(1),
+                            mtime: Some(42),
+                            ..Default::default()
+                        },
+                    );
+                }
+            },
         );
+        assert!(result.is_err());
         let files = files.lock().unwrap();
         assert_eq!(
             files.contents[b"/file".as_slice()],
-            if race == "fstat mismatch" {
-                b"original"
-            } else {
+            if race == "appears" {
                 b"external"
+            } else {
+                b"original"
             }
         );
-        assert!(files.writes.is_empty());
+        if race != "fstat mismatch" {
+            assert!(files.writes.is_empty());
+        }
         assert!(files.attribute_updates.is_empty());
         assert_eq!(files.open_flags.len(), 1);
     }
@@ -1041,87 +1060,56 @@ fn an_answered_prompt_without_a_target_snapshot_cannot_grant_future_overwrites()
 }
 
 #[test]
-fn link_retries_verify_the_link_and_referent_but_ignore_access_time() -> anyhow::Result<()> {
-    for change in ["unchanged", "atime", "link"] {
-        let (service, files) = service("UTF-8");
-        {
-            let mut files = files.lock().unwrap();
-            files.links.insert(b"/link".to_vec(), b"/target".to_vec());
-            files
-                .contents
-                .insert(b"/target".to_vec(), b"original".to_vec());
-            files.attributes.insert(
-                b"/target".to_vec(),
-                russh_sftp::protocol::FileAttributes {
-                    permissions: Some(0o100755),
-                    atime: Some(1),
-                    mtime: Some(1),
-                    ..Default::default()
-                },
-            );
-            files.fail_write_once_at = Some(32768);
-        }
-        let root = tempfile::tempdir()?;
-        let local = root.path().join("source");
-        let payload = vec![94; 256 * 1024];
-        std::fs::write(&local, &payload)?;
-        let (options, calls) = options(SftpDuplicateDecision::Overwrite, 0);
-        let retry = options.with_transfer_options(options.transfer_options().clone());
-        assert!(
-            service
-                .upload_path_with_progress_and_path_options(
-                    &local,
-                    "/link",
-                    SftpTransferControl::new(),
-                    options,
-                    |_| {},
-                )
-                .is_err()
+fn ordinary_upload_rejects_symbolic_link_destinations_on_retry() -> anyhow::Result<()> {
+    let (service, files) = service("UTF-8");
+    {
+        let mut files = files.lock().unwrap();
+        files.links.insert(b"/link".to_vec(), b"/target".to_vec());
+        files
+            .contents
+            .insert(b"/target".to_vec(), b"original".to_vec());
+        files.attributes.insert(
+            b"/target".to_vec(),
+            russh_sftp::protocol::FileAttributes {
+                permissions: Some(0o100755),
+                atime: Some(1),
+                mtime: Some(1),
+                ..Default::default()
+            },
         );
-        let opens = {
-            let mut files = files.lock().unwrap();
-            if change == "atime" {
-                files
-                    .attributes
-                    .get_mut(b"/target".as_slice())
-                    .unwrap()
-                    .atime = Some(42);
-            }
-            if change == "link" {
-                files
-                    .contents
-                    .insert(b"/other".to_vec(), b"external".to_vec());
-                files.links.insert(b"/link".to_vec(), b"/other".to_vec());
-            }
-            files.open_flags.len()
-        };
-        let result = service.upload_path_with_progress_and_path_options(
-            &local,
-            "/link",
-            SftpTransferControl::new(),
-            retry,
-            |_| {},
-        );
-        let files = files.lock().unwrap();
-        if change == "link" {
-            assert!(
-                result
-                    .unwrap_err()
-                    .is::<super::upload_runtime::UploadRetryUnsafe>()
-            );
-            assert_eq!(files.open_flags.len(), opens);
-            assert_eq!(files.contents[b"/other".as_slice()], b"external");
-        } else {
-            result?;
-            assert_eq!(files.contents[b"/target".as_slice()], payload);
-            assert_eq!(
-                files.attributes[b"/target".as_slice()].permissions,
-                Some(0o100755)
-            );
-            assert_eq!(files.links[b"/link".as_slice()], b"/target");
-        }
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
+    let root = tempfile::tempdir()?;
+    let local = root.path().join("source");
+    let payload = vec![94; 256 * 1024];
+    std::fs::write(&local, &payload)?;
+    let (options, calls) = options(SftpDuplicateDecision::Overwrite, 1);
+    let retry = options.with_transfer_options(options.transfer_options().clone());
+    assert!(
+        service
+            .upload_path_with_progress_and_path_options(
+                &local,
+                "/link",
+                SftpTransferControl::new(),
+                options,
+                |_| {},
+            )
+            .is_err()
+    );
+    assert!(
+        service
+            .upload_path_with_progress_and_path_options(
+                &local,
+                "/link",
+                SftpTransferControl::new(),
+                retry,
+                |_| {},
+            )
+            .is_err()
+    );
+    let files = files.lock().unwrap();
+    assert_eq!(files.contents[b"/target".as_slice()], b"original");
+    assert_eq!(files.open_flags.len(), 0);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
     Ok(())
 }
 

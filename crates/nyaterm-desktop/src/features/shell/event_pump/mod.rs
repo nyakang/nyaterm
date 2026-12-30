@@ -947,7 +947,7 @@ mod tests {
         cx.update_entity(&app, |app, _| {
             assert_eq!(
                 app.cloud_sync.github_auth().message.as_deref(),
-                Some(rust_i18n::t!("settings.githubGistSlowDown").as_ref()),
+                Some(nyaterm_i18n::t!("settings.githubGistSlowDown").as_ref()),
                 "the polling event should already be applied"
             );
         });

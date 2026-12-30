@@ -147,6 +147,28 @@ impl TerminalFramePipeline {
         });
         super::OutputSubscription { ready, result }
     }
+
+    pub fn set_session_triggers(
+        &self,
+        session_id: String,
+        generation: u64,
+        rules: Vec<nyaterm_core::automation::trigger_matcher::TriggerMatcherSpec>,
+    ) {
+        self.arm_event_wakes();
+        let _ = self
+            .command_tx
+            .send(TerminalFrameCommand::SetSessionTriggers {
+                session_id,
+                generation,
+                rules,
+            });
+    }
+
+    pub fn clear_session_triggers(&self, session_id: String) {
+        let _ = self
+            .command_tx
+            .send(TerminalFrameCommand::ClearSessionTriggers { session_id });
+    }
     pub fn submit_mosh_frame(
         &self,
         session_id: String,

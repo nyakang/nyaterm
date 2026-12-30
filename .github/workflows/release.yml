@@ -16,6 +16,7 @@ on:
         type: boolean
       source_run_id:
         required: false
+        default: ''
         type: string
       repair_missing:
         type: boolean
@@ -57,6 +58,7 @@ on:
       source_run_id:
         description: Completed Release run ID with a signed candidate or raw packages and passing tests
         required: false
+        default: ''
         type: string
       repair_missing:
         description: Rebuild missing platforms only (set source_run_id and source_ref to the original tag)
@@ -80,6 +82,11 @@ on:
         required: false
         default: arm64-cross
         type: string
+      cargo_timings:
+        description: Upload Cargo timing reports for a benchmark run
+        required: false
+        default: false
+        type: boolean
   push:
     tags: ['v*']
 
@@ -207,7 +214,14 @@ jobs:
             export REPAIR_SHA="$source_sha"
           fi
           if [[ -z "${SOURCE_RUN_ID:-}" ]]; then
-            echo "sha=${source_sha}" >> "${GITHUB_OUTPUT}"
+            # Keep the ordinary tag and manual release path explicit. Empty
+            # optional workflow inputs are not guaranteed to compare equal to
+            # an empty string in every Actions expression context.
+            {
+              echo "sha=${source_sha}"
+              echo 'native=["macos-arm64","macos-x64","linux-x64","linux-arm64","windows-x64","windows-arm64"]'
+              echo 'focal=["x64","arm64"]'
+            } >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           echo "sha=${source_sha}" >> "${GITHUB_OUTPUT}"
@@ -262,7 +276,7 @@ jobs:
             git merge-base --is-ancestor "$EXPECTED" "$SOURCE_SHA"
           fi
       - name: Verify build configuration
-        if: inputs.source_run_id == ''
+        if: (inputs.source_run_id || '') == ''
         shell: bash
         env:
           NYATERM_GITHUB_GIST_CLIENT_ID: ${{ vars.NYATERM_GITHUB_GIST_CLIENT_ID }}
@@ -289,7 +303,7 @@ jobs:
     needs: preflight
     if: >-
       always() && needs.preflight.result == 'success' &&
-      (inputs.source_run_id == '' || needs.preflight.outputs.native != '')
+      ((inputs.source_run_id || '') == '' || needs.preflight.outputs.native != '')
     uses: ./.github/workflows/native-package.yml
     with:
       labels: ${{ needs.preflight.outputs.native }}
@@ -299,14 +313,14 @@ jobs:
       release_type: release
       artifact_prefix: NyaTerm
       macos_x64_runner: ${{ inputs.macos_x64_runner || 'arm64-cross' }}
-      cargo_timings: ${{ inputs.cargo_timings }}
+      cargo_timings: ${{ inputs.cargo_timings == true }}
       self_hosted_linux: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.self_hosted_linux)) }}
 
   focal:
     needs: preflight
     if: >-
       always() && needs.preflight.result == 'success' &&
-      (inputs.source_run_id == '' || needs.preflight.outputs.focal != '')
+      ((inputs.source_run_id || '') == '' || needs.preflight.outputs.focal != '')
     uses: ./.github/workflows/linux-focal.yml
     with:
       arches: ${{ needs.preflight.outputs.focal }}
@@ -320,7 +334,7 @@ jobs:
       always() &&
       needs.preflight.result == 'success' &&
       (needs.preflight.outputs.publish == 'true' || inputs.verify_release == true) &&
-      ((inputs.source_run_id == '' &&
+      (((inputs.source_run_id || '') == '' &&
         needs.package.result == 'success' && needs.focal.result == 'success') ||
       (inputs.source_run_id != '' &&
       ((needs.preflight.outputs.native == '' && needs.package.result == 'skipped') ||
@@ -354,14 +368,14 @@ jobs:
       - name: Install signature verification tool
         run: sudo apt-get update && sudo apt-get install -y minisign
       - name: Download package artifacts
-        if: inputs.source_run_id == ''
+        if: (inputs.source_run_id || '') == ''
         uses: actions/download-artifact@v4
         with:
           pattern: NyaTerm-*
           path: dist-release
           merge-multiple: true
       - name: Download package provenance
-        if: inputs.source_run_id == ''
+        if: (inputs.source_run_id || '') == ''
         uses: actions/download-artifact@v4
         with:
           pattern: provenance-*

@@ -2,7 +2,7 @@ use crate::features::NyaTermApp;
 use crate::platform::global_shortcut::{self, GlobalShortcutError};
 use crate::shortcuts::keystroke_to_hotkey_string;
 use gpui::{Context, Focusable, Keystroke, Window};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn record_quake_hotkey(

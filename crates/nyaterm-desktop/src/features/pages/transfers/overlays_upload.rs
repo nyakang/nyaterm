@@ -1,10 +1,10 @@
 use super::menu_input::menu_input_boundary;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{
     App, ClickEvent, Context, InteractiveElement as _, IntoElement, MouseDownEvent,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px, rgb, svg,
+    prelude::FluentBuilder as _, px, rgb, svg,
 };
 use nyaterm_ui::{NyaScrollable, NyaTooltip};
 
@@ -97,7 +97,7 @@ impl NyaTermApp {
                             "transfer-browser-upload-menu-files",
                             "icons/fe/upload.svg",
                             t!("fileExplorer.upload"),
-                            t!("fileExplorer.uploadFilesHint"),
+                            None,
                             cx.listener(|this, _, _, cx| {
                                 this.close_transfer_browser_upload_menu(cx);
                                 this.prompt_transfer_browser_upload_path(
@@ -111,7 +111,7 @@ impl NyaTermApp {
                             "transfer-browser-upload-menu-folder",
                             "icons/fe/upload-folder.svg",
                             t!("fileExplorer.uploadFolder"),
-                            t!("fileExplorer.uploadFolderHint"),
+                            None,
                             cx.listener(|this, _, _, cx| {
                                 this.close_transfer_browser_upload_menu(cx);
                                 this.prompt_transfer_browser_upload_path(
@@ -125,7 +125,7 @@ impl NyaTermApp {
                             "transfer-browser-upload-menu-folder-contents",
                             "icons/fe/upload-folder.svg",
                             t!("fileExplorer.uploadFolderContents"),
-                            t!("fileExplorer.uploadFolderContentsHint"),
+                            Some(t!("fileExplorer.uploadFolderContentsHint").into()),
                             cx.listener(|this, _, _, cx| {
                                 this.close_transfer_browser_upload_menu(cx);
                                 this.prompt_transfer_browser_upload_path(
@@ -144,11 +144,10 @@ fn upload_menu_item(
     id: &'static str,
     icon_path: &'static str,
     label: impl Into<SharedString>,
-    tooltip: impl Into<SharedString>,
+    tooltip: Option<SharedString>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let label: SharedString = label.into();
-    let tooltip: SharedString = tooltip.into();
     div()
         .id(id)
         .debug_selector(move || id.to_string())
@@ -162,11 +161,15 @@ fn upload_menu_item(
         .cursor_pointer()
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.text))
-        .tooltip(move |window, cx| {
-            // GPUI needs an element ID to expose the hint to screen readers.
-            let hint = tooltip.clone();
-            NyaTooltip::element(move |_, _| gpui::Text::new("upload-scope".into(), hint.clone()))
+        .when_some(tooltip, |this, tooltip| {
+            this.tooltip(move |window, cx| {
+                // GPUI needs an element ID to expose the hint to screen readers.
+                let hint = tooltip.clone();
+                NyaTooltip::element(move |_, _| {
+                    gpui::Text::new("upload-scope".into(), hint.clone())
+                })
                 .build(window, cx)
+            })
         })
         .hover(|this| {
             this.bg(rgb(palette.surface_elevated))

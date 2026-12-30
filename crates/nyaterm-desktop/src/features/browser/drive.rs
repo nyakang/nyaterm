@@ -15,9 +15,9 @@ use gpui::{Context, Window};
 use nyaterm_browser::{
     BrowserCommand, BrowserHelper, PROTOCOL_VERSION, PhysicalRect, SpawnOptions,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaDialogWindowExt as _;
 use raw_window_handle::RawWindowHandle;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::browser::{BrowserFeature, BrowserTab};
@@ -79,18 +79,40 @@ impl SurfaceSchedule {
 }
 
 impl NyaTermApp {
-    /// Whether something the page cannot paint under currently covers it.
+    /// Whether an overlay that paints in the window scene covers the page.
     ///
-    /// The page is a native child window on every platform, so it sits above
-    /// everything GPUI itself paints. The desktop hides it while a dialog, a
-    /// popup, or an overlay such as quick switch is up instead of trying to
-    /// paint over it.
-    pub(in crate::features) fn browser_surface_obscured(
+    /// The page is a native child window, so it sits above everything GPUI
+    /// paints in the window scene. Every application overlay - menu, dialog,
+    /// quick switch - is composed on the native overlay scope instead, where it
+    /// covers the page by being above it and the page keeps its content. Only a
+    /// surface still painted in the window scene has to be let through by
+    /// hiding the page, which is what the scope-less fallback preserves.
+    pub(in crate::features) fn overlay_covers_browser_page(
         &mut self,
-        dialog: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        dialog || self.root_overlay_visibility(cx).obscures_native_surface()
+        #[cfg(windows)]
+        if self.overlays_present_above_native(cx) {
+            // Popups the native overlay cannot host - a select dropdown or a
+            // picker painted in the window scene - still force the page aside.
+            return nyaterm_ui::nya_popup_obscures_native_surface(window, cx);
+        }
+        self.overlays_own_browser_keyboard(window, cx)
+    }
+
+    /// Whether an overlay owns the workspace keyboard right now.
+    ///
+    /// An overlay that is up keeps keystrokes for itself, so the page hands the
+    /// platform keyboard back even while it stays visible underneath.
+    pub(in crate::features) fn overlays_own_browser_keyboard(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        nyaterm_ui::nya_popup_is_active(window, cx)
+            || window.has_active_nya_dialog(cx)
+            || self.root_overlay_visibility(cx).obscures_native_surface()
     }
 
     /// Root state changes and layout changes share one pending foreground drive.
@@ -121,13 +143,11 @@ impl NyaTermApp {
         let browser_active = self.browser.tabs().any(|(id, _)| {
             active.as_deref() == Some(WorkspaceTabId::Browser(id.clone()).layout_key().as_str())
         });
-        let dialog =
-            window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
-        let obscured = self.browser_surface_obscured(dialog, cx);
+        let covered = self.overlay_covers_browser_page(window, cx);
         let context = SurfaceContext {
             active,
             visible: window.is_visible() && browser_active,
-            obscured,
+            obscured: covered,
             scale_milli: (window.scale_factor() * 1000.).round().clamp(100., 5000.) as u32,
         };
         let Some((token, urgent)) = self.browser.surface_schedule.request(context, force) else {
@@ -159,10 +179,8 @@ impl NyaTermApp {
         }
         // Re-read overlay and tab state: a queued layout must never show a tab
         // that was closed, switched away from, or covered in the meantime.
-        let dialog =
-            window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
-        let obscured = self.browser_surface_obscured(dialog, cx);
-        if self.drive_browser_tabs(window, obscured, cx) {
+        let covered = self.overlay_covers_browser_page(window, cx);
+        if self.drive_browser_tabs(window, covered, cx) {
             cx.notify();
         }
     }
@@ -268,7 +286,7 @@ impl NyaTermApp {
     /// so the focused tab is not the only one that has to be shown: a page in
     /// the pane the user is not typing into is still visible. A session tab the
     /// shell hides is not on screen even when it is its leaf's active tab.
-    fn displayed_workspace_tabs(&self) -> HashSet<String> {
+    pub(in crate::features) fn displayed_workspace_tabs(&self) -> HashSet<String> {
         if self.shell.pane_focus_mode() {
             return self.active_workspace_tab().into_iter().collect();
         }
@@ -324,8 +342,16 @@ impl NyaTermApp {
         // as being focused: the page in the pane the user is not typing into
         // still has to be shown.
         let displayed = self.displayed_workspace_tabs();
+        // A dialog or a menu owns the keyboard while it is up, even when the
+        // page stays visible underneath it on the overlay scope. Whether the
+        // page is on screen and whether it takes keystrokes are two answers.
+        let overlays_own_keyboard = self.overlays_own_browser_keyboard(window, cx);
         let wake = self.browser.wake_handle();
         let shutting_down = self.browser.shutting_down;
+        // The live-page cap is a setting, so it is read once per frame and
+        // handed to the supervisor at admission: raising it lets the next page
+        // start without a restart, lowering it makes the extra ones queue.
+        let live_budget = usize::from(self.settings.summary().browser_max_live_tabs).max(1);
 
         let ids: Vec<String> = self.browser.tabs().map(|(id, _)| id.clone()).collect();
         let mut dirty = false;
@@ -393,7 +419,7 @@ impl NyaTermApp {
                 && (tab.native.is_some() || cfg!(target_os = "macos"))
                 && restart_allowed
             {
-                match launch_helper(parent, &wake, &id, tab) {
+                match launch_helper(parent, &wake, &id, tab, live_budget) {
                     Ok(helper) => {
                         tab.helper = Some(helper);
                         tab.certificate = None;
@@ -477,7 +503,7 @@ impl NyaTermApp {
             // from whether it is on screen: two panes are visible at once and
             // exactly one of them takes keystrokes.
             let keyboard = next_page_keyboard(
-                is_focused && !obscured && tab.error.is_none(),
+                is_focused && !overlays_own_keyboard && tab.error.is_none(),
                 tab.visible,
                 tab.keyboard,
             );
@@ -669,6 +695,7 @@ fn launch_helper(
     wake: &nyaterm_core::runtime::wake::EventWake,
     id: &str,
     tab: &BrowserTab,
+    live_budget: usize,
 ) -> Result<BrowserHelper, nyaterm_browser::HelperError> {
     let _ = id;
     // Per-tab spawn options, shared by every host: one profile per tab (a
@@ -686,13 +713,14 @@ fn launch_helper(
     // boundary, so there is no helper executable and no native component —
     // only the profile and its lease carry over.
     #[cfg(target_os = "macos")]
-    let helper = BrowserHelper::spawn_in_process(
+    let helper = BrowserHelper::spawn_in_process_with_budget(
         options,
         Some(tab.profile.clone()),
         tab.native
             .as_ref()
             .map(|launch| launch.lease.clone())
             .unwrap_or_else(|| Arc::new(())),
+        live_budget,
     )?;
     // Windows (WebView2 helper) and Linux (webkit2gtk helper) go through the
     // executable the native component registry resolved.
@@ -702,11 +730,12 @@ fn launch_helper(
             .native
             .as_ref()
             .ok_or(nyaterm_browser::HelperError::Closed)?;
-        BrowserHelper::spawn_managed(
+        BrowserHelper::spawn_managed_with_budget(
             &launch.executable,
             options,
             Some(tab.profile.clone()),
             launch.lease.clone(),
+            live_budget,
         )?
     };
     let wake = wake.clone();

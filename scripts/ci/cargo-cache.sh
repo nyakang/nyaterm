@@ -10,12 +10,7 @@ size_kib() {
     fi
 }
 
-configure_local() {
-    local runner_key cache_scope target_dir ancestor size
-    runner_key="runner-${RUNNER_NAME//[^a-zA-Z0-9._-]/_}"
-    cache_scope="${CACHE_KEY}-${CACHE_TARGETS:-host}"
-    cache_scope="build-${cache_scope//[^a-zA-Z0-9._-]/_}"
-    # Validate the only unsanitized path component before creating or cleaning it.
+validate_cache_identity() {
     if [[ ! "$GITHUB_REPOSITORY" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ||
           "$GITHUB_REPOSITORY" == *'..'* ||
           "$GITHUB_REPOSITORY" == */. || "$GITHUB_REPOSITORY" == ./* ||
@@ -23,8 +18,10 @@ configure_local() {
         echo 'Invalid runner cache identity' >&2
         return 1
     fi
-    target_dir="$HOME/.cache/nyaterm-ci/$GITHUB_REPOSITORY/$runner_key/$RUNNER_OS-$RUNNER_ARCH/$cache_scope/target"
-    ancestor="$target_dir"
+}
+
+reject_symlinked_ancestors() {
+    local ancestor=$1
     while [[ "$ancestor" != / && "$ancestor" != . ]]; do
         if [[ -L "$ancestor" ]]; then
             echo 'Refusing to clean a symlinked runner cache' >&2
@@ -32,6 +29,16 @@ configure_local() {
         fi
         ancestor=$(dirname "$ancestor")
     done
+}
+
+configure_local() {
+    local runner_key cache_scope target_dir size
+    runner_key="runner-${RUNNER_NAME//[^a-zA-Z0-9._-]/_}"
+    cache_scope="${CACHE_KEY}-${CACHE_TARGETS:-host}"
+    cache_scope="build-${cache_scope//[^a-zA-Z0-9._-]/_}"
+    validate_cache_identity
+    target_dir="$HOME/.cache/nyaterm-ci/$GITHUB_REPOSITORY/$runner_key/$RUNNER_OS-$RUNNER_ARCH/$cache_scope/target"
+    reject_symlinked_ancestors "$target_dir"
     mkdir -p "$target_dir"
     printf 'CARGO_TARGET_DIR=%s\n' "$target_dir" >> "$GITHUB_ENV"
     size=$(size_kib "$target_dir")
@@ -43,6 +50,27 @@ configure_local() {
     elif (( size >= 80 * 1024 * 1024 )); then
         echo 'Runner target is between 80 and 100 GiB; retaining warm cache'
     fi
+}
+
+configure_focal() {
+    local runner_key cache_scope cache_root target_dir size
+    runner_key="runner-${RUNNER_NAME//[^a-zA-Z0-9._-]/_}"
+    cache_scope="focal-glibc231-${CACHE_TARGETS:-host}"
+    cache_scope="${cache_scope//[^a-zA-Z0-9._-]/_}"
+    validate_cache_identity
+    cache_root="$HOME/.cache/nyaterm-ci/$GITHUB_REPOSITORY/$runner_key/$RUNNER_OS-$RUNNER_ARCH/$cache_scope"
+    target_dir="$cache_root/target"
+    reject_symlinked_ancestors "$target_dir"
+    mkdir -p "$cache_root/cargo" "$target_dir" "$cache_root/opengl"
+    size=$(size_kib "$target_dir")
+    if (( size > 100 * 1024 * 1024 )); then
+        echo 'Focal runner target exceeds 100 GiB; resetting focal target cache'
+        rm -rf "$target_dir"
+        mkdir -p "$target_dir"
+    elif (( size >= 80 * 1024 * 1024 )); then
+        echo 'Focal runner target is between 80 and 100 GiB; retaining warm cache'
+    fi
+    printf 'NYATERM_FOCAL_CACHE_ROOT=%s\n' "$cache_root" >> "$GITHUB_ENV"
 }
 
 report() {
@@ -98,11 +126,12 @@ report() {
 
 case "${1:-}" in
     configure-local) configure_local ;;
+    configure-focal) configure_focal ;;
     report)
         case "${2:-}" in
             restored|final) report "$2" ;;
             *) echo 'Expected report restored|final' >&2; exit 1 ;;
         esac
         ;;
-    *) echo 'Expected configure-local|report' >&2; exit 1 ;;
+    *) echo 'Expected configure-local|configure-focal|report' >&2; exit 1 ;;
 esac

@@ -529,4 +529,56 @@ mod tests {
         assert!(!reopened.activate_terminal_macro_sync().unwrap());
         assert_eq!(reopened.load_settings_value().unwrap(), settings);
     }
+
+    #[test]
+    fn trigger_documents_round_trip_through_store_export_portable_and_bootstrap() {
+        use nyaterm_core::terminal_macro::trigger::{
+            TriggerAction, TriggerDocument, TriggerKey, TriggerScope,
+        };
+        let dir = TestTempDir::new("nyaterm-trigger-store-roundtrip");
+        let store = ConnectionStore::open(dir.path()).unwrap();
+        let mut trigger = TriggerDocument::new(
+            "--More--".into(),
+            TriggerAction::SendKey {
+                key: TriggerKey::Space,
+            },
+        );
+        trigger.scope = TriggerScope::Connections {
+            connection_ids: vec!["conn-1".into()],
+        };
+        let document = TerminalMacro::new_trigger("trig-1".into(), "Pager".into(), trigger);
+        let saved = store.upsert_terminal_macro(document.clone(), None).unwrap();
+        assert_eq!(saved.macros, vec![document.clone()]);
+
+        let bootstrap = crate::LoadBootstrap.load(&store).unwrap();
+        assert_eq!(bootstrap.terminal_macros.macros, vec![document.clone()]);
+
+        let exported = store.export_terminal_macros(Some("trig-1")).unwrap();
+        let mut backup = store
+            .build_raw_portable_snapshot(
+                nyaterm_core::PortableSnapshotKind::Backup,
+                "test",
+                "2.2.0",
+            )
+            .unwrap();
+        backup.recalculate_hash().unwrap();
+        assert!(backup.entities.contains_key("terminal_macros"));
+
+        let target_dir = TestTempDir::new("nyaterm-trigger-store-target");
+        let target = ConnectionStore::open(target_dir.path()).unwrap();
+        let imported = target.import_terminal_macros(&exported).unwrap();
+        assert_eq!(imported.macros.len(), 1);
+        assert_eq!(
+            imported.macros[0].trigger_document().unwrap(),
+            document.trigger_document().unwrap()
+        );
+
+        let restored_dir = TestTempDir::new("nyaterm-trigger-store-backup");
+        let restored = ConnectionStore::open(restored_dir.path()).unwrap();
+        restored.apply_raw_portable_snapshot(&backup).unwrap();
+        assert_eq!(
+            restored.load_terminal_macros().unwrap().macros,
+            vec![document]
+        );
+    }
 }

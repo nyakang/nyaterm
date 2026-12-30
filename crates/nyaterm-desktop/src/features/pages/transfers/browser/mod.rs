@@ -1,4 +1,4 @@
-mod helpers;
+use nyaterm_file_browser_gpui::transfer_view::toolbar as helpers;
 pub(super) mod toolbar;
 mod view;
 

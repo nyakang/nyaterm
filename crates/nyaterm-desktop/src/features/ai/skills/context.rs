@@ -5,8 +5,8 @@ use nyaterm_core::ai::{
     AiAgentKind,
     skills::{NoteReferences, SkillContext, invocation},
 };
+use nyaterm_i18n::t;
 use nyaterm_store::StoreDomain;
-use rust_i18n::t;
 
 impl AiSkillsState {
     pub(in crate::features::ai) fn invalidate_preparation(&mut self) {

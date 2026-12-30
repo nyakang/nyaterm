@@ -9,7 +9,7 @@
 
 mod common;
 mod ftp;
-mod host_scan;
+pub(in crate::features) mod host_scan;
 mod http;
 mod ntp;
 mod panel;
@@ -32,6 +32,7 @@ use std::time::Duration;
 use gpui::{AnyElement, Context};
 use nyaterm_core::models::networktools::NetworkToolsSettings;
 use nyaterm_core::models::port_scan::PortScanSettings;
+use nyaterm_i18n::t;
 use nyaterm_store::StoreDomain;
 use nyaterm_transport::host_scan::HostScanConfig;
 use nyaterm_transport::networktools::{
@@ -40,7 +41,6 @@ use nyaterm_transport::networktools::{
 use nyaterm_transport::ping::PingSweepConfig;
 use nyaterm_ui::NyaWindowHandle;
 use nyaterm_ui::notification::NyaNotificationKind;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::networktools::common::ids;
@@ -233,6 +233,20 @@ impl NyaTermApp {
         cx.defer(move |cx| open_ping_window_now(app, cx));
     }
 
+    /// Open the ping sweep on a target chosen from a terminal link: fill its
+    /// drawer and start the sweep right away, like a scan started inside the
+    /// tool. The target may be a network (`10.0.0.0/24`), and a sweep pings
+    /// hosts, so the network is expanded the same way the drawer expands it.
+    pub(in crate::features) fn open_ping_for(&mut self, target: &str, cx: &mut Context<Self>) {
+        let Some(targets) = ping_link_targets(target) else {
+            return;
+        };
+        self.networktools.ping.request_target(target);
+        self.open_ping_window(cx);
+        let config = self.networktools.ping.config.clone().sanitized();
+        self.begin_ping_sweep(targets.into(), config, false, cx);
+    }
+
     /// Start a ping sweep in the background. A refused request is recorded on
     /// the state, where the window shows it.
     pub(in crate::features) fn begin_ping_sweep(
@@ -316,6 +330,28 @@ impl NyaTermApp {
         self.open_host_scan_window(cx);
         let config = self.networktools.host_scan.config.clone().sanitized();
         self.begin_host_scan(vec![ip.to_string()], config, cx);
+    }
+
+    /// Open the host scan on a whole network chosen from a terminal link.
+    ///
+    /// The runner takes one host per target, so the network is expanded first;
+    /// the drawer then shows every host it will scan instead of an unreadable
+    /// CIDR, and the scan starts right away.
+    pub(in crate::features) fn open_host_scan_for_network(
+        &mut self,
+        network: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok(targets) = nyaterm_transport::ping::parse_targets(network) else {
+            return;
+        };
+        if targets.is_empty() {
+            return;
+        }
+        self.networktools.host_scan.request_targets(&targets);
+        self.open_host_scan_window(cx);
+        let config = self.networktools.host_scan.config.clone().sanitized();
+        self.begin_host_scan(targets, config, cx);
     }
 
     /// Open the port scan for one host seen by the ping sweep and fill its host
@@ -724,10 +760,18 @@ impl NyaTermApp {
     }
 }
 
+/// Targets a link start pings. A sweep pings hosts, so a network link is
+/// expanded exactly the way the drawer expands its own input; an unreadable or
+/// empty list starts nothing.
+pub(in crate::features) fn ping_link_targets(target: &str) -> Option<Vec<String>> {
+    let targets = nyaterm_transport::ping::parse_targets(target).ok()?;
+    (!targets.is_empty()).then_some(targets)
+}
+
 #[cfg(test)]
 mod descriptor_tests {
+    use nyaterm_i18n::t;
     use nyaterm_transport::networktools::NetworkToolKind;
-    use rust_i18n::t;
 
     #[test]
     fn every_service_descriptor_resolves_in_the_catalog() {
@@ -745,5 +789,29 @@ mod descriptor_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_network_link_pings_every_host_in_it() {
+        let targets = super::ping_link_targets("10.11.1.0/24").expect("network expands");
+        assert_eq!(targets.len(), 254);
+        assert_eq!(targets.first().map(String::as_str), Some("10.11.1.1"));
+        assert_eq!(targets.last().map(String::as_str), Some("10.11.1.254"));
+        assert!(!targets.iter().any(|target| target.contains('/')));
+    }
+
+    #[test]
+    fn a_single_address_link_stays_one_target() {
+        assert_eq!(
+            super::ping_link_targets("10.0.0.5"),
+            Some(vec!["10.0.0.5".to_string()])
+        );
+        // A host name is one target, an unreadable one starts nothing.
+        assert_eq!(
+            super::ping_link_targets("nas.lan"),
+            Some(vec!["nas.lan".to_string()])
+        );
+        assert_eq!(super::ping_link_targets("10.0.0.0/33"), None);
+        assert_eq!(super::ping_link_targets(""), None);
     }
 }

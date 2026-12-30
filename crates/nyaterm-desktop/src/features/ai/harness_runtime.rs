@@ -4,8 +4,8 @@ use nyaterm_core::ai::harness::{
     AgentPlan, AgentTool, AgentToolCall, AgentToolResult, AgentVerification,
 };
 use nyaterm_core::capabilities::{AgentApprovalDecision, CapabilityScopeSnapshot};
+use nyaterm_i18n::t;
 use nyaterm_mcp_protocol::{RpcError, TerminalExecuteArgs};
-use rust_i18n::t;
 use serde_json::{Value, json};
 
 use crate::features::NyaTermApp;

@@ -3,7 +3,7 @@ mod input;
 #[cfg(test)]
 mod tests;
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::models::security::SecurityPasswordSendRequest;
 use gpui::{Context, IntoElement as _, KeyDownEvent, Window};
@@ -390,7 +390,7 @@ impl NyaTermApp {
                 self.notify_operation(
                     "copy-password",
                     nyaterm_ui::notification::NyaNotificationKind::Warning,
-                    rust_i18n::t!("common.nothingToCopy").to_string(),
+                    nyaterm_i18n::t!("common.nothingToCopy").to_string(),
                     cx,
                 );
             } else {
@@ -459,7 +459,7 @@ impl NyaTermApp {
                                     origin_window,
                                     "copy-password",
                                     nyaterm_ui::notification::NyaNotificationKind::Warning,
-                                    rust_i18n::t!("common.nothingToCopy").to_string(),
+                                    nyaterm_i18n::t!("common.nothingToCopy").to_string(),
                                     cx,
                                 );
                             }
@@ -497,7 +497,7 @@ impl NyaTermApp {
                                 origin_window,
                                 "copy-password",
                                 nyaterm_ui::notification::NyaNotificationKind::Error,
-                                rust_i18n::t!("common.copyFailed").to_string(),
+                                nyaterm_i18n::t!("common.copyFailed").to_string(),
                                 cx,
                             );
                         }
@@ -509,7 +509,7 @@ impl NyaTermApp {
                                 origin_window,
                                 "copy-password",
                                 nyaterm_ui::notification::NyaNotificationKind::Error,
-                                rust_i18n::t!("common.copyFailed").to_string(),
+                                nyaterm_i18n::t!("common.copyFailed").to_string(),
                                 cx,
                             );
                         }

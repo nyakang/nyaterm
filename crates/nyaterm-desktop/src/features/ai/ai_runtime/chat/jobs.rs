@@ -4,8 +4,8 @@ use nyaterm_core::{
     AiAction, AiAgentKind, AiBackendKind, AiChatRequest, AiContext, AiMode, AiSessionScope,
     AiSessionScopeType, AiTargetContext, AiTerminalTarget,
 };
+use nyaterm_i18n::t;
 use nyaterm_transport::SessionInfo;
-use rust_i18n::t;
 use std::collections::HashMap;
 
 use crate::features::{

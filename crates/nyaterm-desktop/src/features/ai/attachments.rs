@@ -5,10 +5,10 @@ use nyaterm_core::ai::{
     AiAttachment,
     attachments::{self, AttachmentError},
 };
+use nyaterm_i18n::t;
 use nyaterm_preview::{ai_attachment, content::RasterImage};
 use nyaterm_store::StoreDomain;
 use nyaterm_ui::NyaDialogWindowExt as _;
-use rust_i18n::t;
 
 use super::state::attachments::DraftAttachment;
 use crate::{

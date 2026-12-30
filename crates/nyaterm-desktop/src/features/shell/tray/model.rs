@@ -1,6 +1,6 @@
 use nyaterm_core::packaging;
+use nyaterm_i18n::t;
 use nyaterm_transport::SessionKind;
-use rust_i18n::t;
 
 const SESSION_LIMIT: usize = 8;
 const ACTION_PREFIX: &str = "nyaterm::tray::";

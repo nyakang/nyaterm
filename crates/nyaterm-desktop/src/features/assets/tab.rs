@@ -1,7 +1,7 @@
 use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgb, rgba, svg};
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaTooltip;
 use nyaterm_ui::tab_close::NyaTabCloseButton;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::shell::session_tabs::SessionStripTabId;
@@ -133,7 +133,7 @@ impl NyaTermApp {
             order_index: index,
             source_group_id: self.shell.terminal_group_for_tab(&key),
             display_name: title.clone(),
-            kind_icon: "icons/resources.svg",
+            kind_icon: super::ASSETS_TAB_ICON,
             preview_background: palette.surface,
             preview_border: palette.border,
             preview_text: palette.text,
@@ -228,7 +228,7 @@ impl NyaTermApp {
                     .justify_center()
                     .child(
                         svg()
-                            .path("icons/resources.svg")
+                            .path(super::ASSETS_TAB_ICON)
                             .size(px(14.))
                             .text_color(rgb(palette.text_muted)),
                     ),

@@ -41,7 +41,7 @@ impl NyaTermApp {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(rust_i18n::t!("settings.localShellPath").into()),
+            prompt: Some(nyaterm_i18n::t!("settings.localShellPath").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = receiver.await
@@ -76,7 +76,7 @@ impl NyaTermApp {
                     self.shell.main_window().map(Into::into),
                     "x11-clipboard-next-start",
                     nyaterm_ui::notification::NyaNotificationKind::Warning,
-                    rust_i18n::t!("x11.clipboardNextStart").to_string(),
+                    nyaterm_i18n::t!("x11.clipboardNextStart").to_string(),
                     cx,
                 );
             }

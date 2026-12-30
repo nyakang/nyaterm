@@ -41,6 +41,7 @@ pub struct TerminalFrameSession {
     observed_text: nyaterm_terminal::observed_text::ObservedText,
     output_watch: Option<super::observation::OutputWatch>,
     output_stream: Option<super::output_stream::OutputStreamProducer>,
+    trigger_tap: Option<super::trigger_tap::TriggerTapState>,
     prediction: Option<std::sync::Arc<nyaterm_terminal::prediction::TerminalPrediction>>,
     mosh_sequence: u64,
     pub(super) screen: TerminalScreen,
@@ -91,6 +92,7 @@ impl TerminalFrameSession {
             observed_text: Default::default(),
             output_watch: None,
             output_stream: None,
+            trigger_tap: None,
             screen,
             prediction: None,
             mosh_sequence: 0,
@@ -141,6 +143,9 @@ impl TerminalFrameSession {
         self.mosh_sequence = 0;
         self.output_watch = None;
         self.observed_text = Default::default();
+        if let Some(tap) = &mut self.trigger_tap {
+            tap.reset_buffer();
+        }
         self.screen.reset_stream_state();
         self.screen.reset_session_input_protocols();
         self.output_decoder.reset_decoder();
@@ -152,6 +157,9 @@ impl TerminalFrameSession {
 
     pub(super) fn seed(&mut self, output: String, encoding: &str, scrollback_limit: usize) {
         self.end_output_stream(StreamEndReason::OutputLost);
+        if let Some(tap) = &mut self.trigger_tap {
+            tap.reset_buffer();
+        }
         let palette = self.screen.color_palette();
         let ignore_alternate_screen = self.screen.ignores_alternate_screen();
         self.screen = TerminalScreen::default();
@@ -205,6 +213,7 @@ impl TerminalFrameSession {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn process_output(
         &mut self,
         session_id: String,
@@ -213,6 +222,27 @@ impl TerminalFrameSession {
         scrollback_limit: usize,
         recording_writer: &RecordingWriteHandle,
     ) -> TerminalFrameOutputEvent {
+        self.process_output_with_triggers(
+            session_id,
+            data,
+            encoding,
+            scrollback_limit,
+            recording_writer,
+        )
+        .0
+    }
+
+    pub(super) fn process_output_with_triggers(
+        &mut self,
+        session_id: String,
+        data: Vec<u8>,
+        encoding: String,
+        scrollback_limit: usize,
+        recording_writer: &RecordingWriteHandle,
+    ) -> (
+        TerminalFrameOutputEvent,
+        Vec<super::trigger_tap::TriggerMatchSignal>,
+    ) {
         let started_at = Instant::now();
         let mut batch = TerminalFrameOutputBatch::default();
         batch.absorb(self.process_output_chunk(
@@ -222,7 +252,11 @@ impl TerminalFrameSession {
             scrollback_limit,
             recording_writer,
         ));
-        self.output_event_from_batch(session_id, batch, started_at)
+        let matched = std::mem::take(&mut batch.matched_triggers);
+        (
+            self.output_event_from_batch(session_id, batch, started_at),
+            matched,
+        )
     }
 
     pub(super) fn process_output_chunk(
@@ -244,6 +278,7 @@ impl TerminalFrameSession {
             &mut self.output_watch,
             &mut self.observed_text,
             &mut self.output_stream,
+            &mut self.trigger_tap,
         );
         self.revision = self.revision.saturating_add(1);
         result
@@ -436,6 +471,7 @@ pub(super) struct TerminalAdvanceResult {
     pub(super) effects: TerminalEffects,
     pub(super) accepted_bytes: usize,
     pub(super) skipped_output_bytes: usize,
+    pub(super) matched_triggers: Vec<super::trigger_tap::TriggerMatchSignal>,
 }
 
 #[derive(Debug, Default)]
@@ -445,6 +481,7 @@ pub(super) struct TerminalFrameOutputBatch {
     pub(super) effects: TerminalEffects,
     pub(super) accepted_bytes: usize,
     pub(super) skipped_output_bytes: usize,
+    pub(super) matched_triggers: Vec<super::trigger_tap::TriggerMatchSignal>,
 }
 
 impl TerminalFrameOutputBatch {
@@ -458,6 +495,7 @@ impl TerminalFrameOutputBatch {
             .skipped_output_bytes
             .saturating_add(chunk.skipped_output_bytes);
         merge_terminal_effects(&mut self.effects, chunk.effects);
+        self.matched_triggers.extend(chunk.matched_triggers);
     }
 }
 
@@ -477,6 +515,7 @@ pub(super) fn terminal_advance_decoded_result(
         effects: screen.take_effects(),
         accepted_bytes: text.len(),
         skipped_output_bytes: 0,
+        matched_triggers: Vec::new(),
     }
 }
 
@@ -493,6 +532,7 @@ pub(super) fn terminal_advance_result(
     watch: &mut Option<super::observation::OutputWatch>,
     observed_text: &mut nyaterm_terminal::observed_text::ObservedText,
     stream: &mut Option<super::output_stream::OutputStreamProducer>,
+    trigger_tap: &mut Option<super::trigger_tap::TriggerTapState>,
 ) -> TerminalAdvanceResult {
     let recording_text = recording_decoder.decode_output_text(data);
     let recording_text_bytes = recording_text.len();
@@ -504,6 +544,8 @@ pub(super) fn terminal_advance_result(
     let visible_text =
         output_decoder.decode_output_text_tail(feed, TERMINAL_FRAME_VISIBLE_TEXT_TAIL_CAP);
     let effects = screen.take_effects();
+    let in_alternate_screen =
+        screen.alternate_screen() || alternate_generation != screen.alternate_screen_generation();
     if let Some(stream) = stream {
         if skipped_output_bytes > 0
             || effects
@@ -511,15 +553,24 @@ pub(super) fn terminal_advance_result(
                 .contains(&nyaterm_terminal::ShellLifecycleEvent::Lost)
         {
             stream.end(StreamEndReason::OutputLost);
-        } else if screen.alternate_screen()
-            || alternate_generation != screen.alternate_screen_generation()
-        {
+        } else if in_alternate_screen {
             stream.end(StreamEndReason::AlternateScreen);
         }
+    }
+    let mut matched_triggers = Vec::new();
+    if skipped_output_bytes > 0
+        && let Some(tap) = trigger_tap.as_mut()
+    {
+        tap.reset_buffer();
     }
     let mut output = |text: &str| {
         if let Some(stream) = stream.as_mut() {
             stream.push(text);
+        }
+        if skipped_output_bytes == 0
+            && let Some(tap) = trigger_tap.as_mut()
+        {
+            tap.observe(text, in_alternate_screen, &mut matched_triggers);
         }
     };
     if let Some(watch) = watch {
@@ -543,6 +594,7 @@ pub(super) fn terminal_advance_result(
         effects,
         accepted_bytes: feed.len(),
         skipped_output_bytes,
+        matched_triggers,
     }
 }
 
@@ -585,6 +637,13 @@ pub(super) fn run_terminal_frame_processor(
     recording_writer: RecordingWriteHandle,
 ) {
     let mut sessions: HashMap<String, TerminalFrameSession> = HashMap::new();
+    let mut pending_triggers: HashMap<
+        String,
+        (
+            u64,
+            Vec<nyaterm_core::automation::trigger_matcher::TriggerMatcherSpec>,
+        ),
+    > = HashMap::new();
     let mut color_palette = TerminalColorPalette::default();
     let mut logical_line_snapshots = false;
     let mut layout_generation = super::frame_pipeline::TerminalLayoutGeneration::default();
@@ -706,6 +765,27 @@ pub(super) fn run_terminal_frame_processor(
                     session.end_output_stream(reason);
                 }
             }
+            TerminalFrameCommand::SetSessionTriggers {
+                session_id,
+                generation,
+                rules,
+            } => {
+                if let Some(session) = sessions.get_mut(&session_id) {
+                    pending_triggers.remove(&session_id);
+                    session.trigger_tap =
+                        super::trigger_tap::TriggerTapState::new(generation, &rules);
+                } else if rules.is_empty() {
+                    pending_triggers.remove(&session_id);
+                } else {
+                    pending_triggers.insert(session_id, (generation, rules));
+                }
+            }
+            TerminalFrameCommand::ClearSessionTriggers { session_id } => {
+                pending_triggers.remove(&session_id);
+                if let Some(session) = sessions.get_mut(&session_id) {
+                    session.trigger_tap = None;
+                }
+            }
             TerminalFrameCommand::ObserveOutput {
                 session_id,
                 condition,
@@ -786,9 +866,14 @@ pub(super) fn run_terminal_frame_processor(
                 let include = terminal_frame_live_snapshot_enabled(
                     !priority_initialized || snapshot_priority.contains(&session_id),
                 );
-                let session = sessions
-                    .entry(session_id)
-                    .or_insert_with(|| TerminalFrameSession::new(&encoding, scrollback_limit));
+                let session = sessions.entry(session_id.clone()).or_insert_with(|| {
+                    let mut session = TerminalFrameSession::new(&encoding, scrollback_limit);
+                    if let Some((generation, rules)) = pending_triggers.remove(&session_id) {
+                        session.trigger_tap =
+                            super::trigger_tap::TriggerTapState::new(generation, &rules);
+                    }
+                    session
+                });
                 session.set_encoding_and_limit(&encoding, scrollback_limit);
                 session.screen.set_color_palette(color_palette);
                 session
@@ -844,6 +929,7 @@ pub(super) fn run_terminal_frame_processor(
                 if let Some(mut session) = sessions.remove(&session_id) {
                     session.end_output_stream(StreamEndReason::Closed);
                 }
+                pending_triggers.remove(&session_id);
                 snapshot_priority.remove(&session_id);
             }
             TerminalFrameCommand::DecodedOutput { session_id, text } => {
@@ -1127,14 +1213,24 @@ pub(super) fn run_terminal_frame_processor(
                     !priority_initialized || snapshot_priority.contains(&session_id);
                 session.resize(frame.cols, frame.rows);
                 session.prediction = Some(frame.prediction);
-                let event = session.process_output(
-                    session_id,
+                let (event, matched_triggers) = session.process_output_with_triggers(
+                    session_id.clone(),
                     frame.data,
                     "UTF-8".into(),
                     scrollback_limit,
                     &recording_writer,
                 );
                 push_event(&event_queue, TerminalFrameEvent::Output(event));
+                for signal in matched_triggers {
+                    push_event(
+                        &event_queue,
+                        TerminalFrameEvent::TriggerMatched {
+                            session_id: session_id.clone(),
+                            generation: signal.generation,
+                            rule_id: signal.rule_id,
+                        },
+                    );
+                }
             }
             TerminalFrameCommand::ResizeSession {
                 session_id,
@@ -1180,9 +1276,14 @@ pub(super) fn run_terminal_frame_processor(
                 let include_live_snapshot = terminal_frame_live_snapshot_enabled(session_visible)
                     && (!session_visible
                         || flood_snapshot_due(&mut last_live_snapshot_at, data.len()));
-                let session = sessions
-                    .entry(session_id.clone())
-                    .or_insert_with(|| TerminalFrameSession::new(&encoding, scrollback_limit));
+                let session = sessions.entry(session_id.clone()).or_insert_with(|| {
+                    let mut session = TerminalFrameSession::new(&encoding, scrollback_limit);
+                    if let Some((generation, rules)) = pending_triggers.remove(&session_id) {
+                        session.trigger_tap =
+                            super::trigger_tap::TriggerTapState::new(generation, &rules);
+                    }
+                    session
+                });
                 session.screen.set_color_palette(color_palette);
                 session
                     .screen
@@ -1192,7 +1293,7 @@ pub(super) fn run_terminal_frame_processor(
                     .screen
                     .set_ignore_alternate_screen(ignore_alternate_screen);
                 session.include_live_snapshot = include_live_snapshot;
-                process_terminal_frame_output_burst(
+                process_terminal_frame_output_burst_with_triggers(
                     &command_rx,
                     &mut pending_commands,
                     &mut sessions,
@@ -1202,7 +1303,7 @@ pub(super) fn run_terminal_frame_processor(
                     encoding,
                     scrollback_limit,
                     |event| {
-                        push_event(&event_queue, TerminalFrameEvent::Output(event));
+                        push_event(&event_queue, event);
                     },
                 );
             }
@@ -1367,6 +1468,7 @@ pub(super) fn next_terminal_frame_command(
     pending_commands.pop_front().or_else(|| command_rx.recv())
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn process_terminal_frame_output_burst(
     command_rx: &TerminalFrameCommandReceiver,
@@ -1378,6 +1480,35 @@ pub(super) fn process_terminal_frame_output_burst(
     encoding: String,
     scrollback_limit: usize,
     mut emit: impl FnMut(TerminalFrameOutputEvent),
+) {
+    process_terminal_frame_output_burst_with_triggers(
+        command_rx,
+        pending_commands,
+        sessions,
+        recording_writer,
+        session_id,
+        data,
+        encoding,
+        scrollback_limit,
+        |event| {
+            if let TerminalFrameEvent::Output(output) = event {
+                emit(output);
+            }
+        },
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn process_terminal_frame_output_burst_with_triggers(
+    command_rx: &TerminalFrameCommandReceiver,
+    pending_commands: &mut VecDeque<TerminalFrameCommand>,
+    sessions: &mut HashMap<String, TerminalFrameSession>,
+    recording_writer: &RecordingWriteHandle,
+    session_id: String,
+    data: Vec<u8>,
+    encoding: String,
+    scrollback_limit: usize,
+    mut emit: impl FnMut(TerminalFrameEvent),
 ) {
     let started_at = Instant::now();
     let mut batch = TerminalFrameOutputBatch::default();
@@ -1449,7 +1580,19 @@ pub(super) fn process_terminal_frame_output_burst(
             recording_writer,
         ));
     }
-    emit(session.output_event_from_batch(session_id, batch, started_at));
+    let matched_triggers = std::mem::take(&mut batch.matched_triggers);
+    emit(TerminalFrameEvent::Output(session.output_event_from_batch(
+        session_id.clone(),
+        batch,
+        started_at,
+    )));
+    for signal in matched_triggers {
+        emit(TerminalFrameEvent::TriggerMatched {
+            session_id: session_id.clone(),
+            generation: signal.generation,
+            rule_id: signal.rule_id,
+        });
+    }
 }
 
 #[cfg(test)]

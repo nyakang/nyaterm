@@ -399,3 +399,62 @@ fn external_routing_reuses_plain_launches_and_opens_only_explicit_new_windows() 
         assert_eq!(controller.windows.len(), 5);
     });
 }
+
+#[test]
+fn startup_activation_delivery_records_pending_request_without_closing_targets() {
+    use super::{DesktopController, WorkspaceWindow};
+    use crate::app_shell::{AppShell, AppShellStartup};
+    use crate::test_support::TestAppCleanup;
+    use gpui::{AppContext as _, TestAppContext, px, size};
+    use nyaterm_core::{ActivationRequest, AppRuntime, RuntimeMode, test_support::TestTempDir};
+
+    let root = TestTempDir::new("nyaterm-startup-activation-delivery");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let runtime = AppRuntime::from_parts_for_test(
+        RuntimeMode::Portable,
+        root.path().to_path_buf(),
+        root.join("config"),
+        root.join("logs"),
+        root.join("cache"),
+        None,
+    );
+    let startup = AppShellStartup::prepare(&runtime);
+    let controller = cx.new(|cx| DesktopController::new(runtime.clone(), startup, cx));
+    let session_hub = cx.read(|cx| controller.read(cx).session_hub.clone());
+    let workspace_id = WorkspaceId::new();
+    let window_startup = cx.read(|cx| controller.read(cx).startup.for_workspace(workspace_id));
+    let handle = cx.open_window(size(px(800.), px(600.)), |_, cx| {
+        AppShell::new(
+            runtime,
+            None,
+            window_startup,
+            workspace_id,
+            controller.clone(),
+            session_hub,
+            cx,
+        )
+    });
+    let shell = handle.root(&mut cx).unwrap();
+    controller.update(&mut cx, |controller, cx| {
+        controller.windows.insert(
+            workspace_id,
+            WorkspaceWindow {
+                handle: handle.into(),
+                shell: shell.downgrade(),
+            },
+        );
+        let parsed = ActivationRequest::from_os_args(
+            [7; 16],
+            ["ssh://startup.example.com"].map(std::ffi::OsString::from),
+        )
+        .parse();
+        assert!(controller.deliver_startup_activation(Some(workspace_id), parsed.clone(), cx));
+        assert_eq!(controller.most_recent_workspace_id, Some(workspace_id));
+        assert_eq!(shell.read(cx).pending_activations.len(), 1);
+
+        controller.closing_workspaces.insert(workspace_id);
+        assert!(!controller.deliver_startup_activation(Some(workspace_id), parsed, cx));
+        assert_eq!(shell.read(cx).pending_activations.len(), 1);
+    });
+}

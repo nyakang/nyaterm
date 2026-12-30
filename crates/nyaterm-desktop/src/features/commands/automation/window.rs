@@ -4,8 +4,8 @@ use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window,
     div, prelude::*, px, rgb,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDialogWindowExt as _, NyaWindowHandle, nya_root};
-use rust_i18n::t;
 
 use super::AutomationPage;
 use crate::features::NyaTermApp;
@@ -56,6 +56,9 @@ impl Render for AutomationWindow {
                 app.mount_script_editor(window, cx);
                 app.script_editor_view(window, cx)
             }
+            AutomationPage::TriggerEditor if app.commands.triggers.editor.is_some() => {
+                app.trigger_editor_view(cx)
+            }
             AutomationPage::MacroVariables if app.commands.macros.pending_run.is_some() => {
                 app.macro_variables_view(cx)
             }
@@ -75,6 +78,7 @@ impl Render for AutomationWindow {
                 } else {
                     let field = match page {
                         AutomationPage::MacroEditor => Some("macro.name"),
+                        AutomationPage::TriggerEditor => Some("trigger.name"),
                         AutomationPage::MacroInput => Some("macro.input"),
                         AutomationPage::MacroVariables => Some("macro.variable.0"),
                         AutomationPage::Library => Some("macro.search"),

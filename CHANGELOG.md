@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes are grouped by release tag. Unreleased entries, when present,
-cover changes after the latest tag, v2.1.9. Dates follow tagged commits;
+cover changes after the latest published tag. Dates follow tagged commits;
 a tag may exist before its GitHub Release is published.
 
 Version 2.x is the native GPUI desktop application. Version 1.x entries describe
@@ -13,7 +13,44 @@ The documentation site builds its changelog page from this file. The Simplified
 Chinese edition is `docs-site/i18n/CHANGELOG.zh-CN.md`; update both files when
 preparing a release and keep their releases and sections in step.
 
-## [Unreleased]
+## [2.2.1] - 2026-12-29
+
+### Added
+
+- **Terminal:** Add command-output notes with searchable navigation, passive terminal-output triggers, and connection actions for `host:port` and bare IPv4 links. Recognized endpoints can open saved connections or prefilled editors, while network tools are available from the address menu.
+- **Desktop:** Add Temporary Connection to the File menu and a global `openChat` shortcut for opening the AI assistant panel.
+- **Import and browser:** Import `.nya` backups directly from the import wizard and keep browser pages visible while overlays are open.
+- **Connections and settings:** Refresh the connection configuration page and expose richer action-link, network-tool and connection-editor flows.
+- **Translation and assets:** Allow selecting text in translation dialogs and add NyaTerm backup and JSON brand icons.
+
+### Fixed
+
+- **SSH and automation:** Replace stale startup prompts after shell integration injection, restore interactive post-login rule execution, handle optional trigger prompt timeouts, and fix terminal-trigger formatting. Xshell sessions imported without a group now retain their connections.
+- **Terminal and desktop:** Keep command-note markers and search jumps aligned, prevent Windows native-window reentry during app borrows, and notify preview windows when loading completes.
+- **Files and transfers:** Stage SFTP replacements before publishing, improve SFTP/FTP browse and upload handling, and keep file navigation and transfer state consistent after retries.
+- **Browser and remote desktop:** Preserve browser helper surfaces across overlays and restarts, and extend remote-desktop import dialog handling.
+- **Monitoring and connections:** Improve available-memory detection on older Linux kernels, remove misleading VNC password limits, and remove obsolete connection-section indicators.
+
+### Performance and stability
+
+- **Terminal and SFTP:** Reduce work in terminal search and frame processing, and use bounded SFTP endpoint lanes and upload state to make browsing and retries more predictable.
+- **Release pipeline:** Streamline native packaging and skip the redundant release test matrix while retaining the dedicated validation jobs.
+
+### UI and interaction
+
+- Improve command-note panel layout, connection editor forms, host and address action menus, import overlays, file navigation, and application icons.
+
+### Documentation and localization
+
+- Refresh localization catalogs and documentation imagery, and add translation-dialog selection support.
+
+### Contributors
+
+- @fonaix: Improve browser overlays and add backup import and address actions (PR #1692, PR #1682).
+- @symowl: Add Temporary Connection and fix SSH prompts and post-login rule scripts (PR #1694, PR #1683, PR #1676).
+- @victor-studios: Fix available-memory detection on older Linux kernels (PR #1684).
+- @yuxino: Fix preview-window notifications after loading completes (PR #1674).
+- @ahad-hossin: Fix importing Xshell sessions without a group (PR #1678).
 
 ## [2.2.0] - 2026-12-27
 

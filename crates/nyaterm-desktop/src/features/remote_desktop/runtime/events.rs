@@ -13,6 +13,7 @@ use nyaterm_remote_desktop::{
     VncRuntimeEvent, VncServerCapabilities, VncSessionState,
 };
 use nyaterm_store::StoreDomain;
+#[cfg(windows)]
 use nyaterm_ui::NyaDialogWindowExt as _;
 use std::time::{Duration, Instant};
 
@@ -382,7 +383,11 @@ impl NyaTermApp {
             let visible_tab_roots = self.native_rdp_visible_tab_roots();
             let mut dirty =
                 self.drive_native_rdp_sessions(window, &visible_tab_roots, overlay.obscured, cx);
-            dirty |= self.drive_browser_tabs(window, overlay.obscured, cx);
+            // Application overlays are composed on the native overlay scope, so
+            // they cover the page without blanking it; only a surface painted in
+            // the window scene still forces the page to step aside.
+            let browser_covered = self.overlay_covers_browser_page(window, cx);
+            dirty |= self.drive_browser_tabs(window, browser_covered, cx);
             dirty
         };
         #[cfg(not(windows))]
@@ -395,9 +400,7 @@ impl NyaTermApp {
         #[cfg(not(windows))]
         if nyaterm_core::browser::platform_supports_embedded(nyaterm_core::browser::host_platform())
         {
-            let dialog =
-                window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
-            let obscured = self.browser_surface_obscured(dialog, cx);
+            let obscured = self.overlay_covers_browser_page(window, cx);
             dirty |= self.drive_browser_tabs(window, obscured, cx);
         }
         dirty |= self.drive_deferred_rdp_starts(cx);

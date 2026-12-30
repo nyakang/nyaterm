@@ -7,9 +7,9 @@ use nyaterm_core::{
     ConnectionBatchKind, Group, OtpEntry, ProxyConfig, RecordingMode, SavedConnection,
     SavedPassword, SshAgentEndpoint, SshAgentForwardingPolicy, SshKey,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaSelectOption;
 use nyaterm_ui::icons::{CONNECTION_ICON_OPTIONS, DEFAULT_CONNECTION_ICON};
-use rust_i18n::t;
 fn choice_options(choices: Vec<ConnectionEditorChoice>) -> Vec<NyaSelectOption> {
     choices
         .into_iter()

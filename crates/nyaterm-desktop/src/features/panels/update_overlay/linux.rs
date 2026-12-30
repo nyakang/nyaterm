@@ -6,9 +6,9 @@ use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, Styled as _, div,
     prelude::FluentBuilder as _, px,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaInput, NyaInputKind, NyaInputState, NyaScrollable};
 use nyaterm_updater::linux::Authorization;
-use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn package_update_content(

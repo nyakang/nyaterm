@@ -13,7 +13,12 @@ case "$(uname -m)" in
 esac
 # Keep host compiler flags, modern pkg-config paths and build outputs isolated.
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR LD_LIBRARY_PATH NYATERM_SPICE_RUNTIME
-export CARGO_TARGET_DIR="$PWD/target/linux-focal"
+if command -v lld >/dev/null 2>&1; then
+  export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
+fi
+output_dir="$PWD/target/linux-focal"
+mkdir -p "$output_dir"
+export CARGO_TARGET_DIR="${NYATERM_FOCAL_TARGET_DIR:-$output_dir}"
 export CARGO_HOME="${NYATERM_FOCAL_CARGO_HOME:-$CARGO_TARGET_DIR/cargo}"
 export CARGO_INCREMENTAL=0
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(nproc)}"
@@ -26,7 +31,7 @@ export NYATERM_LINUX_COMPAT=glibc231
 export NYATERM_COMPONENT_TARGET="$target"
 export NYATERM_COMPONENT_RUNTIME=glibc-2.31
 cargo build --release --locked --target "$target"
-rustc -Vv > "$CARGO_TARGET_DIR/compiler.txt"
+rustc -Vv > "$output_dir/compiler.txt"
 binary_dir="$CARGO_TARGET_DIR/$target/release"
 export NYATERM_FOCAL_BINARY_DIR="$binary_dir"
 bash scripts/compat/linux-focal/prepare-opengl.sh
@@ -38,7 +43,7 @@ if [[ -n "${NYATERM_FOCAL_VERSION:-}" ]]; then
   package_options+=(--version "$NYATERM_FOCAL_VERSION")
 fi
 python3 scripts/compat/linux-focal/package.py --binary-dir "$binary_dir" \
-  --opengl "$CARGO_TARGET_DIR/opengl" --output "${NYATERM_FOCAL_DIST:-dist}" "${package_options[@]}"
+  --opengl "$output_dir/opengl" --output "${NYATERM_FOCAL_DIST:-dist}" "${package_options[@]}"
 if [[ "${NYATERM_FOCAL_TESTS:-1}" == 1 ]]; then
   cargo test --release --locked --target "$target" -p nyaterm-remote-desktop -p nyaterm-android
 fi

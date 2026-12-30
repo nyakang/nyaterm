@@ -1,5 +1,5 @@
 use gpui::{Context, IntoElement, Rgba, anchored, div, point, prelude::*, px, rgb};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::action_links::{ActionLinkAction, ActionLinkTarget};
 use crate::features::NyaTermApp;
@@ -65,6 +65,23 @@ impl ActionLinkTooltipPresentation {
                     icon_path,
                 }
             }
+            ActionLinkTarget::OpenNetworkTool { .. } => Self {
+                // The label names the tool and its target.
+                title_key: None,
+                activation_key: "terminal.actionLinkOpen",
+                icon_path: "icons/network.svg",
+            },
+            ActionLinkTarget::OpenConnection { kind, existing, .. } => Self {
+                // The label already names the protocol and, for an existing
+                // connection, its name; only the verb still needs translating.
+                title_key: None,
+                activation_key: if existing.is_some() {
+                    "terminal.actionLinkOpen"
+                } else {
+                    "terminal.actionLinkCreate"
+                },
+                icon_path: crate::action_links::connection_action_icon(*kind),
+            },
         }
     }
 

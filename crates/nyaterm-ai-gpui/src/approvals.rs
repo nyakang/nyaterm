@@ -1,8 +1,8 @@
 use gpui::{AnyElement, App, IntoElement, div, prelude::*, rgb};
 use nyaterm_core::capabilities::AgentApprovalDecision;
+use nyaterm_i18n::t;
 use nyaterm_mcp_protocol::tool;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, ThemePalette, presentation::gpui_code_font_family};
-use rust_i18n::t;
 use std::rc::Rc;
 pub struct ApprovalView {
     pub request_id: String,

@@ -11,7 +11,7 @@ use nyaterm_terminal_gpui::command_blocks::{COMMAND_RAIL_WIDTH, command_rail_row
 use nyaterm_ui::{NyaIconButton, NyaInputShell, NyaInputState, NyaTooltip};
 
 impl NyaTermApp {
-    fn edit_terminal_command_block_note(
+    pub(in crate::features) fn edit_terminal_command_block_note(
         &mut self,
         session_id: &str,
         id: nyaterm_terminal::command_blocks::CommandBlockId,
@@ -23,9 +23,9 @@ impl NyaTermApp {
         };
         let note = view.command_blocks.note(id);
         let title = if note.is_some() {
-            rust_i18n::t!("terminalCommandNoteEdit")
+            nyaterm_i18n::t!("terminalCommandNoteEdit")
         } else {
-            rust_i18n::t!("terminalCommandNoteTitle")
+            nyaterm_i18n::t!("terminalCommandNoteTitle")
         };
         let field = cx.new(|cx| {
             NyaInputState::new(cx, note.unwrap_or_default().to_owned()).max_chars(Some(256))
@@ -37,7 +37,7 @@ impl NyaTermApp {
             (
                 title.to_string(),
                 440.,
-                rust_i18n::t!("common.save").to_string(),
+                nyaterm_i18n::t!("common.save").to_string(),
                 move |_, _, _| {
                     NyaInputShell::new("terminal-command-note", &render_field)
                         .height(px(32.))
@@ -58,6 +58,10 @@ impl NyaTermApp {
                     }
                     view.command_blocks
                         .set_note(id, &submit_field.read(cx).value(cx));
+                    if let Some(snapshot) = view.frame_snapshot.clone() {
+                        view.command_blocks.observe_block(id, &snapshot);
+                    }
+                    app.terminal.command_notes_panel.projection_fingerprint = 0;
                     if app.session.active_id() == Some(&session_id)
                         && app.terminal.search.open
                         && app.terminal.search.mode == TerminalSearchMode::Notes
@@ -65,6 +69,7 @@ impl NyaTermApp {
                         app.refresh_terminal_search_state(cx);
                     } else {
                         app.notify_terminal_surface_only(Some(&session_id), cx);
+                        cx.notify();
                     }
                     true
                 },
@@ -78,6 +83,21 @@ impl NyaTermApp {
         });
     }
 
+    pub(in crate::features) fn delete_terminal_command_block_note(
+        &mut self,
+        session_id: &str,
+        id: nyaterm_terminal::command_blocks::CommandBlockId,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(view) = self.terminal.view.views.get_mut(session_id) else {
+            return;
+        };
+        view.command_blocks.set_note(id, "");
+        self.terminal.command_notes_panel.projection_fingerprint = 0;
+        self.notify_terminal_surface_only(Some(session_id), cx);
+        cx.notify();
+    }
+
     /// Reconcile all sessions, including hidden tabs, for menu changes and settings reloads.
     pub(in crate::features) fn apply_terminal_command_blocks_setting(
         &mut self,
@@ -86,6 +106,11 @@ impl NyaTermApp {
         let enabled = self.settings.summary().terminal_show_command_blocks;
         let mut expanded_sessions = Vec::new();
         if !enabled {
+            self.terminal.command_notes_panel.open = false;
+            self.terminal.command_notes_panel.selected_id = None;
+            self.terminal.command_notes_panel.query.clear();
+            self.terminal.command_notes_panel.projection_fingerprint = 0;
+            self.terminal.command_notes_panel.projection = std::sync::Arc::from([]);
             for (session_id, view) in &mut self.terminal.view.views {
                 if !view.command_blocks.expand_all() {
                     continue;
@@ -365,7 +390,7 @@ impl TerminalSurface {
             let app = self.app.clone();
             let session_id = self.session_id.clone();
             let mut label =
-                rust_i18n::t!("terminalCommandOutputCollapsed", count = block.output_lines)
+                nyaterm_i18n::t!("terminalCommandOutputCollapsed", count = block.output_lines)
                     .to_string();
             if let Some(note) = self.command_blocks.note(id) {
                 label.push_str(" · ");
@@ -424,7 +449,7 @@ impl TerminalSurface {
                         )
                         .size(px(height.min(22.)))
                         .icon_size(px(height.min(14.)))
-                        .tooltip(rust_i18n::t!("terminalCommandNoteEdit").to_string())
+                        .tooltip(nyaterm_i18n::t!("terminalCommandNoteEdit").to_string())
                         .on_click(move |_, window, cx| {
                             cx.stop_propagation();
                             if let Some(app) = edit_app.as_ref().and_then(WeakEntity::upgrade) {

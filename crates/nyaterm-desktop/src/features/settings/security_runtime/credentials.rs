@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, IntoElement as _, KeyDownEvent, Window};
 use nyaterm_core::models::credentials::{
@@ -574,7 +574,7 @@ impl NyaTermApp {
                                     origin_window,
                                     "copy-credential-password",
                                     nyaterm_ui::notification::NyaNotificationKind::Warning,
-                                    rust_i18n::t!("common.nothingToCopy").to_string(),
+                                    nyaterm_i18n::t!("common.nothingToCopy").to_string(),
                                     cx,
                                 );
                             }
@@ -601,7 +601,7 @@ impl NyaTermApp {
                             origin_window,
                             "copy-credential-password",
                             nyaterm_ui::notification::NyaNotificationKind::Error,
-                            rust_i18n::t!("common.copyFailed").to_string(),
+                            nyaterm_i18n::t!("common.copyFailed").to_string(),
                             cx,
                         );
                     }
@@ -611,7 +611,7 @@ impl NyaTermApp {
                             origin_window,
                             "copy-credential-password",
                             nyaterm_ui::notification::NyaNotificationKind::Error,
-                            rust_i18n::t!("common.copyFailed").to_string(),
+                            nyaterm_i18n::t!("common.copyFailed").to_string(),
                             cx,
                         );
                     }

@@ -120,7 +120,7 @@ mod tests {
             );
             assert_eq!(
                 app.shell.status(),
-                rust_i18n::t!("settings.alreadyOpenInAnotherWindow").to_string()
+                nyaterm_i18n::t!("settings.alreadyOpenInAnotherWindow").to_string()
             );
         });
         // Opening a child during the preview reads the same process preference.

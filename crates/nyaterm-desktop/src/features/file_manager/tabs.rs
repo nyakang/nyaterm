@@ -6,7 +6,7 @@ use crate::models::{NavItem, PanelSide, WorkspaceTabId};
 use gpui::{Context, div, prelude::*};
 use nyaterm_core::{FileManagerPaneRestore, FileManagerPaneSide, FileManagerSourceRestore};
 use nyaterm_files::sftp::RemoteFilePath;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_file_manager_tab(
@@ -623,10 +623,13 @@ impl NyaTermApp {
         let Some(metadata) = self.session.metadata(id) else {
             return false;
         };
+        // A dedicated SFTP connection is file-only by type, before any runtime
+        // mode is confirmed, so the launch config is authoritative too.
         metadata.ssh_runtime_mode() == Some(nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp)
             || matches!(
                 metadata.launch_config,
                 crate::models::SessionLaunchConfig::Ftp(_)
+                    | crate::models::SessionLaunchConfig::Sftp(_)
             )
     }
 
@@ -673,15 +676,16 @@ impl NyaTermApp {
         }
         let app = cx.entity();
         let (seed, single_pane) = if let Some(config) = ftp_config {
-            let left_path = if config.initial_directory.trim().is_empty() {
+            let remote = config.initial_directory.trim();
+            let local = config.local_initial_directory.trim();
+            let left_path = if remote.is_empty() {
                 self.ftp
                     .service(id)
                     .map(|service| RemoteFilePath::new(service.home_dir().to_string()))
             } else {
-                Some(RemoteFilePath::new(config.initial_directory.clone()))
+                Some(RemoteFilePath::new(remote.to_string()))
             };
-            let right_path = (!config.local_initial_directory.trim().is_empty())
-                .then(|| RemoteFilePath::new(config.local_initial_directory.clone()));
+            let right_path = (!local.is_empty()).then(|| RemoteFilePath::new(local.to_string()));
             (
                 FileManagerSeed {
                     left: PaneEndpoint::Session(id.to_string()),
@@ -692,12 +696,17 @@ impl NyaTermApp {
                 false,
             )
         } else if let Some((remote, local)) = sftp_dirs {
+            // A saved directory can carry stray whitespace from a paste; the
+            // seed is used verbatim for the first listing, so trim it here.
+            let remote = remote.trim();
+            let local = local.trim();
             (
                 FileManagerSeed {
                     left: PaneEndpoint::Session(id.to_string()),
-                    left_path: (!remote.trim().is_empty()).then(|| RemoteFilePath::new(remote)),
+                    left_path: (!remote.is_empty())
+                        .then(|| RemoteFilePath::new(remote.to_string())),
                     right: PaneEndpoint::Local,
-                    right_path: (!local.trim().is_empty()).then(|| RemoteFilePath::new(local)),
+                    right_path: (!local.is_empty()).then(|| RemoteFilePath::new(local.to_string())),
                 },
                 false,
             )
@@ -720,19 +729,52 @@ impl NyaTermApp {
         self.file_manager
             .sftp_workspaces
             .insert(id.to_string(), view);
-        self.refresh_file_manager_pane(format!("sftp-{id}"), PaneId::Left, cx);
-        self.refresh_file_manager_pane(format!("sftp-{id}"), PaneId::Right, cx);
+        // The view is created when the tab attaches, which happens before a
+        // standalone connection registers, so listing now would only record a
+        // transient error. Both backends reload the panes when they report
+        // ready; start the first listing right away when they already have.
+        self.reload_unloaded_sftp_panes(id, cx);
+    }
+
+    /// Whether a session's file backend can answer a listing yet.
+    ///
+    /// A standalone SFTP connection reports readiness with the runtime-mode
+    /// confirmation, and FTP registers its service, so the first automatic
+    /// listing can wait for that instead of racing the connection. Sessions of
+    /// any other kind hold their backend from the start.
+    pub(super) fn sftp_session_ready(&mut self, id: &str) -> bool {
+        match self
+            .session
+            .metadata(id)
+            .map(|metadata| &metadata.launch_config)
+        {
+            Some(crate::models::SessionLaunchConfig::Ftp(_)) => self.ftp.service(id).is_some(),
+            Some(crate::models::SessionLaunchConfig::Sftp(_)) => self
+                .session
+                .metadata(id)
+                .is_some_and(|metadata| metadata.confirmed_ssh_runtime_mode.is_some()),
+            _ => true,
+        }
     }
 
     /// Reload the panes of a file-only session that never produced a listing.
     ///
     /// Only panes with no successful load are touched, so a settled pane is
-    /// never re-listed just because the session view was ensured again.
+    /// never re-listed just because the session view was ensured again. While
+    /// the backend is not ready the panes say so instead of staying blank.
     fn reload_unloaded_sftp_panes(&mut self, id: &str, cx: &mut Context<Self>) {
+        let ready = self.sftp_session_ready(id);
         let manager_id = format!("sftp-{id}");
         let Some(workspace) = self.file_manager.sftp_workspaces.get(id).cloned() else {
             return;
         };
+        workspace.update(cx, |workspace, cx| {
+            workspace.mark_waiting_for_backend(id, !ready);
+            cx.notify();
+        });
+        if !ready {
+            return;
+        }
         let panes: Vec<PaneId> = [PaneId::Left, PaneId::Right]
             .into_iter()
             .filter(|pane| workspace.read(cx).pane(*pane).needs_initial_listing())

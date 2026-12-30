@@ -7,11 +7,11 @@ use crate::features::{NyaTermApp, session::SerialUploadProtocol};
 use crate::models::{AiPreparedRequest, NavItem, SettingsTab};
 use gpui::Context;
 use nyaterm_core::{AiAction, AiContext};
+use nyaterm_i18n::t;
 use nyaterm_recording::recording::{RecordingMode, RecordingStatus};
 use nyaterm_transport::SessionKind;
 use nyaterm_ui::NyaMenuItem;
 use nyaterm_ui::icons::known_search_engine_icon;
-use rust_i18n::t;
 
 /// Parse a `#rrggbb` swatch into the packed RGB value the menu renderer uses.
 fn swatch_rgb(hex: &str) -> u32 {
@@ -350,6 +350,19 @@ impl NyaTermApp {
                     })),
             ],
         );
+        let trigger_session_id = session_id.clone();
+        let trigger_summary = self.session_triggers_summary(&session_id);
+        let trigger_toggle_label = if trigger_summary.tripped {
+            t!("trigger.resumeTrippedSession").into_owned()
+        } else if trigger_summary.muted {
+            t!(
+                "trigger.resumeSession",
+                count = trigger_summary.active_rules
+            )
+            .into_owned()
+        } else {
+            t!("trigger.pauseSession", count = trigger_summary.active_rules).into_owned()
+        };
         groups.insert(
             "automation",
             vec![
@@ -360,6 +373,16 @@ impl NyaTermApp {
                             .icon("icons/record.svg")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.start_macro_recording(macro_session_id.clone(), cx)
+                            })),
+                        NyaMenuItem::action(trigger_toggle_label)
+                            .icon("icons/ai/send.svg")
+                            .disabled(
+                                trigger_summary.active_rules == 0
+                                    && !trigger_summary.muted
+                                    && !trigger_summary.tripped,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_session_triggers_muted(&trigger_session_id, cx)
                             })),
                         NyaMenuItem::action(t!("automation.library"))
                             .icon("icons/session/folder-open.svg")
@@ -1002,7 +1025,14 @@ mod tests {
         let automation = item(&selected, "Macros & Scripts")
             .children()
             .expect("automation submenu");
-        assert_eq!(labels(automation), ["Record macro", "Library"]);
+        assert_eq!(
+            labels(automation),
+            [
+                "Record macro",
+                "Pause triggers for this session (0)",
+                "Library",
+            ]
+        );
 
         let recording = item(&selected, "Session Logs")
             .children()

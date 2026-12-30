@@ -600,7 +600,7 @@ fn typed_android_directory_failure_is_localized_at_the_event_boundary() {
         assert_eq!(browser.path, "/sdcard/");
         assert_eq!(
             browser.error.as_deref(),
-            Some(rust_i18n::t!("android.errors.invalidFilePath").as_ref())
+            Some(nyaterm_i18n::t!("android.errors.invalidFilePath").as_ref())
         );
         assert!(!browser.loading);
     });

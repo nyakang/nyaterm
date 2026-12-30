@@ -3,8 +3,8 @@ pub(super) use nyaterm_ai_gpui::transcript::AiExecutionGroup;
 
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_ai_gpui::messages::agent_identity_header;
+use nyaterm_i18n::t;
 use nyaterm_ui::chat::running_indicator;
-use rust_i18n::t;
 
 use crate::features::ai::panel::activity::{
     AiActivityItemState, AiActivityStatus, AiActivitySummary,

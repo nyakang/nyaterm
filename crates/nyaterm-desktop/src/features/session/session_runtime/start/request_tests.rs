@@ -353,7 +353,7 @@ fn remote_desktop_restore_rejects_account_auth_without_an_account_id() {
         };
         assert_eq!(
             error,
-            rust_i18n::t!("passwordManager.missingAccount").to_string()
+            nyaterm_i18n::t!("passwordManager.missingAccount").to_string()
         );
     }
 }
@@ -378,7 +378,7 @@ fn spice_launch_and_start_reject_locked_password_without_a_saved_reference() {
         },
     }))
     .unwrap();
-    let expected = rust_i18n::t!("passwordManager.lockedConnectionPassword").to_string();
+    let expected = nyaterm_i18n::t!("passwordManager.lockedConnectionPassword").to_string();
     assert_eq!(
         app.update(&mut cx, |app, _| app
             .saved_remote_desktop_launch_config(&connection, None))

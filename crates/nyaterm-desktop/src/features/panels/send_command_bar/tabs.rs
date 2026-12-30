@@ -3,11 +3,11 @@ use gpui::{
     prelude::*, px, rgb, svg,
 };
 use nyaterm_core::truncate_preview;
+use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaContextMenu, NyaDialogWindowExt as _, NyaDropdownMenu,
     NyaMenuItem, NyaTooltip,
 };
-use rust_i18n::t;
 
 use super::super::send_command_compact_tip;
 use super::state::{SendCommandBarViewState, SendCommandDensity};

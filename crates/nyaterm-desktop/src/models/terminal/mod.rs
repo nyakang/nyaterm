@@ -643,8 +643,7 @@ impl TerminalViewState {
         let previous_history = self.history_state();
         self.observe_line_number_digits(&snapshot);
         if !snapshot.history.alternate_screen {
-            self.command_blocks.observe_snapshot(&snapshot);
-            self.command_blocks.retain(&snapshot.command_blocks);
+            self.command_blocks.sync_snapshot(&snapshot);
         }
         let preserved_action_links = action_links.or_else(|| {
             self.frame_action_links
@@ -677,8 +676,7 @@ impl TerminalViewState {
         let previous_history = self.history_state();
         self.observe_line_number_digits(&snapshot);
         if !snapshot.history.alternate_screen {
-            self.command_blocks.observe_snapshot(&snapshot);
-            self.command_blocks.retain(&snapshot.command_blocks);
+            self.command_blocks.sync_snapshot(&snapshot);
         }
         let preserved_action_links = action_links.or_else(|| {
             self.frame_action_links
@@ -820,10 +818,11 @@ impl TerminalViewState {
         }
         self.observe_line_number_digits(&snapshot);
         if !snapshot.history.alternate_screen {
-            self.command_blocks.observe_snapshot(&snapshot);
-        }
-        if offset == 0 && !snapshot.history.alternate_screen {
-            self.command_blocks.retain(&snapshot.command_blocks);
+            if offset == 0 {
+                self.command_blocks.sync_snapshot(&snapshot);
+            } else {
+                self.command_blocks.observe_tracked_snapshot(&snapshot);
+            }
         }
         if offset == 0 {
             self.detached_history = None;

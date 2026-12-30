@@ -117,3 +117,45 @@ fn native_rdp_disconnects_translate_logoff_and_interpolate_both_reason_codes() {
         "远程会话已断开（原因 516）。"
     );
 }
+
+#[test]
+fn declarative_t_macro_matches_rust_i18n_for_all_call_shapes() {
+    preload().unwrap();
+    assert_eq!(nyaterm_i18n::t!("language.name", locale = "ja"), "日本語");
+    assert_eq!(
+        nyaterm_i18n::t!("language.name", locale = "unsupported"),
+        "English"
+    );
+    assert_eq!(
+        nyaterm_i18n::t!("missing.declarative.key", locale = "en"),
+        "missing.declarative.key"
+    );
+    let key = String::from("language.name");
+    assert_eq!(nyaterm_i18n::t!(key, locale = "fr"), "Français");
+    assert_eq!(
+        nyaterm_i18n::t!(
+            "updater.releaseDateShort",
+            locale = "en",
+            year = "2026",
+            month = "11",
+            day = "15",
+        ),
+        "2026-11-15"
+    );
+    assert_eq!(
+        nyaterm_i18n::t!("serialSend.selectedTargets", locale = "zh-CN", count = 2),
+        "已选 2 个会话"
+    );
+    assert_eq!(
+        nyaterm_i18n::t!(
+            "dialog.connectionTypeChanged",
+            locale = "en",
+            "type" => "SSH"
+        ),
+        rust_i18n::t!(
+            "dialog.connectionTypeChanged",
+            locale = "en",
+            "type" => "SSH"
+        )
+    );
+}

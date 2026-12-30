@@ -72,7 +72,7 @@ fn mstsc_launch_result_updates_usage_only_on_success_and_never_registers_a_sessi
             assert_eq!(app.session.session_order(), &["existing"]);
         });
         let expected = if succeeds {
-            rust_i18n::t!("dialog.rdpMstscLaunched").to_string()
+            nyaterm_i18n::t!("dialog.rdpMstscLaunched").to_string()
         } else {
             super::super::mstsc::error_message(MstscError::Spawn(
                 std::io::ErrorKind::NotFound.into(),
@@ -149,7 +149,7 @@ fn mstsc_rejects_relay_before_reserving_tabs_loading_credentials_or_calling_laun
         } else {
             "dialog.rdpMstscWindowsOnly"
         };
-        assert_eq!(app.shell.status(), rust_i18n::t!(key));
+        assert_eq!(app.shell.status(), nyaterm_i18n::t!(key));
     });
 }
 

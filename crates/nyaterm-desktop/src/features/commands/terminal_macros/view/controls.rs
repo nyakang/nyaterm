@@ -1,7 +1,7 @@
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_core::terminal_macro::runner::PauseReason;
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaButtonVariant;
-use rust_i18n::t;
 
 use super::button;
 use crate::features::NyaTermApp;
@@ -135,6 +135,50 @@ impl NyaTermApp {
                             .on_click(cx.listener(|this, _, _, cx| this.open_terminal_scripts(cx))),
                     ),
             );
+        }
+        if let Some(active_id) = self.session.active_id_owned() {
+            let summary = self.session_triggers_summary(&active_id);
+            if summary.tripped || summary.muted {
+                let resume_id = active_id.clone();
+                let label = if summary.tripped {
+                    if let Some(trip) = self.commands.triggers.tripped_sessions.get(&active_id) {
+                        format!("{} · {}", t!("trigger.bannerTripped"), trip.rule_name)
+                    } else {
+                        t!("trigger.bannerTripped").into_owned()
+                    }
+                } else {
+                    t!("trigger.bannerPaused").into_owned()
+                };
+                bar = bar.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_color(rgb(if summary.tripped {
+                                    palette.warning
+                                } else {
+                                    palette.text_muted
+                                }))
+                                .child(label),
+                        )
+                        .child(
+                            button("trigger-session-resume", t!("macro.resume"))
+                                .variant(NyaButtonVariant::Ghost)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.reset_session_triggers_trip(&resume_id, cx);
+                                })),
+                        )
+                        .child(
+                            button("trigger-session-library", t!("automation.library"))
+                                .variant(NyaButtonVariant::Ghost)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_terminal_macros(cx);
+                                })),
+                        ),
+                );
+            }
         }
         bar.into_any_element()
     }

@@ -32,6 +32,11 @@ pub enum TerminalFrameEvent {
         new_id: String,
         success: bool,
     },
+    TriggerMatched {
+        session_id: String,
+        generation: u64,
+        rule_id: String,
+    },
 }
 
 impl TerminalFrameEvent {
@@ -42,6 +47,7 @@ impl TerminalFrameEvent {
             Self::Search(event) => &event.session_id,
             Self::Rekeyed { new_id, .. } => new_id,
             Self::CommandNavigation { session_id, .. } => session_id,
+            Self::TriggerMatched { session_id, .. } => session_id,
         }
     }
 }
@@ -268,7 +274,9 @@ impl TerminalFrameEventQueue {
 
 pub(super) fn terminal_frame_event_wake_interest(event: &TerminalFrameEvent) -> u8 {
     match event {
-        TerminalFrameEvent::Output(_) => TERMINAL_FRAME_EVENT_WAKE_OUTPUT,
+        TerminalFrameEvent::Output(_) | TerminalFrameEvent::TriggerMatched { .. } => {
+            TERMINAL_FRAME_EVENT_WAKE_OUTPUT
+        }
         TerminalFrameEvent::Snapshot(_) | TerminalFrameEvent::ClearExceptInput(_) => {
             TERMINAL_FRAME_EVENT_WAKE_SNAPSHOT
         }
@@ -405,7 +413,8 @@ pub(super) fn terminal_frame_event_can_drop_under_pressure(event: &TerminalFrame
         | TerminalFrameEvent::ClearExceptInput(_)
         | TerminalFrameEvent::Search(_)
         | TerminalFrameEvent::CommandNavigation { .. }
-        | TerminalFrameEvent::Rekeyed { .. } => false,
+        | TerminalFrameEvent::Rekeyed { .. }
+        | TerminalFrameEvent::TriggerMatched { .. } => false,
     }
 }
 

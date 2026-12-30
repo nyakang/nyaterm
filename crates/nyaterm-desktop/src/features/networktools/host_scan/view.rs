@@ -12,6 +12,7 @@ use gpui::{
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Subscription,
     UniformListScrollHandle, Window, div, px, rgb, rgba, uniform_list,
 };
+use nyaterm_i18n::t;
 use nyaterm_transport::host_scan::HostScanConfig;
 use nyaterm_transport::ping::{TargetParseError, parse_targets};
 use nyaterm_ui::child_window::shell::ChildWindowSpec;
@@ -20,7 +21,6 @@ use nyaterm_ui::{
     NyaMenuItem, NyaNumberInput, NyaNumberInputOptions, NyaNumberInputState, NyaScrollable,
     NyaSwitch, NyaUniformListScrollbar, activate_child_window, nya_root,
 };
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::networktools::common::target_error_message;

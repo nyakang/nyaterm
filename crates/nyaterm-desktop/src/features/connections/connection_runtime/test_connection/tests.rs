@@ -35,7 +35,7 @@ fn rdp_probe_errors_use_localized_certificate_and_tls_text() {
     );
     assert_eq!(
         certificate,
-        rust_i18n::t!("dialog.testConnectionRdpCertificate")
+        nyaterm_i18n::t!("dialog.testConnectionRdpCertificate")
             .to_string()
             .into()
     );
@@ -45,7 +45,7 @@ fn rdp_probe_errors_use_localized_certificate_and_tls_text() {
     );
     assert_eq!(
         native,
-        rust_i18n::t!("dialog.testConnectionRdpCertificate")
+        nyaterm_i18n::t!("dialog.testConnectionRdpCertificate")
             .to_string()
             .into()
     );
@@ -55,14 +55,14 @@ fn rdp_probe_errors_use_localized_certificate_and_tls_text() {
     );
     assert_eq!(
         strict_native,
-        rust_i18n::t!("dialog.testConnectionRdpCertificate")
+        nyaterm_i18n::t!("dialog.testConnectionRdpCertificate")
             .to_string()
             .into()
     );
     let tls = errors::rdp_probe_error_text(Some(RdpErrorKind::Tls), "handshake failure");
     assert_eq!(
         tls,
-        rust_i18n::t!("dialog.testConnectionRdpTls")
+        nyaterm_i18n::t!("dialog.testConnectionRdpTls")
             .to_string()
             .into()
     );
@@ -70,7 +70,7 @@ fn rdp_probe_errors_use_localized_certificate_and_tls_text() {
         errors::rdp_probe_error_text(Some(RdpErrorKind::Authentication), "STATUS_LOGON_FAILURE");
     assert_eq!(
         authentication,
-        rust_i18n::t!("dialog.testConnectionRdpAuthenticationFailed")
+        nyaterm_i18n::t!("dialog.testConnectionRdpAuthenticationFailed")
             .to_string()
             .into()
     );
@@ -79,7 +79,7 @@ fn rdp_probe_errors_use_localized_certificate_and_tls_text() {
     let refused = errors::rdp_probe_error_text(Some(RdpErrorKind::ConnectionRefused), "refused");
     assert_eq!(
         refused,
-        rust_i18n::t!("dialog.testConnectionConnectionRefused")
+        nyaterm_i18n::t!("dialog.testConnectionConnectionRefused")
             .to_string()
             .into()
     );
@@ -91,38 +91,38 @@ fn rdp_probe_errors_use_localized_certificate_and_tls_text() {
 fn transport_failures_use_localized_categories() {
     assert_eq!(
         errors::classify_ssh_failure("Permission denied (publickey)"),
-        rust_i18n::t!("dialog.testConnectionSshAuthenticationFailed")
+        nyaterm_i18n::t!("dialog.testConnectionSshAuthenticationFailed")
             .to_string()
             .into()
     );
     assert_eq!(
         errors::classify_ssh_failure("Host key verification failed"),
-        rust_i18n::t!("dialog.testConnectionHostKeyRejected")
+        nyaterm_i18n::t!("dialog.testConnectionHostKeyRejected")
             .to_string()
             .into()
     );
     assert_eq!(
         errors::classify_telnet_failure("Telnet auto-login did not complete"),
-        rust_i18n::t!("dialog.testConnectionTelnetAuthenticationFailed")
+        nyaterm_i18n::t!("dialog.testConnectionTelnetAuthenticationFailed")
             .to_string()
             .into()
     );
     assert_eq!(
         errors::classify_vnc_failure("VNC authentication failed"),
-        rust_i18n::t!("dialog.testConnectionVncAuthenticationFailed")
+        nyaterm_i18n::t!("dialog.testConnectionVncAuthenticationFailed")
             .to_string()
             .into()
     );
     assert_eq!(
         errors::classify_vnc_failure("The VNC server requires an unsupported security type."),
-        rust_i18n::t!("dialog.testConnectionVncUnsupported")
+        nyaterm_i18n::t!("dialog.testConnectionVncUnsupported")
             .to_string()
             .into()
     );
     assert_eq!(
         errors::transport_failure_text("Connection refused"),
         Some(
-            rust_i18n::t!("dialog.testConnectionConnectionRefused")
+            nyaterm_i18n::t!("dialog.testConnectionConnectionRefused")
                 .to_string()
                 .into()
         )
@@ -157,19 +157,21 @@ fn cancelled_and_timed_out_backends_have_distinct_results() {
     );
     assert_eq!(
         errors::adb_test_error(&AdbError::Unauthorized),
-        rust_i18n::t!("android.errors.unauthorized")
+        nyaterm_i18n::t!("android.errors.unauthorized")
             .to_string()
             .into()
     );
     assert_eq!(
         errors::ftp_test_error(&FtpError::AuthenticationFailed),
-        rust_i18n::t!("ftpErrors.authentication").to_string().into()
+        nyaterm_i18n::t!("ftpErrors.authentication")
+            .to_string()
+            .into()
     );
     // A server without anonymous access must say so instead of reporting a
     // wrong password, which sent users looking for credentials they never had.
     assert_eq!(
         errors::ftp_test_error(&FtpError::AnonymousLoginRejected),
-        rust_i18n::t!("ftpErrors.anonymousDisabled")
+        nyaterm_i18n::t!("ftpErrors.anonymousDisabled")
             .to_string()
             .into()
     );
@@ -181,7 +183,7 @@ fn adb_test_reports_missing_platform_tools_locally() {
 
     assert_eq!(
         errors::adb_test_error(&AdbError::ExecutableMissing),
-        rust_i18n::t!("android.errors.executableMissing")
+        nyaterm_i18n::t!("android.errors.executableMissing")
             .to_string()
             .into()
     );
@@ -397,7 +399,7 @@ fn ftp_test_keeps_locked_password_errors() {
             .expect_err("a locked saved password must not fall back to an empty password");
         assert_eq!(
             error,
-            rust_i18n::t!("passwordManager.lockedConnectionPassword").to_string()
+            nyaterm_i18n::t!("passwordManager.lockedConnectionPassword").to_string()
         );
     });
 }

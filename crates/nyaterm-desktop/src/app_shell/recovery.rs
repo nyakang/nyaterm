@@ -7,8 +7,8 @@ use nyaterm_core::app_identity::AppFlavor;
 use nyaterm_core::data_directory::{
     DataDirectoryRecovery, PreparedDatabaseRebuild, PreparedSwitch,
 };
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
-use rust_i18n::t;
 
 use super::{AppShell, AppShellLifecycle};
 

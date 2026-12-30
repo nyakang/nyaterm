@@ -12,8 +12,8 @@ use gpui::{
 };
 use nyaterm_core::TransferBrowserViewMode;
 use nyaterm_core::models::settings::action_layout::ActionSurface;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem, NyaSearchInput};
-use rust_i18n::t;
 use std::collections::HashSet;
 
 /// An open menu must not operate on a newly selected session, directory or file.
@@ -28,155 +28,19 @@ pub(in crate::features) struct ToolbarTarget {
     pub view_mode: TransferBrowserViewMode,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action {
-    NewFile,
-    NewFolder,
-    Upload,
-    Download,
-    Delete,
-    GoUp,
-    Refresh,
-    Reveal,
-    View,
-    Search,
-    HiddenFiles,
-}
-impl Action {
-    fn from_id(id: &str) -> Option<Self> {
-        Some(match id {
-            "new_file" => Self::NewFile,
-            "new_folder" => Self::NewFolder,
-            "upload" => Self::Upload,
-            "download" => Self::Download,
-            "delete" => Self::Delete,
-            "go_up" => Self::GoUp,
-            "refresh" => Self::Refresh,
-            "reveal" => Self::Reveal,
-            "view" => Self::View,
-            "search" => Self::Search,
-            "hidden_files" => Self::HiddenFiles,
-            _ => return None,
-        })
-    }
-    fn applicable(self, ordinary_transfer: bool, tree: bool) -> bool {
-        match self {
-            Self::Upload | Self::Download => ordinary_transfer,
-            Self::GoUp | Self::Search => !tree,
-            Self::Reveal => tree,
-            _ => true,
-        }
-    }
-    fn presentation(
-        self,
-        browser: &TransferBrowserPresentation,
-        selected: bool,
-    ) -> (&'static str, &'static str, String, bool, Option<bool>) {
-        let tree = browser.view_mode == TransferBrowserViewMode::Tree;
-        match self {
-            Self::NewFile => (
-                "new-file",
-                "icons/fe/new-file.svg",
-                t!("fileExplorer.newFile").into(),
-                true,
-                None,
-            ),
-            Self::NewFolder => (
-                "new-folder",
-                "icons/fe/new-folder.svg",
-                t!("fileExplorer.newFolder").into(),
-                true,
-                None,
-            ),
-            Self::Upload => (
-                "upload",
-                "icons/fe/upload.svg",
-                format_label_with_shortcut(&t!("fileExplorer.upload"), &browser.upload_shortcut),
-                true,
-                None,
-            ),
-            Self::Download => (
-                "download-selected",
-                "icons/fe/download.svg",
-                format_label_with_shortcut(
-                    &t!("fileExplorer.downloadSelected"),
-                    &browser.download_shortcut,
-                ),
-                selected,
-                None,
-            ),
-            Self::Delete => (
-                "delete-selected",
-                "icons/fe/delete.svg",
-                t!("fileExplorer.delete").into(),
-                selected,
-                None,
-            ),
-            Self::GoUp => (
-                "go-up",
-                "icons/fe/up.svg",
-                t!("fileExplorer.goUp").into(),
-                true,
-                None,
-            ),
-            Self::Refresh => (
-                "refresh",
-                "icons/fe/refresh.svg",
-                t!("fileExplorer.refresh").into(),
-                true,
-                None,
-            ),
-            Self::Reveal => (
-                "reveal-tree-path",
-                "icons/fe/locate.svg",
-                t!("fileExplorer.revealCurrentPath").into(),
-                true,
-                None,
-            ),
-            Self::View => (
-                "toggle-view-mode",
-                if tree {
-                    "icons/view-list.svg"
-                } else {
-                    "icons/view-tree.svg"
-                },
-                t!(if tree {
-                    "fileExplorer.switchToListView"
-                } else {
-                    "fileExplorer.switchToTreeView"
-                })
-                .into(),
-                true,
-                None,
-            ),
-            Self::Search => (
-                "expand-search",
-                "icons/fe/search.svg",
-                t!("fileExplorer.search").into(),
-                true,
-                Some(browser.search_expanded || !browser.search.is_empty()),
-            ),
-            Self::HiddenFiles => (
-                "toggle-hidden-files",
-                "icons/eye.svg",
-                t!(if browser.show_hidden_files {
-                    "fileExplorer.hideHiddenFiles"
-                } else {
-                    "fileExplorer.showHiddenFiles"
-                })
-                .into(),
-                true,
-                Some(browser.show_hidden_files),
-            ),
-        }
+use nyaterm_file_browser_gpui::transfer_view::toolbar::{
+    Action, ToolbarState, action_id_suffix, capacity, transfer_header_capacity,
+};
+fn toolbar_state(browser: &TransferBrowserPresentation) -> ToolbarState<'_> {
+    ToolbarState {
+        view_mode: browser.view_mode,
+        search_active: browser.search_expanded || !browser.search.is_empty(),
+        show_hidden_files: browser.show_hidden_files,
+        upload_shortcut: &browser.upload_shortcut,
+        download_shortcut: &browser.download_shortcut,
+        shortcut_label: format_label_with_shortcut,
     }
 }
-
-fn capacity(width: f32) -> usize {
-    // 8px horizontal padding, 28px reserved for More; each button is 26px + 2px gap.
-    ((width - 36.).max(0.) / 28.).floor() as usize
-}
-
 pub(super) fn toolbar(
     panel: &TransferPanel,
     selected: bool,
@@ -206,7 +70,8 @@ pub(super) fn toolbar(
         .gap(px(2.));
     for id in pinned {
         let action = Action::from_id(id).expect("catalog action");
-        let (suffix, icon, label, enabled, active) = action.presentation(browser, selected);
+        let (suffix, icon, label, enabled, active) =
+            action.presentation(toolbar_state(browser), selected);
         let button_id = format!("transfer-browser-{suffix}");
         if action == Action::Upload {
             bar = bar.child(compact_transfer_upload_menu_button(palette, label, cx));
@@ -320,7 +185,8 @@ fn overflow_items(
         if !action.applicable(browser.ordinary_transfer, tree) {
             continue;
         }
-        let (_, icon, label, enabled, active) = action.presentation(browser, selected);
+        let (_, icon, label, enabled, active) =
+            action.presentation(toolbar_state(browser), selected);
         if action == Action::Upload {
             items.push(NyaMenuItem::submenu(label, upload_items(panel, cx)).icon(icon));
         } else {
@@ -497,7 +363,8 @@ impl NyaTermApp {
             } else {
                 !browser.selected_remote_paths.is_empty()
             };
-            let (_, icon, label, enabled, active) = action.presentation(browser, selected);
+            let (_, icon, label, enabled, active) =
+                action.presentation(toolbar_state(browser), selected);
             if action == Action::Upload {
                 let owner = panel.downgrade();
                 bar = bar.child(
@@ -593,27 +460,6 @@ impl NyaTermApp {
     }
 }
 
-fn transfer_header_capacity(width: f32, metrics: nyaterm_ui::sizing::UiMetrics) -> usize {
-    let slot = metrics.panel_action_size() + 4.;
-    ((width - 124.).max(0.) / slot).floor().min(4.) as usize
-}
-
-fn action_id_suffix(action: Action) -> &'static str {
-    match action {
-        Action::NewFile => "new-file",
-        Action::NewFolder => "new-folder",
-        Action::Upload => "upload",
-        Action::Download => "download-selected",
-        Action::Delete => "delete-selected",
-        Action::GoUp => "go-up",
-        Action::Refresh => "refresh",
-        Action::Reveal => "reveal-tree-path",
-        Action::View => "toggle-view-mode",
-        Action::Search => "expand-search",
-        Action::HiddenFiles => "toggle-hidden-files",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Action, capacity};
@@ -676,7 +522,7 @@ mod tests {
             assert_eq!(upload.len(), 3);
             assert_eq!(
                 upload[2].test_label(),
-                rust_i18n::t!("fileExplorer.uploadFolderContents")
+                nyaterm_i18n::t!("fileExplorer.uploadFolderContents")
             );
             assert!(items[1].test_presentation().3, "download needs a selection");
             assert!(items[2].test_presentation().3, "delete needs a selection");
@@ -686,7 +532,7 @@ mod tests {
             );
             assert_eq!(
                 items.last().unwrap().test_label(),
-                rust_i18n::t!("settings.customizeActions")
+                nyaterm_i18n::t!("settings.customizeActions")
             );
         });
         app.update(&mut cx, |app, cx| {

@@ -230,7 +230,7 @@ impl AndroidFeatureState {
         self.devices
             .get(key)
             .map(|d| d.config.name.clone())
-            .unwrap_or_else(|| rust_i18n::t!("android.disconnectedTitle").into_owned())
+            .unwrap_or_else(|| nyaterm_i18n::t!("android.disconnectedTitle").into_owned())
     }
 
     pub(in crate::features) fn key_for_file_service(

@@ -10,7 +10,7 @@ use nyaterm_files::file_browser::{
     file_browser_path_is_root,
 };
 use nyaterm_files::sftp::RemoteFilePath;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 fn rename_selection_end(name: &str, is_directory: bool) -> usize {
     if !is_directory

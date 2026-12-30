@@ -119,7 +119,7 @@ impl NyaTermApp {
                 local_path,
             })) => {
                 job.status = TransferJobStatus::Failed;
-                job.detail = rust_i18n::t!("fileTransfer.externalConflict").into_owned();
+                job.detail = nyaterm_i18n::t!("fileTransfer.externalConflict").into_owned();
                 job.control = None;
                 let prompt_id = job.id.clone();
                 self.transfer.insert_external_sync_prompt(

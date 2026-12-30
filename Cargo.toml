@@ -25,6 +25,10 @@ members = [
     "crates/nyaterm-file-browser-gpui",
     "crates/nyaterm-ai-gpui",
     "crates/nyaterm-notes-gpui",
+    "crates/nyaterm-settings-gpui",
+    "crates/nyaterm-networktools-gpui",
+    "crates/nyaterm-commands-gpui",
+    "crates/nyaterm-tunnels-gpui",
     "crates/nyaterm-i18n",
     "crates/nyaterm-mcp",
     "crates/nyaterm-mcp-host",
@@ -56,7 +60,7 @@ resolver = "3"
 exclude = ["temp", "examples/plugins/guests"]
 
 [workspace.package]
-version = "2.2.0"
+version = "2.2.1"
 edition = "2024"
 authors = ["Kang"]
 license = "Apache-2.0"
@@ -75,6 +79,10 @@ nyaterm-connections-gpui = { path = "crates/nyaterm-connections-gpui" }
 nyaterm-file-browser-gpui = { path = "crates/nyaterm-file-browser-gpui" }
 nyaterm-ai-gpui = { path = "crates/nyaterm-ai-gpui" }
 nyaterm-notes-gpui = { path = "crates/nyaterm-notes-gpui" }
+nyaterm-settings-gpui = { path = "crates/nyaterm-settings-gpui" }
+nyaterm-networktools-gpui = { path = "crates/nyaterm-networktools-gpui" }
+nyaterm-commands-gpui = { path = "crates/nyaterm-commands-gpui" }
+nyaterm-tunnels-gpui = { path = "crates/nyaterm-tunnels-gpui" }
 nyaterm-host-tools-gpui = { path = "crates/nyaterm-host-tools-gpui" }
 nyaterm-executor = { path = "crates/nyaterm-executor" }
 nyaterm-completion-runtime = { path = "crates/nyaterm-completion-runtime" }
@@ -111,9 +119,9 @@ same-file = "1"
 tempfile = "3"
 glob = "0.3.4"
 gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "29c2a6fd" }
-gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "c29fbac7" }
-gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "c29fbac7" }
-gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "c29fbac7" }
+gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "fc510b2fd0e950b429a0c4c21a4897f35976a9bc" }
+gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "fc510b2fd0e950b429a0c4c21a4897f35976a9bc" }
+gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "fc510b2fd0e950b429a0c4c21a4897f35976a9bc" }
 gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "29c2a6fd" }
 # Pure-Rust, `#![forbid(unsafe)]` PDF rasterizer (MIT OR Apache-2.0). Pinned
 # exactly: the crate is pre-1.0 and explicitly experimental, so a caret range
@@ -243,12 +251,17 @@ debug = "full"
 
 [profile.release]
 opt-level = "s"
-lto = false
+lto = "off"
 codegen-units = 16
 # Keep unwind support for executor and plugin panic isolation. Diagnostic builds
 # override stripping and debuginfo explicitly when named stack frames are needed.
 panic = "unwind"
 strip = "symbols"
+
+# Cap codegen parallelism inside the monolithic desktop crate so 14-16 GiB
+# hosted runners do not thrash swap while still saturating 4-core CPUs.
+[profile.release.package.nyaterm-desktop]
+codegen-units = 4
 
 # Allow parallel code generation in the application package while keeping
 # dependency codegen units unchanged.
@@ -344,12 +357,6 @@ codegen-units = 1
 [profile.release.package.zmodem2]
 opt-level = 3
 codegen-units = 1
-
-# Work around the Rust 1.99.1 / LLVM SIGBUS in clearKillsForDef on macOS x64
-# while optimizing rust-i18n's large generated catalog initializer at level 3.
-# Revalidate on macOS x64 before removing this override (Actions job 134067038748).
-[profile.release.package.nyaterm-i18n]
-opt-level = 1
 
 [patch.crates-io]
 ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "e8200634e49c752421621584cc0ade154e063a03" }

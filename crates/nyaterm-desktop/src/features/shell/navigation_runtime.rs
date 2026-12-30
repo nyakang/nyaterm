@@ -1,8 +1,8 @@
-use gpui::Context;
+use gpui::{Context, Window};
 
 use crate::features::NyaTermApp;
 use crate::models::{NavItem, PanelSide, RightFocus, SettingsTab};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_page(&mut self, item: NavItem, cx: &mut Context<Self>) {
@@ -185,6 +185,151 @@ impl NyaTermApp {
         }
         self.transfer_browser_visibility_changed(browser_was_visible, cx);
         self.sync_host_tools(cx);
+    }
+
+    fn panel_side_uses_mobile_drawer(&self, side: PanelSide) -> bool {
+        if cfg!(target_os = "macos") || self.shell.panel_is_floating() {
+            return false;
+        }
+        let threshold = match side {
+            PanelSide::Left => 1024.,
+            PanelSide::Right => 768.,
+        };
+        self.shell.viewport_size().0 < threshold
+    }
+
+    pub(in crate::features) fn focus_ai_chat_input(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ai.settings_config().enabled {
+            if self.existing_text_input("ai.chat.prompt").is_none() {
+                self.flush_ai_panel_snapshot(cx);
+            }
+            if let Some(input) = self.existing_text_input("ai.chat.prompt") {
+                input.update(cx, |input, cx| input.focus_with_cursor_at_end(window, cx));
+                return;
+            }
+        }
+        window.focus(self.ai.chat_focus(), cx);
+    }
+
+    fn dismiss_ai_panel_popovers(&mut self, cx: &mut Context<Self>) {
+        let mut changed = false;
+        if self.ai.history_is_open() {
+            self.ai.close_history();
+            let _ = self.ai.take_history_focus();
+            self.forget_text_inputs("ai.history-search");
+            changed = true;
+        }
+        if self.ai.transient_menus_are_open() {
+            self.ai.close_transient_menus();
+            changed = true;
+        }
+        if changed {
+            self.defer_ai_panel_snapshot_flush(cx);
+        }
+    }
+
+    pub(in crate::features) fn open_ai_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let side = self.panel_side_for_item(NavItem::AiAssistant);
+        self.hide_secret_inputs(cx);
+        self.ensure_panel_open(NavItem::AiAssistant, cx);
+        if !self.shell.panel_is_floating() {
+            if let Some(side) = side
+                && self.panel_side_uses_mobile_drawer(side)
+            {
+                match side {
+                    PanelSide::Left => self.shell.panels.mobile_left_open = true,
+                    PanelSide::Right => self.shell.panels.mobile_right_open = true,
+                }
+            }
+            self.persist_ui_layout();
+            self.flush_transfer_panel_snapshot(cx);
+        }
+        if self.panel_is_rendered(NavItem::AiAssistant) {
+            self.focus_ai_chat_input(window, cx);
+            self.shell.set_status("AI panel focused".to_string());
+        }
+        cx.notify();
+    }
+
+    pub(in crate::features) fn hide_ai_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(side) = self.panel_side_for_item(NavItem::AiAssistant) else {
+            return;
+        };
+        self.dismiss_ai_panel_popovers(cx);
+        if self.shell.panel_is_floating() {
+            self.close_floating_panel(side, cx);
+        } else {
+            let browser_was_visible = self.transfer_browser_is_visible();
+            let mobile_drawer = self.panel_side_uses_mobile_drawer(side);
+            if self.shell.panels.multi_open {
+                let fallback = self
+                    .side_open_panel_ids(side)
+                    .into_iter()
+                    .find_map(|open_id| NavItem::from_persistence_id(&open_id));
+                match side {
+                    PanelSide::Left => {
+                        self.shell.panels.active_left = fallback;
+                        self.shell.panels.left_collapsed = fallback.is_none();
+                    }
+                    PanelSide::Right => {
+                        self.shell.panels.active_right = fallback;
+                        self.shell.panels.right_collapsed = fallback.is_none();
+                        self.shell.panels.right_focus = RightFocus::Default;
+                    }
+                }
+                self.ensure_visible_notes_loaded(cx);
+            } else {
+                match side {
+                    PanelSide::Left => {
+                        self.shell.panels.active_left = None;
+                        self.shell.panels.left_collapsed = true;
+                    }
+                    PanelSide::Right => {
+                        self.shell.panels.active_right = None;
+                        self.shell.panels.right_collapsed = true;
+                        self.shell.panels.right_focus = RightFocus::Default;
+                    }
+                }
+            }
+            let side_collapsed = match side {
+                PanelSide::Left => self.shell.panels.left_collapsed,
+                PanelSide::Right => self.shell.panels.right_collapsed,
+            };
+            if mobile_drawer || side_collapsed {
+                self.shell.close_mobile_panel(side);
+            }
+            self.persist_ui_layout();
+            self.transfer_browser_visibility_changed(browser_was_visible, cx);
+            self.sync_host_tools(cx);
+            self.flush_transfer_panel_snapshot(cx);
+        }
+        self.focus_active_workspace_surface(window, cx);
+        self.shell.set_status("AI panel hidden".to_string());
+        cx.notify();
+    }
+
+    pub(in crate::features) fn toggle_ai_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.panel_is_rendered(NavItem::AiAssistant) {
+            self.hide_ai_panel(window, cx);
+        } else {
+            self.open_ai_panel(window, cx);
+        }
     }
 
     pub(in crate::features) fn toggle_left_sidebar(&mut self, cx: &mut Context<Self>) {

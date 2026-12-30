@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::borrow::Cow;
 
 use std::collections::{HashMap, HashSet};
@@ -1934,6 +1934,16 @@ impl ConnectionFeatureState {
         self.editor.toggle_flag(flag)
     }
 
+    pub fn apply_editor_rdp_display_preset(
+        &mut self,
+        preset: nyaterm_core::models::connection::RdpDisplayPreset,
+    ) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
+        self.editor.apply_rdp_display_preset(preset)
+    }
+
     pub fn insert_editor_description_newline(&mut self) -> bool {
         self.editor.insert_description_newline()
     }
@@ -2077,10 +2087,6 @@ impl ConnectionFeatureState {
 
     pub fn network_active_tab(&self) -> NetworkTab {
         self.network.active_tab()
-    }
-
-    pub fn network_tab_is(&self, tab: NetworkTab) -> bool {
-        self.network.tab_is(tab)
     }
 
     pub fn network_section_is_expanded(&self, section_key: &str) -> bool {
@@ -2846,6 +2852,18 @@ impl ConnectionEditorFeatureState {
         toggle_connection_editor_flag(&mut self.draft, flag)
     }
 
+    pub fn apply_rdp_display_preset(
+        &mut self,
+        preset: nyaterm_core::models::connection::RdpDisplayPreset,
+    ) -> bool {
+        let Some(editor) = self.draft.as_mut() else {
+            return false;
+        };
+        let previous = editor.rdp_display.clone();
+        preset.apply_to(&mut editor.rdp_display);
+        editor.rdp_display != previous
+    }
+
     pub fn insert_description_newline(&mut self) -> bool {
         insert_connection_editor_description_newline(&mut self.draft)
     }
@@ -3004,10 +3022,6 @@ fn connection_editor_number_options(field: ConnectionEditorField) -> Option<NyaN
 impl NetworkFeatureState {
     pub fn active_tab(&self) -> NetworkTab {
         self.tab
-    }
-
-    pub fn tab_is(&self, tab: NetworkTab) -> bool {
-        self.tab == tab
     }
 
     pub fn section_is_expanded(&self, section_key: &str) -> bool {

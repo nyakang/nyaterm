@@ -1,5 +1,5 @@
 use gpui::{Context, IntoElement, div, prelude::*};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use super::super::NyaTermApp;
 use crate::models::WorkspacePaneNode;

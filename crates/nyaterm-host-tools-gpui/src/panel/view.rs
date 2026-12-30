@@ -12,6 +12,7 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div, list,
     prelude::*, px, rgb, svg,
 };
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::ports::PortExposure;
 use nyaterm_remote_ops::services::{ServiceAction, ServiceEntry, ServiceStartup, ServiceState};
 use nyaterm_ui::ThemePalette;
@@ -20,7 +21,6 @@ use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaInputShell, NyaMenuItem, NyaScrollable,
     NyaSearchInput, NyaSelect, NyaSelectOption, NyaTooltip,
 };
-use rust_i18n::t;
 
 fn icon_button(
     palette: ThemePalette,

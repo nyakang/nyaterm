@@ -10,8 +10,8 @@ use nyaterm_core::completion::types::{
     CandidateKind, CandidateSource, CompletionCandidate, CompletionMode,
 };
 use nyaterm_core::truncate_preview;
+use nyaterm_i18n::t;
 use nyaterm_ui::{NyaScrollable, NyaTooltip};
-use rust_i18n::t;
 use std::collections::HashSet;
 pub(in crate::features) const SUGGESTION_OVERLAY_HEADER_HEIGHT: f32 = 24.0;
 const SUGGESTION_OVERLAY_MAX_HEIGHT: f32 = 272.0;

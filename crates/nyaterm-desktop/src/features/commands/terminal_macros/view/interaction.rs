@@ -2,7 +2,7 @@ use gpui::Context;
 use nyaterm_core::terminal_macro::{
     DEFAULT_TIMEOUT_MS, MAX_STEPS, MacroKey, MacroStep, MacroTextMode,
 };
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::commands::automation::AutomationKind;
@@ -306,6 +306,7 @@ impl NyaTermApp {
             self.commands.automation.kind = match value {
                 "macros" => AutomationKind::Macros,
                 "scripts" => AutomationKind::Scripts,
+                "triggers" => AutomationKind::Triggers,
                 _ => AutomationKind::All,
             };
         } else if let Some(editor) = &mut self.commands.macros.editor {

@@ -1,8 +1,8 @@
 use nyaterm_terminal_gpui::keywords::terminal_keyword_highlight_expanded_ranges;
 mod retained;
 use gpui::{
-    Context, Entity, FontFallbacks, IntoElement, MouseButton, Render, ScrollDelta, ScrollEvent,
-    SharedString, WeakEntity, Window, div, font, prelude::*, px, rgb, rgba,
+    Context, Entity, FontFallbacks, IntoElement, MouseButton, MouseMoveEvent, Render, ScrollDelta,
+    ScrollEvent, SharedString, WeakEntity, Window, div, font, prelude::*, px, rgb, rgba,
 };
 use nyaterm_terminal::{TerminalLineId, TerminalScreen, TerminalSnapshot};
 pub(in crate::features) use nyaterm_terminal_gpui::geometry::{
@@ -37,9 +37,10 @@ use crate::features::terminal::terminal_surface::{
     TERMINAL_SCROLLBAR_COLUMN_WIDTH, TERMINAL_SCROLLBAR_MIN_THUMB_HEIGHT,
     TERMINAL_SCROLLBAR_TRACK_PADDING_RIGHT, TERMINAL_SCROLLBAR_TRACK_PADDING_Y,
     TerminalScrollbarInput, terminal_overview_marker_buckets, terminal_overview_marker_canvas,
-    terminal_scroll_offset_from_pointer, terminal_scrollbar_grab_offset_for_pointer,
-    terminal_scrollbar_metrics, terminal_scrollbar_thumb_element,
-    terminal_scrollbar_track_bounds_tracker, terminal_scrollbar_track_color, track_height,
+    terminal_overview_note_at_pointer, terminal_scroll_offset_from_pointer,
+    terminal_scrollbar_grab_offset_for_pointer, terminal_scrollbar_metrics,
+    terminal_scrollbar_thumb_element, terminal_scrollbar_track_bounds_tracker,
+    terminal_scrollbar_track_color, track_height,
 };
 use crate::models::{
     TerminalBufferCellPos, TerminalPerformanceOverlay, TerminalProtocolState, TerminalSelection,
@@ -52,6 +53,7 @@ use crate::terminal::{
     terminal_keyword_highlight_config_key,
 };
 use crate::theme::ThemePalette;
+use nyaterm_ui::NyaTooltip;
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -2496,6 +2498,24 @@ impl TerminalSurface {
         } else {
             self.overview_marker_buckets_for_track_height(overview_track_height_px)
         };
+        let note_markers = overview_markers.clone();
+        let hover_note = self
+            .app
+            .as_ref()
+            .and_then(|app| {
+                let app = app.upgrade()?;
+                let hover = app.read(cx).terminal.note_navigation.hover.clone()?;
+                (hover.session_id == session_id).then(|| {
+                    app.read(cx)
+                        .terminal
+                        .view
+                        .views
+                        .get(session_id.as_str())
+                        .and_then(|view| view.command_blocks.note(hover.id))
+                        .map(str::to_owned)
+                })
+            })
+            .flatten();
 
         div()
             .id(SharedString::from(format!(
@@ -2519,6 +2539,7 @@ impl TerminalSurface {
                     .on_mouse_down(MouseButton::Left, {
                         let session_id = session_id.clone();
                         let app = app.clone();
+                        let note_markers = note_markers.clone();
                         cx.listener(move |_this, event: &gpui::MouseDownEvent, _window, cx| {
                             let Some(app) = app.clone() else {
                                 return;
@@ -2537,16 +2558,46 @@ impl TerminalSurface {
                                     });
                                 });
                             }
+                            let drag_session_id =
+                                (!session_id.is_empty()).then_some(session_id.clone());
+                            let Some(bounds) =
+                                app.read(cx).terminal_scrollbar_track_bounds_for_session(
+                                    drag_session_id.as_deref(),
+                                )
+                            else {
+                                return;
+                            };
+                            let metrics = app.read(cx).terminal_scrollbar_metrics_for_session(
+                                drag_session_id.as_deref(),
+                                bounds,
+                            );
+                            let local_y = f32::from(event.position.y - bounds.origin.y)
+                                .max(0.0)
+                                .round() as usize;
+                            let in_thumb = local_y >= metrics.thumb_top.max(0.0).round() as usize
+                                && local_y
+                                    <= (metrics.thumb_top + metrics.thumb_height).max(0.0).round()
+                                        as usize;
+                            if !in_thumb
+                                && let Some(marker) = terminal_overview_note_at_pointer(
+                                    &note_markers,
+                                    overview_total_rows,
+                                    track_height(bounds).round() as usize,
+                                    local_y,
+                                )
+                                && let Some(id) = marker.command_block_id
+                            {
+                                let jump_app = app.clone();
+                                let jump_session_id = session_id.clone();
+                                cx.defer(move |cx| {
+                                    jump_app.update(cx, |this, cx| {
+                                        this.jump_to_terminal_note(&jump_session_id, id, cx);
+                                    });
+                                });
+                                cx.stop_propagation();
+                                return;
+                            }
                             let repaint_session_id = app.update(cx, |this, _cx| {
-                                let drag_session_id =
-                                    (!session_id.is_empty()).then_some(session_id.clone());
-                                let bounds = this.terminal_scrollbar_track_bounds_for_session(
-                                    drag_session_id.as_deref(),
-                                )?;
-                                let metrics = this.terminal_scrollbar_metrics_for_session(
-                                    drag_session_id.as_deref(),
-                                    bounds,
-                                );
                                 let grab_offset_y = terminal_scrollbar_grab_offset_for_pointer(
                                     f32::from(event.position.y),
                                     f32::from(bounds.origin.y),
@@ -2581,6 +2632,46 @@ impl TerminalSurface {
                             });
                             Self::defer_surface_repaint(app, repaint_session_id, cx);
                             cx.stop_propagation();
+                        })
+                    })
+                    .on_mouse_move({
+                        let session_id = session_id.clone();
+                        let note_markers = note_markers.clone();
+                        let app = app.clone();
+                        cx.listener(move |_this, event: &MouseMoveEvent, _, cx| {
+                            let Some(app) = app.clone() else {
+                                return;
+                            };
+                            let Some(bounds) = app
+                                .read(cx)
+                                .terminal_scrollbar_track_bounds_for_session(Some(
+                                    session_id.as_str(),
+                                ))
+                            else {
+                                return;
+                            };
+                            let local_y = f32::from(event.position.y - bounds.origin.y)
+                                .max(0.0)
+                                .round() as usize;
+                            let marker = terminal_overview_note_at_pointer(
+                                &note_markers,
+                                overview_total_rows,
+                                track_height(bounds).round() as usize,
+                                local_y,
+                            )
+                            .and_then(|marker| marker.command_block_id)
+                            .map(|id| (id, local_y));
+                            let changed = app.update(cx, |this, cx| {
+                                this.set_terminal_note_marker_hover(&session_id, marker, cx)
+                            });
+                            if changed {
+                                cx.notify();
+                            }
+                        })
+                    })
+                    .when_some(hover_note, |this, note| {
+                        this.tooltip(move |window, cx| {
+                            NyaTooltip::new(note.clone()).build(window, cx)
                         })
                     })
                     .when_some(app.clone(), |this, app| {
@@ -3059,7 +3150,7 @@ impl Render for TerminalSurface {
                                     .text_xs()
                                     .text_color(rgb(palette.text_dimmed))
                                     .child(
-                                        rust_i18n::t!("settings.terminalWrapGridFallback")
+                                        nyaterm_i18n::t!("settings.terminalWrapGridFallback")
                                             .to_string(),
                                     ),
                             )

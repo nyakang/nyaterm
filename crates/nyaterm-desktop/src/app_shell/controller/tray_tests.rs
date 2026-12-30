@@ -141,3 +141,65 @@ fn tray_routes_live_ownership_after_move_and_ignores_closed_sessions() {
         assert!(controller.cloud_sync_pull_blocked_excluding(first_id, cx));
     });
 }
+
+#[test]
+fn tray_feature_action_runs_on_foreground_turn_after_controller_update_releases() {
+    let root = TestTempDir::new("nyaterm-tray-foreground-turn");
+    let app_root = TestTempDir::new("nyaterm-tray-foreground-app");
+    let mut cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let runtime = AppRuntime::from_parts_for_test(
+        RuntimeMode::Portable,
+        root.path().to_path_buf(),
+        root.join("config"),
+        root.join("logs"),
+        root.join("cache"),
+        None,
+    );
+    let startup = AppShellStartup::prepare(&runtime);
+    let controller = cx.new(|cx| DesktopController::new(runtime.clone(), startup, cx));
+    let session_hub = cx.read(|cx| controller.read(cx).session_hub.clone());
+    let workspace_id = WorkspaceId::new();
+    let window_startup = cx.read(|cx| controller.read(cx).startup.for_workspace(workspace_id));
+    let handle = cx.open_window(size(px(800.), px(600.)), |_, cx| {
+        AppShell::new(
+            runtime,
+            None,
+            window_startup,
+            workspace_id,
+            controller.clone(),
+            session_hub,
+            cx,
+        )
+    });
+    let shell = handle.root(&mut cx).unwrap();
+    let app = app_with_visible_ssh_session(&mut cx, &app_root, "tray-session");
+    cx.update_entity(&shell, |shell, _| shell.app = Some(app.clone()));
+    cx.update_entity(&controller, |controller, _| {
+        controller.windows.insert(
+            workspace_id,
+            WorkspaceWindow {
+                handle: handle.into(),
+                shell: shell.downgrade(),
+            },
+        );
+        controller.device_windows.window_order.push(workspace_id);
+        controller.most_recent_workspace_id = Some(workspace_id);
+    });
+
+    cx.update_entity(&controller, |controller, cx| {
+        controller.handle_tray_action(TrayAction::Settings, cx);
+        // Must not enter the feature owner until this App/controller update ends.
+        assert_ne!(
+            app.read(cx).capture_workspace_ui_state().current_page,
+            "settings"
+        );
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        assert_eq!(
+            app.read(cx).capture_workspace_ui_state().current_page,
+            "settings"
+        );
+    });
+}

@@ -37,6 +37,7 @@ pub(in crate::features) use batch_edit::{
     AssetBatchEditDraft, BatchEditMode, BatchFieldKey, FieldBasis,
 };
 
+pub(in crate::features) const ASSETS_TAB_ICON: &str = "icons/assets.svg";
 pub(in crate::features) const ASSET_TABLE_ROW_HEIGHT: f32 = 56.;
 // The Tauri table uses an 88px action column. GPUI scrollbars overlay their
 // viewport, so keep another 16px clear on the right for the vertical track.
@@ -151,7 +152,7 @@ impl StartWorkspaceFeatureState {
     ) -> Self {
         let search_field = cx.new(|cx| {
             NyaInputState::new(cx, String::new())
-                .placeholder(rust_i18n::t!("assets.searchPlaceholder"))
+                .placeholder(nyaterm_i18n::t!("assets.searchPlaceholder"))
         });
         let search_subscription = cx.subscribe(
             &search_field,
@@ -163,9 +164,9 @@ impl StartWorkspaceFeatureState {
             },
         );
 
-        let mut options = vec![NyaSelectOption::new("", rust_i18n::t!("assets.title"))];
+        let mut options = vec![NyaSelectOption::new("", nyaterm_i18n::t!("assets.title"))];
         options.extend(
-            build_group_options(groups, &rust_i18n::t!("assets.title"))
+            build_group_options(groups, &nyaterm_i18n::t!("assets.title"))
                 .into_iter()
                 .map(|option| {
                     NyaSelectOption::new(option.group.id, option.path)
@@ -174,8 +175,8 @@ impl StartWorkspaceFeatureState {
         );
         let group_select = cx.new(|cx| {
             NyaSelectState::new(cx, options, Some(String::new()))
-                .placeholder(rust_i18n::t!("assets.groupPickerPlaceholder"))
-                .search_placeholder(rust_i18n::t!("assets.groupPickerPlaceholder"))
+                .placeholder(nyaterm_i18n::t!("assets.groupPickerPlaceholder"))
+                .search_placeholder(nyaterm_i18n::t!("assets.groupPickerPlaceholder"))
                 .searchable(true)
         });
         let group_subscription = cx.subscribe(
@@ -539,7 +540,7 @@ impl StartWorkspaceFeatureState {
     }
     pub fn sync_group_options(&mut self, groups: &[Group], cx: &mut Context<NyaTermApp>) {
         self.group_options_revision = None;
-        let root_label = rust_i18n::t!("assets.title").to_string();
+        let root_label = nyaterm_i18n::t!("assets.title").to_string();
         if self
             .selected_group_id
             .as_ref()
@@ -555,9 +556,9 @@ impl StartWorkspaceFeatureState {
             self.sync_selected_group(cx);
             return;
         }
-        let mut options = vec![NyaSelectOption::new("", rust_i18n::t!("assets.title"))];
+        let mut options = vec![NyaSelectOption::new("", nyaterm_i18n::t!("assets.title"))];
         options.extend(
-            build_group_options(groups, &rust_i18n::t!("assets.title"))
+            build_group_options(groups, &nyaterm_i18n::t!("assets.title"))
                 .into_iter()
                 .map(|option| {
                     NyaSelectOption::new(option.group.id, option.path)
@@ -578,7 +579,7 @@ impl StartWorkspaceFeatureState {
         groups: &[Group],
         cx: &mut Context<NyaTermApp>,
     ) {
-        let key = (revision, rust_i18n::t!("assets.title").to_string());
+        let key = (revision, nyaterm_i18n::t!("assets.title").to_string());
         if self.group_options_revision.as_ref() == Some(&key) {
             self.sync_selected_group(cx);
             return;

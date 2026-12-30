@@ -562,7 +562,10 @@ fn reply(
                 return status(id, error);
             }
             let content = files.contents.remove(&source).unwrap();
-            files.contents.insert(target, content);
+            files.contents.insert(target.clone(), content);
+            if let Some(attributes) = files.attributes.remove(&source) {
+                files.attributes.insert(target, attributes);
+            }
             return status(id, 0);
         }
         19 => {
@@ -762,6 +765,11 @@ pub(super) fn service_with_config(
                 sftp: Arc::new(SftpSession::new_with_config(client, client_config).await?),
                 connection: Arc::new(Mutex::new(Some(OpenSftpConnection::Multiplex))),
                 persistent: true,
+                lane: None,
+                lane_handle: None,
+                lane_permit: None,
+                keeps_connection: false,
+                owner: None,
             })
         })
         .unwrap();

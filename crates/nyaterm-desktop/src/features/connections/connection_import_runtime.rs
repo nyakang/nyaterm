@@ -4,7 +4,7 @@
 //! only performs the blocking work: browse for files, parse the chosen source,
 //! recompute plans when the catalog moved, and commit once.
 
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -16,16 +16,16 @@ use nyaterm_core::session_import::mobaxterm::{
     MobaXtermCredentialDiagnosticKind, prepare_mobaxterm_import,
 };
 use nyaterm_core::session_import::{
-    SessionImportError, SessionImportNoticeKind, SessionImportOptions,
-    prepare_session_import_with_options, prepare_windterm_preview,
+    SessionImportError, SessionImportOptions, prepare_session_import_with_options,
+    prepare_windterm_preview,
 };
 use nyaterm_core::{
     CatalogFingerprint, CredentialPlan, ImportCatalog, ImportPlan, PreparedSessionImport,
     plan_credentials, plan_import,
 };
 use nyaterm_store::{
-    ImportCommitReport, ImportCommitSummary, ImportOutcomeTarget, ImportProgress,
-    ImportProgressPhase, StoreBlockingClient, StoreDomain,
+    ImportCommitReport, ImportCommitSummary, ImportProgress, ImportProgressPhase,
+    StoreBlockingClient, StoreDomain, prepare_backup_import_source,
 };
 
 use gpui::{Context, PathPromptOptions, SharedString, Window};
@@ -144,22 +144,35 @@ impl NyaTermApp {
     // ---- step 1 --------------------------------------------------------
 
     /// Whether step 1 holds everything parsing needs.
-    pub(in crate::features) fn import_wizard_can_parse(&mut self, _cx: &mut Context<Self>) -> bool {
+    pub(in crate::features) fn import_wizard_can_parse(&mut self, cx: &mut Context<Self>) -> bool {
+        let has_password = self.import_wizard_has_master_password(cx);
         self.connection_state
             .import_wizard()
-            .is_some_and(|wizard| wizard.can_parse(false))
+            .is_some_and(|wizard| wizard.can_parse(has_password))
+    }
+
+    /// Whether the master password field of step 1 carries text. A backup is
+    /// encrypted as a whole, so the footer waits for the password exactly like
+    /// it waits for the file.
+    pub(in crate::features) fn import_wizard_has_master_password(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.existing_text_input(MASTER_PASSWORD_ID)
+            .is_some_and(|field| !field.read(cx).value(cx).is_empty())
     }
 
     /// Short reason why parsing cannot start yet.
     pub(in crate::features) fn import_wizard_missing_hint(
         &mut self,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Option<String> {
         use crate::features::connections::state::import_wizard::MissingRequirement;
+        let has_password = self.import_wizard_has_master_password(cx);
         let missing = self
             .connection_state
             .import_wizard()?
-            .missing_requirement(false)?;
+            .missing_requirement(has_password)?;
         Some(match missing {
             MissingRequirement::Source => t!("savedConnections.importWizardNeedSource").to_string(),
             MissingRequirement::SessionPath => {
@@ -232,9 +245,6 @@ impl NyaTermApp {
         let Some(source) = draft.source else {
             return;
         };
-        if source == ConnectionImportSource::NyatermBackup {
-            return;
-        }
         let started = self
             .connection_state
             .import_wizard_mut()
@@ -592,6 +602,11 @@ fn parse_wizard_draft(
     } = request;
 
     let password = master_password.as_deref();
+    if source == ConnectionImportSource::NyatermBackup {
+        let outcome = parse_backup_draft(store, path.as_deref(), password);
+        drop(master_password);
+        return outcome;
+    }
     let password_provided = master_password.is_some();
     let parsed = if source == ConnectionImportSource::WindTerm {
         prepare_windterm_source(path.as_deref(), password).map(|prepared| {
@@ -674,6 +689,51 @@ fn parse_wizard_draft(
     }
 }
 
+/// A `.nya` is one encrypted file, so the password decides whether anything at
+/// all can be read. The records inside are planned like any other source: the
+/// wizard merges them, it never replaces the profile.
+fn parse_backup_draft(
+    store: &StoreBlockingClient,
+    path: Option<&Path>,
+    password: Option<&str>,
+) -> WizardParseOutcome {
+    let rejected = t!("savedConnections.importWizardPasswordRejected").to_string();
+    let Some(path) = path else {
+        return WizardParseOutcome::Failed {
+            password_rejected: false,
+            error: t!("savedConnections.importWizardNeedFile").to_string(),
+        };
+    };
+    let source = match prepare_backup_import_source(path, password.unwrap_or_default()) {
+        Ok(source) => source,
+        Err(error) => {
+            return WizardParseOutcome::Failed {
+                password_rejected: error.password_rejected(),
+                error: if error.password_rejected() {
+                    rejected
+                } else {
+                    error.to_string()
+                },
+            };
+        }
+    };
+    // A vault key that does not unwrap leaves every secret unreadable, which is
+    // a wrong password rather than a file without secrets.
+    if source.unreadable_secrets > 0 {
+        return WizardParseOutcome::Failed {
+            password_rejected: true,
+            error: rejected,
+        };
+    }
+    match prepare_wizard_seed(store, source.prepared, None, 0) {
+        Ok(seed) => WizardParseOutcome::Ready(Box::new(seed)),
+        Err(error) => WizardParseOutcome::Failed {
+            password_rejected: false,
+            error,
+        },
+    }
+}
+
 /// Plan against the current catalog. Nothing is written until the user confirms
 /// in the result step.
 fn prepare_wizard_seed(
@@ -751,9 +811,9 @@ fn import_report_tsv(wizard: &ImportWizard) -> String {
     let mut out = String::from("kind\tname\toutcome\treason\n");
     for row in wizard.result_rows() {
         let kind = match row.target {
-            nyaterm_store::ImportOutcomeTarget::Connection => "session",
-            nyaterm_store::ImportOutcomeTarget::Account => "account",
-            nyaterm_store::ImportOutcomeTarget::SshKey => "ssh-key",
+            nyaterm_connections_gpui::import_wizard::models::ResultTarget::Connection => "session",
+            nyaterm_connections_gpui::import_wizard::models::ResultTarget::Account => "account",
+            nyaterm_connections_gpui::import_wizard::models::ResultTarget::SshKey => "ssh-key",
         };
         let outcome = match row.outcome {
             crate::features::connections::state::import_wizard::WizardOutcomeKind::Written => {
@@ -822,7 +882,9 @@ fn import_report_view(
         match row.outcome {
             WizardOutcomeKind::Written => {
                 written += 1;
-                if row.target == ImportOutcomeTarget::Connection {
+                if row.target
+                    == nyaterm_connections_gpui::import_wizard::models::ResultTarget::Connection
+                {
                     connections_written += 1;
                 }
             }
@@ -928,30 +990,7 @@ fn import_report_view(
     (report_view, message)
 }
 
-pub(in crate::features) fn connection_import_notice_reason(
-    kind: SessionImportNoticeKind,
-) -> String {
-    match kind {
-        SessionImportNoticeKind::SkippedUnsupportedType => {
-            t!("savedConnections.importNoticeUnsupportedType").to_string()
-        }
-        SessionImportNoticeKind::SkippedMalformedEntry => {
-            t!("savedConnections.importNoticeMalformedEntry").to_string()
-        }
-        SessionImportNoticeKind::SkippedMissingEndpoint => {
-            t!("savedConnections.importNoticeMissingEndpoint").to_string()
-        }
-        SessionImportNoticeKind::SkippedMissingSerialPort => {
-            t!("savedConnections.importNoticeMissingSerialPort").to_string()
-        }
-        SessionImportNoticeKind::SerialSettingsDefaulted => {
-            t!("savedConnections.importNoticeSerialDefaults").to_string()
-        }
-        SessionImportNoticeKind::VncSettingsDefaulted => {
-            t!("savedConnections.importNoticeVncDefaults").to_string()
-        }
-    }
-}
+pub(in crate::features) use nyaterm_connections_gpui::import_wizard::result::connection_import_notice_reason;
 
 fn prepare_windterm_source(
     path: Option<&Path>,

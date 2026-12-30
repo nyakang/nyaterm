@@ -9,7 +9,7 @@ use gpui::{
 use nyaterm_android::ipc::Control;
 use nyaterm_core::models::android::AndroidViewKind;
 use nyaterm_core::models::android::gesture::ScreenGesture;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 use std::time::{Duration, Instant};
 
 impl NyaTermApp {

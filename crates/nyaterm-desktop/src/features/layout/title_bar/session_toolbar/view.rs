@@ -1,6 +1,6 @@
 use gpui::{Context, IntoElement, MouseButton, div, prelude::*, px};
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaIconButton;
-use rust_i18n::t;
 
 use super::policy::SessionToolbarAction;
 use crate::features::NyaTermApp;

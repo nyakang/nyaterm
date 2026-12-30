@@ -4,7 +4,7 @@ use std::sync::Arc;
 use gpui::Context;
 use nyaterm_automation_runtime::syntax::{BindingKind, BindingRequirement, Program};
 use nyaterm_core::{models::connection::ConnectionType, terminal_macro::TerminalMacro};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use super::{
     ScriptBindings, ScriptTarget,

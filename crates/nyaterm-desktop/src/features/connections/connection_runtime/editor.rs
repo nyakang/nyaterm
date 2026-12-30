@@ -1,5 +1,5 @@
 use crate::features::shell::status::ShellStatus;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, KeyDownEvent, PathPromptOptions, SharedString, Window};
 use nyaterm_core::{
@@ -1490,6 +1490,19 @@ impl NyaTermApp {
             self.connection_state.ensure_editor_post_login_fields(cx);
         }
         cx.notify();
+    }
+
+    pub(in crate::features) fn apply_connection_editor_rdp_display_preset(
+        &mut self,
+        preset: nyaterm_core::models::connection::RdpDisplayPreset,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .connection_state
+            .apply_editor_rdp_display_preset(preset)
+        {
+            cx.notify();
+        }
     }
 
     pub(in crate::features) fn set_connection_editor_post_login_interactive(

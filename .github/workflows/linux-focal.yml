@@ -78,6 +78,23 @@ jobs:
           PY
       - name: Test ABI gate and renderer selection
         run: python3 -m unittest scripts.tests.test_linux_focal scripts.tests.test_linux_focal_launcher
+      - name: Configure persistent self-hosted Focal cache
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          CACHE_TARGETS: ${{ matrix.arch }}
+        run: bash scripts/ci/cargo-cache.sh configure-focal
+      - name: Cache hosted Focal downloads and OpenGL tools
+        if: runner.environment != 'self-hosted'
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/linux-focal/cargo/registry/cache
+            target/linux-focal/cargo/git/db
+            target/linux-focal/opengl-tools
+          key: focal-v1-${{ matrix.arch }}-${{ steps.identity.outputs.rust }}-${{ hashFiles('Cargo.lock', 'scripts/compat/linux-focal/opengl*-lock.txt') }}
+          restore-keys: |
+            focal-v1-${{ matrix.arch }}-${{ steps.identity.outputs.rust }}-
       - name: Build focal toolchain image
         env:
           RUST_VERSION: ${{ steps.identity.outputs.rust }}
@@ -87,18 +104,32 @@ jobs:
           --build-arg RUST_VERSION="$RUST_VERSION"
           -t nyaterm-focal scripts/compat/linux-focal
       - name: Build, audit and test all runtime executables
+        shell: bash
         env:
           NYATERM_FOCAL_DEB: '1'
           NYATERM_GITHUB_GIST_CLIENT_ID: ${{ vars.NYATERM_GITHUB_GIST_CLIENT_ID }}
         # Pass values explicitly: sudo filters the Docker client's environment.
         # Expand UID/GID before sudo so build outputs remain owned by the runner.
-        run: >-
-          sudo -n docker run --rm --user "$(id -u):$(id -g)"
-          -e "GITHUB_RUN_ID=$GITHUB_RUN_ID" -e "GITHUB_RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT"
-          -e "NYATERM_FOCAL_DEB=$NYATERM_FOCAL_DEB"
-          -e "NYATERM_GITHUB_GIST_CLIENT_ID=$NYATERM_GITHUB_GIST_CLIENT_ID"
-          -e "NYATERM_EXTENSION_PUBLIC_KEY=$NYATERM_EXTENSION_PUBLIC_KEY"
-          -v "$PWD:/src" -w /src nyaterm-focal
+        run: |
+          docker_args=(
+            run --rm --user "$(id -u):$(id -g)"
+            -e "GITHUB_RUN_ID=$GITHUB_RUN_ID"
+            -e "GITHUB_RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT"
+            -e "NYATERM_FOCAL_DEB=$NYATERM_FOCAL_DEB"
+            -e "NYATERM_GITHUB_GIST_CLIENT_ID=$NYATERM_GITHUB_GIST_CLIENT_ID"
+            -e "NYATERM_EXTENSION_PUBLIC_KEY=$NYATERM_EXTENSION_PUBLIC_KEY"
+            -v "$PWD:/src"
+            -w /src
+          )
+          if [[ -n "${NYATERM_FOCAL_CACHE_ROOT:-}" ]]; then
+            docker_args+=(
+              -v "$NYATERM_FOCAL_CACHE_ROOT:/cache/focal"
+              -e "NYATERM_FOCAL_TARGET_DIR=/cache/focal/target"
+              -e "NYATERM_FOCAL_CARGO_HOME=/cache/focal/cargo"
+              -e "NYATERM_FOCAL_OPENGL_CACHE=/cache/focal/opengl"
+            )
+          fi
+          sudo -n docker "${docker_args[@]}" nyaterm-focal
       - name: Verify CPU fallback without Vulkan or NVIDIA
         run: >-
           sudo -n docker run --rm --user "$(id -u):$(id -g)"

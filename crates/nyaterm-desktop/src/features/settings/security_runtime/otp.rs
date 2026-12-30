@@ -1,4 +1,4 @@
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, IntoElement as _, KeyDownEvent, PathPromptOptions, SharedString, Window};
 use nyaterm_core::OtpEntry;
@@ -575,7 +575,7 @@ impl NyaTermApp {
                                 origin_window,
                                 "copy-otp",
                                 nyaterm_ui::notification::NyaNotificationKind::Error,
-                                rust_i18n::t!("common.copyFailed").to_string(),
+                                nyaterm_i18n::t!("common.copyFailed").to_string(),
                                 cx,
                             );
                         }
@@ -587,7 +587,7 @@ impl NyaTermApp {
                                 origin_window,
                                 "copy-otp",
                                 nyaterm_ui::notification::NyaNotificationKind::Error,
-                                rust_i18n::t!("common.copyFailed").to_string(),
+                                nyaterm_i18n::t!("common.copyFailed").to_string(),
                                 cx,
                             );
                         }

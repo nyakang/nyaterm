@@ -1,5 +1,4 @@
 mod about_dialog;
-mod connection_import_overlay;
 mod helpers;
 pub(in crate::features) mod import_wizard;
 mod lock_screen_overlay;
@@ -18,6 +17,7 @@ mod sync_groups_overlay;
 mod tab_actions_overlay;
 mod temporary_ssh_link_overlay;
 mod terminal_actions_overlay;
+mod terminal_command_notes_overlay;
 mod update_overlay;
 
 const TAB_PRESET_COLORS: [(&str, u32); 11] = [
@@ -36,9 +36,8 @@ const TAB_PRESET_COLORS: [(&str, u32); 11] = [
 
 pub(in crate::features::panels) use helpers::{
     QuickCommandCategoryOption, QuickCommandEditorFieldSpec, filtered_quick_commands,
-    ordered_quick_command_categories, quick_command_category_options, quick_command_color,
-    quick_command_editor_field, quick_command_editor_script_field, quick_command_icon_mark,
-    quick_command_pin_mark, quick_command_single_line, terminal_action_prompt_text,
+    quick_command_category_options, quick_command_editor_field, quick_command_editor_script_field,
+    terminal_action_prompt_text,
 };
 
 mod send_command_helpers;

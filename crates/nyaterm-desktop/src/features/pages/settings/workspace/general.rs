@@ -1,7 +1,7 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use crate::features::pages::settings::settings_preference_toggle_row;
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use gpui::{Context, IntoElement, SharedString, div, prelude::*};
 use nyaterm_ui::NyaSelectOption;
@@ -200,6 +200,18 @@ impl SettingsPanel {
                                         this.toggle_open_new_connection_after_save(cx);
                                     }),
                                 ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.browserLiveTabs",
+                            settings_preference_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.browserLiveTabs"),
+                                Some(SharedString::from(t!("settings.browserLiveTabsDesc"))),
+                                self.existing_number_input_box("settings.number.browser-live-tabs"),
                             )
                             .into_any_element(),
                             cx,

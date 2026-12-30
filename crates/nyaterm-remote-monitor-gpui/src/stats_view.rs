@@ -10,6 +10,7 @@ use gpui::{
     prelude::*, px, rgb, rgba, svg,
 };
 use nyaterm_core::truncate_preview;
+use nyaterm_i18n::t;
 use nyaterm_remote_ops::ascend_npu::{RemoteNpu, RemoteNpuOverview, RemoteNpuProcess};
 use nyaterm_remote_ops::gpu::{RemoteGpu, RemoteGpuOverview, RemoteGpuProcess};
 use nyaterm_remote_ops::stats::{CpuCoreUsage, MemoryInfo};
@@ -19,7 +20,6 @@ use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaInputState, NyaPopover, NyaPopoverAlign, NyaPopoverPlacement,
     NyaScrollable, NyaSearchInput, NyaSelectState, NyaTooltip,
 };
-use rust_i18n::t;
 use std::sync::Arc;
 
 mod cpu;
@@ -1974,7 +1974,7 @@ mod tests {
                 swap_used: Some(0),
                 ..Default::default()
             }),
-            rust_i18n::t!("resourceMonitor.swapDisabled").to_string(),
+            nyaterm_i18n::t!("resourceMonitor.swapDisabled").to_string(),
         );
         assert_eq!(
             memory_swap_value(&MemoryInfo {

@@ -12,9 +12,9 @@ use gpui::{
     prelude::*, rgb,
 };
 use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
+use nyaterm_i18n::t;
 use nyaterm_store::{BootstrapSnapshot, LoadBootstrap, PreparedPortableImport, StoreDomain};
 use nyaterm_ui::NyaDialogWindowExt;
-use rust_i18n::t;
 use std::sync::Arc;
 
 fn snapshot_password_status(kind: SnapshotPasswordPromptKind) -> std::borrow::Cow<'static, str> {
@@ -48,6 +48,10 @@ impl NyaTermApp {
         self.open_snapshot_password_dialog(SnapshotPasswordPromptKind::Export, window, cx);
     }
 
+    /// Whole-profile restore. The import wizard no longer offers it (a `.nya`
+    /// picked there only merges records), so nothing calls this today; it stays
+    /// for the dedicated entry point and stays covered by the restore tests.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(in crate::features) fn prompt_encrypted_portable_snapshot_import(
         &mut self,
         window: &mut Window,
@@ -437,6 +441,7 @@ impl NyaTermApp {
         cx.notify();
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     fn prompt_encrypted_portable_snapshot_import_file(
         &mut self,
         window: &mut Window,
@@ -806,6 +811,7 @@ impl NyaTermApp {
             snapshot.quick_command_categories,
             snapshot.command_history,
         );
+        self.replace_terminal_macro_catalog(snapshot.terminal_macros);
         self.settings
             .replace_keyword_config(snapshot.keyword_highlights);
         self.apply_gpui_settings(shared_settings, cx);
@@ -920,6 +926,7 @@ impl NyaTermApp {
                 snapshot.quick_command_categories.clone(),
                 snapshot.command_history.clone(),
             );
+            self.replace_terminal_macro_catalog(snapshot.terminal_macros.clone());
         }
         if !settings_blocked
             && matches!(
@@ -1172,7 +1179,7 @@ mod tests {
                 assert!(app.settings.snapshot_password_prompt_active());
                 assert!(!app.settings.snapshot_validating());
                 assert_eq!(app.settings.pending_portable_import_path(), path);
-                let required = rust_i18n::t!("settings.nyaPasswordRequired");
+                let required = nyaterm_i18n::t!("settings.nyaPasswordRequired");
                 assert_eq!(
                     app.settings.snapshot_validation_error(),
                     Some(required.as_ref())

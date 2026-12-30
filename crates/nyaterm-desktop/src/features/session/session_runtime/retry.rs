@@ -2,8 +2,8 @@ use std::time::Instant;
 
 use gpui::{Context, Window};
 use nyaterm_core::uuid;
+use nyaterm_i18n::t;
 use nyaterm_transport::SessionKind;
-use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::session::{SavedConnectionStartOptions, SessionStartEventRequest};

@@ -117,6 +117,29 @@ UserKey=C:\keys\deploy.key
 }
 
 #[test]
+fn xshell_sessions_outside_any_folder_import_without_a_group() {
+    let content = "[CONNECTION]\nProtocol=SSH\nHost=web.example.com\n";
+    let group_path = |entry_path| {
+        parse_xsh_content(content, entry_path)
+            .expect("parse Xshell session")
+            .group_path
+    };
+
+    assert_eq!(group_path("Xshell/Sessions/prod.xsh"), None);
+    assert_eq!(group_path("Xshell/prod.xsh"), None);
+    assert_eq!(group_path("prod.xsh"), None);
+    // Only the exact root folder is dropped, not a folder whose name starts the same way.
+    assert_eq!(
+        group_path("Xshell/Sessions-old/prod.xsh"),
+        Some(vec!["Sessions-old".to_string()])
+    );
+    assert_eq!(
+        group_path("Xshell/Sessions/Sessions/prod.xsh"),
+        Some(vec!["Sessions".to_string()])
+    );
+}
+
+#[test]
 fn mobaxterm_import_reads_every_bookmark_section_with_nested_groups() {
     let content = r#"
 [Bookmarks]

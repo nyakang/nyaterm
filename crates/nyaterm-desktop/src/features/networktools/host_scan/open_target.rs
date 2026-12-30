@@ -13,21 +13,12 @@ use gpui::Context;
 use nyaterm_connections_gpui::models::ConnectionKindTab;
 use nyaterm_core::models::connection_batch::ConnectionBatchKind;
 use nyaterm_core::{ConnectionType, SavedConnection};
-use rust_i18n::t;
+use nyaterm_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::session::SavedConnectionStartOptions;
 
-/// What one open protocol cell stands for.
-#[derive(Clone)]
-pub(in crate::features) struct HostScanTarget {
-    pub ip: Ipv4Addr,
-    /// Name the resolver reported for this address. It only seeds the suggested
-    /// name in the prefilled editor; reuse is decided by address and type alone.
-    pub hostname: Option<String>,
-    pub kind: ConnectionBatchKind,
-    pub port: u16,
-}
+pub(in crate::features) use nyaterm_networktools_gpui::tables::host_scan::HostScanTarget;
 
 /// Open the saved connection for this endpoint, or the prefilled editor.
 ///
@@ -140,6 +131,67 @@ fn saved_endpoint(config: &ConnectionType) -> Option<(ConnectionBatchKind, Ipv4A
     Some((kind, host.trim().parse().ok()?, port))
 }
 
+/// The connection type, host and port a stored connection dials, as text.
+///
+/// Unlike [`saved_endpoint`] the address stays exactly the text the user saved,
+/// so a connection stored with a host name can match a terminal link that
+/// spells the same name. Nothing is resolved: matching never blocks on DNS.
+/// SPICE keeps its address in a secret wrapper and the remaining kinds own no
+/// TCP endpoint at all, so they never match.
+fn text_endpoint(config: &ConnectionType) -> Option<(ConnectionBatchKind, String, u16)> {
+    let (kind, host, port) = match config {
+        ConnectionType::Ssh { host, port, .. }
+        | ConnectionType::Telnet { host, port, .. }
+        | ConnectionType::Rdp { host, port, .. }
+        | ConnectionType::Vnc { host, port, .. }
+        | ConnectionType::Ftp { host, port, .. }
+        | ConnectionType::Sftp { host, port, .. } => (
+            ConnectionBatchKind::from_config(config),
+            host.clone(),
+            *port,
+        ),
+        // A browser stores a URL, so its port is the one the URL implies.
+        ConnectionType::Browser { url, .. } => (
+            ConnectionBatchKind::Browser,
+            nyaterm_core::browser::browser_url_host(url)?.to_string(),
+            browser_port(url),
+        ),
+        _ => return None,
+    };
+    Some((kind, host.trim().to_ascii_lowercase(), port))
+}
+
+/// The saved connection that already dials a terminal `host:port` link.
+///
+/// The type the port implies breaks ties: a `22` link prefers the saved SSH
+/// connection over a saved SFTP one on the same address. Without such a tie the
+/// first connection in catalog order wins, which is the least surprising choice
+/// when several entries share one endpoint.
+pub(in crate::features) fn matching_connection_for_text_endpoint(
+    connections: &[SavedConnection],
+    host: &str,
+    port: u16,
+    kind_hint: Option<ConnectionBatchKind>,
+) -> Option<SavedConnection> {
+    let host = host.trim().to_ascii_lowercase();
+    let mut first = None;
+    for connection in connections {
+        let Some((kind, saved_host, saved_port)) = text_endpoint(&connection.config) else {
+            continue;
+        };
+        if saved_port != port || saved_host != host {
+            continue;
+        }
+        if Some(kind) == kind_hint {
+            return Some(connection.clone());
+        }
+        if first.is_none() {
+            first = Some(connection.clone());
+        }
+    }
+    first
+}
+
 /// The port a stored browser URL implies: an explicit one wins over the scheme
 /// default, exactly like a browser would read it.
 fn browser_port(url: &str) -> u16 {
@@ -166,8 +218,8 @@ fn browser_port(url: &str) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::{browser_port, saved_endpoint};
-    use nyaterm_core::ConnectionType;
     use nyaterm_core::models::connection_batch::ConnectionBatchKind;
+    use nyaterm_core::{ConnectionType, SavedConnection};
     use std::net::Ipv4Addr;
 
     fn config(json: serde_json::Value) -> ConnectionType {
@@ -255,5 +307,97 @@ mod tests {
         assert_eq!(browser_port("http://10.0.0.5:8080/admin"), 8080);
         assert_eq!(browser_port("HTTPS://10.0.0.5"), 443);
         assert_eq!(browser_port("not a url"), 0);
+    }
+
+    fn saved(name: &str, mut value: serde_json::Value) -> SavedConnection {
+        value["id"] = serde_json::json!(name);
+        value["name"] = serde_json::json!(name);
+        serde_json::from_value(value).expect("saved connection fixture")
+    }
+
+    #[test]
+    fn a_link_matches_a_connection_spelled_the_same_way_on_the_same_port() {
+        let ssh = saved(
+            "nas",
+            serde_json::json!({
+                "type": "ssh",
+                "host": " NAS.LAN ",
+                "port": 22,
+                "username": "root",
+            }),
+        );
+        let all = std::slice::from_ref(&ssh);
+        assert_eq!(
+            super::matching_connection_for_text_endpoint(
+                all,
+                "nas.lan",
+                22,
+                Some(ConnectionBatchKind::Ssh)
+            )
+            .map(|connection| connection.name),
+            Some("nas".to_string())
+        );
+        // The same name on another port is a different endpoint.
+        assert_eq!(
+            super::matching_connection_for_text_endpoint(all, "nas.lan", 2222, None),
+            None
+        );
+        // A different host never matches.
+        assert_eq!(
+            super::matching_connection_for_text_endpoint(all, "other.lan", 22, None),
+            None
+        );
+    }
+
+    #[test]
+    fn the_port_hint_breaks_ties_between_types_on_one_endpoint() {
+        let sftp = saved(
+            "sftp",
+            serde_json::json!({"type": "sftp", "host": "10.0.0.5", "port": 22}),
+        );
+        let ssh = saved(
+            "ssh",
+            serde_json::json!({
+                "type": "ssh",
+                "host": "10.0.0.5",
+                "port": 22,
+                "username": "root",
+            }),
+        );
+        let all = vec![sftp, ssh];
+        assert_eq!(
+            super::matching_connection_for_text_endpoint(
+                &all,
+                "10.0.0.5",
+                22,
+                Some(ConnectionBatchKind::Ssh)
+            )
+            .map(|connection| connection.name),
+            Some("ssh".to_string())
+        );
+        // Without a hint the first catalog entry wins.
+        assert_eq!(
+            super::matching_connection_for_text_endpoint(&all, "10.0.0.5", 22, None)
+                .map(|connection| connection.name),
+            Some("sftp".to_string())
+        );
+    }
+
+    #[test]
+    fn a_browser_connection_matches_the_endpoint_its_url_implies() {
+        let browser = saved(
+            "console",
+            serde_json::json!({"type": "browser", "url": "https://NAS.lan:8443/console"}),
+        );
+        let all = std::slice::from_ref(&browser);
+        assert_eq!(
+            super::matching_connection_for_text_endpoint(all, "nas.lan", 8443, None)
+                .map(|connection| connection.name),
+            Some("console".to_string())
+        );
+        assert_eq!(
+            super::matching_connection_for_text_endpoint(all, "nas.lan", 443, None),
+            None
+        );
     }
 }

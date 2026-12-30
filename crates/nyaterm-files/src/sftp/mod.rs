@@ -39,6 +39,7 @@ use tokio::task::JoinSet;
 use tracing::Instrument as _;
 
 mod delete;
+pub(crate) mod endpoint_lane;
 mod session;
 pub mod sudo;
 use session::SftpSessionFactory;
@@ -113,9 +114,29 @@ pub struct SftpService {
     /// the session offers no multiplex handle. `None` when a connection is
     /// already supplied by the caller.
     dedicated: Option<session::DedicatedConnectionCache>,
+    /// Unique per service instance: it names both the compatibility cache and
+    /// the endpoint-lane entries this service owns.
     session_id: u64,
     export_budget: Arc<tokio::sync::Semaphore>,
     browse: Arc<browse::BrowseResources>,
+    /// Set for a service whose only job is SFTP over a connection it dials
+    /// itself: an SFTP-only session, or the companion connection of a browser
+    /// whose own SSH connection refuses extra channels.
+    companion: bool,
+    /// Kept alive for as long as this service lives, so lane entries it leaves
+    /// behind can tell that their owner is gone.
+    owner_token: Arc<()>,
+}
+
+/// The last clone owns the channel the service parked, so it takes that channel
+/// down with it instead of leaving an idle connection parked in the lane.
+impl Drop for SftpService {
+    fn drop(&mut self) {
+        if Arc::strong_count(&self.owner_token) > 1 {
+            return;
+        }
+        endpoint_lane::sweep_owner(self.session_id);
+    }
 }
 
 tokio::task_local! {
@@ -299,6 +320,24 @@ struct OpenSftpSession {
     sftp: Arc<SftpSession>,
     connection: Arc<StdMutex<Option<OpenSftpConnection>>>,
     persistent: bool,
+    /// Set for channels that may be retained by their endpoint lane between
+    /// operations; `None` when the operation owns a one-shot channel.
+    lane: Option<endpoint_lane::EndpointKey>,
+    /// Connection the channel rides on, used to reject a retained channel whose
+    /// owning session is gone before a request ever reaches it.
+    lane_handle: Option<SshMultiplexHandle>,
+    /// Held while the channel is in use so only one SFTP channel exists per
+    /// endpoint; released when the channel is parked or closed.
+    lane_permit: Option<Arc<tokio::sync::OwnedSemaphorePermit>>,
+    /// Set for a channel that is the only thing keeping its SSH connection up:
+    /// the `sftp` runtime mode, and a companion connection opened for a browser
+    /// whose own SSH connection refuses extra channels. A network device may end
+    /// that whole connection once its last SFTP channel closes, so such a
+    /// channel is never closed while its connection is still in use.
+    keeps_connection: bool,
+    /// Service that owns this channel, so its lane entry can be swept once that
+    /// service is gone even though no multiplex handle reports it.
+    owner: Option<endpoint_lane::LaneOwner>,
 }
 
 enum OpenSftpConnection {
@@ -379,6 +418,12 @@ async fn close_sftp_session(session: OpenSftpSession) {
     if session.persistent {
         return;
     }
+    // Retain the channel for its endpoint instead of tearing it down, so a
+    // second consumer opens no second SFTP session on a device that allows only
+    // one. Channels that are not eligible come back to be closed as before.
+    let Some(session) = endpoint_lane::retain(session) else {
+        return;
+    };
     force_close_sftp_session(session).await;
 }
 
@@ -587,6 +632,9 @@ impl SftpSessionPool {
         client_config: SftpClientConfig,
     ) -> anyhow::Result<Self> {
         let mut sessions = Vec::with_capacity(size);
+        // A transfer pool opens one channel per worker on purpose, so it never
+        // queues behind the endpoint's single interactive channel.
+        let factory = factory.clone().allowing_parallel_channel();
         for _ in 0..size {
             match factory.open_with_config(client_config.clone()).await {
                 Ok(session) => {
@@ -625,6 +673,7 @@ impl SftpService {
             self.sudo.clone(),
             self.dedicated.clone(),
         )
+        .owned_by(self.lane_owner(), self.companion)
     }
 
     pub(crate) fn with_sudo(
@@ -676,7 +725,18 @@ impl SftpService {
             session_id: NEXT_SFTP_COMPATIBILITY_SESSION_ID.fetch_add(1, Ordering::Relaxed),
             export_budget,
             browse: Arc::new(browse::BrowseResources::default()),
+            companion: false,
+            owner_token: Arc::new(()),
         }
+    }
+
+    /// A service for a browser whose own SSH connection refuses to open another
+    /// channel: it dials its own connection and keeps the channel alive, because
+    /// that channel is the only reason the companion connection stays up.
+    pub(crate) fn for_companion_connection(config: SshSessionConfig) -> Self {
+        let mut service = Self::new(config);
+        service.companion = true;
+        service
     }
 
     pub fn with_multiplex(
@@ -700,7 +760,15 @@ impl SftpService {
             session_id: NEXT_SFTP_COMPATIBILITY_SESSION_ID.fetch_add(1, Ordering::Relaxed),
             export_budget,
             browse: Arc::new(browse::BrowseResources::default()),
+            companion: false,
+            owner_token: Arc::new(()),
         })
+    }
+
+    /// Identity this service's lane entries use to outlive nothing but the
+    /// service itself.
+    fn lane_owner(&self) -> endpoint_lane::LaneOwner {
+        endpoint_lane::LaneOwner::new(self.session_id, Arc::downgrade(&self.owner_token))
     }
 
     pub(crate) fn export_runtime(&self) -> anyhow::Result<tokio::runtime::Handle> {
@@ -844,7 +912,12 @@ impl SftpService {
         let source_config = self.config.clone();
         let source_factory = self.session_factory();
         let destination_config = destination.config.clone();
-        let destination_factory = destination.session_factory();
+        let mut destination_factory = destination.session_factory();
+        // A copy inside one endpoint needs both channels at the same time; any
+        // other destination must queue for the endpoint's single one.
+        if destination_factory.shares_endpoint_with(&source_factory) {
+            destination_factory = destination_factory.allowing_parallel_channel();
+        }
         let destination_cache = destination
             .compatibility
             .as_ref()
@@ -3062,6 +3135,7 @@ impl SftpService {
                 match result {
                     Ok(summary) => return Ok(summary),
                     Err(error) if is_sftp_transfer_cancelled(&error) => return Err(error),
+                    Err(error) if error.is::<SftpUploadDestinationExists>() => return Err(error),
                     Err(error)
                         if error.is::<UploadRetryUnsafe>() || !upload_state.retry_ready() =>
                     {

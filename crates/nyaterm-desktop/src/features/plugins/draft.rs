@@ -56,7 +56,7 @@ impl NyaTermApp {
         self.reset_text_input(&self.send_command.input_id("draft"), &draft, cx);
         self.set_bottom_panel_mode(crate::models::BottomPanelMode::CommandSend);
         self.shell
-            .set_status(rust_i18n::t!("plugins.draftFilled").to_string());
+            .set_status(nyaterm_i18n::t!("plugins.draftFilled").to_string());
         cx.notify();
         Ok(())
     }
