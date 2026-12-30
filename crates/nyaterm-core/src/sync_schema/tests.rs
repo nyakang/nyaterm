@@ -708,6 +708,45 @@ fn legacy_ftp_without_new_settings_stays_compatible_and_rejects_cloud_extensions
 }
 
 #[test]
+fn sftp_connections_project_their_endpoint_and_keep_local_paths_device_local() {
+    let original = json!({
+        "type":"sftp", "id":"sftp-nas", "name":"NAS", "host":"172.24.8.20", "port":22,
+        "username":"201508022", "initial_directory":"/srv", "local_initial_directory":"C:/private",
+        "encoding":"", "sort_order":2, "tree_order":10, "icon":null, "icon_auto_detect":false,
+        "auth":{"mode":"password", "password_id":null, "password":null},
+        "sftp":{"enabled":false, "cwd_follow_mode":"shell_integration"},
+        "future_sftp":{"keep":true}
+    });
+    let projected = project_record("connection", &original).unwrap();
+    assert_eq!(
+        projected["endpoint"],
+        json!({"type":"sftp","host":"172.24.8.20","port":22,"username":"201508022"})
+    );
+    assert_eq!(projected["sftp"], original["sftp"]);
+    assert!(!projected.to_string().contains("/srv"));
+    assert!(!projected.to_string().contains("C:/private"));
+    let applied = apply_record("connection", &original, &projected).unwrap();
+    assert_eq!(applied["auth"], original["auth"]);
+    assert_eq!(applied["future_sftp"], original["future_sftp"]);
+    assert_eq!(applied["initial_directory"], "/srv");
+    assert_eq!(applied["local_initial_directory"], "C:/private");
+    assert_eq!(project_record("connection", &applied).unwrap(), projected);
+    // A saved SFTP connection must not make the whole local view unreadable.
+    let entities = BTreeMap::from([(
+        "sessions".to_string(),
+        json!({"connections":[original], "groups":[], "custom_icons":[]}).to_string(),
+    )]);
+    let projection =
+        project_entities(&entities, &crate::sync_schema::FIXED_CLOUD_SYNC_SCOPE).unwrap();
+    assert!(projection.complete.contains("connection"));
+    assert!(
+        projection
+            .values
+            .contains_key(&SyncFieldId::new(SyncResourceId::new("connection", "sftp-nas"), "endpoint").key())
+    );
+}
+
+#[test]
 fn external_agent_executables_environment_and_permissions_stay_device_local() {
     let scope = SyncScope {
         ai: true,
