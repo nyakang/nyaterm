@@ -252,14 +252,14 @@ impl NyaTermApp {
             self.copy_terminal_selection_with_feedback(true, cx);
             if !matches!(
                 self.terminal.selection.text.status,
-                TerminalSelectionTextStatus::Pending
+                TerminalSelectionTextStatus::ResolvingLine | TerminalSelectionTextStatus::Pending
             ) {
                 self.terminal.selection.text.deferred_copy_completed = true;
             }
         }
     }
 
-    fn copy_terminal_selection_with_feedback(
+    pub(super) fn copy_terminal_selection_with_feedback(
         &mut self,
         feedback: bool,
         cx: &mut Context<Self>,
@@ -292,7 +292,7 @@ impl NyaTermApp {
                 }
                 cx.notify();
             }
-            TerminalSelectionTextStatus::Pending => {
+            TerminalSelectionTextStatus::ResolvingLine | TerminalSelectionTextStatus::Pending => {
                 let pending = &mut self.terminal.selection.text.pending_copy;
                 *pending = Some(pending.unwrap_or(false) || feedback);
             }
