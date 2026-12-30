@@ -23,6 +23,7 @@ KNOWN_CRATES = frozenset({
     "nyaterm-notes-gpui",
     "nyaterm-settings-gpui",
     "nyaterm-networktools-gpui",
+    "nyaterm-commands-gpui",
     "nyaterm-tunnels-gpui",
     "nyaterm-browser",
     "nyaterm-executor", "nyaterm-host-tools-gpui",

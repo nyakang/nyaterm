@@ -136,3 +136,4 @@ mod tests {
         assert_eq!(chinese.as_deref(), Some("一月"));
     }
 }
+pub mod table;

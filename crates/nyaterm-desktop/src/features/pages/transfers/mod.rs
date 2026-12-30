@@ -13,7 +13,7 @@ mod browser_keys;
 mod browser_navigation;
 mod browser_selection;
 pub(in crate::features) mod confirmations;
-mod context_menu_policy;
+use nyaterm_file_browser_gpui::transfer_view::context_menu_policy;
 mod drag_preview;
 mod duplicate_banner;
 mod editor;
@@ -48,7 +48,6 @@ use entry_row::{
     TransferBrowserEntryRowPresentation, transfer_browser_entry_row,
     transfer_browser_parent_entry_row,
 };
-pub(in crate::features) use helpers::format_sftp_modified;
 use helpers::*;
 
 pub(in crate::features) const NATIVE_EDITOR_MAX_BYTES: u64 = 2 * 1024 * 1024;

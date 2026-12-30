@@ -16,16 +16,16 @@ use nyaterm_core::session_import::mobaxterm::{
     MobaXtermCredentialDiagnosticKind, prepare_mobaxterm_import,
 };
 use nyaterm_core::session_import::{
-    SessionImportError, SessionImportNoticeKind, SessionImportOptions,
-    prepare_session_import_with_options, prepare_windterm_preview,
+    SessionImportError, SessionImportOptions, prepare_session_import_with_options,
+    prepare_windterm_preview,
 };
 use nyaterm_core::{
     CatalogFingerprint, CredentialPlan, ImportCatalog, ImportPlan, PreparedSessionImport,
     plan_credentials, plan_import,
 };
 use nyaterm_store::{
-    ImportCommitReport, ImportCommitSummary, ImportOutcomeTarget, ImportProgress,
-    ImportProgressPhase, StoreBlockingClient, StoreDomain, prepare_backup_import_source,
+    ImportCommitReport, ImportCommitSummary, ImportProgress, ImportProgressPhase,
+    StoreBlockingClient, StoreDomain, prepare_backup_import_source,
 };
 
 use gpui::{Context, PathPromptOptions, SharedString, Window};
@@ -811,9 +811,9 @@ fn import_report_tsv(wizard: &ImportWizard) -> String {
     let mut out = String::from("kind\tname\toutcome\treason\n");
     for row in wizard.result_rows() {
         let kind = match row.target {
-            nyaterm_store::ImportOutcomeTarget::Connection => "session",
-            nyaterm_store::ImportOutcomeTarget::Account => "account",
-            nyaterm_store::ImportOutcomeTarget::SshKey => "ssh-key",
+            nyaterm_connections_gpui::import_wizard::models::ResultTarget::Connection => "session",
+            nyaterm_connections_gpui::import_wizard::models::ResultTarget::Account => "account",
+            nyaterm_connections_gpui::import_wizard::models::ResultTarget::SshKey => "ssh-key",
         };
         let outcome = match row.outcome {
             crate::features::connections::state::import_wizard::WizardOutcomeKind::Written => {
@@ -882,7 +882,9 @@ fn import_report_view(
         match row.outcome {
             WizardOutcomeKind::Written => {
                 written += 1;
-                if row.target == ImportOutcomeTarget::Connection {
+                if row.target
+                    == nyaterm_connections_gpui::import_wizard::models::ResultTarget::Connection
+                {
                     connections_written += 1;
                 }
             }
@@ -988,42 +990,7 @@ fn import_report_view(
     (report_view, message)
 }
 
-pub(in crate::features) fn connection_import_notice_reason(
-    kind: SessionImportNoticeKind,
-) -> String {
-    match kind {
-        SessionImportNoticeKind::SkippedUnsupportedType => {
-            t!("savedConnections.importNoticeUnsupportedType").to_string()
-        }
-        SessionImportNoticeKind::SkippedMalformedEntry => {
-            t!("savedConnections.importNoticeMalformedEntry").to_string()
-        }
-        SessionImportNoticeKind::SkippedMissingEndpoint => {
-            t!("savedConnections.importNoticeMissingEndpoint").to_string()
-        }
-        SessionImportNoticeKind::SkippedMissingSerialPort => {
-            t!("savedConnections.importNoticeMissingSerialPort").to_string()
-        }
-        SessionImportNoticeKind::SerialSettingsDefaulted => {
-            t!("savedConnections.importNoticeSerialDefaults").to_string()
-        }
-        SessionImportNoticeKind::VncSettingsDefaulted => {
-            t!("savedConnections.importNoticeVncDefaults").to_string()
-        }
-        SessionImportNoticeKind::MissingOtpReference => {
-            t!("savedConnections.importNoticeMissingOtp").to_string()
-        }
-        SessionImportNoticeKind::MissingProxyReference => {
-            t!("savedConnections.importNoticeMissingProxy").to_string()
-        }
-        SessionImportNoticeKind::MissingProxyGroupReference => {
-            t!("savedConnections.importNoticeMissingProxyGroup").to_string()
-        }
-        SessionImportNoticeKind::MissingCredentialReference => {
-            t!("savedConnections.importNoticeMissingCredential").to_string()
-        }
-    }
-}
+pub(in crate::features) use nyaterm_connections_gpui::import_wizard::result::connection_import_notice_reason;
 
 fn prepare_windterm_source(
     path: Option<&Path>,

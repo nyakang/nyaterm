@@ -49,6 +49,7 @@ FAST_CARGO_CRATES = (
     "nyaterm-settings-gpui",
     "nyaterm-terminal",
     "nyaterm-terminal-gpui",
+    "nyaterm-commands-gpui",
     "nyaterm-tunnels-gpui",
 )
 

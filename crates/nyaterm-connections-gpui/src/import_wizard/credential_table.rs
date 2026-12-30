@@ -18,31 +18,34 @@ use std::cmp::Ordering;
 use nyaterm_i18n::t;
 
 use gpui::{
-    AnyElement, App, Context, Div, Entity, IntoElement, SharedString, Stateful, Window, div,
+    AnyElement, App, Context, Div, IntoElement, SharedString, Stateful, Window, div,
     prelude::{
         InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
     },
     px, rgb,
 };
-use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
 use nyaterm_core::{CredentialAction, CredentialConfidence, CredentialKind};
+use nyaterm_ui::table::{
+    NyaColumn as Column, NyaColumnSort as ColumnSort, NyaTableDelegate as TableDelegate,
+    NyaTableState as TableState,
+};
 
-use crate::features::NyaTermApp;
-use crate::features::connections::state::import_wizard::{
+use super::models::{
     CredentialSection, WizardAutofillRow, WizardCredentialRow, action_of_credential,
     credential_actions,
 };
-use crate::theme::ThemePalette;
+use super::{ImportWizardAction, WizardHandler};
+use nyaterm_ui::ThemePalette;
 
-use super::batch::origin_badge;
 use super::decision_status;
+use super::origin_badge;
 use super::rows::{check_box, secret_mask, stripe_fill, type_badge};
 
 /// One column of either credential table. The two steps share the delegate but
 /// not the column set: the account step has no type and no prompt column, the
 /// credential step has both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::features) enum CredentialColumn {
+pub enum CredentialColumn {
     Select,
     Name,
     /// How the record is written: an account, an SSH key, or a terminal
@@ -63,13 +66,13 @@ pub(in crate::features) enum CredentialColumn {
 /// are two separate tables: the account table has no prompt column and never
 /// lists a credential, and the credential table never lists an account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::features) enum CredentialTableMode {
+pub enum CredentialTableMode {
     Accounts,
     Credentials,
 }
 
 impl CredentialTableMode {
-    pub(in crate::features) fn section(self) -> CredentialSection {
+    pub fn section(self) -> CredentialSection {
         match self {
             Self::Accounts => CredentialSection::Accounts,
             Self::Credentials => CredentialSection::Credentials,
@@ -115,7 +118,7 @@ impl CredentialTableMode {
 /// credential. Only account rows can be ticked, because only they take part in
 /// the bulk decisions.
 #[derive(Clone)]
-pub(in crate::features) enum CredentialTableRow {
+pub enum CredentialTableRow {
     Account {
         row: WizardCredentialRow,
         selected: bool,
@@ -169,7 +172,7 @@ impl CredentialTableRow {
     }
 }
 
-pub(in crate::features) fn kind_label(kind: CredentialKind) -> SharedString {
+pub fn kind_label(kind: CredentialKind) -> SharedString {
     match kind {
         CredentialKind::Account => t!("savedConnections.importWizardKindAccount").into(),
         CredentialKind::SshKey => t!("savedConnections.importWizardKindSshKey").into(),
@@ -302,8 +305,8 @@ fn compare_rows(
     }
 }
 
-pub(in crate::features) struct CredentialTableDelegate {
-    app: Entity<NyaTermApp>,
+pub struct CredentialTableDelegate {
+    handler: WizardHandler,
     palette: ThemePalette,
     mode: CredentialTableMode,
     rows: Vec<CredentialTableRow>,
@@ -315,13 +318,9 @@ pub(in crate::features) struct CredentialTableDelegate {
 }
 
 impl CredentialTableDelegate {
-    pub(in crate::features) fn new(
-        app: Entity<NyaTermApp>,
-        palette: ThemePalette,
-        mode: CredentialTableMode,
-    ) -> Self {
+    pub fn new(handler: WizardHandler, palette: ThemePalette, mode: CredentialTableMode) -> Self {
         Self {
-            app,
+            handler,
             palette,
             mode,
             rows: Vec::new(),
@@ -333,7 +332,7 @@ impl CredentialTableDelegate {
 
     /// Tell the delegate how wide the table may be. Returns true when the slack
     /// changed, which is when the column widths have to be rebuilt.
-    pub(in crate::features) fn set_fill(&mut self, width: f32) -> bool {
+    pub fn set_fill(&mut self, width: f32) -> bool {
         let changed = (self.fill - width).abs() > 0.5;
         self.fill = width;
         changed
@@ -355,7 +354,7 @@ impl CredentialTableDelegate {
 
     /// Replace the snapshot and re-apply the column sort. Returns true when the
     /// row count changed, which is when the table rebuilds its layout.
-    pub(in crate::features) fn set_rows(
+    pub fn set_rows(
         &mut self,
         rows: Vec<CredentialTableRow>,
         editable: bool,
@@ -504,7 +503,7 @@ impl TableDelegate for CredentialTableDelegate {
             // The header checkbox replaces the select-all / clear pair: it acts
             // on the rows of this step's table only.
             let all = self.all_selected();
-            let app = self.app.clone();
+            let handler = self.handler.clone();
             let section = self.mode.section();
             // The key rows are ticked through the selection set, the terminal
             // credentials through their skipped flag, so one click has to drive
@@ -527,15 +526,10 @@ impl TableDelegate for CredentialTableDelegate {
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     let autofill = autofill.clone();
-                    app.update(cx, move |app, cx| {
-                        if all {
-                            app.import_wizard_clear_selection_in(section, cx);
-                        } else {
-                            app.import_wizard_select_all_in(section, cx);
-                        }
-                        // Unticking the header means "write none of them".
-                        app.import_wizard_set_autofill_skipped_all(autofill, all, cx);
-                    });
+                    handler(
+                        ImportWizardAction::CredentialSelection(section, autofill, all),
+                        cx,
+                    );
                 })
                 .into_any_element()
         } else {
@@ -572,16 +566,16 @@ impl TableDelegate for CredentialTableDelegate {
         };
         let palette = self.palette;
         let editable = self.editable;
-        let app = self.app.clone();
+        let handler = self.handler.clone();
         let Some(column) = self.mode.column_at(col_ix) else {
             return div().into_any_element();
         };
         match entry {
             CredentialTableRow::Account { row, selected } => {
-                self.render_account_cell(row, selected, column, palette, editable, app)
+                self.render_account_cell(row, selected, column, palette, editable, handler)
             }
             CredentialTableRow::Autofill(row) => {
-                self.render_autofill_cell(row, column, palette, editable, app)
+                self.render_autofill_cell(row, column, palette, editable, handler)
             }
         }
     }
@@ -612,7 +606,7 @@ impl CredentialTableDelegate {
         column: CredentialColumn,
         palette: ThemePalette,
         editable: bool,
-        app: Entity<NyaTermApp>,
+        handler: WizardHandler,
     ) -> AnyElement {
         match column {
             CredentialColumn::Select => {
@@ -630,9 +624,7 @@ impl CredentialTableDelegate {
                 if editable {
                     cell = cell.cursor_pointer().on_click(move |_, _, cx| {
                         cx.stop_propagation();
-                        app.update(cx, |app, cx| {
-                            app.import_wizard_toggle_select(entry_index, true, cx);
-                        });
+                        handler(ImportWizardAction::Toggle(entry_index, true), cx);
                     });
                 }
                 cell.into_any_element()
@@ -660,9 +652,7 @@ impl CredentialTableDelegate {
                 if editable {
                     cell = cell.cursor_pointer().on_click(move |_, _, cx| {
                         cx.stop_propagation();
-                        app.update(cx, |app, cx| {
-                            app.import_wizard_toggle_select(entry_index, true, cx);
-                        });
+                        handler(ImportWizardAction::Toggle(entry_index, true), cx);
                     });
                 }
                 cell.into_any_element()
@@ -725,9 +715,7 @@ impl CredentialTableDelegate {
                         }
                         cx.stop_propagation();
                         let action = next_action.clone();
-                        app.update(cx, |app, cx| {
-                            app.import_wizard_set_credential_action(kind, index, action, cx);
-                        });
+                        handler(ImportWizardAction::Credential(kind, index, action), cx);
                     });
                 }
                 cell.into_any_element()
@@ -744,7 +732,7 @@ impl CredentialTableDelegate {
         column: CredentialColumn,
         palette: ThemePalette,
         editable: bool,
-        app: Entity<NyaTermApp>,
+        handler: WizardHandler,
     ) -> AnyElement {
         match column {
             CredentialColumn::Select => {
@@ -765,9 +753,7 @@ impl CredentialTableDelegate {
                     let skipped = row.skipped;
                     cell = cell.cursor_pointer().on_click(move |_, _, cx| {
                         cx.stop_propagation();
-                        app.update(cx, |app, cx| {
-                            app.import_wizard_set_autofill_skipped(index, !skipped, cx);
-                        });
+                        handler(ImportWizardAction::SkipAutofill(index, !skipped), cx);
                     });
                 }
                 cell.into_any_element()

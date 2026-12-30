@@ -80,6 +80,7 @@ PRESENTATION_DEPENDENCIES = {
     "nyaterm-connections-gpui": set(),
     "nyaterm-settings-gpui": set(),
     "nyaterm-networktools-gpui": set(),
+    "nyaterm-commands-gpui": set(),
     "nyaterm-tunnels-gpui": set(),
 }
 PRESENTATION_BASE = {"nyaterm-core", "nyaterm-ui", "nyaterm-i18n"}
@@ -122,10 +123,11 @@ def dependency_errors() -> list[str]:
     desktop_manifest = (ROOT / "crates" / "nyaterm-desktop" / "Cargo.toml").read_text(
         encoding="utf-8"
     )
-    if re.search(r"(?m)^\s*(gpui-kit|gpui_component)\s*=", desktop_manifest):
-        errors.append("crate_boundary: nyaterm-desktop must use nyaterm-ui wrappers")
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
     workspace_dependencies = workspace["workspace"]["dependencies"]
+    desktop_packages = dependency_packages(tomllib.loads(desktop_manifest), workspace_dependencies)
+    if {"gpui-kit", "gpui-component"}.intersection(desktop_packages):
+        errors.append("crate_boundary: nyaterm-desktop must use nyaterm-ui wrappers")
     for crate, forbidden in (
         ("nyaterm-mosh", set()),
         ("nyaterm-et", set()),

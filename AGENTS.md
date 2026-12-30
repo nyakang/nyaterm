@@ -32,6 +32,7 @@ must include explicit conversion logic and tests.
     against the current session and SSH lease, and deferred snapshot delivery.
   * `nyaterm-file-browser-gpui`: file cells, path projections, transfer queue
     presentation, transfer-browser row/tree/queue components and typed interactions,
+    path bar, toolbar, context menu policy, progress formatting, properties
     and preview components. May also depend on files and preview.
     Desktop owns panes, navigation, frozen operation targets and transfer jobs.
   * `nyaterm-ai-gpui`: AI presentation contracts, layout, message/tool components,
@@ -50,12 +51,17 @@ must include explicit conversion logic and tests.
     port-scan preset group logic, and virtualized ping grid presentation.
     Desktop owns listeners, scan runners, child windows, text-input registries,
     and store persistence.
+  * `nyaterm-commands-gpui`: quick command list, tile, compact, sidebar and
+    command bar presentation, menus, drag previews, editor and dialog layouts.
+    Core owns filtering and ordering. Desktop owns drafts, inputs, focus, drag
+    validation, execution authorization, terminal writes and persistence.
   * `nyaterm-tunnels-gpui`: tunnel/proxy tab and editor models, section grouping,
     row/section/page presentation, overflow menus, and tunnel/proxy editor layouts.
     Desktop owns SSH tunnel jobs, batch runs, input entities, and store persistence.
   * `nyaterm-connections-gpui`: connection list panel, immutable snapshots,
-    typed interactions, menus, drag presentation, connection details, secret-free editor
-    option projections, batch field/layout metadata, and shared
+    typed interactions, menus, drag presentation, connection details,
+    secret-free import wizard and editor projections, import table delegates
+    and step components, batch field/layout metadata, and shared
     connection/batch editor presentation. Desktop owns catalogs, drafts, input
     entities, credentials, discovery, target validation, deferred snapshot delivery
     and saving. Its default-off `test-support` exposes controlled drag observations
@@ -168,8 +174,8 @@ must include explicit conversion logic and tests.
 * These four crates remain independent of GPUI and desktop presentation types;
   the three business crates must not depend on each other.
 * `crates/nyaterm-ui`: shared GPUI theme tokens, the `gpui-kit`
-  integration boundary, static icon catalogs/resolvers/rendering, and reusable
-  NyaTerm presentation and interaction widgets. `NyaMarkdown` owns shared Markdown
+  integration boundary, static icon catalogs/resolvers/rendering, native table
+  wrappers, and reusable NyaTerm presentation and interaction widgets. `NyaMarkdown` owns shared Markdown
   presentation; desktop owns persistent preview text states. Notes and file previews
   use its HTTPS-only image-source policy; other callers retain their existing policy.
   `presentation` owns stateless menu rows and panel

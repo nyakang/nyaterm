@@ -261,8 +261,6 @@ pub(in crate::features) use remote_text_editor::RemoteTextEditor;
 pub(in crate::features) use state::{
     PdfPageRequest, TransferFeatureFocus, TransferFeatureState, TransferPreviewCloseOutcome,
 };
-pub(in crate::features) use transfer_widgets::{
-    duplicate_decision_label, duplicate_policy_label, format_file_size,
-};
+pub(in crate::features) use transfer_widgets::{duplicate_decision_label, duplicate_policy_label};
 
 mod workspace_editor;

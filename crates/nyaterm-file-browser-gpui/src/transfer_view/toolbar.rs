@@ -4,11 +4,13 @@ use gpui::{
     prelude::*, px, rgb, svg,
 };
 
-use crate::features::pages::transfers::panel::TransferPanel;
-use crate::theme::ThemePalette;
+use super::actions::{BrowserAction, BrowserViewHost};
+use nyaterm_core::TransferBrowserViewMode;
+use nyaterm_i18n::t;
 use nyaterm_ui::NyaTooltip;
+use nyaterm_ui::ThemePalette;
 
-pub(super) fn compact_transfer_footer_button(
+pub fn compact_transfer_footer_button(
     palette: ThemePalette,
     id: impl Into<String>,
     icon_path: &'static str,
@@ -46,7 +48,7 @@ pub(super) fn compact_transfer_footer_button(
     button
 }
 
-pub(super) fn compact_transfer_footer_button_active(
+pub fn compact_transfer_footer_button_active(
     palette: ThemePalette,
     id: impl Into<String>,
     icon_path: &'static str,
@@ -98,10 +100,10 @@ pub(super) fn compact_transfer_footer_button_active(
     button
 }
 
-pub(super) fn compact_transfer_upload_menu_button(
+pub fn compact_transfer_upload_menu_button<H: BrowserViewHost>(
     palette: ThemePalette,
     tooltip: impl Into<String>,
-    cx: &mut Context<TransferPanel>,
+    cx: &mut Context<H>,
 ) -> impl IntoElement {
     let tooltip = tooltip.into();
     // Tauri: single Upload icon opens DropdownMenu (Upload Files / Upload Folder).
@@ -129,15 +131,13 @@ pub(super) fn compact_transfer_upload_menu_button(
         )
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|panel, event: &MouseDownEvent, _, cx| {
-                panel.with_app(cx, |this, cx| {
-                    this.open_transfer_browser_upload_menu(event, cx);
-                })
+            cx.listener(|panel, event: &MouseDownEvent, window, cx| {
+                panel.dispatch_browser(BrowserAction::UploadMenu(event), Some(window), cx)
             }),
         )
 }
 
-pub(super) fn compact_transfer_toolbar_button(
+pub fn compact_transfer_toolbar_button(
     palette: ThemePalette,
     id: impl Into<String>,
     icon_path: &'static str,
@@ -153,7 +153,7 @@ pub(super) fn compact_transfer_toolbar_button(
     .on_click(on_click)
 }
 
-pub(super) fn compact_transfer_toolbar_button_enabled(
+pub fn compact_transfer_toolbar_button_enabled(
     palette: ThemePalette,
     id: impl Into<String>,
     icon_path: &'static str,
@@ -171,7 +171,7 @@ pub(super) fn compact_transfer_toolbar_button_enabled(
     .when(enabled, |this| this.on_click(on_click))
 }
 
-pub(super) fn compact_transfer_toolbar_button_active(
+pub fn compact_transfer_toolbar_button_active(
     palette: ThemePalette,
     id: impl Into<String>,
     icon_path: &'static str,
@@ -187,6 +187,188 @@ pub(super) fn compact_transfer_toolbar_button_active(
         active,
     )
     .on_click(on_click)
+}
+
+pub struct ToolbarState<'a> {
+    pub view_mode: TransferBrowserViewMode,
+    pub search_active: bool,
+    pub show_hidden_files: bool,
+    pub upload_shortcut: &'a str,
+    pub download_shortcut: &'a str,
+    pub shortcut_label: fn(&str, &str) -> String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    NewFile,
+    NewFolder,
+    Upload,
+    Download,
+    Delete,
+    GoUp,
+    Refresh,
+    Reveal,
+    View,
+    Search,
+    HiddenFiles,
+}
+
+impl Action {
+    pub fn from_id(id: &str) -> Option<Self> {
+        Some(match id {
+            "new_file" => Self::NewFile,
+            "new_folder" => Self::NewFolder,
+            "upload" => Self::Upload,
+            "download" => Self::Download,
+            "delete" => Self::Delete,
+            "go_up" => Self::GoUp,
+            "refresh" => Self::Refresh,
+            "reveal" => Self::Reveal,
+            "view" => Self::View,
+            "search" => Self::Search,
+            "hidden_files" => Self::HiddenFiles,
+            _ => return None,
+        })
+    }
+
+    pub fn applicable(self, local: bool, tree: bool) -> bool {
+        match self {
+            Self::Upload | Self::Download => !local,
+            Self::GoUp | Self::Search => !tree,
+            Self::Reveal => tree,
+            _ => true,
+        }
+    }
+
+    pub fn presentation(
+        self,
+        browser: ToolbarState,
+        selected: bool,
+    ) -> (&'static str, &'static str, String, bool, Option<bool>) {
+        let tree = browser.view_mode == TransferBrowserViewMode::Tree;
+        match self {
+            Self::NewFile => (
+                "new-file",
+                "icons/fe/new-file.svg",
+                t!("fileExplorer.newFile").into(),
+                true,
+                None,
+            ),
+            Self::NewFolder => (
+                "new-folder",
+                "icons/fe/new-folder.svg",
+                t!("fileExplorer.newFolder").into(),
+                true,
+                None,
+            ),
+            Self::Upload => (
+                "upload",
+                "icons/fe/upload.svg",
+                (browser.shortcut_label)(&t!("fileExplorer.upload"), browser.upload_shortcut),
+                true,
+                None,
+            ),
+            Self::Download => (
+                "download-selected",
+                "icons/fe/download.svg",
+                (browser.shortcut_label)(
+                    &t!("fileExplorer.downloadSelected"),
+                    browser.download_shortcut,
+                ),
+                selected,
+                None,
+            ),
+            Self::Delete => (
+                "delete-selected",
+                "icons/fe/delete.svg",
+                t!("fileExplorer.delete").into(),
+                selected,
+                None,
+            ),
+            Self::GoUp => (
+                "go-up",
+                "icons/fe/up.svg",
+                t!("fileExplorer.goUp").into(),
+                true,
+                None,
+            ),
+            Self::Refresh => (
+                "refresh",
+                "icons/fe/refresh.svg",
+                t!("fileExplorer.refresh").into(),
+                true,
+                None,
+            ),
+            Self::Reveal => (
+                "reveal-tree-path",
+                "icons/fe/locate.svg",
+                t!("fileExplorer.revealCurrentPath").into(),
+                true,
+                None,
+            ),
+            Self::View => (
+                "toggle-view-mode",
+                if tree {
+                    "icons/view-list.svg"
+                } else {
+                    "icons/view-tree.svg"
+                },
+                t!(if tree {
+                    "fileExplorer.switchToListView"
+                } else {
+                    "fileExplorer.switchToTreeView"
+                })
+                .into(),
+                true,
+                None,
+            ),
+            Self::Search => (
+                "expand-search",
+                "icons/fe/search.svg",
+                t!("fileExplorer.search").into(),
+                true,
+                Some(browser.search_active),
+            ),
+            Self::HiddenFiles => (
+                "toggle-hidden-files",
+                "icons/eye.svg",
+                t!(if browser.show_hidden_files {
+                    "fileExplorer.hideHiddenFiles"
+                } else {
+                    "fileExplorer.showHiddenFiles"
+                })
+                .into(),
+                true,
+                Some(browser.show_hidden_files),
+            ),
+        }
+    }
+}
+
+pub fn capacity(width: f32) -> usize {
+    // 8px horizontal padding, 28px reserved for More; each button is 26px + 2px gap.
+    ((width - 36.).max(0.) / 28.).floor() as usize
+}
+
+pub fn transfer_header_capacity(width: f32, metrics: nyaterm_ui::sizing::UiMetrics) -> usize {
+    let slot = metrics.panel_action_size() + 4.;
+    ((width - 124.).max(0.) / slot).floor().min(4.) as usize
+}
+
+pub fn action_id_suffix(action: Action) -> &'static str {
+    match action {
+        Action::NewFile => "new-file",
+        Action::NewFolder => "new-folder",
+        Action::Upload => "upload",
+        Action::Download => "download-selected",
+        Action::Delete => "delete-selected",
+        Action::GoUp => "go-up",
+        Action::Refresh => "refresh",
+        Action::Reveal => "reveal-tree-path",
+        Action::View => "toggle-view-mode",
+        Action::Search => "expand-search",
+        Action::HiddenFiles => "toggle-hidden-files",
+    }
 }
 
 #[cfg(test)]

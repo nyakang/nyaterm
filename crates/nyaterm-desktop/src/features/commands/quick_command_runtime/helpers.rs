@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nyaterm_core::{AiCommandCard, QuickCommand, QuickCommandCategory};
+use nyaterm_core::{AiCommandCard, QuickCommandCategory};
 
 use crate::models::{QuickCommandSortMode, QuickCommandViewMode};
 
@@ -65,18 +65,6 @@ pub(super) fn quick_command_sort_mode_setting(mode: QuickCommandSortMode) -> &'s
         QuickCommandSortMode::Usage => "useCount",
         QuickCommandSortMode::Custom => "custom",
     }
-}
-
-pub(in crate::features) fn quick_command_category_label(
-    categories: &[QuickCommandCategory],
-    command: &QuickCommand,
-) -> String {
-    command
-        .category_id
-        .as_deref()
-        .and_then(|id| categories.iter().find(|category| category.id == id))
-        .map(|category| category.name.clone())
-        .unwrap_or_default()
 }
 
 pub(super) fn ai_command_card_category_name(card: &AiCommandCard) -> String {
