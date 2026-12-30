@@ -106,7 +106,7 @@ impl SettingsPanel {
                             palette,
                             self.content_width,
                             t!("settings.localShellPath"),
-                            Some(SharedString::from(t!("settings.localShellPathDesc"))),
+                            None,
                             settings_input_action_control(
                                 320.,
                                 path,

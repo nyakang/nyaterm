@@ -7,10 +7,10 @@ use gpui::{
 };
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
 
-use crate::theme::ThemePalette;
+use nyaterm_ui::ThemePalette;
 
 /// Row shell shared by all wizard tables so borders and spacing stay identical.
-pub(super) fn table_row(palette: ThemePalette) -> Div {
+pub fn table_row(palette: ThemePalette) -> Div {
     div()
         .w_full()
         .px_3()
@@ -25,7 +25,7 @@ pub(super) fn table_row(palette: ThemePalette) -> Div {
 }
 
 /// Small toolbar button used for presets and filters.
-pub(super) fn toolbar_button(
+pub fn toolbar_button(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     selected: bool,
@@ -41,7 +41,7 @@ pub(super) fn toolbar_button(
 }
 
 /// Progress bar for step 4.
-pub(super) fn progress_bar(palette: ThemePalette, ratio: f32) -> AnyElement {
+pub fn progress_bar(palette: ThemePalette, ratio: f32) -> AnyElement {
     let ratio = ratio.clamp(0., 1.);
     div()
         .w_full()
@@ -61,7 +61,7 @@ pub(super) fn progress_bar(palette: ThemePalette, ratio: f32) -> AnyElement {
 /// Alternating wash for the native tables. A translucent layer instead of a
 /// solid fill keeps the stripe readable on every palette without swallowing the
 /// hover and selection fills the table paints over it.
-pub(super) fn stripe_fill(row_ix: usize, palette: ThemePalette) -> Option<gpui::Hsla> {
+pub fn stripe_fill(row_ix: usize, palette: ThemePalette) -> Option<gpui::Hsla> {
     (row_ix % 2 == 1).then(|| {
         if palette.is_dark() {
             gpui::hsla(0., 0., 1., 0.07)
@@ -73,7 +73,7 @@ pub(super) fn stripe_fill(row_ix: usize, palette: ThemePalette) -> Option<gpui::
 
 /// Outline pill naming a protocol or a credential kind: the outline carries the
 /// type colour, so a row's kind reads at a glance instead of as more grey text.
-pub(super) fn type_badge(label: impl Into<SharedString>, color: u32) -> AnyElement {
+pub fn type_badge(label: impl Into<SharedString>, color: u32) -> AnyElement {
     div()
         .flex_none()
         .px(px(5.))
@@ -88,7 +88,7 @@ pub(super) fn type_badge(label: impl Into<SharedString>, color: u32) -> AnyEleme
 }
 
 /// Mask standing in for a secret the table must not print.
-pub(super) fn secret_mask(palette: ThemePalette) -> AnyElement {
+pub fn secret_mask(palette: ThemePalette) -> AnyElement {
     div()
         .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
         .text_color(rgb(palette.text_muted))
@@ -98,7 +98,7 @@ pub(super) fn secret_mask(palette: ThemePalette) -> AnyElement {
 
 /// Minimal checkbox glyph; the whole row is the hit target, so this is visual
 /// state only.
-pub(super) fn check_box(palette: ThemePalette, checked: bool) -> AnyElement {
+pub fn check_box(palette: ThemePalette, checked: bool) -> AnyElement {
     div()
         .flex_none()
         .size(px(14.))

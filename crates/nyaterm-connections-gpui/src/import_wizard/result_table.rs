@@ -6,17 +6,20 @@ use std::cmp::Ordering;
 
 use nyaterm_i18n::t;
 
+use super::models::ResultTarget;
 use gpui::{
-    App, Context, Div, Entity, IntoElement, SharedString, Stateful, Window, div,
+    App, Context, Div, IntoElement, SharedString, Stateful, Window, div,
     prelude::{InteractiveElement as _, ParentElement as _, Styled as _},
     px, rgb,
 };
-use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
-use nyaterm_store::ImportOutcomeTarget;
+use nyaterm_ui::table::{
+    NyaColumn as Column, NyaColumnSort as ColumnSort, NyaTableDelegate as TableDelegate,
+    NyaTableState as TableState,
+};
 
-use crate::features::NyaTermApp;
-use crate::features::connections::state::import_wizard::{WizardOutcomeKind, WizardResultRow};
-use crate::theme::ThemePalette;
+use super::models::{WizardOutcomeKind, WizardResultRow};
+use super::{ImportWizardAction, WizardHandler};
+use nyaterm_ui::ThemePalette;
 
 use super::result::{outcome_color, outcome_label, reason_text, type_label, type_tone};
 use super::rows::{stripe_fill, toolbar_button, type_badge};
@@ -42,9 +45,9 @@ fn outcome_rank(outcome: WizardOutcomeKind) -> u8 {
 /// same order, so the first rows under a card always describe that card.
 fn bucket_rank(row: &WizardResultRow) -> u8 {
     match row.target {
-        ImportOutcomeTarget::Connection => 0,
-        ImportOutcomeTarget::Account => 1,
-        ImportOutcomeTarget::SshKey => 2,
+        ResultTarget::Connection => 0,
+        ResultTarget::Account => 1,
+        ResultTarget::SshKey => 2,
     }
 }
 
@@ -61,8 +64,8 @@ fn compare_rows(left: &WizardResultRow, right: &WizardResultRow, col_ix: usize) 
     }
 }
 
-pub(in crate::features) struct ResultTableDelegate {
-    app: Entity<NyaTermApp>,
+pub struct ResultTableDelegate {
+    handler: WizardHandler,
     palette: ThemePalette,
     rows: Vec<WizardResultRow>,
     sort: Option<(usize, ColumnSort)>,
@@ -72,9 +75,9 @@ pub(in crate::features) struct ResultTableDelegate {
 }
 
 impl ResultTableDelegate {
-    pub(in crate::features) fn new(app: Entity<NyaTermApp>, palette: ThemePalette) -> Self {
+    pub fn new(handler: WizardHandler, palette: ThemePalette) -> Self {
         Self {
-            app,
+            handler,
             palette,
             rows: Vec::new(),
             sort: None,
@@ -82,7 +85,7 @@ impl ResultTableDelegate {
         }
     }
 
-    pub(in crate::features) fn set_fill(&mut self, width: f32) -> bool {
+    pub fn set_fill(&mut self, width: f32) -> bool {
         let changed = (self.fill - width).abs() > 0.5;
         self.fill = width;
         changed
@@ -90,11 +93,7 @@ impl ResultTableDelegate {
 
     /// Returns true when the row count changed, which is when the table rebuilds
     /// its layout.
-    pub(in crate::features) fn set_rows(
-        &mut self,
-        rows: Vec<WizardResultRow>,
-        palette: ThemePalette,
-    ) -> bool {
+    pub fn set_rows(&mut self, rows: Vec<WizardResultRow>, palette: ThemePalette) -> bool {
         let changed = rows.len() != self.rows.len();
         self.rows = rows;
         self.palette = palette;
@@ -216,7 +215,7 @@ impl TableDelegate for ResultTableDelegate {
             return div().into_any_element();
         };
         let palette = self.palette;
-        let app = self.app.clone();
+        let handler = self.handler.clone();
         match col_ix {
             COL_NAME => {
                 let detail = row.detail.clone();
@@ -284,7 +283,7 @@ impl TableDelegate for ResultTableDelegate {
                 )
                 .into_any_element(),
             COL_ACTION => {
-                let target: ImportOutcomeTarget = row.target;
+                let target: ResultTarget = row.target;
                 let name = row.name.clone();
                 div()
                     .w_full()
@@ -299,9 +298,7 @@ impl TableDelegate for ResultTableDelegate {
                         )
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();
-                            app.update(cx, |app, cx| {
-                                app.import_wizard_locate(target, name.clone(), cx);
-                            });
+                            handler(ImportWizardAction::Locate(target, name.clone()), cx);
                         }),
                     )
                     .into_any_element()
@@ -324,5 +321,55 @@ impl TableDelegate for ResultTableDelegate {
             .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
             .text_color(rgb(self.palette.text_muted))
             .child(t!("savedConnections.importWizardResultNoMatch"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{COL_STATUS, ResultTableDelegate};
+    use crate::import_wizard::models::{
+        ResultBucket, ResultTarget, WizardOutcomeKind, WizardResultReason, WizardResultRow,
+    };
+    use nyaterm_ui::table::NyaColumnSort;
+    use std::rc::Rc;
+
+    #[test]
+    fn replacing_rows_preserves_sort_and_autofill_destination_without_dispatching_actions() {
+        let palette = nyaterm_ui::theme_palette("github-dark");
+        let mut table = ResultTableDelegate::new(
+            Rc::new(|_, _| panic!("snapshot update must not dispatch")),
+            palette,
+        );
+        let row = |target, outcome, autofill| WizardResultRow {
+            target,
+            outcome,
+            autofill,
+            name: String::new(),
+            detail: None,
+            reason: WizardResultReason::None,
+        };
+        let rows = vec![
+            row(ResultTarget::SshKey, WizardOutcomeKind::Failed, true),
+            row(ResultTarget::Connection, WizardOutcomeKind::Written, false),
+            row(ResultTarget::Account, WizardOutcomeKind::Ignored, false),
+        ];
+        assert!(table.set_rows(rows.clone(), palette));
+        assert_eq!(
+            table
+                .rows
+                .iter()
+                .map(WizardResultRow::bucket)
+                .collect::<Vec<_>>(),
+            [
+                ResultBucket::Sessions,
+                ResultBucket::Accounts,
+                ResultBucket::Credentials
+            ]
+        );
+        table.sort = Some((COL_STATUS, NyaColumnSort::Ascending));
+        assert!(!table.set_rows(rows, palette));
+        assert_eq!(table.rows[0].outcome, WizardOutcomeKind::Failed);
+        assert_eq!(table.rows[0].bucket(), ResultBucket::Credentials);
+        assert!(table.rows[0].autofill);
     }
 }

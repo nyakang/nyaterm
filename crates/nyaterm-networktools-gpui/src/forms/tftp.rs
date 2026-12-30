@@ -147,22 +147,9 @@ pub fn render_tftp_config_form(props: TftpFormProps) -> AnyElement {
     );
 
     let upload_label = div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .text_sm()
-                .text_color(rgb(palette.text))
-                .child(t!("networktools.tftp.field.allowUpload").to_string()),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .text_xs()
-                .text_color(rgb(palette.text_muted))
-                .child(t!("networktools.tftp.hint.upload").to_string()),
-        )
+        .text_sm()
+        .text_color(rgb(palette.text))
+        .child(t!("networktools.tftp.field.allowUpload").to_string())
         .into_any_element();
     let upload_row = switch_row(
         upload_label,

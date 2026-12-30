@@ -448,12 +448,6 @@ fn ssh_authentication(
                                             .font_weight(FontWeight(600.))
                                             .text_color(rgb(palette.text))
                                             .child(t!("dialog.sshAgentEndpoint")),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                                            .text_color(rgb(palette.text_muted))
-                                            .child(t!("dialog.sshAgentAuthDesc")),
                                     ),
                             )
                             .child(
@@ -1093,7 +1087,7 @@ fn ssh_forwarding(
                             this.child(ssh_advanced_content(
                                 palette,
                                 t!("dialog.x11Forwarding"),
-                                t!("dialog.x11ForwardingDesc"),
+                                "",
                                 editor_switch_row(
                                     palette,
                                     "connection-editor-x11-forwarding",
@@ -1126,11 +1120,6 @@ pub(super) fn post_login_section(
         narrow,
         ..
     } = section;
-    let description = if editor.kind == crate::models::ConnectionKindTab::Local {
-        t!("dialog.localPostLoginCommandDesc")
-    } else {
-        t!("dialog.postLoginCommandDesc")
-    };
     let mode_tabs = NyaTabs::new("connection-post-login-mode-tabs")
         .items([
             NyaTabItem::new(t!("dialog.postLoginModeCommand")),
@@ -1157,25 +1146,13 @@ pub(super) fn post_login_section(
                 .justify_between()
                 .gap_3()
                 .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight(600.))
-                                .text_color(rgb(palette.text))
-                                .child(t!("dialog.postLoginCommand")),
-                        )
-                        .child(
-                            div()
-                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                                .text_color(rgb(palette.text_muted))
-                                .child(description),
-                        ),
+                    div().min_w_0().flex_1().flex().flex_col().gap_1().child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight(600.))
+                            .text_color(rgb(palette.text))
+                            .child(t!("dialog.postLoginCommand")),
+                    ),
                 )
                 .child(
                     div().mt(px(2.)).flex_none().child(
@@ -2189,7 +2166,7 @@ fn ssh_sftp(
     div().flex().flex_col().gap_4().child(ssh_advanced_content(
         palette,
         t!("dialog.sftpAdvanced"),
-        t!("dialog.sftpAdvancedDesc"),
+        "",
         div().flex().flex_col().gap_3().child(toggles).child(
             div()
                 .pt_2()
@@ -2328,7 +2305,7 @@ fn ssh_algorithms(
         ssh_advanced_content(
             palette,
             t!("dialog.sshAlgorithms"),
-            t!("dialog.sshAlgorithmsDesc"),
+            "",
             div()
                 .flex()
                 .flex_col()

@@ -258,12 +258,6 @@ pub fn render_proxy_editor(
         .gap_4()
         .child(
             div()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(t!("network.proxyDialogDescription")),
-        )
-        .child(
-            div()
                 .flex()
                 .gap_3()
                 .child(

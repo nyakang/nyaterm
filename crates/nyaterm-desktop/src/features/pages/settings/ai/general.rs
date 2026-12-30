@@ -3,9 +3,9 @@ use super::super::{settings_preference_row, settings_switch};
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_preference_toggle_row;
-use gpui::{Context, IntoElement, div, prelude::*, px, rgb, svg};
+use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_i18n::t;
-use nyaterm_ui::{NyaSelectOption, NyaTooltip};
+use nyaterm_ui::NyaSelectOption;
 
 impl SettingsPanel {
     pub(super) fn ai_general_content(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -103,7 +103,7 @@ impl SettingsPanel {
                     palette,
                     self.content_width,
                     t!("ai.terminalErrorDetection"),
-                    Some(t!("ai.terminalErrorDetectionDesc").into()),
+                    None,
                     settings_switch(
                         palette,
                         "ai-terminal-error-detection-toggle",
@@ -246,7 +246,7 @@ impl SettingsPanel {
                         settings_form_row(
                             palette,
                             t!("ai.proxyPassword"),
-                            Some(t!("ai.proxyPasswordDescription").into()),
+                            None,
                             self.existing_text_input_box("ai.input.proxy-password", true),
                         )
                         .into_any_element(),
@@ -346,28 +346,7 @@ impl SettingsPanel {
                     self.content_width,
                     t!("ai.smartAutoExecuteMaxRisk"),
                     Some(t!("ai.smartAutoExecuteMaxRiskDesc").into()),
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(div().flex_1().min_w_0().child(risk))
-                        .child(
-                            div()
-                                .id("ai-smart-risk-help")
-                                .flex()
-                                .items_center()
-                                .child(
-                                    svg()
-                                        .size(px(14.))
-                                        .path("icons/menu/info.svg")
-                                        .text_color(rgb(palette.text_dimmed)),
-                                )
-                                .tooltip(|window, cx| {
-                                    NyaTooltip::new(t!("ai.smartAutoExecuteRiskHelp"))
-                                        .build(window, cx)
-                                }),
-                        ),
+                    risk,
                 )
                 .into_any_element(),
                 cx,

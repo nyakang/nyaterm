@@ -1,12 +1,12 @@
-pub(super) use nyaterm_files::file_browser::transfer_paths::send_to_target_directory;
+pub use nyaterm_files::file_browser::transfer_paths::send_to_target_directory;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TransferContextMenuNode {
+pub enum TransferContextMenuNode {
     Action(TransferContextMenuAction),
     Separator,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TransferContextMenuAction {
+pub enum TransferContextMenuAction {
     Open,
     OpenInternal,
     OpenExternal,
@@ -31,7 +31,7 @@ pub(super) enum TransferContextMenuAction {
     NewSymlink,
 }
 
-pub(super) fn transfer_context_action_visible_for_backend(
+pub fn transfer_context_action_visible_for_backend(
     action: TransferContextMenuAction,
     backend: nyaterm_files::file_browser::FileBrowserBackendKind,
 ) -> bool {
@@ -48,7 +48,7 @@ pub(super) fn transfer_context_action_visible_for_backend(
     }
 }
 
-pub(super) fn transfer_visible_context_menu_nodes(
+pub fn transfer_visible_context_menu_nodes(
     nodes: impl IntoIterator<Item = TransferContextMenuNode>,
     backend: nyaterm_files::file_browser::FileBrowserBackendKind,
 ) -> Vec<TransferContextMenuNode> {
@@ -72,7 +72,7 @@ pub(super) fn transfer_visible_context_menu_nodes(
     visible
 }
 
-pub(super) fn transfer_action_bar_enabled(selection_count: usize, can_paste: bool) -> [bool; 5] {
+pub fn transfer_action_bar_enabled(selection_count: usize, can_paste: bool) -> [bool; 5] {
     [
         selection_count > 0,
         selection_count > 0,
@@ -82,15 +82,12 @@ pub(super) fn transfer_action_bar_enabled(selection_count: usize, can_paste: boo
     ]
 }
 
-pub(super) fn transfer_directory_terminal_actions_visible(
-    is_directory: bool,
-    is_symlink: bool,
-) -> bool {
+pub fn transfer_directory_terminal_actions_visible(is_directory: bool, is_symlink: bool) -> bool {
     is_directory && !is_symlink
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct TransferEntryMenuCapabilities {
+pub struct TransferEntryMenuCapabilities {
     pub is_directory: bool,
     pub legacy_editor_internal: Option<bool>,
     pub has_ai_actions: bool,
@@ -102,7 +99,7 @@ pub(super) struct TransferEntryMenuCapabilities {
     pub terminal_available: bool,
 }
 
-pub(super) fn transfer_entry_context_menu_policy(
+pub fn transfer_entry_context_menu_policy(
     capabilities: TransferEntryMenuCapabilities,
 ) -> Vec<TransferContextMenuNode> {
     use TransferContextMenuAction as Action;
@@ -155,7 +152,7 @@ pub(super) fn transfer_entry_context_menu_policy(
     items
 }
 
-pub(super) fn transfer_current_directory_context_menu_policy(
+pub fn transfer_current_directory_context_menu_policy(
     terminal_available: bool,
 ) -> Vec<TransferContextMenuNode> {
     use TransferContextMenuAction as Action;
@@ -178,7 +175,7 @@ pub(super) fn transfer_current_directory_context_menu_policy(
     items
 }
 
-pub(super) fn transfer_parent_directory_context_menu_policy() -> Vec<TransferContextMenuNode> {
+pub fn transfer_parent_directory_context_menu_policy() -> Vec<TransferContextMenuNode> {
     use TransferContextMenuAction as Action;
     use TransferContextMenuNode::{Action as Item, Separator};
 
@@ -192,16 +189,13 @@ pub(super) fn transfer_parent_directory_context_menu_policy() -> Vec<TransferCon
 /// a target must be connected (not disconnected), expose a browser backend, and be a
 /// session other than the source the selection lives in.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct SendToCandidate {
+pub struct SendToCandidate {
     pub session_id: String,
     pub has_browser_backend: bool,
     pub is_disconnected: bool,
 }
 
-pub(super) fn send_to_candidate_is_eligible(
-    source_session_id: &str,
-    candidate: &SendToCandidate,
-) -> bool {
+pub fn send_to_candidate_is_eligible(source_session_id: &str, candidate: &SendToCandidate) -> bool {
     candidate.session_id != source_session_id
         && candidate.has_browser_backend
         && !candidate.is_disconnected

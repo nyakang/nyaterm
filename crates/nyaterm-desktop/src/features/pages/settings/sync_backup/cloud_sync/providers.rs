@@ -125,7 +125,7 @@ impl SettingsPanel {
                 settings_form_row(
                     palette,
                     t!("settings.s3VirtualHostStyle"),
-                    Some(SharedString::from(t!("settings.s3VirtualHostStyleDesc"))),
+                    None,
                     settings_switch_with_enabled(
                         palette,
                         "cloud-s3-url-style",

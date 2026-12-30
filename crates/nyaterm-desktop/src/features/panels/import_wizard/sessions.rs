@@ -7,14 +7,14 @@ use gpui::{
     prelude::{ParentElement as _, Styled as _},
     px, rgb,
 };
-use gpui_kit::component::table::{DataTable, TableState};
-use gpui_kit::component::{Sizable as _, Size};
+use nyaterm_ui::table::{NyaDataTable as DataTable, NyaTableState as TableState};
+use nyaterm_ui::table::{NyaTableSize as Size, NyaTableSizing as _};
 
 use crate::features::NyaTermApp;
 use crate::features::connections::state::import_wizard::WizardFilter;
 use crate::theme::ThemePalette;
 
-use super::batch::{self, BulkState};
+use super::batch;
 use super::session_table::{SessionTableDelegate, SessionTableRow};
 
 impl NyaTermApp {
@@ -48,7 +48,7 @@ impl NyaTermApp {
                     wizard.filter = WizardFilter::All;
                 }
                 (
-                    BulkState::read(wizard, false),
+                    batch::read(wizard, false),
                     wizard.filter,
                     wizard.is_editable(),
                     wizard.filter != WizardFilter::All || !wizard.query.trim().is_empty(),
@@ -114,9 +114,18 @@ impl NyaTermApp {
                     .flex_wrap()
                     .gap_2()
                     .child(search)
-                    .child(super::filter_row(palette, filter, &filters, cx)),
+                    .child(super::filter_row(
+                        palette,
+                        filter,
+                        &filters,
+                        super::wizard_handler(cx),
+                    )),
             )
-            .child(batch::sessions_toolbar(bulk, palette, cx))
+            .child(batch::sessions_toolbar(
+                bulk,
+                palette,
+                super::wizard_handler(cx),
+            ))
             .child(table)
             .into_any_element()
     }
@@ -134,7 +143,7 @@ impl NyaTermApp {
         let state = match self.import_session_table.clone() {
             Some(state) => state,
             None => {
-                let app = cx.entity();
+                let app = super::wizard_handler(cx);
                 // Row and column selection stay off: the cells own their clicks,
                 // so ticking a row or re-deciding it cannot also select it.
                 let state = cx.new(|cx| {

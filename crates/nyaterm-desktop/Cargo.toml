@@ -17,6 +17,7 @@ nyaterm-ai-gpui.workspace = true
 nyaterm-notes-gpui.workspace = true
 nyaterm-settings-gpui.workspace = true
 nyaterm-networktools-gpui.workspace = true
+nyaterm-commands-gpui.workspace = true
 nyaterm-tunnels-gpui.workspace = true
 nyaterm-host-tools-gpui.workspace = true
 nyaterm-executor.workspace = true
@@ -30,7 +31,6 @@ dirs.workspace = true
 futures.workspace = true
 global-hotkey.workspace = true
 gpui.workspace = true
-gpui-kit.workspace = true
 hex.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "ico"] }
 keyring.workspace = true

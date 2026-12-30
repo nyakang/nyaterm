@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use gpui::{IntoElement, SharedString, div, prelude::*, px, rgb, rgba, svg};
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
 
-pub(super) struct QuickCommandRowPresentation<'a> {
+pub struct QuickCommandRowPresentation<'a> {
     pub command_id: &'a str,
     pub show_badge: bool,
     pub execution_mode: &'a str,
@@ -12,14 +12,14 @@ pub(super) struct QuickCommandRowPresentation<'a> {
     pub badge_label: Cow<'static, str>,
 }
 
-pub(super) struct QuickCommandRowHandlers<OnRun, OnDetails> {
+pub struct QuickCommandRowHandlers<OnRun, OnDetails> {
     pub on_run: OnRun,
     pub on_details: OnDetails,
     pub menu_items: Vec<NyaMenuItem>,
 }
 
-pub(super) fn quick_command_row_actions<OnRun, OnDetails>(
-    palette: crate::theme::ThemePalette,
+pub fn quick_command_row_actions<OnRun, OnDetails>(
+    palette: nyaterm_ui::ThemePalette,
     presentation: QuickCommandRowPresentation<'_>,
     handlers: QuickCommandRowHandlers<OnRun, OnDetails>,
 ) -> impl IntoElement
@@ -75,7 +75,7 @@ where
 /// Tauri's execution-mode badge: an outline chip carrying the mode's own glyph and
 /// its localized name, rather than a colored `exec` / `append` tag.
 fn quick_command_execution_badge(
-    palette: crate::theme::ThemePalette,
+    palette: nyaterm_ui::ThemePalette,
     execution_mode: &str,
     label: impl Into<SharedString>,
 ) -> impl IntoElement {
@@ -110,7 +110,7 @@ fn quick_command_execution_badge(
 }
 
 fn quick_command_action_icon_button(
-    palette: crate::theme::ThemePalette,
+    palette: nyaterm_ui::ThemePalette,
     id: impl Into<String>,
     icon_path: &'static str,
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,

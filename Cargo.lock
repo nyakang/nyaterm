@@ -7969,6 +7969,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nyaterm-commands-gpui"
+version = "2.2.1"
+dependencies = [
+ "gpui",
+ "nyaterm-core",
+ "nyaterm-i18n",
+ "nyaterm-ui",
+]
+
+[[package]]
 name = "nyaterm-completion-runtime"
 version = "2.2.1"
 dependencies = [
@@ -8059,7 +8069,6 @@ dependencies = [
  "futures",
  "global-hotkey",
  "gpui",
- "gpui-kit",
  "gpui-kit-assets",
  "gpui_platform",
  "gtk",
@@ -8074,6 +8083,7 @@ dependencies = [
  "nyaterm-automation-runtime",
  "nyaterm-browser",
  "nyaterm-cloud-storage",
+ "nyaterm-commands-gpui",
  "nyaterm-completion-runtime",
  "nyaterm-connections-gpui",
  "nyaterm-core",
@@ -8226,6 +8236,7 @@ dependencies = [
 name = "nyaterm-i18n"
 version = "2.2.1"
 dependencies = [
+ "flate2",
  "regex",
  "rust-i18n",
  "serde",

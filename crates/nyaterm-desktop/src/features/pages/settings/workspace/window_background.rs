@@ -1,6 +1,6 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
-use gpui::{Context, IntoElement, KeyDownEvent, MouseButton, SharedString, div, prelude::*, rgb};
+use gpui::{Context, IntoElement, KeyDownEvent, MouseButton, div, prelude::*, rgb};
 use nyaterm_core::models::window_material::WindowMaterial;
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaSelectOption, NyaSlider};
@@ -56,7 +56,7 @@ impl SettingsPanel {
                             palette,
                             self.content_width,
                             t!("settings.windowMaterial"),
-                            Some(SharedString::from(t!("settings.windowMaterialDesc"))),
+                            None,
                             material,
                         )
                         .into_any_element(),
@@ -89,27 +89,24 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
-        let (value, slider, focus, label, desc) = match target {
+        let (value, slider, focus, label) = match target {
             AppearanceOpacity::Image => (
                 self.settings.summary().background_image_opacity,
                 self.image_opacity_slider.clone(),
                 self.image_opacity_focus.clone(),
                 t!("settings.backgroundImageOpacity"),
-                None,
             ),
             AppearanceOpacity::Content => (
                 self.settings.summary().background_content_opacity,
                 self.content_opacity_slider.clone(),
                 self.content_opacity_focus.clone(),
                 t!("settings.backgroundContentOpacity"),
-                Some(t!("settings.backgroundContentOpacityDesc")),
             ),
             AppearanceOpacity::Window => (
                 self.settings.summary().window_background_opacity,
                 self.window_opacity_slider.clone(),
                 self.window_opacity_focus.clone(),
                 t!("settings.windowBackgroundOpacity"),
-                None,
             ),
         };
         let mouse_focus = focus.clone();
@@ -117,7 +114,7 @@ impl SettingsPanel {
             palette,
             self.content_width,
             label,
-            desc.map(SharedString::from),
+            None,
             div()
                 .w_full()
                 .flex()

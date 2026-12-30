@@ -398,7 +398,7 @@ pub fn render_tunnel_editor(props: TunnelEditorProps<'_>) -> AnyElement {
             palette,
             "network-tunnel-editor-auto",
             t!("network.autoOpen"),
-            t!("network.tunnelConnectionHint"),
+            "",
             editor.auto_open,
             move |_, window, cx| on_toggle_auto(window, cx),
         ))
@@ -536,12 +536,14 @@ pub fn tunnel_editor_option(
                 })
                 .child(title),
         )
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(detail),
-        )
+        .when(!detail.is_empty(), |this| {
+            this.child(
+                div()
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .text_color(rgb(palette.text_muted))
+                    .child(detail),
+            )
+        })
         .on_click(on_click)
 }
 

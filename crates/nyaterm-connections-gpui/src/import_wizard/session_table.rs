@@ -10,20 +10,23 @@ use std::cmp::Ordering;
 use nyaterm_i18n::t;
 
 use gpui::{
-    AnyElement, App, Context, Div, Entity, IntoElement, SharedString, Stateful, Window, div,
+    AnyElement, App, Context, Div, IntoElement, SharedString, Stateful, Window, div,
     prelude::{
         InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
     },
     px, rgb,
 };
-use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
 use nyaterm_core::{DuplicateConfidence, ImportAction};
+use nyaterm_ui::table::{
+    NyaColumn as Column, NyaColumnSort as ColumnSort, NyaTableDelegate as TableDelegate,
+    NyaTableState as TableState,
+};
 
-use crate::features::NyaTermApp;
-use crate::features::connections::state::import_wizard::WizardSessionRow;
-use crate::theme::ThemePalette;
+use super::models::WizardSessionRow;
+use super::{ImportWizardAction, WizardHandler};
+use nyaterm_ui::ThemePalette;
 
-use super::batch::origin_badge;
+use super::origin_badge;
 use super::rows::{check_box, stripe_fill, type_badge};
 use super::{confidence_label, decision_status};
 
@@ -36,9 +39,9 @@ const COLUMNS: usize = 5;
 
 /// One rendered row: the wizard's snapshot plus whether it is ticked.
 #[derive(Clone)]
-pub(in crate::features) struct SessionTableRow {
-    pub(in crate::features) row: WizardSessionRow,
-    pub(in crate::features) selected: bool,
+pub struct SessionTableRow {
+    pub row: WizardSessionRow,
+    pub selected: bool,
 }
 
 /// Actions a session row can take. A row without a stored counterpart has
@@ -112,8 +115,8 @@ fn compare_rows(left: &WizardSessionRow, right: &WizardSessionRow, col_ix: usize
     }
 }
 
-pub(in crate::features) struct SessionTableDelegate {
-    app: Entity<NyaTermApp>,
+pub struct SessionTableDelegate {
+    handler: WizardHandler,
     palette: ThemePalette,
     rows: Vec<SessionTableRow>,
     editable: bool,
@@ -124,9 +127,9 @@ pub(in crate::features) struct SessionTableDelegate {
 }
 
 impl SessionTableDelegate {
-    pub(in crate::features) fn new(app: Entity<NyaTermApp>, palette: ThemePalette) -> Self {
+    pub fn new(handler: WizardHandler, palette: ThemePalette) -> Self {
         Self {
-            app,
+            handler,
             palette,
             rows: Vec::new(),
             editable: false,
@@ -137,7 +140,7 @@ impl SessionTableDelegate {
 
     /// Tell the delegate how wide the table may be. Returns true when the slack
     /// changed, which is when the column widths have to be rebuilt.
-    pub(in crate::features) fn set_fill(&mut self, width: f32) -> bool {
+    pub fn set_fill(&mut self, width: f32) -> bool {
         let changed = (self.fill - width).abs() > 0.5;
         self.fill = width;
         changed
@@ -145,7 +148,7 @@ impl SessionTableDelegate {
 
     /// Replace the snapshot and re-apply the column sort. Returns true when the
     /// row count changed, which is when the table rebuilds its layout.
-    pub(in crate::features) fn set_rows(
+    pub fn set_rows(
         &mut self,
         rows: Vec<SessionTableRow>,
         editable: bool,
@@ -257,7 +260,7 @@ impl TableDelegate for SessionTableDelegate {
             // The header checkbox replaces the select-all / clear pair: it acts
             // on the rows the table currently shows.
             let all = self.all_selected();
-            let app = self.app.clone();
+            let handler = self.handler.clone();
             div()
                 .id("import-wizard.sessions.select-all")
                 .w_full()
@@ -268,13 +271,7 @@ impl TableDelegate for SessionTableDelegate {
                 .child(check_box(palette, all))
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
-                    app.update(cx, |app, cx| {
-                        if all {
-                            app.import_wizard_clear_selection(false, cx);
-                        } else {
-                            app.import_wizard_select_all(false, cx);
-                        }
-                    });
+                    handler(ImportWizardAction::SessionSelection(all), cx);
                 })
                 .into_any_element()
         } else {
@@ -311,7 +308,7 @@ impl TableDelegate for SessionTableDelegate {
         };
         let palette = self.palette;
         let editable = self.editable;
-        let app = self.app.clone();
+        let handler = self.handler.clone();
         let row = entry.row;
         match col_ix {
             COL_SELECT => {
@@ -329,9 +326,7 @@ impl TableDelegate for SessionTableDelegate {
                 if editable {
                     cell = cell.cursor_pointer().on_click(move |_, _, cx| {
                         cx.stop_propagation();
-                        app.update(cx, |app, cx| {
-                            app.import_wizard_toggle_select(entry_index, false, cx);
-                        });
+                        handler(ImportWizardAction::Toggle(entry_index, false), cx);
                     });
                 }
                 cell.into_any_element()
@@ -375,9 +370,7 @@ impl TableDelegate for SessionTableDelegate {
                 if editable {
                     cell = cell.cursor_pointer().on_click(move |_, _, cx| {
                         cx.stop_propagation();
-                        app.update(cx, |app, cx| {
-                            app.import_wizard_toggle_select(entry_index, false, cx);
-                        });
+                        handler(ImportWizardAction::Toggle(entry_index, false), cx);
                     });
                 }
                 cell.into_any_element()
@@ -455,9 +448,7 @@ impl TableDelegate for SessionTableDelegate {
                             return;
                         }
                         cx.stop_propagation();
-                        app.update(cx, |app, cx| {
-                            app.import_wizard_set_session_action(entry_index, next_action, cx);
-                        });
+                        handler(ImportWizardAction::Session(entry_index, next_action), cx);
                     });
                 }
                 cell.into_any_element()
