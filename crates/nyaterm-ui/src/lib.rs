@@ -19,6 +19,7 @@ pub mod icons;
 mod input;
 pub mod input_chrome;
 mod input_focus;
+pub mod key_context;
 pub mod keyword_editor;
 pub mod markdown;
 mod menu;

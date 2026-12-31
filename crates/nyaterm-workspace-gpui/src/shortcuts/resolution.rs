@@ -10,46 +10,46 @@ use gpui::{KeyContext, Keystroke};
 use nyaterm_i18n::t;
 use std::collections::HashMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ShortcutDiagnosticKind {
+pub enum ShortcutDiagnosticKind {
     Invalid(String),
     Conflict(ShortcutId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ShortcutDiagnostic {
-    pub(crate) id: ShortcutId,
-    pub(crate) kind: ShortcutDiagnosticKind,
+pub struct ShortcutDiagnostic {
+    pub id: ShortcutId,
+    pub kind: ShortcutDiagnosticKind,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct ResolvedShortcut {
-    pub(crate) id: ShortcutId,
-    pub(crate) binding: ShortcutBinding,
+pub(super) struct ResolvedShortcut {
+    pub(super) definition: &'static ShortcutDefinition,
+    pub binding: ShortcutBinding,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ShortcutInvocation {
-    pub(crate) id: ShortcutId,
-    pub(crate) tab_index: Option<usize>,
+pub struct ShortcutInvocation {
+    pub id: ShortcutId,
+    pub tab_index: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ResolvedKeymap {
-    pub(crate) shortcuts: Vec<ResolvedShortcut>,
-    pub(crate) diagnostics: Vec<ShortcutDiagnostic>,
+pub struct ResolvedKeymap {
+    pub(super) shortcuts: Vec<ResolvedShortcut>,
+    pub diagnostics: Vec<ShortcutDiagnostic>,
 }
 
 impl ResolvedKeymap {
-    pub(crate) fn resolve(overrides: &HashMap<String, String>) -> Self {
+    pub fn resolve(overrides: &HashMap<String, String>) -> Self {
         let mut resolved = Self::default();
         let mut accepted: Vec<(ShortcutId, ShortcutScope, ShortcutChord)> = Vec::new();
         // Older versions left the new Clear All chord free for custom shortcuts.
         // Resolve that default last so an upgrade cannot turn a user's key into a buffer clear.
         let clear_all = ShortcutId::TerminalClearAll;
         let deferred =
-            (!overrides.contains_key(clear_all.as_str())).then(|| *clear_all.definition());
+            (!overrides.contains_key(clear_all.as_str())).then(|| clear_all.definition());
         let definitions = SHORTCUT_REGISTRY
-            .into_iter()
+            .iter()
             .filter(|item| deferred.is_none() || item.id != clear_all)
             .chain(deferred);
         for definition in definitions {
@@ -67,7 +67,7 @@ impl ResolvedKeymap {
                 },
                 None => definition.default_binding(),
             };
-            let candidate_chords = expanded_chords(&definition, &binding);
+            let candidate_chords = expanded_chords(definition, &binding);
             let conflict = shortcut_conflict(definition.scope, &candidate_chords, &accepted);
             if let Some(first) = conflict {
                 resolved.diagnostics.push(ShortcutDiagnostic {
@@ -82,7 +82,7 @@ impl ResolvedKeymap {
                     .map(|chord| (definition.id, definition.scope, chord)),
             );
             resolved.shortcuts.push(ResolvedShortcut {
-                id: definition.id,
+                definition,
                 binding,
             });
         }
@@ -105,14 +105,14 @@ impl ResolvedKeymap {
                 if let Some(copy) = resolved
                     .shortcuts
                     .iter_mut()
-                    .find(|shortcut| shortcut.id == ShortcutId::TerminalCopy)
+                    .find(|shortcut| shortcut.definition.id == ShortcutId::TerminalCopy)
                 {
                     copy.binding.chords.push(chord);
                 } else {
                     // An invalid/rejected copy override still keeps the existing
                     // local fallback; retain its diagnostic and discard its chords.
                     resolved.shortcuts.push(ResolvedShortcut {
-                        id: ShortcutId::TerminalCopy,
+                        definition: ShortcutId::TerminalCopy.definition(),
                         binding: ShortcutBinding {
                             chords: vec![chord],
                         },
@@ -123,7 +123,46 @@ impl ResolvedKeymap {
         resolved
     }
 
-    pub(crate) fn diagnostic(&self, id: ShortcutId) -> Option<&ShortcutDiagnosticKind> {
+    pub fn uses_default(&self, id: ShortcutId) -> bool {
+        self.shortcuts.iter().any(|shortcut| {
+            shortcut.definition.id == id
+                && shortcut.binding == shortcut.definition.default_binding()
+        })
+    }
+
+    /// Only workspace-wide shortcuts may be intercepted by native child views.
+    pub fn workspace_chords(&self) -> impl Iterator<Item = (Keystroke, ShortcutInvocation)> + '_ {
+        self.shortcuts
+            .iter()
+            .filter(|shortcut| {
+                matches!(
+                    shortcut.definition.scope,
+                    ShortcutScope::Global | ShortcutScope::Workspace
+                )
+            })
+            .flat_map(|shortcut| {
+                let definition = shortcut.definition;
+                expanded_chords(definition, &shortcut.binding)
+                    .into_iter()
+                    .filter_map(move |chord| {
+                        let tab_index = match definition.kind {
+                            ShortcutKind::Direct => None,
+                            ShortcutKind::IndexedTab { .. } => {
+                                Some(chord.keystroke().key.parse().ok()?)
+                            }
+                        };
+                        Some((
+                            chord.into_keystroke(),
+                            ShortcutInvocation {
+                                id: definition.id,
+                                tab_index,
+                            },
+                        ))
+                    })
+            })
+    }
+
+    pub fn diagnostic(&self, id: ShortcutId) -> Option<&ShortcutDiagnosticKind> {
         self.diagnostics
             .iter()
             .find(|diagnostic| diagnostic.id == id)
@@ -146,44 +185,48 @@ fn shortcut_conflict(
     })
 }
 
-pub(super) fn resolve_invocation(
+pub fn resolve_invocation(
     resolved: &ResolvedKeymap,
     keystroke: &Keystroke,
     context_stack: &[KeyContext],
 ) -> Option<ShortcutInvocation> {
+    let key = normalize_key_name(&keystroke.key);
     for shortcut in &resolved.shortcuts {
-        let definition = SHORTCUT_REGISTRY
-            .iter()
-            .find(|definition| definition.id == shortcut.id)
-            .expect("resolved shortcut must have a definition");
+        let definition = shortcut.definition;
         if !scope_allows(definition.scope, context_stack) {
             continue;
         }
         match definition.kind {
             ShortcutKind::Direct => {
                 if shortcut.binding.chords().iter().any(|chord| {
-                    keystroke_matches(keystroke, chord.keystroke())
+                    keystroke.modifiers == chord.keystroke().modifiers
+                        && key == chord.keystroke().key
                         && !(definition.preserves_remote_input(chord)
                             && context_stack
                                 .iter()
                                 .any(|context| context.contains("RemoteDesktop")))
                 }) {
                     return Some(ShortcutInvocation {
-                        id: shortcut.id,
+                        id: shortcut.definition.id,
                         tab_index: None,
                     });
                 }
             }
             ShortcutKind::IndexedTab { first, last } => {
-                for template in shortcut.binding.chords() {
-                    for index in first..=last {
-                        let chord = template.with_key(index.to_string());
-                        if keystroke_matches(keystroke, chord.keystroke()) {
-                            return Some(ShortcutInvocation {
-                                id: shortcut.id,
-                                tab_index: Some(usize::from(index)),
-                            });
-                        }
+                // Indexed bindings substitute exactly one digit (1..=9).
+                if let [digit @ b'0'..=b'9'] = key.as_bytes() {
+                    let index = *digit - b'0';
+                    if (first..=last).contains(&index)
+                        && shortcut
+                            .binding
+                            .chords()
+                            .iter()
+                            .any(|template| template.keystroke().modifiers == keystroke.modifiers)
+                    {
+                        return Some(ShortcutInvocation {
+                            id: definition.id,
+                            tab_index: Some(usize::from(index)),
+                        });
                     }
                 }
             }
@@ -210,17 +253,17 @@ pub(super) fn scope_allows(scope: ShortcutScope, context_stack: &[KeyContext]) -
         ShortcutScope::Modal => has_context(MODAL_KEY_CONTEXT),
     }
 }
-pub(super) fn keystroke_matches(event: &Keystroke, binding: &Keystroke) -> bool {
-    event.modifiers == binding.modifiers && normalize_key_name(&event.key) == binding.key
-}
-pub(crate) fn shortcut_keys_for(id: &str, overrides: &HashMap<String, String>) -> Option<String> {
+pub fn shortcut_keys_for(id: &str, overrides: &HashMap<String, String>) -> Option<String> {
     let id = ShortcutId::parse(id)?;
     // Copy labels include the same fallback used by both dispatch paths.
     // Preserve the raw override when it needs a validation diagnostic.
     if id == ShortcutId::TerminalCopy {
         let resolved = ResolvedKeymap::resolve(overrides);
         if resolved.diagnostic(id).is_none()
-            && let Some(shortcut) = resolved.shortcuts.iter().find(|shortcut| shortcut.id == id)
+            && let Some(shortcut) = resolved
+                .shortcuts
+                .iter()
+                .find(|shortcut| shortcut.definition.id == id)
         {
             return Some(shortcut.binding.canonical());
         }
@@ -233,7 +276,7 @@ pub(crate) fn shortcut_keys_for(id: &str, overrides: &HashMap<String, String>) -
         .find(|definition| definition.id == id)
         .map(ShortcutDefinition::default_keys)
 }
-pub(crate) fn append_shortcut_binding(
+pub fn append_shortcut_binding(
     id: ShortcutId,
     addition: &ShortcutBinding,
     overrides: &HashMap<String, String>,
@@ -263,10 +306,10 @@ pub(crate) fn append_shortcut_binding(
     Ok((binding.chords().len() > previous_count).then_some(binding))
 }
 
-pub(crate) fn reset_known_overrides(overrides: &mut HashMap<String, String>) {
+pub fn reset_known_overrides(overrides: &mut HashMap<String, String>) {
     overrides.retain(|id, _| ShortcutId::parse(id).is_none());
 }
-pub(crate) fn conflicting_shortcut(
+pub fn conflicting_shortcut(
     pending: &ShortcutBinding,
     exclude: ShortcutId,
     overrides: &HashMap<String, String>,
@@ -295,7 +338,7 @@ pub(crate) fn conflicting_shortcut(
     }
     None
 }
-pub(crate) fn expanded_chords(
+fn expanded_chords(
     definition: &ShortcutDefinition,
     binding: &ShortcutBinding,
 ) -> Vec<ShortcutChord> {
@@ -313,7 +356,7 @@ pub(crate) fn expanded_chords(
 
 use nyaterm_core::{QuickCommand, terminal_macro::MacroCatalog};
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum CommandShortcutTarget {
+pub enum CommandShortcutTarget {
     QuickCommand(String),
     TerminalMacro(String),
 }
@@ -323,7 +366,7 @@ struct CommandShortcutEntry {
     binding: ShortcutBinding,
 }
 #[derive(Debug, Default)]
-pub(crate) struct CommandShortcutRegistry {
+pub struct CommandShortcutRegistry {
     entries: Vec<CommandShortcutEntry>,
     disabled_count: usize,
 }
@@ -332,15 +375,15 @@ fn command_shortcut_builtin_conflict(
     keymap: &ResolvedKeymap,
 ) -> Option<ShortcutId> {
     keymap.shortcuts.iter().find_map(|shortcut| {
-        let definition = shortcut.id.definition();
+        let definition = shortcut.definition;
         (definition.scope.overlaps(ShortcutScope::Terminal)
             && expanded_chords(definition, &shortcut.binding)
                 .iter()
                 .any(|chord| binding.contains(chord)))
-        .then_some(shortcut.id)
+        .then_some(shortcut.definition.id)
     })
 }
-pub(crate) fn validate_command_shortcut(
+pub fn validate_command_shortcut(
     raw: &str,
     target: &CommandShortcutTarget,
     commands: &[QuickCommand],
@@ -388,7 +431,7 @@ pub(crate) fn validate_command_shortcut(
     Ok(binding)
 }
 impl CommandShortcutRegistry {
-    pub(crate) fn rebuild(
+    pub fn rebuild(
         &mut self,
         commands: &[QuickCommand],
         macros: &MacroCatalog,
@@ -438,10 +481,10 @@ impl CommandShortcutRegistry {
         disabled_count += candidates.len().saturating_sub(self.entries.len());
         self.disabled_count = disabled_count;
     }
-    pub(crate) fn disabled_count(&self) -> usize {
+    pub fn disabled_count(&self) -> usize {
         self.disabled_count
     }
-    pub(crate) fn resolve(
+    pub fn resolve(
         &self,
         keystroke: &Keystroke,
         contexts: &[KeyContext],
@@ -449,11 +492,12 @@ impl CommandShortcutRegistry {
         if !scope_allows(ShortcutScope::Terminal, contexts) {
             return None;
         }
+        let key = normalize_key_name(&keystroke.key);
         self.entries.iter().find_map(|e| {
             e.binding
                 .chords()
                 .iter()
-                .any(|c| keystroke_matches(keystroke, c.keystroke()))
+                .any(|c| keystroke.modifiers == c.keystroke().modifiers && key == c.keystroke().key)
                 .then_some(e.target.clone())
         })
     }

@@ -15,9 +15,8 @@
 use nyaterm_browser::protocol::{Accelerator, modifier, vk_for_key_name};
 
 use super::gpui_keymap::browser_bindings;
-use super::registry::{ShortcutId, ShortcutKind, ShortcutScope};
-use super::resolution::{ResolvedKeymap, ShortcutInvocation, expanded_chords};
 use gpui::Keystroke;
+use nyaterm_workspace_gpui::shortcuts::{ResolvedKeymap, ShortcutId, ShortcutInvocation};
 
 /// Modifiers expressible in the browser protocol.
 ///
@@ -54,38 +53,14 @@ fn bindings(
     resolved: &ResolvedKeymap,
 ) -> impl Iterator<Item = (Accelerator, ShortcutInvocation)> + '_ {
     resolved
-        .shortcuts
-        .iter()
-        .filter_map(|shortcut| {
-            let definition = shortcut.id.definition();
-            matches!(
-                definition.scope,
-                ShortcutScope::Global | ShortcutScope::Workspace
-            )
-            .then_some((shortcut, definition))
-        })
-        .flat_map(|(shortcut, definition)| {
-            expanded_chords(definition, &shortcut.binding)
-                .into_iter()
-                .filter_map(move |chord| {
-                    let stroke = chord.keystroke();
-                    let modifiers = protocol_modifiers(stroke)?;
-                    if modifiers == 0 {
-                        return None;
-                    }
-                    let key = vk_for_key_name(&stroke.key)?;
-                    let tab_index = match definition.kind {
-                        ShortcutKind::Direct => None,
-                        ShortcutKind::IndexedTab { .. } => Some(stroke.key.parse().ok()?),
-                    };
-                    Some((
-                        Accelerator { key, modifiers },
-                        ShortcutInvocation {
-                            id: shortcut.id,
-                            tab_index,
-                        },
-                    ))
-                })
+        .workspace_chords()
+        .filter_map(|(stroke, invocation)| {
+            let modifiers = protocol_modifiers(&stroke)?;
+            if modifiers == 0 {
+                return None;
+            }
+            let key = vk_for_key_name(&stroke.key)?;
+            Some((Accelerator { key, modifiers }, invocation))
         })
 }
 
@@ -104,10 +79,7 @@ impl BrowserBindings {
                 entries.push((key, action));
             }
         }
-        let legacy_close = resolved.shortcuts.iter().any(|shortcut| {
-            shortcut.id == ShortcutId::CloseTab
-                && shortcut.binding == shortcut.id.definition().default_binding()
-        });
+        let legacy_close = resolved.uses_default(ShortcutId::CloseTab);
         Self {
             entries,
             legacy_close,
@@ -149,8 +121,8 @@ pub(crate) fn resolve_accelerator(
 #[cfg(test)]
 mod tests {
     use super::BrowserBindings;
-    use crate::shortcuts::resolution::ResolvedKeymap;
     use nyaterm_browser::protocol::modifier;
+    use nyaterm_workspace_gpui::shortcuts::ResolvedKeymap;
     use std::collections::HashMap;
 
     #[test]
@@ -207,6 +179,24 @@ mod tests {
                 .any(|key| key.key == 0x09 && key.modifiers == modifier::CTRL),
             "Ctrl+Tab on Windows/Linux and Cmd+Tab on macOS both use CTRL"
         );
+    }
+
+    #[test]
+    fn browser_tab_indices_match_workspace_invocations() {
+        let map = ResolvedKeymap::resolve(&HashMap::new());
+        let browser = BrowserBindings::new(&map);
+        let mut matched = 0;
+        for (stroke, action) in map.workspace_chords() {
+            if action.id == super::ShortcutId::SwitchToTab {
+                let event = super::Accelerator {
+                    key: super::vk_for_key_name(&stroke.key).unwrap(),
+                    modifiers: super::protocol_modifiers(&stroke).unwrap(),
+                };
+                assert_eq!(browser.resolve(event, false), Some(action));
+                matched += 1;
+            }
+        }
+        assert_eq!(matched, 9);
     }
 
     #[test]

@@ -1,10 +1,11 @@
 use gpui::{Keystroke, Modifiers};
+use std::borrow::Cow;
 use std::collections::HashSet;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct ShortcutChord(Keystroke);
+pub struct ShortcutChord(Keystroke);
 
 impl ShortcutChord {
-    pub(crate) fn new(keystroke: Keystroke) -> Result<Self, String> {
+    pub fn new(keystroke: Keystroke) -> Result<Self, String> {
         if is_modifier_key(&keystroke.key) {
             return Err("a shortcut must include a non-modifier key".to_string());
         }
@@ -14,7 +15,11 @@ impl ShortcutChord {
         Ok(Self(keystroke))
     }
 
-    pub(crate) fn keystroke(&self) -> &Keystroke {
+    pub(super) fn into_keystroke(self) -> Keystroke {
+        self.0
+    }
+
+    pub fn keystroke(&self) -> &Keystroke {
         &self.0
     }
 
@@ -69,12 +74,12 @@ impl ShortcutChord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ShortcutBinding {
+pub struct ShortcutBinding {
     pub(super) chords: Vec<ShortcutChord>,
 }
 
 impl ShortcutBinding {
-    pub(crate) fn parse(source: &str) -> Result<Self, String> {
+    pub fn parse(source: &str) -> Result<Self, String> {
         let alternatives = split_alternatives(source);
         if alternatives.is_empty() {
             return Err("shortcut binding is empty".to_string());
@@ -90,17 +95,17 @@ impl ShortcutBinding {
         Ok(Self { chords })
     }
 
-    pub(crate) fn from_keystroke(keystroke: Keystroke) -> Result<Self, String> {
+    pub fn from_keystroke(keystroke: Keystroke) -> Result<Self, String> {
         Ok(Self {
             chords: vec![ShortcutChord::new(keystroke)?],
         })
     }
 
-    pub(crate) fn chords(&self) -> &[ShortcutChord] {
+    pub fn chords(&self) -> &[ShortcutChord] {
         &self.chords
     }
 
-    pub(crate) fn canonical(&self) -> String {
+    pub fn canonical(&self) -> String {
         self.chords
             .iter()
             .map(ShortcutChord::canonical)
@@ -108,21 +113,21 @@ impl ShortcutBinding {
             .join(",")
     }
 
-    pub(crate) fn contains(&self, chord: &ShortcutChord) -> bool {
+    pub fn contains(&self, chord: &ShortcutChord) -> bool {
         self.chords.contains(chord)
     }
 
-    pub(crate) fn is_indexed_template(&self) -> bool {
+    pub fn is_indexed_template(&self) -> bool {
         !self.chords.is_empty() && self.chords.iter().all(|chord| chord.keystroke().key == "1")
     }
 }
 
-pub(crate) fn keystroke_to_hotkey_string(keystroke: &Keystroke) -> Option<String> {
+pub fn keystroke_to_hotkey_string(keystroke: &Keystroke) -> Option<String> {
     ShortcutBinding::from_keystroke(keystroke.clone())
         .ok()
         .map(|binding| binding.canonical())
 }
-pub(crate) fn format_hotkey_for_display(keys: &str) -> String {
+pub fn format_hotkey_for_display(keys: &str) -> String {
     ShortcutBinding::parse(keys)
         .map(|binding| {
             binding
@@ -142,7 +147,7 @@ pub(crate) fn format_hotkey_for_display(keys: &str) -> String {
         .unwrap_or_else(|_| keys.to_string())
 }
 
-pub(crate) fn format_label_with_shortcut(label: &str, shortcut: &str) -> String {
+pub fn format_label_with_shortcut(label: &str, shortcut: &str) -> String {
     if shortcut.is_empty() {
         label.to_string()
     } else {
@@ -150,12 +155,12 @@ pub(crate) fn format_label_with_shortcut(label: &str, shortcut: &str) -> String 
     }
 }
 
-pub(crate) fn hotkey_keystrokes_for_display(keys: &str) -> Option<Vec<Keystroke>> {
+pub fn hotkey_keystrokes_for_display(keys: &str) -> Option<Vec<Keystroke>> {
     ShortcutBinding::parse(keys)
         .ok()
         .map(|binding| binding.chords.into_iter().map(|chord| chord.0).collect())
 }
-pub(crate) fn compact_indexed_hotkey_keystrokes_for_display(
+pub fn compact_indexed_hotkey_keystrokes_for_display(
     mut keystrokes: Vec<Keystroke>,
 ) -> Vec<Keystroke> {
     for stroke in &mut keystrokes {
@@ -185,7 +190,7 @@ pub(super) fn parse_chord(source: &str) -> Result<ShortcutChord, String> {
             "alt" | "option" => modifiers.alt = true,
             "shift" => modifiers.shift = true,
             "fn" | "function" => modifiers.function = true,
-            value if key.is_none() => key = Some(normalize_key_name(value)),
+            value if key.is_none() => key = Some(normalize_key_name(value).into_owned()),
             _ => return Err("shortcut chord contains more than one key".to_string()),
         }
     }
@@ -208,19 +213,25 @@ fn split_alternatives(source: &str) -> Vec<&str> {
             .collect()
     }
 }
-pub(super) fn normalize_key_name(key: &str) -> String {
-    match key.trim().to_ascii_lowercase().as_str() {
-        "comma" | "," => ",".to_string(),
-        "backquote" | "grave" | "backtick" | "`" => "`".to_string(),
-        "equal" | "equals" | "=" | "plus" => "=".to_string(),
-        "return" => "enter".to_string(),
-        "esc" => "escape".to_string(),
-        "spacebar" => "space".to_string(),
-        other => other.to_string(),
+pub(super) fn normalize_key_name(key: &str) -> Cow<'_, str> {
+    let trimmed = key.trim();
+    let lower = if trimmed.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        Cow::Owned(trimmed.to_ascii_lowercase())
+    } else {
+        Cow::Borrowed(trimmed)
+    };
+    match lower.as_ref() {
+        "comma" => Cow::Borrowed(","),
+        "backquote" | "grave" | "backtick" => Cow::Borrowed("`"),
+        "equal" | "equals" | "plus" => Cow::Borrowed("="),
+        "return" => Cow::Borrowed("enter"),
+        "esc" => Cow::Borrowed("escape"),
+        "spacebar" => Cow::Borrowed("space"),
+        _ => lower,
     }
 }
 fn canonical_key_name(key: &str) -> String {
-    match normalize_key_name(key).as_str() {
+    match normalize_key_name(key).as_ref() {
         "," => "comma".to_string(),
         "`" => "backquote".to_string(),
         "=" => "equal".to_string(),

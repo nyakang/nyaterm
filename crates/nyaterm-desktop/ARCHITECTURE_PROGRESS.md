@@ -13,6 +13,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P1 tunnel batches | 361769 / 197506 | 1353 | 578 / 485 / 504 / 3829 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
 | P1 visible sections | 361751 / 197548 | 1353 | 578 / 485 / 504 / 3829 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
 | P1 async group form | 361758 / 197571 | 1354 | 578 / 485 / 504 / 3824 | 78 / 81 | 21 | 6 | 85 / 42 / 45 |
+| Workspace shortcuts | 359844 / 196346 | 1349 | 578 / 485 / 504 / 3824 | 78 / 81 | 21 | 6 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -43,7 +44,7 @@ and job lifetimes in desktop. Keep the stricter GPUI-free domain boundary here.
 | --- | --- |
 | P0 | Metrics and graph implemented. Track warm builds separately from cold builds and lock waits. |
 | P1 | Localize tunnel and proxy drafts, controls and async save replies. Audit three possible networktools observers and window suspension. |
-| P2 | Commands (242 app methods), variables and category prompts, history/search, automation editors, execution planning and shortcuts. Keep authorization at dispatch. |
+| P2 | Commands (242 app methods), variables and category prompts, history/search, automation editors, execution planning. Keep authorization at dispatch. |
 | P3 | Session (296 methods), connections (163), terminal (546). Separate prompts, dynamic fields, directory and tab policies from session and window lifetimes. |
 | P4 | Transfers (17399 production lines, three observer files), file manager and pages. Localize operation forms, properties and external edit, isolate queue policy from frozen targets and I/O. |
 | P5 | Settings (345 methods), AI (211), sync, translation, recording, security, plugins and Android. Extract projections and scope refresh to visible panels. |
@@ -93,3 +94,18 @@ cover focus on create and rename, validation, stable field identity, local
 edits and busy transitions without workspace notifications, retry and late
 completion after replacement. Tunnel and proxy profile forms still use the
 workspace-backed content adapter until their drafts become local.
+
+## Workspace shortcuts
+
+Workspace GPUI owns shortcut definitions, conflict resolution, GPUI action
+bindings and command matching. Desktop installs bindings, restores protection
+bindings, updates native menus and translates workspace invocations to the
+browser protocol. UI owns the shared saved-connections key context. All three
+use existing edges. The desktop shortcuts module preserves existing imports.
+
+Resolved entries reference static definitions. A keyboard event normalizes
+its key once per matcher, borrowing canonical names. Indexed tab matching
+checks the exact digit and modifiers directly. The keymap rebuild retains
+its baseline instead of cloning it twice. Scope, copy fallback, disabled and
+unknown overrides, alternative chords and remote input exclusions remain
+covered by tests. CI exercises the browser dependency ban on presentations.
