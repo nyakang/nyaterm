@@ -6,7 +6,10 @@ use gpui::{
     Styled as _, TestAppContext, VisualTestContext, div,
 };
 use nyaterm_core::{AiExecutionProfile, AppRuntime, RuntimeMode};
-use nyaterm_transport::{LocalSessionConfig, SshSessionConfig};
+use nyaterm_transport::{
+    LocalSessionConfig, SerialSessionConfig, SshSessionConfig, TelnetSessionConfig,
+};
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 
 struct SessionFocusHost {
@@ -57,6 +60,40 @@ pub(crate) fn app_with_visible_local_session(
         }),
         None,
     )
+}
+
+/// A raw TCP byte sink exercises the actual queued writer on every OS. Only
+/// desktop metadata is serial; attached hardware and serial drivers are unused.
+pub(crate) fn loopback_serial_backend(
+    app: &Entity<NyaTermApp>,
+    cx: &mut TestAppContext,
+) -> (String, TcpStream) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let manager = app.read_with(cx, |app, _| app.session.manager_handle());
+    let info = manager
+        .create_telnet_session(TelnetSessionConfig {
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port(),
+            raw_tcp: true,
+            ..Default::default()
+        })
+        .unwrap();
+    let (peer, _) = listener.accept().unwrap();
+    app.update(cx, |app, _| {
+        let mut metadata = app
+            .session
+            .metadata(app.session.active_id().unwrap())
+            .unwrap()
+            .clone();
+        metadata.launch_config = SessionLaunchConfig::Serial(SerialSessionConfig {
+            port_name: "/nyaterm-test-missing-serial-device".into(),
+            ..Default::default()
+        });
+        metadata.source_connection_id = None;
+        metadata.disconnected = false;
+        app.session.register_session_metadata(&info.id, metadata);
+    });
+    (info.id, peer)
 }
 
 pub(crate) fn android_session_config_for_test(

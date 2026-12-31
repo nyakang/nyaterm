@@ -14,6 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub(super) struct XymodemSessionState {
+    job_id: String,
     worker: XymodemWorker,
 }
 
@@ -304,9 +305,7 @@ impl NyaTermApp {
         }
         let kind = self
             .session
-            .ordered_sessions()
-            .into_iter()
-            .find(|session| session.id == session_id)
+            .session_info(&session_id)
             .map(|session| session.kind);
         if kind != Some(SessionKind::Serial) || self.session.is_disconnected(&session_id) {
             self.shell.set_status(
@@ -358,7 +357,7 @@ impl NyaTermApp {
         };
         self.transfer.enqueue_transfer_job(TransferJobState {
             source_type: None,
-            id,
+            id: id.clone(),
             session_id: Some(session_id.clone()),
             kind,
             status: TransferJobStatus::Running,
@@ -378,6 +377,7 @@ impl NyaTermApp {
         self.session.insert_xymodem_state(
             session_id.clone(),
             XymodemSessionState {
+                job_id: id,
                 worker: XymodemWorker::spawn_connected(
                     protocol,
                     files,
@@ -396,11 +396,55 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    pub(in crate::features) fn clear_xymodem_session(&mut self, session_id: &str) {
+    pub(in crate::features) fn disconnect_xymodem_session(
+        &mut self,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self.xymodem_transfer_active(session_id) {
+            self.finish_xymodem_job(
+                session_id,
+                Err(XymodemJobFailure {
+                    message: t!("sessionNotice.disconnected").to_string(),
+                    cancelled: false,
+                }),
+            );
+            self.clear_xymodem_session(session_id);
+            self.flush_transfer_panel_snapshot(cx);
+        }
+    }
+
+    fn clear_xymodem_session(&mut self, session_id: &str) {
         if self.session.remove_xymodem_session_runtime(session_id) {
             self.sync_session_event_bridge_session_policy(session_id);
         }
     }
+
+    pub(in crate::features) fn cancel_xymodem_job(
+        &mut self,
+        session_id: &str,
+        job_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(state) = self.session.xymodem_state(session_id) else {
+            return;
+        };
+        if state.job_id != job_id {
+            return;
+        }
+        let Some(job) = self.transfer.transfer_job_mut(job_id) else {
+            return;
+        };
+        job.status = TransferJobStatus::Cancelling;
+        job.detail = t!("fileTransfer.cancelling").to_string();
+        job.progress = None;
+        job.speed.reset();
+        state.worker.cancel();
+        self.shell
+            .set_status(t!("terminalCtx.serialUploadCancelling", id = job_id).to_string());
+        cx.notify();
+    }
+
     pub(in crate::features) fn cancel_xymodem_transfer(&mut self, session_id: &str) {
         if let Some(state) = self.session.xymodem_state(session_id) {
             state.worker.cancel();
@@ -453,20 +497,15 @@ impl NyaTermApp {
                                     message: error,
                                     cancelled: false,
                                 }),
-                                cx,
                             );
+                            dirty = true;
                         }
                     }
                     XymodemAction::Progress(progress) => {
                         self.update_xymodem_job(&session_id, progress);
-                        self.flush_transfer_panel_snapshot(cx);
                     }
                     XymodemAction::Finished(result) => {
-                        self.finish_xymodem_job(
-                            &session_id,
-                            result.map_err(xymodem_job_failure),
-                            cx,
-                        );
+                        self.finish_xymodem_job(&session_id, result.map_err(xymodem_job_failure));
                         dirty = true;
                     }
                 }
@@ -475,17 +514,22 @@ impl NyaTermApp {
                 self.clear_xymodem_session(&session_id);
             }
         }
+        self.flush_transfer_panel_snapshot(cx);
         dirty
     }
 
+    fn xymodem_job_mut(&mut self, session_id: &str) -> Option<&mut TransferJobState> {
+        let state = self.session.xymodem_state(session_id)?;
+        self.transfer.transfer_job_mut(&state.job_id)
+    }
+
     fn update_xymodem_job(&mut self, session_id: &str, progress: XymodemProgress) {
-        let Some(job) = self
-            .transfer
-            .transfer_jobs_mut_for_protocol(session_id, true)
-            .next()
-        else {
+        let Some(job) = self.xymodem_job_mut(session_id) else {
             return;
         };
+        if job.status != TransferJobStatus::Running {
+            return;
+        }
         let protocol = match job.kind {
             TransferJobKind::XmodemUpload { .. } => "xmodem",
             _ => "ymodem",
@@ -512,16 +556,12 @@ impl NyaTermApp {
         });
     }
 
-    fn finish_xymodem_job(
-        &mut self,
-        session_id: &str,
-        result: Result<(), XymodemJobFailure>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(job) = self
-            .transfer
-            .transfer_jobs_mut_for_protocol(session_id, true)
-            .next()
+    fn finish_xymodem_job(&mut self, session_id: &str, result: Result<(), XymodemJobFailure>) {
+        if let Some(job) = self.xymodem_job_mut(session_id)
+            && matches!(
+                job.status,
+                TransferJobStatus::Running | TransferJobStatus::Cancelling
+            )
         {
             job.progress = None;
             job.control = None;
@@ -541,7 +581,6 @@ impl NyaTermApp {
                 }
             }
         }
-        self.flush_transfer_panel_snapshot(cx);
     }
 }
 
@@ -574,9 +613,131 @@ fn xymodem_job_failure(error: XymodemError) -> XymodemJobFailure {
 #[cfg(test)]
 mod tests {
     use super::{XymodemWorker, xymodem_job_failure};
-    use crate::test_support::TestConfigDir;
+    use crate::features::NyaTermApp;
+    use crate::features::test_support::{app_with_visible_local_session, loopback_serial_backend};
+    use crate::models::TransferJobStatus;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+    use gpui::{Entity, TestAppContext};
     use nyaterm_transport::xymodem::{XymodemError, XymodemProtocol};
     use std::fs;
+
+    use std::time::{Duration, Instant};
+
+    fn drain_until(
+        app: &Entity<NyaTermApp>,
+        cx: &mut TestAppContext,
+        ready: impl Fn(&NyaTermApp) -> bool,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !app.update(cx, |app, cx| {
+            app.drain_xymodem_worker_events(cx);
+            ready(app)
+        }) {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for X/YMODEM worker"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn consecutive_xmodem_uploads_report_progress_and_completion_on_their_own_rows() {
+        let root = TestConfigDir::new("nyaterm-xmodem-successive");
+        fs::create_dir(root.path()).unwrap();
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "existing");
+        let (session, _peer) = loopback_serial_backend(&app, &mut cx);
+
+        for (index, name) in ["first.bin", "second.bin"].into_iter().enumerate() {
+            let path = root.path().join(name);
+            fs::write(&path, [7; 256]).unwrap();
+            app.update(&mut cx, |app, cx| {
+                app.start_serial_upload(session.clone(), XymodemProtocol::Xmodem, vec![path], cx);
+                app.process_xymodem_output(&session, b"C").unwrap();
+            });
+            drain_until(&app, &mut cx, |app| {
+                app.transfer.transfer_jobs()[index].progress.is_some()
+            });
+            app.update(&mut cx, |app, _| {
+                app.process_xymodem_output(&session, &[0x06]).unwrap();
+            });
+            drain_until(&app, &mut cx, |app| {
+                app.transfer.transfer_jobs()[index]
+                    .progress
+                    .as_ref()
+                    .is_some_and(|progress| progress.bytes_transferred == 128)
+            });
+            app.update(&mut cx, |app, _| {
+                let jobs = app.transfer.transfer_jobs();
+                assert_eq!(jobs[index].display_name, name);
+                assert!(jobs[index].speed.bytes_per_second() > 0.);
+                for previous in &jobs[..index] {
+                    assert_eq!(previous.status, TransferJobStatus::Completed);
+                    assert!(previous.progress.is_none());
+                }
+                // Acknowledge the second block and EOT.
+                app.process_xymodem_output(&session, &[0x06, 0x06]).unwrap();
+            });
+            drain_until(&app, &mut cx, |app| !app.xymodem_transfer_active(&session));
+            app.read_with(&cx, |app, _| {
+                assert_eq!(
+                    app.transfer.transfer_jobs()[index].status,
+                    TransferJobStatus::Completed
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn mixed_uploads_isolate_cancellation_retry_and_disconnect() {
+        let root = TestConfigDir::new("nyaterm-xymodem-retry");
+        fs::create_dir(root.path()).unwrap();
+        let path = root.path().join("retry.bin");
+        fs::write(&path, b"upload").unwrap();
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "existing");
+        let (session, _peer) = loopback_serial_backend(&app, &mut cx);
+        let cancelled = app.update(&mut cx, |app, cx| {
+            app.start_serial_upload(
+                session.clone(),
+                XymodemProtocol::Ymodem,
+                vec![path.clone()],
+                cx,
+            );
+            let id = app.transfer.transfer_jobs()[0].id.clone();
+            app.cancel_transfer_job(&id, cx);
+            assert_eq!(
+                app.transfer.transfer_job(&id).unwrap().status,
+                TransferJobStatus::Cancelling
+            );
+            id
+        });
+        drain_until(&app, &mut cx, |app| !app.xymodem_transfer_active(&session));
+        app.update(&mut cx, |app, cx| {
+            app.start_serial_upload(
+                session.clone(),
+                XymodemProtocol::Xmodem,
+                vec![path.clone()],
+                cx,
+            );
+            app.cancel_xymodem_job(&session, &cancelled, cx);
+            app.process_xymodem_output(&session, &[b'C', 0x06, 0x06])
+                .unwrap();
+        });
+        drain_until(&app, &mut cx, |app| !app.xymodem_transfer_active(&session));
+        app.update(&mut cx, |app, cx| {
+            app.start_serial_upload(session.clone(), XymodemProtocol::Ymodem, vec![path], cx);
+            app.disconnect_xymodem_session(&session, cx);
+            assert!(!app.xymodem_transfer_active(&session));
+            let jobs = app.transfer.transfer_jobs();
+            assert_eq!(jobs[0].status, TransferJobStatus::Cancelled);
+            assert_eq!(jobs[1].status, TransferJobStatus::Completed);
+            assert_eq!(jobs[2].status, TransferJobStatus::Failed);
+        });
+    }
 
     #[test]
     fn protocol_worker_can_stop_and_restart_without_retaining_file_handles() {

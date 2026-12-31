@@ -1,19 +1,17 @@
 //! Reconnect recovery and delayed wake behavior, independent of attached devices.
 
 use std::io::Read;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use gpui::{Entity, TestAppContext};
-use nyaterm_transport::{SerialSessionConfig, TelnetSessionConfig};
+use gpui::TestAppContext;
 use nyaterm_ui::NyaDialogWindowExt as _;
 
 use super::serial_prompt_tests::{fail_serial_reconnect, hosted, prepare_serial_reconnect};
-use crate::features::NyaTermApp;
 use crate::features::runtime_jobs::{SessionStartResult, SessionStartSuccess};
 use crate::features::session::SavedConnectionStartOptions;
-use crate::features::test_support::app_with_visible_local_session;
+use crate::features::test_support::{app_with_visible_local_session, loopback_serial_backend};
 use crate::models::SessionLaunchConfig;
 use crate::test_support::{TestAppCleanup, TestConfigDir};
 
@@ -154,36 +152,6 @@ fn serial_reconnect_picker_revalidates_a_saved_source_before_submitting() {
             assert!(!app.session.is_disconnected("existing"));
         });
     });
-}
-
-/// A raw TCP byte sink exercises the actual queued writer on every OS. Only
-/// desktop metadata is serial; attached hardware and serial drivers are unused.
-fn loopback_serial_backend(
-    app: &Entity<NyaTermApp>,
-    cx: &mut TestAppContext,
-) -> (String, TcpStream) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let manager = app.read_with(cx, |app, _| app.session.manager_handle());
-    let info = manager
-        .create_telnet_session(TelnetSessionConfig {
-            host: "127.0.0.1".into(),
-            port: listener.local_addr().unwrap().port(),
-            raw_tcp: true,
-            ..Default::default()
-        })
-        .unwrap();
-    let (peer, _) = listener.accept().unwrap();
-    app.update(cx, |app, _| {
-        let mut metadata = app.session.metadata("existing").unwrap().clone();
-        metadata.launch_config = SessionLaunchConfig::Serial(SerialSessionConfig {
-            port_name: "/nyaterm-test-missing-serial-device".into(),
-            ..Default::default()
-        });
-        metadata.source_connection_id = None;
-        metadata.disconnected = false;
-        app.session.register_session_metadata(&info.id, metadata);
-    });
-    (info.id, peer)
 }
 
 fn assert_no_bytes(peer: &mut TcpStream) {
