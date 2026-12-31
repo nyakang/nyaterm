@@ -4,6 +4,7 @@ pub mod creation;
 pub mod external_edit;
 pub mod lightweight;
 pub mod listing;
+pub mod move_plan;
 pub mod navigation;
 pub mod terminal_path;
 pub mod text_document;

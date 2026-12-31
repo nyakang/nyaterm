@@ -527,8 +527,6 @@ impl NyaTermApp {
             self.apply_session_number_input(rest, &text, cx);
         } else if let Some(rest) = id.strip_prefix("settings.search-engine.") {
             self.apply_search_engine_input(rest, text, cx);
-        } else if id.as_ref() == "transfer.move.path" {
-            self.apply_transfer_move_path(text, cx);
         } else if id.as_ref() == "transfer.browser.path" {
             self.apply_transfer_browser_path_input(text, cx);
         } else if id.as_ref() == "transfer.browser.search" {

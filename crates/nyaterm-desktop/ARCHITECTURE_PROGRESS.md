@@ -34,6 +34,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P3 workspace tab projections | 356196 / 196642 | 1349 | 572 / 480 / 498 / 3744 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
 | P4 external edit prompt | 356143 / 196646 | 1349 | 572 / 480 / 499 / 3743 | 64 / 68 | 20 | 13 | 85 / 42 / 45 |
 | P4 creation forms | 355590 / 196711 | 1349 | 572 / 480 / 499 / 3726 | 60 / 68 | 20 | 13 | 85 / 42 / 45 |
+| P4 move destinations | 355467 / 196784 | 1349 | 572 / 480 / 499 / 3724 | 59 / 68 | 20 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -434,3 +435,16 @@ CI guards four retired global input paths and the panel observer boundary.
 The focus and permission integration tests exercise real controls. Additional
 coverage checks workspace notifications, an empty link target and stale
 submission. Next work covers move destinations and frozen source selections.
+
+## P4 move destinations
+
+Files now plans single-path and directory moves from the same frozen
+selection. It preserves opaque source identities, skips unchanged entries
+and shares the child-path filter with delete. The dialog no longer re-queries
+the selection for a single file or clones the selection on every keystroke.
+The input owns the destination until confirmation, with no edit subscription.
+
+Creation and move dialogs check session identity, input instance and backend
+before dispatch. Tests cover raw identities, invalid paths, batch ordering,
+empty destinations and session changes. CI guards the destination route.
+Next work covers transfer queue scheduling, properties and editor windows.

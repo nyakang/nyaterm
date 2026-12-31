@@ -24,7 +24,7 @@ pub(in crate::features) use self::preview::{PdfPageRequest, TransferPreviewClose
 
 use super::external_sync_runtime::ExternalEditorWatcher;
 use crate::features::file_manager::properties::FileManagerPropertiesTarget;
-use crate::features::pages::transfers::forms::create::CreatePanel;
+use crate::features::pages::transfers::forms::{create::CreatePanel, move_prompt::MovePrompt};
 use crate::models::{
     TransferBrowserColumnResizeState, TransferBrowserColumnWidths, TransferBrowserContextTarget,
     TransferBrowserDragSelectionState, TransferBrowserFavoritesMenuState,
@@ -32,7 +32,7 @@ use crate::models::{
     TransferBrowserPendingRenameState, TransferBrowserSessionCacheState,
     TransferBrowserUploadMenuState, TransferEditorWorkspaceState, TransferExternalSyncPromptState,
     TransferHeightResizeState, TransferJobMenuState, TransferJobResult, TransferJobState,
-    TransferJobStatus, TransferMoveState, TransferPathPromptKind, TransferPreviewWorkspaceState,
+    TransferJobStatus, TransferPathPromptKind, TransferPreviewWorkspaceState,
     TransferPropertiesState, TransferRenameState, TransferUnknownFileState,
 };
 use crate::thread_owner::BackgroundCleanup;
@@ -238,7 +238,7 @@ struct TransferFileOpsState {
     delete_refresh_pending: HashSet<String>,
     rename: Option<TransferRenameState>,
     rename_focus_pending: bool,
-    move_to: Option<TransferMoveState>,
+    move_to: Option<gpui::WeakEntity<MovePrompt>>,
     creation: Option<gpui::WeakEntity<CreatePanel>>,
     properties: Option<TransferPropertiesState>,
     properties_target: Option<FileManagerPropertiesTarget>,
@@ -1011,24 +1011,15 @@ impl TransferFeatureState {
         self.file_ops.rename_focus_pending = false;
     }
 
-    pub(in crate::features) fn move_dialog(&self) -> Option<&TransferMoveState> {
-        self.file_ops.move_to.as_ref()
+    pub(in crate::features) fn move_prompt(&self) -> Option<gpui::Entity<MovePrompt>> {
+        self.file_ops.move_to.as_ref()?.upgrade()
     }
 
-    pub(in crate::features) fn open_move_dialog(&mut self, state: TransferMoveState) {
-        self.file_ops.move_to = Some(state);
-    }
-
-    pub(in crate::features) fn close_move_dialog(&mut self) {
-        self.file_ops.move_to = None;
-    }
-
-    pub(in crate::features) fn set_move_value(&mut self, value: String) -> bool {
-        let Some(state) = self.file_ops.move_to.as_mut() else {
-            return false;
-        };
-        state.value = value;
-        true
+    pub(in crate::features) fn set_move_prompt(
+        &mut self,
+        prompt: Option<gpui::WeakEntity<MovePrompt>>,
+    ) {
+        self.file_ops.move_to = prompt;
     }
 
     pub(in crate::features) fn creation_panel(&self) -> Option<gpui::Entity<CreatePanel>> {

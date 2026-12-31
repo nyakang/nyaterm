@@ -245,3 +245,72 @@ fn symlink_submission_rejects_an_empty_target_and_an_expired_session() {
         });
     });
 }
+
+#[test]
+fn move_destination_edits_stay_local_and_only_the_original_session_can_submit() {
+    use super::BrowserOrigin;
+    use nyaterm_files::{file_browser::move_plan::Selection, sftp::RemoteFilePath};
+    let root = TestConfigDir::new("nyaterm-move-origin");
+    let source = root
+        .path()
+        .join("source.txt")
+        .to_string_lossy()
+        .into_owned();
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    cx.update(init_components);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "move-origin");
+    app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+    let host = cx.new(|cx| Host {
+        focus: cx.focus_handle(),
+    });
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            let origin = BrowserOrigin::capture(&app.session);
+            let sources =
+                Selection::from_paths(origin.backend, [RemoteFilePath::new(source.clone())])
+                    .unwrap();
+            app.show_move_prompt(origin, sources, window, cx);
+        });
+    });
+    draw(cx);
+    let panel = cx.update(|_, cx| {
+        let panel = app.read(cx).transfer.move_prompt().unwrap();
+        let field = panel.read(cx).input();
+        assert_eq!(field.read(cx).value(cx), source);
+        field.update(cx, |state, cx| state.set_content("", cx));
+        panel
+    });
+    // The mounted component applies a programmatic replacement on its next draw.
+    draw(cx);
+    cx.update(|window, cx| {
+        let field = panel.read(cx).input();
+        assert!(field.read(cx).value(cx).is_empty());
+        app.update(cx, |app, cx| {
+            assert!(!app.submit_transfer_move(panel.entity_id(), window, cx));
+        });
+        field.update(cx, |state, cx| state.focus_with_cursor_at_end(window, cx));
+    });
+    draw(cx);
+    let observation =
+        cx.update(|_, cx| cx.observe(&app, |_, _| panic!("move input notified workspace")));
+
+    cx.simulate_input("new.txt");
+    draw(cx);
+    drop(observation);
+    cx.update(|window, cx| {
+        assert_eq!(panel.read(cx).input().read(cx).value(cx), "new.txt");
+        assert!(
+            app.read(cx)
+                .existing_text_input("transfer.move.path")
+                .is_none()
+        );
+        app.update(cx, |app, cx| {
+            assert!(app.session.clear_active_session().is_some());
+            assert!(app.submit_transfer_move(panel.entity_id(), window, cx));
+            assert!(app.transfer.move_prompt().is_none());
+            assert!(app.transfer.transfer_jobs().is_empty());
+        });
+    });
+}

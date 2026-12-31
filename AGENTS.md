@@ -38,7 +38,9 @@ must include explicit conversion logic and tests.
     context menu policy, progress formatting, properties, creation forms, external edit prompts and preview components. May also depend on files and preview.
     Desktop owns panes, navigation, frozen operation targets and transfer jobs.
     The file creation panel owns controls and permission edits. Files owns
-    creation defaults, character limits and backend-specific name validation.
+    creation defaults, character limits, backend-specific name validation
+    and move planning. The move prompt freezes its source identities and
+    keeps the destination in one local input until confirmation.
   * `nyaterm-ai-gpui`: AI presentation contracts, layout, message/tool components,
     approval cards, model and history menus, mentions, composer layout, and
     immutable transcript indexing/grouping/diff plans. May also depend on mcp-protocol for tool names. Desktop

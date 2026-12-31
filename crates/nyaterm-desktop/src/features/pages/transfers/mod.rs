@@ -25,7 +25,6 @@ mod helpers;
 mod menu_input;
 mod overlays;
 mod overlays_context;
-mod overlays_delete_move;
 mod overlays_editor;
 mod overlays_favorites;
 mod overlays_unknown;
