@@ -49,5 +49,4 @@ pub(super) struct TransferEventEffects {
     pub browser_listing_completed: bool,
     pub remote_path_to_set: Option<String>,
     pub sync_properties_inputs: bool,
-    pub forget_properties_inputs: bool,
 }

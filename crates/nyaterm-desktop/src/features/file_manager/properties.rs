@@ -1,7 +1,6 @@
 use super::operations::FileManagerSelection;
 use super::pane::{PaneEndpoint, PaneId};
 use crate::features::NyaTermApp;
-use crate::features::formatting::format_permissions_octal;
 use crate::features::runtime_jobs::await_blocking_job;
 use gpui::{Context, Window};
 use nyaterm_files::sftp::{RemoteFilePath, SftpAttributeUpdate, SftpFileProperties};
@@ -154,39 +153,15 @@ impl NyaTermApp {
                     }
                     match result {
                         Ok(PropertiesResult::Loaded(properties)) => {
-                            let properties = *properties;
-                            let Some(mut state) = app.transfer.properties_dialog().cloned() else {
-                                return;
-                            };
-                            state.symlink_target_value =
-                                properties.symlink_target.clone().unwrap_or_default();
-                            state.mode_value =
-                                format_permissions_octal(properties.permissions.unwrap_or(0o644));
-                            state.owner_value = if properties.owner.is_empty() {
-                                properties
-                                    .uid
-                                    .map(|uid| uid.to_string())
-                                    .unwrap_or_default()
-                            } else {
-                                properties.owner.clone()
-                            };
-                            state.group_value = if properties.group.is_empty() {
-                                properties
-                                    .gid
-                                    .map(|gid| gid.to_string())
-                                    .unwrap_or_default()
-                            } else {
-                                properties.group.clone()
-                            };
-                            state.properties = Some(properties);
-                            state.error = None;
-                            app.transfer.open_properties_dialog(state);
-                            app.transfer.set_properties_target(target);
-                            app.sync_transfer_properties_inputs(cx);
+                            if app
+                                .transfer
+                                .complete_manager_properties_load(&target.request_id, *properties)
+                            {
+                                app.sync_transfer_properties_inputs(cx);
+                            }
                         }
                         Ok(PropertiesResult::Saved) => {
                             app.transfer.close_properties_dialog();
-                            app.forget_text_inputs("transfer.properties.");
                             if target
                                 .dialog
                                 .as_ref()

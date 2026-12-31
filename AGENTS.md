@@ -41,6 +41,8 @@ must include explicit conversion logic and tests.
     creation defaults, character limits, backend-specific name validation
     and move planning. The move prompt freezes its source identities and
     keeps the destination in one local input until confirmation.
+    File browser GPUI renders identity pickers and permission grids. Desktop
+    owns the properties form, request validation and catalog generations.
   * `nyaterm-ai-gpui`: AI presentation contracts, layout, message/tool components,
     approval cards, model and history menus, mentions, composer layout, and
     immutable transcript indexing/grouping/diff plans. May also depend on mcp-protocol for tool names. Desktop

@@ -83,12 +83,19 @@ class LocalPanelTests(unittest.TestCase):
         self.assertFalse(check(path, "self.session.ordered_session_ids()"))
 
     def test_transfer_admission_does_not_clone_historical_job_ids(self):
-        check = check_architecture.transfer_admission_errors
+        check = check_architecture.transfer_state_errors
         path = "transfers/state/admission.rs"
         copy = "jobs.iter()\n.enumerate().map(|(i, job)| (job.id.clone(), i)).collect()"
         self.assertTrue(check(path, copy))
         self.assertFalse(check(path, "self.tasks.enqueue(job.id.clone(), direction, task)"))
         self.assertFalse(check("transfers/state/tests.rs", copy))
+
+    def test_property_catalogs_are_borrowed_and_fields_are_local(self):
+        self.assertTrue(check_architecture.local_panel_errors(
+            "text_inputs.rs", 'id.strip_prefix("transfer.properties.")'))
+        for path in ("pages/transfers/properties_dialog.rs", "pages/transfers/properties.rs", "file_manager/properties.rs"):
+            self.assertTrue(check_architecture.transfer_state_errors(path, "t.properties_dialog()\n.cloned()"))
+            self.assertFalse(check_architecture.transfer_state_errors(path, "t.properties_dialog()"))
 
     def test_session_counts_skip_list_projection(self):
         check = check_architecture.projects_sessions_for_count

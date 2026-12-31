@@ -575,9 +575,6 @@ impl NyaTermApp {
         if effects.sync_properties_inputs {
             self.sync_transfer_properties_inputs(cx);
         }
-        if effects.forget_properties_inputs {
-            self.forget_text_inputs("transfer.properties.");
-        }
         if let Some((snapshot, error)) = effects.browser_navigation_rollback {
             self.restore_transfer_browser_navigation(snapshot);
             self.transfer.browser.status = format!("directory load failed: {error}");

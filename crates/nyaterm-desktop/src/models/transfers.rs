@@ -647,7 +647,6 @@ pub(crate) enum TransferJobOutput {
     PropertiesUpdated {
         remote_path: String,
         parent_path: String,
-        properties: SftpFileProperties,
         entries: Vec<SftpFileEntry>,
     },
     EditorLoaded {
