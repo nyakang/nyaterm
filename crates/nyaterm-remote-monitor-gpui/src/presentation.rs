@@ -43,6 +43,13 @@ pub enum DockerDerivedItems {
     Compose(Arc<[DockerComposeProject]>),
 }
 
+pub struct DockerDetailsSnapshot {
+    pub overview: Option<Arc<RemoteDockerOverview>>,
+    pub details: Option<Arc<DockerContainerDetails>>,
+    pub details_container_id: Option<String>,
+    pub pending: bool,
+}
+
 #[derive(Clone)]
 pub struct DockerPresentationState {
     pub selection: nyaterm_remote_ops::docker::runtime::ContainerSelection,
@@ -52,8 +59,6 @@ pub struct DockerPresentationState {
     pub overview: Option<Arc<RemoteDockerOverview>>,
     pub loaded_resources: HashSet<DockerTab>,
     pub status: String,
-    pub details: Option<DockerContainerDetails>,
-    pub details_container_id: Option<String>,
     pub container_menu_id: Option<String>,
     pub compose_menu_id: Option<String>,
     pub tab_menu_open: bool,

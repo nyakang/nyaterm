@@ -32,7 +32,7 @@ pub(super) struct DockerPaneState {
     data_generation: u64,
     derived: Option<DockerDerivedCache>,
     status: String,
-    details: Option<DockerContainerDetails>,
+    details: Option<Arc<DockerContainerDetails>>,
     details_container_id: Option<String>,
     details_last_refresh_at: Option<Instant>,
     container_menu_id: Option<String>,
@@ -427,6 +427,21 @@ impl DockerPaneState {
 }
 
 impl DockerPaneState {
+    pub(super) fn details_id(&self) -> Option<&str> {
+        self.details_container_id.as_deref()
+    }
+
+    pub(super) fn details_snapshot(
+        &self,
+    ) -> nyaterm_remote_monitor_gpui::presentation::DockerDetailsSnapshot {
+        nyaterm_remote_monitor_gpui::presentation::DockerDetailsSnapshot {
+            overview: self.overview.clone(),
+            details: self.details.clone(),
+            details_container_id: self.details_container_id.clone(),
+            pending: self.is_pending(),
+        }
+    }
+
     pub(super) fn docker_presentation(&self) -> DockerPresentationState {
         DockerPresentationState {
             selection: self.selection,
@@ -436,8 +451,6 @@ impl DockerPaneState {
             overview: self.overview.clone(),
             loaded_resources: self.loaded_resources.clone(),
             status: self.status.clone(),
-            details: self.details.clone(),
-            details_container_id: self.details_container_id.clone(),
             container_menu_id: self.container_menu_id.clone(),
             compose_menu_id: self.compose_menu_id.clone(),
             tab_menu_open: self.tab_menu_open,
@@ -616,7 +629,7 @@ impl DockerPaneState {
         if self.details_container_id.as_ref() != Some(&container_id) {
             return;
         }
-        self.details = Some(details);
+        self.details = Some(Arc::new(details));
         self.touch();
     }
 

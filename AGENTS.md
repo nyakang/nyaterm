@@ -29,7 +29,8 @@ must include explicit conversion logic and tests.
 * Presentation crates depend on core, ui and i18n, never desktop, store,
   transport, gpui-kit or another presentation crate, including tests:
   * `nyaterm-remote-monitor-gpui`: Stats/GPU/NPU/Processes/Docker panel entities,
-    dashboard projections and rendering, chart geometry and polling clocks.
+    dashboard projections and rendering, Docker detail dialogs and typed
+    actions, chart geometry and polling clocks.
     May also depend on remote-ops. Desktop owns refresh jobs, caches, host-token validation
     against the current session and SSH lease, and deferred snapshot delivery.
   * `nyaterm-file-browser-gpui`: file cells, path projections, transfer queue

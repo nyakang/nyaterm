@@ -50,6 +50,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P6 locale access | 355367 / 196455 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 | P5 shared plugin snapshots | 355369 / 196468 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 | P3 quick switch indexes | 355327 / 196514 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
+| P5 Docker details | 354910 / 196497 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -695,3 +696,19 @@ microseconds across seven runs during concurrent builds were 62796 to 12247
 for `s t`, 1792 to 683 for `:22`, and 9369 to 9560 for `no-match`. These
 samples exclude UI work and do not establish a general latency bound.
 Next work covers remaining workspace observers and window lifetimes.
+
+## P5 Docker details
+
+The remote monitor presentation crate owns the details dialog, width and
+wrapping behavior, field formatting and typed copy and refresh events.
+The sidebar snapshot no longer copies container details. The dialog shares
+the overview and details by Arc and only borrows its selected row on paint.
+Desktop validates the current session, container ID, generation and host
+lease at dispatch and keeps the tracked dialog subscriptions alive.
+
+An open dialog still watches the workspace for resets while the Docker
+sidebar is hidden. Revision, palette and locale comparisons suppress
+unrelated deliveries. Tests cover sharing, unrelated notifications, target
+changes, focus restoration and wrapping at seven widths and three scales.
+CI guards the dedicated snapshot and rendering boundary. Next work covers
+independent window updates and eliminating remaining broad subscriptions.
