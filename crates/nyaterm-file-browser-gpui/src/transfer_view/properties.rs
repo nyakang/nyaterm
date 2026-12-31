@@ -87,6 +87,7 @@ pub fn format_owner_group(name: &str, id: Option<u32>) -> String {
     match (name.trim().is_empty(), id) {
         (true, Some(id)) => id.to_string(),
         (true, None) => "-".to_string(),
+        (false, Some(id)) if name.trim() == id.to_string() => id.to_string(),
         (false, Some(id)) => format!("{} [{}]", name.trim(), id),
         (false, None) => name.trim().to_string(),
     }
@@ -360,7 +361,15 @@ pub fn dialog_content(
 
 #[cfg(test)]
 mod tests {
-    use super::format_permissions_symbolic;
+    use super::{format_owner_group, format_permissions_symbolic};
+
+    #[test]
+    fn ownership_summary_shows_numeric_fallback_only_once() {
+        assert_eq!(format_owner_group("1001", Some(1001)), "1001");
+        assert_eq!(format_owner_group("", Some(1001)), "1001");
+        assert_eq!(format_owner_group("www", Some(1001)), "www [1001]");
+        assert_eq!(format_owner_group("1002", Some(1001)), "1002 [1001]");
+    }
 
     #[test]
     fn symbolic_permissions_render_standard_and_special_mode_bits() {

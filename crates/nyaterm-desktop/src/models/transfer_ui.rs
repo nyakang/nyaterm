@@ -202,6 +202,8 @@ pub(crate) struct TransferPropertiesState {
     pub(crate) mode_value: String,
     pub(crate) owner_value: String,
     pub(crate) group_value: String,
+    pub(crate) selected_uid: Option<u32>,
+    pub(crate) selected_gid: Option<u32>,
     pub(crate) owner_candidates: Vec<nyaterm_files::sftp::SftpRemoteIdentity>,
     pub(crate) group_candidates: Vec<nyaterm_files::sftp::SftpRemoteIdentity>,
     pub(crate) owner_picker_open: bool,

@@ -32,11 +32,13 @@ pub(super) struct MockFiles {
     bad_replacement_size: bool,
     pub(super) atomic_replace: bool,
     omit_mtime: bool,
+    pub(super) listing_text: Option<String>,
 }
 
 struct Peer {
     files: Arc<Mutex<MockFiles>>,
     supports_posix_rename: bool,
+    supports_identities: bool,
     listed: bool,
 }
 
@@ -106,6 +108,11 @@ impl russh_sftp::server::Handler for Peer {
         _extensions: HashMap<String, String>,
     ) -> Result<Version, Self::Error> {
         let mut version = Version::new();
+        if self.supports_identities {
+            version
+                .extensions
+                .insert("users-groups-by-id@openssh.com".into(), "1".into());
+        }
         if self.supports_posix_rename {
             version
                 .extensions
@@ -243,7 +250,14 @@ impl russh_sftp::server::Handler for Peer {
         let files = state
             .attributes
             .iter()
-            .map(|(path, attrs)| File::new(path.trim_start_matches('/'), attrs.clone()))
+            .map(|(path, attrs)| {
+                let mut file = File::new(path.trim_start_matches('/'), attrs.clone());
+                if let Some(text) = &state.listing_text {
+                    file.attrs.size = Some(state.files[path].len() as u64);
+                    file.longname.clone_from(text);
+                }
+                file
+            })
             .collect();
         Ok(Name { id, files })
     }
@@ -343,6 +357,14 @@ impl russh_sftp::server::Handler for Peer {
         request: String,
         data: Vec<u8>,
     ) -> Result<Packet, Self::Error> {
+        if self.supports_identities && request == "users-groups-by-id@openssh.com" {
+            assert_eq!(data, b"\0\0\0\x04\0\0\x03\xe8\0\0\0\x04\0\0\x03\xe8");
+            return Ok(russh_sftp::protocol::ExtendedReply {
+                id,
+                data: b"\0\0\0\x07\0\0\0\x03www\0\0\0\x07\0\0\0\x03dev".to_vec(),
+            }
+            .into());
+        }
         if request != "posix-rename@openssh.com" {
             return Err(StatusCode::OpUnsupported);
         }
@@ -364,6 +386,13 @@ impl russh_sftp::server::Handler for Peer {
 }
 
 pub(super) fn seeded_service(supports_posix_rename: bool) -> (SftpService, Arc<Mutex<MockFiles>>) {
+    seeded_peer(supports_posix_rename, false)
+}
+
+pub(super) fn seeded_peer(
+    supports_posix_rename: bool,
+    supports_identities: bool,
+) -> (SftpService, Arc<Mutex<MockFiles>>) {
     let service = SftpService::new(SshSessionConfig {
         sftp: SftpSettings {
             compatibility_mode: true,
@@ -389,6 +418,7 @@ pub(super) fn seeded_service(supports_posix_rename: bool) -> (SftpService, Arc<M
     let peer = Peer {
         files: files.clone(),
         supports_posix_rename,
+        supports_identities,
         listed: false,
     };
     let compatibility = service.compatibility.as_ref().unwrap();

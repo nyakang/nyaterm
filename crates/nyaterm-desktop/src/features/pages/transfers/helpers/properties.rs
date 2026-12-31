@@ -16,6 +16,8 @@ pub(in crate::features::pages::transfers) fn transfer_properties_state_from_entr
         session_id,
         owner_value: String::new(),
         group_value: String::new(),
+        selected_uid: None,
+        selected_gid: None,
         owner_candidates: Vec::new(),
         group_candidates: Vec::new(),
         owner_picker_open: false,

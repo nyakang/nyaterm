@@ -1,5 +1,6 @@
 use crate::sftp::remote_metadata;
 use crate::sftp::{SftpRemoteIdentity, SftpService, SftpTransferControl};
+use nyaterm_core::models::ssh_runtime::SshRuntimeMode;
 use nyaterm_transport::ssh_execution::streaming::{SshExecEvent, stream_ssh_command};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -37,6 +38,33 @@ impl IdentityCache {
         service: &SftpService,
         database: &'static str,
     ) -> anyhow::Result<Vec<SftpRemoteIdentity>> {
+        if service.config.runtime_mode == SshRuntimeMode::Sftp || !self.enrichment_available() {
+            return Ok(self.known(database));
+        }
+        let mut identities = match self.exec_catalog(service, database) {
+            Ok(catalog) => catalog,
+            Err(error) => {
+                let known = self.known(database);
+                return if known.is_empty() {
+                    Err(error)
+                } else {
+                    Ok(known)
+                };
+            }
+        };
+        // The extension resolves known IDs but cannot enumerate accounts.
+        identities.extend(self.known(database));
+        identities.sort_by_key(|identity| identity.id);
+        identities.dedup_by_key(|identity| identity.id);
+        identities.truncate(4096);
+        Ok(identities)
+    }
+
+    fn exec_catalog(
+        &self,
+        service: &SftpService,
+        database: &'static str,
+    ) -> anyhow::Result<Vec<SftpRemoteIdentity>> {
         {
             let mut catalogs = self
                 .catalogs
@@ -65,6 +93,99 @@ impl IdentityCache {
             },
         );
         Ok(identities)
+    }
+
+    fn known(&self, database: &str) -> Vec<SftpRemoteIdentity> {
+        let cache = if database == "passwd" {
+            &self.owners
+        } else {
+            &self.groups
+        };
+        let now = Instant::now();
+        let mut known = cache
+            .blocking_lock()
+            .iter()
+            .filter(|(_, entry)| entry.expires > now)
+            .filter_map(|(&id, entry)| {
+                Some(SftpRemoteIdentity {
+                    id,
+                    name: entry.name.clone()?,
+                })
+            })
+            .collect::<Vec<_>>();
+        known.sort();
+        known
+    }
+
+    // Use the already-open SFTP channel even when Exec probes are in backoff.
+    pub(super) async fn prime(
+        &self,
+        sftp: &russh_sftp::client::SftpSession,
+        uids: &HashSet<u32>,
+        gids: &HashSet<u32>,
+    ) {
+        let missing = |cache: &Mutex<HashMap<u32, CachedName>>, ids: &HashSet<u32>| {
+            let Ok(cache) = cache.try_lock() else {
+                return Vec::new();
+            };
+            let now = Instant::now();
+            let mut missing = ids
+                .iter()
+                .copied()
+                .filter(|id| {
+                    cache
+                        .get(id)
+                        .is_none_or(|e| e.expires <= now || e.name.is_none())
+                })
+                .collect::<Vec<_>>();
+            missing.sort_unstable();
+            missing.truncate(4096);
+            missing
+        };
+        let users = missing(&self.owners, uids);
+        let groups = missing(&self.groups, gids);
+        for offset in (0..users.len().max(groups.len())).step_by(128) {
+            let uids = &users[offset.min(users.len())..(offset + 128).min(users.len())];
+            let gids = &groups[offset.min(groups.len())..(offset + 128).min(groups.len())];
+            let Ok(Some((owners, groups))) = sftp.users_groups_by_id(uids, gids).await else {
+                break;
+            };
+            for (cache, ids, names) in [(&self.owners, uids, owners), (&self.groups, gids, groups)]
+            {
+                let Ok(mut cache) = cache.try_lock() else {
+                    continue;
+                };
+                for (&id, bytes) in ids.iter().zip(names) {
+                    let Ok(name) = String::from_utf8(bytes) else {
+                        continue;
+                    };
+                    if name.is_empty()
+                        || name.len() > 1024
+                        || name.trim() != name
+                        || name.chars().any(char::is_control)
+                    {
+                        continue;
+                    }
+                    remember(&mut cache, id, Some(name));
+                }
+            }
+        }
+    }
+
+    pub(super) fn apply_hints(&self, hints: super::ListingHints) {
+        for (cache, hints) in [(&self.owners, hints.owners), (&self.groups, hints.groups)] {
+            let Ok(mut cache) = cache.try_lock() else {
+                continue;
+            };
+            for (id, name) in hints {
+                if cache
+                    .get(&id)
+                    .is_none_or(|e| e.expires <= Instant::now() || e.name.is_none())
+                {
+                    remember(&mut cache, id, Some(name));
+                }
+            }
+        }
     }
 
     fn enrichment_available(&self) -> bool {
@@ -98,23 +219,11 @@ impl IdentityCache {
         control: &SftpTransferControl,
         budget: Duration,
     ) -> (HashMap<u32, String>, HashMap<u32, String>) {
-        match tokio::time::timeout(budget, async {
-            tokio::join!(
-                self.resolve(service, "passwd", uids, control),
-                self.resolve(service, "group", gids, control)
-            )
-        })
-        .await
-        {
-            Ok(names) => names,
-            Err(_) => {
-                // Dropping the joined futures skips resolve's normal failure path.
-                if !control.is_cancelled() {
-                    self.suppress_enrichment();
-                }
-                Default::default()
-            }
-        }
+        let deadline = tokio::time::Instant::now() + budget;
+        tokio::join!(
+            self.resolve(service, "passwd", uids, control, deadline),
+            self.resolve(service, "group", gids, control, deadline)
+        )
     }
 
     async fn resolve(
@@ -123,6 +232,7 @@ impl IdentityCache {
         database: &'static str,
         ids: HashSet<u32>,
         control: &SftpTransferControl,
+        deadline: tokio::time::Instant,
     ) -> HashMap<u32, String> {
         if ids.is_empty() {
             return HashMap::new();
@@ -132,7 +242,9 @@ impl IdentityCache {
         } else {
             &self.groups
         };
-        let Ok(mut cache) = control.until_cancelled(cache.lock()).await else {
+        let Ok(Ok(mut cache)) =
+            tokio::time::timeout_at(deadline, control.until_cancelled(cache.lock())).await
+        else {
             return HashMap::new();
         };
         let now = Instant::now();
@@ -149,12 +261,19 @@ impl IdentityCache {
                 None => missing.push(id),
             }
         }
+        if service.config.runtime_mode == SshRuntimeMode::Sftp {
+            return result;
+        }
         missing.sort_unstable();
         for batch in missing.chunks(128) {
             if control.is_cancelled() || !self.enrichment_available() {
                 break;
             }
-            let names = query(service, database, batch, control).await;
+            // A stalled fallback must not discard names already resolved via SFTP.
+            let names = tokio::time::timeout_at(deadline, query(service, database, batch, control))
+                .await
+                .ok()
+                .flatten();
             if control.is_cancelled() {
                 break;
             }
@@ -163,34 +282,37 @@ impl IdentityCache {
                 self.suppress_enrichment();
                 return result;
             };
-            let now = Instant::now();
             for id in batch {
                 let name = names.get(id).cloned();
                 if let Some(name) = &name {
                     result.insert(*id, name.clone());
                 }
-                if cache.len() >= 4096 {
-                    // Expiry order bounds both positive and negative entries.
-                    if let Some(oldest) = cache
-                        .iter()
-                        .min_by_key(|(_, e)| e.expires)
-                        .map(|(id, _)| *id)
-                    {
-                        cache.remove(&oldest);
-                    }
-                }
-                let ttl = if name.is_some() { 300 } else { 30 };
-                cache.insert(
-                    *id,
-                    CachedName {
-                        name,
-                        expires: now + Duration::from_secs(ttl),
-                    },
-                );
+                remember(&mut cache, *id, name);
             }
         }
         result
     }
+}
+
+fn remember(cache: &mut HashMap<u32, CachedName>, id: u32, name: Option<String>) {
+    if cache.len() >= 4096 && !cache.contains_key(&id) {
+        // Expiry order bounds both positive and negative entries.
+        if let Some(oldest) = cache
+            .iter()
+            .min_by_key(|(_, e)| e.expires)
+            .map(|(id, _)| *id)
+        {
+            cache.remove(&oldest);
+        }
+    }
+    let ttl = if name.is_some() { 300 } else { 30 };
+    cache.insert(
+        id,
+        CachedName {
+            name,
+            expires: Instant::now() + Duration::from_secs(ttl),
+        },
+    );
 }
 
 async fn query(
@@ -360,9 +482,16 @@ mod tests {
             .unwrap();
             let control = SftpTransferControl::new();
             let cache = &service.browse.identities;
+            let deadline = || tokio::time::Instant::now() + Duration::from_secs(3);
             for _ in 0..2 {
                 let names = cache
-                    .resolve(&service, "passwd", HashSet::from([1000]), &control)
+                    .resolve(
+                        &service,
+                        "passwd",
+                        HashSet::from([1000]),
+                        &control,
+                        deadline(),
+                    )
                     .await;
                 assert_eq!(names.get(&1000).map(String::as_str), Some("owner"));
             }
@@ -370,7 +499,13 @@ mod tests {
             for _ in 0..2 {
                 assert!(
                     cache
-                        .resolve(&service, "passwd", HashSet::from([9999]), &control)
+                        .resolve(
+                            &service,
+                            "passwd",
+                            HashSet::from([9999]),
+                            &control,
+                            deadline()
+                        )
                         .await
                         .is_empty()
                 );
@@ -380,7 +515,13 @@ mod tests {
                 Instant::now() - Duration::from_secs(1);
             assert!(
                 cache
-                    .resolve(&service, "passwd", HashSet::from([1000]), &control)
+                    .resolve(
+                        &service,
+                        "passwd",
+                        HashSet::from([1000]),
+                        &control,
+                        deadline()
+                    )
                     .await
                     .contains_key(&1000)
             );
@@ -394,7 +535,13 @@ mod tests {
                 isolated
                     .browse
                     .identities
-                    .resolve(&isolated, "passwd", HashSet::from([1000]), &control)
+                    .resolve(
+                        &isolated,
+                        "passwd",
+                        HashSet::from([1000]),
+                        &control,
+                        deadline()
+                    )
                     .await
                     .contains_key(&1000)
             );
@@ -402,7 +549,13 @@ mod tests {
             control.cancel();
             assert!(
                 cache
-                    .resolve(&service, "passwd", HashSet::from([1001]), &control)
+                    .resolve(
+                        &service,
+                        "passwd",
+                        HashSet::from([1001]),
+                        &control,
+                        deadline()
+                    )
                     .await
                     .is_empty()
             );
@@ -508,20 +661,21 @@ mod tests {
             .unwrap();
             let control = SftpTransferControl::new();
             let cache = &service.browse.identities;
+            let mut hints = crate::sftp::browse::ListingHints::default();
+            hints.groups.insert(42, "staff".into());
+            cache.apply_hints(hints);
             for _ in 0..3 {
-                assert!(
-                    cache
-                        .resolve_listing(
-                            &service,
-                            HashSet::from([1000]),
-                            HashSet::new(),
-                            &control,
-                            Duration::from_secs(1)
-                        )
-                        .await
-                        .0
-                        .is_empty()
-                );
+                let (owners, groups) = cache
+                    .resolve_listing(
+                        &service,
+                        HashSet::from([1000]),
+                        HashSet::from([42]),
+                        &control,
+                        Duration::from_secs(1),
+                    )
+                    .await;
+                assert_eq!(groups.get(&42).map(String::as_str), Some("staff"));
+                assert!(owners.is_empty());
             }
             // The refusal is remembered instead of being retried per directory.
             assert_eq!(commands.load(Ordering::SeqCst), 1);

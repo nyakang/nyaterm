@@ -1,7 +1,6 @@
 //! SFTP path tokens, metadata formatting, and remote identity lookup.
 use super::{RemoteFilePath, SftpFileType, SftpPathCodec, SshMultiplexHandle, SshSessionConfig};
 use nyaterm_transport::ssh_execution::SshExecService;
-use std::collections::HashMap;
 use std::time::Duration;
 
 const IDENTITY_CATALOG_TIMEOUT: Duration = Duration::from_secs(3);
@@ -163,71 +162,6 @@ pub(super) fn resolve_remote_group_value(
         "resolve remote group",
     )?;
     Ok(Some(output.trim().parse()?))
-}
-
-pub(super) fn resolve_remote_user_name(
-    config: &SshSessionConfig,
-    multiplex: Option<SshMultiplexHandle>,
-    uid: Option<u32>,
-) -> Option<String> {
-    let uid = uid?;
-    run_remote_identity_command(
-        config,
-        multiplex,
-        format!("getent passwd {uid} | awk -F: 'NR==1 {{print $1}}'"),
-        "resolve remote uid",
-    )
-    .ok()
-    .map(|value| value.trim().to_string())
-    .filter(|value| !value.is_empty())
-}
-
-pub(super) fn resolve_remote_group_name(
-    config: &SshSessionConfig,
-    multiplex: Option<SshMultiplexHandle>,
-    gid: Option<u32>,
-) -> Option<String> {
-    let gid = gid?;
-    run_remote_identity_command(
-        config,
-        multiplex,
-        format!("getent group {gid} | awk -F: 'NR==1 {{print $1}}'"),
-        "resolve remote gid",
-    )
-    .ok()
-    .map(|value| value.trim().to_string())
-    .filter(|value| !value.is_empty())
-}
-
-pub(super) fn resolve_remote_identity_names(
-    config: &SshSessionConfig,
-    multiplex: Option<SshMultiplexHandle>,
-    database: &'static str,
-    ids: &[u32],
-) -> HashMap<u32, String> {
-    let mut ids = ids.to_vec();
-    ids.sort_unstable();
-    ids.dedup();
-    if ids.is_empty() {
-        return HashMap::new();
-    }
-    let keys = ids.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
-    let Ok(output) = run_remote_identity_command(
-        config,
-        multiplex,
-        format!("getent {database} {keys}"),
-        "resolve remote identities",
-    ) else {
-        return HashMap::new();
-    };
-    output
-        .lines()
-        .filter_map(|line| {
-            let fields = line.split(':').collect::<Vec<_>>();
-            let id = fields.get(2)?.parse().ok()?;
-            Some((id, fields.first()?.to_string()))
-        })
-        .collect()
 }
 
 pub(super) fn list_remote_identities(
