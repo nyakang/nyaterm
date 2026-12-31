@@ -2285,4 +2285,157 @@ mod tests {
         assert_eq!(markers[0].absolute_line, absolute_start);
         assert_eq!(markers[1].absolute_line, absolute_start + 1);
     }
+
+    #[test]
+    fn terminal_search_condition_toggles_sit_inside_input_with_uniform_spacing_and_preserve_focus()
+    {
+        use crate::features::{
+            NyaTermApp, terminal::state::TerminalSearchMode,
+            test_support::app_with_visible_local_session,
+        };
+        use gpui::{
+            AppContext as _, AssetSource as _, InteractiveElement as _, IntoElement,
+            ParentElement as _, Render, Styled as _,
+        };
+
+        let assets = crate::test_support::ProbeAssets::new();
+        for icon in [
+            "icons/case-sensitive.svg",
+            "icons/whole-word.svg",
+            "icons/regex.svg",
+            "icons/notes.svg",
+            "icons/find-in-selection.svg",
+        ] {
+            assert!(
+                assets.load(icon).unwrap().is_some(),
+                "{icon} must resolve for the terminal search bar"
+            );
+        }
+
+        struct FindWindow(gpui::Entity<NyaTermApp>);
+        impl Render for FindWindow {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                self.0.update(cx, |app, cx| {
+                    let root = gpui::div()
+                        .size_full()
+                        .track_focus(app.terminal.input_focus());
+                    if app.terminal.search.open {
+                        root.child(app.terminal_search_bar(cx))
+                    } else {
+                        root
+                    }
+                })
+            }
+        }
+
+        let root = nyaterm_core::test_support::TestTempDir::new("nyaterm-terminal-find-toggles");
+        let mut cx = gpui::TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        cx.update(nyaterm_ui::init_components);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "s1");
+        let (_, ref mut window) = cx.add_window_view(|window, cx| {
+            let content = cx.new(|_| FindWindow(app.clone()));
+            nyaterm_ui::nya_root(content, window, cx)
+        });
+        let search_focus = window.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.terminal.selection.session_id = Some("s1".into());
+                app.terminal.selection.selection = Some(TerminalSelection::from_range(
+                    TerminalBufferCellPos::new(0, 1),
+                    TerminalBufferCellPos::new(0, 4),
+                ));
+                app.open_terminal_search(window, cx);
+                app.text_input("terminal.search.query", "", Default::default(), cx)
+                    .read(cx)
+                    .component_focus_handle(cx)
+            })
+        });
+        window.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+
+        let input_bounds = window
+            .debug_bounds("terminal-search-input")
+            .expect("terminal search input must render");
+        let case_bounds = window
+            .debug_bounds("terminal-search-case")
+            .expect("case toggle must render");
+        let word_bounds = window
+            .debug_bounds("terminal-search-word")
+            .expect("word toggle must render");
+        let regex_bounds = window
+            .debug_bounds("terminal-search-regex")
+            .expect("regex toggle must render");
+        let notes_bounds = window
+            .debug_bounds("terminal-search-notes")
+            .expect("notes toggle must render");
+        let selection_bounds = window
+            .debug_bounds("terminal-search-selection")
+            .expect("selection toggle must render");
+
+        for (name, bounds) in [
+            ("case", case_bounds),
+            ("word", word_bounds),
+            ("regex", regex_bounds),
+            ("notes", notes_bounds),
+        ] {
+            assert!(
+                bounds.origin.x >= input_bounds.origin.x
+                    && bounds.right() <= input_bounds.right()
+                    && bounds.origin.y > input_bounds.origin.y
+                    && bounds.bottom() < input_bounds.bottom(),
+                "{name} toggle must sit cleanly inside the search input with vertical breathing room"
+            );
+            assert_eq!(
+                bounds.size, case_bounds.size,
+                "{name} toggle must share uniform square sizing"
+            );
+        }
+        assert_eq!(selection_bounds.size, case_bounds.size);
+        assert!(word_bounds.origin.x > case_bounds.right());
+        assert!(regex_bounds.origin.x > word_bounds.right());
+        assert!(notes_bounds.origin.x > regex_bounds.right());
+
+        for (selector, check) in [
+            (
+                "terminal-search-case",
+                Box::new(|app: &NyaTermApp| app.terminal.search.case_sensitive)
+                    as Box<dyn Fn(&NyaTermApp) -> bool>,
+            ),
+            (
+                "terminal-search-word",
+                Box::new(|app: &NyaTermApp| app.terminal.search.whole_word),
+            ),
+            (
+                "terminal-search-regex",
+                Box::new(|app: &NyaTermApp| app.terminal.search.regex),
+            ),
+            (
+                "terminal-search-selection",
+                Box::new(|app: &NyaTermApp| app.terminal.search.scope.is_some()),
+            ),
+            (
+                "terminal-search-notes",
+                Box::new(|app: &NyaTermApp| app.terminal.search.mode == TerminalSearchMode::Notes),
+            ),
+        ] {
+            let bounds = window.debug_bounds(selector).unwrap();
+            window.simulate_click(bounds.center(), gpui::Modifiers::default());
+            window.update(|window, cx| {
+                let _ = window.draw(cx);
+                assert!(
+                    check(app.read(cx)),
+                    "clicking {selector} must enable its search condition"
+                );
+                assert!(
+                    search_focus.is_focused(window),
+                    "clicking {selector} must keep focus in the search input"
+                );
+            });
+        }
+    }
 }

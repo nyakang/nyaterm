@@ -191,6 +191,36 @@ impl ThemePalette {
         (background, border, text)
     }
 
+    /// Highlight colors for an active inline toggle blended onto `host_surface`:
+    /// a primary-tinted fill, a distinct accent border, and an accent icon/label
+    /// color that meets readable contrast across light, dark, and high-contrast
+    /// palettes. Returns `(background, border, foreground)`.
+    pub fn active_toggle_colors(self, host_surface: u32) -> (u32, u32, u32) {
+        let fill_weight = if self.is_high_contrast() {
+            if self.is_dark() { 0.30 } else { 0.22 }
+        } else if self.is_dark() {
+            0.24
+        } else {
+            0.16
+        };
+        let background = blend_rgb(host_surface, self.primary, fill_weight);
+        let border_weight = if self.is_high_contrast() {
+            1.0
+        } else if self.is_dark() {
+            0.74
+        } else {
+            0.62
+        };
+        let border_min_contrast = if self.is_high_contrast() { 3.0 } else { 2.0 };
+        let border = ensure_contrast(
+            blend_rgb(host_surface, self.primary, border_weight),
+            background,
+            border_min_contrast,
+        );
+        let foreground = ensure_contrast(self.primary, background, 4.5);
+        (background, border, foreground)
+    }
+
     /// Opaque full-screen backdrop of the lock screen.
     ///
     /// It must hide private workspace content, so it stays fully opaque. The
@@ -1705,6 +1735,32 @@ mod tests {
                 related <= 30.,
                 "{id} backdrop hue is not derived from bg or primary"
             );
+        }
+    }
+
+    #[test]
+    fn active_toggle_colors_remain_readable_and_distinct_for_every_builtin_theme() {
+        for id in super::APPEARANCE_THEME_IDS {
+            let palette = super::theme_palette(id);
+            for (surface_name, host) in [
+                ("input", palette.input_surface()),
+                ("surface", palette.surface),
+            ] {
+                let (bg, border, fg) = palette.active_toggle_colors(host);
+                assert_ne!(
+                    bg, host,
+                    "{id} active toggle fill on {surface_name} must separate from the host surface"
+                );
+                let min_border = if palette.is_high_contrast() { 3.0 } else { 2.0 };
+                assert!(
+                    super::contrast_ratio(border, bg) >= min_border,
+                    "{id} active toggle border contrast on {surface_name}"
+                );
+                assert!(
+                    super::contrast_ratio(fg, bg) >= 4.5,
+                    "{id} active toggle foreground contrast on {surface_name}"
+                );
+            }
         }
     }
 

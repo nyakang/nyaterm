@@ -3,7 +3,9 @@ use gpui::{
     px, rgb, rgba,
 };
 use nyaterm_i18n::t;
-use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, NyaInput, NyaTooltip};
+use nyaterm_ui::{
+    NyaIconButton, NyaInput, NyaTooltip, input_chrome::ordinary_input_shell_border_color,
+};
 
 use crate::features::terminal::state::TerminalSearchMode;
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
@@ -241,8 +243,28 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
+        let metrics = self.effective_ui_metrics();
+        let input_height = metrics.text_height(28., 1);
+        let toggle_size = (input_height - 6.).max(22.);
+        let icon_size = if metrics.ui_font_size() > 16 {
+            metrics.scale_px(14.).round()
+        } else {
+            14.
+        };
+        let bar_width = metrics.scale_px(448.).max(448.).round();
+        let input_surface = palette.input_surface();
+        let (input_active_bg, input_active_border, input_active_fg) =
+            palette.active_toggle_colors(input_surface);
+        let input_inactive_fg = palette.muted_text_on(input_surface);
+        let (bar_active_bg, bar_active_border, bar_active_fg) =
+            palette.active_toggle_colors(palette.surface);
+        let bar_inactive_fg = palette.muted_text_on(palette.surface);
+
         let query = self.terminal.search.query.clone();
         let notes_mode = self.terminal.search.mode == TerminalSearchMode::Notes;
+        let case_sensitive = self.terminal.search.case_sensitive;
+        let whole_word = self.terminal.search.whole_word;
+        let regex = self.terminal.search.regex;
         let search_input = self.text_input(
             "terminal.search.query",
             &query,
@@ -255,9 +277,14 @@ impl NyaTermApp {
         );
         let search_app = cx.entity();
         let search_focus = search_input.read(cx).focus_handle();
+        let case_focus = search_focus.clone();
+        let word_focus = search_focus.clone();
+        let regex_focus = search_focus.clone();
         let toggle_focus = search_focus.clone();
         let notes_focus = search_focus.clone();
         let scoped = self.terminal.search.scope.is_some();
+        let selection_disabled =
+            notes_mode || (!scoped && self.available_search_selection().is_none());
         let search_focused = search_input.read(cx).has_focus();
         let (search_error, occurrence_count) = if notes_mode {
             let matches = self.terminal_note_search_matches();
@@ -296,20 +323,38 @@ impl NyaTermApp {
             )
         };
         let disabled = search_error || occurrence_count == 0;
+        let inline_toggle = |id: &'static str,
+                             icon: &'static str,
+                             active: bool,
+                             tooltip: std::borrow::Cow<'static, str>| {
+            NyaIconButton::new(id, icon)
+                .size(px(toggle_size))
+                .icon_size(px(icon_size))
+                .radius(px(4.))
+                .toggled(active)
+                .selected(active)
+                .selected_colors(rgb(input_active_bg), rgb(input_active_border))
+                .color(rgb(if active {
+                    input_active_fg
+                } else {
+                    input_inactive_fg
+                }))
+                .tooltip(tooltip)
+        };
         div()
             .id(SharedString::from("terminal-search-bar"))
             .absolute()
-            .top(px(4.))
-            .right(px(4.))
-            .w(px(448.))
+            .top(px(6.))
+            .right(px(6.))
+            .w(px(bar_width))
             .max_w_full()
-            .rounded_sm()
+            .rounded_md()
             .border_1()
             .border_color(rgb(palette.border))
             .bg(self.shell_surface_color(palette.surface))
             .shadow_lg()
-            .px_2()
-            .py_1()
+            .px(px(6.))
+            .py(px(4.))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.handle_terminal_search_key_down(event, window, cx) {
                     cx.stop_propagation();
@@ -326,21 +371,23 @@ impl NyaTermApp {
             .child(
                 div()
                     .id(SharedString::from("terminal-search-input"))
-                    .h(px(24.))
+                    .debug_selector(|| "terminal-search-input".into())
+                    .h(px(input_height))
                     .min_w_0()
                     .flex_1()
-                    .rounded_sm()
+                    .rounded(px(5.))
                     .border_1()
-                    .border_color(rgb(if search_focused {
-                        palette.primary
+                    .border_color(if search_error {
+                        rgb(palette.danger)
                     } else {
-                        palette.border
-                    }))
-                    .bg(rgb(palette.input_surface()))
+                        ordinary_input_shell_border_color(palette, search_focused)
+                    })
+                    .bg(rgb(input_surface))
                     .pl_2()
-                    .pr(px(2.))
+                    .pr(px(3.))
                     .flex()
                     .items_center()
+                    .gap(px(4.))
                     .cursor_text()
                     .text_xs()
                     .text_color(rgb(palette.text))
@@ -355,104 +402,166 @@ impl NyaTermApp {
                         }),
                     ))
                     .child(
-                        NyaButton::new("terminal-search-case", "Aa")
-                            .compact()
-                            .height(px(20.))
-                            .variant(NyaButtonVariant::Ghost)
-                            .selected(self.terminal.search.case_sensitive)
-                            .tooltip(t!("terminalCtx.searchCaseSensitive"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.terminal.search.case_sensitive =
-                                    !this.terminal.search.case_sensitive;
-                                this.terminal.search.active_index = 0;
-                                this.refresh_terminal_search_state(cx);
-                            })),
-                    )
-                    .child(
-                        NyaButton::new("terminal-search-word", "ab")
-                            .compact()
-                            .height(px(20.))
-                            .variant(NyaButtonVariant::Ghost)
-                            .selected(self.terminal.search.whole_word)
-                            .tooltip(t!("terminalCtx.searchWholeWord"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.terminal.search.whole_word = !this.terminal.search.whole_word;
-                                this.terminal.search.active_index = 0;
-                                this.refresh_terminal_search_state(cx);
-                            })),
-                    )
-                    .child(
-                        NyaButton::new("terminal-search-regex", ".*")
-                            .compact()
-                            .height(px(20.))
-                            .variant(NyaButtonVariant::Ghost)
-                            .selected(self.terminal.search.regex)
-                            .tooltip(t!("terminalCtx.searchRegex"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.terminal.search.regex = !this.terminal.search.regex;
-                                this.terminal.search.active_index = 0;
-                                this.refresh_terminal_search_state(cx);
-                            })),
-                    )
-                    .child(
-                        NyaIconButton::new("terminal-search-notes", "icons/notes.svg")
-                            .size(px(20.))
-                            .toggled(notes_mode)
-                            .tooltip(if notes_mode {
-                                t!("terminalCtx.searchTerminalOutput")
-                            } else {
-                                t!("terminalCtx.searchNotes")
-                            })
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.toggle_terminal_note_search(cx);
-                                window.focus(&notes_focus, cx);
-                            })),
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .debug_selector(|| "terminal-search-case".into())
+                                    .child(
+                                        inline_toggle(
+                                            "terminal-search-case",
+                                            "icons/case-sensitive.svg",
+                                            case_sensitive,
+                                            t!("terminalCtx.searchCaseSensitive"),
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.terminal.search.case_sensitive =
+                                                    !this.terminal.search.case_sensitive;
+                                                this.terminal.search.active_index = 0;
+                                                this.refresh_terminal_search_state(cx);
+                                                window.focus(&case_focus, cx);
+                                            }),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .debug_selector(|| "terminal-search-word".into())
+                                    .child(
+                                        inline_toggle(
+                                            "terminal-search-word",
+                                            "icons/whole-word.svg",
+                                            whole_word,
+                                            t!("terminalCtx.searchWholeWord"),
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.terminal.search.whole_word =
+                                                    !this.terminal.search.whole_word;
+                                                this.terminal.search.active_index = 0;
+                                                this.refresh_terminal_search_state(cx);
+                                                window.focus(&word_focus, cx);
+                                            }),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .debug_selector(|| "terminal-search-regex".into())
+                                    .child(
+                                        inline_toggle(
+                                            "terminal-search-regex",
+                                            "icons/regex.svg",
+                                            regex,
+                                            t!("terminalCtx.searchRegex"),
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.terminal.search.regex =
+                                                    !this.terminal.search.regex;
+                                                this.terminal.search.active_index = 0;
+                                                this.refresh_terminal_search_state(cx);
+                                                window.focus(&regex_focus, cx);
+                                            }),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .w(px(1.))
+                                    .h(px(14.))
+                                    .mx(px(1.))
+                                    .flex_none()
+                                    .bg(rgba(palette.divider_border_rgba())),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .debug_selector(|| "terminal-search-notes".into())
+                                    .child(
+                                        inline_toggle(
+                                            "terminal-search-notes",
+                                            "icons/notes.svg",
+                                            notes_mode,
+                                            if notes_mode {
+                                                t!("terminalCtx.searchTerminalOutput")
+                                            } else {
+                                                t!("terminalCtx.searchNotes")
+                                            },
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.toggle_terminal_note_search(cx);
+                                                window.focus(&notes_focus, cx);
+                                            }),
+                                        ),
+                                    ),
+                            ),
                     ),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .text_xs()
-                    .text_color(rgb(if search_error {
-                        palette.danger
-                    } else {
-                        palette.text_muted
-                    }))
-                    .child(status),
-            )
+            .when(!status.is_empty(), |this| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .px_1()
+                        .whitespace_nowrap()
+                        .text_xs()
+                        .text_color(rgb(if search_error {
+                            palette.danger
+                        } else {
+                            palette.text_muted
+                        }))
+                        .child(status),
+                )
+            })
             .child(
                 NyaIconButton::new("terminal-search-prev", "icons/chevron-up.svg")
-                    .size(px(22.))
+                    .size(px(toggle_size))
+                    .icon_size(px(icon_size))
+                    .radius(px(4.))
+                    .color(rgb(bar_inactive_fg))
                     .disabled(disabled)
                     .tooltip(t!("terminalCtx.findPrevious"))
                     .on_click(cx.listener(|this, _, _, cx| this.navigate_terminal_search(-1, cx))),
             )
             .child(
                 NyaIconButton::new("terminal-search-next", "icons/chevron-down.svg")
-                    .size(px(22.))
+                    .size(px(toggle_size))
+                    .icon_size(px(icon_size))
+                    .radius(px(4.))
+                    .color(rgb(bar_inactive_fg))
                     .disabled(disabled)
                     .tooltip(t!("terminalCtx.findNext"))
                     .on_click(cx.listener(|this, _, _, cx| this.navigate_terminal_search(1, cx))),
             )
             .child(
                 div()
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(if scoped {
-                        rgb(palette.primary)
-                    } else {
-                        rgba(0)
-                    })
+                    .flex_none()
+                    .debug_selector(|| "terminal-search-selection".into())
                     .child(
                         NyaIconButton::new(
                             "terminal-search-selection",
                             "icons/find-in-selection.svg",
                         )
-                        .size(px(22.))
+                        .size(px(toggle_size))
+                        .icon_size(px(icon_size))
+                        .radius(px(4.))
                         .toggled(scoped)
-                        .disabled(
-                            notes_mode || (!scoped && self.available_search_selection().is_none()),
-                        )
+                        .selected(scoped)
+                        .selected_colors(rgb(bar_active_bg), rgb(bar_active_border))
+                        .color(rgb(if scoped {
+                            bar_active_fg
+                        } else {
+                            bar_inactive_fg
+                        }))
+                        .disabled(selection_disabled)
                         .tooltip(t!("terminalCtx.searchInSelection"))
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
@@ -463,8 +572,18 @@ impl NyaTermApp {
                     ),
             )
             .child(
+                div()
+                    .w(px(1.))
+                    .h(px(14.))
+                    .flex_none()
+                    .bg(rgba(palette.divider_border_rgba())),
+            )
+            .child(
                 NyaIconButton::new("terminal-search-close", "icons/window/close.svg")
-                    .size(px(22.))
+                    .size(px(toggle_size))
+                    .icon_size(px(icon_size))
+                    .radius(px(4.))
+                    .color(rgb(bar_inactive_fg))
                     .tooltip(t!("common.close"))
                     .on_click(
                         cx.listener(|this, _, window, cx| this.close_terminal_search(window, cx)),
