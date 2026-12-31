@@ -1596,7 +1596,9 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         error: None,
     });
 
+    transfer.track_properties_job("load");
     assert!(!transfer.complete_properties_load(
+        "load",
         Some("session-b"),
         "/srv/file.txt",
         file_properties("/srv/file.txt"),
@@ -1608,6 +1610,7 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
     );
 
     assert!(transfer.complete_properties_load(
+        "load",
         Some("session-a"),
         "/srv/file.txt",
         file_properties("/srv/file.txt"),
@@ -1619,7 +1622,9 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         Some("updated-owner")
     );
     assert!(transfer.begin_properties_save());
+    transfer.track_properties_job("save");
     assert!(!transfer.fail_properties_operation(
+        "save",
         Some("session-b"),
         "/srv/file.txt",
         "stale".to_string(),
@@ -1630,6 +1635,7 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
             .is_some_and(|state| state.saving && state.error.is_none())
     );
     assert!(transfer.fail_properties_operation(
+        "save",
         Some("session-a"),
         "/srv/file.txt",
         "denied".to_string(),
@@ -1669,8 +1675,9 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         saving: true,
         error: None,
     });
-    assert!(!transfer.complete_properties_update(Some("session-a"), "/srv/other.txt"));
-    assert!(transfer.complete_properties_update(Some("session-a"), "/srv/file.txt"));
+    transfer.track_properties_job("save");
+    assert!(!transfer.complete_properties_update("save", Some("session-a"), "/srv/other.txt"));
+    assert!(transfer.complete_properties_update("save", Some("session-a"), "/srv/file.txt"));
     assert!(transfer.properties_dialog().is_none());
 }
 
@@ -1819,6 +1826,7 @@ fn sidebar_property_results_cannot_overwrite_a_manager_dialog_for_the_same_sessi
         saving: false,
         error: None,
     });
+    transfer.track_properties_job("load");
     transfer.set_properties_target(FileManagerPropertiesTarget {
         request_id: "manager-request".into(),
         dialog: None,
@@ -1830,12 +1838,15 @@ fn sidebar_property_results_cannot_overwrite_a_manager_dialog_for_the_same_sessi
         access_generation: None,
     });
     assert!(!transfer.complete_properties_load(
+        "load",
         Some("session"),
         "/srv/file.txt",
         file_properties("/srv/file.txt"),
     ));
-    assert!(!transfer.complete_properties_update(Some("session"), "/srv/file.txt"));
+    transfer.track_properties_job("save");
+    assert!(!transfer.complete_properties_update("save", Some("session"), "/srv/file.txt"));
     assert!(!transfer.fail_properties_operation(
+        "save",
         Some("session"),
         "/srv/file.txt",
         "old request failed".into()

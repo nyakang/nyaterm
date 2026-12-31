@@ -34,6 +34,7 @@ impl NyaTermApp {
                 job.progress = None;
                 job.control = None;
                 effects.sync_properties_inputs = self.transfer.complete_properties_load(
+                    context.event_id,
                     job_session_id.as_deref(),
                     &remote_path,
                     properties,
@@ -63,9 +64,12 @@ impl NyaTermApp {
                     .selected_remote_paths
                     .insert(remote_path.clone());
                 self.transfer.set_remote_path(remote_path.clone());
-                if self
-                    .transfer
-                    .complete_properties_update(job_session_id.as_deref(), &remote_path)
+                let dialog = self.transfer.sidebar_properties_handle().cloned();
+                if self.transfer.complete_properties_update(
+                    context.event_id,
+                    job_session_id.as_deref(),
+                    &remote_path,
+                ) && dialog.is_some_and(|handle| handle.is_top(window, cx))
                 {
                     window.close_nya_dialog(cx);
                 }

@@ -38,6 +38,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P4 transfer admission | 355380 / 196809 | 1349 | 572 / 480 / 499 / 3724 | 59 / 68 | 20 | 13 | 85 / 42 / 45 |
 | P4 property forms | 355031 / 196827 | 1349 | 571 / 479 / 498 / 3723 | 58 / 68 | 20 | 13 | 85 / 42 / 45 |
 | P4 preview events | 355089 / 196873 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
+| P4 property requests | 355172 / 196958 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -502,3 +503,17 @@ identity of a 1 MB document and that later edits preserve a held frame.
 Tab lookup and delimited row projection borrow the data. CI rejects a new
 workspace observer in the preview window. Next work covers delayed property
 results when a dialog is reopened for the same path.
+
+## P4 property requests
+
+A single optional dialog now owns the draft, controls and either a sidebar
+request or a file manager target. Sidebar completions and failures consume
+the exact job once. Loading the same path again cannot redirect a late
+reply. Only the originating top dialog can be dismissed on success.
+Editor, external-open and AI failures no longer reach property fields.
+
+The integration test reopens the same path with new controls, delivers
+stale load, save and failure callbacks and checks duplicate delivery.
+CI guards the result routing. Sidebar saves reject session changes and
+failed service resolution clears the busy flag. Next work covers the
+remaining broad observers and repeated transfer queue row projections.

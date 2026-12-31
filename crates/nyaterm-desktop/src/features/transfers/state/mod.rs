@@ -44,7 +44,7 @@ use nyaterm_files::sftp::{
     SftpFileEntry, SftpFileProperties, SftpRemoteIdentity, SftpTransferControl,
 };
 use nyaterm_files::sftp_transfer_types::{SftpDuplicatePolicy, SftpPathTransferOptions};
-use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
+use nyaterm_ui::{ChildWindowSlot, NyaDialogHandle, NyaWindowHandle};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
@@ -241,12 +241,24 @@ struct TransferFileOpsState {
     rename_focus_pending: bool,
     move_to: Option<gpui::WeakEntity<MovePrompt>>,
     creation: Option<gpui::WeakEntity<CreatePanel>>,
-    properties: Option<TransferPropertiesState>,
-    properties_form: LocalForm,
-    properties_target: Option<FileManagerPropertiesTarget>,
+    properties: Option<Box<PropertiesDialog>>,
     identity_request: u64,
     unknown_file: Option<TransferUnknownFileState>,
     file_probes: HashMap<(String, String), SftpTransferControl>,
+}
+
+struct PropertiesDialog {
+    draft: TransferPropertiesState,
+    form: LocalForm,
+    origin: PropertiesOrigin,
+}
+
+enum PropertiesOrigin {
+    Sidebar {
+        job: Option<String>,
+        dialog: Option<NyaDialogHandle>,
+    },
+    Manager(Box<FileManagerPropertiesTarget>),
 }
 
 impl TransferPropertiesState {
@@ -1056,30 +1068,78 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn properties_dialog(&self) -> Option<&TransferPropertiesState> {
-        self.file_ops.properties.as_ref()
+        Some(&self.file_ops.properties.as_ref()?.draft)
     }
 
-    pub(in crate::features) fn open_properties_dialog(&mut self, state: TransferPropertiesState) {
-        self.file_ops.properties_target = None;
-        self.file_ops.properties_form = LocalForm::default();
-        self.file_ops.properties = Some(state);
+    fn properties_draft_mut(&mut self) -> Option<&mut TransferPropertiesState> {
+        Some(&mut self.file_ops.properties.as_mut()?.draft)
+    }
+
+    pub(in crate::features) fn open_properties_dialog(&mut self, draft: TransferPropertiesState) {
+        self.file_ops.properties = Some(Box::new(PropertiesDialog {
+            draft,
+            form: LocalForm::default(),
+            origin: PropertiesOrigin::Sidebar {
+                job: None,
+                dialog: None,
+            },
+        }));
     }
 
     pub(in crate::features) fn properties_target(&self) -> Option<&FileManagerPropertiesTarget> {
-        self.file_ops.properties_target.as_ref()
+        match &self.file_ops.properties.as_ref()?.origin {
+            PropertiesOrigin::Manager(target) => Some(target),
+            PropertiesOrigin::Sidebar { .. } => None,
+        }
     }
 
     pub(in crate::features) fn set_properties_target(
         &mut self,
         target: FileManagerPropertiesTarget,
     ) {
-        self.file_ops.properties_target = Some(target);
+        if let Some(state) = self.file_ops.properties.as_mut() {
+            state.origin = PropertiesOrigin::Manager(Box::new(target));
+        }
+    }
+
+    pub(in crate::features) fn mount_properties_form(
+        &mut self,
+        form: LocalForm,
+        handle: NyaDialogHandle,
+    ) {
+        if let Some(state) = self.file_ops.properties.as_mut() {
+            state.form = form;
+            match &mut state.origin {
+                PropertiesOrigin::Manager(target) => target.dialog = Some(handle),
+                PropertiesOrigin::Sidebar { dialog, .. } => *dialog = Some(handle),
+            }
+        }
+    }
+
+    pub(in crate::features) fn properties_input(
+        &self,
+        id: &str,
+    ) -> Option<gpui::Entity<nyaterm_ui::NyaInputState>> {
+        self.file_ops.properties.as_ref()?.form.field(id)
     }
 
     pub(in crate::features) fn close_properties_dialog(&mut self) {
         self.file_ops.properties = None;
-        self.file_ops.properties_form = LocalForm::default();
-        self.file_ops.properties_target = None;
+    }
+
+    pub(in crate::features) fn track_properties_job(&mut self, id: &str) {
+        if let Some(state) = self.file_ops.properties.as_mut()
+            && let PropertiesOrigin::Sidebar { job, .. } = &mut state.origin
+        {
+            *job = Some(id.to_owned());
+        }
+    }
+
+    pub(in crate::features) fn sidebar_properties_handle(&self) -> Option<&NyaDialogHandle> {
+        match &self.file_ops.properties.as_ref()?.origin {
+            PropertiesOrigin::Sidebar { dialog, .. } => dialog.as_ref(),
+            PropertiesOrigin::Manager(_) => None,
+        }
     }
 
     pub(in crate::features) fn set_properties_picker_open(
@@ -1087,7 +1147,7 @@ impl TransferFeatureState {
         field: crate::models::TransferPropertiesField,
         open: bool,
     ) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         match field {
@@ -1116,7 +1176,7 @@ impl TransferFeatureState {
         &mut self,
         field: crate::models::TransferPropertiesField,
     ) -> Option<u64> {
-        let state = self.file_ops.properties.as_mut()?;
+        let state = &mut self.file_ops.properties.as_mut()?.draft;
         let (loaded, loading, generation) = match field {
             crate::models::TransferPropertiesField::Owner => (
                 state.owner_catalog_loaded,
@@ -1146,7 +1206,7 @@ impl TransferFeatureState {
         generation: u64,
         candidates: Vec<SftpRemoteIdentity>,
     ) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         let (current_generation, loading) = match field {
@@ -1208,7 +1268,7 @@ impl TransferFeatureState {
         field: crate::models::TransferPropertiesField,
         generation: u64,
     ) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         let (current_generation, loading) = match field {
@@ -1234,7 +1294,7 @@ impl TransferFeatureState {
         field: crate::models::TransferPropertiesField,
         identity: &SftpRemoteIdentity,
     ) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         let value = identity.name.clone();
@@ -1261,7 +1321,11 @@ impl TransferFeatureState {
         &mut self,
         session_id: &str,
     ) -> bool {
-        if !self.file_ops.properties_matches(Some(session_id), None) {
+        if self
+            .properties_dialog()
+            .and_then(|state| state.session_id.as_deref())
+            != Some(session_id)
+        {
             return false;
         }
         self.close_properties_dialog();
@@ -1273,7 +1337,7 @@ impl TransferFeatureState {
         field: crate::models::TransferPropertiesField,
         value: String,
     ) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         match field {
@@ -1300,16 +1364,8 @@ impl TransferFeatureState {
         true
     }
 
-    pub(in crate::features) fn properties_form(&self) -> &LocalForm {
-        &self.file_ops.properties_form
-    }
-
-    pub(in crate::features) fn set_properties_form(&mut self, form: LocalForm) {
-        self.file_ops.properties_form = form;
-    }
-
     pub(in crate::features) fn set_properties_mode_value(&mut self, value: String) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         state.mode_value = value;
@@ -1317,7 +1373,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn toggle_properties_recursive(&mut self) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         state.recursive = !state.recursive;
@@ -1325,7 +1381,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn set_properties_error(&mut self, error: String) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         state.saving = false;
@@ -1334,7 +1390,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn begin_properties_save(&mut self) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         state.saving = true;
@@ -1344,13 +1400,14 @@ impl TransferFeatureState {
 
     pub(in crate::features) fn complete_properties_load(
         &mut self,
+        job_id: &str,
         session_id: Option<&str>,
         remote_path: &str,
         properties: SftpFileProperties,
     ) -> bool {
         let Some(state) = self
             .file_ops
-            .matching_properties_mut(session_id, remote_path)
+            .take_properties_request(job_id, session_id, remote_path)
         else {
             return false;
         };
@@ -1369,7 +1426,7 @@ impl TransferFeatureState {
         {
             return false;
         }
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         state.loaded(properties);
@@ -1378,12 +1435,13 @@ impl TransferFeatureState {
 
     pub(in crate::features) fn complete_properties_update(
         &mut self,
+        job_id: &str,
         session_id: Option<&str>,
         remote_path: &str,
     ) -> bool {
         if self
             .file_ops
-            .matching_properties_mut(session_id, remote_path)
+            .take_properties_request(job_id, session_id, remote_path)
             .is_none()
         {
             return false;
@@ -1394,13 +1452,14 @@ impl TransferFeatureState {
 
     pub(in crate::features) fn fail_properties_operation(
         &mut self,
+        job_id: &str,
         session_id: Option<&str>,
         remote_path: &str,
         error: String,
     ) -> bool {
         let Some(state) = self
             .file_ops
-            .matching_properties_mut(session_id, remote_path)
+            .take_properties_request(job_id, session_id, remote_path)
         else {
             return false;
         };
@@ -1854,8 +1913,6 @@ impl TransferFileOpsState {
             move_to: None,
             creation: None,
             properties: None,
-            properties_form: LocalForm::default(),
-            properties_target: None,
             identity_request: 0,
             unknown_file: None,
             file_probes: HashMap::new(),
@@ -1904,24 +1961,27 @@ impl TransferFileOpsState {
             })
     }
 
-    fn properties_matches(&self, session_id: Option<&str>, remote_path: Option<&str>) -> bool {
-        self.properties.as_ref().is_some_and(|state| {
-            state.session_id.as_deref() == session_id
-                && remote_path.is_none_or(|path| state.entry.path == path)
-        })
-    }
-
-    fn matching_properties_mut(
+    /// Paths may be reopened while an earlier load or save is in flight.
+    /// Consume only the exact job belonging to the live sidebar dialog.
+    fn take_properties_request(
         &mut self,
+        job_id: &str,
         session_id: Option<&str>,
         remote_path: &str,
     ) -> Option<&mut TransferPropertiesState> {
-        if self.properties_target.is_some() {
+        let state = self.properties.as_mut()?;
+        let PropertiesOrigin::Sidebar { job, dialog } = &mut state.origin else {
+            return None;
+        };
+        if job.as_deref() != Some(job_id)
+            || state.draft.session_id.as_deref() != session_id
+            || state.draft.entry.path != remote_path
+            || dialog.as_ref().is_some_and(|handle| !handle.is_active())
+        {
             return None;
         }
-        self.properties.as_mut().filter(|state| {
-            state.session_id.as_deref() == session_id && state.entry.path == remote_path
-        })
+        *job = None;
+        Some(&mut state.draft)
     }
 }
 
