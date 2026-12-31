@@ -318,9 +318,17 @@ fn shared_backend_matches_every_source_translation_without_fallback() {
     crate::preload().unwrap();
     for (locale, json) in CATALOGS {
         let source = flatten(json);
-        let loaded = crate::SharedCatalogBackend
+        let entries = crate::SharedCatalogBackend
             .messages_for_locale(locale)
-            .expect("registered catalog")
+            .expect("registered catalog");
+        assert!(
+            entries.windows(2).all(|pair| pair[0].0 < pair[1].0),
+            "{locale} keys must be strictly sorted"
+        );
+        for (key, text) in &entries {
+            assert_eq!(crate::tr_locale(locale, key), *text, "{locale}: {key}");
+        }
+        let loaded = entries
             .into_iter()
             .map(|(key, value)| (key.into_owned(), value.into_owned()))
             .collect::<HashMap<_, _>>();

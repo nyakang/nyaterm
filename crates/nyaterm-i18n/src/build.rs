@@ -6,14 +6,19 @@ use std::{collections::BTreeMap, env, fs, io::Write, path::PathBuf};
 use flate2::{Compression, write::GzEncoder};
 
 fn main() -> Result<(), String> {
-    // Both levels are sorted so the compressed resource is reproducible.
+    // Store each key once. Language columns follow the shared picker order.
     let mut bundle = BTreeMap::new();
-    for &language in registry::CANONICAL_LOCALES {
+    for (column, &language) in registry::CANONICAL_LOCALES.iter().enumerate() {
         let path = format!("locales/{language}.json");
         println!("cargo:rerun-if-changed={path}");
         let json = fs::read_to_string(&path).map_err(|err| format!("{path}: {err}"))?;
         let messages = source::parse(&json).map_err(|err| format!("{path}: {err}"))?;
-        bundle.insert(language, messages.into_iter().collect::<BTreeMap<_, _>>());
+        for (key, text) in messages {
+            let row = bundle
+                .entry(key)
+                .or_insert_with(|| vec![None; registry::CANONICAL_LOCALES.len()]);
+            row[column] = Some(text);
+        }
     }
 
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("translations.json.gz");

@@ -1,13 +1,15 @@
 //! Shared translations loaded from one embedded JSON document.
 
-use std::{borrow::Cow, collections::HashMap, io::Read, sync::OnceLock};
+use std::{borrow::Cow, io::Read, sync::OnceLock};
 
 use flate2::read::GzDecoder;
 
 use crate::{locale::FALLBACK_LOCALE, normalize_locale, registry::CANONICAL_LOCALES};
 
-type Messages = HashMap<String, String>;
-type Translations = HashMap<String, Messages>;
+// The build script emits keys in lexical order. IndexMap preserves that order
+// for backend enumeration while sharing one hash lookup across all languages.
+type Row = [Option<Box<str>>; CANONICAL_LOCALES.len()];
+type Translations = indexmap::IndexMap<Box<str>, Row>;
 
 fn load(resource: &[u8]) -> Result<Translations, String> {
     let mut json = Vec::new();
@@ -16,8 +18,8 @@ fn load(resource: &[u8]) -> Result<Translations, String> {
         .map_err(|err| format!("Cannot unpack translations: {err}"))?;
     let translations: Translations =
         serde_json::from_slice(&json).map_err(|err| format!("Cannot read translations: {err}"))?;
-    for &language in CANONICAL_LOCALES {
-        if !translations.contains_key(language) {
+    for (index, language) in CANONICAL_LOCALES.iter().enumerate() {
+        if !translations.values().any(|row| row[index].is_some()) {
             return Err(format!("Missing translation catalog for {language}"));
         }
     }
@@ -41,9 +43,19 @@ pub fn preload() -> Result<(), String> {
     translations().map(|_| ()).map_err(Clone::clone)
 }
 
+fn column(language: &str) -> usize {
+    // The active UI language is already canonical. Only aliases need normalization.
+    let find = |id: &str| CANONICAL_LOCALES.iter().position(|&item| item == id);
+    find(language)
+        .or_else(|| find(&normalize_locale(language)))
+        .expect("normalized locale is registered")
+}
+
 fn resolve<'a>(bundle: &'a Translations, language: &str, key: &str) -> Option<&'a str> {
-    let find = |id: &str| bundle.get(id)?.get(key).map(String::as_str);
-    find(normalize_locale(language).as_ref()).or_else(|| find(FALLBACK_LOCALE))
+    let row = bundle.get(key)?;
+    row[column(language)]
+        .as_deref()
+        .or_else(|| row[column(FALLBACK_LOCALE)].as_deref())
 }
 
 fn lookup(language: &str, key: &str) -> Option<&'static str> {
@@ -63,14 +75,14 @@ impl rust_i18n::Backend for SharedCatalogBackend {
     }
 
     fn messages_for_locale(&self, locale: &str) -> Option<Vec<(Cow<'_, str>, Cow<'_, str>)>> {
-        let messages = translations()
-            .ok()?
-            .get(normalize_locale(locale).as_ref())?;
-        let mut entries: Vec<_> = messages
-            .iter()
-            .map(|(key, text)| (Cow::Borrowed(key.as_str()), Cow::Borrowed(text.as_str())))
-            .collect();
-        entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let index = column(locale);
+        let bundle = translations().ok()?;
+        let mut entries = Vec::with_capacity(bundle.len());
+        for (key, row) in bundle {
+            if let Some(text) = row[index].as_deref() {
+                entries.push((Cow::Borrowed(key.as_ref()), Cow::Borrowed(text)));
+            }
+        }
         Some(entries)
     }
 }
@@ -111,25 +123,18 @@ pub fn tr_locale_args(
 
 #[cfg(test)]
 mod tests {
-    use super::{Messages, Translations, load, resolve};
+    use super::{Row, Translations, column, load, resolve};
     use flate2::{Compression, write::GzEncoder};
     use std::io::Write;
 
     #[test]
     fn absent_messages_fall_back_but_empty_strings_are_translations() {
-        let bundle = Translations::from([
-            (
-                "en".into(),
-                Messages::from([
-                    ("title".into(), "Title".into()),
-                    ("label".into(), "Label".into()),
-                ]),
-            ),
-            (
-                "fr".into(),
-                Messages::from([("label".into(), String::new())]),
-            ),
-        ]);
+        let mut title = Row::default();
+        title[column("en")] = Some("Title".into());
+        let mut label = Row::default();
+        label[column("en")] = Some("Label".into());
+        label[column("fr")] = Some("".into());
+        let bundle = Translations::from([("title".into(), title), ("label".into(), label)]);
         assert_eq!(resolve(&bundle, "fr-FR", "label"), Some(""));
         assert_eq!(resolve(&bundle, "fr", "title"), Some("Title"));
         assert_eq!(resolve(&bundle, "fr", "unknown"), None);
@@ -144,6 +149,11 @@ mod tests {
         }
         assert!(load(b"invalid").is_err());
         assert!(load(&pack(b"{")).is_err());
-        assert!(load(&pack(br#"{"en":{"title":"Title"}}"#)).is_err());
+        assert!(load(&pack(b"{}")).is_err());
+        let mut english_only = Row::default();
+        english_only[column("en")] = Some("Title".into());
+        let missing = serde_json::json!({ "title": english_only });
+        assert!(load(&pack(missing.to_string().as_bytes())).is_err());
+        assert!(load(&pack(br#"{"title":["Title"]}"#)).is_err());
     }
 }
