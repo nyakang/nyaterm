@@ -6,7 +6,7 @@ use nyaterm_core::keyword_highlight_presets::{
 };
 use nyaterm_terminal::{ShellInputLineKind, TerminalScreen, TerminalSnapshot};
 
-use super::{SemanticContext, SemanticHighlighter};
+use super::{MatchSources, SemanticContext, SemanticHighlighter, SemanticMatch};
 use crate::keywords::{
     compile_terminal_keyword_highlighter, parse_hex_rgb, precompute_terminal_keyword_highlights,
     precompute_terminal_keyword_highlights_for_rows_with_stats,
@@ -17,6 +17,30 @@ use crate::types::TerminalKeywordRange;
 
 fn swatch(id: &str) -> u32 {
     parse_hex_rgb(builtin_keyword_rule_swatch(id, true)).unwrap()
+}
+
+#[test]
+fn semantic_sources_keep_tie_order_after_exhaustion_and_spill() {
+    let item = |start, end, priority, color| SemanticMatch {
+        start,
+        end,
+        priority,
+        color,
+        background: None,
+        user: false,
+        permissions: false,
+    };
+    let mut sources = MatchSources::default();
+    sources.push(std::iter::empty());
+    assert!(sources.0.is_empty());
+    for color in 0..6 {
+        sources.push([item(0, 1, 1, color)].into_iter());
+    }
+    sources.push([item(1, 3, 2, 10), item(3, 4, 1, 11), item(6, 8, 1, 12)].into_iter());
+    sources.push([item(1, 5, 5, 20), item(6, 8, 1, 21)].into_iter());
+    sources.push([item(1, 5, 4, 30), item(5, 6, 1, 31)].into_iter());
+    let colors: Vec<_> = sources.resolve().iter().map(|m| m.color).collect();
+    assert_eq!(colors, [0, 30, 31, 12]);
 }
 
 #[test]

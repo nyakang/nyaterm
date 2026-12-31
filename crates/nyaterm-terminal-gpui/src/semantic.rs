@@ -179,6 +179,51 @@ fn coalesce_painted_ranges(
     out
 }
 
+struct MatchSource<'a> {
+    head: SemanticMatch,
+    tail: Box<dyn Iterator<Item = SemanticMatch> + 'a>,
+}
+
+/// Most built-in rules have no hit on a given line. Only allocate an iterator
+/// for a source that contributes, and retire it as soon as it is exhausted.
+#[derive(Default)]
+struct MatchSources<'a>(smallvec::SmallVec<[MatchSource<'a>; 4]>);
+
+impl<'a> MatchSources<'a> {
+    fn push(&mut self, mut source: impl Iterator<Item = SemanticMatch> + 'a) {
+        if let Some(head) = source.next() {
+            self.0.push(MatchSource {
+                head,
+                tail: Box::new(source),
+            });
+        }
+    }
+
+    fn resolve(mut self) -> Vec<SemanticMatch> {
+        let mut result = Vec::new();
+        // min_by_key keeps insertion order on an exact tie. Retain the same
+        // order when advancing past the winning span, including overlaps.
+        while let Some(best) = self
+            .0
+            .iter()
+            .map(|s| s.head)
+            .min_by_key(|m| (m.start, std::cmp::Reverse(m.end), m.priority))
+        {
+            result.push(best);
+            self.0.retain_mut(|source| {
+                while source.head.start < best.end {
+                    let Some(next) = source.tail.next() else {
+                        return false;
+                    };
+                    source.head = next;
+                }
+                true
+            });
+        }
+        result
+    }
+}
+
 struct RegexRule {
     regex: regex::Regex,
     color: u32,
@@ -496,7 +541,7 @@ impl SemanticHighlighter {
         };
         // Each source advances in text order. Keep one pending match per source,
         // choose the leftmost/longest whole token, then skip its interior.
-        let mut sources: Vec<Box<dyn Iterator<Item = SemanticMatch> + '_>> = Vec::new();
+        let mut sources = MatchSources::default();
         // Recognised command output is parsed field by field before the generic
         // rules run, so an `ip addr` address is an address rather than whatever
         // the number rule happens to grab first (issue: highlight precision).
@@ -525,7 +570,7 @@ impl SemanticHighlighter {
                         permissions: field.rule == "builtin-permissions",
                     })
                 });
-            sources.push(Box::new(role_matches));
+            sources.push(role_matches);
         }
         if let Some(color) = self.color("builtin-number") {
             let in_input = &in_input;
@@ -533,7 +578,7 @@ impl SemanticHighlighter {
             let user = self.user_rule("builtin-number");
             // Ping sequences are counters even below ten. Keep this exception
             // in output context so ordinary single digits retain their noise filter.
-            sources.push(Box::new(line.match_indices("icmp_seq=").filter_map(
+            sources.push(line.match_indices("icmp_seq=").filter_map(
                 move |(field_start, field)| {
                     let start = field_start + field.len();
                     let end = start + line[start..].bytes().take_while(u8::is_ascii_digit).count();
@@ -552,12 +597,12 @@ impl SemanticHighlighter {
                         permissions: false,
                     })
                 },
-            )));
+            ));
         }
         for rule in &self.regex {
             let in_input = &in_input;
             let in_prompt = &in_prompt;
-            sources.push(Box::new(
+            sources.push(
                 rule.regex
                     .find_iter(line)
                     .filter(move |found| {
@@ -617,10 +662,10 @@ impl SemanticHighlighter {
                             })
                         })
                     }),
-            ));
+            );
         }
         if let Some(automaton) = &self.automaton {
-            sources.push(Box::new(automaton.find_iter(line).filter_map(|found| {
+            sources.push(automaton.find_iter(line).filter_map(|found| {
                 let rule = &self.words[found.pattern().as_usize()];
                 if (rule.whole_word && !semantic_word_boundary(line, found.start(), found.end()))
                     || in_prompt(found.start(), found.end())
@@ -637,34 +682,36 @@ impl SemanticHighlighter {
                     user: rule.user,
                     permissions: false,
                 })
-            })));
+            }));
         }
         if let Some(color) = self.color("builtin-address") {
             let in_prompt = &in_prompt;
             let user = self.user_rule("builtin-address");
-            sources.push(Box::new(self.ipv6_candidate.find_iter(line).filter_map(
-                move |candidate| {
-                    (semantic_word_boundary(line, candidate.start(), candidate.end())
-                        && candidate.as_str().parse::<Ipv6Addr>().is_ok()
-                        && !in_prompt(candidate.start(), candidate.end()))
-                    .then_some(SemanticMatch {
-                        start: candidate.start(),
-                        end: candidate.end(),
-                        color,
-                        priority: 30,
-                        background: None,
-                        user,
-                        permissions: false,
-                    })
-                },
-            )));
+            sources.push(
+                self.ipv6_candidate
+                    .find_iter(line)
+                    .filter_map(move |candidate| {
+                        (semantic_word_boundary(line, candidate.start(), candidate.end())
+                            && candidate.as_str().parse::<Ipv6Addr>().is_ok()
+                            && !in_prompt(candidate.start(), candidate.end()))
+                        .then_some(SemanticMatch {
+                            start: candidate.start(),
+                            end: candidate.end(),
+                            color,
+                            priority: 30,
+                            background: None,
+                            user,
+                            permissions: false,
+                        })
+                    }),
+            );
         }
         if let Some(color) = self.color("builtin-permissions") {
             let mut offset = 0;
             let in_input = &in_input;
             let in_prompt = &in_prompt;
             let user = self.user_rule("builtin-permissions");
-            sources.push(Box::new(
+            sources.push(
                 line.split_inclusive(char::is_whitespace)
                     .filter_map(move |word| {
                         let start = offset;
@@ -684,7 +731,7 @@ impl SemanticHighlighter {
                             permissions: true,
                         })
                     }),
-            ));
+            );
         }
         let mut prompts = Vec::new();
         for prompt in &context.prompt {
@@ -696,41 +743,14 @@ impl SemanticHighlighter {
             // history.
             self.prompt_sign(line, 0..sign + 1, &mut prompts);
         }
-        sources.push(Box::new(prompts.into_iter()));
+        sources.push(prompts.into_iter());
         let mut shell = Vec::new();
         for region in input {
             self.shell(line, region.clone(), &mut shell, context.continuation);
         }
-        sources.push(Box::new(shell.into_iter()));
+        sources.push(shell.into_iter());
 
-        let mut pending: Vec<_> = sources.into_iter().map(Iterator::peekable).collect();
-        let mut result = Vec::new();
-        let mut cursor = 0;
-        loop {
-            let mut best: Option<SemanticMatch> = None;
-            for source in &mut pending {
-                while source
-                    .peek()
-                    .is_some_and(|candidate| candidate.start < cursor)
-                {
-                    source.next();
-                }
-                if let Some(candidate) = source.peek().copied()
-                    && best.is_none_or(|current| {
-                        candidate.start < current.start
-                            || (candidate.start == current.start && candidate.end > current.end)
-                            || (candidate.start == current.start
-                                && candidate.end == current.end
-                                && candidate.priority < current.priority)
-                    })
-                {
-                    best = Some(candidate);
-                }
-            }
-            let Some(best) = best else { break };
-            cursor = best.end;
-            result.push(best);
-        }
+        let result = sources.resolve();
         self.expand_permission_spans(line, result)
     }
 
@@ -740,6 +760,9 @@ impl SemanticHighlighter {
     /// user rule that covers part of the token takes exactly those bytes while
     /// the rest of the token keeps its permission colour.
     fn expand_permission_spans(&self, line: &str, spans: Vec<SemanticMatch>) -> Vec<SemanticMatch> {
+        if !spans.iter().any(|span| span.permissions) {
+            return spans;
+        }
         let mut out = Vec::with_capacity(spans.len());
         for span in spans {
             if !span.permissions {

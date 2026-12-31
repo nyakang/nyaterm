@@ -51,7 +51,9 @@ def measurements(directory, index, notes):
                     groups[row[0]].append(int(row[2]) / 1000)
                 elif row[0] == "notes":
                     groups["notes-" + row[1]].append(int(row[3]) / 1000)
-    if len(groups) != 11 + 144 + 3 * notes:
+    # Also accept archived results from the original ASCII-only probe.
+    mixed_cases = 8 if "find-mixed-miss" in groups else 0
+    if len(groups) != 11 + mixed_cases + 144 + 3 * notes:
         raise ValueError(f"Incomplete samples in {directory}, round {index}")
     results = {}
     for key, values in groups.items():
