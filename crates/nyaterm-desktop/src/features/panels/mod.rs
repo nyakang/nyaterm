@@ -11,7 +11,6 @@ mod quick_switch_overlay;
 mod recording_panel;
 mod session_overlays;
 mod tab_actions_overlay;
-mod temporary_ssh_link_overlay;
 mod terminal_actions_overlay;
 mod terminal_command_notes_overlay;
 mod update_overlay;

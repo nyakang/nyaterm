@@ -592,7 +592,7 @@ impl NyaTermApp {
         self.connection_state.close_editor();
         self.connection_state.clear_editor_fields();
         // The tab was what kept discovery (and our adb server) alive.
-        self.sync_android_discovery();
+        self.sync_android_discovery(cx);
         self.shell
             .set_status(t!("dialog.connectionEditorClosed").to_string());
         cx.notify();
@@ -1351,7 +1351,7 @@ impl NyaTermApp {
             self.prepare_android_editor_tracker(cx);
         } else {
             // Leaving the Android tab releases the device list's adb server.
-            self.sync_android_discovery();
+            self.sync_android_discovery(cx);
         }
         cx.notify();
     }

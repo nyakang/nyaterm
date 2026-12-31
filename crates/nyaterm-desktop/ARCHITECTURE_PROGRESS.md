@@ -26,6 +26,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P2 script batches | 357649 / 196244 | 1348 | 573 / 482 / 500 / 3774 | 70 / 75 | 21 | 11 | 85 / 42 / 45 |
 | P2 script bindings | 357743 / 196321 | 1349 | 573 / 482 / 500 / 3771 | 69 / 74 | 21 | 12 | 85 / 42 / 45 |
 | P3 serial prompt | 357609 / 196380 | 1349 | 572 / 481 / 499 / 3767 | 67 / 73 | 21 | 12 | 85 / 42 / 45 |
+| P3 temporary connections | 357389 / 196448 | 1348 | 571 / 480 / 498 / 3760 | 64 / 70 | 21 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -302,3 +303,22 @@ and cancel callbacks are outside the EventEmitter metric. The delayed
 discovery test types into the control and checks that editing stays local.
 CI guards the two text routes, the port select and the observer boundary.
 Native USB discovery and physical reconnect remain platform checks.
+
+## P3 temporary connections
+
+TemporaryLinkPanel owns protocol selection, the draft, validation feedback
+and local controls. Core dispatches six protocols through the existing parsers.
+The preview now validates on edit and submit. Rendering no longer parses links.
+Connections GPUI owns the layout. External and dialog requests share the same
+SSH, ET, Mosh and Telnet starts. Desktop retains device discovery and focus.
+
+The Android tracker checks the mounted protocol and updates the picker on
+device revisions and startup errors. Serial pickers receive discovery and
+session changes. Temporary device projection computes port occupancy once per
+snapshot, down from once per port per render. CI guards three text routes,
+three select routes and the panel observer boundary. Tests cover input
+isolation, stale events, focus, busy ports, cancellation and ADB retries.
+
+Next P3 work covers connection editor projections, validation and ownership,
+then session ordering and workspace tab policy. Physical device discovery and
+platform focus checks remain outstanding.

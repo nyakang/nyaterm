@@ -1122,39 +1122,39 @@ fn explicit_adb_discovery_is_scoped_to_the_android_editor_tab() {
     let app = app_with_visible_local_session(&mut cx, root.path(), "local");
     app.update(&mut cx, |app, cx| {
         // Nothing consumes discovery before an Android tab or view exists.
-        assert!(!app.android_discovery_needed());
+        assert!(!app.android_discovery_needed(cx));
         assert!(!app.android.holds_discovery());
 
         let draft = app.new_preferred_connection_editor_state(None, false, cx);
         app.connection_state.begin_editor(draft);
         app.connection_state.set_editor_kind(ConnectionKindTab::Ssh);
-        app.sync_android_discovery();
+        app.sync_android_discovery(cx);
         assert!(!app.android.holds_discovery());
 
         // The new Android editor must allow choosing MTP before installing ADB.
         let installed_component = app.plugins.native_launch_fixture.take();
         app.connection_state.set_editor_kind(ConnectionKindTab::Adb);
         app.prepare_android_editor_tracker(cx);
-        app.sync_android_discovery();
+        app.sync_android_discovery(cx);
         assert!(!app.android.holds_discovery());
         // Explicit ADB refresh acquires discovery while this editor is visible.
         app.plugins.native_launch_fixture = installed_component;
         app.prepare_android_tracker(cx);
-        app.sync_android_discovery();
+        app.sync_android_discovery(cx);
         assert!(app.android.holds_discovery());
 
         // Switching the tab away releases it, so adb does not outlive the tab.
         app.connection_state.set_editor_kind(ConnectionKindTab::Ssh);
-        app.sync_android_discovery();
+        app.sync_android_discovery(cx);
         assert!(!app.android.holds_discovery());
 
         // Closing the editor is the other exit.
         app.connection_state.set_editor_kind(ConnectionKindTab::Adb);
         app.prepare_android_tracker(cx);
-        app.sync_android_discovery();
+        app.sync_android_discovery(cx);
         assert!(app.android.holds_discovery());
         app.close_connection_editor(cx);
-        assert!(!app.android_discovery_needed());
+        assert!(!app.android_discovery_needed(cx));
         assert!(!app.android.holds_discovery());
     });
 }

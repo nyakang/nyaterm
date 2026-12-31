@@ -13,3 +13,4 @@ pub mod panel;
 pub mod rows;
 pub mod serial_prompt;
 pub mod session_export;
+pub mod temporary_link;

@@ -17,7 +17,6 @@ use crate::models::{
     FtpSessionConfig, SessionEventBridge, SessionLaunchConfig, SessionRuntimeMetadata,
     StartupCommandAction, TabActionsSubmenu, TerminalFramePipeline, WorkspaceSplitDirection,
 };
-use crate::temporary_ssh_link::TemporaryLinkProtocol;
 use crate::test_support::{TestConfigDir, blocking_test_store};
 use gpui::{AppContext as _, TestAppContext};
 use nyaterm_core::AiExecutionProfile;
@@ -1628,42 +1627,6 @@ fn session_state_owns_live_runtime_and_initializes_transient_state() {
         RenameSessionSubmission::Ready { target: crate::features::shell::tab_mouse::TabActionTarget::Session(session_id), name }
             if session_id == "session-a" && name == "renamed"
     ));
-
-    sessions.dialogs.open_temporary_ssh_link();
-    sessions
-        .dialogs
-        .apply_temporary_ssh_link("user@example.test".to_string());
-    sessions
-        .dialogs
-        .reject_temporary_ssh_link("temporarySsh.invalid");
-    assert_eq!(
-        sessions.dialogs.temporary_ssh_link_error(),
-        Some("temporarySsh.invalid")
-    );
-    sessions
-        .dialogs
-        .set_temporary_link_protocol(TemporaryLinkProtocol::Serial);
-    assert_eq!(
-        sessions.dialogs.temporary_link_protocol(),
-        TemporaryLinkProtocol::Serial
-    );
-    assert_eq!(sessions.dialogs.temporary_ssh_link_error(), None);
-    sessions
-        .dialogs
-        .apply_temporary_serial_port_name("COM7".to_string());
-    sessions
-        .dialogs
-        .apply_temporary_serial_baud_rate("115200x".to_string());
-    assert_eq!(sessions.dialogs.temporary_serial_port_name(), "COM7");
-    assert_eq!(sessions.dialogs.temporary_serial_baud_rate(), "115200");
-    sessions.dialogs.close_temporary_ssh_link();
-    assert_eq!(
-        sessions.dialogs.temporary_link_protocol(),
-        TemporaryLinkProtocol::Ssh
-    );
-    assert!(sessions.dialogs.temporary_ssh_link_draft().is_empty());
-    assert!(sessions.dialogs.temporary_serial_port_name().is_empty());
-    assert_eq!(sessions.dialogs.temporary_serial_baud_rate(), "115200");
 }
 
 #[test]

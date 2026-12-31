@@ -83,7 +83,7 @@ impl NyaTermApp {
                     Ok(ports) => this.connection_state.replace_serial_ports(ports),
                     Err(error) => this.connection_state.fail_serial_ports_refresh(error),
                 }
-                this.sync_serial_connect_prompt(cx);
+                this.sync_serial_dialogs(cx);
                 cx.notify();
             });
         })

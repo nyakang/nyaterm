@@ -1,59 +1,212 @@
-use nyaterm_i18n::t;
+//! Temporary connection lifetime, discovery and dispatch to the normal start paths.
+mod panel;
 
-use std::sync::Arc;
-
-use gpui::{Context, Window};
+use gpui::{App, AppContext as _, Context, Entity, EntityId, Subscription, Window};
+use nyaterm_android::adb::client::DeviceStatus;
 use nyaterm_core::AiExecutionProfile;
 use nyaterm_core::models::android::{AndroidViewKind, default_android_directory};
-use nyaterm_core::temporary_connection::parse_temporary_adb_link;
+use nyaterm_core::temporary_connection::{
+    TemporaryLinkProtocol as Protocol, TemporarySshLinkConfig, TemporaryTelnetLinkConfig,
+    draft::Target,
+};
+use nyaterm_i18n::t;
 use nyaterm_transport::{
     SerialSessionConfig, SshSessionConfig, SshSessionProfile, TelnetSessionConfig,
 };
+use nyaterm_ui::{NyaConfirmDialog, NyaDialogFooter, NyaDialogWindowExt as _, NyaSelectOption};
+use std::sync::Arc;
 
 use super::NativeHostKeyVerifier;
 use super::session_runtime::SessionStartFocusTarget;
-use crate::features::{NyaTermApp, session::SavedConnectionStartOptions};
+use crate::features::{
+    NyaTermApp, android::labels::device_status_label, local_form::FormAppearance,
+    session::SavedConnectionStartOptions,
+};
 use crate::models::SessionLaunchConfig;
 use crate::models::session::{AndroidSessionAccess, AndroidSessionConfig};
-use crate::temporary_ssh_link::{
-    TemporaryLinkProtocol, TemporarySerialLinkConfig, TemporarySshLinkConfig,
-    TemporaryTelnetLinkConfig, build_temporary_serial_link, parse_temporary_ssh_link,
-    parse_temporary_telnet_link,
-};
+use panel::{ProtocolChanged, TemporaryLinkPanel};
+
+pub(super) struct Mount {
+    panel: Entity<TemporaryLinkPanel>,
+    _events: Subscription,
+}
 
 impl NyaTermApp {
+    fn mount_temporary_link(&mut self, cx: &mut Context<Self>) -> Entity<TemporaryLinkPanel> {
+        let panel = cx.new(|_| TemporaryLinkPanel {
+            appearance: FormAppearance::from_app(self),
+            draft: Default::default(),
+            devices: Arc::default(),
+            device_status: None,
+            controls: Default::default(),
+            error: None,
+        });
+        let events = cx.subscribe(&panel, |app, panel, &ProtocolChanged(protocol), cx| {
+            if !app.owns_temporary_link(panel.entity_id())
+                || panel.read(cx).draft.protocol != protocol
+            {
+                return;
+            }
+            if protocol == Protocol::Adb {
+                app.prepare_adb_tracker(cx);
+            } else {
+                app.sync_android_discovery(cx);
+                if protocol == Protocol::Serial {
+                    app.request_connection_serial_ports_refresh(cx);
+                }
+            }
+            app.sync_temporary_link(cx);
+        });
+        self.session.dialogs.temporary_link = Some(Mount {
+            panel: panel.clone(),
+            _events: events,
+        });
+        panel
+    }
+
+    fn owns_temporary_link(&self, origin: EntityId) -> bool {
+        self.session
+            .dialogs
+            .temporary_link
+            .as_ref()
+            .is_some_and(|m| m.panel.entity_id() == origin)
+    }
+
     pub(in crate::features) fn open_temporary_ssh_link_dialog(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.session.dialogs.open_temporary_ssh_link();
-        self.forget_text_inputs("temporary-ssh.");
+        if self.session.dialogs.temporary_link.is_some() || self.security.screen_locked() {
+            return;
+        }
+        let panel = self.mount_temporary_link(cx);
         self.shell.set_status("temporary link opened".to_string());
-        self.open_form_dialog(
-            (
-                t!("temporarySsh.title").to_string(),
-                480.,
-                t!("temporarySsh.connect").to_string(),
-                |app, _, cx| app.temporary_ssh_link_dialog_content(cx),
-                |app, window, cx| app.submit_temporary_ssh_link_dialog(window, cx),
-                |app, cx| app.close_temporary_ssh_link_dialog(cx),
-            ),
-            window,
-            cx,
-        );
+        let owner = cx.weak_entity();
+        let origin = panel.entity_id();
+        window.open_nya_dialog(cx, move |dialog, _, _| {
+            let submit = owner.clone();
+            let cancel = owner.clone();
+            NyaConfirmDialog::new(
+                dialog
+                    .title(t!("temporarySsh.title").to_string())
+                    .width(480.),
+                NyaDialogFooter::new(
+                    t!("common.cancel").to_string(),
+                    t!("temporarySsh.connect").to_string(),
+                ),
+            )
+            .content(panel.clone())
+            .on_confirm(move |_, window, cx| {
+                submit
+                    .update(cx, |app, cx| {
+                        !app.owns_temporary_link(origin)
+                            || app.submit_temporary_ssh_link_dialog(window, cx)
+                    })
+                    .unwrap_or(true)
+            })
+            .on_cancel(move |_, _, cx| {
+                let _ = cancel.update(cx, |app, cx| {
+                    if app.owns_temporary_link(origin) {
+                        app.dismiss_temporary_link(cx);
+                        app.sync_android_discovery(cx);
+                        app.shell.set_status("temporary link cancelled".to_string());
+                        cx.notify();
+                    }
+                });
+                true
+            })
+            .into_dialog()
+        });
         cx.notify();
     }
 
-    pub(in crate::features) fn close_temporary_ssh_link_dialog(&mut self, cx: &mut Context<Self>) {
-        let adb = self.session.dialogs.temporary_link_protocol() == TemporaryLinkProtocol::Adb;
-        self.close_temporary_link_draft();
-        if adb {
-            self.sync_android_discovery();
+    fn dismiss_temporary_link(&mut self, cx: &mut App) {
+        if let Some(mount) = self.session.dialogs.temporary_link.take() {
+            mount.panel.update(cx, |panel, cx| {
+                panel.controls.discard(cx);
+                panel.draft = Default::default();
+            });
         }
-        self.shell
-            .set_status("temporary link cancelled".to_string());
-        cx.notify();
+    }
+
+    pub(in crate::features) fn temporary_adb_open(&self, cx: &App) -> bool {
+        self.session
+            .dialogs
+            .temporary_link
+            .as_ref()
+            .is_some_and(|m| m.panel.read(cx).draft.protocol == Protocol::Adb)
+    }
+
+    pub(in crate::features) fn sync_temporary_adb(&self, cx: &mut App) {
+        if self.temporary_adb_open(cx) {
+            self.sync_temporary_link(cx);
+        }
+    }
+
+    pub(in crate::features) fn sync_serial_dialogs(&self, cx: &mut App) {
+        self.sync_serial_connect_prompt(cx);
+        if self
+            .session
+            .dialogs
+            .temporary_link
+            .as_ref()
+            .is_some_and(|m| m.panel.read(cx).draft.protocol == Protocol::Serial)
+        {
+            self.sync_temporary_link(cx);
+        }
+    }
+
+    pub(in crate::features) fn sync_temporary_link(&self, cx: &mut App) {
+        let Some(mount) = &self.session.dialogs.temporary_link else {
+            return;
+        };
+        mount.panel.update(cx, |panel, cx| {
+            panel.appearance = FormAppearance::from_app(self);
+            match panel.draft.protocol {
+                Protocol::Serial => {
+                    let busy = self.serial_ports_in_use();
+                    panel.devices = self
+                        .connection_state
+                        .serial_ports()
+                        .iter()
+                        .map(|port| {
+                            let label = match port.detail() {
+                                Some(detail) => format!("{} · {detail}", port.port_name),
+                                None => port.port_name.clone(),
+                            };
+                            NyaSelectOption::new(port.port_name.clone(), label)
+                                .disabled(busy.contains(port.port_name.trim()))
+                        })
+                        .collect();
+                }
+                Protocol::Adb => {
+                    let snapshot = self.android.device_snapshot();
+                    panel.device_status = Some(snapshot.error.unwrap_or_else(|| {
+                        if self.android.devices_are_starting() {
+                            t!("android.discoveringDevices").into_owned()
+                        } else {
+                            t!("android.authorizationHint").into_owned()
+                        }
+                    }));
+                    panel.devices = snapshot
+                        .devices
+                        .into_iter()
+                        .map(|device| {
+                            let status = device_status_label(device.status);
+                            let label = match device.model {
+                                Some(model) => format!("{model} · {} · {status}", device.serial),
+                                None => format!("{} · {status}", device.serial),
+                            };
+                            NyaSelectOption::new(device.serial, label)
+                                .disabled(device.status != DeviceStatus::Online)
+                        })
+                        .collect();
+                }
+                _ => {}
+            }
+            cx.notify();
+        });
     }
 
     pub(in crate::features) fn submit_temporary_ssh_link_dialog(
@@ -61,68 +214,83 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let submitted = match self.session.dialogs.temporary_link_protocol() {
-            TemporaryLinkProtocol::Ssh => self.submit_temporary_ssh_link(cx),
-            TemporaryLinkProtocol::Et => self.submit_temporary_et_link(cx),
-            TemporaryLinkProtocol::Mosh => self.submit_temporary_mosh_link(cx),
-            TemporaryLinkProtocol::Telnet => self.submit_temporary_telnet_link(cx),
-            TemporaryLinkProtocol::Serial => self.submit_temporary_serial_link(cx),
-            TemporaryLinkProtocol::Adb => self.submit_temporary_adb_link(cx),
+        let Some(mount) = &self.session.dialogs.temporary_link else {
+            return true;
         };
-        if submitted && self.session.start_has_active_pending() {
+        if self.security.screen_locked() {
+            return false;
+        }
+        let target = match mount.panel.update(cx, TemporaryLinkPanel::validate) {
+            Ok(target) => target,
+            Err(protocol) => {
+                let message = match protocol {
+                    Protocol::Ssh => "temporary SSH link is invalid",
+                    Protocol::Telnet => "temporary Telnet link is invalid",
+                    Protocol::Serial => "temporary serial link is invalid",
+                    _ => return false,
+                };
+                self.shell.set_status(message.to_string());
+                cx.notify();
+                return false;
+            }
+        };
+        self.dismiss_temporary_link(cx);
+        match target {
+            Target::Ssh(parsed) => {
+                self.start_external_ssh_link(parsed, None, Default::default(), cx)
+            }
+            Target::Mosh(parsed) => self.start_external_mosh_link(parsed, cx),
+            Target::Et(parsed) => self.start_external_et_link(parsed, cx),
+            Target::Telnet(parsed) => self.start_external_telnet_link(parsed, cx),
+            Target::Serial(parsed) => {
+                let config = SerialSessionConfig {
+                    name: parsed.name.clone(),
+                    port_name: parsed.port_name,
+                    baud_rate: parsed.baud_rate,
+                    ..Default::default()
+                };
+                self.begin_background_session_start(
+                    parsed.name,
+                    SessionLaunchConfig::Serial(config),
+                    None,
+                    AiExecutionProfile::SendOnly,
+                    SavedConnectionStartOptions::default(),
+                    cx,
+                );
+            }
+            Target::Adb(device) => {
+                let config = AndroidSessionConfig {
+                    name: format!("ADB · {}", device.serial()),
+                    temporary: true,
+                    device_key: nyaterm_core::uuid(),
+                    device,
+                    directory: default_android_directory(),
+                    screen: Default::default(),
+                    access: AndroidSessionAccess::UnboundAdb,
+                    cols: 80,
+                    rows: 24,
+                };
+                self.start_adb_target(config, Default::default(), AndroidViewKind::Shell, cx);
+            }
+        }
+        if self.session.start_has_active_pending() {
             self.focus_user_started_session_surface(SessionStartFocusTarget::Terminal, window, cx);
         }
-        submitted
+        true
     }
 
-    pub(in crate::features) fn apply_temporary_ssh_link(
+    #[cfg(test)]
+    pub(in crate::features) fn prepare_temporary_adb_test(
         &mut self,
-        text: String,
+        text: &str,
         cx: &mut Context<Self>,
     ) {
-        self.session.dialogs.apply_temporary_ssh_link(text);
-        cx.notify();
+        let panel = self.mount_temporary_link(cx);
+        panel.update(cx, |panel, cx| {
+            panel.switch(Protocol::Adb, cx);
+            panel.edit_link(text, cx);
+        });
     }
-
-    pub(in crate::features) fn apply_temporary_serial_port_name(
-        &mut self,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.session.dialogs.apply_temporary_serial_port_name(text);
-        cx.notify();
-    }
-
-    pub(in crate::features) fn apply_temporary_serial_baud_rate(
-        &mut self,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.session.dialogs.apply_temporary_serial_baud_rate(text);
-        cx.notify();
-    }
-
-    pub(in crate::features) fn set_temporary_link_protocol(
-        &mut self,
-        protocol: TemporaryLinkProtocol,
-        cx: &mut Context<Self>,
-    ) {
-        let previous = self.session.dialogs.temporary_link_protocol();
-        if previous != protocol {
-            self.forget_text_inputs("temporary-ssh.link");
-        }
-        if protocol == TemporaryLinkProtocol::Serial {
-            self.request_connection_serial_ports_refresh(cx);
-        }
-        self.session.dialogs.set_temporary_link_protocol(protocol);
-        if protocol == TemporaryLinkProtocol::Adb {
-            self.prepare_adb_tracker(cx);
-        } else if previous == TemporaryLinkProtocol::Adb {
-            self.sync_android_discovery();
-        }
-        cx.notify();
-    }
-
     pub(in crate::features) fn start_external_ssh_link(
         &mut self,
         parsed: TemporarySshLinkConfig,
@@ -130,11 +298,12 @@ impl NyaTermApp {
         runtime_mode: nyaterm_core::models::ssh_runtime::SshRuntimeMode,
         cx: &mut Context<Self>,
     ) {
-        let mut config = self.temporary_ssh_session_config(parsed.clone());
+        let name = parsed.name.clone();
+        let mut config = self.temporary_ssh_session_config(parsed);
         config.password = password;
         config.runtime_mode = runtime_mode;
         self.begin_background_ssh_start(
-            parsed.name,
+            name,
             config,
             None,
             AiExecutionProfile::Auto,
@@ -148,9 +317,10 @@ impl NyaTermApp {
         parsed: TemporaryTelnetLinkConfig,
         cx: &mut Context<Self>,
     ) {
-        let config = self.temporary_telnet_session_config(parsed.clone());
+        let name = parsed.name.clone();
+        let config = self.temporary_telnet_session_config(parsed);
         self.begin_background_session_start(
-            parsed.name,
+            name,
             SessionLaunchConfig::Telnet(config),
             None,
             AiExecutionProfile::SendOnly,
@@ -164,13 +334,14 @@ impl NyaTermApp {
         parsed: TemporarySshLinkConfig,
         cx: &mut Context<Self>,
     ) {
-        let mut ssh = self.temporary_ssh_session_config(parsed.clone());
+        let name = parsed.name.clone();
+        let mut ssh = self.temporary_ssh_session_config(parsed);
         ssh.encoding = "UTF-8".into();
         ssh.terminal_shell_integration = false;
         ssh.deferred_pty = false;
         ssh.sftp.cwd_follow_mode = nyaterm_transport::SftpCwdFollowMode::Off;
         self.begin_background_session_start(
-            parsed.name,
+            name,
             SessionLaunchConfig::Et(Box::new(nyaterm_transport::et::EtSessionConfig {
                 ssh,
                 settings: Default::default(),
@@ -180,39 +351,6 @@ impl NyaTermApp {
             SavedConnectionStartOptions::default(),
             cx,
         );
-    }
-
-    fn submit_temporary_et_link(&mut self, cx: &mut Context<Self>) -> bool {
-        let parsed = match nyaterm_core::temporary_connection::parse_temporary_et_link(
-            self.session.dialogs.temporary_ssh_link_draft(),
-        ) {
-            Ok(parsed) => parsed,
-            Err(error) => {
-                self.session
-                    .dialogs
-                    .reject_temporary_ssh_link(error.locale_key());
-                cx.notify();
-                return false;
-            }
-        };
-        let mut ssh = self.temporary_ssh_session_config(parsed.clone());
-        ssh.encoding = "UTF-8".into();
-        ssh.terminal_shell_integration = false;
-        ssh.deferred_pty = false;
-        ssh.sftp.cwd_follow_mode = nyaterm_transport::SftpCwdFollowMode::Off;
-        self.close_temporary_link_draft();
-        self.begin_background_session_start(
-            parsed.name,
-            SessionLaunchConfig::Et(Box::new(nyaterm_transport::et::EtSessionConfig {
-                ssh,
-                settings: Default::default(),
-            })),
-            None,
-            AiExecutionProfile::Auto,
-            SavedConnectionStartOptions::default(),
-            cx,
-        );
-        true
     }
 
     pub(in crate::features) fn start_external_mosh_link(
@@ -220,11 +358,12 @@ impl NyaTermApp {
         parsed: TemporarySshLinkConfig,
         cx: &mut Context<Self>,
     ) {
-        let mut ssh = self.temporary_ssh_session_config(parsed.clone());
+        let name = parsed.name.clone();
+        let mut ssh = self.temporary_ssh_session_config(parsed);
         ssh.encoding = "UTF-8".into();
         ssh.terminal_shell_integration = false;
         self.begin_background_session_start(
-            parsed.name,
+            name,
             SessionLaunchConfig::Mosh(Box::new(nyaterm_transport::mosh::MoshSessionConfig {
                 ssh,
                 settings: Default::default(),
@@ -234,153 +373,6 @@ impl NyaTermApp {
             SavedConnectionStartOptions::default(),
             cx,
         );
-    }
-
-    fn submit_temporary_mosh_link(&mut self, cx: &mut Context<Self>) -> bool {
-        let parsed = match nyaterm_core::temporary_connection::parse_temporary_mosh_link(
-            self.session.dialogs.temporary_ssh_link_draft(),
-        ) {
-            Ok(parsed) => parsed,
-            Err(error) => {
-                self.session
-                    .dialogs
-                    .reject_temporary_ssh_link(error.locale_key());
-                cx.notify();
-                return false;
-            }
-        };
-        let mut ssh = self.temporary_ssh_session_config(parsed.clone());
-        ssh.encoding = "UTF-8".into();
-        ssh.terminal_shell_integration = false;
-        self.close_temporary_link_draft();
-        self.begin_background_session_start(
-            parsed.name,
-            SessionLaunchConfig::Mosh(Box::new(nyaterm_transport::mosh::MoshSessionConfig {
-                ssh,
-                settings: Default::default(),
-            })),
-            None,
-            AiExecutionProfile::Auto,
-            SavedConnectionStartOptions::default(),
-            cx,
-        );
-        true
-    }
-
-    fn submit_temporary_ssh_link(&mut self, cx: &mut Context<Self>) -> bool {
-        let parsed = match parse_temporary_ssh_link(self.session.dialogs.temporary_ssh_link_draft())
-        {
-            Ok(parsed) => parsed,
-            Err(error) => {
-                self.session
-                    .dialogs
-                    .reject_temporary_ssh_link(error.locale_key());
-                self.shell
-                    .set_status("temporary SSH link is invalid".to_string());
-                cx.notify();
-                return false;
-            }
-        };
-        let config = self.temporary_ssh_session_config(parsed.clone());
-        self.close_temporary_link_draft();
-        self.begin_background_ssh_start(
-            parsed.name,
-            config,
-            None,
-            AiExecutionProfile::Auto,
-            SavedConnectionStartOptions::default(),
-            cx,
-        );
-        true
-    }
-
-    fn submit_temporary_telnet_link(&mut self, cx: &mut Context<Self>) -> bool {
-        let parsed =
-            match parse_temporary_telnet_link(self.session.dialogs.temporary_ssh_link_draft()) {
-                Ok(parsed) => parsed,
-                Err(error) => {
-                    self.session
-                        .dialogs
-                        .reject_temporary_ssh_link(error.locale_key());
-                    self.shell
-                        .set_status("temporary Telnet link is invalid".to_string());
-                    cx.notify();
-                    return false;
-                }
-            };
-        let config = self.temporary_telnet_session_config(parsed.clone());
-        self.close_temporary_link_draft();
-        self.begin_background_session_start(
-            parsed.name,
-            SessionLaunchConfig::Telnet(config),
-            None,
-            AiExecutionProfile::SendOnly,
-            SavedConnectionStartOptions::default(),
-            cx,
-        );
-        true
-    }
-
-    fn submit_temporary_adb_link(&mut self, cx: &mut Context<Self>) -> bool {
-        let device = match parse_temporary_adb_link(self.session.dialogs.temporary_ssh_link_draft())
-        {
-            Ok(device) => device,
-            Err(error) => {
-                self.session
-                    .dialogs
-                    .reject_temporary_ssh_link(error.locale_key());
-                cx.notify();
-                return false;
-            }
-        };
-        let config = AndroidSessionConfig {
-            name: format!("ADB · {}", device.serial()),
-            temporary: true,
-            device_key: nyaterm_core::uuid(),
-            device,
-            directory: default_android_directory(),
-            screen: Default::default(),
-            access: AndroidSessionAccess::UnboundAdb,
-            cols: 80,
-            rows: 24,
-        };
-        self.close_temporary_link_draft();
-        self.start_adb_target(config, Default::default(), AndroidViewKind::Shell, cx);
-        true
-    }
-
-    fn submit_temporary_serial_link(&mut self, cx: &mut Context<Self>) -> bool {
-        let parsed = match build_temporary_serial_link(
-            self.session.dialogs.temporary_serial_port_name(),
-            self.session.dialogs.temporary_serial_baud_rate(),
-        ) {
-            Ok(parsed) => parsed,
-            Err(error) => {
-                self.session
-                    .dialogs
-                    .reject_temporary_ssh_link(error.locale_key());
-                self.shell
-                    .set_status("temporary serial link is invalid".to_string());
-                cx.notify();
-                return false;
-            }
-        };
-        let config = self.temporary_serial_session_config(parsed.clone());
-        self.close_temporary_link_draft();
-        self.begin_background_session_start(
-            parsed.name,
-            SessionLaunchConfig::Serial(config),
-            None,
-            AiExecutionProfile::SendOnly,
-            SavedConnectionStartOptions::default(),
-            cx,
-        );
-        true
-    }
-
-    fn close_temporary_link_draft(&mut self) {
-        self.session.dialogs.close_temporary_ssh_link();
-        self.forget_text_inputs("temporary-ssh.");
     }
 
     fn temporary_ssh_session_config(&self, parsed: TemporarySshLinkConfig) -> SshSessionConfig {
@@ -458,20 +450,7 @@ impl NyaTermApp {
             ..TelnetSessionConfig::default()
         }
     }
-
-    fn temporary_serial_session_config(
-        &self,
-        parsed: TemporarySerialLinkConfig,
-    ) -> SerialSessionConfig {
-        SerialSessionConfig {
-            name: parsed.name,
-            port_name: parsed.port_name,
-            baud_rate: parsed.baud_rate,
-            ..SerialSessionConfig::default()
-        }
-    }
 }
-
 #[cfg(test)]
 mod tests {
     use gpui::TestAppContext;
@@ -479,8 +458,8 @@ mod tests {
     use crate::features::test_support::{
         app_with_visible_local_session, session_focus_test_window,
     };
-    use crate::temporary_ssh_link::TemporaryLinkProtocol;
     use crate::test_support::TestConfigDir;
+    use nyaterm_core::temporary_connection::TemporaryLinkProtocol;
 
     #[test]
     fn temporary_connection_focus_handoff_survives_dialog_dismissal() {
@@ -496,34 +475,22 @@ mod tests {
             let cx = &mut session_focus_test_window(&mut cx, &app);
             cx.update(|window, cx| {
                 app.update(cx, |app, cx| {
-                    app.session.dialogs.open_temporary_ssh_link();
-                    app.session.dialogs.set_temporary_link_protocol(protocol);
-                    match protocol {
-                        TemporaryLinkProtocol::Adb => app
-                            .session
-                            .dialogs
-                            .apply_temporary_ssh_link("emulator-5554".into()),
-                        TemporaryLinkProtocol::Et => app
-                            .session
-                            .dialogs
-                            .apply_temporary_ssh_link("et://root@127.0.0.1:1".into()),
-                        TemporaryLinkProtocol::Mosh => app
-                            .session
-                            .dialogs
-                            .apply_temporary_ssh_link("mosh://root@127.0.0.1:1".into()),
-                        TemporaryLinkProtocol::Ssh => app
-                            .session
-                            .dialogs
-                            .apply_temporary_ssh_link("ssh://root@127.0.0.1:1".into()),
-                        TemporaryLinkProtocol::Telnet => app
-                            .session
-                            .dialogs
-                            .apply_temporary_ssh_link("telnet://127.0.0.1:1".into()),
-                        TemporaryLinkProtocol::Serial => app
-                            .session
-                            .dialogs
-                            .apply_temporary_serial_port_name("missing-test-port".into()),
-                    }
+                    let panel = app.mount_temporary_link(cx);
+                    panel.update(cx, |panel, cx| panel.switch(protocol, cx));
+                    panel.update(cx, |panel, cx| {
+                        let text = match protocol {
+                            TemporaryLinkProtocol::Adb => "emulator-5554",
+                            TemporaryLinkProtocol::Et => "et://root@127.0.0.1:1",
+                            TemporaryLinkProtocol::Mosh => "mosh://root@127.0.0.1:1",
+                            TemporaryLinkProtocol::Ssh => "ssh://root@127.0.0.1:1",
+                            TemporaryLinkProtocol::Telnet => "telnet://127.0.0.1:1",
+                            TemporaryLinkProtocol::Serial => {
+                                panel.draft.port = "missing-test-port".into();
+                                return;
+                            }
+                        };
+                        panel.edit_link(text, cx);
+                    });
                     window.focus(app.session.dialog_tab_actions_focus(), cx);
                     assert!(app.submit_temporary_ssh_link_dialog(window, cx));
                     assert!(app.session.start_has_active_pending());
@@ -553,8 +520,8 @@ mod tests {
             let cx = &mut session_focus_test_window(&mut cx, &app);
             cx.update(|window, cx| {
                 app.update(cx, |app, cx| {
-                    app.session.dialogs.open_temporary_ssh_link();
-                    app.session.dialogs.set_temporary_link_protocol(protocol);
+                    let panel = app.mount_temporary_link(cx);
+                    panel.update(cx, |panel, cx| panel.switch(protocol, cx));
                     window.focus(app.session.dialog_tab_actions_focus(), cx);
                     assert!(!app.submit_temporary_ssh_link_dialog(window, cx));
                     assert!(!app.session.start_has_active_pending());
@@ -570,5 +537,112 @@ mod tests {
                 );
             });
         }
+    }
+
+    #[gpui::test]
+    fn editing_is_local_and_replaced_panels_cannot_change_protocol(cx: &mut TestAppContext) {
+        use gpui::{TestBackgroundExecutorExt as _, VisualTestContext};
+        use nyaterm_core::temporary_connection::TemporaryLinkError;
+        cx.executor().allow_parking();
+        let _cleanup = crate::test_support::TestAppCleanup::new(cx);
+        let root = TestConfigDir::new("nyaterm-local-temporary-link");
+        let app = app_with_visible_local_session(cx, root.path(), "source");
+        let panel = app.update(cx, |app, cx| {
+            app.sync_component_theme(cx);
+            app.mount_temporary_link(cx)
+        });
+        let handle = cx.add_window({
+            let panel = panel.clone();
+            move |window, cx| nyaterm_ui::nya_root(panel, window, cx)
+        });
+        let mut visual = VisualTestContext::from_window(handle.into(), cx);
+        visual.run_until_parked();
+        let observation = visual.update(|window, cx| {
+            let _ = window.draw(cx);
+            let input = panel.read(cx).controls.field("temporary-ssh.link").unwrap();
+            window.focus(&input.read(cx).focus_handle(), cx);
+            cx.observe(&app, |_, _| {
+                panic!("temporary link edit notified workspace")
+            })
+        });
+        visual.simulate_input("ssh://");
+        visual.run_until_parked();
+        drop(observation);
+        panel.update(cx, |panel, cx| {
+            assert_eq!(panel.draft.link, "ssh://");
+            assert_eq!(panel.error, Some(TemporaryLinkError::MissingHost));
+            assert_eq!(
+                panel.error.map(TemporaryLinkError::locale_key),
+                Some("temporarySsh.missingHost")
+            );
+            panel.switch(TemporaryLinkProtocol::Serial, cx);
+            assert_eq!(panel.error, None);
+            panel.switch(TemporaryLinkProtocol::Telnet, cx);
+            panel.edit_link("example.test", cx);
+            assert_eq!(panel.error, None);
+        });
+        let replacement = app.update(cx, |app, cx| {
+            assert!(app.existing_text_input("temporary-ssh.link").is_none());
+            app.dismiss_temporary_link(cx);
+            app.mount_temporary_link(cx)
+        });
+        panel.update(cx, |panel, cx| panel.switch(TemporaryLinkProtocol::Adb, cx));
+        cx.run_until_parked();
+        app.read_with(cx, |app, cx| {
+            assert!(!app.owns_temporary_link(panel.entity_id()));
+            assert!(app.owns_temporary_link(replacement.entity_id()));
+            assert!(!app.android_discovery_needed(cx));
+            assert!(!app.android.holds_discovery());
+            assert!(replacement.read(cx).draft.link.is_empty());
+        });
+    }
+
+    #[test]
+    fn pending_serial_start_disables_the_device_until_cancelled() {
+        use crate::models::SessionLaunchConfig;
+        use nyaterm_transport::{SerialPortInfo, SerialSessionConfig};
+        use nyaterm_ui::NyaSelectOption;
+
+        let root = TestConfigDir::new("nyaterm-temporary-serial-busy");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "source");
+        app.update(&mut cx, |app, cx| {
+            let panel = app.mount_temporary_link(cx);
+            panel.update(cx, |panel, cx| {
+                panel.switch(TemporaryLinkProtocol::Serial, cx)
+            });
+            let port = "missing-test-device";
+            app.connection_state
+                .replace_serial_ports(vec![SerialPortInfo {
+                    port_name: port.into(),
+                    ..Default::default()
+                }]);
+            app.sync_serial_dialogs(cx);
+            let option = NyaSelectOption::new(port, port);
+            assert_eq!(panel.read(cx).devices[0], option);
+            app.begin_background_session_start(
+                "First".into(),
+                SessionLaunchConfig::Serial(SerialSessionConfig {
+                    port_name: port.into(),
+                    ..Default::default()
+                }),
+                None,
+                Default::default(),
+                Default::default(),
+                cx,
+            );
+            assert_eq!(panel.read(cx).devices[0], option.clone().disabled(true));
+            let request = app
+                .session
+                .start_pending_entries()
+                .next()
+                .unwrap()
+                .0
+                .clone();
+            app.close_pending_session_start(request, cx);
+            assert_eq!(panel.read(cx).devices[0], option);
+            app.dismiss_temporary_link(cx);
+        });
     }
 }

@@ -11,7 +11,6 @@ use crate::features::session::SessionProtocolRuntimeState;
 use crate::features::session::auth_runtime::NativeOtpProvider;
 use crate::features::session::notices::SessionNoticeState;
 use crate::models::{SessionEventBridge, SessionRuntimeMetadata, StartupCommandAction};
-use crate::temporary_ssh_link::TemporaryLinkProtocol;
 use gpui::{FocusHandle, ListAlignment, ListState, ScrollHandle, px};
 use nyaterm_core::completion::session_history::SessionCommandHistory;
 use nyaterm_transport::SessionManager;
@@ -180,12 +179,7 @@ impl SessionFeatureState {
                 startup_command_action: StartupCommandAction::Duplicate,
                 startup_command_draft: String::new(),
                 startup_command_delay_ms: DEFAULT_DUPLICATE_STARTUP_DELAY_MS,
-                temporary_ssh_link_open: false,
-                temporary_link_protocol: TemporaryLinkProtocol::Ssh,
-                temporary_ssh_link_draft: String::new(),
-                temporary_serial_port_name: String::new(),
-                temporary_serial_baud_rate: "115200".to_string(),
-                temporary_ssh_link_error: None,
+                temporary_link: None,
                 serial_connect_prompt: None,
             },
             command_history: HashMap::new(),
