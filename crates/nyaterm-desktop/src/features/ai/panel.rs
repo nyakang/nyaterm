@@ -1144,7 +1144,7 @@ impl gpui::Render for AiPanel {
         let text_style = (
             window.text_style(),
             window.rem_size(),
-            rust_i18n::locale().to_string(),
+            nyaterm_i18n::current_locale(),
         );
         if self.transcript_text_style.as_ref() != Some(&text_style) {
             self.transcript_text_style = Some(text_style);

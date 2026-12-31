@@ -137,7 +137,7 @@ impl PingWindow {
             focus_drawer_on_next_frame: false,
             applied_target_request,
             grid: PingGridState::new(),
-            locale: rust_i18n::locale().to_string(),
+            locale: nyaterm_i18n::current_locale(),
             _app_subscription: app_subscription,
         }
     }
@@ -165,7 +165,7 @@ impl PingWindow {
     /// follow a locale change on their own. Refresh them when the app-wide
     /// locale moves.
     fn sync_locale(&mut self, cx: &mut Context<Self>) {
-        let locale = rust_i18n::locale().to_string();
+        let locale = nyaterm_i18n::current_locale();
         if self.locale == locale {
             return;
         }

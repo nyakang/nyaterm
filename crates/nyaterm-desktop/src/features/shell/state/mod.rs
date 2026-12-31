@@ -174,7 +174,7 @@ impl ShellFeatureState {
     }
 
     pub(in crate::features) fn status(&self) -> std::borrow::Cow<'_, str> {
-        self.status.message(&rust_i18n::locale())
+        self.status.message(&nyaterm_i18n::active_locale())
     }
 
     pub(in crate::features) fn status_label(&self) -> String {

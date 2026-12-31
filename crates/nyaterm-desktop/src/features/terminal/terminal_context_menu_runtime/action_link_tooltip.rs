@@ -220,7 +220,7 @@ impl NyaTermApp {
             palette,
             self.shell_surface_color(palette.surface_elevated),
             self.shell.viewport_size().0,
-            rust_i18n::locale().as_ref(),
+            &nyaterm_i18n::active_locale(),
             self.settings
                 .summary()
                 .terminal_action_links_insert_commands,

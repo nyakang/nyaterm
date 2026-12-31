@@ -106,7 +106,7 @@ impl HostScanWindow {
             drawer_open: false,
             target_error: None,
             focus_drawer_on_next_frame: false,
-            locale: rust_i18n::locale().to_string(),
+            locale: nyaterm_i18n::current_locale(),
             applied_target_request,
             rows_scroll: UniformListScrollHandle::new(),
             _app_subscription: app_subscription,
@@ -116,7 +116,7 @@ impl HostScanWindow {
     /// Input placeholders live inside the input entity, so a locale change has
     /// to push them again.
     fn sync_locale(&mut self, cx: &mut Context<Self>) {
-        let locale = rust_i18n::locale().to_string();
+        let locale = nyaterm_i18n::current_locale();
         if self.locale == locale {
             return;
         }

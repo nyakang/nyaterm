@@ -100,7 +100,7 @@ fn format_release_date_for_locale(raw: &str, locale: &str) -> String {
 }
 
 fn format_release_date(raw: &str) -> String {
-    format_release_date_for_locale(raw, rust_i18n::locale().as_ref())
+    format_release_date_for_locale(raw, &nyaterm_i18n::active_locale())
 }
 
 impl NyaTermApp {

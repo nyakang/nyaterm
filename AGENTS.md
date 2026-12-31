@@ -111,7 +111,8 @@ must include explicit conversion logic and tests.
   by non-generic functions to avoid proc-macro expansion bloat across consumer
   crates). No workspace dependencies, including tests. Desktop and presentation
   crates call `nyaterm_i18n::t!` rather than compiling another catalog or
-  expanding `rust_i18n::t!` per call site; desktop retains language settings
+  expanding `rust_i18n::t!` per call site. Use `active_locale()` for borrowed
+  reads and `catalog_entry()` for exact catalog tests. Desktop retains language settings
   and component-label updates.
 * `crates/nyaterm-completion-runtime`: UI-independent completion worker, bounded
   queue, history caches, user-spec loader and progressive result publication. Only core is allowed as a workspace

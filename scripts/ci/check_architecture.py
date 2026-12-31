@@ -244,6 +244,8 @@ def dependency_errors() -> list[str]:
                 if package in PLATFORM_DEPENDENCIES[crate]:
                     errors.append(f"platform_dependency: {crate} must scope {package} to its target")
         for package in dependency_packages(document, workspace_dependencies):
+            if package == "rust-i18n" and (crate == "nyaterm-desktop" or crate.endswith("-gpui")):
+                errors.append(f"crate_boundary: {crate} must use nyaterm-i18n for locale access")
             if package in {"ffmpeg-next", "ffmpeg-sys-next", "openh264", "openh264-sys2"}:
                 errors.append(f"decoder_isolation: {crate} must not link {package}")
     return errors

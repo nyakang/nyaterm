@@ -116,7 +116,7 @@ impl SettingsSearchState {
         settings: &nyaterm_core::AppSettingsSummary,
         cx: &mut Context<SettingsPanel>,
     ) {
-        let locale = rust_i18n::locale().to_string();
+        let locale = nyaterm_i18n::current_locale();
         let mut bindings = settings
             .keybindings
             .iter()
