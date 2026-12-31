@@ -1,4 +1,5 @@
 use crate::models::ConnectionEditorSection;
+use nyaterm_core::models::sessions::post_login_editor::{Edit as LoginEdit, Field as LoginField};
 use nyaterm_i18n::t;
 
 use std::collections::HashSet;
@@ -1066,7 +1067,7 @@ pub(super) fn post_login_section(
         ])
         .selected_index(usize::from(editor.post_login_interactive_enabled))
         .on_select(cx.listener(|this, index: &usize, _, cx| {
-            this.set_connection_editor_post_login_interactive(*index == 1, cx);
+            this.edit_post_login(LoginEdit::Interactive(*index == 1), cx);
         }));
 
     let mut header_card = div()
@@ -1205,25 +1206,20 @@ pub(super) fn post_login_section(
         let multi_branch = candidate_count > 1;
         let is_immediate_step = candidate_count == 1
             && step.candidates[0].match_mode == nyaterm_core::PostLoginMatchMode::Immediate;
-        let timeout_key = format!("post-login-step-{step_index}-timeout");
-        let timeout_entity = fields.post_login_field(&timeout_key);
-
+        let timeout_entity = fields.post_login_field(LoginField::Timeout(step_index));
         let move_step_up = cx.listener(move |this, _, _, cx| {
-            this.move_connection_editor_post_login_step(step_index, -1, cx);
+            this.edit_post_login(LoginEdit::MoveStep(step_index, -1), cx);
         });
         let move_step_down = cx.listener(move |this, _, _, cx| {
-            this.move_connection_editor_post_login_step(step_index, 1, cx);
+            this.edit_post_login(LoginEdit::MoveStep(step_index, 1), cx);
         });
         let remove_step = cx.listener(move |this, _, _, cx| {
-            this.remove_connection_editor_post_login_step(step_index, cx);
+            this.edit_post_login(LoginEdit::RemoveStep(step_index), cx);
         });
         let app_for_optional = cx.weak_entity();
 
         let mut branches = div().flex().flex_col().gap_2p5();
         for (candidate_index, candidate) in step.candidates.iter().enumerate() {
-            let pattern_key =
-                format!("post-login-step-{step_index}-candidate-{candidate_index}-pattern");
-            let send_key = format!("post-login-step-{step_index}-candidate-{candidate_index}-send");
             let match_select_key = format!(
                 "connection-editor-post-login-step-{step_index}-candidate-{candidate_index}-match"
             );
@@ -1233,8 +1229,10 @@ pub(super) fn post_login_section(
             let credential_select_key = format!(
                 "connection-editor-post-login-step-{step_index}-candidate-{candidate_index}-credential"
             );
-            let pattern_entity = fields.post_login_field(&pattern_key);
-            let send_entity = fields.post_login_field(&send_key);
+            let pattern_entity =
+                fields.post_login_field(LoginField::Pattern(step_index, candidate_index));
+            let send_entity =
+                fields.post_login_field(LoginField::Literal(step_index, candidate_index));
             let match_select = fields.post_login_select(&match_select_key);
             let kind_select = fields.post_login_select(&kind_select_key);
             let credential_select = fields.post_login_select(&credential_select_key);
@@ -1245,18 +1243,10 @@ pub(super) fn post_login_section(
                 nyaterm_core::PostLoginSend::Otp { .. } => "otp",
             };
             let append_enter = cx.listener(move |this, _, _, cx| {
-                this.toggle_connection_editor_post_login_append_enter(
-                    step_index,
-                    candidate_index,
-                    cx,
-                );
+                this.edit_post_login(LoginEdit::ToggleEnter(step_index, candidate_index), cx);
             });
             let toggle_escapes = cx.listener(move |this, _, _, cx| {
-                this.toggle_connection_editor_post_login_interpret_escapes(
-                    step_index,
-                    candidate_index,
-                    cx,
-                );
+                this.edit_post_login(LoginEdit::ToggleEscapes(step_index, candidate_index), cx);
             });
 
             let trigger_value =
@@ -1389,25 +1379,20 @@ pub(super) fn post_login_section(
 
             if multi_branch {
                 let move_branch_up = cx.listener(move |this, _, _, cx| {
-                    this.move_connection_editor_post_login_candidate(
-                        step_index,
-                        candidate_index,
-                        -1,
+                    this.edit_post_login(
+                        LoginEdit::MoveCandidate(step_index, candidate_index, -1),
                         cx,
                     );
                 });
                 let move_branch_down = cx.listener(move |this, _, _, cx| {
-                    this.move_connection_editor_post_login_candidate(
-                        step_index,
-                        candidate_index,
-                        1,
+                    this.edit_post_login(
+                        LoginEdit::MoveCandidate(step_index, candidate_index, 1),
                         cx,
                     );
                 });
                 let remove_candidate = cx.listener(move |this, _, _, cx| {
-                    this.remove_connection_editor_post_login_candidate(
-                        step_index,
-                        candidate_index,
+                    this.edit_post_login(
+                        LoginEdit::RemoveCandidate(step_index, candidate_index),
                         cx,
                     );
                 });
@@ -1524,7 +1509,7 @@ pub(super) fn post_login_section(
         }
 
         let add_candidate = cx.listener(move |this, _, _, cx| {
-            this.add_connection_editor_post_login_candidate(step_index, cx);
+            this.edit_post_login(LoginEdit::AddCandidate(step_index), cx);
         });
         let step_selector = format!("post-login-step-card-{step_index}");
         let add_branch_id = SharedString::from(format!("post-login-add-candidate-{step_index}"));
@@ -1533,7 +1518,7 @@ pub(super) fn post_login_section(
             .checked(step.optional)
             .on_click(move |_, _, cx| {
                 let _ = app_for_optional.update(cx, |app, cx| {
-                    app.toggle_connection_editor_post_login_optional(step_index, cx);
+                    app.edit_post_login(LoginEdit::ToggleOptional(step_index), cx);
                 });
             });
 
@@ -1709,7 +1694,7 @@ pub(super) fn post_login_section(
     }
 
     let add_step = cx.listener(|this, _, _, cx| {
-        this.add_connection_editor_post_login_step(cx);
+        this.edit_post_login(LoginEdit::AddStep, cx);
     });
     root = root.child(pipeline).child(
         div().flex().items_center().child(

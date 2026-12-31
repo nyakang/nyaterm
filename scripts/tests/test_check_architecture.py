@@ -39,6 +39,7 @@ class LocalPanelTests(unittest.TestCase):
             'id.strip_prefix("temporary-ssh.")',
             '"temporary-link-protocol" => {}',
             '"temporary-link-adb-device" => {}',
+            'id.strip_prefix("connection-editor-post-login-step-")',
             '"script.concurrency" => {}',
             'id.strip_prefix("script.binding.")',
             'id.as_ref() == "quick-command.search"',

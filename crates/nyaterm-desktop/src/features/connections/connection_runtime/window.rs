@@ -237,6 +237,9 @@ fn open_connection_editor_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut 
             window.on_window_should_close(cx, move |_, cx| {
                 close_app.update(cx, |app, cx| {
                     app.connection_state.close_editor();
+                    app.selects
+                        .forget_prefix("connection-editor-post-login-step-");
+                    app.sync_android_discovery(cx);
                     app.shell
                         .set_status(t!("dialog.connectionEditorClosed").to_string());
                     cx.notify();

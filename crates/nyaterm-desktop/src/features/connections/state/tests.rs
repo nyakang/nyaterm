@@ -898,7 +898,7 @@ fn connection_editor_owner(cx: &TestAppContext) -> ConnectionEditorFeatureState 
         post_login_fields: HashMap::new(),
         number_fields: HashMap::new(),
         field_subscriptions: Vec::new(),
-        post_login_field_subscriptions: Vec::new(),
+        post_login_field_subscriptions: HashMap::new(),
         number_field_subscriptions: Vec::new(),
         forwarding_endpoint_fields: HashMap::new(),
         forwarding_endpoint_field_subscriptions: Vec::new(),

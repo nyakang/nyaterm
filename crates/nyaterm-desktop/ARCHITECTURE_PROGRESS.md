@@ -27,6 +27,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P2 script bindings | 357743 / 196321 | 1349 | 573 / 482 / 500 / 3771 | 69 / 74 | 21 | 12 | 85 / 42 / 45 |
 | P3 serial prompt | 357609 / 196380 | 1349 | 572 / 481 / 499 / 3767 | 67 / 73 | 21 | 12 | 85 / 42 / 45 |
 | P3 temporary connections | 357389 / 196448 | 1348 | 571 / 480 / 498 / 3760 | 64 / 70 | 21 | 13 | 85 / 42 / 45 |
+| P3 interactive login steps | 356740 / 196498 | 1349 | 572 / 480 / 498 / 3747 | 64 / 69 | 21 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -322,3 +323,21 @@ isolation, stale events, focus, busy ports, cancellation and ADB retries.
 Next P3 work covers connection editor projections, validation and ownership,
 then session ordering and workspace tab policy. Physical device discovery and
 platform focus checks remain outstanding.
+
+## P3 interactive login steps
+
+Core owns typed edits, timeout bounds, branch ordering and immediate-match
+constraints. Desktop still checks the pending save and resolves credential
+references. It looks up defaults for the selected send kind only and borrows
+the current draft. Repeated picker values keep the configured account or OTP.
+
+Dynamic inputs are keyed by field and row. The selector subscription captures
+the row directly. It still uses the editor's shared focus registry for keyboard
+navigation. CI rejects the old global string parser. Hidden sections skip
+selector projection. Closing or saving clears inputs and subscriptions,
+including number fields. Reordering invalidates indexed controls. Tests cover
+a mounted selector, repeated renders, save exclusion and close.
+
+Remaining P3 work includes validation and agent endpoints, editor lifecycle,
+session ordering and workspace tabs. The editor still reads the application
+when composing credential options and when processing input changes.
