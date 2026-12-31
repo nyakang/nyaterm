@@ -32,6 +32,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P3 protocol drafts | 356398 / 196606 | 1349 | 572 / 480 / 498 / 3742 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
 | P3 session order | 356286 / 196622 | 1349 | 572 / 480 / 498 / 3742 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
 | P3 workspace tab projections | 356196 / 196642 | 1349 | 572 / 480 / 498 / 3744 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
+| P4 external edit prompt | 356143 / 196646 | 1349 | 572 / 480 / 499 / 3743 | 64 / 68 | 20 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -402,3 +403,19 @@ projection per leaf. Focus and lock checks stop on the first matching pane.
 The restore test checks the temporary SPICE root and its eligible sibling
 separately. CI guards the direct lookup path. Next work targets file operation
 forms and broad window subscriptions. Native focus and drag checks remain.
+
+## P4 external editor confirmation
+
+File browser GPUI renders the same typed upload choices in the window and
+inline fallback. Only the displayed path and conflict flag reach the view.
+Desktop retains watchers, conflict authorization, sudo checks and upload
+policy. Prompt queries borrow the state, including the root visibility check.
+
+The topmost prompt no longer subscribes to every workspace notification.
+It reads a display snapshot and holds a weak owner with a release hook.
+A repeated conflict refreshes its own window. Appearance updates refresh
+open prompts. Session teardown
+closes only the affected windows. Decisions check the originating window
+or inline slot. CI guards the observer boundary. Tests cover fallback slot
+admission, Escape and each button. Native stacking still needs platform checks.
+Next work targets file, folder and symlink creation forms.

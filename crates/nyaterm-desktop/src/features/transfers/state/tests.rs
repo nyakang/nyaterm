@@ -1282,26 +1282,29 @@ fn external_sync_prompts_are_filtered_by_session_and_window_admission() {
         transfer
             .active_external_sync_prompt("session-a")
             .map(|(prompt_id, _)| prompt_id),
-        Some("prompt-a".to_string())
+        Some("prompt-a")
     );
+    assert!(transfer.external_sync_origin_matches("prompt-a", None));
     assert!(transfer.begin_external_sync_window_open("prompt-a"));
+    assert!(!transfer.external_sync_origin_matches("prompt-a", None));
     assert!(!transfer.begin_external_sync_window_open("prompt-a"));
     assert!(transfer.active_external_sync_prompt("session-a").is_none());
     assert_eq!(
         transfer
             .active_external_sync_prompt("session-b")
             .map(|(prompt_id, _)| prompt_id),
-        Some("prompt-b".to_string())
+        Some("prompt-b")
     );
     assert!(!transfer.begin_external_sync_window_open("missing"));
 
     assert!(transfer.clear_external_sync_window_tracking("prompt-a"));
     assert!(!transfer.external_sync_window_open_is_pending("prompt-a"));
+    assert!(transfer.external_sync_origin_matches("prompt-a", None));
     assert_eq!(
         transfer
             .active_external_sync_prompt("session-a")
             .map(|(prompt_id, _)| prompt_id),
-        Some("prompt-a".to_string())
+        Some("prompt-a")
     );
 
     assert!(transfer.begin_external_sync_window_open("prompt-b"));
@@ -1309,6 +1312,7 @@ fn external_sync_prompts_are_filtered_by_session_and_window_admission() {
     assert!(transfer.external_sync_prompt("prompt-b").is_none());
     assert!(!transfer.external_sync_window_open_is_pending("prompt-b"));
     assert!(!transfer.dismiss_external_sync_prompt("prompt-b"));
+    assert!(!transfer.external_sync_origin_matches("prompt-b", None));
 }
 
 #[test]
