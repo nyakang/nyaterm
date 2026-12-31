@@ -6,7 +6,6 @@ mod i18n;
 mod image_presentation;
 mod send_command;
 mod shortcuts;
-mod temporary_ssh_link;
 #[cfg(test)]
 mod test_support;
 mod thread_owner;

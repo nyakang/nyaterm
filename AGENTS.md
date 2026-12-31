@@ -303,6 +303,11 @@ The GPUI Entity stores each own state that `NyaTermApp` does not own:
 * `StartupRestoreStore`: startup-restore queue.
 * `OverlayStore`: authoritative quick-switch overlay state.
 
+`TemporaryLinkPanel` owns the protocol and temporary connection draft.
+Core parses links and validates the live preview. Desktop delivers device
+snapshots, manages discovery leases and dispatches accepted targets through
+the same session start paths as external links.
+
 `SerialPromptPanel` owns the deferred port and baud draft and its local controls.
 Core validates the one-time selection. Desktop holds the saved start or reconnect
 continuation, delivers discovery results and rechecks device occupancy on submit.

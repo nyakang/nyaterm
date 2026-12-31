@@ -10,7 +10,6 @@ use crate::features::shell::TabMouseActionTarget;
 use crate::models::terminal::keyword_highlights::KEYWORD_REGEX_ENGINE_SELECT_ID;
 use crate::models::{ConnectionEditorSelect, HeaderStatusMode};
 use crate::send_command::{SendCommandLineEnding, SendCommandMode};
-use crate::temporary_ssh_link::TemporaryLinkProtocol;
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Subscription, Window, div, px,
@@ -606,24 +605,6 @@ impl NyaTermApp {
             "settings.translation.target-language" => {
                 self.translation.select_target_language(value);
                 self.save_translation_settings(cx);
-            }
-            "temporary-link-protocol" => {
-                let protocol = match value {
-                    "telnet" => TemporaryLinkProtocol::Telnet,
-                    "serial" => TemporaryLinkProtocol::Serial,
-                    "adb" => TemporaryLinkProtocol::Adb,
-                    "et" => TemporaryLinkProtocol::Et,
-                    "mosh" => TemporaryLinkProtocol::Mosh,
-                    _ => TemporaryLinkProtocol::Ssh,
-                };
-                self.set_temporary_link_protocol(protocol, cx);
-            }
-            "temporary-link-serial-port" => {
-                self.apply_temporary_serial_port_name(value.to_string(), cx);
-            }
-            "temporary-link-adb-device" => {
-                self.forget_text_inputs("temporary-ssh.link");
-                self.apply_temporary_ssh_link(value.to_string(), cx);
             }
             "cloud-provider-select" => self.update_cloud_sync_provider(value, cx),
             "cloud-conflict-branch" => {

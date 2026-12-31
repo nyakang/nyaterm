@@ -393,6 +393,7 @@ impl NyaTermApp {
         self.ftp.remove_session(session_id);
         self.clear_zmodem_session(session_id, cx);
         self.session.remove_session_catalog(session_id);
+        self.sync_serial_dialogs(cx);
         self.session.clear_event_bridge_session(session_id);
         self.cleanup_trigger_session(session_id);
         self.terminal.remove_frame_session(session_id);
@@ -413,6 +414,6 @@ impl NyaTermApp {
             self.persist_open_tabs();
         }
         // The closed session may have been the last discovery consumer.
-        self.sync_android_discovery();
+        self.sync_android_discovery(cx);
     }
 }

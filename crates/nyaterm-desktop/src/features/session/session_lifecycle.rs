@@ -458,8 +458,9 @@ impl NyaTermApp {
         if update.already_disconnected {
             return;
         }
+        self.sync_serial_dialogs(cx);
         if self.android.kind(session_id).is_some() {
-            self.sync_android_discovery();
+            self.sync_android_discovery(cx);
         }
         self.close_terminal_executions_for_session(session_id, cx);
         if self

@@ -624,7 +624,6 @@ fn wait_for_android_bind(
 fn temporary_adb_retries_the_same_device_without_a_saved_connection() {
     use crate::features::test_support::session_focus_test_window;
     use crate::models::SessionLaunchConfig;
-    use crate::temporary_ssh_link::TemporaryLinkProtocol;
 
     let root = TestConfigDir::new("nyaterm-temporary-adb");
     let mut cx = gpui::TestAppContext::single();
@@ -633,9 +632,8 @@ fn temporary_adb_retries_the_same_device_without_a_saved_connection() {
     let window = &mut session_focus_test_window(&mut cx, &app);
     let key = window.update(|window, cx| {
         app.update(cx, |app, cx| {
-            app.set_temporary_link_protocol(TemporaryLinkProtocol::Adb, cx);
-            assert!(app.android_discovery_needed());
-            app.apply_temporary_ssh_link("missing-device".into(), cx);
+            app.prepare_temporary_adb_test("missing-device", cx);
+            assert!(app.android_discovery_needed(cx));
             assert!(app.submit_temporary_ssh_link_dialog(window, cx));
             let (_, pending) = app.session.start_pending_entries().next().unwrap();
             assert!(pending.source_connection_id.is_none());
@@ -651,7 +649,7 @@ fn temporary_adb_retries_the_same_device_without_a_saved_connection() {
     let window = &mut session_focus_test_window(&mut cx, &app);
     window.update(|window, cx| {
         app.update(cx, |app, cx| {
-            assert!(!app.android_discovery_needed());
+            assert!(!app.android_discovery_needed(cx));
             let request = app.session.active_failed_request_id().unwrap().to_owned();
             app.retry_failed_session_start(request, window, cx);
             let (_, pending) = app.session.start_pending_entries().next().unwrap();
@@ -881,7 +879,7 @@ fn a_starting_android_session_holds_device_discovery_before_any_view_exists() {
     let mut cx = gpui::TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "fixture");
-    app.update(&mut cx, |app, _cx| {
+    app.update(&mut cx, |app, cx| {
         let options = SavedConnectionStartOptions::default();
         // Any other connection being opened is not an Android consumer.
         let ssh: nyaterm_core::SavedConnection = serde_json::from_value(serde_json::json!({
@@ -889,8 +887,8 @@ fn a_starting_android_session_holds_device_discovery_before_any_view_exists() {
         }))
         .unwrap();
         app.session.begin_saved_start_preparation(&ssh, &options);
-        app.sync_android_discovery();
-        assert!(!app.android_discovery_needed());
+        app.sync_android_discovery(cx);
+        assert!(!app.android_discovery_needed(cx));
         assert!(!app.android.holds_discovery());
 
         // A saved Android connection is registered before its device is bound,
@@ -906,8 +904,8 @@ fn a_starting_android_session_holds_device_discovery_before_any_view_exists() {
             .session
             .begin_saved_start_preparation(&android, &options);
         app.android.pending.insert(android.id.clone(), request);
-        app.sync_android_discovery();
-        assert!(app.android_discovery_needed());
+        app.sync_android_discovery(cx);
+        assert!(app.android_discovery_needed(cx));
         assert!(app.android.holds_discovery());
     });
 }
@@ -989,7 +987,7 @@ fn a_disconnected_android_tab_releases_discovery_and_its_native_component() {
     let mut cx = gpui::TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app_with_visible_android_session(&mut cx, root.path(), "fixture", "/sdcard/");
-    app.update(&mut cx, |app, _| {
+    app.update(&mut cx, |app, cx| {
         let proof = Arc::new(());
         let weak = Arc::downgrade(&proof);
         let component = nyaterm_core::plugins::native::NativeLaunch {
@@ -1013,11 +1011,11 @@ fn a_disconnected_android_tab_releases_discovery_and_its_native_component() {
             .unwrap()
             .client
             .component = Some(component);
-        app.sync_android_discovery();
+        app.sync_android_discovery(cx);
         assert!(app.android.holds_discovery());
         app.session.mark_session_disconnected("fixture");
         app.collect_android_devices();
-        app.sync_android_discovery();
+        app.sync_android_discovery(cx);
         assert!(!app.android.holds_discovery());
         assert!(app.android.views.contains_key("fixture"));
         assert!(weak.upgrade().is_none());
@@ -1206,7 +1204,7 @@ fn mtp_reuses_android_files_without_starting_adb_or_enabling_screen_actions() {
             .unwrap();
         assert_eq!(app.android.kind(&id), Some(AndroidViewKind::Files));
         assert!(app.android.devices.is_empty());
-        assert!(!app.android_discovery_needed());
+        assert!(!app.android_discovery_needed(cx));
         assert!(app.mtp_file_service("mtp-device").is_ok());
         let policy = app.tab_action_policy_for(&id, &id).unwrap();
         assert!(!policy.support.android_screen);
