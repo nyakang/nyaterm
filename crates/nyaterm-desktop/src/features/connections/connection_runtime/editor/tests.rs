@@ -918,6 +918,53 @@ fn default_session_changes_ignore_navigation_and_freeze_while_saving() {
 }
 
 #[test]
+fn network_defaults_include_every_protocol_with_a_route_page() {
+    use crate::features::connections::connection_runtime::helpers::{
+        apply_session_defaults, build_default_session_settings,
+    };
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::models::{ConnectionEditorSection, ConnectionEditorSelect, ConnectionKindTab};
+    use crate::test_support::TestAppCleanup;
+    let root = TestTempDir::new("nyaterm-default-routes");
+    let mut cx = gpui::TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+    app.update(&mut cx, |app, cx| {
+        let mut draft = app.new_connection_editor_state(None, false);
+        draft.defaults_mode = true;
+        app.connection_state.begin_editor(draft);
+        let mut count = 0;
+        for kind in ConnectionKindTab::ALL {
+            if !ConnectionEditorSection::for_kind(kind, true)
+                .contains(&ConnectionEditorSection::Network)
+            {
+                continue;
+            }
+            count += 1;
+            app.set_connection_editor_kind(kind, cx);
+            app.connection_state
+                .set_editor_select_value(ConnectionEditorSelect::ProxyJump, Some("gateway".into()));
+        }
+        let changed = app.connection_state.modified_default_drafts();
+        assert_eq!(changed.len(), count);
+        for draft in changed {
+            let saved = build_default_session_settings(&draft)
+                .unwrap_or_else(|err| panic!("{:?} {err:?}", draft.kind));
+            let defaults = connection_editor_from_saved(saved, false);
+            let mut fresh = app.new_connection_editor_state(None, false);
+            fresh.kind = draft.kind;
+            apply_session_defaults(&defaults, &mut fresh);
+            assert_eq!(
+                fresh.proxy_jump_id.as_deref(),
+                Some("gateway"),
+                "{:?}",
+                draft.kind
+            );
+        }
+    });
+}
+
+#[test]
 fn saving_defaults_reveals_an_invalid_inactive_protocol_without_submitting() {
     use crate::features::test_support::app_with_visible_local_session;
     use crate::models::{ConnectionEditorField, ConnectionKindTab};

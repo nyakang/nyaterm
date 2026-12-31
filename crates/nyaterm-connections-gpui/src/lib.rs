@@ -7,6 +7,7 @@ pub mod forms;
 pub mod hover_card;
 pub mod import_wizard;
 pub mod models;
+pub mod network;
 pub mod panel;
 pub mod rows;
 pub mod session_export;

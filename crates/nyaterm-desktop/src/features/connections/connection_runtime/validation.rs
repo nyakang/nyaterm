@@ -35,7 +35,7 @@ impl ConnectionEditorValidationError {
                     ConnectionEditorFocusTarget::Field(field),
                 );
             }
-            Self::RdpRelayUnsupported | Self::RdpMstscRelayUnsupported => {
+            Self::RouteRequired | Self::RdpRelayUnsupported | Self::RdpMstscRelayUnsupported => {
                 return location(
                     ConnectionEditorSection::Network,
                     ConnectionEditorFocusTarget::Heading,
@@ -224,6 +224,7 @@ impl ConnectionEditorValidationError {
                 ConnectionEditorField::SftpShellDetectionTimeout
             }
             ConnectionEditorValidationError::RdpWindowsAuthenticationRequired
+            | ConnectionEditorValidationError::RouteRequired
             | ConnectionEditorValidationError::RdpRelayUnsupported
             | ConnectionEditorValidationError::AndroidSettings(_)
             | ConnectionEditorValidationError::RdpMstscRelayUnsupported

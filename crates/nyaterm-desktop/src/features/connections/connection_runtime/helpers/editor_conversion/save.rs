@@ -23,6 +23,13 @@ use nyaterm_core::uuid;
 pub(in crate::features::connections::connection_runtime) fn build_saved_connection_from_editor(
     editor: &ConnectionEditorState,
 ) -> Result<SavedConnection, ConnectionEditorValidationError> {
+    if editor.route.incomplete()
+        && editor
+            .sections()
+            .contains(&crate::models::ConnectionEditorSection::Network)
+    {
+        return Err(ConnectionEditorValidationError::RouteRequired);
+    }
     if editor.android_unsupported {
         return Err(ConnectionEditorValidationError::AndroidUnsupported);
     }

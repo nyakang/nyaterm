@@ -607,16 +607,27 @@ impl AssetBatchEditPanel {
             match field {
                 BatchFieldKey::Proxy => {
                     state.set_groups(groups, cx);
-                    state.set_search_placeholder(Some(t!("network.searchProxies").to_string()), cx);
+                    state.set_search_placeholder(Some(t!("network.routeProxies").to_string()), cx);
                 }
                 BatchFieldKey::ProxyJump => {
                     state.set_groups(groups, cx);
-                    state.set_search_placeholder(
-                        Some(t!("network.searchConnections").to_string()),
-                        cx,
-                    );
+                    state.set_search_placeholder(Some(t!("network.routeHosts").to_string()), cx);
                 }
                 _ => {}
+            }
+            if matches!(field, BatchFieldKey::Proxy | BatchFieldKey::ProxyJump) {
+                let empty = if field == BatchFieldKey::Proxy {
+                    t!("network.noProxyConfigs")
+                } else {
+                    t!("network.routeNoJump")
+                };
+                state.set_group_presentation(
+                    false,
+                    false,
+                    empty,
+                    t!("savedConnections.noResults"),
+                    cx,
+                );
             }
             state.set_placeholder(gpui::SharedString::from(placeholder), cx);
         });

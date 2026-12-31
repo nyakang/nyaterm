@@ -1768,6 +1768,17 @@ impl ConnectionFeatureState {
             .map(|_| self.editor.save_generation)
     }
 
+    pub(in crate::features) fn switch_editor_route(
+        &mut self,
+        mode: nyaterm_connections_gpui::network::RouteMode,
+    ) {
+        if !self.editor_save_in_flight()
+            && let Some(draft) = self.editor.draft.as_mut()
+        {
+            draft.switch_route(mode);
+        }
+    }
+
     pub fn set_editor_select_value(
         &mut self,
         select: ConnectionEditorSelect,
@@ -1877,6 +1888,10 @@ impl ConnectionFeatureState {
     pub fn modified_default_drafts(&self) -> Vec<ConnectionEditorState> {
         [
             ConnectionKindTab::Ssh,
+            ConnectionKindTab::Sftp,
+            ConnectionKindTab::Et,
+            ConnectionKindTab::Mosh,
+            ConnectionKindTab::Spice,
             ConnectionKindTab::Local,
             ConnectionKindTab::Telnet,
             ConnectionKindTab::Serial,

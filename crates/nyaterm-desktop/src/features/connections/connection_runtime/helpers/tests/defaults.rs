@@ -84,3 +84,67 @@ fn session_defaults_skip_a_draft_of_another_kind() {
     apply_session_defaults(&defaults, &mut draft);
     assert_ne!(draft.encoding, "UTF-8");
 }
+
+#[test]
+fn route_switches_remember_inactive_choices_without_saving_them() {
+    use super::super::validation::ConnectionEditorValidationError;
+    use nyaterm_connections_gpui::network::RouteMode;
+
+    let connection: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id":"defaults","name":"prod","type":"ssh","host":"test.example","username":"ops",
+        "network":{"host_key_alias":"keep"}
+    }))
+    .unwrap();
+    let mut draft = connection_editor_from_saved(connection, false);
+    draft.defaults_mode = true;
+    let baseline = draft.default_settings_snapshot();
+    draft.switch_route(RouteMode::Proxy);
+    assert_eq!(
+        build_default_session_settings(&draft).unwrap_err(),
+        ConnectionEditorValidationError::RouteRequired
+    );
+    draft.choose_proxy(Some("office".into()));
+    draft.switch_route(RouteMode::Jump);
+    assert!(draft.route.incomplete());
+    draft.choose_jump(Some("gateway".into()));
+    let network = build_default_session_settings(&draft)
+        .unwrap()
+        .network
+        .unwrap();
+    assert_eq!(network.proxy_jump_id.as_deref(), Some("gateway"));
+    assert_eq!(network.proxy_id, None);
+    assert_eq!(network.host_key_alias.as_deref(), Some("keep"));
+    draft.switch_route(RouteMode::Proxy);
+    assert_eq!(draft.proxy_id.as_deref(), Some("office"));
+    assert_eq!(draft.proxy_jump_id, None);
+    draft.switch_route(RouteMode::Direct);
+    assert_eq!(draft.default_settings_snapshot(), baseline);
+    draft.switch_route(RouteMode::Jump);
+    assert_eq!(draft.proxy_jump_id.as_deref(), Some("gateway"));
+}
+
+#[test]
+fn only_et_keeps_a_separate_proxy_when_replacing_a_jump() {
+    use crate::models::ConnectionKindTab;
+    use nyaterm_connections_gpui::network::RouteMode;
+    let connection: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id":"old","name":"prod","type":"ssh","host":"example.test","username":"ops",
+        "network":{"proxy_id":"office","proxy_jump_id":"jump"}
+    }))
+    .unwrap();
+    let mut ssh = connection_editor_from_saved(connection.clone(), false);
+    let mut et = ssh.clone();
+    et.kind = ConnectionKindTab::Et;
+    assert_eq!(ssh.route_mode(), RouteMode::Jump);
+    assert_eq!(
+        build_default_session_settings(&ssh).unwrap().network,
+        connection.network
+    );
+    ssh.choose_jump(Some("changed".into()));
+    assert_eq!(ssh.proxy_id, None);
+    et.choose_jump(Some("changed".into()));
+    assert_eq!(et.proxy_id.as_deref(), Some("office"));
+    et.choose_proxy(None);
+    assert_eq!(et.proxy_jump_id.as_deref(), Some("changed"));
+    assert_eq!(et.route_mode(), RouteMode::Jump);
+}

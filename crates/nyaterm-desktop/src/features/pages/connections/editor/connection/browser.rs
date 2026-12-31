@@ -11,8 +11,7 @@ use nyaterm_i18n::t;
 
 use gpui::{
     Context, div,
-    prelude::{FluentBuilder, InteractiveElement, ParentElement, Styled},
-    px,
+    prelude::{InteractiveElement, ParentElement, Styled},
 };
 
 use crate::features::{NyaTermApp, connections::ConnectionEditorToggle};
@@ -29,7 +28,6 @@ pub(super) fn connection_editor_browser_section(
 ) -> gpui::Div {
     let content = match section.editor.section {
         ConnectionEditorSection::Basic => browser_basic(section, cx),
-        ConnectionEditorSection::Network => browser_network(section, cx),
         _ => div(),
     };
     div()
@@ -150,62 +148,4 @@ fn browser_basic(
         .child(authentication::password_authentication_after_account(
             section, cx,
         ))
-}
-
-/// The network page holds the routing decisions a browser connection shares
-/// with every other connection. Both a shared proxy entry and an SSH jump host
-/// are usable now that each tab runs its own loopback relay; on platforms where
-/// the embedded webview has no per-webview proxy API, the Basic page warns that
-/// these settings will open the system browser instead.
-fn browser_network(
-    section: ConnectionEditorSectionContext<'_>,
-    cx: &mut Context<NyaTermApp>,
-) -> gpui::Div {
-    let ConnectionEditorSectionContext {
-        palette,
-        fields,
-        narrow,
-        ..
-    } = section;
-    div().flex().flex_col().gap_4().child(editor_section_group(
-        palette,
-        Some(t!("panel.network").into()),
-        None,
-        None,
-        div()
-            .flex()
-            .when(!narrow, |this| this.flex_wrap())
-            .when(narrow, |this| this.flex_col())
-            .gap_3()
-            .child(
-                div()
-                    .min_w(px(180.))
-                    .flex_1()
-                    .child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "connection-editor-browser-proxy",
-                        t!("dialog.proxySelect"),
-                        ConnectionEditorSelect::Proxy,
-                    )),
-            )
-            .child(
-                div()
-                    .min_w(px(180.))
-                    .flex_1()
-                    .child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "connection-editor-browser-proxy-jump",
-                        t!("dialog.proxyJump"),
-                        ConnectionEditorSelect::ProxyJump,
-                    )),
-            ),
-    ))
 }

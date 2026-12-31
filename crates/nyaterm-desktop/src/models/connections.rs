@@ -3,7 +3,9 @@ pub(crate) use nyaterm_core::connection_list::{
 };
 pub(crate) mod et;
 pub(crate) mod mosh;
+mod route;
 pub(crate) mod spice;
+pub(crate) use route::RouteDraft;
 
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::Pixels;
@@ -428,6 +430,7 @@ pub(crate) struct ConnectionEditorState {
     pub(crate) key_id: Option<String>,
     pub(crate) otp_id: Option<String>,
     pub(crate) auto_fill_otp: bool,
+    pub(crate) route: RouteDraft,
     pub(crate) proxy_id: Option<String>,
     pub(crate) proxy_jump_id: Option<String>,
     /// Preserved for imported SSH configs even though it is not an ordinary editor field.
@@ -518,6 +521,7 @@ impl ConnectionEditorState {
     /// validation feedback or per-draft consent as edits.
     pub(crate) fn default_settings_snapshot(&self) -> Self {
         let mut snapshot = self.clone();
+        snapshot.route.forget_inactive();
         snapshot.id = None;
         snapshot.section = ConnectionEditorSection::Basic;
         snapshot.focused_field = ConnectionEditorField::Name;

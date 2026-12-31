@@ -160,8 +160,8 @@ pub(super) fn connection_editor_select_search_placeholder(
         ConnectionEditorSelect::Account => Some(t!("dialog.account").to_string()),
         ConnectionEditorSelect::SshKey => Some(t!("dialog.privateKey").to_string()),
         ConnectionEditorSelect::Otp => Some(t!("dialog.searchOtpEntries").to_string()),
-        ConnectionEditorSelect::Proxy => Some(t!("network.searchProxies").to_string()),
-        ConnectionEditorSelect::ProxyJump => Some(t!("network.searchConnections").to_string()),
+        ConnectionEditorSelect::Proxy => Some(t!("network.routeProxies").to_string()),
+        ConnectionEditorSelect::ProxyJump => Some(t!("network.routeHosts").to_string()),
         ConnectionEditorSelect::SshAgentForwardingPolicy => None,
         _ => None,
     }

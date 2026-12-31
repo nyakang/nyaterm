@@ -2590,6 +2590,7 @@ fn connection_editor_state_with_secret_draft() -> ConnectionEditorState {
         auto_fill_otp: false,
         proxy_id: None,
         proxy_jump_id: None,
+        route: Default::default(),
         host_key_alias: None,
         x11_forwarding: false,
         dynamic_tab_title: false,
