@@ -308,7 +308,7 @@ PANEL_FILES = (
     "networktools/config.rs", "networktools/window.rs",
     "assets/batch_edit/", "panels/import_wizard/",
     "panels/quick_command_editor_overlay.rs", "panels/quick_command_editor_overlay/",
-    "commands/terminal_macros/variables.rs",
+    "commands/terminal_macros/variables.rs", "commands/terminal_macros/view/editor.rs",
     "commands/quick_command_runtime/window.rs", "commands/variable_panel.rs", "commands/category_panel.rs", "commands/history_panel.rs",
     "sync_input/panel.rs", "sync_input/view.rs", "sync_input/window.rs",
 )

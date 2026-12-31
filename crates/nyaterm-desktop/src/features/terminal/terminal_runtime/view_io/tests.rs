@@ -2650,7 +2650,7 @@ fn macro_accepted_transport_input_uses_confirmed_shell_text_without_prompt_or_au
             .editor
             .as_ref()
             .unwrap()
-            .document
+            .document()
             .program()
             .unwrap();
         assert_eq!(

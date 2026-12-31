@@ -7,6 +7,7 @@ pub mod editor;
 pub mod history;
 pub mod layout;
 pub mod macro_controls;
+pub mod macro_editor;
 pub mod menus;
 pub mod overflow;
 pub mod panel;

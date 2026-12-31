@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod editor;
 pub mod exchange;
 pub mod recorder;
 pub mod runner;
@@ -287,6 +288,11 @@ impl TerminalMacro {
         }
         Ok(())
     }
+    /// Decode a single row for display without accepting it for execution.
+    pub fn step_at(&self, index: usize) -> Option<MacroStep> {
+        MacroStep::deserialize(self.steps.get(index)?).ok()
+    }
+
     pub fn program(&self) -> Result<Vec<MacroStep>, MacroError> {
         self.validate_storage()?;
         if self.version != 1 || !self.extra.is_empty() {

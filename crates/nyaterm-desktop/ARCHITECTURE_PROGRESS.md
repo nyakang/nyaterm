@@ -20,6 +20,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P2 session history | 358468 / 196079 | 1347 | 574 / 483 / 501 / 3796 | 72 / 76 | 21 | 8 | 85 / 42 / 45 |
 | P2 quick command search | 358481 / 196091 | 1347 | 574 / 483 / 501 / 3795 | 71 / 76 | 21 | 8 | 85 / 42 / 45 |
 | P2 macro parameters | 358572 / 196175 | 1348 | 574 / 483 / 501 / 3794 | 71 / 76 | 21 | 9 | 85 / 42 / 45 |
+| P2 macro step editor | 357921 / 196093 | 1347 | 574 / 483 / 501 / 3788 | 71 / 76 | 21 | 9 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -209,3 +210,18 @@ field edits without workspace notifications, replacement, cancellation,
 repeated variable substitution and obsolete targets. CI guards the former
 registry route. The panel adds 91 desktop production lines while separating
 its lifetime from the program runner. The step editor remains a separate task.
+
+## P2 macro step editor
+
+Core owns the selected step, staged text and duration, validation, deletion,
+reordering and save baselines. Existing, imported and newly recorded documents
+retain distinct expected values for conditional writes. The initial snapshot
+shares storage when it equals the expected value. Save receipts advance only
+the submitted revision. Unsupported steps stay opaque.
+
+Commands GPUI owns typed step actions and the virtualized editor layout.
+A frame shares the document and decodes the selected step and visible rows.
+The viewport regression test uses 1000 steps and visits both ends and the
+middle. Desktop keeps input entities, scroll position, focus, authorization
+and persistence. CI rejects a workspace observer in the editor adapter.
+Localizing the remaining macro metadata and step inputs is follow-up work.

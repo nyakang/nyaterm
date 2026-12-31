@@ -1,7 +1,7 @@
 use futures::channel::oneshot;
 use gpui::Task;
 use nyaterm_core::terminal_macro::{
-    MacroCatalog, MacroStep, TerminalMacro, recorder::MacroRecorder, runner::MacroRunner,
+    MacroCatalog, MacroStep, editor::MacroEditor, recorder::MacroRecorder, runner::MacroRunner,
 };
 use nyaterm_terminal_runtime::frame::{OutputObservation, OutputSubscription};
 use std::time::Instant;
@@ -18,6 +18,7 @@ pub(in crate::features) struct MacroFeatureState {
     pub loading: bool,
     pub load_error: bool,
     pub editor: Option<MacroEditor>,
+    pub(super) step_scroll: gpui::UniformListScrollHandle,
     pub recording: Option<Recording>,
     pub running: Option<Running>,
     pub pending_run: Option<variables::PendingMacroRun>,
@@ -29,13 +30,10 @@ pub(in crate::features) struct MacroFeatureState {
     pub ticker: Option<Task<()>>,
 }
 
-pub(in crate::features) struct MacroEditor {
-    pub document: TerminalMacro,
-    pub baseline: TerminalMacro,
-    pub expected: Option<TerminalMacro>,
-    pub selected: usize,
-    pub step_draft: Option<MacroStep>,
-    pub number: String,
+impl MacroFeatureState {
+    pub(in crate::features) fn editor_is_dirty(&self) -> bool {
+        self.editor.as_ref().is_some_and(MacroEditor::dirty)
+    }
 }
 
 pub(in crate::features) struct Recording {
