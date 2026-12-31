@@ -16,11 +16,11 @@ struct RecordingPanelHost {
 impl Render for RecordingPanelHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.app.update(cx, |app, cx| {
-            let model = app.recording_sessions_panel_model(cx);
+            let (_, panel) = app.recording_panel(cx);
             div()
                 .w(px(self.width))
                 .h(px(420.))
-                .child(app.recording_panel(model, cx))
+                .child(panel)
                 .into_any_element()
         })
     }
@@ -196,5 +196,69 @@ fn recording_panel_keeps_long_names_paths_errors_and_actions_inside_narrow_rows(
             vcx.debug_bounds("recording-session-row-session-29")
                 .is_none()
         );
+    }
+}
+
+#[gpui::test]
+fn recording_clock_and_search_update_only_the_panel_and_its_count(cx: &mut TestAppContext) {
+    use super::SEARCH;
+    use nyaterm_ui::NyaInputEvent;
+
+    let root = TestTempDir::new("nyaterm-recording-local-search");
+    let app = app_with_visible_local_session(cx, root.path(), "fixture");
+    let panel = app.update(cx, |app, cx| {
+        app.recording.seed_library_scan_for_test();
+        app.sync_component_theme(cx);
+        app.recording.apply_status(RecordingStatus {
+            include_input: false,
+            session_id: "fixture".into(),
+            state: RecordingStatusState::Recording,
+            mode: RecordingMode::Transcript,
+            file_path: Some(root.join("session.log")),
+            input_file_path: None,
+            started_at: Some(time::OffsetDateTime::now_utc()),
+            written_bytes: 1024,
+            queued_bytes: 0,
+            dropped_bytes: 0,
+            last_error: None,
+        });
+        let _ = app.recording_panel(cx);
+        assert!(app.existing_text_input(SEARCH).is_none());
+        app.recording.panel.as_ref().unwrap().0.clone()
+    });
+    let body = panel.clone();
+    let (_, ref mut cx) =
+        cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(body, window, cx));
+    cx.run_until_parked_with_frame();
+    let (field, rows) = panel.read_with(cx, |panel, cx| {
+        assert_eq!(panel.count.read(cx).0.as_ref(), "1");
+        assert!(panel.timer_pending);
+        (
+            panel.controls.field(SEARCH).unwrap(),
+            panel.model.rows.clone(),
+        )
+    });
+    let _observe =
+        cx.update(|_, cx| cx.observe(&app, |_, _| panic!("recording panel notified workspace")));
+    cx.advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked_with_frame();
+    panel.read_with(cx, |panel, _| {
+        assert!(std::sync::Arc::ptr_eq(&rows, &panel.model.rows));
+    });
+    for (query, label) in [
+        ("no matching recording", "0/1"),
+        (" FIXTURE ", "1/1"),
+        ("", "1"),
+    ] {
+        field.update(cx, |field, cx| {
+            field.set_content_silent(query, cx);
+            cx.emit(NyaInputEvent::Changed(query.into()));
+        });
+        cx.run_until_parked_with_frame();
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(panel.count.read(cx).0.as_ref(), label);
+            assert_eq!(panel.model.rows.is_empty(), label == "0/1");
+            assert_eq!(panel.controls.field(SEARCH).unwrap(), field);
+        });
     }
 }

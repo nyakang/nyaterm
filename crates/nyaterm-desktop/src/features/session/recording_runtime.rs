@@ -330,15 +330,6 @@ impl NyaTermApp {
     pub(in crate::features) fn disconnect_recording_for_session(&self, session_id: &str) {
         self.recording.disconnect_session(session_id);
     }
-
-    pub(in crate::features) fn apply_recording_search(
-        &mut self,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.recording.set_search_draft(text);
-        cx.notify();
-    }
 }
 
 impl NyaTermApp {

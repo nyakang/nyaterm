@@ -8,7 +8,7 @@ pub(in crate::features) mod quick_command_editor_overlay;
 mod quick_command_import_overlay;
 mod quick_commands_panel;
 mod quick_switch_overlay;
-mod recording_panel;
+pub(in crate::features) mod recording_panel;
 mod session_overlays;
 mod tab_actions_overlay;
 mod terminal_actions_overlay;

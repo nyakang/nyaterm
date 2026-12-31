@@ -59,7 +59,7 @@ class LocalPanelTests(unittest.TestCase):
             "commands/terminal_macros/variables.rs", "commands/terminal_macros/view/editor.rs", "commands/terminal_triggers/panel.rs", "commands/terminal_scripts/editor/panel.rs", "commands/terminal_scripts/bindings/panel.rs",
             "session/serial_connect_prompt/panel.rs", "session/temporary_ssh_link/panel.rs",
             "commands/quick_command_runtime/window.rs", "commands/variable_panel.rs", "commands/category_panel.rs",
-            "pages/transfers/forms/move_prompt.rs", "pages/transfers/forms/create.rs", "pages/transfers/preview/window.rs", "transfers/external_sync_window.rs", "commands/history_panel.rs", "sync_input/window.rs",
+            "panels/recording_panel.rs", "pages/transfers/forms/move_prompt.rs", "pages/transfers/forms/create.rs", "pages/transfers/preview/window.rs", "transfers/external_sync_window.rs", "commands/history_panel.rs", "sync_input/window.rs",
             "sync_input/view.rs", "local_form/window.rs",
         ):
             with self.subTest(path=path):
@@ -104,6 +104,10 @@ class LocalPanelTests(unittest.TestCase):
         for path in ("pages/transfers/properties_dialog.rs", "pages/transfers/properties.rs", "file_manager/properties.rs"):
             self.assertTrue(check_architecture.transfer_state_errors(path, "t.properties_dialog()\n.cloned()"))
             self.assertFalse(check_architecture.transfer_state_errors(path, "t.properties_dialog()"))
+
+    def test_recording_search_is_local(self):
+        self.assertTrue(check_architecture.local_panel_errors(
+            "text_inputs.rs", 'id.as_ref() == "recording.search"'))
 
     def test_playback_does_not_scan_the_library_for_each_segment(self):
         check = check_architecture.recording_index_errors
