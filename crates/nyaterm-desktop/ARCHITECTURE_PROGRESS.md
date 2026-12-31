@@ -19,6 +19,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P2 command categories | 358782 / 196284 | 1346 | 574 / 483 / 502 / 3797 | 73 / 76 | 21 | 8 | 85 / 42 / 45 |
 | P2 session history | 358468 / 196079 | 1347 | 574 / 483 / 501 / 3796 | 72 / 76 | 21 | 8 | 85 / 42 / 45 |
 | P2 quick command search | 358481 / 196091 | 1347 | 574 / 483 / 501 / 3795 | 71 / 76 | 21 | 8 | 85 / 42 / 45 |
+| P2 macro parameters | 358572 / 196175 | 1348 | 574 / 483 / 501 / 3794 | 71 / 76 | 21 | 9 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -196,3 +197,15 @@ and remote-desktop only on Windows. This removes five unconditional direct
 production edges across those two manifests on Linux. Other crates may
 still use the same dependencies. The all-platform graph and desktop source
 metrics are unchanged. CI rejects unconditional aliases of these dependencies.
+
+## P2 macro parameters
+
+PendingMacroRun owns a document, the session and instance captured at launch
+and any parameter panel subscription. Parameter edits stay in the panel.
+Replacing the request on the same page restores focus to the new fields.
+Late actions must match the mounted entity and page, and launch still checks
+the session instance, workspace lock and execution policy. Tests exercise
+field edits without workspace notifications, replacement, cancellation,
+repeated variable substitution and obsolete targets. CI guards the former
+registry route. The panel adds 91 desktop production lines while separating
+its lifetime from the program runner. The step editor remains a separate task.

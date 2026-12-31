@@ -1,7 +1,9 @@
-use gpui::{App, ClickEvent, Div, SharedString, Window, div, prelude::*, px, rgb};
+use gpui::{
+    AnyElement, App, ClickEvent, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgb,
+};
 use nyaterm_core::terminal_macro::runner::PauseReason;
 use nyaterm_i18n::t;
-use nyaterm_ui::{NyaButton, NyaButtonVariant, ThemePalette};
+use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaInputShell, NyaScrollable as _, ThemePalette};
 pub struct Recording {
     pub paused: bool,
     pub sensitive_next: bool,
@@ -171,4 +173,78 @@ pub fn footer(palette: ThemePalette) -> Div {
         .border_t_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.surface))
+}
+
+pub fn variable_prompt(
+    palette: ThemePalette,
+    name: SharedString,
+    status: SharedString,
+    parameters: impl Iterator<Item = (String, NyaInputShell)>,
+    cancel: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    run: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let mut fields = div()
+        .w_full()
+        .max_w(px(600.))
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(
+            div()
+                .text_lg()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(name),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(rgb(palette.text_muted))
+                .child(t!("automation.variablesHelp")),
+        );
+    for (name, input) in parameters {
+        fields = fields.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(field_label(palette, name))
+                .child(input),
+        );
+    }
+    div()
+        .size_full()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .id("macro-variable-fields")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scrollbar()
+                .child(div().p_6().flex().justify_center().child(fields)),
+        )
+        .child(
+            footer(palette)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(rgb(palette.warning))
+                        .child(status),
+                )
+                .child(
+                    button("macro-variable-cancel", t!("macro.cancel"))
+                        .variant(NyaButtonVariant::Ghost)
+                        .on_click(cancel),
+                )
+                .child(
+                    button("macro-variable-run", t!("macro.run"))
+                        .variant(NyaButtonVariant::Primary)
+                        .icon("icons/play.svg")
+                        .on_click(run),
+                ),
+        )
+        .into_any_element()
 }

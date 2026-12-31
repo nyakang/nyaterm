@@ -18,7 +18,7 @@ struct AutomationWindow {
     app: Entity<NyaTermApp>,
     focus: FocusHandle,
     chrome: ChildWindowChrome,
-    rendered_page: Option<AutomationPage>,
+    rendered_page: Option<(AutomationPage, Option<gpui::EntityId>)>,
     _subscription: Subscription,
 }
 
@@ -42,10 +42,24 @@ impl Render for AutomationWindow {
                 app.commands.automation.page,
             )
         });
-        let changed_page = self.rendered_page != Some(page);
+        // Replacing a pending run can change the field while keeping the same page.
+        let parameters = if page == AutomationPage::MacroVariables {
+            self.app
+                .read(cx)
+                .commands
+                .macros
+                .pending_run
+                .as_ref()
+                .and_then(|run| run.panel())
+                .cloned()
+        } else {
+            None
+        };
+        let surface = (page, parameters.as_ref().map(|panel| panel.entity_id()));
+        let changed_page = self.rendered_page != Some(surface);
         if changed_page {
             window.focus(&self.focus, cx);
-            self.rendered_page = Some(page);
+            self.rendered_page = Some(surface);
         }
         let content = self.app.update(cx, |app, cx| match page {
             AutomationPage::Library => app.macro_library_view(cx),
@@ -59,8 +73,20 @@ impl Render for AutomationWindow {
             AutomationPage::TriggerEditor if app.commands.triggers.editor.is_some() => {
                 app.trigger_editor_view(cx)
             }
-            AutomationPage::MacroVariables if app.commands.macros.pending_run.is_some() => {
-                app.macro_variables_view(cx)
+            AutomationPage::MacroVariables => {
+                let Some(panel) = parameters.as_ref() else {
+                    return app.macro_library_view(cx);
+                };
+                panel.update(cx, |panel, cx| {
+                    panel.sync(
+                        app.theme_palette(),
+                        app.effective_ui_metrics(),
+                        &app.commands.macros.status,
+                        &app.settings.summary().language,
+                        cx,
+                    )
+                });
+                panel.clone().into_any_element()
             }
             AutomationPage::MacroInput if app.macro_prompt_identity().is_some() => {
                 app.macro_input_view(cx)
@@ -75,12 +101,15 @@ impl Render for AutomationWindow {
             self.app.update(cx, |app, cx| {
                 if page == AutomationPage::ScriptEditor {
                     app.focus_script_editor(window, cx);
+                } else if let Some(panel) = &parameters {
+                    if let Some(field) = panel.read(cx).first_field() {
+                        window.focus(&field.read(cx).focus_handle(), cx);
+                    }
                 } else {
                     let field = match page {
                         AutomationPage::MacroEditor => Some("macro.name"),
                         AutomationPage::TriggerEditor => Some("trigger.name"),
                         AutomationPage::MacroInput => Some("macro.input"),
-                        AutomationPage::MacroVariables => Some("macro.variable.0"),
                         AutomationPage::Library => Some("macro.search"),
                         _ => None,
                     }
@@ -186,9 +215,7 @@ pub(super) fn open_window(app: Entity<NyaTermApp>, cx: &mut App) {
             Err(_) => {
                 app.commands.automation.window.fail_open();
                 app.commands.automation.failed_prompt = app.macro_prompt_identity();
-                app.commands.macros.pending_run = None;
-                app.commands.macros.pending_target = None;
-                app.commands.macros.variables.clear();
+                app.commands.macros.take_pending(cx);
                 app.commands.scripts.ui.pending = None;
                 app.commands.scripts.ui.generation += 1;
                 app.commands.scripts.ui.busy = false;

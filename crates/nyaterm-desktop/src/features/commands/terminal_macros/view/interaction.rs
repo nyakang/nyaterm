@@ -344,13 +344,6 @@ impl NyaTermApp {
             if !self.commands.macros.input_ready {
                 *self.commands.macros.input = text;
             }
-        } else if let Some(index) = field
-            .strip_prefix("variable.")
-            .and_then(|index| index.parse::<usize>().ok())
-        {
-            if let Some((_, value)) = self.commands.macros.variables.iter_mut().nth(index) {
-                *value = text;
-            }
         } else if let Some(editor) = &mut self.commands.macros.editor {
             self.commands.macros.status.clear();
             match field {
