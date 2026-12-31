@@ -57,10 +57,7 @@ impl NyaTermApp {
             A::DeleteGroup(id) => self.open_connection_group_delete_confirm(id, window, cx),
             A::ExpandAll(expanded) => self.set_all_connection_groups_expanded(expanded, cx),
             A::Excel(scope) => self.open_session_export(scope, window, cx),
-            A::Export => {
-                window.close_nya_dialog(cx);
-                self.prompt_encrypted_portable_snapshot_export(window, cx);
-            }
+            A::Export => self.open_export_wizard(window, cx),
             A::Import => {
                 window.close_nya_dialog(cx);
                 self.open_session_import_wizard(window, cx);

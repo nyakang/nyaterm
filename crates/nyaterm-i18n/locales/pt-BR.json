@@ -1,4 +1,11 @@
 {
+  "exportWizard": {
+    "format": "Formato",
+    "options": "Opções",
+    "save": "Salvar arquivo",
+    "excelDescription": "Escolha as conexões e os campos para exportar. A planilha não será criptografada.",
+    "backupDescription": "Faça backup de todas as configurações em um arquivo criptografado com senha."
+  },
   "excel": {
     "title": "Exportar para Excel",
     "backup": "Exportar backup criptografado (.nya)",

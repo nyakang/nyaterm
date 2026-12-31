@@ -39,9 +39,18 @@ pub enum Navigation {
 }
 
 pub fn surface(stepper: AnyElement, body: AnyElement, footer: AnyElement) -> AnyElement {
+    wizard_surface("import-wizard", stepper, body, footer)
+}
+
+pub(crate) fn wizard_surface(
+    id: &'static str,
+    stepper: AnyElement,
+    body: AnyElement,
+    footer: AnyElement,
+) -> AnyElement {
     div()
-        .id("import-wizard")
-        .debug_selector(|| "import-wizard".to_owned())
+        .id(id)
+        .debug_selector(move || id.to_owned())
         .flex()
         .flex_col()
         .size_full()
@@ -53,7 +62,7 @@ pub fn surface(stepper: AnyElement, body: AnyElement, footer: AnyElement) -> Any
         .child(stepper)
         .child(
             div()
-                .id("import-wizard-body")
+                .id(format!("{id}-body"))
                 .flex_1()
                 .min_h_0()
                 .flex()

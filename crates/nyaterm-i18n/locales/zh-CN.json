@@ -1,4 +1,11 @@
 {
+  "exportWizard": {
+    "format": "选择格式",
+    "options": "导出选项",
+    "save": "保存文件",
+    "excelDescription": "按需导出连接和字段，文件未加密。",
+    "backupDescription": "使用密码加密并备份全部配置。"
+  },
   "excel": {
     "title": "导出 Excel",
     "backup": "导出加密备份 (.nya)",

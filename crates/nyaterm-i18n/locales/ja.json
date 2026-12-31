@@ -1,4 +1,11 @@
 {
+  "exportWizard": {
+    "format": "形式を選択",
+    "options": "出力オプション",
+    "save": "ファイルを保存",
+    "excelDescription": "接続と項目を選んで出力します。ブックは暗号化されません。",
+    "backupDescription": "すべての設定をパスワードで暗号化してバックアップします。"
+  },
   "excel": {
     "title": "Excel にエクスポート",
     "backup": "暗号化バックアップを出力 (.nya)",

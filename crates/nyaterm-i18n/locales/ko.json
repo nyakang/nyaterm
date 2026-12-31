@@ -1,4 +1,11 @@
 {
+  "exportWizard": {
+    "format": "형식 선택",
+    "options": "내보내기 옵션",
+    "save": "파일 저장",
+    "excelDescription": "내보낼 연결과 필드를 선택합니다. 통합 문서는 암호화되지 않습니다.",
+    "backupDescription": "모든 설정을 암호로 암호화하여 백업합니다."
+  },
   "excel": {
     "title": "Excel로 내보내기",
     "backup": "암호화 백업 내보내기 (.nya)",

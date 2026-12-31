@@ -54,6 +54,7 @@ impl NyaTermApp {
         self.stop_mcp_background_operations(cx);
         self.dismiss_mcp_approval_notifications(cx);
         self.cancel_file_sudo_prompt(cx);
+        self.close_export_wizard(cx);
         self.cancel_session_export(cx);
         self.hide_secret_inputs(cx);
         self.security.remember_screen_lock_focus(window.focused(cx));

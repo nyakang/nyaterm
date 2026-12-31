@@ -20,7 +20,6 @@ pub(crate) enum TitleMenuCommand {
     OpenMonitoring,
     ImportConfig,
     ExportConfig,
-    ExportExcel,
     ZoomIn,
     ZoomOut,
     ResetZoom,
@@ -124,7 +123,6 @@ impl TitleMenuCommand {
                 | Self::OpenMonitoring
                 | Self::ImportConfig
                 | Self::ExportConfig
-                | Self::ExportExcel
                 | Self::OpenSettings
                 | Self::SetTheme(_)
                 | Self::FollowSystemTheme

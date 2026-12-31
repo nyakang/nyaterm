@@ -98,6 +98,7 @@ use self::network_logic::{
 pub(in crate::features) struct ConnectionFeatureState {
     pub(in crate::features) custom_icons: super::custom_icons::CustomIconState,
     pub(super) export: Option<super::session_export::SessionExport>,
+    pub(super) export_wizard: super::export_wizard::ExportWizardState,
     catalog: ConnectionCatalogState,
     list: ConnectionListState,
     list_model: ConnectionListModelCache,
@@ -280,6 +281,7 @@ impl ConnectionFeatureState {
         Self {
             custom_icons: Default::default(),
             export: None,
+            export_wizard: Default::default(),
             catalog: ConnectionCatalogState::new(connections, groups),
             list: ConnectionListState {
                 search_field,

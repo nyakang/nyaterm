@@ -356,13 +356,12 @@ impl ConnectionMenus {
             ]);
         }
         items.extend([
-            self.excel(SessionExportScope::All),
-            NyaMenuItem::action(t!("excel.backup"))
-                .icon("icons/menu/export.svg")
-                .on_click(self.listener(ConnectionMenuAction::Export)),
             NyaMenuItem::action(t!("settings.importConfig"))
                 .icon("icons/import.svg")
                 .on_click(self.listener(ConnectionMenuAction::Import)),
+            NyaMenuItem::action(t!("settings.exportConfig"))
+                .icon("icons/menu/export.svg")
+                .on_click(self.listener(ConnectionMenuAction::Export)),
         ]);
         if !selected.is_empty() {
             items.push(NyaMenuItem::separator());
@@ -511,7 +510,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn excel_export_uses_one_frozen_scope_per_menu(cx: &mut TestAppContext) {
+    fn more_opens_export_wizard_and_context_menus_keep_frozen_excel_scopes(
+        cx: &mut TestAppContext,
+    ) {
         let received = Rc::new(RefCell::new(Vec::new()));
         let sink = received.clone();
         let mut menus = ConnectionMenus::new(
@@ -529,19 +530,25 @@ mod tests {
         ];
         let (_, ref mut vcx) = cx.add_window_view(|_, _| MenuHost);
         vcx.update(|window, cx| {
-            for menu in &items {
-                let mut actions = menu
-                    .iter()
-                    .filter(|item| item.test_label() == nyaterm_i18n::t!("excel.title"));
-                actions.next().unwrap().test_on_click().unwrap()(&Default::default(), window, cx);
+            for (index, menu) in items.iter().enumerate() {
+                let mut actions = menu.iter().filter(|item| {
+                    item.test_label() == nyaterm_i18n::t!("excel.title")
+                        || item.test_label() == nyaterm_i18n::t!("settings.exportConfig")
+                        || item.test_label() == nyaterm_i18n::t!("excel.backup")
+                });
+                let action = actions.next().unwrap();
+                if index == 0 {
+                    assert_eq!(
+                        action.test_label(),
+                        nyaterm_i18n::t!("settings.exportConfig")
+                    );
+                }
+                action.test_on_click().unwrap()(&Default::default(), window, cx);
                 assert!(actions.next().is_none());
             }
         });
         let received = received.borrow();
-        assert!(matches!(
-            &received[0],
-            ConnectionMenuAction::Excel(SessionExportScope::All)
-        ));
+        assert!(matches!(&received[0], ConnectionMenuAction::Export));
         assert!(
             matches!(&received[1],ConnectionMenuAction::Excel(SessionExportScope::Group(id)) if id=="folder")
         );
