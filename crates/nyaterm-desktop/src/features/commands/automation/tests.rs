@@ -301,17 +301,40 @@ fn cancelling_run_parameters_returns_to_editor_without_starting_a_macro(cx: &mut
     let mut visual = child_window(cx, &app);
     app.update(cx, |app, cx| app.request_macro_run(document, cx));
     draw(&mut visual);
-    app.update(cx, |app, cx| {
+    let (panel, field) = app.read_with(cx, |app, cx| {
         assert!(app.commands.automation.page == AutomationPage::MacroVariables);
-        assert!(app.commands.macros.pending_run.is_some());
-        assert!(app.commands.macros.pending_target.is_some());
-        app.apply_macro_input("variable.0", "do not send".into(), cx);
+        assert!(app.existing_text_input("macro.variable.0").is_none());
+        let pending = app
+            .commands
+            .macros
+            .pending_run
+            .as_ref()
+            .expect("pending document and target");
+        let panel = pending.panel().unwrap().clone();
+        let field = panel.read(cx).first_field().unwrap();
+        (panel, field)
+    });
+    let observation = visual.update(|window, cx| {
+        assert!(field.read(cx).component_focus_handle(cx).is_focused(window));
+        cx.observe(&app, |_, _| panic!("macro parameters notified workspace"))
+    });
+    visual.simulate_input("do not send");
+    draw(&mut visual);
+    assert_eq!(
+        field.read_with(cx, |field, cx| field.value(cx)),
+        "do not send"
+    );
+    drop(observation);
+    app.update(cx, |app, cx| {
+        let pending = app.commands.macros.pending_run.as_ref().unwrap();
+        assert_eq!(pending.panel(), Some(&panel));
+        assert_eq!(panel.read(cx).first_field().as_ref(), Some(&field));
         app.cancel_automation_prompt(cx);
         assert!(app.commands.automation.page == AutomationPage::MacroEditor);
         assert!(app.commands.macros.editor.is_some());
         assert!(app.commands.macros.pending_run.is_none());
-        assert!(app.commands.macros.pending_target.is_none());
-        assert!(app.commands.macros.variables.is_empty());
+        assert!(panel.read(cx).first_field().is_none());
+        assert!(field.read(cx).value(cx).is_empty());
         assert!(app.commands.macros.running.is_none());
         assert!(!app.commands.staged.has_owner("session"));
     });

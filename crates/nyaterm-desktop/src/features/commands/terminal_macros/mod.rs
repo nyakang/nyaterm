@@ -4,12 +4,12 @@ use nyaterm_core::terminal_macro::{
     MacroCatalog, MacroStep, TerminalMacro, recorder::MacroRecorder, runner::MacroRunner,
 };
 use nyaterm_terminal_runtime::frame::{OutputObservation, OutputSubscription};
-use std::collections::BTreeMap;
 use std::time::Instant;
 use zeroize::Zeroizing;
 
 mod files;
 mod runtime;
+mod variables;
 mod view;
 
 #[derive(Default)]
@@ -20,9 +20,7 @@ pub(in crate::features) struct MacroFeatureState {
     pub editor: Option<MacroEditor>,
     pub recording: Option<Recording>,
     pub running: Option<Running>,
-    pub pending_run: Option<TerminalMacro>,
-    pub pending_target: Option<(String, u64)>,
-    pub variables: BTreeMap<String, String>,
+    pub pending_run: Option<variables::PendingMacroRun>,
     pub input: Zeroizing<String>,
     pub input_ready: bool,
     pub busy: bool,

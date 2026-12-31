@@ -100,9 +100,7 @@ impl NyaTermApp {
                 self.stop_macro_run(cx);
             }
         }
-        self.commands.macros.pending_run = None;
-        self.commands.macros.pending_target = None;
-        self.commands.macros.variables.clear();
+        self.commands.macros.take_pending(cx);
         self.commands.scripts.ui.pending = None;
         self.commands.scripts.ui.generation += 1;
         self.commands.scripts.ui.busy = false;
@@ -156,13 +154,10 @@ impl NyaTermApp {
             self.cancel_macro_input(identity, cx);
             return;
         }
-        self.commands.macros.pending_run = None;
-        self.commands.macros.pending_target = None;
-        self.commands.macros.variables.clear();
+        self.commands.macros.take_pending(cx);
         self.commands.scripts.ui.pending = None;
         self.commands.scripts.ui.generation += 1;
         self.commands.scripts.ui.busy = false;
-        self.forget_text_inputs("macro.variable.");
         self.forget_text_inputs("script.concurrency");
         self.forget_send_command_selects("script.binding.");
         self.commands.automation.page = self.commands.automation.return_page;

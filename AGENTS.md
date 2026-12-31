@@ -275,6 +275,11 @@ Desktop retains path I/O, scheduling, stale-result checks and terminal fill auth
 Quick command layouts share a LocalForm search control owned by the list.
 Keep virtual row indices paired with their immutable catalog snapshot.
 
+A pending macro run binds one document and terminal instance to its optional
+MacroVariablesPanel. The panel owns parameter values and controls. Retire it
+on replacement, close, cancellation and successful handoff to the runner.
+Revalidate the target and input permissions when starting the runner.
+
 CommandHistoryPanel owns the search field, query, visible indices and scroll
 handle. Session state owns the history and source filter. The panel receives
 a weak row snapshot and emits session and entry IDs for desktop to revalidate.
