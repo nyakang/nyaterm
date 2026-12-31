@@ -786,6 +786,7 @@ fn new_protocol_inherits_identity_once_and_preserves_each_protocol_draft() {
     app.update(&mut cx, |app, cx| {
         let mut initial = app.new_connection_editor_state(Some("group".into()), false);
         initial.name = "Shared identity".into();
+        let original_name = initial.name.as_ptr();
         initial.host = "server.example".into();
         initial.username = "operator".into();
         initial.description = "description".into();
@@ -804,6 +805,14 @@ fn new_protocol_inherits_identity_once_and_preserves_each_protocol_draft() {
         app.connection_state
             .set_editor_field_text(ConnectionEditorField::Name, "Telnet name".into());
         app.set_connection_editor_kind(ConnectionKindTab::Ssh, cx);
+        assert_eq!(
+            app.connection_state
+                .editor_draft_ref()
+                .unwrap()
+                .name
+                .as_ptr(),
+            original_name
+        );
         assert_eq!(
             app.connection_state.active_editor_draft().unwrap().name,
             "Shared identity"

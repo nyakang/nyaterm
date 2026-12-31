@@ -318,6 +318,10 @@ GLOBAL_REGISTRIES = ("text_inputs.rs", "selects.rs")
 
 def local_panel_errors(feature_path: str, source: str) -> list[str]:
     """Guard panel wiring while allowing application adapters and release hooks."""
+    if feature_path == "android/runtime.rs" and re.search(
+        r"\.\s*(?:active_editor_draft\s*\(|editor_draft_ref\s*\(\s*\)\s*\.\s*cloned\s*\()", source
+    ):
+        return ["android: discovery should borrow the connection draft"]
     if feature_path not in GLOBAL_REGISTRIES and not feature_path.startswith(PANEL_FILES):
         return []
     if "tests" in Path(feature_path).parts or feature_path.endswith(("tests.rs", "_test.rs")):

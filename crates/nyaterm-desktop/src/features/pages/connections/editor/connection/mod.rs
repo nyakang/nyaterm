@@ -1426,7 +1426,7 @@ impl layout::EditorFrameHost for NyaTermApp {
     ) -> bool {
         let Some((kind, section, defaults_mode)) = self
             .connection_state
-            .active_editor_draft()
+            .editor_draft_ref()
             .map(|editor| (editor.kind, editor.section, editor.defaults_mode))
         else {
             return false;

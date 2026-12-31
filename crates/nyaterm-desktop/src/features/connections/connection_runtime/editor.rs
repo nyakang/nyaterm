@@ -258,7 +258,7 @@ impl NyaTermApp {
     /// The baseline draft behind every new connection and the default
     /// session settings editor.
     fn new_connection_editor_state(
-        &mut self,
+        &self,
         parent_group_id: Option<String>,
         connect_after_save: bool,
     ) -> ConnectionEditorState {
@@ -368,13 +368,7 @@ impl NyaTermApp {
             shell_path: String::new(),
             shell_args: String::new(),
             working_dir: String::new(),
-            serial_port: self
-                .connection_state
-                .serial_ports()
-                .iter()
-                .find(|port| !self.serial_port_in_use(&port.port_name))
-                .map(|port| port.port_name.clone())
-                .unwrap_or_default(),
+            serial_port: self.first_available_serial_port(),
             baud_rate: "115200".to_string(),
             serial_prompt_port: false,
             serial_prompt_baud_rate: false,
@@ -648,11 +642,7 @@ impl NyaTermApp {
 
     /// Seed a fresh new-connection draft with the stored defaults. Basic info
     /// (identity, addressing, credentials) is intentionally untouched.
-    fn apply_default_session_settings(
-        &mut self,
-        editor: &mut ConnectionEditorState,
-        cx: &gpui::App,
-    ) {
+    fn apply_default_session_settings(&self, editor: &mut ConnectionEditorState, cx: &gpui::App) {
         let Some(stored) = self.stored_default_session_settings(editor.kind, cx) else {
             let state = self.process_state.read(cx);
             if let Some(catalog) = &state.snapshot().default_session_settings
@@ -944,12 +934,12 @@ impl NyaTermApp {
             || (select == ConnectionEditorSelect::SavedPassword
                 && self
                     .connection_state
-                    .active_editor_draft()
+                    .editor_draft_ref()
                     .is_some_and(|editor| editor.kind.uses_account_identity()));
         let previous_account = account_selection.then(|| {
             let id = self
                 .connection_state
-                .active_editor_draft()
+                .editor_draft_ref()
                 .and_then(|editor| editor.account_id.clone());
             let username = id.as_ref().and_then(|id| {
                 self.security
@@ -984,7 +974,7 @@ impl NyaTermApp {
         ) {
             let id = self
                 .connection_state
-                .active_editor_draft()
+                .editor_draft_ref()
                 .and_then(|draft| draft.password_account_id().map(str::to_owned));
             let source = if let Some(id) = id {
                 match self
@@ -1028,7 +1018,7 @@ impl NyaTermApp {
         &self,
         id: &str,
     ) -> Option<String> {
-        let editor = self.connection_state.active_editor_draft()?;
+        let editor = self.connection_state.editor_draft_ref()?;
         if !editor.kind.uses_account_identity() {
             return None;
         }
@@ -1058,18 +1048,18 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn reconcile_open_editor_password_source(&mut self) {
-        let Some(editor) = self.connection_state.active_editor_draft() else {
+        let Some(editor) = self.connection_state.editor_draft_ref() else {
             return;
         };
         if editor.password_source != ConnectionEditorPasswordSource::Saved {
             return;
         }
         let id = if editor.kind.uses_account_identity() {
-            editor.account_id.clone()
+            editor.account_id.as_ref()
         } else {
-            editor.password_id.clone()
+            editor.password_id.as_ref()
         };
-        let account = id.as_ref().and_then(|id| {
+        let account = id.and_then(|id| {
             self.security
                 .passwords()
                 .iter()
@@ -1081,17 +1071,16 @@ impl NyaTermApp {
         }
     }
 
-    fn editor_bound_account(&self) -> Option<nyaterm_core::SavedPassword> {
+    fn editor_bound_account(&self) -> Option<&nyaterm_core::SavedPassword> {
         let id = self
             .connection_state
-            .active_editor_draft()?
+            .editor_draft_ref()?
             .account_id
-            .clone()?;
+            .as_deref()?;
         self.security
             .passwords()
             .iter()
             .find(|entry| entry.id == id)
-            .cloned()
     }
 
     pub(in crate::features) fn set_connection_editor_ssh_algorithm_tab(
@@ -1198,18 +1187,25 @@ impl NyaTermApp {
         if self.connection_state.editor_save_in_flight() {
             return;
         }
-        let draft = self.connection_state.active_editor_draft();
-        if let Some(current) = draft
-            .as_ref()
+        if let Some(current) = self
+            .connection_state
+            .editor_draft_ref()
             .filter(|draft| draft.defaults_mode || draft.id.is_none())
         {
             if current.kind == kind {
                 return;
             }
-            self.connection_state.remember_editor_kind();
-            let restored = self.connection_state.take_editor_kind(kind);
-            let mut next = restored.unwrap_or_else(|| {
-                let mut next = self.new_connection_editor_state(current.group_id.clone(), current.connect_after_save);
+            let mut next = if let Some(next) = self.connection_state.take_editor_kind(kind) {
+                next
+            } else {
+                let current = self
+                    .connection_state
+                    .editor_draft_ref()
+                    .expect("active connection draft");
+                let mut next = self.new_connection_editor_state(
+                    current.group_id.clone(),
+                    current.connect_after_save,
+                );
                 next.defaults_mode = current.defaults_mode;
                 next = crate::features::connections::state::ConnectionFeatureState::prepare_editor_kind(next, kind);
                 self.apply_default_session_settings(&mut next, cx);
@@ -1218,12 +1214,16 @@ impl NyaTermApp {
                 }
                 self.connection_state.register_default_kind_baseline(&next);
                 next
-            });
+            };
             next.section =
                 crate::models::ConnectionEditorSection::initial_for_kind(kind, next.defaults_mode);
             // A serial draft may be titled after its device; that title belongs
             // to the device, not to the kind the user switched to.
-            if current.kind == ConnectionKindTab::Serial && kind != ConnectionKindTab::Serial {
+            if let Some(current) = self
+                .connection_state
+                .editor_draft_ref()
+                .filter(|current| current.kind == ConnectionKindTab::Serial)
+            {
                 crate::features::connections::state::drop_device_name(
                     &mut next,
                     &current.serial_port,
@@ -1235,26 +1235,16 @@ impl NyaTermApp {
             // built before the device list arrived gets that device now.
             if kind == ConnectionKindTab::Serial {
                 if next.serial_port.trim().is_empty() && !next.defaults_mode && next.id.is_none() {
-                    next.serial_port = self
-                        .connection_state
-                        .serial_ports()
-                        .iter()
-                        .find(|port| !self.serial_port_in_use(&port.port_name))
-                        .map(|port| port.port_name.clone())
-                        .unwrap_or_default();
+                    next.serial_port = self.first_available_serial_port();
                 }
                 crate::features::connections::state::adopt_serial_device_name(&mut next);
             }
-            self.connection_state.replace_editor_kind(next);
+            self.selects.forget_editor_rows();
+            self.connection_state.switch_editor_kind(next);
             self.connection_state.hide_editor_secrets(cx);
             self.dismiss_connection_editor_menus(cx);
             self.connection_state.sync_editor_fields_from_draft(cx);
-        }
-        if draft
-            .as_ref()
-            .is_none_or(|draft| !draft.defaults_mode && draft.id.is_some())
-            && self.connection_state.set_editor_kind(kind)
-        {
+        } else if self.connection_state.set_editor_kind(kind) {
             self.connection_state.hide_editor_secrets(cx);
             self.connection_state
                 .select_editor_section(crate::models::ConnectionEditorSection::Basic);
@@ -1675,7 +1665,7 @@ impl NyaTermApp {
                     if this.connection_state.editor_token() != token
                         || !this
                             .connection_state
-                            .active_editor_draft()
+                            .editor_draft_ref()
                             .is_some_and(|editor| editor.section == location.section)
                     {
                         return;
@@ -1755,7 +1745,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(mut editor) = self.connection_state.active_editor_draft() else {
+        let Some(editor) = self.connection_state.editor_draft_ref() else {
             return;
         };
         if self.connection_state.editor_save_in_flight() {
@@ -1765,6 +1755,7 @@ impl NyaTermApp {
             self.save_default_session_settings(window, cx);
             return;
         }
+        let mut editor = editor.clone();
         if !self.ensure_editor_agent_consent(&editor, window, cx) {
             return;
         }
@@ -1888,7 +1879,7 @@ impl NyaTermApp {
                                         return;
                                     }
                                     let select =
-                                        if this.connection_state.active_editor_draft().is_some_and(
+                                        if this.connection_state.editor_draft_ref().is_some_and(
                                             |editor| editor.kind.uses_account_identity(),
                                         ) {
                                             ConnectionEditorSelect::Account
