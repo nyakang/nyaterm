@@ -1210,7 +1210,8 @@ impl NyaTermApp {
         let protocol_state =
             self.apply_alternate_scroll_setting(view.map(|v| v.protocol_state).unwrap_or_default());
         let target_line = view.and_then(|v| v.target_line);
-        let command_blocks = view.map(|v| v.command_blocks.clone()).unwrap_or_default();
+        let command_blocks = view.map(|v| &v.command_blocks);
+        let command_blocks = surface.read(cx).command_block_update(command_blocks);
         let zebra_stripes_enabled = self.settings.summary().terminal_zebra_stripes_enabled;
         let zebra_stripes_by_row = self.settings.summary().terminal_zebra_stripes_by_row;
         let layout_cache = view
@@ -1437,7 +1438,9 @@ impl NyaTermApp {
                     is_active,
                 });
                 changed |= surface.set_protocol_state(protocol_state);
-                changed |= surface.set_command_blocks(command_blocks);
+                if let Some(state) = command_blocks {
+                    changed |= surface.set_command_blocks(state);
+                }
                 changed |= surface.set_zebra_stripes(
                     zebra_stripes_enabled,
                     zebra_stripes_by_row,
@@ -1714,7 +1717,9 @@ impl NyaTermApp {
                 is_active,
             });
             changed |= surface.set_protocol_state(protocol_state);
-            changed |= surface.set_command_blocks(command_blocks);
+            if let Some(state) = command_blocks {
+                changed |= surface.set_command_blocks(state);
+            }
             changed |=
                 surface.set_zebra_stripes(zebra_stripes_enabled, zebra_stripes_by_row, target_line);
             let had_pending_local_scroll_sync = surface.has_pending_local_scroll_sync();

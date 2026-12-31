@@ -6,9 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::{Boundary, Column, Direction, Line, Point};
+use alacritty_terminal::index::{Boundary, Column, Line, Point};
 use alacritty_terminal::term::cell::{Cell, Flags};
-use alacritty_terminal::term::search::{RegexIter, RegexSearch};
+use alacritty_terminal::term::search::RegexSearch;
 use alacritty_terminal::term::{Config, Term, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi;
 use alacritty_terminal::vte::ansi::{Color, Handler as _, NamedColor, NamedPrivateMode, Rgb};
@@ -2367,6 +2367,7 @@ impl TerminalCore {
             older_rows = anchor.saturating_sub(start);
             newer_rows = end.saturating_sub(anchor + self.rows).min(offset);
         }
+        let mut projected_blocks = None;
         let display_rows =
             if !self.collapsed_commands.is_empty() && self.command_block_display_supported() {
                 let state = self.active_line_state();
@@ -2384,6 +2385,10 @@ impl TerminalCore {
                     &self.collapsed_commands,
                     (cursor - first).max(0) as usize,
                 );
+                // The fold projection and annotation rail share one block snapshot.
+                if !self.term.mode().contains(TermMode::VI) {
+                    projected_blocks = Some(blocks);
+                }
                 let range = index.source_window(offset, self.rows);
                 let anchor = scrollback_len - offset;
                 older_rows = older_rows.max(anchor.saturating_sub(range.start));
@@ -2404,6 +2409,7 @@ impl TerminalCore {
             self.active_line_state(),
             self.shell_integration_enabled(),
             &self.snapshot_row_cache,
+            projected_blocks,
         );
         snapshot.file_context = self.sidecar.file_context.clone();
         snapshot.logical_lines = logical_lines;
@@ -2606,9 +2612,9 @@ impl TerminalCore {
         let start = self.term.line_search_left(first);
         let end = self.term.line_search_right(last);
         let mut occurrences = Vec::new();
-        for found in RegexIter::new(start, end, Direction::Right, &self.term, regex) {
+        search::visit_matches(&self.term, query, start, end, regex, |found| {
             if query.whole_word && !terminal_grid_match_is_whole_word(&self.term, &found) {
-                continue;
+                return true;
             }
             let mut segments = Vec::new();
             push_terminal_grid_match_segments(
@@ -2652,11 +2658,9 @@ impl TerminalCore {
                 })
             {
                 occurrences.push(TerminalGridOccurrence { segments });
-                if occurrences.len() >= query.limit {
-                    break;
-                }
             }
-        }
+            occurrences.len() < query.limit
+        });
         if query.direction == TerminalSearchDirection::Backward {
             occurrences.reverse();
         }
@@ -2714,9 +2718,9 @@ impl TerminalCore {
         let start = Point::new(topmost, Column(0));
         let end = Point::new(bottommost, self.term.grid().last_column());
         let mut out = Vec::new();
-        for found in RegexIter::new(start, end, Direction::Right, &self.term, regex) {
+        search::visit_matches(&self.term, query, start, end, regex, |found| {
             if query.whole_word && !terminal_grid_match_is_whole_word(&self.term, &found) {
-                continue;
+                return true;
             }
             push_terminal_grid_match_segments(
                 &self.term,
@@ -2725,10 +2729,8 @@ impl TerminalCore {
                 query.direction,
                 &mut out,
             );
-            if out.len() >= query.limit {
-                break;
-            }
-        }
+            out.len() < query.limit
+        });
         out.sort_unstable_by_key(|m| (m.line_index, m.start_col, m.end_col));
         out.dedup_by_key(|m| (m.line_index, m.start_col, m.end_col));
         out.retain(|m| (absolute_start..absolute_end).contains(&m.line_index));
@@ -3548,6 +3550,7 @@ fn snapshot_from_term(
         line_state,
         shell_integration,
         row_cache,
+        None,
     )
 }
 
@@ -3594,6 +3597,7 @@ fn snapshot_window_from_term(
     line_state: &ScreenLineState,
     shell_integration: bool,
     row_cache: &Mutex<TerminalSnapshotRowCache>,
+    projected_blocks: Option<Vec<command_blocks::CommandBlock>>,
 ) -> (TerminalSnapshot, TerminalSnapshotBuildStats) {
     let content = term.renderable_content();
     let cols = term.columns();
@@ -3814,13 +3818,14 @@ fn snapshot_window_from_term(
         row_data,
     );
     if !content.mode.contains(TermMode::ALT_SCREEN) {
-        snapshot.command_blocks = line_state
-            .command_blocks
-            .snapshot(
-                line_state.logical_line(term.topmost_line()),
-                line_state.logical_line(cursor_point.line),
-                line_state.logical_line(term.bottommost_line()),
-            )
+        snapshot.command_blocks = projected_blocks
+            .unwrap_or_else(|| {
+                line_state.command_blocks.snapshot(
+                    line_state.logical_line(term.topmost_line()),
+                    line_state.logical_line(cursor_point.line),
+                    line_state.logical_line(term.bottommost_line()),
+                )
+            })
             .into();
     }
     (snapshot, stats)
@@ -4015,11 +4020,11 @@ fn push_terminal_grid_match_segments(
     let (start, end) = terminal_ordered_match_points(found);
     let cols = term.columns();
     let history = term.grid().history_size();
-    let lines: Box<dyn Iterator<Item = i32>> = match direction {
-        TerminalSearchDirection::Forward => Box::new(start.line.0..=end.line.0),
-        TerminalSearchDirection::Backward => Box::new((start.line.0..=end.line.0).rev()),
-    };
-    for line_index in lines {
+    let mut lines = start.line.0..=end.line.0;
+    while let Some(line_index) = match direction {
+        TerminalSearchDirection::Forward => lines.next(),
+        TerminalSearchDirection::Backward => lines.next_back(),
+    } {
         if out.len() >= limit {
             break;
         }

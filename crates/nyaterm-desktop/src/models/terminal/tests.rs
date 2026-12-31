@@ -1059,3 +1059,84 @@ fn hidden_session_keeps_history_anchor_when_releasing_its_snapshot() {
     view.apply_terminal_live_snapshot_frame(Arc::new(worker.snapshot()), None, 3);
     assert_eq!(view.scroll_offset, 5);
 }
+
+#[test]
+fn background_frames_refresh_tracked_command_notes_and_drop_revoked_folds() {
+    use super::command_blocks::CommandBlockAction;
+    let mut screen = TerminalScreen::new(32, 6);
+    screen.advance(b"$ \x1b]133;B\x07echo test\x1b]133;C\x07\r\none\r\ntwo\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07");
+    let snapshot = screen.snapshot();
+    let mut view = TerminalViewState::new();
+    let id = snapshot.command_blocks[0].id;
+    let other = snapshot.command_blocks[1].id;
+    view.command_blocks.set_note(id, "remember this");
+    assert!(
+        view.command_blocks
+            .apply(CommandBlockAction::Toggle(id), &snapshot.command_blocks, 3)
+    );
+    view.apply_terminal_background_frame_parts(
+        "",
+        Some(Arc::new(snapshot)),
+        None,
+        TerminalProtocolState::default(),
+        0,
+        1,
+    );
+    assert!(view.command_blocks.is_collapsed(id));
+    assert_eq!(view.command_blocks.known_start(other), None);
+    assert_eq!(view.command_blocks.known_start(id), Some(0));
+    assert_eq!(
+        view.command_blocks.note_details(id).unwrap().output_lines,
+        2
+    );
+    screen.clear_except_input();
+    view.apply_terminal_background_frame_parts(
+        "",
+        Some(Arc::new(screen.snapshot())),
+        None,
+        TerminalProtocolState::default(),
+        0,
+        2,
+    );
+    assert!(!view.command_blocks.is_collapsed(id));
+    assert!(view.command_blocks.selected.is_none());
+    assert_eq!(view.command_blocks.note(id), Some("remember this"));
+}
+
+#[test]
+#[ignore = "manual background command annotation benchmark"]
+fn background_command_notes_benchmark() {
+    let mut screen = TerminalScreen::new(120, 40);
+    screen.set_scrollback_limit(12000);
+    screen.advance(
+        &b"$ \x1b]133;B\x07echo hi\x1b]133;C\x07\r\none\r\ntwo\r\n\x1b]133;D;0\x07\x1b]133;A\x07"
+            .repeat(3000),
+    );
+    let snapshot = Arc::new(screen.snapshot());
+    assert_eq!(snapshot.command_blocks.len(), 3000);
+    for notes in [0, 8, 128] {
+        let mut view = TerminalViewState::new();
+        for block in snapshot.command_blocks.iter().rev().take(notes) {
+            view.command_blocks.set_note(block.id, "synthetic note");
+        }
+        for round in 0..12 {
+            let started = Instant::now();
+            for index in 0..20 {
+                view.apply_terminal_background_frame_parts(
+                    "",
+                    Some(snapshot.clone()),
+                    None,
+                    TerminalProtocolState::default(),
+                    0,
+                    round * 20 + index,
+                );
+                std::hint::black_box(&view);
+            }
+            let ns = started.elapsed().as_nanos() / 20;
+            assert_eq!(view.command_blocks.note_anchors().len(), notes);
+            if round > 0 {
+                eprintln!("notes,{notes},{round},{ns}");
+            }
+        }
+    }
+}

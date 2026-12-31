@@ -14,6 +14,7 @@ use gpui::{
     InspectorElementId, LayoutId, PaintQuad, Pixels, ShapedLine, SharedString, Style, TextRun,
     Window, fill, font, outline, point, px, relative, rgb, rgba, size,
 };
+use hashlink::LinkedHashMap;
 use nyaterm_core::ResolvedKeywordHighlightRule;
 use nyaterm_terminal::selection::{
     TerminalBufferCellPos, TerminalCellSide, TerminalSelection, TerminalSelectionEndpoint,
@@ -203,8 +204,8 @@ pub struct NyaTerminalLayoutCache {
     ascii: Option<Box<AsciiLayoutCache>>,
     contrast: TerminalContrastCache,
     image_residents: HashMap<u64, Arc<()>>,
-    rows: HashMap<u64, Arc<CachedTerminalPaintRow>>,
-    row_order: VecDeque<u64>,
+    // Move hits to the MRU end in O(1), even after a long scroll fills the cache.
+    rows: LinkedHashMap<u64, Arc<CachedTerminalPaintRow>>,
     cursor_glyphs: HashMap<u64, Arc<ShapedLine>>,
     cursor_glyph_order: VecDeque<u64>,
     keyword_rules_source: Option<Arc<Vec<ResolvedKeywordHighlightRule>>>,
@@ -217,7 +218,6 @@ pub struct NyaTerminalLayoutCache {
 
 const TERMINAL_LAYOUT_CACHE_ROW_CAP: usize = 4096;
 const TERMINAL_LAYOUT_CACHE_CURSOR_GLYPH_CAP: usize = 256;
-const TERMINAL_LAYOUT_CACHE_ROW_ORDER_MIN_COMPACT: usize = 256;
 const TERMINAL_ELEMENT_PREPAINT_SLOW_MS: u128 = 12;
 const TERMINAL_ELEMENT_PAINT_SLOW_MS: u128 = 12;
 const TERMINAL_ELEMENT_PREFETCH_BUDGET_MS: u128 = 2;
@@ -237,7 +237,6 @@ impl NyaTerminalLayoutCache {
         self.contrast = TerminalContrastCache::default();
         self.image_residents.clear();
         self.rows.clear();
-        self.row_order.clear();
         self.cursor_glyphs.clear();
         self.cursor_glyph_order.clear();
         self.keyword_rules_source = None;
@@ -316,23 +315,20 @@ impl NyaTerminalLayoutCache {
             Vec<CellGlyph>,
         ),
     ) -> (Arc<CachedTerminalPaintRow>, bool, std::time::Duration) {
-        if let Some(cached) = self.rows.get(&key).map(Arc::clone) {
+        if let Some(cached) = self.rows.to_back(&key) {
             self.hits = self.hits.saturating_add(1);
-            self.touch_row(key);
-            return (cached, false, std::time::Duration::ZERO);
+            return (Arc::clone(cached), false, std::time::Duration::ZERO);
         }
         if let Some(reuse_key) = reuse_key.filter(|reuse_key| *reuse_key != key)
             && let Some(cached) = self.rows.remove(&reuse_key)
         {
             self.hits = self.hits.saturating_add(1);
             self.rows.insert(key, Arc::clone(&cached));
-            self.row_order.push_back(key);
-            self.compact_row_order_if_needed();
             return (cached, false, std::time::Duration::ZERO);
         }
         self.misses = self.misses.saturating_add(1);
         if self.rows.len() >= TERMINAL_LAYOUT_CACHE_ROW_CAP {
-            self.evict_oldest_row();
+            self.rows.pop_front();
         }
         let (line, duration, text_run_count, background_ranges, text_decorations, cell_glyphs) =
             build();
@@ -348,7 +344,6 @@ impl NyaTerminalLayoutCache {
             cell_glyphs,
         });
         self.rows.insert(key, Arc::clone(&row));
-        self.row_order.push_back(key);
         (row, true, duration)
     }
 
@@ -357,14 +352,6 @@ impl NyaTerminalLayoutCache {
             || reuse_key
                 .filter(|reuse_key| *reuse_key != key)
                 .is_some_and(|reuse_key| self.rows.contains_key(&reuse_key))
-    }
-
-    /// Marks a row as recently used. `row_order` is an LRU order rather than
-    /// an insertion-only queue so a hot viewport survives scrollback churn.
-    fn touch_row(&mut self, key: u64) {
-        self.row_order.retain(|candidate| *candidate != key);
-        self.row_order.push_back(key);
-        self.compact_row_order_if_needed();
     }
 
     fn cursor_glyph(
@@ -393,37 +380,6 @@ impl NyaTerminalLayoutCache {
         self.cursor_glyphs.insert(key, Arc::clone(&line));
         self.cursor_glyph_order.push_back(key);
         (line, true, duration)
-    }
-
-    fn evict_oldest_row(&mut self) {
-        while self.rows.len() >= TERMINAL_LAYOUT_CACHE_ROW_CAP {
-            let Some(key) = self.row_order.pop_front() else {
-                self.rows.clear();
-                return;
-            };
-            if self.rows.remove(&key).is_some() {
-                return;
-            }
-        }
-    }
-
-    fn compact_row_order_if_needed(&mut self) {
-        let compact_threshold = self
-            .rows
-            .len()
-            .saturating_mul(2)
-            .max(TERMINAL_LAYOUT_CACHE_ROW_ORDER_MIN_COMPACT);
-        if self.row_order.len() <= compact_threshold {
-            return;
-        }
-        let mut seen = HashSet::with_capacity(self.rows.len());
-        let mut compacted = VecDeque::with_capacity(self.rows.len());
-        for key in self.row_order.iter().rev() {
-            if self.rows.contains_key(key) && seen.insert(*key) {
-                compacted.push_front(*key);
-            }
-        }
-        self.row_order = compacted;
     }
 }
 

@@ -313,6 +313,60 @@ fn search_query(pattern: &str) -> TerminalSearchQuery {
 }
 
 #[test]
+fn literal_grid_search_matches_escaped_grid_regex_across_fallback_boundaries() {
+    let mut screen = TerminalScreen::new(12, 4);
+    screen.advance(
+        "aAaAa a+a  k\r\nK aa aa  a+a\r\n12345678901a+a\r\n中aAa Kk\r\na\u{301}a a+a".as_bytes(),
+    );
+    for pattern in ["aa", "a", "a+a", "  ", "k", "a ", "a  k", "no-hit"] {
+        for (case_sensitive, whole_word) in [(true, false), (false, false), (false, true)] {
+            for (direction, limit) in [
+                (TerminalSearchDirection::Forward, 100),
+                (TerminalSearchDirection::Backward, 3),
+            ] {
+                let query = TerminalSearchQuery {
+                    case_sensitive,
+                    whole_word,
+                    direction,
+                    limit,
+                    ..search_query(pattern)
+                };
+                let reference = TerminalSearchQuery {
+                    pattern: regex::escape(pattern),
+                    regex: true,
+                    ..query.clone()
+                };
+                for rows in [0..screen.total_rows(), 0..2, 1..3, 3..screen.total_rows()] {
+                    assert_eq!(
+                        screen.search_grid_in_absolute_range(&query, rows.clone()),
+                        screen.search_grid_in_absolute_range(&reference, rows.clone()),
+                        "{query:?} {rows:?}"
+                    );
+                    for mode in [
+                        TerminalSearchRangeMode::StartsWithin,
+                        TerminalSearchRangeMode::Intersects,
+                    ] {
+                        assert_eq!(
+                            screen.search_grid_occurrences_in_absolute_range(
+                                &query,
+                                rows.clone(),
+                                mode
+                            ),
+                            screen.search_grid_occurrences_in_absolute_range(
+                                &reference,
+                                rows.clone(),
+                                mode
+                            ),
+                            "{query:?} {rows:?} {mode:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn find_preserves_padding_and_whitespace_only_queries() {
     let mut screen = TerminalScreen::new(25, 2);
     screen.advance(b"x needle x  z");
