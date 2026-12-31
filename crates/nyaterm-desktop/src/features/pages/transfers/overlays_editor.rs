@@ -26,7 +26,7 @@ impl NyaTermApp {
         &mut self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(workspace) = self.transfer.window_editor_workspace() else {
+        let Some(active_id) = self.transfer.active_editor_tab().map(|tab| tab.id.clone()) else {
             return div().into_any_element();
         };
         let palette = self.theme_palette();
@@ -37,10 +37,10 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .overflow_x_scrollbar();
-        for document in &workspace.tabs {
+        for document in self.transfer.window_editor_tabs() {
             let id = document.id.clone();
             let close_id = id.clone();
-            let active = id == workspace.active_tab_id;
+            let active = id == active_id;
             let tab_group = SharedString::from(format!("editor-window-tab-group-{id}"));
             let path = document.remote_path.clone();
             tabs = tabs.child(
@@ -93,7 +93,7 @@ impl NyaTermApp {
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
-                    .child(self.workspace_editor_content(&workspace.active_tab_id, cx)),
+                    .child(self.workspace_editor_content(&active_id, cx)),
             )
             .into_any_element()
     }

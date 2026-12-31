@@ -79,24 +79,12 @@ impl TransferFeatureState {
         true
     }
 
-    pub(in crate::features) fn window_editor_workspace(
+    pub(in crate::features) fn window_editor_tabs(
         &self,
-    ) -> Option<TransferEditorWorkspaceState> {
-        let mut workspace = self.editor.workspace.clone()?;
-        workspace
-            .tabs
-            .retain(|tab| tab.display == nyaterm_core::InternalEditorDisplay::Window);
-        if workspace.tabs.is_empty() {
-            return None;
-        }
-        if !workspace
-            .tabs
+    ) -> impl Iterator<Item = &TransferEditorState> {
+        self.editor_documents()
             .iter()
-            .any(|tab| tab.id == workspace.active_tab_id)
-        {
-            workspace.active_tab_id = workspace.tabs[0].id.clone();
-        }
-        Some(workspace)
+            .filter(|tab| tab.display == nyaterm_core::InternalEditorDisplay::Window)
     }
 
     pub(in crate::features) fn begin_editor_document_reload(&mut self, id: &str) {
@@ -128,9 +116,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn has_window_editor_documents(&self) -> bool {
-        self.editor_documents()
-            .iter()
-            .any(|tab| tab.display == nyaterm_core::InternalEditorDisplay::Window)
+        self.window_editor_tabs().next().is_some()
     }
 
     pub(in crate::features) fn remove_editor_document(&mut self, id: &str) {
@@ -194,20 +180,10 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn active_editor_tab(&self) -> Option<&TransferEditorState> {
-        let workspace = self.editor.workspace.as_ref()?;
-        workspace
-            .tabs
-            .iter()
-            .find(|tab| {
-                tab.id == workspace.active_tab_id
-                    && tab.display == nyaterm_core::InternalEditorDisplay::Window
-            })
-            .or_else(|| {
-                workspace
-                    .tabs
-                    .iter()
-                    .find(|tab| tab.display == nyaterm_core::InternalEditorDisplay::Window)
-            })
+        let active = &self.editor.workspace.as_ref()?.active_tab_id;
+        self.window_editor_tabs()
+            .find(|tab| &tab.id == active)
+            .or_else(|| self.window_editor_tabs().next())
     }
 
     #[cfg(test)]
@@ -223,17 +199,8 @@ impl TransferFeatureState {
             .find(|tab| tab.id == id)
     }
 
-    pub(in crate::features) fn editor_tab_snapshot(
-        &self,
-        tab_id: &str,
-    ) -> Option<TransferEditorState> {
-        self.editor
-            .workspace
-            .as_ref()?
-            .tabs
-            .iter()
-            .find(|tab| tab.id == tab_id)
-            .cloned()
+    pub(in crate::features) fn editor_tab(&self, tab_id: &str) -> Option<&TransferEditorState> {
+        self.editor_documents().iter().find(|tab| tab.id == tab_id)
     }
 
     pub(in crate::features) fn open_editor_tab(&mut self, tab: TransferEditorState) -> bool {

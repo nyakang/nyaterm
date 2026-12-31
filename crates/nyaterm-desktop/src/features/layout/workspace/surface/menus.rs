@@ -225,7 +225,7 @@ impl NyaTermApp {
             for (index, key) in sessions.into_iter().enumerate() {
                 match crate::models::WorkspaceTabId::from_layout_key(&key) {
                     crate::models::WorkspaceTabId::Editor(id) => {
-                        if let Some(document) = self.transfer.editor_tab_snapshot(&id) {
+                        if let Some(document) = self.transfer.editor_tab(&id) {
                             let selected = active_id.as_deref() == Some(&key);
                             list = list.child(
                                 div()
@@ -251,7 +251,7 @@ impl NyaTermApp {
                                     .child(if document.dirty {
                                         format!("● {}", document.name)
                                     } else {
-                                        document.name
+                                        document.name.clone()
                                     })
                                     .on_click(cx.listener(move |app, _, window, cx| {
                                         app.activate_workspace_tab(&key, cx);

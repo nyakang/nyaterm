@@ -221,12 +221,12 @@ impl NyaTermApp {
             positions.entry(key.as_str()).or_insert(index);
             match crate::models::WorkspaceTabId::from_layout_key(key) {
                 crate::models::WorkspaceTabId::Editor(id) => {
-                    if let Some(document) = self.transfer.editor_tab_snapshot(&id) {
+                    if let Some(document) = self.transfer.editor_tab(&id) {
                         session_items.push(QuickSwitchItem::Session {
                             active: active_tab.as_deref() == Some(key.as_str()),
                             id: key.clone(),
-                            title: document.name,
-                            subtitle: document.remote_path,
+                            title: document.name.clone(),
+                            subtitle: document.remote_path.clone(),
                             endpoint: None,
                         });
                     }

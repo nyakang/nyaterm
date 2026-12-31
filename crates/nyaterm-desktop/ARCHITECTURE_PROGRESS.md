@@ -52,6 +52,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P3 quick switch indexes | 355327 / 196514 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 | P5 Docker details | 354910 / 196497 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 | P1 diagnostic windows | 354999 / 196615 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 15 | 14 | 83 / 42 / 45 |
+| P4 editor reads | 354946 / 196628 | 1349 | 572 / 479 / 499 / 3719 | 57 / 68 | 15 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -728,3 +729,17 @@ The tests exercise isolation, closure, repeated target requests, draft
 preservation and cache invalidation without starting a network job.
 CI guards all three removed workspace observers. The windows still borrow
 workspace state during rendering. Next work covers editor and dialog updates.
+
+## P4 editor reads
+
+Window title and tab rendering now borrow the window documents directly,
+eliminating two whole workspace copies per draw. The old copies shared
+text but duplicated paths, metadata and other strings even for workspace
+tabs. Tab chrome, quick switch and close checks now borrow individual
+records. The editor still takes an owned initial record at creation.
+
+Save dispatch freezes the text snapshot alongside its revision and encoding.
+The writer materializes text off the UI thread. Tests cover mixed display
+ordering, borrowed identity, hidden documents, conflicting saves and failed
+encoding conversions. CI guards against whole workspace copies and eager
+save conversion. Next work covers document notifications and cleanup.

@@ -80,48 +80,56 @@ impl Render for WorkspaceEditorView {
         let Some(app) = self.app.upgrade() else {
             return div().into_any_element();
         };
-        let Some(document) = app.read(cx).transfer.editor_tab_snapshot(&self.id) else {
+        let Some(document) = app.read(cx).transfer.editor_tab(&self.id) else {
             return div().into_any_element();
         };
-        if self.editor.is_none() {
+        let active = self.focus_requested
+            && match document.display {
+                nyaterm_core::InternalEditorDisplay::Workspace => {
+                    app.read(cx).active_workspace_tab().as_deref()
+                        == Some(
+                            WorkspaceTabId::Editor(self.id.clone())
+                                .layout_key()
+                                .as_str(),
+                        )
+                }
+                nyaterm_core::InternalEditorDisplay::Window => app
+                    .read(cx)
+                    .transfer
+                    .active_editor_tab()
+                    .is_some_and(|doc| doc.id == self.id),
+            };
+        let editor = if let Some(editor) = &self.editor {
+            let content = document.content.clone();
+            let read_only = document.loading || document.saving || document.revision.is_none();
+            editor.update(cx, |editor, cx| {
+                editor.sync_from_tab(content, read_only, cx)
+            });
+            editor.clone()
+        } else {
+            let document = document.clone();
             let editor = cx.new(|cx| RemoteTextEditor::new(app.clone(), &document, window, cx));
             self.editor_observation = Some(cx.observe(&editor, |_, _, cx| cx.notify()));
-            self.editor = Some(editor);
-        }
-        let editor = self
-            .editor
-            .as_ref()
-            .expect("document editor created")
-            .clone();
-        editor.update(cx, |editor, cx| editor.sync_from_tab(&document, cx));
-        let active = match document.display {
-            nyaterm_core::InternalEditorDisplay::Workspace => {
-                app.read(cx).active_workspace_tab().as_deref()
-                    == Some(
-                        WorkspaceTabId::Editor(self.id.clone())
-                            .layout_key()
-                            .as_str(),
-                    )
-            }
-            nyaterm_core::InternalEditorDisplay::Window => app
-                .read(cx)
-                .transfer
-                .active_editor_tab()
-                .is_some_and(|doc| doc.id == self.id),
+            self.editor = Some(editor.clone());
+            editor
         };
-        if self.focus_requested && active {
+        if active {
             self.focus_requested = false;
             self.focus(window, cx);
         }
+        let Some(document) = app.read(cx).transfer.editor_tab(&self.id) else {
+            return div().into_any_element();
+        };
         let palette = app.read(cx).theme_palette();
         let font_size = app
             .read(cx)
             .settings
             .summary()
             .transfer_internal_editor_font_size;
-        let encoding_menu = super::file_encoding::editor_encoding_menu(app.clone(), &document);
+        let encoding_menu = super::file_encoding::editor_encoding_menu(app.clone(), document);
         let font_app = app.clone();
         let (line, column) = editor.read(cx).cursor_position(cx);
+        let save_app = app.clone();
         let save_id = self.id.clone();
         let reload_id = self.id.clone();
         let force_id = self.id.clone();
@@ -205,7 +213,7 @@ impl Render for WorkspaceEditorView {
                                     || !document.encoding.can_save(),
                             )
                             .on_click(move |_, window, cx| {
-                                app.update(cx, |app, cx| {
+                                save_app.update(cx, |app, cx| {
                                     app.save_transfer_editor_tab(&save_id, false, window, cx)
                                 });
                             }),
@@ -395,7 +403,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(document) = self.transfer.editor_tab_snapshot(id) else {
+        let Some(document) = self.transfer.editor_tab(id) else {
             return;
         };
         if document.loading || document.saving {
@@ -420,14 +428,10 @@ impl NyaTermApp {
             );
             return;
         }
+        let session = document.session_id.clone();
+        let path = document.remote_file_path();
         self.transfer.begin_editor_document_reload(id);
-        self.start_sftp_editor_load_job(
-            document.session_id.clone(),
-            document.id.clone(),
-            document.remote_file_path(),
-            window,
-            cx,
-        );
+        self.start_sftp_editor_load_job(session, id.to_owned(), path, window, cx);
     }
 
     pub(in crate::features) fn confirm_editor_force_save(
@@ -840,7 +844,7 @@ mod tests {
             "saved after source closed"
         );
         app.update(cx, |app, cx| {
-            assert!(!app.transfer.editor_tab_snapshot(&id).unwrap().dirty);
+            assert!(!app.transfer.editor_tab(&id).unwrap().dirty);
             assert!(app.ordered_tab_sessions().is_empty());
             app.request_workspace_tabs_close(
                 vec![WorkspaceTabId::Editor(id).layout_key()],
@@ -943,7 +947,7 @@ mod tests {
             draw(cx);
             assert_eq!(std::fs::read(&path).unwrap(), original);
             app.read_with(cx, |app, _| {
-                let doc = app.transfer.editor_tab_snapshot(&id).unwrap();
+                let doc = app.transfer.editor_tab(&id).unwrap();
                 assert!(doc.dirty);
                 assert!(doc.error.is_some());
             });

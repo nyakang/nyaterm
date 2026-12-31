@@ -1064,6 +1064,28 @@ fn editor_tab(session_id: &str, remote_path: &str) -> TransferEditorState {
 }
 
 #[test]
+fn window_tabs_borrow_documents_and_fall_back_in_display_order() {
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut transfer = transfer_state(&cx);
+    let mut workspace = editor_tab("session", "/workspace");
+    workspace.display = nyaterm_core::InternalEditorDisplay::Workspace;
+    let workspace_id = workspace.id.clone();
+    transfer.open_editor_tab(workspace);
+    assert!(transfer.active_editor_tab().is_none());
+    transfer.open_editor_tab(editor_tab("session", "/first"));
+    transfer.open_editor_tab(editor_tab("session", "/second"));
+    assert_eq!(transfer.active_editor_tab().unwrap().remote_path, "/second");
+    transfer.activate_editor_tab(&workspace_id);
+    let mut tabs = transfer.window_editor_tabs();
+    let first = tabs.next().unwrap();
+    assert_eq!(first.remote_path, "/first");
+    assert!(std::ptr::eq(first, transfer.active_editor_tab().unwrap()));
+    assert_eq!(tabs.next().unwrap().remote_path, "/second");
+    assert!(tabs.next().is_none());
+}
+
+#[test]
 fn editor_changes_keep_save_snapshots_independent_and_reject_busy_tabs() {
     let cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -1072,10 +1094,10 @@ fn editor_changes_keep_save_snapshots_independent_and_reject_busy_tabs() {
     tab.content = "original".into();
     let tab_id = tab.id.clone();
     transfer.open_editor_tab(tab);
-    let saved = transfer.editor_tab_snapshot(&tab_id).unwrap();
+    let saved = transfer.editor_tab(&tab_id).unwrap().content.clone();
     assert!(!transfer.sync_editor_content(&tab_id, "original"));
     assert!(!transfer.active_editor_tab().unwrap().dirty);
-    let mut edited = saved.content.clone();
+    let mut edited = saved.clone();
     edited.push('🙂');
     assert!(transfer.sync_editor_content(&tab_id, edited.clone()));
     assert!(
@@ -1086,7 +1108,7 @@ fn editor_changes_keep_save_snapshots_independent_and_reject_busy_tabs() {
             .same_version(&edited)
     );
     assert!(!transfer.sync_editor_content(&tab_id, edited.clone()));
-    assert_eq!(saved.content, "original");
+    assert_eq!(saved, "original");
     assert!(transfer.begin_editor_tab_save(&tab_id));
     assert!(!transfer.sync_editor_content(&tab_id, "during save"));
     assert_eq!(transfer.active_editor_tab().unwrap().content, "original🙂");

@@ -352,6 +352,14 @@ def local_panel_errors(feature_path: str, source: str) -> list[str]:
 
 
 def transfer_state_errors(path: str, source: str) -> list[str]:
+    if path == "transfers/state/editor.rs" and re.search(
+        r"\.editor\s*\.\s*workspace\s*\.\s*clone\s*\(|\bfn\s+editor_tab\w*\s*\([^)]*\)\s*->\s*Option\s*<\s*TransferEditorState\b", source
+    ):
+        return ["file editor: borrow tabs and filter the window without cloning the workspace"]
+    if path == "pages/transfers/editor/lifecycle.rs" and re.search(
+        r"\.\s*content\s*\.\s*(?:to_string|as_str)\s*\(", source
+    ):
+        return ["file editor: pass immutable content to the writer before materializing text"]
     if path in {"pages/transfers/properties_dialog.rs", "pages/transfers/properties.rs", "file_manager/properties.rs"} and re.search(
         r"\.\s*properties_dialog\s*\(\s*\)\s*\.\s*cloned\s*\(", source
     ):

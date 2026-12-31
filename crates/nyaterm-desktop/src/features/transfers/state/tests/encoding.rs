@@ -24,10 +24,10 @@ fn editor_encoding_changes_participate_in_save_all_and_failed_reopen_preserves_e
     assert!(transfer.dirty_editor_tab_ids().is_empty());
     transfer.sync_editor_content(&id, "unsaved\r\n");
     transfer.set_editor_save_format(&id, format);
-    let stale = transfer.editor_tab_snapshot(&id).unwrap().generation;
+    let stale = transfer.editor_tab(&id).unwrap().generation;
     transfer.set_editor_read_encoding(&id, FileReadEncoding::Explicit(FileEncoding::Gbk));
     transfer.begin_editor_document_reload(&id);
-    let current = transfer.editor_tab_snapshot(&id).unwrap().generation;
+    let current = transfer.editor_tab(&id).unwrap().generation;
     assert!(!transfer.complete_encoded_editor_load_tab(
         &id,
         stale,
@@ -42,7 +42,7 @@ fn editor_encoding_changes_participate_in_save_all_and_failed_reopen_preserves_e
         }
     ));
     assert!(transfer.fail_editor_operation_tab(&id, current, "decode failed".into()));
-    let tab = transfer.editor_tab_snapshot(&id).unwrap();
+    let tab = transfer.editor_tab(&id).unwrap();
     assert_eq!(tab.content, "unsaved\r\n");
     assert_eq!(tab.revision, revision);
     assert!(tab.dirty);
@@ -83,7 +83,7 @@ fn unsuccessful_initial_load_cannot_save_and_conversion_failure_keeps_document_o
     transfer.sync_editor_content(&id, "😀");
     assert!(transfer.begin_editor_tab_save(&id));
     transfer.fail_editor_operation_tab(&id, generation, "unrepresentable".into());
-    let tab = transfer.editor_tab_snapshot(&id).unwrap();
+    let tab = transfer.editor_tab(&id).unwrap();
     assert!(tab.dirty);
     assert!(!tab.saving);
     assert!(!tab.close_after_save);
@@ -91,7 +91,7 @@ fn unsuccessful_initial_load_cannot_save_and_conversion_failure_keeps_document_o
     transfer.set_editor_save_format(&id, FileTextFormat::default());
     assert!(transfer.begin_editor_tab_save(&id));
     transfer.complete_editor_save_tab(&id, generation, RemoteTextWriteResult::Saved { revision });
-    let tab = transfer.editor_tab_snapshot(&id).unwrap();
+    let tab = transfer.editor_tab(&id).unwrap();
     assert!(!tab.dirty);
     assert_eq!(
         tab.encoding.read,

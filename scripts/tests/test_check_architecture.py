@@ -91,6 +91,16 @@ class LocalPanelTests(unittest.TestCase):
             self.assertTrue(check(path, call + "job_session_id.as_deref(), path)"))
             self.assertFalse(check(path, call + "context.event_id, job_session_id.as_deref(), path)"))
 
+    def test_editor_tab_reads_and_writes_share_content(self):
+        check = check_architecture.transfer_state_errors
+        state = "transfers/state/editor.rs"
+        self.assertTrue(check(state, "self.editor.workspace.clone()?"))
+        self.assertTrue(check(state, "fn editor_tab_snapshot(id: &str) -> Option<TransferEditorState>"))
+        self.assertFalse(check(state, "fn editor_tab(id: &str) -> Option<&TransferEditorState>"))
+        lifecycle = "pages/transfers/editor/lifecycle.rs"
+        self.assertTrue(check(lifecycle, "snapshot.content.to_string()"))
+        self.assertFalse(check(lifecycle, "let content = tab.content.clone(); move || content.as_str().len()"))
+
     def test_transfer_admission_does_not_clone_historical_job_ids(self):
         check = check_architecture.transfer_state_errors
         path = "transfers/state/admission.rs"

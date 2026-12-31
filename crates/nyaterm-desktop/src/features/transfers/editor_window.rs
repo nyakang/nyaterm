@@ -49,12 +49,9 @@ impl Render for RemoteFileEditorWindow {
         }
 
         let (palette, font, font_size, window_title) = self.app.read_with(cx, |app, _| {
-            let workspace = app
+            let editor = app
                 .transfer
-                .window_editor_workspace()
-                .expect("editor checked above");
-            let editor = workspace
-                .active_tab()
+                .active_editor_tab()
                 .expect("open editor workspace has an active tab");
             let name = if editor.name.trim().is_empty() {
                 &editor.remote_path
@@ -67,7 +64,7 @@ impl Render for RemoteFileEditorWindow {
                 app.settings.summary().ui_font_size.clamp(12, 24) as f32,
                 format!(
                     "{}{}",
-                    if workspace.tabs.iter().any(|tab| tab.dirty) {
+                    if app.transfer.window_editor_tabs().any(|tab| tab.dirty) {
                         "* "
                     } else {
                         ""
