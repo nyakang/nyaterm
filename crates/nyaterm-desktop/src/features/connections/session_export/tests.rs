@@ -52,10 +52,14 @@ fn excel_job_writes_private_typed_workbooks_without_implicit_secrets_or_formulas
     db.save_connection(&fixture()).unwrap();
     let runtime = StoreRuntime::spawn_opened(db).unwrap();
     let store = runtime.blocking_client();
+    let output = root.join("导出 Excel");
+    std::fs::create_dir(&output).unwrap();
+    #[cfg(windows)]
+    crate::platform::windows_acl::grant_inheritable_modify_only(&output);
     let prepare = |name: &str, options| {
         Pending::prepare(
             store.clone(),
-            root.join(name),
+            output.join(name),
             vec!["hidden-id".into()],
             options,
         )
@@ -70,10 +74,12 @@ fn excel_job_writes_private_typed_workbooks_without_implicit_secrets_or_formulas
         }),
         Err(Failure::Stale)
     ));
-    assert!(!root.join("public.xlsx").exists());
+    assert_eq!(std::fs::read_dir(&output).unwrap().count(), 0);
     let collision = public.clone();
     public.write(&store, None, "zh-CN", || true).unwrap();
-    let path = root.join("public.xlsx");
+    let path = output.join("public.xlsx");
+    #[cfg(windows)]
+    crate::platform::windows_acl::assert_current_user_only(&path, false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -133,11 +139,14 @@ fn excel_job_writes_private_typed_workbooks_without_implicit_secrets_or_formulas
             .write(&store, Some("incorrect".into()), "en", || true),
         Err(Failure::Password)
     ));
-    assert!(!root.join("private.xlsx").exists());
+    let private_path = output.join("private.xlsx");
+    assert!(!private_path.exists());
     private
         .write(&store, Some("synthetic-master".into()), "en", || true)
         .unwrap();
-    let text = xml(std::fs::read(root.join("private.xlsx")).unwrap());
+    #[cfg(windows)]
+    crate::platform::windows_acl::assert_current_user_only(&private_path, false);
+    let text = xml(std::fs::read(private_path).unwrap());
     assert!(text.contains("synthetic-secret") && text.contains("Login password"));
     assert!(!text.contains("SSH private key") && !text.contains("synthetic-master"));
     runtime.close_blocking().unwrap();

@@ -124,15 +124,16 @@ impl Pending {
 }
 
 fn private_file(path: &Path) -> io::Result<tempfile::NamedTempFile> {
-    let file = tempfile::NamedTempFile::new_in(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    #[cfg(windows)]
+    let file = crate::platform::windows_acl::private_tempfile_in(dir).map_err(io::Error::other)?;
+    #[cfg(not(windows))]
+    let file = tempfile::NamedTempFile::new_in(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         file.as_file()
             .set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
-    #[cfg(windows)]
-    crate::platform::windows_acl::set_current_user_only(file.path(), false)
-        .map_err(|_| io::ErrorKind::PermissionDenied)?;
     Ok(file)
 }
