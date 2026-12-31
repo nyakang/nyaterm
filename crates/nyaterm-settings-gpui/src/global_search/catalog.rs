@@ -1678,7 +1678,7 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::SyncBackup,
         key: "settings.autoSyncStrategy",
-        description: None,
+        description: Some("settings.syncAutomatic"),
         parent: "__page__",
         anchor: None,
         aliases: "",
@@ -1686,7 +1686,7 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::SyncBackup,
         key: "settings.manualSyncActions",
-        description: None,
+        description: Some("settings.syncNow"),
         parent: "__page__",
         anchor: None,
         aliases: "",
@@ -1694,7 +1694,7 @@ pub const DEFINITIONS: &[Definition] = &[
     Definition {
         tab: SettingsTab::SyncBackup,
         key: "settings.syncConflictSection",
-        description: None,
+        description: Some("settings.syncPreviewTitle"),
         parent: "__page__",
         anchor: None,
         aliases: "",

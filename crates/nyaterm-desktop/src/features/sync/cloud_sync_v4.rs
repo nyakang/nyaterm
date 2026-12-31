@@ -31,6 +31,7 @@ pub(super) struct Preview {
     /// re-based onto a newer local snapshot, because the decisions name
     /// positions in the conflict list the user reviewed.
     resolved: bool,
+    reviewed: bool,
     presentation: PreviewSummary,
     metadata_changed: bool,
 }
@@ -38,6 +39,7 @@ pub(super) struct Preview {
 #[derive(Clone, Default, PartialEq)]
 pub(in crate::features) struct PreviewSummary {
     pub resources: usize,
+    pub local_edits: usize,
     pub migration: bool,
     pub browser_upgrade: bool,
     pub conflicts: Vec<ConflictSummary>,
@@ -69,18 +71,58 @@ pub(in crate::features) struct ConflictSummary {
 }
 
 impl Preview {
+    pub(super) fn presentation(&self) -> &PreviewSummary {
+        &self.presentation
+    }
+
+    fn unchanged(&self) -> bool {
+        !self.migration
+            && !self.metadata_changed
+            && !self.resolved
+            && self.apply.local.pending.is_none()
+            && self.apply.local.scope == self.apply.plan.scope
+            && self.apply.local.effective == self.apply.plan.expected_local.values
+            && self.apply.plan.expected_local.edited.is_empty()
+            && self.apply.plan.effective == self.apply.plan.expected_local.values
+            && self.apply.local.conflicts == self.apply.plan.conflicts
+            && self.apply.local.deferred.is_empty()
+            && self.apply.local.replica.as_ref().is_some_and(|replica| {
+                replica.document == self.apply.plan.replica.document
+                    && replica.values == self.apply.plan.replica.values
+                    && self.apply.local.published_document.as_ref()
+                        == Some(&digest(&replica.document))
+            })
+    }
+
+    pub(super) fn up_to_date(&self) -> bool {
+        self.unchanged()
+            && self.apply.plan.conflicts.is_empty()
+            && self.presentation.deferred.is_empty()
+    }
+
+    #[cfg(test)]
     pub fn summary(&self) -> PreviewSummary {
         self.presentation.clone()
     }
 
-    fn compute_summary(&self) -> PreviewSummary {
+    fn compute_summary(&self, deferred: &[SyncFieldId]) -> PreviewSummary {
         let replica = SyncReplica::load(&self.apply.plan.replica, Uuid::new_v4());
         PreviewSummary {
             resources: self.resource_count,
             migration: self.migration,
             browser_upgrade: self.browser_upgrade,
             deferred: self.presentation.deferred.clone(),
-            categories: Vec::new(),
+            local_edits: super::preview_summary::local_edits(
+                &self.apply.local.effective,
+                &self.apply.plan.expected_local.values,
+            ),
+            categories: super::preview_summary::categories(
+                &Default::default(),
+                &self.apply.plan.expected_local.values,
+                &self.apply.plan.effective,
+                deferred,
+                &self.apply.plan.conflicts,
+            ),
             conflicts: self
                 .apply
                 .plan
@@ -242,7 +284,7 @@ impl Preview {
                 )
             })
             .collect();
-        self.presentation = self.compute_summary();
+        self.presentation = self.compute_summary(&application.deferred);
         Ok(())
     }
 }
@@ -501,7 +543,9 @@ pub(super) fn preview_manual(
     options: &LocalCloudSyncOptions,
     control: &CloudSyncOperationControl,
 ) -> Result<Preview, CloudSyncError> {
-    preview_with_import(store, settings, options, control, true)
+    let mut preview = preview_with_import(store, settings, options, control, true)?;
+    preview.reviewed = true;
+    Ok(preview)
 }
 
 fn preview_with_import(
@@ -534,13 +578,13 @@ fn validate_provider(settings: &CloudSyncSettings) -> Result<(), CloudSyncError>
 /// flows update these timestamps inside the engine; the V4 flows own Apply
 /// themselves, so the settings panel would otherwise show "上次同步: 从未"
 /// forever even after verified publications.
-fn record_check(store: &StoreBlockingClient) {
+pub(super) fn record_check(store: &StoreBlockingClient) {
     touch_state(store, false);
 }
 
 /// A publication reached the remote and was verified: counts as a sync, not
 /// just a check.
-fn record_sync(store: &StoreBlockingClient) {
+pub(super) fn record_sync(store: &StoreBlockingClient) {
     touch_state(store, true);
 }
 
@@ -740,6 +784,7 @@ fn prepare_remote_with_view(
         browser_upgrade,
         resource_count,
         resolved: false,
+        reviewed: false,
         presentation: PreviewSummary::default(),
         metadata_changed: previous_observations != local.observed,
         apply: PreparedApply {
@@ -778,9 +823,9 @@ pub(super) fn apply_and_publish(
     if verification.apply.expected_record != preview.apply.expected_record
         || verification.apply.generation != preview.apply.generation
     {
-        if preview.resolved {
-            // The staged decisions name positions in the conflict list the user
-            // reviewed; that list belongs to the older snapshot.
+        if preview.reviewed || preview.resolved {
+            // Manual consent and staged field decisions both belong to the
+            // reviewed snapshot. Never apply an unseen replacement plan.
             return Err(CloudSyncError::LocalChangedDuringSync);
         }
         // Only the local side moved, and no user decision depends on the old
@@ -789,23 +834,7 @@ pub(super) fn apply_and_publish(
         // for minutes and re-downloaded the whole replica on every attempt.
         preview = verification;
     }
-    let unchanged = !preview.migration
-        && !preview.metadata_changed
-        && !preview.resolved
-        && preview.apply.local.pending.is_none()
-        && preview.apply.local.scope == preview.apply.plan.scope
-        && preview.apply.local.effective == preview.apply.plan.expected_local.values
-        && preview.apply.plan.expected_local.edited.is_empty()
-        && preview.apply.plan.effective == preview.apply.plan.expected_local.values
-        && preview.apply.local.conflicts == preview.apply.plan.conflicts
-        && preview.apply.local.deferred.is_empty()
-        && preview.apply.local.replica.as_ref().is_some_and(|replica| {
-            replica.document == preview.apply.plan.replica.document
-                && replica.values == preview.apply.plan.replica.values
-                && preview.apply.local.published_document.as_ref()
-                    == Some(&digest(&replica.document))
-        });
-    if unchanged {
+    if preview.unchanged() {
         // Both sides have been checked again. No business or causal operation
         // needs committing, so retain the verified encrypted record verbatim.
         control.checkpoint()?;

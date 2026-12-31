@@ -268,7 +268,7 @@ fn webdav_gist_webdav_round_trip_restores_manual_and_automatic_v4_without_old_v3
     save(&store, "post-switch", "changed after returning to WebDAV");
     assert!(matches!(
         automatic(AutoSyncTrigger::Settings, true, false).unwrap(),
-        AutoSyncResult::V4(_)
+        AutoSyncResult::V4(..)
     ));
 }
 
@@ -1883,4 +1883,43 @@ fn two_devices_keep_local_password_bindings_without_repeated_endpoint_writes() {
         }
         previous = Some(documents);
     }
+}
+
+#[test]
+fn preview_state_is_distinct_from_a_verified_sync_and_invalidated_by_edits() {
+    use crate::features::sync::{CloudSyncFeatureState, CloudSyncLiveState};
+    use nyaterm_core::sync_schema::selection::CloudSyncCategory;
+    let dir = TestConfigDir::new("nyaterm-sync-manual-review");
+    let remote = TestConfigDir::new("nyaterm-sync-manual-review-remote");
+    let (store, settings, options) = setup(&dir, &remote);
+    let mut state = CloudSyncFeatureState::new(settings.clone(), Default::default(), vec![]);
+    save(&store, "first", "First");
+    let check = || preview_manual(&store, &settings, &options, &Default::default()).unwrap();
+    let first = check();
+    assert!(!first.up_to_date());
+    let generation = state.start_manual(false);
+    state.set_v4_preview(first);
+    state.finish_check(Default::default(), String::new());
+    assert_eq!(state.display_state(true), CloudSyncLiveState::Preview);
+    assert!(state.history().is_empty());
+    state.toggle_category(CloudSyncCategory::Notes);
+    assert_ne!(state.preview_generation(), generation);
+    assert!(!state.has_preview());
+    let mut report =
+        apply_and_publish(&store, &settings, &options, check(), &Default::default()).unwrap();
+    let reviewed = check();
+    assert!(reviewed.up_to_date());
+    save(&store, "second", "Added after review");
+    assert!(matches!(
+        apply_and_publish(&store, &settings, &options, reviewed, &Default::default()),
+        Err(CloudSyncError::LocalChangedDuringSync)
+    ));
+    state.finish_report(Default::default(), &report);
+    assert_eq!(state.display_state(true), CloudSyncLiveState::Success);
+    report.conflicts = 1;
+    state.finish_report(Default::default(), &report);
+    assert_eq!(state.display_state(true), CloudSyncLiveState::Attention);
+    report.verified = false;
+    state.finish_report(Default::default(), &report);
+    assert_eq!(state.display_state(true), CloudSyncLiveState::Unpublished);
 }

@@ -8,6 +8,7 @@ mod cloud_sync_v4;
 mod coordinator;
 pub(crate) mod io_runtime;
 pub(crate) mod operation;
+mod preview_summary;
 mod state;
 pub(in crate::features) use cloud_sync_v4::PreviewSummary as V4PreviewSummary;
 #[cfg(test)]
@@ -18,7 +19,10 @@ pub(in crate::features) use cloud_sync_provider::{
     cleanup_provider_snapshots, pull_provider_snapshot, push_provider_snapshot,
     recover_provider_snapshot, test_provider_connection,
 };
-pub(in crate::features) use state::{CloudSyncFeatureState, CloudSyncLiveState, SyncHistoryFilter};
+pub(crate) use state::CloudSyncLiveState;
+pub(in crate::features) use state::{
+    CloudSyncFeatureState, SyncHistoryFilter, cloud_sync_validation_key,
+};
 
 /// The sync protocol that can actually run for the configured provider.
 ///
@@ -36,7 +40,7 @@ pub(in crate::features) fn uses_selected_sync(settings: &nyaterm_core::CloudSync
     settings.selection != Default::default()
 }
 
-pub(in crate::features) fn uses_causal_sync(settings: &nyaterm_core::CloudSyncSettings) -> bool {
+pub(crate) fn uses_causal_sync(settings: &nyaterm_core::CloudSyncSettings) -> bool {
     uses_selected_sync(settings) || effective_protocol_version(settings) == 4
 }
 

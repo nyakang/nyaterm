@@ -16,6 +16,7 @@ type RemoteSignature = Vec<(String, String)>;
 pub(super) struct Preview {
     pub plan: MacroSyncPlan,
     pub signature: RemoteSignature,
+    pub remote_current: bool,
 }
 
 fn files(
@@ -119,7 +120,12 @@ pub(super) fn preview(
         |remote, _| read(&control.remote(remote), settings, options, &local),
     )?;
     let plan = MacroSyncPlan::prepare(local, catalog, &remotes).map_err(|_| invalid())?;
-    Ok(Preview { plan, signature })
+    let remote_current = remotes.contains(&plan.replica);
+    Ok(Preview {
+        plan,
+        signature,
+        remote_current,
+    })
 }
 
 pub(super) fn verify(

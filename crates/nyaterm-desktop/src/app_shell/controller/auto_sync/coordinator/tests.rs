@@ -198,18 +198,21 @@ fn a_v4_publication_records_history_once_and_a_noop_pass_does_not() {
     let mut sync = AutoSyncCoordinator::new(0);
     sync.started_at = Some(Instant::now());
     let report = |verified, published| {
-        Ok(AutoSyncResult::V4(SyncReport {
-            conflicts: 0,
-            deferred: Vec::new(),
-            kept: Vec::new(),
-            verified,
-            published,
-            publication_error: if verified {
-                None
-            } else {
-                Some("transport".into())
+        Ok(AutoSyncResult::V4(
+            SyncReport {
+                conflicts: 0,
+                deferred: Vec::new(),
+                kept: Vec::new(),
+                verified,
+                published,
+                publication_error: if verified {
+                    None
+                } else {
+                    Some("transport".into())
+                },
             },
-        }))
+            Default::default(),
+        ))
     };
     let entry = sync
         .history_entry(AutoSyncTrigger::Retry, &report(true, true))
@@ -258,7 +261,7 @@ fn verified_deferred_fields_are_attention_not_success_and_repeated_notices_are_d
         published: true,
         publication_error: None,
     };
-    let result = Ok(AutoSyncResult::V4(report));
+    let result = Ok(AutoSyncResult::V4(report, Default::default()));
     assert_eq!(
         sync.history_entry(AutoSyncTrigger::Periodic, &result)
             .unwrap()

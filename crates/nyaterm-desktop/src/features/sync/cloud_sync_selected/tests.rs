@@ -635,3 +635,35 @@ fn protocol4_macro_selected_sync_round_trip_is_not_blocked_as_legacy_writing() {
         "Original"
     );
 }
+
+#[test]
+fn manual_check_requires_an_acknowledged_publication_even_without_local_apply_changes() {
+    let remote = TestConfigDir::new("nyaterm-selected-check-remote");
+    let dir = TestConfigDir::new("nyaterm-selected-check");
+    let (store, settings, options) = setup(&dir, &remote);
+    let check = || preview(&store, &settings, &options, &Default::default()).unwrap();
+    assert!(!check().up_to_date());
+    sync(&store, &settings, &options);
+    assert!(check().up_to_date());
+    store.request_fn(StoreDomain::CloudSync, |store| {
+        let connection: SavedConnection = serde_json::from_value(json!({"id":"test","name":"Server","type":"ssh","host":"example.test","port":22,"username":"root"}))?;
+        store.save_connection(&connection)
+    }).unwrap();
+    let changed = check();
+    assert!(changed.apply.plan.effective == changed.apply.plan.expected_local.values);
+    assert!(!changed.up_to_date());
+    sync(&store, &settings, &options);
+    assert!(check().up_to_date());
+    store
+        .request_fn(StoreDomain::CloudSync, |store| {
+            store.save_password(serde_json::from_value(
+                json!({"id":"account", "name":"Shared account", "password":"fixture-secret"}),
+            )?)
+        })
+        .unwrap();
+    sync(&store, &settings, &options);
+    assert!(check().up_to_date());
+    let extensions = remote.path().join("space/sync/extensions");
+    std::fs::rename(&extensions, remote.path().join("offline")).unwrap();
+    assert!(!check().up_to_date());
+}

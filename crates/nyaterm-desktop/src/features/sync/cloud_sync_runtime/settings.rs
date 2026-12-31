@@ -111,6 +111,16 @@ impl NyaTermApp {
         cx.notify();
     }
 
+    pub(in crate::features) fn toggle_cloud_sync_automatic(&mut self, cx: &mut Context<Self>) {
+        if self.cloud_sync_form_enabled()
+            && self.cloud_sync.settings().enabled
+            && super::super::uses_causal_sync(self.cloud_sync.settings())
+        {
+            self.cloud_sync.toggle_auto_sync();
+            self.request_settings_panel_refresh(cx);
+        }
+    }
+
     pub(in crate::features) fn toggle_cloud_sync_auto_push(&mut self, cx: &mut Context<Self>) {
         if !self.cloud_sync_form_enabled() || !self.cloud_sync.settings().enabled {
             return;
@@ -140,6 +150,8 @@ impl NyaTermApp {
         if !self.cloud_sync_form_enabled()
             || !self.cloud_sync.settings().enabled
             || !self.cloud_sync.settings().auto_push_on_change
+            || (super::super::uses_causal_sync(self.cloud_sync.settings())
+                && !self.cloud_sync.settings().auto_pull_remote_changes)
         {
             return;
         }

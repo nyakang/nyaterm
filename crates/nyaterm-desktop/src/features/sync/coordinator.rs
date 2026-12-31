@@ -18,10 +18,17 @@ impl From<cloud_sync_v4::Preview> for Preview {
 }
 
 impl Preview {
-    pub fn summary(&self) -> cloud_sync_v4::PreviewSummary {
+    pub(super) fn up_to_date(&self) -> bool {
         match self {
-            Self::Fixed(preview) => preview.summary(),
-            Self::Selected(preview) => preview.summary(),
+            Self::Fixed(preview) => preview.up_to_date(),
+            Self::Selected(preview) => preview.up_to_date(),
+        }
+    }
+
+    pub fn summary(&self) -> &cloud_sync_v4::PreviewSummary {
+        match self {
+            Self::Fixed(preview) => preview.presentation(),
+            Self::Selected(preview) => preview.presentation(),
         }
     }
     pub fn resolve_batch(

@@ -1629,34 +1629,52 @@ impl NyaTermApp {
             }
             NavItem::SyncBackupHistory => {
                 let palette = self.theme_palette();
+                let causal = crate::features::sync::uses_causal_sync(self.cloud_sync.settings());
                 let enabled = self.cloud_sync.settings().enabled && !self.cloud_sync.job_running();
                 Some(
                     div()
                         .flex()
                         .items_center()
                         .gap_1()
-                        .child(header_svg_icon_button(
-                            self.effective_ui_metrics(),
-                            palette,
-                            "sync-history-push-now",
-                            "icons/fe/upload.svg",
-                            t!("settings.syncPushNow"),
-                            enabled,
-                            cx.listener(|this, _, window, cx| {
-                                this.prompt_provider_cloud_sync_push(window, cx);
-                            }),
-                        ))
-                        .child(header_svg_icon_button(
-                            self.effective_ui_metrics(),
-                            palette,
-                            "sync-history-pull-now",
-                            "icons/fe/download.svg",
-                            t!("settings.syncPullNow"),
-                            enabled,
-                            cx.listener(|this, _, window, cx| {
-                                this.prompt_provider_cloud_sync_pull(window, cx);
-                            }),
-                        ))
+                        .when(causal, |row| {
+                            row.child(header_svg_icon_button(
+                                self.effective_ui_metrics(),
+                                palette,
+                                "sync-history-sync-now",
+                                "icons/fe/sync.svg",
+                                if self.cloud_sync.has_preview() {
+                                    t!("settings.syncReview")
+                                } else {
+                                    t!("settings.syncNow")
+                                },
+                                enabled,
+                                cx.listener(|this, _, _, cx| this.open_manual_sync(cx)),
+                            ))
+                        })
+                        .when(!causal, |row| {
+                            row.child(header_svg_icon_button(
+                                self.effective_ui_metrics(),
+                                palette,
+                                "sync-history-push-now",
+                                "icons/fe/upload.svg",
+                                t!("settings.syncPushNow"),
+                                enabled,
+                                cx.listener(|this, _, window, cx| {
+                                    this.prompt_provider_cloud_sync_push(window, cx);
+                                }),
+                            ))
+                            .child(header_svg_icon_button(
+                                self.effective_ui_metrics(),
+                                palette,
+                                "sync-history-pull-now",
+                                "icons/fe/download.svg",
+                                t!("settings.syncPullNow"),
+                                enabled,
+                                cx.listener(|this, _, window, cx| {
+                                    this.prompt_provider_cloud_sync_pull(window, cx);
+                                }),
+                            ))
+                        })
                         .child(header_svg_icon_button(
                             self.effective_ui_metrics(),
                             palette,
@@ -1666,8 +1684,6 @@ impl NyaTermApp {
                             true,
                             cx.listener(|this, _, _, cx| {
                                 this.queue_cloud_sync_history_refresh(None, cx);
-                                this.shell
-                                    .set_status("refreshing cloud sync history".to_string());
                                 cx.notify();
                             }),
                         ))

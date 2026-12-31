@@ -53,6 +53,8 @@ pub(in crate::features) struct SettingsPanel {
     pub(in crate::features::pages::settings) cloud_sync_conflict_signature: u64,
     /// Whether the per-field conflict rows are expanded below the group cards.
     /// Off by default: the grouped cards are the primary surface.
+    pub(in crate::features::pages::settings) sync_advanced_open: bool,
+    pub(in crate::features::pages::settings) sync_preview_generation: u64,
     pub(in crate::features::pages::settings) cloud_sync_conflict_rows_visible: bool,
     app: WeakEntity<NyaTermApp>,
     snapshot: Option<SettingsSnapshot>,
@@ -165,6 +167,8 @@ impl SettingsPanel {
             cloud_sync_conflict_selection: BTreeSet::new(),
             cloud_sync_conflict_choices: BTreeMap::new(),
             cloud_sync_conflict_signature: 0,
+            sync_advanced_open: false,
+            sync_preview_generation: 0,
             cloud_sync_conflict_rows_visible: false,
             app,
             focus: cx.focus_handle(),

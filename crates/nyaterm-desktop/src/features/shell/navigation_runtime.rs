@@ -18,6 +18,19 @@ impl NyaTermApp {
         target: Option<SettingsTab>,
         cx: &mut Context<Self>,
     ) {
+        self.open_settings_target(target, false, cx);
+    }
+
+    pub(in crate::features) fn open_manual_sync(&mut self, cx: &mut Context<Self>) {
+        self.open_settings_target(Some(SettingsTab::SyncBackup), true, cx);
+    }
+
+    fn open_settings_target(
+        &mut self,
+        target: Option<SettingsTab>,
+        sync_now: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.hide_secret_inputs(cx);
         if let Some(controller) = self
             .desktop_controller
@@ -26,7 +39,11 @@ impl NyaTermApp {
         {
             let workspace_id = self.workspace_id;
             let handled = controller.update(cx, |controller, cx| {
-                controller.activate_or_claim_settings(workspace_id, target, cx)
+                if sync_now {
+                    controller.activate_settings_target(workspace_id, target, true, cx)
+                } else {
+                    controller.activate_or_claim_settings(workspace_id, target, cx)
+                }
             });
             if handled {
                 self.shell
@@ -37,6 +54,9 @@ impl NyaTermApp {
         }
         self.begin_settings_draft(cx);
         self.reveal_settings_editor(target, cx);
+        if sync_now {
+            self.reveal_manual_sync(cx);
+        }
     }
 
     /// Reveal an existing editor without claiming ownership or recreating a closed draft.

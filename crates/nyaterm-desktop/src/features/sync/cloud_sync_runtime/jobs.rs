@@ -94,7 +94,7 @@ impl NyaTermApp {
                 match result {
                     Ok(checked) => {
                         let status = t!("settings.syncTestSuccess").to_string();
-                        this.cloud_sync.complete_job(checked, status.clone());
+                        this.cloud_sync.finish_check(checked, status.clone());
                         this.shell.set_status(status);
                     }
                     Err(error) => {
@@ -119,7 +119,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if super::super::uses_causal_sync(self.cloud_sync.settings()) {
-            self.run_cloud_sync_v3_preview(cx);
+            self.open_manual_sync(cx);
             return;
         }
         if self.block_cloud_sync_for_settings_draft(cx) {
@@ -273,7 +273,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if super::super::uses_causal_sync(self.cloud_sync.settings()) {
-            self.run_cloud_sync_v3_preview(cx);
+            self.open_manual_sync(cx);
             return;
         }
         if self.block_cloud_sync_for_settings_draft(cx) {
@@ -446,7 +446,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if super::super::uses_causal_sync(self.cloud_sync.settings()) {
-            self.run_cloud_sync_v3_preview(cx);
+            self.open_manual_sync(cx);
             return;
         }
         if self.block_cloud_sync_for_settings_draft(cx) {
@@ -603,7 +603,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if super::super::uses_causal_sync(self.cloud_sync.settings()) {
-            self.run_cloud_sync_v3_preview(cx);
+            self.open_manual_sync(cx);
             return;
         }
         if self.block_cloud_sync_for_settings_draft(cx) {
@@ -1071,7 +1071,7 @@ impl NyaTermApp {
                         let count = candidates.len();
                         this.cloud_sync
                             .set_compatibility_repair_candidates(candidates);
-                        this.cloud_sync.complete_job(
+                        this.cloud_sync.finish_check(
                             state,
                             if count == 1 {
                                 t!("settings.syncRepairOneCandidate").to_string()
@@ -1105,6 +1105,7 @@ impl NyaTermApp {
         let settings = self.cloud_sync.settings().clone();
         let runtime = self.runtime.clone();
         let local_store = self.store_blocking_client();
+        self.cloud_sync.invalidate_preview();
         self.cloud_sync
             .set_status(t!("settings.syncRepairApplying"));
         let control = CloudSyncOperationControl::default();
@@ -1160,7 +1161,7 @@ impl NyaTermApp {
                     Ok(state) => {
                         this.cloud_sync.clear_compatibility_repair_candidates();
                         this.cloud_sync
-                            .complete_job(state, t!("settings.syncRepairCompleted").to_string());
+                            .finish_check(state, t!("settings.syncRepairCompleted").to_string());
                     }
                     Err(error) => this.cloud_sync.fail_job_with_status(
                         t!("settings.syncRepairFailed", detail = error).to_string(),

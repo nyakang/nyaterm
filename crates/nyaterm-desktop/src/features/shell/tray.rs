@@ -1,7 +1,7 @@
 pub(crate) mod model;
 
 use crate::features::NyaTermApp;
-use crate::features::sync::CloudSyncLiveState;
+use crate::features::sync::uses_causal_sync;
 use crate::models::NavItem;
 use gpui::{Context, Window};
 
@@ -228,34 +228,15 @@ fn build_tray(
 
 impl NyaTermApp {
     fn tray_sync_state(&self) -> TraySyncState {
-        if self.cloud_sync.job_running() {
-            TraySyncState::Running
-        } else if self.cloud_sync.conflict().is_some() {
-            TraySyncState::Conflict
-        } else {
-            match self.cloud_sync.live_state() {
-                CloudSyncLiveState::Running => TraySyncState::Running,
-                CloudSyncLiveState::Success => TraySyncState::Success,
-                CloudSyncLiveState::Failed => TraySyncState::Failed,
-                CloudSyncLiveState::Idle => match self
-                    .cloud_sync
-                    .history()
-                    .first()
-                    .map(|entry| entry.status.as_str())
-                {
-                    Some("success") => TraySyncState::Success,
-                    Some("failed") => TraySyncState::Failed,
-                    Some("conflict") => TraySyncState::Conflict,
-                    _ => TraySyncState::Idle,
-                },
-            }
-        }
+        self.cloud_sync
+            .display_state(self.cloud_sync_form_enabled())
     }
 
     pub(crate) fn tray_change_key(&self) -> impl PartialEq + use<> {
         (
             self.session.tray_revision(),
             self.tray_sync_state(),
+            uses_causal_sync(self.cloud_sync.settings()),
             self.tray_screen_locked(),
             self.cloud_sync.settings().enabled,
             self.settings.summary().minimize_to_tray,
@@ -277,6 +258,7 @@ impl NyaTermApp {
                 .collect(),
             sync_state: self.tray_sync_state(),
             sync_enabled: self.cloud_sync.settings().enabled,
+            causal: uses_causal_sync(self.cloud_sync.settings()),
             minimize_to_tray: self.settings.summary().minimize_to_tray,
             lock_available: self.settings.summary().enable_startup_lock
                 || self.settings.summary().enable_idle_lock,
@@ -322,6 +304,7 @@ impl NyaTermApp {
                 }
             }
             TrayAction::NewConnection => self.open_connection_editor(None, None, false, window, cx),
+            TrayAction::SyncNow => self.open_manual_sync(cx),
             TrayAction::SyncPush => self.prompt_provider_cloud_sync_push(window, cx),
             TrayAction::SyncPull => self.prompt_provider_cloud_sync_pull(window, cx),
             TrayAction::ActiveSessions => {
@@ -742,6 +725,7 @@ mod tests {
                 kind: SessionKind::Rdp,
             }],
             TraySyncState::Running,
+            false,
             true,
             true,
             false,

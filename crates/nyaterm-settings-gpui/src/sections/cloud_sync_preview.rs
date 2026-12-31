@@ -41,6 +41,7 @@ pub struct SyncConflictView {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncPreviewView {
+    pub local_edits: usize,
     pub resources: usize,
     pub categories: Vec<SyncCategoryPreviewView>,
     pub browser_upgrade: bool,
@@ -57,6 +58,7 @@ pub struct ConflictGroup {
 
 pub enum CloudSyncPreviewAction {
     RunPreview,
+    Cancel,
     SelectAll(bool, usize),
     ClearSelection,
     KeepLocal,
@@ -198,20 +200,34 @@ pub fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement
     let list_max_height = px((props.pane_height - 320.).clamp(240., 760.));
 
     let mut content = div().flex().flex_col().gap_3();
-    if props.actions_enabled {
-        let on_preview = props.on_action.clone();
-        content = content.child(settings_button(
-            "sync-v3-preview",
-            t!("settings.syncV3Preview"),
-            move |_, window, cx| on_preview(CloudSyncPreviewAction::RunPreview, window, cx),
-        ));
-    }
     content = content.child(div().text_sm().child(t!(
         "settings.syncV3PreviewCounts",
         resources = props.summary.resources,
         conflicts = conflicts.len()
     )));
-    for category in &props.summary.categories {
+    if props.summary.local_edits > 0 {
+        content = content.child(div().text_sm().child(t!(
+            "settings.syncLocalEdits",
+            count = props.summary.local_edits
+        )));
+    }
+    let mut changes = props
+        .summary
+        .categories
+        .iter()
+        .filter(|category| {
+            category.added
+                + category.modified
+                + category.deleted
+                + category.deferred
+                + category.conflicts
+                > 0
+        })
+        .peekable();
+    if changes.peek().is_some() {
+        content = content.child(div().text_sm().child(t!("settings.syncLocalChanges")));
+    }
+    for category in changes {
         content = content.child(div().text_sm().child(t!(
             "settings.syncCategoryPreview",
             category = category.label,
@@ -285,14 +301,40 @@ pub fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement
         }
     }
 
-    if props.actions_enabled {
-        let on_apply = props.on_action;
-        content = content.child(settings_button(
-            "sync-v3-apply",
-            t!("settings.syncV3Apply"),
-            move |_, window, cx| on_apply(CloudSyncPreviewAction::ApplyPreview, window, cx),
-        ));
-    }
+    let on_apply = props.on_action.clone();
+    let on_preview = props.on_action.clone();
+    let on_cancel = props.on_action;
+    let apply_label = if conflicts.is_empty() {
+        t!("settings.syncV3Apply")
+    } else {
+        t!("settings.syncDeferAndApply", count = conflicts.len())
+    };
+    content = content.child(
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .child(
+                settings_button("sync-v3-apply", apply_label, move |_, window, cx| {
+                    on_apply(CloudSyncPreviewAction::ApplyPreview, window, cx)
+                })
+                .variant(nyaterm_ui::NyaButtonVariant::Primary)
+                .disabled(!props.actions_enabled || !props.choices.is_empty()),
+            )
+            .child(
+                settings_button(
+                    "sync-v3-preview",
+                    t!("settings.syncRecheck"),
+                    move |_, window, cx| on_preview(CloudSyncPreviewAction::RunPreview, window, cx),
+                )
+                .disabled(!props.actions_enabled),
+            )
+            .child(settings_button(
+                "sync-v3-cancel",
+                t!("common.cancel"),
+                move |_, window, cx| on_cancel(CloudSyncPreviewAction::Cancel, window, cx),
+            )),
+    );
     content.into_any_element()
 }
 

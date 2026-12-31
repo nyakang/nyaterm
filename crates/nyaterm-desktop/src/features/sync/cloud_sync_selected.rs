@@ -23,10 +23,67 @@ pub(super) struct Preview {
     browser_upgrade: bool,
     signature: Vec<(String, String)>,
     legacy_inputs: Vec<String>,
+    remote_current: bool,
     presentation: PreviewSummary,
 }
 
 impl Preview {
+    pub(super) fn presentation(&self) -> &PreviewSummary {
+        &self.presentation
+    }
+
+    /// A local diff cannot tell whether edits have already reached every channel.
+    pub(super) fn up_to_date(&self) -> bool {
+        let plan = &self.apply.plan;
+        let local = &self.apply.local;
+        if self.migration
+            || !self.remote_current
+            || !self.presentation.conflicts.is_empty()
+            || !self.presentation.deferred.is_empty()
+            || !local.deferred.is_empty()
+            || !local.pending.is_empty()
+            || plan.effective != plan.expected_local.values
+            || !plan.expected_local.edited.is_empty()
+        {
+            return false;
+        }
+        // A merge can copy already published operations between categories.
+        // Compare the exact outgoing channel documents, as publish() does.
+        let mut next = local.published.clone();
+        for (key, category) in &plan.categories {
+            next.0.entry(key.clone()).or_default().replica = Some(category.replica.clone());
+        }
+        for extensions in [false, true] {
+            if CloudSyncCategory::ALL
+                .into_iter()
+                .any(|c| c.default_enabled() != extensions && plan.selection.enabled(c))
+            {
+                let Ok(expected) = next.publication(extensions) else {
+                    return false;
+                };
+                if !local
+                    .published
+                    .publication(extensions)
+                    .is_ok_and(|previous| expected == previous)
+                {
+                    return false;
+                }
+            }
+        }
+        self.macros.as_ref().is_none_or(|preview| {
+            let plan = &preview.plan;
+            let state = &plan.expected_state;
+            state.pending.is_none()
+                && plan.conflicts.is_empty()
+                && state.replica.as_ref() == Some(&plan.replica)
+                && state.effective == plan.effective
+                && (plan.replica.values.is_empty()
+                    || (state.published.as_deref() == Some(&digest(&plan.replica.document))
+                        && preview.remote_current))
+        })
+    }
+
+    #[cfg(test)]
     pub fn summary(&self) -> PreviewSummary {
         self.presentation.clone()
     }
@@ -60,106 +117,25 @@ impl Preview {
             ..Default::default()
         };
         summary.deferred = application.deferred.iter().map(field_label).collect();
-        for category in CloudSyncCategory::ALL {
-            if !self.apply.plan.selection.enabled(category) {
-                continue;
-            }
-            let resources = self
+        let plan = &self.apply.plan;
+        summary.categories = super::preview_summary::categories(
+            &plan.selection,
+            &plan.expected_local.values,
+            &plan.effective,
+            &application.deferred,
+            &plan.conflicts,
+        );
+        for (key, branch) in &plan.categories {
+            let empty = Default::default();
+            let before = self
                 .apply
-                .plan
-                .effective
-                .keys()
-                .filter_map(|key| SyncFieldId::from_key(key))
-                .filter(|field| {
-                    field.field == "$present"
-                        && CloudSyncCategory::for_kind(&field.resource.kind) == Some(category)
-                })
-                .count();
-            let changed = self
-                .apply
-                .plan
-                .effective
-                .keys()
-                .chain(self.apply.plan.expected_local.values.keys())
-                .filter(|key| {
-                    self.apply.plan.effective.get(*key)
-                        != self.apply.plan.expected_local.values.get(*key)
-                })
-                .filter_map(|key| SyncFieldId::from_key(key))
-                .filter(|field| CloudSyncCategory::for_kind(&field.resource.kind) == Some(category))
-                .map(|field| field.resource)
-                .collect::<BTreeSet<_>>();
-            summary
-                .categories
-                .push(super::cloud_sync_v4::CategorySummary {
-                    category,
-                    resources,
-                    added: changed
-                        .iter()
-                        .filter(|resource| {
-                            !self
-                                .apply
-                                .plan
-                                .expected_local
-                                .values
-                                .keys()
-                                .filter_map(|key| SyncFieldId::from_key(key))
-                                .any(|field| &field.resource == *resource)
-                        })
-                        .count(),
-                    deleted: changed
-                        .iter()
-                        .filter(|resource| {
-                            !self
-                                .apply
-                                .plan
-                                .effective
-                                .keys()
-                                .filter_map(|key| SyncFieldId::from_key(key))
-                                .any(|field| &field.resource == *resource)
-                        })
-                        .count(),
-                    modified: changed
-                        .iter()
-                        .filter(|resource| {
-                            self.apply
-                                .plan
-                                .expected_local
-                                .values
-                                .keys()
-                                .filter_map(|key| SyncFieldId::from_key(key))
-                                .any(|field| &field.resource == *resource)
-                                && self
-                                    .apply
-                                    .plan
-                                    .effective
-                                    .keys()
-                                    .filter_map(|key| SyncFieldId::from_key(key))
-                                    .any(|field| &field.resource == *resource)
-                        })
-                        .count(),
-                    deferred: application
-                        .deferred
-                        .iter()
-                        .filter(|field| {
-                            CloudSyncCategory::for_kind(&field.resource.kind) == Some(category)
-                        })
-                        .map(|field| &field.resource)
-                        .collect::<BTreeSet<_>>()
-                        .len(),
-                    conflicts: self
-                        .apply
-                        .plan
-                        .conflicts
-                        .iter()
-                        .filter(|conflict| {
-                            CloudSyncCategory::for_kind(&conflict.field.resource.kind)
-                                == Some(category)
-                        })
-                        .map(|conflict| &conflict.field.resource)
-                        .collect::<BTreeSet<_>>()
-                        .len(),
-                });
+                .local
+                .state
+                .0
+                .get(key)
+                .map_or(&empty, |base| &base.effective);
+            summary.local_edits +=
+                super::preview_summary::local_edits(before, &branch.expected_local.values);
         }
         for (index, conflict) in self.apply.plan.conflicts.iter().enumerate() {
             let category =
@@ -234,6 +210,10 @@ impl Preview {
                 .filter(|field| field.field == "$present")
                 .count();
             summary.resources += resources;
+            summary.local_edits += super::preview_summary::local_edits(
+                &macros.plan.expected_state.effective,
+                &current.values,
+            );
             if let Some(category) = summary
                 .categories
                 .iter_mut()
@@ -496,6 +476,14 @@ pub(super) fn preview(
             }
         }
     }
+    // read() can import newly discovered legacy heads. Only a previously
+    // acknowledged head can prove the compatibility channel is current.
+    let known_heads = view
+        .record
+        .legacy_inputs
+        .keys()
+        .cloned()
+        .collect::<BTreeSet<_>>();
     let sources = super::cloud_sync_provider::with_remote(
         store,
         settings,
@@ -537,7 +525,23 @@ pub(super) fn preview(
     } else {
         None
     };
+    let has_basic = CloudSyncCategory::ALL
+        .into_iter()
+        .any(|c| c.default_enabled() && settings.selection.enabled(c));
+    let compatibility_current = !has_basic
+        || matches!(sources.legacy_inputs.as_slice(), [head]
+        if known_heads.contains(head) && view.record.published.publication(false).ok().as_ref() == view.record.legacy_inputs.get(head));
+    // A cached receipt alone does not prove that a non-empty extension
+    // channel is still visible on the remote. Empty channels need no object.
+    let extensions_current = CloudSyncCategory::ALL
+        .into_iter()
+        .filter(|category| !category.default_enabled())
+        .filter_map(|category| plan.categories.get(category.key()))
+        .all(|branch| {
+            branch.replica.values.is_empty() || sources.extensions.contains(&branch.replica)
+        });
     let mut preview = Preview {
+        remote_current: compatibility_current && extensions_current,
         macros: macro_preview,
         migration: !view.record.migration_complete || browser_upgrade,
         browser_upgrade,

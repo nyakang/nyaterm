@@ -4,6 +4,7 @@ use time::{OffsetDateTime, UtcOffset};
 
 pub(in crate::features) fn cloud_sync_history_trigger(trigger: &str) -> String {
     t!(match trigger {
+        "manual_sync" => "settings.syncNow",
         "manual_push" | "manual_provider_push" => "settings.syncHistory.push",
         "manual_pull" | "manual_provider_pull" => "settings.syncHistory.pull",
         "manual_force_push" | "manual_provider_force_push" => "settings.syncHistory.forcePush",
