@@ -130,6 +130,7 @@ impl AiFeatureState {
                 references: Default::default(),
                 attachments: Default::default(),
                 prompt_draft: String::new(),
+                handoff_target: None,
                 target_session_ids: Vec::new(),
                 mention_open: false,
                 mention_query: String::new(),

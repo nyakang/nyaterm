@@ -241,6 +241,17 @@ impl NyaTermApp {
         } else {
             t!("ai.composerAsk")
         };
+        let prompt_placeholder = if enabled {
+            format!(
+                "{} · {}",
+                prompt_placeholder,
+                nyaterm_ai_gpui::components::send_shortcut(
+                    self.ai.settings_config().send_with_modifier
+                )
+            )
+        } else {
+            prompt_placeholder.to_string()
+        };
         let prompt_draft = self.ai.chat_prompt_draft().to_string();
         self.ensure_text_input(
             "ai.chat.prompt",
@@ -256,6 +267,13 @@ impl NyaTermApp {
         // be drafted; sending stays blocked until the run settles.
         prompt_input.update(cx, |input, cx| {
             input.set_disabled(!enabled, cx);
+            input.set_secondary_submit_only(
+                self.ai.settings_config().send_with_modifier
+                    && !note_open
+                    && !skill_open
+                    && !self.ai.chat_mention_is_open(),
+                cx,
+            );
             input.set_auto_grow(3, 6, cx);
             input.set_placeholder(prompt_placeholder, cx);
         });
@@ -364,6 +382,7 @@ impl NyaTermApp {
             attachments: self.ai.attachment_drafts().to_vec().into(),
             attachments_ready: self.ai.attachments_ready(),
             prompt_draft,
+            send_with_modifier: self.ai.settings_config().send_with_modifier,
             prompt_input,
             composer_min_height: self.ai.composer_min_height(),
             composer_resizing: self.ai.composer_is_resizing(),
@@ -460,6 +479,10 @@ impl NyaTermApp {
                 .collect::<Vec<_>>()
                 .into(),
             current_ai_session_id: self.ai.chat_session_id().to_string(),
+            owner_instance: self
+                .session
+                .active_id()
+                .and_then(|id| self.session.input_instance(id)),
             owner_terminal_id: self.session.active_id().map(str::to_string),
             last_agent_kind: self.ai.last_agent_kind(),
             owner_connection_id: self

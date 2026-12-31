@@ -312,6 +312,7 @@ pub struct NyaInputState {
     applied_masked: bool,
     multi_line: bool,
     submit_on_enter: bool,
+    secondary_submit_only: bool,
     code: bool,
     language: Option<SharedString>,
     rows: Option<usize>,
@@ -355,6 +356,7 @@ impl NyaInputState {
             applied_masked: false,
             multi_line: false,
             submit_on_enter: false,
+            secondary_submit_only: false,
             code: false,
             language: None,
             rows: None,
@@ -441,6 +443,18 @@ impl NyaInputState {
             state.update(cx, |state, cx| state.set_auto_grow(rows.0, rows.1, cx));
         }
         cx.notify();
+    }
+
+    /// Keep a mounted composer and its selection when changing the send shortcut.
+    pub fn set_secondary_submit_only(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.secondary_submit_only == enabled {
+            return;
+        }
+        self.secondary_submit_only = enabled;
+        self.submit_on_enter = !enabled;
+        if let Some(ComponentState::Textarea(state)) = &self.state {
+            state.update(cx, |state, cx| state.set_submit_on_enter(!enabled, cx));
+        }
     }
 
     /// Send plain Enter through the multi-line input; Shift+Enter inserts a newline.
@@ -862,10 +876,10 @@ fn forward_input_event(
             }
             cx.emit(NyaInputEvent::Changed(value));
         }
-        // Multi-line boxes also emit PressEnter for `Shift+Enter`, where the
-        // component itself inserted the newline; only an unmodified Enter
-        // means submit.
-        InputEvent::PressEnter { shift, .. } if !shift => {
+        // Textareas emit PressEnter even when they already inserted a newline.
+        InputEvent::PressEnter { shift, secondary }
+            if !shift && (!state.secondary_submit_only || *secondary) =>
+        {
             cx.emit(NyaInputEvent::Submitted(value));
         }
         InputEvent::PressEnter { .. } => {}
@@ -3329,6 +3343,26 @@ mod tests {
         assert_eq!(submitted.get(), 1);
         assert_eq!(submissions.get(), 1);
         assert_eq!(field.read_with(cx, |field, cx| field.value(cx)), "\nhello");
+
+        field.update(cx, |field, cx| field.set_secondary_submit_only(true, cx));
+        cx.simulate_keystrokes("enter shift-enter");
+        cx.run_until_parked();
+        assert_eq!(submissions.get(), 1);
+        assert_eq!(
+            field.read_with(cx, |field, cx| field.value(cx)),
+            "\n\n\nhello"
+        );
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-enter"
+        } else {
+            "ctrl-enter"
+        });
+        cx.run_until_parked();
+        assert_eq!(submissions.get(), 2);
+        field.update(cx, |field, cx| field.set_secondary_submit_only(false, cx));
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(submissions.get(), 3);
     }
 
     #[test]

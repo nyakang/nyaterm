@@ -309,6 +309,7 @@ impl Default for AiSettings {
             max_ai_file_size_bytes: default_max_ai_file_size_bytes(),
             agent_custom_instructions: String::new(),
             agent_auto_match_skills: false,
+            send_with_modifier: false,
             max_agent_steps: Some(10),
             agent_step_timeout_ms: Some(30_000),
             terminal_output_lines: default_terminal_output_lines(),
@@ -866,6 +867,22 @@ mod tests {
         );
         assert_eq!(settings.agent_smart_auto_execute_max_risk, RiskLevel::Low);
         assert!(!settings.agent_background_execution_enabled);
+    }
+
+    #[test]
+    fn old_settings_keep_enter_and_new_shortcuts_and_limits_round_trip() {
+        let mut settings: AiSettings =
+            serde_json::from_value(serde_json::json!({"schema_version":3})).unwrap();
+        assert!(!settings.send_with_modifier);
+        assert_eq!(settings.max_agent_steps.unwrap_or(10), 10);
+        settings.send_with_modifier = true;
+        for steps in [0, 1, 10, 50, 100, u16::MAX] {
+            settings.max_agent_steps = Some(steps);
+            let restored: AiSettings =
+                serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+            assert_eq!(restored.max_agent_steps, Some(steps));
+            assert!(restored.send_with_modifier);
+        }
     }
 
     #[test]

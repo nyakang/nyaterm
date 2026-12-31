@@ -244,7 +244,7 @@ mod tests {
         .unwrap();
         request.options.agent_context = Some(AgentRequestContext {
             run_id: "fixture-run".into(),
-            remaining_steps: 2,
+            remaining_steps: Some(2),
             turns: vec![
                 (
                     call,
@@ -351,7 +351,7 @@ mod tests {
             .agent_context
             .as_mut()
             .unwrap()
-            .remaining_steps = 0;
+            .remaining_steps = Some(0);
         let at_limit =
             crate::ai::build_openai_compatible_chat_request_body(&model, &request, &settings, &[]);
         assert_eq!(at_limit["tools"][0]["function"]["name"], "final_answer");

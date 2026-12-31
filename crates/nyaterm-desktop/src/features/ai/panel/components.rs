@@ -5,12 +5,14 @@ pub(super) use nyaterm_ai_gpui::components::{
 };
 use nyaterm_ui::ThemePalette;
 pub(super) fn ai_send_button(
+    modifier: bool,
     _palette: ThemePalette,
     running: bool,
     disabled: bool,
     cx: &mut Context<AiPanel>,
 ) -> impl IntoElement {
     nyaterm_ai_gpui::components::ai_send_button(
+        modifier,
         _palette,
         running,
         disabled,

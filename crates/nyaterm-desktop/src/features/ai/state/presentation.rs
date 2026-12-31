@@ -30,7 +30,7 @@ impl AiFeatureState {
             })
     }
 
-    pub(in crate::features) fn associate_agent_command(&mut self, step_index: u16, card_id: &str) {
+    pub(in crate::features) fn associate_agent_command(&mut self, step_index: u64, card_id: &str) {
         let source = self
             .chat
             .messages
@@ -134,7 +134,7 @@ impl AiFeatureState {
 
     pub(in crate::features) fn upsert_agent_step(
         &mut self,
-        step_index: u16,
+        step_index: u64,
         status: AiAgentStepStatus,
         kind: AiAgentStepKind,
         title: impl Into<String>,
@@ -203,7 +203,7 @@ impl AiFeatureState {
 
     pub(in crate::features) fn record_agent_observation(
         &mut self,
-        step_index: u16,
+        step_index: u64,
         observation: &CommandObservation,
         summary: String,
     ) {

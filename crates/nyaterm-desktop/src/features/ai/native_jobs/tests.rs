@@ -30,7 +30,7 @@ fn request() -> AiChatRequest {
     request.options.agent_context = Some(AgentRequestContext {
         run_id: "run".into(),
         turns: Vec::new(),
-        remaining_steps: 4,
+        remaining_steps: Some(4),
     });
     request
 }

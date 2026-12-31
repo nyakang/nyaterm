@@ -59,7 +59,7 @@ pub(super) struct TerminalJob {
 
 struct BackgroundJobPresentation {
     max_lines: u16,
-    step_index: u16,
+    step_index: u64,
 }
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -148,7 +148,7 @@ impl TerminalJob {
         )
     }
 
-    pub(super) fn enable_background_presentation(&mut self, max_lines: u16, step_index: u16) {
+    pub(super) fn enable_background_presentation(&mut self, max_lines: u16, step_index: u64) {
         self.presentation = (max_lines > 0).then_some(BackgroundJobPresentation {
             max_lines,
             step_index,

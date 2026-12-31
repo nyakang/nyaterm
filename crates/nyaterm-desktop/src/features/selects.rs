@@ -655,6 +655,10 @@ impl NyaTermApp {
                 self.ai.set_proxy_selection(id, value);
                 cx.notify();
             }
+            "ai-send-shortcut" => {
+                self.ai.set_send_with_modifier(value == "modifier");
+                self.persist_ai_settings_now(cx);
+            }
             "ai-smart-risk" => {
                 let risk = match value {
                     "low" => Some(RiskLevel::Low),

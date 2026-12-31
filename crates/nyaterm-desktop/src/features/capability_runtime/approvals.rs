@@ -372,6 +372,36 @@ mod tests {
     }
 
     #[gpui::test]
+    fn handoff_requires_single_approval_even_when_auto_is_enabled(cx: &mut gpui::TestAppContext) {
+        use crate::features::test_support::app_with_visible_local_session;
+        use crate::test_support::{TestAppCleanup, TestConfigDir};
+        use nyaterm_core::ai::harness::AgentToolRegistry;
+        use nyaterm_core::{AgentCommandExecutionMode, AiMode};
+        let _cleanup = TestAppCleanup::new(cx);
+        let directory = TestConfigDir::new("nyaterm-handoff-approval");
+        let app = app_with_visible_local_session(cx, directory.path(), "s");
+        cx.update_entity(&app, |app, cx| {
+            let mut settings = app.ai.settings_config_cloned();
+            settings.agent_command_execution_mode = AgentCommandExecutionMode::Auto;
+            app.ai.replace_settings_config(settings, true);
+            let instance = app.session.input_instance("s").expect("session instance");
+            app.ai.prepare_handoff(("s".into(), instance));
+            app.ai.begin_chat_request("inspect".into(),AiMode::Agent,None);
+            app.ai.begin_native_run(serde_json::from_value(json!({
+                "action":"generate_command","mode":"agent","userInput":"inspect",
+                "targets":[{"terminalSessionId":"s","label":"fixture","sessionType":"local"}]
+            })).unwrap());
+            let call = AgentToolRegistry::parse(&[], r#"{"action":"terminal_execute","arguments":{"sessionId":"s","command":"echo fixture"}}"#).unwrap();
+            app.dispatch_native_agent_call(call, cx);
+            let views = app.mcp.capabilities.native_approval_requests(&app.ai.native_run_view().unwrap().run_id,app.ai.chat_session_id());
+            assert_eq!(views.len(),1);
+            assert!(!views[0].approval.allow_session);
+            assert!(app.ai.chat_command_cards().is_empty());
+            app.cancel_ai_chat(cx);
+        });
+    }
+
+    #[gpui::test]
     fn native_command_approval_becomes_one_execution_card_and_ignores_repeat_clicks(
         cx: &mut gpui::TestAppContext,
     ) {

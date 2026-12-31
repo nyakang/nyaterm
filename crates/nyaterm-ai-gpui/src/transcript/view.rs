@@ -54,7 +54,7 @@ impl<'a> TranscriptView<'a> {
         )
     }
 
-    pub fn step_is_active(&self, step_index: u16) -> bool {
+    pub fn step_is_active(&self, step_index: u64) -> bool {
         self.running
             && self.agent_steps.last().is_some_and(|last| {
                 last.step.step_index == step_index
@@ -154,7 +154,7 @@ impl<'a> TranscriptView<'a> {
         (0..indices.len()).map(move |position| &steps[indices[position]])
     }
 
-    pub fn step_in_message(&self, step_index: u16) -> bool {
+    pub fn step_in_message(&self, step_index: u64) -> bool {
         let step = if self.index.matches(self) {
             self.index
                 .step_position(step_index)

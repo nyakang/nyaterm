@@ -165,6 +165,80 @@ impl NyaTermApp {
         cx.notify();
     }
 
+    /// Read live session evidence only. Clearing a recovery barrier is a separate user action.
+    pub(in crate::features) fn check_ai_terminal(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> (nyaterm_ui::notification::NyaNotificationKind, String) {
+        use nyaterm_core::models::connection::AiExecutionProfile;
+        use nyaterm_ui::notification::NyaNotificationKind::{Success, Warning};
+        if self.session.session_info(id).is_none() || self.session.is_disconnected(id) {
+            return (Warning, t!("terminal.sessionDisconnected").to_string());
+        }
+        self.reconcile_shell_editing(id, cx);
+        let runs = &self.mcp.capabilities.terminal_executions;
+        if runs.recovery_required(id) {
+            return (Warning, t!("ai.checkPrompt").to_string());
+        }
+        if runs.busy(id) || self.script_owns_terminal(id) || self.terminal.has_unsubmitted_input(id)
+        {
+            return (Warning, t!("ai.terminalBusy").to_string());
+        }
+        if self.session.active_id() != Some(id)
+            || self.active_terminal_input_blocked()
+            || self.active_terminal_uses_alternate_screen()
+            || self.is_credential_prompt_input_mode()
+            || !self
+                .terminal
+                .editing
+                .sessions
+                .get(id)
+                .is_some_and(|state| state.allows_editing())
+            || self.ai_execution_profile_for_session(id) == AiExecutionProfile::Disabled
+        {
+            return (Warning, t!("ai.checkPrompt").to_string());
+        }
+        (Success, t!("ai.checkPassed").to_string())
+    }
+
+    /// Use the same instance and edit-version checks as history fill. Never append Enter.
+    pub(in crate::features) fn fill_ai_code(
+        &mut self,
+        id: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let text = text.trim_end_matches(['\n', '\r']);
+        if text.trim().is_empty() || self.terminal.has_unsubmitted_input(id) {
+            return false;
+        }
+        let context = self.history_paste_context(id, cx);
+        let Ok(snapshot) = self.validate_history_paste_input(&context, cx) else {
+            return false;
+        };
+        if self.terminal.has_unsubmitted_input(id) {
+            return false;
+        }
+        self.dismiss_command_suggestions(cx);
+        if text.chars().any(char::is_control) {
+            // Never feed escape sequences or control keys to a terminal from model output.
+            let safe = text
+                .chars()
+                .filter(|c| !c.is_control() || matches!(c, '\r' | '\n' | '\t'))
+                .collect();
+            self.open_multi_line_paste_review(safe, window, cx);
+            self.terminal.paste.history = Some(context);
+            return true;
+        }
+        if !self.send_reviewed_terminal_command(id, snapshot, text, false, cx) {
+            return false;
+        }
+        self.focus_active_workspace_surface(window, cx);
+        true
+    }
+
     pub(in crate::features) fn preview_history_command(
         &mut self,
         session_id: &str,

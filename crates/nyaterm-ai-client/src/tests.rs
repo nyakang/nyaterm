@@ -546,7 +546,7 @@ fn continuation(
     req.options.agent_context = Some(AgentRequestContext {
         run_id: "run".into(),
         turns: vec![nyaterm_core::ai::harness::AgentTurnRecord { batch, results }],
-        remaining_steps: 4,
+        remaining_steps: Some(4),
     });
     req
 }
@@ -1100,7 +1100,7 @@ async fn attachments_and_multiple_tools_survive_continuation_on_all_five_protoco
         req.options.agent_context = Some(AgentRequestContext {
             run_id: "run".into(),
             turns: vec![],
-            remaining_steps: 4,
+            remaining_steps: Some(4),
         });
         let session = AiProviderSession::new(config, &req).unwrap();
         let completion = complete_chat(&session, &req, &history, &CancellationToken::new())

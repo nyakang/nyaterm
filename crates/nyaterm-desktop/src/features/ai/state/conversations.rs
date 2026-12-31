@@ -209,6 +209,7 @@ impl AiFeatureState {
         self.archive_current_session();
         self.chat.codex_choices.clear();
         self.chat.prompt_draft.clear();
+        self.chat.handoff_target = None;
         self.chat.references = Default::default();
         self.chat.attachments = Default::default();
         self.chat.target_session_ids.clear();

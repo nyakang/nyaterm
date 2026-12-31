@@ -118,6 +118,7 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub prompt_draft: String,
     pub attachments: Arc<[super::state::attachments::DraftAttachment]>,
     pub attachments_ready: bool,
+    pub send_with_modifier: bool,
     pub prompt_input: Entity<nyaterm_ui::NyaInputState>,
     /// Manual height floor dragged in from the composer's top edge; `0` is the
     /// content-driven default.
@@ -151,6 +152,7 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub history_sessions: Arc<[AiSession]>,
     pub history_running_ids: Arc<[String]>,
     pub current_ai_session_id: String,
+    pub owner_instance: Option<u64>,
     pub owner_terminal_id: Option<String>,
     pub owner_connection_id: Option<String>,
     pub last_agent_kind: AiAgentKind,

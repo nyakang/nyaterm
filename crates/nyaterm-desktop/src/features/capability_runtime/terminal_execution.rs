@@ -81,7 +81,7 @@ pub(in crate::features) struct TerminalExecutionRequest {
 
 struct TerminalExecutionTask {
     request: TerminalExecutionRequest,
-    step_index: u16,
+    step_index: u64,
     started: Instant,
     capture: Option<AgentOutputCaptureProcessor>,
     raw_capture: Option<RawCliCapture>,
@@ -121,7 +121,7 @@ struct TerminalRecoveryGuard {
 #[derive(Default)]
 pub(in crate::features) struct TerminalExecutionState {
     tasks: HashMap<String, TerminalExecutionTask>,
-    next_steps: HashMap<String, u16>,
+    next_steps: HashMap<String, u64>,
     inserted_requests: HashSet<String>,
     // Consume the prompt following an END marker, even after its reply was sent.
     draining: HashMap<String, (AgentOutputCaptureProcessor, Instant, bool)>,

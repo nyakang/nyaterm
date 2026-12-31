@@ -472,6 +472,26 @@ mod tests {
     }
 
     #[test]
+    fn pause_in_a_batch_pairs_skipped_results_before_replanning() {
+        use crate::ai::harness::ResumeAction;
+        let mut run = queued(
+            vec![
+                call("a", "get_environment", json!({})),
+                call("b", "get_environment", json!({})),
+            ],
+            1,
+        );
+        complete(&mut run, json!({}), false);
+        assert!(run.checkpoint());
+        assert!(run.next_call().is_none());
+        assert!(run.resume(ResumeAction::Continue));
+        assert!(!run.has_queued_call());
+        let context = run.request_context();
+        assert_eq!(context.turns[0].results[1].value["code"], "not_executed");
+        assert_eq!(context.remaining_steps, Some(1));
+    }
+
+    #[test]
     fn quotas_and_invalid_final_position_cannot_execute_operations_or_hide_results() {
         let mut run = queued(
             vec![

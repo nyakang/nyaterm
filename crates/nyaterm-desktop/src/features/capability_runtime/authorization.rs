@@ -296,18 +296,49 @@ impl NyaTermApp {
                 }
             }
         };
+        // A handoff grants no session-wide permission, even under an auto profile.
+        let handoff = match &request.caller {
+            CapabilityCaller::Native { run_id, .. } => self.ai.native_handoff(run_id),
+            _ => None,
+        };
+        if let Some((id, instance)) = handoff
+            && self.session.input_instance(id) != Some(*instance)
+        {
+            self.reject_capability(
+                request,
+                "target_disconnected",
+                "The handoff target changed.",
+                cx,
+            );
+            return None;
+        }
+        let force_confirmation = matches!(&request.caller, CapabilityCaller::Native {run_id,..} if self.ai.native_requires_confirmation(run_id))
+            && matches!(
+                definition.access,
+                nyaterm_mcp_protocol::CapabilityAccess::Write
+                    | nyaterm_mcp_protocol::CapabilityAccess::DestructiveWrite
+            );
+        let policy = if force_confirmation && matches!(policy, PolicyDecision::Allow) {
+            PolicyDecision::RequireApproval
+        } else {
+            policy
+        };
         let repeated_stop = request.tool == tool::TERMINAL_STOP
             && request
                 .arguments
                 .get("jobId")
                 .and_then(Value::as_str)
                 .is_some_and(|id| self.mcp.capabilities.terminal_executions.stop_requested(id));
-        let policy = if repeated_stop && matches!(policy, PolicyDecision::RequireApproval) {
+        let policy = if repeated_stop
+            && !force_confirmation
+            && matches!(policy, PolicyDecision::RequireApproval)
+        {
             PolicyDecision::Allow
         } else {
             policy
         };
-        let single_approval = requires_single_approval(definition.access, assessment.as_ref());
+        let single_approval =
+            force_confirmation || requires_single_approval(definition.access, assessment.as_ref());
         // Session grants are per tool, not per argument. One approval must not
         // authorize a later high-risk command or a forced write in Smart mode.
         let confirm_each = agent_mode.is_some()

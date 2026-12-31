@@ -11,23 +11,48 @@ impl NyaTermApp {
         index: usize,
         cx: &mut Context<Self>,
     ) {
-        self.apply_ai_command_card(index, true, cx);
+        if let Some(card) = self.ai.command_card(index) {
+            self.apply_ai_command_card_value(card, cx);
+        }
     }
 
-    pub(in crate::features) fn insert_ai_command_card_by_id(
+    pub(in crate::features) fn approve_ai_command_card(
         &mut self,
-        card_id: String,
+        chat: &str,
+        run: Option<&str>,
+        message: Option<&str>,
+        card: &AiCommandCard,
+        allow: bool,
         cx: &mut Context<Self>,
     ) {
-        self.apply_ai_command_card_by_id(card_id, false, cx);
-    }
-
-    pub(in crate::features) fn run_ai_command_card_by_id(
-        &mut self,
-        card_id: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.apply_ai_command_card_by_id(card_id, true, cx);
+        if self.security.screen_locked()
+            || self.ai.chat_session_id() != chat
+            || message.is_none_or(|id| {
+                !self
+                    .ai
+                    .chat_messages()
+                    .last()
+                    .is_some_and(|latest| latest.id == id && latest.command_cards.contains(card))
+            })
+            || self
+                .ai
+                .native_run_view()
+                .as_ref()
+                .map(|r| r.run_id.as_str())
+                != run
+            || !self
+                .ai
+                .chat_command_cards()
+                .iter()
+                .any(|current| current == card)
+        {
+            return;
+        }
+        if allow {
+            self.apply_ai_command_card_value(card.clone(), cx)
+        } else {
+            self.reject_ai_agent_command_card_by_id(card.id.clone(), cx)
+        }
     }
 
     pub(in crate::features) fn find_ai_command_card(&self, card_id: &str) -> Option<AiCommandCard> {
@@ -82,48 +107,12 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn apply_ai_command_card(
-        &mut self,
-        index: usize,
-        execute: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(card) = self.ai.command_card(index) else {
-            self.ai
-                .set_panel_status("AI command card is no longer available");
-            self.defer_ai_panel_snapshot_flush(cx);
+    fn apply_ai_command_card_value(&mut self, card: AiCommandCard, cx: &mut Context<Self>) {
+        if self.security.screen_locked() {
             return;
-        };
-        self.apply_ai_command_card_value(card, execute, cx);
-    }
-
-    pub(in crate::features) fn apply_ai_command_card_by_id(
-        &mut self,
-        card_id: String,
-        execute: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(card) = self.find_ai_command_card(&card_id) else {
-            self.ai
-                .set_panel_status("AI command card is no longer available");
-            self.defer_ai_panel_snapshot_flush(cx);
-            return;
-        };
-        self.apply_ai_command_card_value(card, execute, cx);
-    }
-
-    pub(in crate::features) fn apply_ai_command_card_value(
-        &mut self,
-        card: AiCommandCard,
-        execute: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if self
-            .ai
-            .native_pending_call()
-            .is_some_and(|call| call.id == card.id)
-        {
-            if execute {
+        }
+        if let Some(call) = self.ai.native_pending_call() {
+            if call.id == card.id {
                 self.respond_to_mcp_approval(
                     &format!(
                         "{}:{}",
@@ -134,6 +123,9 @@ impl NyaTermApp {
                     cx,
                 );
             }
+            return;
+        }
+        if !is_agent_command_card(&card) || self.ai.native_owner().is_some() {
             return;
         }
         let available_targets = self.ai_effective_target_session_ids();
@@ -171,53 +163,34 @@ impl NyaTermApp {
                 return;
             }
         };
-        let mut command = card.command.trim().to_string();
+        let command = card.command.trim();
         if command.is_empty() {
             self.ai.set_panel_status("AI command card has no command");
             self.defer_ai_panel_snapshot_flush(cx);
             return;
         }
-        let should_continue_agent = execute && is_agent_command_card(&card);
-        if should_continue_agent && !self.ai.current_agent_command_card(&card.id) {
+        if !self.ai.current_agent_command_card(&card.id) {
             self.ai
                 .set_panel_status("AI Agent command is no longer awaiting approval");
             self.defer_ai_panel_snapshot_flush(cx);
             return;
         }
-        if should_continue_agent && self.ai.chat_is_pending() {
+        if self.ai.chat_is_pending() {
             self.ai
                 .set_panel_status("AI Agent is continuing from the previous command");
             self.defer_ai_panel_snapshot_flush(cx);
             return;
         }
-        if should_continue_agent && self.ai.agent_target_busy(&target_session_id) {
+        if self.ai.agent_target_busy(&target_session_id) {
             self.ai
                 .set_panel_status("Another AI Agent command is running in this terminal");
             self.defer_ai_panel_snapshot_flush(cx);
             return;
         }
-        if should_continue_agent {
-            match self.begin_ai_agent_execution(&card, &target_session_id, cx) {
-                Ok(inserted) => self.record_ai_command_card_audit(&card, true, inserted, cx),
-                Err(error) => self.ai.set_panel_status(error),
-            }
-            self.defer_ai_panel_snapshot_flush(cx);
-            return;
+        match self.begin_ai_agent_execution(&card, &target_session_id, cx) {
+            Ok(inserted) => self.record_ai_command_card_audit(&card, inserted, cx),
+            Err(error) => self.ai.set_panel_status(error),
         }
-        if execute && !command.ends_with('\r') && !command.ends_with('\n') {
-            command.push('\r');
-        }
-        let input_bytes = command.clone().into_bytes();
-
-        self.record_ai_command_card_audit(&card, execute, true, cx);
-
-        self.send_terminal_input_to_session(target_session_id, input_bytes, cx);
-        let status = if execute {
-            format!("Ran AI command card '{}'", card.title)
-        } else {
-            format!("Inserted AI command card '{}'", card.title)
-        };
-        self.ai.set_panel_status(status);
         self.defer_ai_panel_snapshot_flush(cx);
     }
 
