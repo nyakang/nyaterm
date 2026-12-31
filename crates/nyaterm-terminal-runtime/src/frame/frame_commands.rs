@@ -79,8 +79,14 @@ pub(super) enum TerminalFrameCommand {
         session_id: String,
         text: String,
     },
+    Playback {
+        session_id: String,
+        text: String,
+        resize: Option<(u16, u16)>,
+        paint: bool,
+        applied: oneshot::Sender<()>,
+    },
     SyntheticOutput {
-        continuation: bool,
         session_id: String,
         text: String,
     },
@@ -669,6 +675,7 @@ pub(super) fn terminal_frame_command_output_bytes(command: &TerminalFrameCommand
         TerminalFrameCommand::MoshFrame { frame, .. } => frame.byte_len(),
         TerminalFrameCommand::Output { data, .. } => data.len(),
         TerminalFrameCommand::DecodedOutput { text, .. }
+        | TerminalFrameCommand::Playback { text, .. }
         | TerminalFrameCommand::SyntheticOutput { text, .. }
         | TerminalFrameCommand::LocalBlock { text, .. }
         | TerminalFrameCommand::SystemRecording { text, .. } => text.len(),

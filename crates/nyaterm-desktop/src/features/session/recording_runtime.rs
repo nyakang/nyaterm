@@ -3,7 +3,7 @@ use crate::models::SessionLaunchConfig;
 use gpui::Context;
 use nyaterm_core::{
     AppSettingsSummary, ExistingFileBehavior as CoreExistingFileBehavior, Group,
-    RecordingMode as CoreRecordingMode, RecordingRotationPolicy as CoreRecordingRotationPolicy,
+    RecordingRotationPolicy as CoreRecordingRotationPolicy,
 };
 use nyaterm_i18n::t;
 use nyaterm_recording::recording::{
@@ -83,7 +83,9 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        let Some((context, mut profile)) = self.recording_profile_for_session(session_id) else {
+        let Some((context, mut profile)) =
+            self.recording_profile_for_session(session_id, requested_mode)
+        else {
             self.recording.finish_action(session_id);
             self.shell.set_status(format!(
                 "{} {}",
@@ -93,18 +95,14 @@ impl NyaTermApp {
             cx.notify();
             return;
         };
-        if let Some(mode) = requested_mode {
-            profile.mode = mode;
-            if mode == RecordingMode::Asciicast {
-                let template = profile.path_template.trim();
-                let stem = template
-                    .strip_suffix(".cast.zst")
-                    .or_else(|| template.strip_suffix(".cast"))
-                    .or_else(|| template.strip_suffix(".log"))
-                    .unwrap_or(template);
-                profile.path_template =
-                    format!("{stem}.cast{}", if compressed { ".zst" } else { "" });
-            }
+        if requested_mode == Some(RecordingMode::Asciicast) {
+            let template = profile.path_template.trim();
+            let stem = template
+                .strip_suffix(".cast.zst")
+                .or_else(|| template.strip_suffix(".cast"))
+                .or_else(|| template.strip_suffix(".log"))
+                .unwrap_or(template);
+            profile.path_template = format!("{stem}.cast{}", if compressed { ".zst" } else { "" });
         }
         self.shell.set_status(t!("recording.starting").to_string());
         let writer = self.recording.writer();
@@ -152,9 +150,16 @@ impl NyaTermApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) {
+        self.finish_recording(session_id, false, cx);
+    }
+
+    pub(in crate::features) fn finish_recording(
+        &mut self,
+        session_id: &str,
+        play: bool,
+        cx: &mut Context<Self>,
+    ) {
         if !self.recording.begin_action(session_id, "record") {
-            self.shell.set_status(t!("recording.busy").to_string());
-            cx.notify();
             return;
         }
         self.shell.set_status(t!("recording.stopping").to_string());
@@ -174,18 +179,32 @@ impl NyaTermApp {
             let result = await_blocking_job(task).await.and_then(|result| result);
             let _ = this.update(cx, |this, cx| {
                 this.recording.finish_action(&result_session_id);
-                this.recording.mark_library_dirty();
+
                 match result {
                     Ok(completion) => {
+                        // The completion and status mailbox are delivered independently.
+                        let current_id = this.recording.current_session_id(&result_session_id);
+                        this.recording.remove_status(&current_id);
                         let path = completion.file_path.display();
-                        let message = match completion.error {
+                        let message = match &completion.error {
                             Some(error) => {
                                 t!("recording.stoppedWithError", path = path, error = error)
                                     .to_string()
                             }
                             None => t!("recording.saved", path = path).to_string(),
                         };
+                        let message = if completion.dropped_bytes > 0 {
+                            format!(
+                                "{message} · {}",
+                                t!("recording.dropped", count = completion.dropped_bytes)
+                            )
+                        } else {
+                            message
+                        };
                         this.shell.set_status(message);
+                        if play && completion.error.is_none() {
+                            this.open_recording_playback(completion.file_path, cx);
+                        }
                     }
                     Err(error) => {
                         this.shell
@@ -290,7 +309,7 @@ impl NyaTermApp {
         if !self.effective_recording_auto_start(session_id) {
             return;
         }
-        let Some((context, profile)) = self.recording_profile_for_session(session_id) else {
+        let Some((context, profile)) = self.recording_profile_for_session(session_id, None) else {
             return;
         };
         // Enqueue before event ownership is handed to the bridge. File I/O stays on the writer.
@@ -323,9 +342,45 @@ impl NyaTermApp {
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn recording_start_label(&self, id: &str) -> String {
+        let summary = self.settings.summary();
+        let overrides = self
+            .session
+            .metadata(id)
+            .and_then(|m| m.source_connection_id.as_deref())
+            .and_then(|id| {
+                self.connection_state
+                    .connections()
+                    .iter()
+                    .find(|c| c.id == id)
+            })
+            .and_then(|c| c.recording.as_ref());
+        let mode = overrides
+            .and_then(|s| s.mode)
+            .unwrap_or(summary.recording_default_mode);
+        let template = overrides
+            .and_then(|s| s.path_template.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&summary.recording_path_template);
+        let mut label = match RecordingMode::from(mode) {
+            RecordingMode::Transcript => t!("recording.startTranscriptLog"),
+            RecordingMode::Raw => t!("recording.startRawLog"),
+            RecordingMode::Asciicast if template.trim().ends_with(".cast.zst") => {
+                t!("recording.startZstd")
+            }
+            RecordingMode::Asciicast => t!("recording.startAsciicast"),
+        }
+        .into_owned();
+        if summary.recording_include_input {
+            label.push_str(&format!(" · {}", t!("recording.inputPresent")));
+        }
+        label
+    }
+
     fn recording_profile_for_session(
         &self,
         session_id: &str,
+        requested_mode: Option<RecordingMode>,
     ) -> Option<(RecordingContext, RecordingProfile)> {
         if crate::models::is_playback_session_id(session_id) {
             return None;
@@ -378,20 +433,28 @@ impl NyaTermApp {
             username,
             cols: dimensions.0,
             rows: dimensions.1,
-            term_type: Some("xterm-256color".into()),
+            term_type: metadata
+                .ssh_config
+                .as_ref()
+                .map(|config| config.term.clone()),
             encoding: metadata.effective_encoding()?.into(),
             started_at: OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc()),
         };
         let connection_recording =
             saved_connection.and_then(|connection| connection.recording.as_ref());
+        let mode = requested_mode.unwrap_or_else(|| {
+            RecordingMode::from(
+                connection_recording
+                    .and_then(|s| s.mode)
+                    .unwrap_or(summary.recording_default_mode),
+            )
+        });
         let profile = RecordingProfile {
-            mode: connection_recording
-                .and_then(|settings| settings.mode)
-                .map(map_recording_mode)
-                .unwrap_or_else(|| map_recording_mode(summary.recording_default_mode)),
+            mode,
             base_path: Self::recording_base_path(
                 &summary.recording_path,
                 self.runtime.config_dir(),
+                mode,
             ),
             path_template: connection_recording
                 .and_then(|settings| settings.path_template.as_ref())
@@ -439,9 +502,18 @@ impl NyaTermApp {
     pub(in crate::features) fn recording_base_path(
         configured: &str,
         config_dir: &std::path::Path,
+        mode: RecordingMode,
     ) -> PathBuf {
         if configured.trim().is_empty() {
-            default_recording_directory().unwrap_or_else(|| config_dir.join("recordings"))
+            default_recording_directory()
+                .map(|p| {
+                    if mode == RecordingMode::Asciicast {
+                        p.join("NyaTerm")
+                    } else {
+                        p
+                    }
+                })
+                .unwrap_or_else(|| config_dir.join("recordings"))
         } else {
             PathBuf::from(configured.trim())
         }
@@ -602,14 +674,6 @@ fn recording_launch_context(
             Some(config.port),
             Some(config.username.clone()),
         ),
-    }
-}
-
-fn map_recording_mode(mode: CoreRecordingMode) -> RecordingMode {
-    match mode {
-        CoreRecordingMode::Raw => RecordingMode::Raw,
-        CoreRecordingMode::Transcript => RecordingMode::Transcript,
-        CoreRecordingMode::Asciicast => RecordingMode::Asciicast,
     }
 }
 

@@ -3546,3 +3546,52 @@ fn selection_search_filters_before_visible_and_chunked_limits() {
         );
     }
 }
+
+#[test]
+fn playback_batches_preserve_vt_state_and_only_snapshot_on_request() {
+    let pipeline = TerminalFramePipeline::default();
+    pipeline.ensure_session("cast", "UTF-8", 100);
+    pipeline.finish_pending_output().unwrap();
+    let mut events = VecDeque::new();
+    pipeline.drain_events_into(&mut events, usize::MAX);
+    events.clear();
+    let submit = |text: &str, resize, paint| {
+        futures::executor::block_on(pipeline.submit_playback_batch(
+            "cast".into(),
+            text.into(),
+            resize,
+            paint,
+        ))
+        .unwrap()
+    };
+    submit("hello\x1b[3", None, false);
+    submit("1m world\x1b[0m\x1b[6n", Some((90, 26)), false);
+    pipeline.drain_events_into(&mut events, usize::MAX);
+    assert!(events.is_empty());
+    futures::executor::block_on(pipeline.submit_playback_batch(
+        "cast".into(),
+        String::new(),
+        None,
+        true,
+    ))
+    .unwrap();
+    pipeline.drain_events_into(&mut events, usize::MAX);
+    assert_eq!(events.len(), 1);
+    let TerminalFrameEvent::Snapshot(snapshot) = &events[0] else {
+        panic!("expected a single paint")
+    };
+    assert_eq!(snapshot.snapshot.cols, 90);
+    let text = futures::executor::block_on(pipeline.request_all_text("cast".into()))
+        .unwrap()
+        .unwrap();
+    assert!(text.contains("hello world"));
+    assert!(
+        futures::executor::block_on(pipeline.submit_playback_batch(
+            "missing".into(),
+            String::new(),
+            None,
+            true
+        ))
+        .is_err()
+    );
+}

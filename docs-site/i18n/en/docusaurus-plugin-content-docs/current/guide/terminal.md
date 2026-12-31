@@ -301,13 +301,33 @@ In **Settings → Search**, you can maintain a custom search engine list, with p
 
 ## Session recording
 
-`Ctrl / Cmd + Shift + R` starts or stops recording the active session, writing terminal output to a log file.
+Press `Ctrl / Cmd + Shift + R` to start or stop recording the active session. The terminal context menu and the Recording panel let you choose a transcript, a raw log, an Asciicast file or a zstd-compressed Asciicast file for this session.
 
-Recordings go to the system download directory by default. **Settings → Transfer** has a separate **Recording path** so archived transcripts stay apart from ordinary downloads.
+Search for “recording” in Settings to configure the default format, automatic recording, path template and rotation. Each saved connection can inherit or override the format and automatic recording independently. Timestamp and I/O label settings apply to text transcripts. Asciicast records event types and timing directly.
 
-The same group has two more recording options:
+### Recording and finding Asciicast files
 
-- **Auto-start recording** — record as soon as a session opens, with no manual trigger
-- **Include timestamps** — write timestamps into the transcript so output can be correlated with wall-clock time
+- Recording starts with new output. To capture a full-screen application, start recording before launching it. The previous screen is omitted.
+- By default, `.cast` and `.cast.zst` files go to the `NyaTerm` folder in Downloads. Switch the library to Downloads to find older recordings. Custom recording paths still apply.
+- With Append selected, Asciicast creates a unique file when the name is taken. Size-based rotation counts uncompressed bytes. The library shows the file size on disk and the time to the last event.
+- Choose **Stop and play** to finish writing before opening a recording. Search the library by filename, title or date. Files are grouped by modification date. For new recordings with consecutive segments starting at the first segment, choose **Play all segments** from the file menu.
 
-Recording options can also be set on an individual saved connection, which binds a policy like "always record production bastion sessions" to the connection itself instead of deciding after each session opens.
+### Playback
+
+Recordings open in read-only tabs. Drag the timeline to seek. The player reconstructs terminal state from the beginning, which may take time for large recordings. Click the playback terminal to use these shortcuts.
+
+| Keys | Action |
+| --- | --- |
+| `Space` | Pause, resume or replay after reaching the end |
+| `←` / `→` | Move back or forward 5 seconds, or 30 seconds with `Shift` |
+| `Home` | Restart |
+| `[` / `]` | Slow down or speed up between 0.25× and 8× |
+| `S` / `M` | Skip the current wait or jump to the next marker |
+| `-` / `+` / `0` | Zoom out, zoom in or fit the window. Use scrollbars to see the rest of a large grid |
+| `F` | Toggle fullscreen |
+
+### Before sharing
+
+Input recording is off by default. When enabled, Asciicast stores input alongside output, potentially including passwords or one-time codes. Compression does not encrypt the file. The original file can contain input events and graphics commands that playback omits.
+
+Choose **Save an output-only copy** from the library file menu to create a separate `.cast` file in the same folder. The copy retains filtered output and terminal resizes. Check echoed text, command output and links for sensitive information before sharing.

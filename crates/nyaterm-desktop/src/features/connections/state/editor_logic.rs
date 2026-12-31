@@ -312,13 +312,23 @@ pub(super) fn set_connection_editor_select_value(
         ConnectionEditorSelect::VncScaleMode => {
             editor.vnc_display.scale_mode = value.unwrap_or_else(|| "fit".to_string());
         }
+        ConnectionEditorSelect::RecordingAutoStart => {
+            editor
+                .recording
+                .get_or_insert_with(Default::default)
+                .auto_start = match value.as_deref() {
+                Some("on") => Some(true),
+                Some("off") => Some(false),
+                _ => None,
+            };
+        }
         ConnectionEditorSelect::RecordingMode => {
-            let recording = editor.recording.get_or_insert_with(Default::default);
-            recording.mode = Some(match value.as_deref() {
-                Some("raw") => nyaterm_core::RecordingMode::Raw,
-                Some("asciicast") => nyaterm_core::RecordingMode::Asciicast,
-                _ => nyaterm_core::RecordingMode::Transcript,
-            });
+            editor.recording.get_or_insert_with(Default::default).mode = match value.as_deref() {
+                Some("raw") => Some(nyaterm_core::RecordingMode::Raw),
+                Some("asciicast") => Some(nyaterm_core::RecordingMode::Asciicast),
+                Some("transcript") => Some(nyaterm_core::RecordingMode::Transcript),
+                _ => None,
+            };
         }
         ConnectionEditorSelect::TelnetEnterMode => {
             editor.telnet_enter_mode = value.unwrap_or_else(|| "cr".to_string());
@@ -1070,10 +1080,6 @@ pub(super) fn toggle_connection_editor_flag(
             } else {
                 editor.recording = Some(Default::default());
             }
-        }
-        ConnectionEditorToggle::RecordingAutoStart => {
-            let recording = editor.recording.get_or_insert_with(Default::default);
-            recording.auto_start = Some(!recording.auto_start.unwrap_or(false));
         }
     }
     editor.error = None;

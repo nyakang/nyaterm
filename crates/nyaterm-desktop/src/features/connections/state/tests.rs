@@ -1292,9 +1292,10 @@ fn recording_edits_preserve_advanced_compatibility_fields() {
         ..connection_editor_state_with_secret_draft()
     });
 
-    assert!(toggle_connection_editor_flag(
+    assert!(set_connection_editor_select_value(
         &mut draft,
-        ConnectionEditorToggle::RecordingAutoStart,
+        ConnectionEditorSelect::RecordingAutoStart,
+        Some("off".into()),
     ));
     assert!(set_connection_editor_select_value(
         &mut draft,
@@ -1314,6 +1315,23 @@ fn recording_edits_preserve_advanced_compatibility_fields() {
     );
     assert_eq!(recording.include_timestamps, Some(false));
     assert_eq!(recording.rotation, Some(expected_rotation));
+    for field in [
+        ConnectionEditorSelect::RecordingMode,
+        ConnectionEditorSelect::RecordingAutoStart,
+    ] {
+        assert!(set_connection_editor_select_value(
+            &mut draft,
+            field,
+            Some("inherit".into())
+        ));
+    }
+    let overrides = draft.as_ref().unwrap().recording.as_ref().unwrap();
+    assert_eq!(overrides.auto_start, None);
+    assert_eq!(overrides.mode, None);
+    assert_eq!(
+        overrides.path_template.as_deref(),
+        Some(expected_path.as_str())
+    );
 
     assert!(toggle_connection_editor_flag(
         &mut draft,

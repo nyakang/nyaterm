@@ -50,6 +50,7 @@ fn recording_rows_resize_when_recording_starts_fails_and_stops(cx: &mut TestAppC
             app.update(cx, |app, cx| {
                 if let Some(state) = state {
                     app.recording.apply_status(RecordingStatus {
+                        include_input: false,
                         session_id: "fixture".into(),
                         state,
                         mode: RecordingMode::Transcript,
@@ -112,6 +113,7 @@ fn recording_panel_keeps_long_names_paths_errors_and_actions_inside_narrow_rows(
             let id = format!("session-{index:02}");
             app.session.register_session_metadata(&id, metadata.clone());
             app.recording.apply_status(RecordingStatus {
+                include_input: false,
                 session_id: id,
                 state: if index == 0 {
                     RecordingStatusState::Failed

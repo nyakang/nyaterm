@@ -18,6 +18,7 @@ use crate::models::SettingsControlHost;
 pub enum RecordingSectionAction {
     BrowsePath,
     ToggleAutoStart,
+    ToggleCompression,
     ToggleSessionMetadata,
     ToggleIncludeInput,
     ToggleIoLabels,
@@ -31,6 +32,7 @@ pub fn render_recording_settings_section(
     palette: ThemePalette,
     content_width: f32,
     summary: &AppSettingsSummary,
+    example_path: &str,
     host: &mut dyn SettingsControlHost,
     on_action: RecordingSectionHandler,
 ) -> AnyElement {
@@ -90,6 +92,7 @@ pub fn render_recording_settings_section(
     let memory_limit_input = host.number_input_box("settings.number.recording-memory-limit");
 
     let on_browse = on_action.clone();
+    let on_compression = on_action.clone();
     let on_auto = on_action.clone();
     let on_meta = on_action.clone();
     let on_input = on_action.clone();
@@ -116,11 +119,39 @@ pub fn render_recording_settings_section(
                                     palette,
                                     content_width,
                                     t!("settings.recordingDefaultMode"),
-                                    Some(SharedString::from(t!("recording.castHelp"))),
+                                    Some(SharedString::from(t!(
+                                        "settings.recordingDefaultModeDesc"
+                                    ))),
                                     mode_select,
                                 )
                                 .into_any_element(),
                             ),
+                        )
+                        .when(
+                            summary.recording_default_mode == RecordingMode::Asciicast,
+                            |this| {
+                                this.child(settings_preference_toggle_row(
+                                    palette,
+                                    content_width,
+                                    t!("recording.compression"),
+                                    Some(SharedString::from(t!("recording.castHelp"))),
+                                    settings_switch(
+                                        palette,
+                                        "settings-recording-compression",
+                                        summary
+                                            .recording_path_template
+                                            .trim()
+                                            .ends_with(".cast.zst"),
+                                        move |_, window, cx| {
+                                            on_compression(
+                                                RecordingSectionAction::ToggleCompression,
+                                                window,
+                                                cx,
+                                            )
+                                        },
+                                    ),
+                                ))
+                            },
                         )
                         .child(
                             host.wrap_search_item(
@@ -129,7 +160,7 @@ pub fn render_recording_settings_section(
                                     palette,
                                     content_width,
                                     t!("settings.recordingPath"),
-                                    None,
+                                    Some(SharedString::from(t!("recording.defaultFolder"))),
                                     settings_input_action_control(
                                         260.,
                                         recording_path_input,
@@ -172,6 +203,18 @@ pub fn render_recording_settings_section(
                                         .w_full()
                                         .max_w(px(576.))
                                         .child(recording_template_input),
+                                )
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .text_xs()
+                                        .text_color(rgb(palette.text_muted))
+                                        .truncate()
+                                        .child(
+                                            t!("recording.examplePath", path = example_path)
+                                                .into_owned(),
+                                        ),
                                 ),
                         )
                         .child(
@@ -277,7 +320,7 @@ pub fn render_recording_settings_section(
                                     palette,
                                     content_width,
                                     t!("settings.recordingIncludeIoLabels"),
-                                    None,
+                                    Some(SharedString::from(t!("recording.transcriptOnly"))),
                                     settings_switch(
                                         palette,
                                         "settings-recording-labels",
@@ -301,7 +344,7 @@ pub fn render_recording_settings_section(
                                     palette,
                                     content_width,
                                     t!("settings.recordingIncludeTimestamps"),
-                                    None,
+                                    Some(SharedString::from(t!("recording.transcriptOnly"))),
                                     settings_switch(
                                         palette,
                                         "settings-recording-timestamps",
@@ -339,7 +382,7 @@ pub fn render_recording_settings_section(
                                         palette,
                                         content_width,
                                         t!("settings.recordingRotationSizeLimit"),
-                                        None,
+                                        Some(SharedString::from(t!("recording.sizeHelp"))),
                                         input,
                                     )
                                     .into_any_element(),
@@ -353,7 +396,7 @@ pub fn render_recording_settings_section(
                                     palette,
                                     content_width,
                                     t!("settings.recordingExistingFileBehavior"),
-                                    None,
+                                    Some(SharedString::from(t!("recording.collisionHelp"))),
                                     existing_select,
                                 )
                                 .into_any_element(),

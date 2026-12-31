@@ -27,6 +27,15 @@ pub enum RecordingMode {
     Raw,
     Asciicast,
 }
+impl From<nyaterm_core::RecordingMode> for RecordingMode {
+    fn from(mode: nyaterm_core::RecordingMode) -> Self {
+        match mode {
+            nyaterm_core::RecordingMode::Raw => Self::Raw,
+            nyaterm_core::RecordingMode::Transcript => Self::Transcript,
+            nyaterm_core::RecordingMode::Asciicast => Self::Asciicast,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ExistingFileBehavior {
@@ -97,6 +106,7 @@ pub enum RecordingStatusState {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordingStatus {
+    pub include_input: bool,
     pub session_id: String,
     pub state: RecordingStatusState,
     pub mode: RecordingMode,
@@ -156,6 +166,7 @@ impl TranscriptRecord {
 /// Final paths remain available even when writing or flushing failed.
 #[derive(Clone, Debug)]
 pub struct RecordingCompletion {
+    pub dropped_bytes: u64,
     pub file_path: PathBuf,
     pub input_file_path: Option<PathBuf>,
     pub error: Option<String>,
@@ -181,6 +192,7 @@ struct FileRecording {
 }
 
 struct CastState {
+    group: String,
     output: nyaterm_terminal::SessionEncoding,
     input: nyaterm_terminal::SessionEncoding,
     started: Instant,
@@ -237,9 +249,12 @@ impl RecordingWriter {
 fn cast_header(
     context: &RecordingContext,
     include_metadata: bool,
+    group: &str,
+    segment: u64,
 ) -> Result<Vec<u8>, RecordingError> {
     let mut header = serde_json::json!({
         "version": 3,
+        "nyaterm": {"group":group, "segment":segment},
         "term": {
             "cols": context.cols.max(1),
             "rows": context.rows.max(1),
@@ -286,6 +301,7 @@ impl FileRecording {
                 let output = nyaterm_terminal::SessionEncoding::from_label(&context.encoding)
                     .unwrap_or_default();
                 Box::new(CastState {
+                    group: nyaterm_core::uuid(),
                     input: output.clone(),
                     output,
                     started: Instant::now(),
@@ -316,8 +332,13 @@ impl FileRecording {
     }
 
     fn write_header(&mut self) -> Result<(), RecordingError> {
-        if self.profile.mode == RecordingMode::Asciicast {
-            let header = cast_header(&self.context, self.profile.include_session_metadata)?;
+        if let Some(cast) = &self.asciicast {
+            let header = cast_header(
+                &self.context,
+                self.profile.include_session_metadata,
+                &cast.group,
+                0,
+            )?;
             self.writer.write_all(&header)?;
             self.note_written(header.len());
         }
@@ -564,7 +585,12 @@ impl FileRecording {
                 .unwrap_or(0);
         let mut next_writer = RecordingWriter::new(file, &path, self.profile.mode)?;
         if let Some(cast) = self.asciicast.as_mut() {
-            let header = cast_header(&rotation_context, self.profile.include_session_metadata)?;
+            let header = cast_header(
+                &rotation_context,
+                self.profile.include_session_metadata,
+                &cast.group,
+                self.size_rotation_index,
+            )?;
             next_writer.write_all(&header)?;
             self.written_bytes += header.len() as u64;
             segment_bytes += header.len() as u64;
@@ -735,6 +761,7 @@ impl SessionCaptureState {
             self.recording_state = RecordingStatusState::Recording;
         }
         Ok(RecordingCompletion {
+            dropped_bytes: self.dropped_bytes,
             file_path,
             input_file_path,
             error,
@@ -1497,15 +1524,15 @@ impl RecordingManager {
         &self,
         session_id: &str,
         context: RecordingContext,
-        profile: RecordingProfile,
+        mut profile: RecordingProfile,
         explicit_path: Option<PathBuf>,
     ) -> Result<String, RecordingError> {
+        // A cast always has exactly one header. Legacy append policies must
+        // never overwrite or concatenate an earlier recording.
         if profile.mode == RecordingMode::Asciicast
             && profile.existing_file_behavior == ExistingFileBehavior::Append
         {
-            return Err(RecordingError::Config(
-                "Asciicast recordings cannot append to an existing header".into(),
-            ));
+            profile.existing_file_behavior = ExistingFileBehavior::Unique;
         }
         let mut sessions = lock_recover(&self.sessions);
         if sessions
@@ -1766,6 +1793,24 @@ impl RecordingManager {
         state.write_raw_input_at(data, at);
     }
 
+    pub fn change_encoding(&self, session_id: &str, encoding: &str) {
+        let mut sessions = lock_recover(&self.sessions);
+        let Some(file) = sessions
+            .get_mut(session_id)
+            .and_then(|s| s.recording.as_mut())
+        else {
+            return;
+        };
+        if let Some(cast) = file.asciicast.as_mut()
+            && let Ok(decoder) = nyaterm_terminal::SessionEncoding::from_label(encoding)
+        {
+            // The transport boundary also discards any incomplete old character.
+            cast.input = decoder.clone();
+            cast.output = decoder;
+            file.context.encoding = encoding.into();
+        }
+    }
+
     pub fn write_resize_at(&self, session_id: &str, cols: u16, rows: u16, at: Instant) {
         let mut sessions = lock_recover(&self.sessions);
         let Some(state) = sessions.get_mut(session_id) else {
@@ -1825,6 +1870,7 @@ fn recording_status_for_state(
 ) -> Option<RecordingStatus> {
     let recording = state.recording.as_ref()?;
     Some(RecordingStatus {
+        include_input: recording.profile.include_input,
         session_id: session_id.to_string(),
         state: state.recording_state,
         mode: recording.profile.mode,
@@ -2026,7 +2072,20 @@ fn resolve_recording_path(
     context: &RecordingContext,
     size_suffix: Option<u64>,
 ) -> Result<PathBuf, RecordingError> {
-    let expanded = expand_recording_template(&profile.path_template, profile.mode, context);
+    let mut path = recording_relative_path(&profile.path_template, profile.mode, context);
+    if let Some(index) = size_suffix {
+        path = append_numbered_suffix(path, index);
+    }
+    Ok(profile.base_path.join(path))
+}
+
+/// Resolve a template without opening or reserving a file.
+pub fn recording_relative_path(
+    template: &str,
+    mode: RecordingMode,
+    context: &RecordingContext,
+) -> PathBuf {
+    let expanded = expand_recording_template(template, mode, context);
     let mut path = PathBuf::new();
     for part in PathBuf::from(expanded).components() {
         match part {
@@ -2043,12 +2102,9 @@ fn resolve_recording_path(
         }
     }
     if path.as_os_str().is_empty() {
-        path.push(default_template_for_mode(profile.mode));
+        path.push(default_template_for_mode(mode));
     }
-    if let Some(index) = size_suffix {
-        path = append_numbered_suffix(path, index);
-    }
-    Ok(profile.base_path.join(path))
+    path
 }
 
 fn expand_recording_template(
@@ -2098,6 +2154,13 @@ fn expand_recording_template(
         "{session_id:8}",
         short_session_id(&context.session_id).as_str(),
     );
+    if mode != RecordingMode::Asciicast
+        && let Some(stem) = expanded
+            .strip_suffix(".cast.zst")
+            .or_else(|| expanded.strip_suffix(".cast"))
+    {
+        expanded = format!("{stem}.log");
+    }
     if mode == RecordingMode::Raw && expanded.ends_with(".log") && !expanded.ends_with(".raw.log") {
         expanded.truncate(expanded.len() - ".log".len());
         expanded.push_str(".raw.log");

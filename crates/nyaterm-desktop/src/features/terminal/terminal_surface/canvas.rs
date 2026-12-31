@@ -11,7 +11,7 @@ use gpui::{
     SharedString, div, prelude::*, px, rgb, rgba, svg,
 };
 use nyaterm_terminal::{TerminalScreen, TerminalSnapshot};
-use nyaterm_ui::{NyaContextMenu, NyaCopy, NyaPaste, NyaSelectAll, NyaTooltip};
+use nyaterm_ui::{NyaContextMenu, NyaCopy, NyaPaste, NyaScrollable, NyaSelectAll, NyaTooltip};
 
 use crate::features::NyaTermApp;
 use crate::features::terminal::terminal_runtime::TerminalMouseReportRequest;
@@ -101,6 +101,17 @@ impl NyaTermApp {
                 && !event.keystroke.modifiers.control
                 && !event.keystroke.modifiers.alt
             {
+                if let Some(id) = self.session.active_id_owned()
+                    && (!event.is_held || matches!(event.keystroke.key.as_str(), "left" | "right"))
+                {
+                    self.playback_key(
+                        &id,
+                        &event.keystroke.key,
+                        event.keystroke.modifiers.shift,
+                        window,
+                        cx,
+                    );
+                }
                 cx.stop_propagation();
                 return;
             }
@@ -644,6 +655,25 @@ impl NyaTermApp {
             Some(surface)
         };
         let output = if let Some(surface) = surface_entity {
+            let content = if let Some((w, h)) = self.playback_scroll_size(&session_id) {
+                div()
+                    .id(SharedString::from(format!("cast-viewport-{session_id}")))
+                    .size_full()
+                    .min_w_0()
+                    .min_h_0()
+                    .overflow_scrollbar()
+                    .child(
+                        div()
+                            .size_full()
+                            .min_w(px(w))
+                            .min_h(px(h))
+                            .flex_none()
+                            .child(surface),
+                    )
+                    .into_any_element()
+            } else {
+                surface.into_any_element()
+            };
             div()
                 .size_full()
                 .flex()
@@ -657,7 +687,7 @@ impl NyaTermApp {
                         .flex_1()
                         .min_h_0()
                         .min_w_0()
-                        .child(surface),
+                        .child(content),
                 )
         } else if let Some(gutter) = gutter {
             // Fallback empty session: keep a local element path.
@@ -847,8 +877,11 @@ impl NyaTermApp {
 
         // Menus and terminal chrome inherit the UI typography. Terminal text
         // surfaces set their own font so it cannot leak into popup labels.
+        let playback_bar = crate::models::is_playback_session_id(&session_id)
+            .then(|| self.playback_bar(&session_id, cx).into_any_element());
         let canvas = div()
             .debug_selector(|| format!("terminal-canvas-{session_id}"))
+            .min_w_0()
             .flex_1()
             .h_full()
             .min_h_0()
@@ -1453,6 +1486,7 @@ impl NyaTermApp {
                         .min_width(px(200.))
                         .enabled(context_menu_enabled),
                     )
+                    .when_some(playback_bar, |el, bar| el.child(bar))
                     .when(is_active && self.terminal.search.open, |this| {
                         this.child(self.terminal_search_bar(cx))
                     })

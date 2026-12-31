@@ -953,11 +953,33 @@ pub(super) fn run_terminal_frame_processor(
             TerminalFrameCommand::ExecutionRecording { session_id, event } => {
                 recording_writer.write_execution_event(&session_id, event);
             }
-            TerminalFrameCommand::SyntheticOutput {
+            TerminalFrameCommand::Playback {
                 session_id,
                 text,
-                continuation,
+                resize,
+                paint,
+                applied,
             } => {
+                if let Some(session) = sessions.get_mut(&session_id) {
+                    let started_at = Instant::now();
+                    if !text.is_empty() {
+                        session.screen.advance_decoded_text(&text);
+                        // A cast is never a live transport, even on a seek.
+                        session.screen.take_effects();
+                        session.revision = session.revision.saturating_add(1);
+                        session.action_link_cache = None;
+                    }
+                    if let Some((cols, rows)) = resize {
+                        session.resize(cols, rows);
+                    }
+                    if paint {
+                        let event = session.resized_live_snapshot_event(session_id, started_at);
+                        push_event(&event_queue, TerminalFrameEvent::Snapshot(event));
+                    }
+                    let _ = applied.send(());
+                }
+            }
+            TerminalFrameCommand::SyntheticOutput { session_id, text } => {
                 if let Some(session) = sessions.get_mut(&session_id) {
                     session.end_output_stream(StreamEndReason::OutputLost);
                     let started_at = Instant::now();
@@ -965,10 +987,7 @@ pub(super) fn run_terminal_frame_processor(
                     // prompt observation, credentials, or transport side effects.
                     session.output_watch = None;
                     session.observed_text = Default::default();
-                    // Cast events can split an escape sequence at any byte.
-                    if !continuation {
-                        session.screen.reset_stream_state();
-                    }
+                    session.screen.reset_stream_state();
                     session.screen.advance_decoded_text(&text);
                     session.screen.take_effects();
                     session.revision = session.revision.saturating_add(1);

@@ -1,9 +1,11 @@
 //! Background-friendly recording library operations.
 
 use crate::asciicast::{AsciicastError, AsciicastHeader, AsciicastMetadata, AsciicastReader};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 use thiserror::Error;
 
@@ -33,6 +35,78 @@ pub struct RecordingFileMetadata {
     pub cast: AsciicastMetadata,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndexState {
+    Pending,
+    Ready,
+    InvalidHeader,
+    Unreadable,
+    Incomplete { line: u64 },
+}
+
+/// Keep only display metadata. In particular, never cache a cast's env or command.
+#[derive(Clone, Debug)]
+pub struct IndexedRecording {
+    pub path: PathBuf,
+    pub size_bytes: u64,
+    pub modified_at: Option<SystemTime>,
+    created_at: Option<SystemTime>,
+    pub name: String,
+    pub title: String,
+    pub search: String,
+    pub date: String,
+    pub time: String,
+    pub compressed: bool,
+    pub segment: Option<(String, u64)>,
+    pub cast: AsciicastMetadata,
+    pub state: IndexState,
+}
+
+impl IndexedRecording {
+    fn inspect(&mut self, cancelled: &impl Fn() -> bool) {
+        let mut reader = match AsciicastReader::open(&self.path) {
+            Ok(reader) => reader,
+            Err(AsciicastError::Header(_)) => {
+                self.state = IndexState::InvalidHeader;
+                return;
+            }
+            Err(_) => {
+                self.state = IndexState::Unreadable;
+                return;
+            }
+        };
+        let header = reader.header();
+        self.title = header
+            .title
+            .as_deref()
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(128)
+            .collect();
+        self.search.push(' ');
+        self.search.push_str(&self.title.to_lowercase());
+        for tag in header.tags.iter().take(16) {
+            self.search.push(' ');
+            self.search
+                .extend(tag.chars().take(64).flat_map(char::to_lowercase));
+        }
+        let group = &header.extra["nyaterm"];
+        if let (Some(id), Some(index)) = (group["group"].as_str(), group["segment"].as_u64())
+            && id.len() == 36
+            && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+        {
+            self.segment = Some((id.into(), index));
+        }
+        self.state = match reader.scan_into(&mut self.cast, cancelled) {
+            Ok(()) => IndexState::Ready,
+            Err(_) => IndexState::Incomplete {
+                line: reader.line_number(),
+            },
+        };
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct RecordingLibrary {
     root: PathBuf,
@@ -52,7 +126,7 @@ impl RecordingLibrary {
     /// parsed as asciicast documents.
     pub fn scan(&self) -> Result<Vec<RecordingFileMetadata>, RecordingLibraryError> {
         let mut paths = Vec::new();
-        collect_cast_paths(&self.root, &mut paths)?;
+        collect_cast_paths(&self.root, &mut paths, &|| false)?;
         let mut files = Vec::with_capacity(paths.len());
         for path in paths {
             // One incomplete or corrupt recording must not hide the rest.
@@ -83,6 +157,158 @@ impl RecordingLibrary {
         }
         files.sort_by_key(|file| std::cmp::Reverse(file.modified_at));
         Ok(files)
+    }
+
+    /// Publish names first, then reuse unchanged entries and index only changed files.
+    pub fn scan_incremental(
+        &self,
+        previous: &[Arc<IndexedRecording>],
+        active: &HashSet<PathBuf>,
+        cancelled: impl Fn() -> bool,
+        preview: impl FnOnce(Vec<Arc<IndexedRecording>>),
+    ) -> Result<Vec<Arc<IndexedRecording>>, RecordingLibraryError> {
+        let old: HashMap<_, _> = previous.iter().map(|entry| (&entry.path, entry)).collect();
+        let mut paths = Vec::new();
+        collect_cast_paths(&self.root, &mut paths, &cancelled)?;
+        let mut files = Vec::with_capacity(paths.len());
+        let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
+        for path in paths {
+            if cancelled() {
+                return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+            }
+            if active.contains(&path) {
+                continue;
+            }
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let modified_at = meta.modified().ok();
+            let created_at = meta.created().ok();
+            if let Some(prev) = old.get(&path)
+                && prev.state == IndexState::Ready
+                && modified_at.is_some()
+                && prev.modified_at == modified_at
+                && prev.created_at == created_at
+                && prev.size_bytes == meta.len()
+            {
+                files.push(Arc::clone(prev));
+                continue;
+            }
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let (date, time) = modified_at
+                .and_then(|stamp| stamp.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .and_then(|duration| {
+                    time::OffsetDateTime::from_unix_timestamp(duration.as_secs() as i64).ok()
+                })
+                .and_then(|utc| utc.checked_to_offset(offset))
+                .map(|t| {
+                    (
+                        t.date().to_string(),
+                        format!("{:02}:{:02}", t.hour(), t.minute()),
+                    )
+                })
+                .unwrap_or_default();
+            let search = format!("{} {date}", path.to_string_lossy().to_lowercase());
+            files.push(Arc::new(IndexedRecording {
+                compressed: name.ends_with(".cast.zst"),
+                name,
+                path,
+                search,
+                date,
+                time,
+                size_bytes: meta.len(),
+                modified_at,
+                created_at,
+                title: String::new(),
+                segment: None,
+                cast: Default::default(),
+                state: IndexState::Pending,
+            }));
+        }
+        files.sort_by(|a, b| {
+            b.modified_at
+                .cmp(&a.modified_at)
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        if files.iter().any(|entry| entry.state == IndexState::Pending) {
+            preview(files.clone());
+        }
+        for entry in &mut files {
+            if cancelled() {
+                return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+            }
+            if entry.state == IndexState::Pending {
+                Arc::make_mut(entry).inspect(&cancelled);
+                if cancelled() {
+                    return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+                }
+            }
+        }
+        Ok(files)
+    }
+
+    /// Produce an uncompressed, output-only v3 copy beside the source. The
+    /// terminal's visible output may itself be sensitive. Never rewrite the source.
+    pub fn export_output(
+        &self,
+        path: &Path,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<PathBuf, RecordingLibraryError> {
+        use nyaterm_terminal::playback::PlaybackTextFilter;
+        use std::io::{BufWriter, Write};
+        self.ensure_inside_root(path)?;
+        let mut reader = AsciicastReader::open(path)?;
+        let term = &reader.header().term;
+        let dir = path.parent().ok_or(RecordingLibraryError::OutsideRoot)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+        let mut filter = PlaybackTextFilter::default();
+        let mut last = std::time::Duration::ZERO;
+        {
+            let mut writer = BufWriter::new(tmp.as_file_mut());
+            writeln!(
+                writer,
+                "{}",
+                serde_json::json!({"version":3,"term":{"cols":term.cols,"rows":term.rows}})
+            )?;
+            while let Some(event) = reader.read_event(false, &cancelled)? {
+                if cancelled() {
+                    return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+                }
+                let data = match event.code.as_str() {
+                    "o" => filter.push(&event.data),
+                    "r" => event.data,
+                    _ => continue,
+                };
+                // Rebase on the previous retained event, including across discarded inputs.
+                let mut remaining = data.as_str();
+                while !remaining.is_empty() {
+                    let mut end = remaining.len().min(1024 * 1024);
+                    while !remaining.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    let delta = event.at.saturating_sub(last);
+                    serde_json::to_writer(
+                        &mut writer,
+                        &(delta.as_secs_f64(), &event.code, &remaining[..end]),
+                    )
+                    .map_err(io::Error::other)?;
+                    writer.write_all(b"\n")?;
+                    last = event.at;
+                    remaining = &remaining[end..];
+                }
+            }
+            writer.flush()?;
+        }
+        let result = dir.join(format!("output-{}.cast", nyaterm_core::uuid()));
+        tmp.persist_noclobber(&result).map_err(|e| e.error)?;
+        Ok(result)
     }
 
     pub fn rename(
@@ -174,7 +400,11 @@ pub fn is_cast_path(path: &Path) -> bool {
     cast_extension(path).is_some()
 }
 
-fn collect_cast_paths(root: &Path, paths: &mut Vec<PathBuf>) -> io::Result<()> {
+fn collect_cast_paths(
+    root: &Path,
+    paths: &mut Vec<PathBuf>,
+    cancelled: &impl Fn() -> bool,
+) -> io::Result<()> {
     if !root.try_exists()? {
         return Ok(());
     }
@@ -186,6 +416,9 @@ fn collect_cast_paths(root: &Path, paths: &mut Vec<PathBuf>) -> io::Result<()> {
             Err(_) => continue,
         };
         for entry in entries.flatten() {
+            if cancelled() {
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
@@ -205,6 +438,65 @@ mod tests {
     use std::fs;
     use std::io::Write;
     use std::path::Path;
+
+    #[test]
+    fn output_copy_omits_inputs_header_secrets_and_split_graphics_but_keeps_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.cast");
+        let sample = concat!(
+            "{\"version\":3,\"term\":{\"cols\":80,\"rows\":24},\"title\":\"omitted\"}\n",
+            "[1,\"i\",\"omitted\"]\n",
+            "[1,\"o\",\"\\u001b_Gomitted\"]\n",
+            "[2,\"o\",\"\\u001b\\\\ok\"]\n",
+            "[1,\"r\",\"90x25\"]\n"
+        );
+        fs::write(&path, sample).unwrap();
+        let library = RecordingLibrary::new(dir.path());
+        let copy = library.export_output(&path, || false).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), sample);
+        assert!(!fs::read_to_string(&copy).unwrap().contains("omitted"));
+        let meta = super::AsciicastReader::open(copy)
+            .unwrap()
+            .scan_metadata()
+            .unwrap();
+        assert_eq!(meta.event_count, 2);
+        assert_eq!(meta.duration.as_secs(), 5);
+        assert_eq!(meta.output_bytes, 2);
+        assert!(meta.has_resize);
+    }
+
+    #[test]
+    fn incremental_scan_reuses_metadata_and_surfaces_damaged_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = RecordingLibrary::new(dir.path());
+        let path = dir.path().join("one.cast");
+        let header = "{\"version\":2,\"width\":80,\"height\":24}\n";
+        fs::write(&path, header).unwrap();
+        let scan = |old: &[std::sync::Arc<super::IndexedRecording>]| {
+            library
+                .scan_incremental(old, &Default::default(), || false, |_| {})
+                .unwrap()
+        };
+        let first = scan(&[]);
+        let second = scan(&first);
+        assert!(std::sync::Arc::ptr_eq(&first[0], &second[0]));
+        fs::write(&path, format!("{header}[0,\"o\",\"ok\"]\nbad")).unwrap();
+        let damaged = scan(&second);
+        assert_eq!(damaged[0].state, super::IndexState::Incomplete { line: 3 });
+        assert_eq!(damaged[0].cast.output_bytes, 2);
+        assert!(
+            library
+                .scan_incremental(&damaged, &[path].into(), || false, |_| {})
+                .unwrap()
+                .is_empty()
+        );
+        fs::write(dir.path().join("two.cast"), "bad").unwrap();
+        assert!(
+            scan(&[])
+                .iter()
+                .any(|f| f.state == super::IndexState::InvalidHeader)
+        );
+    }
 
     #[test]
     fn scans_casts_and_rejects_active_delete_or_cross_directory_rename() {

@@ -382,12 +382,51 @@ impl NyaTermApp {
         let rdp_audio_options = options::rdp_audio_choices(&editor.rdp_redirection.audio);
         let vnc_security_options = options::vnc_security_choices(&editor.vnc_security.mode);
         let vnc_scale_options = options::vnc_scale_choices(&editor.vnc_display.scale_mode);
-        let recording_mode = editor
+        let inherited = t!("dialog.recordingUseGlobal");
+        let global = self.settings.summary();
+        let recording_mode = editor.recording.as_ref().and_then(|settings| settings.mode);
+        let mut recording_mode_options =
+            options::recording_mode_choices(global.recording_default_mode);
+        let global_mode = recording_mode_options
+            .iter()
+            .find(|choice| choice.selected)
+            .map(|choice| choice.label.clone())
+            .unwrap_or_default();
+        if let Some(mode) = recording_mode {
+            recording_mode_options = options::recording_mode_choices(mode);
+        } else {
+            for choice in &mut recording_mode_options {
+                choice.selected = false;
+            }
+        }
+        recording_mode_options.insert(
+            0,
+            ConnectionEditorChoice::new(
+                Some("inherit".into()),
+                format!("{inherited} · {global_mode}"),
+                recording_mode.is_none(),
+            ),
+        );
+        let auto = editor
             .recording
             .as_ref()
-            .and_then(|settings| settings.mode)
-            .unwrap_or(nyaterm_core::RecordingMode::Transcript);
-        let recording_mode_options = options::recording_mode_choices(recording_mode);
+            .and_then(|settings| settings.auto_start);
+        let enabled = t!("dialog.enabled");
+        let disabled = t!("dialog.disabled");
+        let default_auto = if global.recording_auto_start {
+            &enabled
+        } else {
+            &disabled
+        };
+        let recording_auto_options = [
+            ConnectionEditorChoice::new(
+                Some("inherit".into()),
+                format!("{inherited} · {default_auto}"),
+                auto.is_none(),
+            ),
+            ConnectionEditorChoice::new(Some("on".into()), enabled, auto == Some(true)),
+            ConnectionEditorChoice::new(Some("off".into()), disabled, auto == Some(false)),
+        ];
         let sftp_cwd_options = options::sftp_cwd_follow_choices(&editor.sftp_cwd_follow_mode);
         let sftp_filename_encoding_options =
             options::sftp_filename_encoding_choices(&editor.sftp_filename_encoding);
@@ -573,6 +612,11 @@ impl NyaTermApp {
             (
                 ConnectionEditorSelect::VncScaleMode,
                 vnc_scale_options.as_slice(),
+                String::new(),
+            ),
+            (
+                ConnectionEditorSelect::RecordingAutoStart,
+                recording_auto_options.as_slice(),
                 String::new(),
             ),
             (

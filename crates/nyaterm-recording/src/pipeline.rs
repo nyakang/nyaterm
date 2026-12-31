@@ -419,6 +419,15 @@ impl RecordingWriteHandle {
         }
     }
 
+    pub fn change_encoding(&self, session_id: &str, encoding: &str) {
+        if self.capture_policy(session_id).mode == RecordingMode::Asciicast {
+            let _ = self.command_tx.send(RecordingWriteCommand::Encoding {
+                session_id: session_id.into(),
+                encoding: encoding.into(),
+            });
+        }
+    }
+
     pub fn write_resize(&self, session_id: impl Into<String>, cols: u16, rows: u16) {
         let session_id = session_id.into();
         if self.capture_policy(&session_id).mode != RecordingMode::Asciicast {
@@ -735,6 +744,10 @@ enum RecordingWriteCommand {
         data: Vec<u8>,
         captured_at: Instant,
     },
+    Encoding {
+        session_id: String,
+        encoding: String,
+    },
     Resize {
         session_id: String,
         cols: u16,
@@ -1045,6 +1058,14 @@ fn run_recording_writer(
                 }
                 handle.release_payload(&session_id, data.len());
             }
+            RecordingWriteCommand::Encoding {
+                session_id,
+                encoding,
+            } => {
+                if let Some(id) = current_recording_id(&session_id, &rekeyed) {
+                    manager.change_encoding(id, &encoding);
+                }
+            }
             RecordingWriteCommand::Resize {
                 session_id,
                 cols,
@@ -1078,7 +1099,9 @@ fn run_recording_writer(
                     rekeyed.insert(id.clone(), None);
                 }
                 remove_dropped_payloads(&handle.dropped, &id);
-                publisher.removed(&id);
+                if publisher.sent.contains_key(&id) {
+                    publisher.removed(&id);
+                }
             }
             RecordingWriteCommand::DisconnectSession { session_id } => {
                 if let Some(id) = current_recording_id(&session_id, &rekeyed) {
@@ -1385,8 +1408,9 @@ mod tests {
         );
         assert_eq!(degraded_event.queued_bytes, 0);
         assert!(degraded_event.last_error.is_some());
-
-        assert!(writer.stop(session_id.to_string()).is_err());
+        let completion = writer.stop_complete(session_id.to_string()).unwrap();
+        assert!(completion.error.is_some());
+        assert_eq!(completion.dropped_bytes, degraded_event.dropped_bytes);
         let _ = fs::remove_file(path);
     }
 

@@ -575,7 +575,17 @@ impl NyaTermApp {
         } else {
             1.0
         };
+        let playback_resized = session_id.is_some_and(crate::models::is_playback_session_id)
+            && self
+                .recorded_terminal_surface_bounds_for_session(session_id)
+                .map(|b| b.size)
+                != Some(bounds.size);
         let resized = self.remember_terminal_surface_bounds_for_session(session_id, bounds);
+        if playback_resized && let Some(id) = session_id {
+            self.sync_terminal_surface_paint(id, cx);
+            cx.notify();
+            return;
+        }
         if !resized {
             return;
         }

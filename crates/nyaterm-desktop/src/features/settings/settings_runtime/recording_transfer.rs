@@ -23,6 +23,22 @@ impl NyaTermApp {
         self.queue_settings_save(SettingsSaveKind::HostKey, cx);
     }
 
+    pub(in crate::features) fn toggle_recording_compression(&mut self, cx: &mut Context<Self>) {
+        // Keep the existing template contract for older releases and synced settings.
+        let template = self.settings.summary().recording_path_template.trim();
+        let updated = if let Some(stem) = template.strip_suffix(".cast.zst") {
+            format!("{stem}.cast")
+        } else {
+            let stem = template
+                .strip_suffix(".cast")
+                .or_else(|| template.strip_suffix(".log"))
+                .unwrap_or(template);
+            format!("{stem}.cast.zst")
+        };
+        self.reset_text_input("settings.recording.path-template", &updated, cx);
+        self.apply_recording_path_template(updated, cx);
+    }
+
     pub(in crate::features) fn toggle_recording_auto_start(&mut self, cx: &mut Context<Self>) {
         self.settings.toggle_recording_auto_start();
         self.save_recording_settings(cx);

@@ -1,5 +1,6 @@
 //! Recording runtime ownership and UI state.
 
+mod controls;
 mod playback;
 pub(in crate::features) mod state;
 
