@@ -53,7 +53,9 @@ must include explicit conversion logic and tests.
   * `nyaterm-settings-gpui`: settings tab/chrome models, form and navigation
     presentation, global search catalog/indexing/results, theme designer state
     and views, and settings section renderers including shortcuts, profile summaries,
-    model rows, cloud provider fields and keyword controls. Desktop owns `NyaTermApp`
+    model rows, cloud provider fields and keyword controls. Its About dialog owns
+    branding, motion and support information. Desktop supplies ConPTY status,
+    routes typed link requests and retains only a weak appearance target. Desktop owns `NyaTermApp`
     wiring, input/select/picker entities, snapshot delivery, and store persistence.
   * `nyaterm-networktools-gpui`: network-tool service config forms and pure
     validation, bind-address option projection, host/port scan result tables,

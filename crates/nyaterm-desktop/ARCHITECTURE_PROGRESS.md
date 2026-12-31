@@ -45,6 +45,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 recording library edits | 355028 / 197097 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 | P3 saved connection lookup | 354922 / 197114 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 | P5 recording rows | 354996 / 197161 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
+| P5 About dialog | 354706 / 197126 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -605,3 +606,17 @@ opening a file and toggling playback or recording back to desktop.
 A standalone GPUI test draws a panel with failing menu and tooltip callbacks,
 then checks selection and toggle events. CI keeps NyaTermApp out of the
 row view. Next work covers remaining window observers and settings inputs.
+
+## P5 About dialog
+
+The settings presentation crate owns the About view, motion state and
+support text. Its typed website and issue requests keep external link
+policy in desktop. A weak reference delivers changed palette, icon and
+locale values. Windows still supplies ConPTY state through the desktop
+adapter. No new Cargo edges were needed.
+
+The blink and reduced-motion tests now run without an application workspace.
+Desktop tests cover dialog opening, notification isolation, closing and
+reopening. CI guards the removed workspace listener. Native Windows status
+and appearance remain platform checks. Next work covers the other broad
+observers and settings controls.
