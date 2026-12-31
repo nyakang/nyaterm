@@ -49,13 +49,59 @@ fn main() {
             }
         });
     }
-    for (case, pattern, regex, case_sensitive, rows, expected) in [
-        ("find-miss", "missing", false, false, 10000, 0),
-        ("find-dense", "user", false, false, 10000, 1000),
-        ("find-regex", "status=[0-9]+", true, false, 10000, 1000),
-        ("selected-visible", "user", false, true, 40, 80),
-        ("selected-miss", "missing", false, true, 10000, 0),
-        ("selected-dense", "user", false, true, 10000, 2000),
+    let mut mixed = TerminalScreen::new(120, 40);
+    mixed.set_scrollback_limit(12000);
+    mixed.advance(
+        "INFO 服务 user@nyaterm 状态=200 /synthetic/path user@nyaterm 成功\r\n"
+            .repeat(10000)
+            .as_bytes(),
+    );
+    let mut wrapped = TerminalScreen::new(120, 40);
+    wrapped.set_scrollback_limit(12000);
+    wrapped.advance(
+        format!("{}user 进程完成 user\r\n", "x".repeat(118))
+            .repeat(5000)
+            .as_bytes(),
+    );
+    for (screen, case, pattern, regex, case_sensitive, rows, expected) in [
+        (&screen, "find-miss", "missing", false, false, 10000, 0),
+        (&screen, "find-dense", "user", false, false, 10000, 1000),
+        (
+            &screen,
+            "find-regex",
+            "status=[0-9]+",
+            true,
+            false,
+            10000,
+            1000,
+        ),
+        (&screen, "selected-visible", "user", false, true, 40, 80),
+        (&screen, "selected-miss", "missing", false, true, 10000, 0),
+        (&screen, "selected-dense", "user", false, true, 10000, 2000),
+        (&mixed, "find-mixed-miss", "missing", false, false, 10000, 0),
+        (
+            &mixed,
+            "find-mixed-dense",
+            "user",
+            false,
+            false,
+            10000,
+            1000,
+        ),
+        (&mixed, "selected-mixed", "user", false, true, 40, 80),
+        (&mixed, "selected-cjk", "成功", false, true, 40, 40),
+        (&mixed, "find-cjk-miss", "未找到", false, false, 10000, 0),
+        (&mixed, "find-cjk-dense", "服务", false, false, 10000, 1000),
+        (&wrapped, "selected-wrapped", "user", false, true, 40, 60),
+        (
+            &wrapped,
+            "find-wrapped-miss",
+            "missing",
+            false,
+            false,
+            10000,
+            0,
+        ),
     ] {
         let selected = case.starts_with("selected");
         let query = TerminalSearchQuery {

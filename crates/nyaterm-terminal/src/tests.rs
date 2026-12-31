@@ -316,9 +316,19 @@ fn search_query(pattern: &str) -> TerminalSearchQuery {
 fn literal_grid_search_matches_escaped_grid_regex_across_fallback_boundaries() {
     let mut screen = TerminalScreen::new(12, 4);
     screen.advance(
-        "aAaAa a+a  k\r\nK aa aa  a+a\r\n12345678901a+a\r\n中aAa Kk\r\na\u{301}a a+a".as_bytes(),
+        concat!(
+            "aAaAa a+a  k\r\nK aa aa  a+a\r\n12345678901a+a\r\n",
+            "中aAa 文🙂A\r\na\u{301}a a+a\r\n",
+            "a中a aÉa  a+a xx\r\n",
+            "aAa \u{017f} Kk\r\n",
+            "12345678901中aa\r\n",
+        )
+        .as_bytes(),
     );
-    for pattern in ["aa", "a", "a+a", "  ", "k", "a ", "a  k", "no-hit"] {
+    for pattern in [
+        "aa", "a", "a+a", "  ", "k", "s", "a ", " a", "a  k", "no-hit", "中", "中a", "a中a",
+        "文🙂", "🙂A", "Éa", "é", "中aa",
+    ] {
         for (case_sensitive, whole_word) in [(true, false), (false, false), (false, true)] {
             for (direction, limit) in [
                 (TerminalSearchDirection::Forward, 100),
@@ -336,7 +346,14 @@ fn literal_grid_search_matches_escaped_grid_regex_across_fallback_boundaries() {
                     regex: true,
                     ..query.clone()
                 };
-                for rows in [0..screen.total_rows(), 0..2, 1..3, 3..screen.total_rows()] {
+                for rows in [
+                    0..screen.total_rows(),
+                    0..2,
+                    1..3,
+                    3..screen.total_rows(),
+                    4..7,
+                    7..9,
+                ] {
                     assert_eq!(
                         screen.search_grid_in_absolute_range(&query, rows.clone()),
                         screen.search_grid_in_absolute_range(&reference, rows.clone()),
@@ -364,6 +381,89 @@ fn literal_grid_search_matches_escaped_grid_regex_across_fallback_boundaries() {
             }
         }
     }
+}
+
+#[test]
+fn unicode_grid_literals_map_both_columns_across_soft_wraps() {
+    let mut screen = TerminalScreen::new(8, 5);
+    screen.advance("a文b🙂服务a\r\nx中文\r\ny服务A".as_bytes());
+    for text in [
+        "文b🙂", "服务", "务A", "x中", "中文", "文 ", " 服务", "🙂服",
+    ] {
+        let query = search_query(text);
+        let regex = TerminalSearchQuery {
+            regex: true,
+            ..query.clone()
+        };
+        for range in [0..5, 0..1, 1..3] {
+            for mode in [
+                TerminalSearchRangeMode::Intersects,
+                TerminalSearchRangeMode::StartsWithin,
+            ] {
+                assert_eq!(
+                    screen.search_grid_occurrences_in_absolute_range(&query, range.clone(), mode),
+                    screen.search_grid_occurrences_in_absolute_range(&regex, range.clone(), mode),
+                    "{text} {range:?} {mode:?}",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn mixed_literal_search_preserves_wide_and_wrapped_cell_coordinates() {
+    // Vary the position of hard boundaries relative to a wide glyph. In
+    // particular, a wide glyph can fill the margin or wrap with a spacer.
+    for cols in 5..=13 {
+        let mut screen = TerminalScreen::new(cols, 5);
+        screen.set_scrollback_limit(500);
+        for prefix in 0..cols {
+            screen.advance(
+                format!(
+                    "{}服务A中🦀a\r\n中文aA服务\r\n",
+                    "a".repeat(prefix as usize)
+                )
+                .as_bytes(),
+            );
+        }
+        for text in [
+            "服务", "务A", "中文", "a中", "a服", "中🦀", "🦀a", "A", "aA", " a", "  ", "a ", "务中",
+        ] {
+            for case_sensitive in [false, true] {
+                let literal = TerminalSearchQuery {
+                    case_sensitive,
+                    limit: 500,
+                    ..search_query(text)
+                };
+                let regex = TerminalSearchQuery {
+                    regex: true,
+                    ..literal.clone()
+                };
+                for rows in [0..screen.total_rows(), 1..4, 2..7] {
+                    assert_eq!(
+                        screen.search_grid_in_absolute_range(&literal, rows.clone()),
+                        screen.search_grid_in_absolute_range(&regex, rows.clone()),
+                        "{cols} {rows:?} {literal:?}",
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn long_wrap_restarts_at_logical_line_without_losing_or_duplicating_hits() {
+    let mut screen = TerminalScreen::new(80, 4);
+    screen.set_scrollback_limit(500);
+    screen.advance(format!("hit\r\nhit{}hit", "x".repeat(20_000)).as_bytes());
+    let query = search_query("hit");
+    let reference = TerminalSearchQuery {
+        regex: true,
+        ..query.clone()
+    };
+    let hits = screen.search_grid(&query).unwrap();
+    assert_eq!(hits.len(), 3);
+    assert_eq!(hits, screen.search_grid(&reference).unwrap());
 }
 
 #[test]
