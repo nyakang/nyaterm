@@ -19,6 +19,10 @@ use super::{
 
 use super::{TransferEditorFeatureState, TransferEditorSaveOutcome, TransferFeatureState};
 
+struct EditorInputChange {
+    changed_strip: Option<nyaterm_core::InternalEditorDisplay>,
+}
+
 impl TransferFeatureState {
     pub(in crate::features) fn set_editor_read_encoding(
         &mut self,
@@ -600,9 +604,14 @@ impl TransferFeatureState {
         let active_removed = workspace
             .active_tab()
             .is_some_and(|tab| tab.session_id.as_deref() == Some(session_id));
-        workspace
-            .tabs
-            .retain(|tab| tab.session_id.as_deref() != Some(session_id));
+        workspace.tabs.retain(|tab| {
+            if tab.session_id.as_deref() == Some(session_id) {
+                self.editor.views.remove(&tab.id);
+                false
+            } else {
+                true
+            }
+        });
         let removed = before.saturating_sub(workspace.tabs.len());
         if active_removed {
             workspace.active_tab_id = workspace
@@ -620,38 +629,60 @@ impl TransferFeatureState {
         removed
     }
 
+    /// Text, cursor and error changes repaint the local view. Only the first
+    /// edit changes the dirty marker in the enclosing tab strip.
+    pub(in crate::features::transfers) fn apply_editor_input(
+        &mut self,
+        id: &str,
+        owner: gpui::EntityId,
+        content: NyaDocumentSnapshot,
+    ) -> Option<nyaterm_core::InternalEditorDisplay> {
+        // A closed document may have queued events when its path is reopened.
+        if self.editor.views.get(id)?.entity_id() != owner {
+            return None;
+        }
+        self.replace_editor_content(id, content)?.changed_strip
+    }
+
+    #[cfg(test)]
     pub(in crate::features) fn sync_editor_content(
         &mut self,
         tab_id: &str,
         content: impl Into<NyaDocumentSnapshot>,
     ) -> bool {
-        let Some(workspace) = self.editor.workspace.as_mut() else {
-            return false;
-        };
-        let Some(index) = workspace.tabs.iter().position(|tab| tab.id == tab_id) else {
-            return false;
-        };
+        self.replace_editor_content(tab_id, content.into())
+            .is_some()
+    }
+
+    fn replace_editor_content(
+        &mut self,
+        tab_id: &str,
+        content: NyaDocumentSnapshot,
+    ) -> Option<EditorInputChange> {
+        let workspace = self.editor.workspace.as_mut()?;
+        let index = workspace.tabs.iter().position(|tab| tab.id == tab_id)?;
         if workspace.tabs[index].loading || workspace.tabs[index].saving {
-            return false;
+            return None;
         }
         Self::clear_editor_close_state(workspace);
         let tab = &mut workspace.tabs[index];
         tab.focused_field = crate::models::TransferEditorField::Content;
-        let content = content.into();
+
         // Length-changing typing is an O(1) comparison. Equal-length replacements
         // still compare text so replacing a selection with itself stays clean.
         if tab.content == content {
-            return false;
+            return None;
         }
         tab.content = content;
         tab.encoding.content_dirty = true;
+        let changed_strip = (!tab.dirty).then_some(tab.display);
         tab.dirty = true;
         tab.conflict = false;
         tab.close_after_save = false;
         tab.reload_confirm = false;
         tab.error = None;
         tab.backup_warning_path = None;
-        true
+        Some(EditorInputChange { changed_strip })
     }
 
     pub(in crate::features) fn editor_window(&self) -> Option<NyaWindowHandle> {

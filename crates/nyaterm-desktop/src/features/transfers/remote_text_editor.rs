@@ -20,6 +20,7 @@ pub(in crate::features) struct RemoteTextEditor {
 impl RemoteTextEditor {
     pub(in crate::features) fn new(
         app: Entity<NyaTermApp>,
+        owner: gpui::EntityId,
         tab: &TransferEditorState,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -40,10 +41,19 @@ impl RemoteTextEditor {
                 NyaDocumentEditorEvent::Changed(content) => {
                     this.synced_content = content.clone();
                     let _ = app_for_events.update(cx, |app, cx| {
-                        app.transfer.sync_editor_content(&tab_id, content.clone());
-
-                        cx.notify();
+                        if let Some(display) =
+                            app.transfer
+                                .apply_editor_input(&tab_id, owner, content.clone())
+                        {
+                            match display {
+                                nyaterm_core::InternalEditorDisplay::Workspace => cx.notify(),
+                                nyaterm_core::InternalEditorDisplay::Window => {
+                                    cx.emit(super::EditorWindowChanged)
+                                }
+                            }
+                        }
                     });
+                    cx.notify();
                 }
                 NyaDocumentEditorEvent::Updated => cx.notify(),
                 NyaDocumentEditorEvent::Blurred(_) => {}

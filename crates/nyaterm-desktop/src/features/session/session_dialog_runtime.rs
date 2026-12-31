@@ -406,7 +406,9 @@ impl NyaTermApp {
             .close_external_sync_for_session(session_id, cx);
         self.transfer
             .close_properties_dialog_for_session(session_id);
-        self.transfer.remove_editor_tabs_for_session(session_id);
+        if self.transfer.remove_editor_tabs_for_session(session_id) > 0 {
+            cx.emit(crate::features::transfers::EditorWindowChanged);
+        }
         if self.transfer.remove_preview_tabs_for_session(session_id) > 0 {
             cx.emit(crate::features::transfers::preview::PreviewChanged);
         }

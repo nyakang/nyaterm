@@ -53,6 +53,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 Docker details | 354910 / 196497 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 | P1 diagnostic windows | 354999 / 196615 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 15 | 14 | 83 / 42 / 45 |
 | P4 editor reads | 354946 / 196628 | 1349 | 572 / 479 / 499 / 3719 | 57 / 68 | 15 | 14 | 83 / 42 / 45 |
+| P4 editor events | 355040 / 196737 | 1349 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -743,3 +744,18 @@ The writer materializes text off the UI thread. Tests cover mixed display
 ordering, borrowed identity, hidden documents, conflicting saves and failed
 encoding conversions. CI guards against whole workspace copies and eager
 save conversion. Next work covers document notifications and cleanup.
+
+## P4 editor events
+
+The standalone editor subscribes to window changes. Workspace document views
+observe their own editor and follow their enclosing surface for app changes.
+Loading, saving, encoding, privilege invalidation, settings and closing still
+reach the visible window. Unrelated notifications no longer fan out to every
+retained editor. A local content change publishes a new immutable snapshot,
+and only the clean-to-dirty transition updates the enclosing tab strip.
+
+Session removal releases retained views. Input events must match the current
+view ID even when the same path reopens. GPUI tests cover window activation
+and closure, two consecutive edits, reopening and delivery from an obsolete
+editor. CI guards both observer boundaries. Next work covers terminal keyword
+editor projections and list selection.

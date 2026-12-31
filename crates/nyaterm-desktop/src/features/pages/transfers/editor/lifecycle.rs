@@ -1,5 +1,6 @@
 use super::super::NATIVE_EDITOR_MAX_BYTES;
 use crate::features::NyaTermApp;
+use crate::features::transfers::EditorWindowChanged;
 use crate::models::{
     TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobState,
     TransferJobStatus,
@@ -14,6 +15,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if self.transfer.activate_editor_tab(tab_id) {
+            cx.emit(EditorWindowChanged);
             if let Some(view) = self.transfer.workspace_editor_view(tab_id) {
                 view.update(cx, |view, cx| view.request_focus(cx));
             }
@@ -53,6 +55,13 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         let remote_path = remote_file_path.display_path.clone();
+        if self
+            .transfer
+            .active_editor_tab()
+            .is_some_and(|tab| tab.id == tab_id)
+        {
+            cx.emit(EditorWindowChanged);
+        }
         let Some((generation, selection)) = self.transfer.editor_tab(&tab_id).map(|tab| {
             (
                 tab.generation,
@@ -145,6 +154,9 @@ impl NyaTermApp {
         };
         if snapshot.loading || snapshot.saving || snapshot.revision.is_none() {
             return;
+        }
+        if snapshot.display == nyaterm_core::InternalEditorDisplay::Window {
+            cx.emit(EditorWindowChanged);
         }
         if !snapshot.encoding.can_save() {
             self.transfer.fail_editor_operation_tab(

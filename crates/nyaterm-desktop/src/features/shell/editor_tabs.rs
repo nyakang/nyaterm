@@ -431,9 +431,14 @@ impl NyaTermApp {
             .expect("close transaction retained");
         // No layout is removed until every document has been accepted.
         if close.exit_session_count.is_none() {
+            let mut window_changed = false;
             for key in &close.targets {
                 match WorkspaceTabId::from_layout_key(key) {
                     WorkspaceTabId::Editor(id) => {
+                        window_changed |= self
+                            .transfer
+                            .editor_tab(&id)
+                            .is_some_and(|tab| tab.display == InternalEditorDisplay::Window);
                         self.remove_workspace_editor_tab(&id, cx);
                         self.transfer.remove_editor_document(&id);
                     }
@@ -451,6 +456,9 @@ impl NyaTermApp {
                     WorkspaceTabId::Note(id) => self.remove_note_editor(&id, cx),
                     WorkspaceTabId::Browser(id) => self.close_browser_tab(&id, cx),
                 }
+            }
+            if window_changed {
+                cx.emit(crate::features::transfers::EditorWindowChanged);
             }
             self.release_unreferenced_editor_sessions(cx);
             self.reconcile_terminal_windows();
