@@ -627,11 +627,13 @@ fn background_transfer_finishes_with_ui_paused_then_restores_prompt_and_other_se
     std::fs::write(&src, &payload).unwrap();
     let (manager, mut receiver) = mock_session();
     let options = ZmodemTransferOptions::reliable_transport();
-    for direction in [ZmodemDirection::Download, ZmodemDirection::Upload]
-        .into_iter()
-        .cycle()
-        .take(4)
-    {
+    for (direction, confirmation) in [
+        (ZmodemDirection::Download, b"OO".as_slice()),
+        (ZmodemDirection::Upload, b""),
+        (ZmodemDirection::Download, b""),
+        (ZmodemDirection::Upload, b""),
+        (ZmodemDirection::Download, b"O"),
+    ] {
         let peer_direction = match direction {
             ZmodemDirection::Download => ZmodemDirection::Upload,
             ZmodemDirection::Upload => ZmodemDirection::Download,
@@ -679,7 +681,17 @@ fn background_transfer_finishes_with_ui_paused_then_restores_prompt_and_other_se
                 assert_eq!(&wire[start + 18..start + 20], b"\r\n");
                 wire[start + 19] = 0x8a;
             }
-            expected_recording.extend_from_slice(&wire);
+            // sz can exit after replying to our ZFIN but lose some or all
+            // of OO when flushing its tty. Only a complete OO is protocol.
+            if peer.is_done() && direction == ZmodemDirection::Download {
+                assert_eq!(wire, b"OO");
+                wire.truncate(confirmation.len());
+                if confirmation == b"OO" {
+                    expected_recording.extend_from_slice(confirmation);
+                }
+            } else {
+                expected_recording.extend_from_slice(&wire);
+            }
             if peer.is_done() {
                 // Cancellation-looking bytes after ZFIN belong to the shell.
                 wire.extend_from_slice(b"prompt\x18\x18\x18\x18\x18");
@@ -704,6 +716,12 @@ fn background_transfer_finishes_with_ui_paused_then_restores_prompt_and_other_se
                 .iter()
                 .any(|a| matches!(a, ZmodemAction::EmitEvent(ZmodemEvent::Complete { .. })))
         );
+        if direction == ZmodemDirection::Upload {
+            let Ok(SshCommand::Write(write)) = receiver.try_recv() else {
+                panic!("missing upload confirmation");
+            };
+            assert_eq!(write.bytes.as_slice(), b"OO");
+        }
         assert_eq!(std::fs::read(dst.join("binary")).unwrap(), payload);
         let tail: Vec<u8> = done
             .pending_events
@@ -713,7 +731,8 @@ fn background_transfer_finishes_with_ui_paused_then_restores_prompt_and_other_se
                 _ => Vec::new(),
             })
             .collect();
-        assert_eq!(tail, b"prompt\x18\x18\x18\x18\x18");
+        let prefix = confirmation.strip_prefix(b"OO").unwrap_or(confirmation);
+        assert_eq!(tail, [prefix, b"prompt\x18\x18\x18\x18\x18"].concat());
         assert_eq!(*recorded.lock().unwrap(), expected_recording);
         assert_eq!(runtime.stats().input_bytes, expected_recording.len() as u64);
         assert!(

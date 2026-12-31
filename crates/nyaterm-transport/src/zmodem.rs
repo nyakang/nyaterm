@@ -662,6 +662,10 @@ impl ZmodemTransfer {
             }
         };
 
+        // lrzsz may discard OO when it restores the tty. Leave the trailer
+        // and any shell output to the runtime's bounded finish wait.
+        receiver.set_finish_on_zfin(true);
+
         // Downloads here are initiated by the remote sz's ZRQINIT. The
         // library also queues an unsolicited ZRINIT on construction; sending
         // both can make lrzsz repeat file offers (including empty files).
@@ -998,11 +1002,9 @@ impl ZmodemTransfer {
                     self.file_count += 1;
                     *current_file = None;
                 }
+                // With finish_on_zfin the reply has already passed through
+                // WriteWire before the receiver publishes completion.
                 ReceiverStep::SessionCompleted => {
-                    // The state machine queues its closing ZFIN before it pushes
-                    // the event, and `poll` reports events first, so flush what is
-                    // still queued: the remote is waiting for that ZFIN.
-                    flush_receiver_wire(receiver, actions);
                     self.state = TransferState::Done;
                     actions.push(ZmodemAction::EmitEvent(ZmodemEvent::Complete {
                         direction: ZmodemDirection::Download,
@@ -1011,7 +1013,6 @@ impl ZmodemTransfer {
                     return false;
                 }
                 ReceiverStep::Aborted => {
-                    flush_receiver_wire(receiver, actions);
                     self.state = TransferState::Done;
                     actions.push(ZmodemAction::EmitEvent(ZmodemEvent::Failed {
                         reason: "Remote aborted the ZMODEM session".to_string(),
@@ -1228,7 +1229,6 @@ impl ZmodemTransfer {
                 }
 
                 SenderStep::SessionCompleted => {
-                    flush_sender_wire(sender, actions);
                     self.state = TransferState::Done;
                     actions.push(ZmodemAction::EmitEvent(ZmodemEvent::Complete {
                         direction: ZmodemDirection::Upload,
@@ -1237,7 +1237,6 @@ impl ZmodemTransfer {
                     return false;
                 }
                 SenderStep::Aborted => {
-                    flush_sender_wire(sender, actions);
                     self.state = TransferState::Done;
                     actions.push(ZmodemAction::EmitEvent(ZmodemEvent::Failed {
                         reason: "Remote aborted the ZMODEM session".to_string(),
@@ -1391,34 +1390,6 @@ enum SenderStep<'a> {
     FileCompleted,
     SessionCompleted,
     Aborted,
-}
-
-/// Pushes out the wire bytes a receiver has already queued, stopping at anything
-/// else. Needed on the terminal events, which `poll` reports before the closing
-/// frame queued alongside them.
-fn flush_receiver_wire(receiver: &mut zmodem2::Receiver, actions: &mut Vec<ZmodemAction>) {
-    loop {
-        let payload = match receiver.poll() {
-            zmodem2::Action::WriteWire(bytes) => bytes,
-            _ => return,
-        };
-        let len = payload.len();
-        append_wire(actions, payload);
-        receiver.wire_written(len);
-    }
-}
-
-/// The sending counterpart of [`flush_receiver_wire`].
-fn flush_sender_wire(sender: &mut zmodem2::Sender, actions: &mut Vec<ZmodemAction>) {
-    loop {
-        let payload = match sender.poll() {
-            zmodem2::Action::WriteWire(bytes) => bytes,
-            _ => return,
-        };
-        let len = payload.len();
-        append_wire(actions, payload);
-        sender.wire_written(len);
-    }
 }
 
 /// Remove path separators and invalid characters from a filename.
