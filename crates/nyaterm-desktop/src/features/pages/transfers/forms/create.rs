@@ -9,7 +9,6 @@ use gpui::{AppContext as _, Context, Entity, IntoElement, Render, Window};
 use nyaterm_file_browser_gpui::creation::{Action, form};
 use nyaterm_file_browser_gpui::transfer_view::navigation::remote_child_path;
 use nyaterm_files::file_browser::{
-    FileBrowserBackendKind,
     creation::{Draft, Kind},
     file_browser_join,
 };
@@ -24,9 +23,7 @@ pub(in crate::features) struct CreatePanel {
     pub(in crate::features) draft: Draft,
     controls: LocalForm,
     appearance: FormAppearance,
-    backend: FileBrowserBackendKind,
-    session: Option<String>,
-    instance: Option<u64>,
+    origin: super::BrowserOrigin,
     parent: String,
 }
 
@@ -61,7 +58,7 @@ impl CreatePanel {
     }
 
     fn invalid_name(&self) -> bool {
-        !self.draft.name().trim().is_empty() && !self.draft.valid_name(self.backend)
+        !self.draft.name().trim().is_empty() && !self.draft.valid_name(self.origin.backend)
     }
 
     pub(in crate::features) fn sync_appearance(
@@ -73,20 +70,6 @@ impl CreatePanel {
             self.appearance = appearance;
             cx.notify();
         }
-    }
-
-    fn current(&self, app: &NyaTermApp) -> bool {
-        self.session.as_deref() == app.session.active_id()
-            && self.instance
-                == self
-                    .session
-                    .as_deref()
-                    .and_then(|id| app.session.input_instance(id))
-            && self.backend
-                == app
-                    .session
-                    .active_file_browser_backend()
-                    .unwrap_or(FileBrowserBackendKind::Remote)
     }
 
     #[cfg(test)]
@@ -157,15 +140,7 @@ impl NyaTermApp {
             draft: Draft::new(kind),
             controls: LocalForm::default(),
             appearance: FormAppearance::from_app(self),
-            backend: self
-                .session
-                .active_file_browser_backend()
-                .unwrap_or(FileBrowserBackendKind::Remote),
-            session: self.session.active_id_owned(),
-            instance: self
-                .session
-                .active_id()
-                .and_then(|id| self.session.input_instance(id)),
+            origin: super::BrowserOrigin::capture(&self.session),
             parent,
         });
         let name = panel.update(cx, |panel, cx| panel.name_input(cx));
@@ -235,7 +210,7 @@ impl NyaTermApp {
             return true;
         };
         let panel = panel.read(cx);
-        if self.security.screen_locked() || !panel.current(self) {
+        if self.security.screen_locked() || !panel.origin.current(&self.session) {
             self.transfer.set_creation_panel(None);
             self.shell.set_status(format!(
                 "remote {} creation cancelled",
@@ -245,7 +220,7 @@ impl NyaTermApp {
             return true;
         }
         let draft = &panel.draft;
-        if !draft.valid_name(panel.backend) {
+        if !draft.valid_name(panel.origin.backend) {
             self.shell.set_status(format!(
                 "{} name must be a single non-empty name",
                 noun(draft.kind)
@@ -266,7 +241,7 @@ impl NyaTermApp {
         self.transfer.set_creation_panel(None);
         match draft.kind {
             Kind::Folder => self.start_sftp_mkdir_job(
-                file_browser_join(panel.backend, &parent, name),
+                file_browser_join(panel.origin.backend, &parent, name),
                 parent,
                 mode,
                 open,
@@ -274,7 +249,7 @@ impl NyaTermApp {
                 cx,
             ),
             Kind::File => self.start_sftp_create_file_job(
-                file_browser_join(panel.backend, &parent, name),
+                file_browser_join(panel.origin.backend, &parent, name),
                 parent,
                 mode,
                 open,
