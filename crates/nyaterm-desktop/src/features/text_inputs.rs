@@ -561,10 +561,6 @@ impl NyaTermApp {
             self.apply_transfer_properties_input(field, text, cx);
         } else if id.starts_with("transfer.rename.") {
             self.apply_transfer_rename_input(text, cx);
-        } else if id.as_ref() == "quick-command.category-rename" {
-            self.apply_quick_command_category_rename(text, cx);
-        } else if id.as_ref() == "quick-command.category-create" {
-            self.apply_quick_command_category_create(text, cx);
         } else if let Some((tab_id, control)) =
             crate::features::panels::SendCommandTabId::parse_input(&id)
         {

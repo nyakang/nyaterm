@@ -316,6 +316,10 @@ same entity. Reopening preserves the draft. Desktop validates shortcuts against
 the live catalogs and applies store results to the originating panel only.
 Successful writes still refresh the catalog after the editor closes.
 
+`QuickCategoryPanel` owns one create or rename field. Core validates names
+and sibling placement. The store checks again under the writer lock. Once
+submitted, completion updates the catalog and status only.
+
 `QuickVariablePanel` owns the active variable draft, preview, focus and local
 subscriptions. Retain text controls by position across prompts until clearing
 the command catalog. Rebuild choices on open and validate the originating

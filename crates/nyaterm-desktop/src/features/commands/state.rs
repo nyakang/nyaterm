@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use super::category_panel::QuickCategoryPanel;
 use super::variable_panel::QuickVariablePanel;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Entity, FocusHandle, ScrollHandle, UniformListScrollHandle};
@@ -17,8 +18,7 @@ use crate::features::{
     runtime_jobs::CommandPersistenceRequest, runtime_jobs::CommandPersistenceResult,
 };
 use crate::models::{
-    QuickCommandCategoryCreateState, QuickCommandCategoryDeleteState,
-    QuickCommandCategoryRenameState, QuickCommandDetailsState, QuickCommandImportPathPromptKind,
+    QuickCommandCategoryDeleteState, QuickCommandDetailsState, QuickCommandImportPathPromptKind,
     QuickCommandSortMode, QuickCommandViewMode,
 };
 
@@ -943,68 +943,15 @@ impl CommandFeatureState {
         }
     }
 
-    pub(in crate::features) fn quick_category_create(
-        &self,
-    ) -> Option<&QuickCommandCategoryCreateState> {
-        self.quick.dialogs.category_create.as_ref()
+    pub(in crate::features) fn category_panel(&self) -> Option<Entity<QuickCategoryPanel>> {
+        self.quick.dialogs.category_panel.as_ref()?.upgrade()
     }
 
-    pub(in crate::features) fn request_quick_category_create(
+    pub(super) fn set_category_panel(
         &mut self,
-        state: QuickCommandCategoryCreateState,
+        panel: Option<gpui::WeakEntity<QuickCategoryPanel>>,
     ) {
-        self.quick.dialogs.category_create = Some(state);
-    }
-
-    pub(in crate::features) fn clear_quick_category_create(&mut self) {
-        self.quick.dialogs.category_create = None;
-    }
-
-    pub(in crate::features) fn apply_quick_category_create(&mut self, text: String) -> bool {
-        let Some(create) = self.quick.dialogs.category_create.as_mut() else {
-            return false;
-        };
-        create.draft = text;
-        create.error = None;
-        true
-    }
-
-    pub(in crate::features) fn set_quick_category_create_error(&mut self, error: String) {
-        if let Some(create) = self.quick.dialogs.category_create.as_mut() {
-            create.error = Some(error);
-        }
-    }
-
-    pub(in crate::features) fn quick_category_rename(
-        &self,
-    ) -> Option<&QuickCommandCategoryRenameState> {
-        self.quick.dialogs.category_rename.as_ref()
-    }
-
-    pub(in crate::features) fn request_quick_category_rename(
-        &mut self,
-        state: QuickCommandCategoryRenameState,
-    ) {
-        self.quick.dialogs.category_rename = Some(state);
-    }
-
-    pub(in crate::features) fn clear_quick_category_rename(&mut self) {
-        self.quick.dialogs.category_rename = None;
-    }
-
-    pub(in crate::features) fn apply_quick_category_rename(&mut self, text: String) -> bool {
-        let Some(rename) = self.quick.dialogs.category_rename.as_mut() else {
-            return false;
-        };
-        rename.draft = text;
-        rename.error = None;
-        true
-    }
-
-    pub(in crate::features) fn set_quick_category_rename_error(&mut self, error: String) {
-        if let Some(rename) = self.quick.dialogs.category_rename.as_mut() {
-            rename.error = Some(error);
-        }
+        self.quick.dialogs.category_panel = panel;
     }
 
     pub(in crate::features) fn quick_variable_panel(&self) -> Option<&Entity<QuickVariablePanel>> {
@@ -1148,8 +1095,7 @@ struct QuickCommandDialogState {
     details: Option<QuickCommandDetailsState>,
     details_focus: FocusHandle,
     category_delete: Option<QuickCommandCategoryDeleteState>,
-    category_create: Option<QuickCommandCategoryCreateState>,
-    category_rename: Option<QuickCommandCategoryRenameState>,
+    category_panel: Option<gpui::WeakEntity<QuickCategoryPanel>>,
     variable_panel: Option<Entity<QuickVariablePanel>>,
 }
 
@@ -1197,8 +1143,7 @@ impl QuickCommandFeatureState {
                 details: None,
                 details_focus,
                 category_delete: None,
-                category_create: None,
-                category_rename: None,
+                category_panel: None,
                 variable_panel: None,
             },
             import: QuickCommandImportState { path_prompt: None },

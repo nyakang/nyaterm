@@ -16,6 +16,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | Workspace shortcuts | 359844 / 196346 | 1349 | 578 / 485 / 504 / 3824 | 78 / 81 | 21 | 6 | 85 / 42 / 45 |
 | P1 network profile panels | 358986 / 196165 | 1345 | 575 / 484 / 503 / 3808 | 76 / 76 | 21 | 7 | 85 / 42 / 45 |
 | P2 variable prompt | 358944 / 196204 | 1345 | 574 / 483 / 502 / 3804 | 75 / 76 | 21 | 8 | 85 / 42 / 45 |
+| P2 command categories | 358782 / 196284 | 1346 | 574 / 483 / 502 / 3797 | 73 / 76 | 21 | 8 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -142,3 +143,16 @@ The global variable text and select routes are gone. The select metric
 counts literal arms only, so removing a guarded prefix does not change it.
 CI now rejects both prefix routes. Tests cover reused values, stale submission,
 terminal bytes, initial focus after a select and keyboard return to the terminal.
+
+## P2 category editing
+
+A mounted QuickCategoryPanel uses its field as the name draft. Validation
+errors refresh locally. The form retires on acceptance, and a delayed write
+updates the catalog and store status only. A replacement cannot submit the
+previous panel. This callback-based panel is outside the event-panel metric.
+
+Core validates category names, sibling order and deleted-parent fallback.
+The store holds the writer lock while loading the latest catalog, rechecking
+the edit and publishing it under the existing settings key. Rejections return
+the current catalog without writing it. The store returns the same owned
+catalog to desktop, preserving existing command fields and macro references.

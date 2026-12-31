@@ -90,23 +90,6 @@ pub(crate) struct QuickCommandCategoryDeleteState {
     pub(crate) name: String,
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct QuickCommandCategoryRenameState {
-    pub(crate) id: String,
-    pub(crate) original_name: String,
-    pub(crate) draft: String,
-    pub(crate) error: Option<String>,
-}
-
-/// Draft for the "add category" dialog. `parent_id` is `None` when the menu was
-/// opened from a pseudo-row, which creates a root category.
-#[derive(Debug, Clone)]
-pub(crate) struct QuickCommandCategoryCreateState {
-    pub(crate) parent_id: Option<String>,
-    pub(crate) draft: String,
-    pub(crate) error: Option<String>,
-}
-
 impl QuickCommandEditorState {
     pub(crate) fn blank() -> Self {
         Self {

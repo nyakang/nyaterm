@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use nyaterm_core::models::networktools::NetworkToolsSettings;
+use nyaterm_core::models::quick_commands::category_edit::{CategoryEdit, CategoryEditError};
 use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_core::{
     AiSettings, AssetMetadata, ConnectionType, CredentialCrypto, CredentialCryptoError, Group,
@@ -1412,6 +1413,23 @@ impl ConnectionStore {
     pub fn load_quick_commands(&self) -> Result<QuickCommandsConfig, StorageError> {
         self.read_json_table::<QuickCommandsConfig>(SETTINGS_TABLE, SETTINGS_QUICK_COMMANDS)
             .map(|config| config.unwrap_or_default())
+    }
+
+    /// Revalidate against the latest catalog while holding the writer lock.
+    /// Creating or renaming keeps every category ID, so macros stay attached.
+    pub fn edit_quick_command_category(
+        &self,
+        edit: CategoryEdit,
+        name: &str,
+    ) -> Result<(QuickCommandsConfig, Result<(), CategoryEditError>), StorageError> {
+        let txn = self.db.begin_write()?;
+        let mut config = self.load_quick_commands()?;
+        let outcome = edit.apply(&mut config.categories, name);
+        if outcome.is_ok() {
+            write_json_in_txn(&txn, SETTINGS_TABLE, SETTINGS_QUICK_COMMANDS, &config)?;
+            txn.commit()?;
+        }
+        Ok((config, outcome))
     }
 
     pub fn save_quick_commands(&self, config: QuickCommandsConfig) -> Result<(), StorageError> {
