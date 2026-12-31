@@ -244,6 +244,7 @@ struct TransferFileOpsState {
     new_symlink: Option<TransferNewSymlinkState>,
     properties: Option<TransferPropertiesState>,
     properties_target: Option<FileManagerPropertiesTarget>,
+    identity_request: u64,
     unknown_file: Option<TransferUnknownFileState>,
     file_probes: HashMap<(String, String), SftpTransferControl>,
 }
@@ -1221,7 +1222,9 @@ impl TransferFeatureState {
         if loaded || *loading {
             return None;
         }
-        *generation = generation.wrapping_add(1);
+        // A delayed catalog must never supply IDs to a newly opened dialog.
+        self.file_ops.identity_request = self.file_ops.identity_request.wrapping_add(1);
+        *generation = self.file_ops.identity_request;
         *loading = true;
         Some(*generation)
     }
@@ -1326,11 +1329,13 @@ impl TransferFeatureState {
         let value = identity.name.clone();
         match field {
             crate::models::TransferPropertiesField::Owner => {
+                state.selected_uid = Some(identity.id);
                 state.owner_value = value;
                 state.owner_picker_open = false;
                 state.owner_picker_filtering = false;
             }
             crate::models::TransferPropertiesField::Group => {
+                state.selected_gid = Some(identity.id);
                 state.group_value = value;
                 state.group_picker_open = false;
                 state.group_picker_filtering = false;
@@ -1366,14 +1371,16 @@ impl TransferFeatureState {
             }
             crate::models::TransferPropertiesField::Mode => state.mode_value = value,
             crate::models::TransferPropertiesField::Owner => {
-                if state.owner_picker_open && state.owner_value != value {
-                    state.owner_picker_filtering = true;
+                if state.owner_value != value {
+                    state.selected_uid = None;
+                    state.owner_picker_filtering = state.owner_picker_open;
                 }
                 state.owner_value = value;
             }
             crate::models::TransferPropertiesField::Group => {
-                if state.group_picker_open && state.group_value != value {
-                    state.group_picker_filtering = true;
+                if state.group_value != value {
+                    state.selected_gid = None;
+                    state.group_picker_filtering = state.group_picker_open;
                 }
                 state.group_value = value;
             }
@@ -1885,6 +1892,7 @@ impl TransferFileOpsState {
             new_symlink: None,
             properties: None,
             properties_target: None,
+            identity_request: 0,
             unknown_file: None,
             file_probes: HashMap::new(),
         }

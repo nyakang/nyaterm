@@ -435,15 +435,13 @@ impl NyaTermApp {
             .permissions
             .map(format_permissions_octal)
             .unwrap_or_else(|| "0644".to_string());
-        let owner_changed =
-            owner != properties.owner && properties.uid.is_none_or(|uid| owner != uid.to_string());
-        let group_changed =
-            group != properties.group && properties.gid.is_none_or(|gid| group != gid.to_string());
+        let owner = ownership_update(owner, state.selected_uid, &properties.owner, properties.uid);
+        let group = ownership_update(group, state.selected_gid, &properties.group, properties.gid);
         let update = SftpAttributeUpdate {
             symlink_target: None,
             mode: (state.mode_value != initial_mode).then_some(mode),
-            owner: owner_changed.then_some(owner),
-            group: group_changed.then_some(group),
+            owner,
+            group,
             recursive: state.recursive && properties.is_directory(),
         };
         if update.mode.is_none() && update.owner.is_none() && update.group.is_none() {
@@ -546,9 +544,23 @@ fn normalize_transfer_properties_input(field: TransferPropertiesField, text: &st
     }
 }
 
+// Only explicit selections carry an authoritative ID. Preserve manually entered
+// names for backends that support lookup and numeric input for SFTP-only hosts.
+fn ownership_update(
+    value: String,
+    selected: Option<u32>,
+    original: &str,
+    id: Option<u32>,
+) -> Option<String> {
+    if let Some(selected) = selected {
+        return (Some(selected) != id).then(|| selected.to_string());
+    }
+    (value != original && id.is_none_or(|id| value != id.to_string())).then_some(value)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::normalize_transfer_properties_input;
+    use super::{normalize_transfer_properties_input, ownership_update};
     use crate::models::TransferPropertiesField;
 
     #[test]
@@ -569,5 +581,21 @@ mod tests {
             normalize_transfer_properties_input(TransferPropertiesField::Group, "release-team"),
             "release-team"
         );
+    }
+    #[test]
+    fn ownership_updates_use_explicit_ids_and_preserve_manual_input() {
+        assert_eq!(
+            ownership_update("www".into(), Some(1001), "old", Some(1)).as_deref(),
+            Some("1001")
+        );
+        assert_eq!(
+            ownership_update("www".into(), Some(1001), "1001", Some(1001)),
+            None
+        );
+        assert_eq!(
+            ownership_update("manual".into(), None, "www", Some(1)).as_deref(),
+            Some("manual")
+        );
+        assert_eq!(ownership_update("1".into(), None, "www", Some(1)), None);
     }
 }

@@ -484,6 +484,8 @@ mod tests {
             mode_value: "0600".into(),
             owner_value: "root".into(),
             group_value: "root".into(),
+            selected_uid: None,
+            selected_gid: None,
             owner_candidates,
             group_candidates: vec![
                 SftpRemoteIdentity {

@@ -1585,6 +1585,8 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         mode_value: "0640".to_string(),
         owner_value: String::new(),
         group_value: String::new(),
+        selected_uid: None,
+        selected_gid: None,
         owner_candidates: Vec::new(),
         group_candidates: Vec::new(),
         owner_picker_open: false,
@@ -1663,6 +1665,8 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         mode_value: "0600".to_string(),
         owner_value: "updated-owner".to_string(),
         group_value: "updated-group".to_string(),
+        selected_uid: None,
+        selected_gid: None,
         owner_candidates: Vec::new(),
         group_candidates: Vec::new(),
         owner_picker_open: false,
@@ -1705,6 +1709,8 @@ fn transfer_properties_identity_catalog_keeps_current_id_and_selects_names() {
         mode_value: "0600".to_string(),
         owner_value: "updated-owner".to_string(),
         group_value: "updated-group".to_string(),
+        selected_uid: None,
+        selected_gid: None,
         owner_candidates: Vec::new(),
         group_candidates: Vec::new(),
         owner_picker_open: false,
@@ -1728,7 +1734,7 @@ fn transfer_properties_identity_catalog_keeps_current_id_and_selects_names() {
     );
     assert_eq!(
         transfer.begin_properties_identity_catalog(TransferPropertiesField::Group),
-        Some(1)
+        Some(2)
     );
     assert!(transfer.complete_properties_identity_catalog(
         TransferPropertiesField::Owner,
@@ -1747,7 +1753,7 @@ fn transfer_properties_identity_catalog_keeps_current_id_and_selects_names() {
     );
     assert!(transfer.complete_properties_identity_catalog(
         TransferPropertiesField::Group,
-        1,
+        2,
         Vec::new(),
     ));
     assert!(transfer.select_properties_identity(
@@ -1759,12 +1765,17 @@ fn transfer_properties_identity_catalog_keeps_current_id_and_selects_names() {
     ));
     assert_eq!(transfer.properties_dialog().unwrap().owner_value, "root");
 
+    assert_eq!(transfer.properties_dialog().unwrap().selected_uid, Some(0));
+    assert!(transfer.set_properties_input(TransferPropertiesField::Owner, "root".into()));
+    assert_eq!(transfer.properties_dialog().unwrap().selected_uid, Some(0));
+
     // Opening one identity picker resets live filtering and closes the sibling picker.
     assert!(transfer.set_properties_picker_open(TransferPropertiesField::Owner, true));
     assert!(transfer.properties_dialog().unwrap().owner_picker_open);
     assert!(!transfer.properties_dialog().unwrap().owner_picker_filtering);
     assert!(transfer.set_properties_input(TransferPropertiesField::Owner, "ub".into()));
     assert!(transfer.properties_dialog().unwrap().owner_picker_filtering);
+    assert_eq!(transfer.properties_dialog().unwrap().selected_uid, None);
 
     assert!(transfer.set_properties_picker_open(TransferPropertiesField::Group, true));
     let state = transfer.properties_dialog().unwrap();
@@ -1772,6 +1783,27 @@ fn transfer_properties_identity_catalog_keeps_current_id_and_selects_names() {
     assert!(!state.owner_picker_filtering);
     assert!(state.group_picker_open);
     assert!(!state.group_picker_filtering);
+
+    let mut next = state.clone();
+    next.owner_catalog_loaded = false;
+    next.owner_catalog_generation = 0;
+    next.owner_candidates.clear();
+    transfer.close_properties_dialog();
+    transfer.open_properties_dialog(next);
+    let request = transfer
+        .begin_properties_identity_catalog(TransferPropertiesField::Owner)
+        .unwrap();
+    assert_ne!(request, 1);
+    assert!(!transfer.complete_properties_identity_catalog(
+        TransferPropertiesField::Owner,
+        1,
+        Vec::new()
+    ));
+    assert!(transfer.complete_properties_identity_catalog(
+        TransferPropertiesField::Owner,
+        request,
+        Vec::new()
+    ));
 }
 
 #[test]
@@ -1791,6 +1823,8 @@ fn sidebar_property_results_cannot_overwrite_a_manager_dialog_for_the_same_sessi
         mode_value: "0640".into(),
         owner_value: String::new(),
         group_value: String::new(),
+        selected_uid: None,
+        selected_gid: None,
         owner_candidates: Vec::new(),
         group_candidates: Vec::new(),
         owner_picker_open: false,

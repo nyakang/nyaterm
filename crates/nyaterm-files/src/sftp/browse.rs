@@ -1,11 +1,13 @@
+mod hints;
 mod identities;
+pub(super) use hints::ListingHints;
 mod pool;
 #[cfg(test)]
 mod tests;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures::StreamExt;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,6 +34,24 @@ impl std::fmt::Debug for BrowseResources {
 }
 
 impl BrowseResources {
+    pub(super) async fn prime_identities(
+        &self,
+        sftp: &russh_sftp::client::SftpSession,
+        uids: &HashSet<u32>,
+        gids: &HashSet<u32>,
+    ) {
+        // Bound the time spent on optional metadata while holding a channel.
+        let _ = tokio::time::timeout(
+            Duration::from_secs(1),
+            self.identities.prime(sftp, uids, gids),
+        )
+        .await;
+    }
+
+    pub(super) fn apply_hints(&self, hints: ListingHints) {
+        self.identities.apply_hints(hints);
+    }
+
     pub(super) fn list_identities(
         &self,
         service: &SftpService,
@@ -42,6 +62,23 @@ impl BrowseResources {
 }
 
 impl SftpService {
+    pub(super) fn resolve_identities(
+        &self,
+        uids: HashSet<u32>,
+        gids: HashSet<u32>,
+    ) -> (HashMap<u32, String>, HashMap<u32, String>) {
+        let Ok(runtime) = self.export_runtime() else {
+            return Default::default();
+        };
+        runtime.block_on(self.browse.identities.resolve_listing(
+            self,
+            uids,
+            gids,
+            &SftpTransferControl::new(),
+            IDENTITY_BUDGET,
+        ))
+    }
+
     pub(crate) fn browse_directory(
         &self,
         path: &RemoteFilePath,
@@ -65,7 +102,6 @@ impl SftpService {
             result
         })?;
         // Release the compatibility gate before independent exec enrichment.
-        sink(BrowseEvent::Complete);
         self.export_runtime()?.block_on(async {
             // Owner/group names are decoration: never hold a listing open for
             // a command channel that may be refused or throttled remotely.
@@ -103,6 +139,7 @@ impl SftpService {
             .until_cancelled(sftp.open_dir_stream(raw, depth))
             .await??;
         let mut links = Vec::new();
+        let mut hints = ListingHints::default();
         let mut uids = HashSet::new();
         let mut gids = HashSet::new();
         loop {
@@ -124,6 +161,11 @@ impl SftpService {
                 let raw_path = entry.path_bytes();
                 let attrs = entry.metadata();
                 let file_type = attrs_to_sftp_file_type(&attrs);
+                if self.config.runtime_mode
+                    == nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp
+                {
+                    hints.observe(entry.longname(), &attrs);
+                }
                 uids.extend(attrs.uid);
                 gids.extend(attrs.gid);
                 let entry = SftpFileEntry {
@@ -167,6 +209,11 @@ impl SftpService {
         drop(resolved);
         drop(directory);
         control.check_cancelled()?;
+        sink(BrowseEvent::Complete);
+        control
+            .until_cancelled(self.browse.prime_identities(sftp, &uids, &gids))
+            .await?;
+        self.browse.apply_hints(hints);
         lease.recycle();
         Ok((uids, gids))
     }

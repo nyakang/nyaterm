@@ -59,8 +59,7 @@ mod remote_metadata;
 use remote_metadata::{
     attrs_to_sftp_file_type, ensure_remote_text_bytes, ensure_safe_remote_delete_target,
     format_sftp_permissions, remote_file_name, remote_file_path_bytes, rename_target_path_bytes,
-    resolve_remote_group_name, resolve_remote_group_value, resolve_remote_identity_names,
-    resolve_remote_user_name, resolve_remote_user_value,
+    resolve_remote_group_value, resolve_remote_user_value,
 };
 mod transfer_paths;
 mod tuning;
@@ -1044,15 +1043,15 @@ impl SftpService {
     ) -> anyhow::Result<Vec<SftpFileEntry>> {
         let remote_path = remote_path.clone();
         let config = self.config.clone();
-        let identity_config = config.clone();
+        let browse = self.browse.clone();
         let factory = self.session_factory();
-        let identity_multiplex = self.multiplex.clone();
-        let mut entries = self.run_operation("list_directory", async move {
+        let (mut entries, uids, gids) = self.run_operation("list_directory", async move {
             let codec = SftpPathCodec::from_ssh_config(&config)?;
             let remote_path_bytes = remote_file_path_bytes(&codec, &remote_path)?;
             let session = factory.open().await?;
             let sftp = &session.sftp;
             let mut entries = Vec::new();
+            let mut hints = browse::ListingHints::default();
             let mut symlink_targets: Vec<(usize, Vec<u8>)> = Vec::new();
             for entry in sftp.read_dir_bytes(remote_path_bytes).await? {
                 let name_bytes = entry.file_name_bytes();
@@ -1063,6 +1062,9 @@ impl SftpService {
                 let display_path = remote_join(&remote_path.display_path, &name);
                 let raw_path = entry.path_bytes();
                 let metadata = entry.metadata();
+                if config.runtime_mode == nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp {
+                    hints.observe(entry.longname(), &metadata);
+                }
                 let file_type = match entry.file_type() {
                     russh_sftp::protocol::FileType::File => SftpFileType::File,
                     russh_sftp::protocol::FileType::Dir => SftpFileType::Directory,
@@ -1119,25 +1121,20 @@ impl SftpService {
                     .cmp(&(!right.is_directory()))
                     .then(left.name.cmp(&right.name))
             });
+            let uids = entries
+                .iter()
+                .filter_map(|entry| entry.owner.parse().ok())
+                .collect();
+            let gids = entries
+                .iter()
+                .filter_map(|entry| entry.group.parse().ok())
+                .collect();
+            browse.prime_identities(sftp, &uids, &gids).await;
+            browse.apply_hints(hints);
             close_sftp_session(session).await;
-            Ok(entries)
+            Ok((entries, uids, gids))
         })?;
-        let uids = entries
-            .iter()
-            .filter_map(|entry| entry.owner.parse::<u32>().ok())
-            .collect::<Vec<_>>();
-        let gids = entries
-            .iter()
-            .filter_map(|entry| entry.group.parse::<u32>().ok())
-            .collect::<Vec<_>>();
-        let owners = resolve_remote_identity_names(
-            &identity_config,
-            identity_multiplex.clone(),
-            "passwd",
-            &uids,
-        );
-        let groups =
-            resolve_remote_identity_names(&identity_config, identity_multiplex, "group", &gids);
+        let (owners, groups) = self.resolve_identities(uids, gids);
         for entry in &mut entries {
             if let Ok(uid) = entry.owner.parse::<u32>()
                 && let Some(owner) = owners.get(&uid)
@@ -1347,9 +1344,8 @@ impl SftpService {
     ) -> anyhow::Result<SftpFileProperties> {
         let remote_path = remote_path.clone();
         let config = self.config.clone();
-        let identity_config = config.clone();
+        let browse = self.browse.clone();
         let factory = self.session_factory();
-        let identity_multiplex = self.multiplex.clone();
         let mut properties = self.run_operation("file_properties", async move {
             let codec = SftpPathCodec::from_ssh_config(&config)?;
             let remote_path_bytes = remote_file_path_bytes(&codec, &remote_path)?;
@@ -1398,21 +1394,28 @@ impl SftpService {
                 })
             }
             .await;
+            if let Ok(properties) = &result {
+                browse
+                    .prime_identities(
+                        &session.sftp,
+                        &properties.uid.into_iter().collect(),
+                        &properties.gid.into_iter().collect(),
+                    )
+                    .await;
+            }
             close_sftp_session(session).await;
             result
         })?;
 
-        // Identity lookup opens an SSH exec operation. Keep it outside the
-        // SFTP runtime so the synchronous service does not nest Tokio runtimes.
-        if let Some(owner) =
-            resolve_remote_user_name(&identity_config, identity_multiplex.clone(), properties.uid)
-        {
-            properties.owner = owner;
+        let (owners, groups) = self.resolve_identities(
+            properties.uid.into_iter().collect(),
+            properties.gid.into_iter().collect(),
+        );
+        if let Some(owner) = properties.uid.and_then(|id| owners.get(&id)) {
+            properties.owner.clone_from(owner);
         }
-        if let Some(group) =
-            resolve_remote_group_name(&identity_config, identity_multiplex, properties.gid)
-        {
-            properties.group = group;
+        if let Some(group) = properties.gid.and_then(|id| groups.get(&id)) {
+            properties.group.clone_from(group);
         }
         Ok(properties)
     }
@@ -1560,6 +1563,20 @@ impl SftpService {
                     paths = collect_sftp_recursive_paths_bytes(&session.sftp, root).await?;
                 }
                 for path in paths {
+                    // SFTP v3 encodes both IDs under one flag. Supplying only one
+                    // would serialize the other as zero. Preserve it per target.
+                    let (uid, gid) = if uid.is_some() != gid.is_some() {
+                        let current = session.sftp.metadata_bytes(path.clone()).await?;
+                        let uid = uid
+                            .or(current.uid)
+                            .ok_or_else(|| anyhow::anyhow!("remote UID unavailable"))?;
+                        let gid = gid
+                            .or(current.gid)
+                            .ok_or_else(|| anyhow::anyhow!("remote GID unavailable"))?;
+                        (Some(uid), Some(gid))
+                    } else {
+                        (uid, gid)
+                    };
                     session
                         .sftp
                         .set_metadata_bytes(
