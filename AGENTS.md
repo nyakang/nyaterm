@@ -35,7 +35,7 @@ must include explicit conversion logic and tests.
   * `nyaterm-file-browser-gpui`: file cells, path projections, transfer queue
     presentation, transfer-browser row/tree/queue components and typed interactions,
     path bar, two-pane navigation and table layout, favorites, toolbar,
-    context menu policy, progress formatting, properties and preview components. May also depend on files and preview.
+    context menu policy, progress formatting, properties, external edit prompts and preview components. May also depend on files and preview.
     Desktop owns panes, navigation, frozen operation targets and transfer jobs.
   * `nyaterm-ai-gpui`: AI presentation contracts, layout, message/tool components,
     approval cards, model and history menus, mentions, composer layout, and

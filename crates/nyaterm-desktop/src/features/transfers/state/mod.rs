@@ -302,6 +302,12 @@ pub(in crate::features) enum TransferEditorCloseAfterSave {
     All,
 }
 
+#[derive(Default)]
+struct ExternalSyncMount {
+    slot: ChildWindowSlot,
+    view: Option<gpui::WeakEntity<super::external_sync_window::TransferExternalSyncWindow>>,
+}
+
 /// Handing a remote file to an external editor and syncing it back.
 struct TransferExternalSyncState {
     uploading: HashSet<String>,
@@ -313,7 +319,7 @@ struct TransferExternalSyncState {
     prompts: HashMap<String, TransferExternalSyncPromptState>,
     /// One slot per prompt id: several files can be modified at once, so
     /// several prompt windows can be open at once.
-    windows: HashMap<String, ChildWindowSlot>,
+    windows: HashMap<String, ExternalSyncMount>,
     always_uploads: HashSet<String>,
     watchers: HashMap<String, ExternalEditorWatcherEntry>,
     // Parent control also covers overlapping uploads whose queue row has finished.
@@ -1517,7 +1523,7 @@ impl TransferFeatureState {
     pub(in crate::features) fn active_external_sync_prompt(
         &self,
         session_id: &str,
-    ) -> Option<(String, TransferExternalSyncPromptState)> {
+    ) -> Option<(&str, &TransferExternalSyncPromptState)> {
         self.external_sync
             .prompts
             .iter()
@@ -1525,7 +1531,49 @@ impl TransferFeatureState {
                 prompt.session_id.as_deref() == Some(session_id)
                     && !self.external_sync.windows.contains_key(*prompt_id)
             })
-            .map(|(prompt_id, prompt)| (prompt_id.clone(), prompt.clone()))
+            .map(|(prompt_id, prompt)| (prompt_id.as_str(), prompt))
+    }
+
+    pub(super) fn external_sync_origin_matches(
+        &self,
+        prompt_id: &str,
+        origin: Option<gpui::AnyWindowHandle>,
+    ) -> bool {
+        if !self.external_sync.prompts.contains_key(prompt_id) {
+            return false;
+        }
+        match origin {
+            Some(window) => {
+                self.external_sync_window(prompt_id)
+                    .map(gpui::AnyWindowHandle::from)
+                    == Some(window)
+            }
+            None => !self.external_sync.windows.contains_key(prompt_id),
+        }
+    }
+
+    pub(super) fn mount_external_sync_view(
+        &mut self,
+        id: &str,
+        view: gpui::WeakEntity<super::external_sync_window::TransferExternalSyncWindow>,
+    ) {
+        if let Some(mount) = self.external_sync.windows.get_mut(id) {
+            mount.view = Some(view);
+        }
+    }
+
+    pub(super) fn external_sync_view(
+        &self,
+        id: &str,
+    ) -> Option<gpui::Entity<super::external_sync_window::TransferExternalSyncWindow>> {
+        self.external_sync.windows.get(id)?.view.as_ref()?.upgrade()
+    }
+
+    pub(super) fn external_sync_windows(&self) -> impl Iterator<Item = (&str, NyaWindowHandle)> {
+        self.external_sync
+            .windows
+            .iter()
+            .filter_map(|(id, mount)| Some((id.as_str(), mount.slot.handle()?)))
     }
 
     pub(in crate::features) fn external_sync_always_uploads(&self, watch_key: &str) -> bool {
@@ -1663,14 +1711,17 @@ impl TransferFeatureState {
         &mut self,
         prompt_id: &str,
     ) -> Option<&mut ChildWindowSlot> {
-        self.external_sync.windows.get_mut(prompt_id)
+        self.external_sync
+            .windows
+            .get_mut(prompt_id)
+            .map(|mount| &mut mount.slot)
     }
 
     pub(in crate::features::transfers) fn external_sync_window(
         &self,
         prompt_id: &str,
     ) -> Option<NyaWindowHandle> {
-        self.external_sync.windows.get(prompt_id)?.handle()
+        self.external_sync.windows.get(prompt_id)?.slot.handle()
     }
 
     #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
@@ -1678,8 +1729,10 @@ impl TransferFeatureState {
         &self,
         handle: gpui::AnyWindowHandle,
     ) -> bool {
-        self.external_sync.windows.values().any(|slot| {
-            slot.handle()
+        self.external_sync.windows.values().any(|mount| {
+            mount
+                .slot
+                .handle()
                 .is_some_and(|window| gpui::AnyWindowHandle::from(window) == handle)
         })
     }
@@ -1691,7 +1744,7 @@ impl TransferFeatureState {
         self.external_sync
             .windows
             .get(prompt_id)
-            .is_some_and(ChildWindowSlot::is_pending)
+            .is_some_and(|mount| mount.slot.is_pending())
     }
 
     pub(in crate::features) fn begin_external_sync_window_open(&mut self, prompt_id: &str) -> bool {
@@ -1702,6 +1755,7 @@ impl TransferFeatureState {
             .windows
             .entry(prompt_id.to_string())
             .or_default()
+            .slot
             .begin_open()
     }
 
@@ -1714,6 +1768,7 @@ impl TransferFeatureState {
             .windows
             .entry(prompt_id)
             .or_default()
+            .slot
             .finish_open(handle);
     }
 
@@ -1724,7 +1779,7 @@ impl TransferFeatureState {
         self.external_sync
             .windows
             .remove(prompt_id)
-            .is_some_and(|slot| slot.is_open_or_pending())
+            .is_some_and(|mount| mount.slot.is_open_or_pending())
     }
 
     pub(in crate::features) fn remote_path(&self) -> &str {

@@ -168,6 +168,7 @@ impl NyaTermApp {
         self.sync_quick_editor_appearance(cx);
         self.sync_serial_connect_prompt(cx);
         self.sync_temporary_link(cx);
+        self.refresh_external_sync_windows(cx);
         if let Some(panel) = self.commands.category_panel() {
             panel.update(cx, |panel, cx| {
                 panel.sync_appearance(self.theme_palette(), self.effective_ui_metrics(), cx)
