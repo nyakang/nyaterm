@@ -5,12 +5,12 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use nyaterm_core::{ProxyConfig, ProxyGroup, TunnelConfig, TunnelGroup, uuid};
 use nyaterm_transport::{SshTunnelInfo, SshTunnelManager, SshTunnelStatus};
 
-use super::batch::{
+use crate::features::formatting::tunnel_name;
+use crate::features::runtime_jobs::TunnelEvent;
+use nyaterm_transport::tunnel_batch::{
     TunnelBatchAction, TunnelBatchBegin, TunnelBatchCoordinator, TunnelBatchDispatch,
     TunnelBatchMember, TunnelBatchProgress, TunnelBatchReport, TunnelRuntimeState,
 };
-use crate::features::formatting::tunnel_name;
-use crate::features::runtime_jobs::TunnelEvent;
 
 pub(in crate::features) struct TunnelFeatureState {
     catalog: TunnelCatalogState,
@@ -122,10 +122,14 @@ impl TunnelFeatureState {
     }
 
     pub(in crate::features) fn has_tunnel_group(&self, group_id: &str) -> bool {
-        self.catalog
-            .tunnel_groups
+        self.tunnel_group_name(group_id).is_some()
+    }
+
+    pub(in crate::features) fn tunnel_group_name(&self, group_id: &str) -> Option<&str> {
+        self.tunnel_groups()
             .iter()
-            .any(|group| group.id == group_id)
+            .find(|group| group.id == group_id)
+            .map(|group| group.name.as_str())
     }
 
     pub(in crate::features) fn has_proxy_group(&self, group_id: &str) -> bool {
@@ -431,8 +435,7 @@ impl TunnelFeatureState {
             .map(|tunnel| TunnelBatchMember {
                 id: tunnel.id.clone(),
                 name: tunnel_name(tunnel),
-            })
-            .collect();
+            });
         let Self {
             batches,
             manager,
@@ -614,7 +617,7 @@ mod tests {
 
     #[test]
     fn group_batch_matches_only_target_group_even_when_sharing_ssh_connection() {
-        use crate::features::tunnels::batch::{TunnelBatchAction, TunnelBatchBegin};
+        use nyaterm_transport::tunnel_batch::{TunnelBatchAction, TunnelBatchBegin};
 
         let mut tunnels = TunnelFeatureState::new(TunnelCatalogState::new(
             vec![
@@ -664,5 +667,18 @@ mod tests {
         assert_eq!(dispatches.len(), 1);
         assert_eq!(dispatches[0].tunnel_id, "branch-a-db");
         assert!(tunnels.batch_progress("group-b").is_none());
+        assert!(tunnels.begin_job(dispatches[0].tunnel_id.clone()));
+        assert!(tunnels.cancel_group_batch("group-a"));
+        assert_eq!(
+            tunnels.begin_group_batch("group-a", TunnelBatchAction::Stop),
+            TunnelBatchBegin::Started
+        );
+        assert!(tunnels.next_batch_dispatches().is_empty());
+        tunnels.finish_job("branch-a-db");
+        assert!(!tunnels.record_batch_job_finished("branch-a-db", Err("open failed")));
+        let reports = tunnels.take_completed_batches();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].skipped, 1);
+        assert!(reports[0].failures.is_empty());
     }
 }

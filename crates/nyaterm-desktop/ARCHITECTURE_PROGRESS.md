@@ -10,6 +10,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | Revision or batch | Production / test lines | Rust files | App references / impl files / blocks / methods | Text / select branches | Workspace observers | Event panels | Direct deps / workspace direct / reachable |
 | --- | --- | ---: | --- | --- | ---: | ---: | --- |
 | 243f47886b | 362064 / 197791 | 1354 | 579 / 485 / 504 / 3830 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
+| P1 tunnel batches | 361769 / 197506 | 1353 | 578 / 485 / 504 / 3829 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -39,7 +40,7 @@ and job lifetimes in desktop. Keep the stricter GPUI-free domain boundary here.
 | Phase | Baseline findings and work queue |
 | --- | --- |
 | P0 | Metrics and graph implemented. Track warm builds separately from cold builds and lock waits. |
-| P1 | Extract group scheduling into transport. Localize group, tunnel and proxy drafts, controls and async save replies. Audit three possible networktools observers and window suspension. |
+| P1 | Localize group, tunnel and proxy drafts, controls and async save replies. Audit three possible networktools observers and window suspension. |
 | P2 | Commands (242 app methods), variables and category prompts, history/search, automation editors, execution planning and shortcuts. Keep authorization at dispatch. |
 | P3 | Session (296 methods), connections (163), terminal (546). Separate prompts, dynamic fields, directory and tab policies from session and window lifetimes. |
 | P4 | Transfers (17399 production lines, three observer files), file manager and pages. Localize operation forms, properties and external edit, isolate queue policy from frozen targets and I/O. |
@@ -47,3 +48,13 @@ and job lifetimes in desktop. Keep the stricter GPUI-free domain boundary here.
 | P6 | Pages (42683 lines), shell (411 methods), layout and app_shell. Recheck global routing, lifecycle, dependencies and superseded adapters after each migration. |
 
 No changes to persistence, credentials, configuration or execution policy in P0.
+
+## P1 tunnel batches
+
+`nyaterm-transport::tunnel_batch` schedules groups and aggregates results.
+Desktop still owns membership, SSH jobs and notifications. A repeated action
+does no member enumeration or manager reads. Cancelled and superseded jobs
+hold their slots until completion, even though their old report is discarded.
+Tests cover the three-job limit across groups and the late-result path through
+desktop state. CI rejects transport dependencies on presentation crates even
+via target-specific development aliases. No new dependency or data change.
