@@ -303,6 +303,11 @@ The GPUI Entity stores each own state that `NyaTermApp` does not own:
 * `StartupRestoreStore`: startup-restore queue.
 * `OverlayStore`: authoritative quick-switch overlay state.
 
+`models::sessions::post_login_editor` in core owns interactive step edits.
+Connection editor controls use typed row addresses. Preserve focused inputs
+on redraw and release indexed controls on reorder, removal and close.
+Resolve credential references in desktop and keep resolved values out of edits.
+
 `TemporaryLinkPanel` owns the protocol and temporary connection draft.
 Core parses links and validates the live preview. Desktop delivers device
 snapshots, manages discovery leases and dispatches accepted targets through

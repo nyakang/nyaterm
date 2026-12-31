@@ -23,6 +23,8 @@ mod et;
 mod ftp;
 mod layout;
 mod local;
+mod login_controls;
+use self::login_controls::login_controls;
 mod mosh;
 mod network;
 pub(in crate::features) mod options;
@@ -194,7 +196,12 @@ impl NyaTermApp {
                 .child(t!("common.loading"))
                 .into_any_element();
         }
-        self.connection_state.ensure_editor_post_login_fields(cx);
+        let show_steps = editor.section == ConnectionEditorSection::PostLogin
+            && editor.post_login_enabled
+            && editor.post_login_interactive_enabled;
+        if show_steps {
+            self.connection_state.ensure_editor_post_login_fields(cx);
+        }
         self.connection_state
             .ensure_editor_forwarding_endpoint_fields(cx);
         self.connection_state
@@ -718,124 +725,14 @@ impl NyaTermApp {
                 (index, select)
             })
             .collect();
-        let mut post_login_selects = HashMap::new();
-        for (step_index, step) in editor.post_login_steps.iter().enumerate() {
-            let multi_branch = step.candidates.len() > 1;
-            for (candidate_index, candidate) in step.candidates.iter().enumerate() {
-                let match_key = format!(
-                    "connection-editor-post-login-step-{step_index}-candidate-{candidate_index}-match"
-                );
-                let match_options = vec![
-                    NyaSelectOption::new("text", t!("dialog.postLoginMatchText")),
-                    NyaSelectOption::new("regex", t!("dialog.postLoginMatchRegex")),
-                    NyaSelectOption::new("immediate", t!("dialog.postLoginMatchImmediate"))
-                        .disabled(multi_branch),
-                ];
-                let selected_match = match candidate.match_mode {
-                    nyaterm_core::PostLoginMatchMode::Text => "text",
-                    nyaterm_core::PostLoginMatchMode::Regex => "regex",
-                    nyaterm_core::PostLoginMatchMode::Immediate => "immediate",
-                };
-                let match_select = self.select_entity(
-                    match_key.clone(),
-                    match_options,
-                    Some(selected_match.to_string()),
-                    false,
-                    cx,
-                );
-                post_login_selects.insert(match_key, match_select);
-
-                let kind_key = format!(
-                    "connection-editor-post-login-step-{step_index}-candidate-{candidate_index}-kind"
-                );
-                let kind_options = vec![
-                    NyaSelectOption::new("literal", t!("dialog.postLoginSendText")),
-                    NyaSelectOption::new("password", t!("dialog.postLoginSendPassword")),
-                    NyaSelectOption::new("otp", t!("dialog.postLoginSendOtp")),
-                ];
-                let selected_kind = match candidate.send {
-                    nyaterm_core::PostLoginSend::Literal(_) => "literal",
-                    nyaterm_core::PostLoginSend::Password { .. } => "password",
-                    nyaterm_core::PostLoginSend::Otp { .. } => "otp",
-                };
-                let kind_select = self.select_entity(
-                    kind_key.clone(),
-                    kind_options,
-                    Some(selected_kind.to_string()),
-                    false,
-                    cx,
-                );
-                post_login_selects.insert(kind_key, kind_select);
-
-                let credential_key = format!(
-                    "connection-editor-post-login-step-{step_index}-candidate-{candidate_index}-credential"
-                );
-                let (options, selected, placeholder) = match &candidate.send {
-                    nyaterm_core::PostLoginSend::Password {
-                        credential_id,
-                        account_id,
-                    } => {
-                        let options = self
-                            .security
-                            .credentials()
-                            .iter()
-                            .flat_map(|entry| entry.prompt_candidates(self.security.passwords()))
-                            .filter(|entry| entry.enabled && entry.has_password)
-                            .map(|entry| {
-                                NyaSelectOption::new(
-                                    format!(
-                                        "password:{}|{}",
-                                        entry.id,
-                                        entry.account_id.clone().unwrap_or_default()
-                                    ),
-                                    if entry.username.is_empty() {
-                                        entry.name.clone()
-                                    } else {
-                                        format!("{} ({})", entry.name, entry.username)
-                                    },
-                                )
-                            })
-                            .collect::<Vec<_>>();
-                        let selected = (!credential_id.trim().is_empty()).then(|| {
-                            format!(
-                                "password:{credential_id}|{}",
-                                account_id.as_deref().unwrap_or_default()
-                            )
-                        });
-                        (options, selected, t!("dialog.selectPassword").to_string())
-                    }
-                    nyaterm_core::PostLoginSend::Otp { otp_id } => {
-                        let options = self
-                            .security
-                            .otp_entries()
-                            .iter()
-                            .filter(|entry| entry.has_secret)
-                            .map(|entry| {
-                                let label = if entry.issuer.is_empty() {
-                                    entry.username.clone()
-                                } else if entry.username.is_empty() {
-                                    entry.issuer.clone()
-                                } else {
-                                    format!("{} ({})", entry.issuer, entry.username)
-                                };
-                                NyaSelectOption::new(format!("otp:{}", entry.id), label)
-                            })
-                            .collect::<Vec<_>>();
-                        let selected = (!otp_id.trim().is_empty()).then(|| format!("otp:{otp_id}"));
-                        (options, selected, t!("dialog.selectOtp").to_string())
-                    }
-                    nyaterm_core::PostLoginSend::Literal(_) => (Vec::new(), None, String::new()),
-                };
-                if !options.is_empty() {
-                    let select =
-                        self.select_entity(credential_key.clone(), options, selected, false, cx);
-                    select.update(cx, |select, cx| {
-                        select.set_placeholder(placeholder, cx);
-                    });
-                    post_login_selects.insert(credential_key, select);
-                }
+        let post_login = if show_steps {
+            login_controls(self, &editor, cx)
+        } else {
+            PostLoginControls {
+                fields: HashMap::new(),
+                selects: HashMap::new(),
             }
-        }
+        };
         let forwarding_endpoint_fields = self
             .connection_state
             .editor_forwarding_endpoint_fields()
@@ -847,10 +744,7 @@ impl NyaTermApp {
             selects,
             forwarding_endpoint_selects,
             forwarding_endpoint_fields,
-            PostLoginControls {
-                fields: self.connection_state.editor_post_login_fields().clone(),
-                selects: post_login_selects,
-            },
+            post_login,
         );
         let targets = self
             .connection_state

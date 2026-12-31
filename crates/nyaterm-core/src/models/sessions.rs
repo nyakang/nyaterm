@@ -1,3 +1,5 @@
+pub mod post_login_editor;
+
 use serde::{Deserialize, Serialize};
 
 use super::{
