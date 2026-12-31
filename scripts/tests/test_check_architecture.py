@@ -114,6 +114,13 @@ class LocalPanelTests(unittest.TestCase):
         self.assertFalse(scan(records + ".any(|c| c.id == id && c.recording.is_some())"))
         self.assertFalse(scan("state.connection_by_id(id)"))
 
+    def test_docker_details_render_outside_the_workspace(self):
+        check = check_architecture.docker_details_errors
+        path = "pages/remote/docker/details.rs"
+        self.assertTrue(check(path, "impl Render for DockerDetailsView"))
+        self.assertTrue(check(path, "app.remote_ops.docker_presentation()"))
+        self.assertFalse(check(path, "app.remote_ops.docker_details_snapshot()"))
+
     def test_quick_switch_keeps_independent_search_projections(self):
         check = check_architecture.quick_switch_errors
         path = "panels/quick_switch_overlay.rs"

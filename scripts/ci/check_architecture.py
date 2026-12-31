@@ -367,6 +367,14 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
     return []
 
 
+def docker_details_errors(path: str, source: str) -> list[str]:
+    if path == "pages/remote/docker/details.rs" and re.search(
+        r"\bimpl\s+Render\s+for\s+DockerDetails|\bfn\s+docker_detail_line\b|\.docker_presentation\s*\(", source
+    ):
+        return ["Docker details: deliver the dedicated snapshot to nyaterm-remote-monitor-gpui"]
+    return []
+
+
 def quick_switch_errors(path: str, source: str) -> list[str]:
     if path == "panels/quick_switch_overlay.rs" and re.search(
         r"\bsession_key\s*:\s*Vec\s*<\s*String\s*>|\.extend\(self\.connections\.iter\(\)\.cloned\(", source
@@ -434,6 +442,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         feature_path = relative(path).removeprefix("crates/nyaterm-desktop/src/features/")
         errors.extend(local_panel_errors(feature_path, source))
         errors.extend(transfer_state_errors(feature_path, source))
+        errors.extend(docker_details_errors(feature_path, source))
         errors.extend(quick_switch_errors(feature_path, source))
         errors.extend(plugin_catalog_errors(feature_path, source))
         errors.extend(recording_index_errors(feature_path, source))

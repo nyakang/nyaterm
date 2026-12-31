@@ -201,8 +201,13 @@ fn docker_owner_excludes_menus_and_cleans_removed_details_and_compose_data() {
         &presentation.compose_service_errors,
         &second_presentation.compose_service_errors,
     ));
-    assert!(presentation.details.is_none());
-    assert!(presentation.details_container_id.is_none());
+    assert!(state.docker_details_snapshot().details.is_none());
+    assert!(
+        state
+            .docker_details_snapshot()
+            .details_container_id
+            .is_none()
+    );
     assert!(state.docker_details_refresh().is_none());
     assert!(presentation.compose_expanded.is_empty());
     assert!(presentation.compose_services.is_empty());
@@ -1223,14 +1228,20 @@ fn docker_details_ignore_results_after_close_switch_or_removal() {
         }
         let before = state.docker_revision();
         state.apply_docker_details("old".into(), DockerContainerDetails::default());
-        assert!(state.docker_presentation().details.is_none(), "{reason}");
+        assert!(
+            state.docker_details_snapshot().details.is_none(),
+            "{reason}"
+        );
         assert_eq!(
             state.docker_revision(),
             before,
             "ignored results must not invalidate views"
         );
         assert_ne!(
-            state.docker_presentation().details_container_id.as_deref(),
+            state
+                .docker_details_snapshot()
+                .details_container_id
+                .as_deref(),
             Some("old")
         );
     }
@@ -1241,10 +1252,15 @@ fn docker_details_refresh_preserves_content_but_a_new_target_clears_it() {
     let mut state = RemoteOpsFeatureState::new(RemoteOpsFeatureFocus {});
     state.start_docker_details("a".into(), "loading".into());
     state.apply_docker_details("a".into(), DockerContainerDetails::default());
+    let initial = state.docker_details_snapshot().details.unwrap();
     state.start_docker_details("a".into(), "refreshing".into());
-    assert!(state.docker_presentation().details.is_some());
+    assert!(state.docker_details_snapshot().details.is_some());
+    assert!(std::sync::Arc::ptr_eq(
+        &initial,
+        &state.docker_details_snapshot().details.unwrap()
+    ));
     state.start_docker_details("b".into(), "loading".into());
-    assert!(state.docker_presentation().details.is_none());
+    assert!(state.docker_details_snapshot().details.is_none());
 }
 
 #[test]
@@ -1269,7 +1285,12 @@ fn container_environment_switch_discards_old_jobs_details_and_authorization_prom
     assert!(state.container_request().resolved.is_none());
     let presentation = state.docker_presentation();
     assert!(presentation.overview.is_none());
-    assert!(presentation.details_container_id.is_none());
+    assert!(
+        state
+            .docker_details_snapshot()
+            .details_container_id
+            .is_none()
+    );
     assert!(!presentation.authorization_required);
     let current = state.begin_docker_job("session".into());
     assert!(!state.complete_docker_event(old.job_id, "session"));

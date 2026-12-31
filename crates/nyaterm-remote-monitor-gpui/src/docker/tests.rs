@@ -182,8 +182,6 @@ fn fixture(
             overview: Some(Arc::new(overview(count))),
             loaded_resources: TABS.into_iter().collect(),
             status: String::new(),
-            details: None,
-            details_container_id: None,
             container_menu_id: None,
             compose_menu_id: None,
             tab_menu_open: false,

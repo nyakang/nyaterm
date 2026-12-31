@@ -1,7 +1,6 @@
 use gpui::rgb;
 use nyaterm_core::{CloudSyncError, CloudSyncSettings, TunnelConfig};
 pub(in crate::features) use nyaterm_remote_monitor_gpui::formatting::docker_compose_project_key;
-pub(in crate::features) use nyaterm_remote_monitor_gpui::formatting::docker_state_color;
 pub(in crate::features) use nyaterm_remote_monitor_gpui::formatting::format_uptime;
 use nyaterm_transport::{SessionKind, SshTunnelMode, TelnetEnterMode};
 pub(in crate::features) use nyaterm_ui::presentation::compact_id;
