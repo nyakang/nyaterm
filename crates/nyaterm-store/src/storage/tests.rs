@@ -7130,6 +7130,7 @@ fn quick_commands_round_trip_and_upsert_preserves_created_use_count() {
                 execution_mode: Some("append".to_string()),
                 segmented_send: None,
                 raw_send: None,
+                normalize_newlines: None,
                 source: Some("ai".to_string()),
                 risk_level: Some(nyaterm_core::RiskLevel::Low),
                 updated_at: None,
@@ -7166,6 +7167,7 @@ fn quick_commands_round_trip_and_upsert_preserves_created_use_count() {
                 execution_mode: Some("append".to_string()),
                 segmented_send: None,
                 raw_send: None,
+                normalize_newlines: None,
                 source: Some("manual".to_string()),
                 risk_level: Some(nyaterm_core::RiskLevel::Medium),
                 updated_at: None,
@@ -7217,6 +7219,7 @@ fn quick_command_options_survive_storage_backup_and_sync_with_legacy_commands() 
         "commands": [
             {"id":"legacy", "label":"Legacy", "command":"pwd"},
             {"id":"null", "label":"Null", "command":"pwd", "raw_send":null},
+            {"id":"plain", "label":"Plain", "command":"D:\\project\ntwo", "raw_send":true, "normalize_newlines":true},
             {"id":"literal", "label":"Literal", "command":"  {{变量}} C:\\temp\\p\n下一行  ", "raw_send":true},
             {"id":"segmented", "label":"Segmented", "command":"one\ntwo", "execution_mode":"append", "segmented_send":{"mode":"character","interval_ms":20}}
         ]
@@ -7280,6 +7283,7 @@ fn quick_commands_export_matches_tauri_json_shape() {
             execution_mode: Some("append".to_string()),
             segmented_send: None,
             raw_send: None,
+            normalize_newlines: None,
             source: Some("manual".to_string()),
             risk_level: Some(nyaterm_core::RiskLevel::Low),
             updated_at: Some(222),

@@ -8,6 +8,7 @@ use crate::test_support::{TestAppCleanup, TestConfigDir};
 use gpui::TestBackgroundExecutorExt as _;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use nyaterm_core::QuickCommand;
+use nyaterm_core::quick_command_script::QuickCommandTextMode;
 use nyaterm_transport::{SessionManager, TelnetSessionConfig};
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
@@ -28,6 +29,7 @@ fn command_with_execution_mode(execution_mode: Option<&str>) -> QuickCommand {
         execution_mode: execution_mode.map(ToOwned::to_owned),
         segmented_send: None,
         raw_send: None,
+        normalize_newlines: None,
         source: None,
         risk_level: None,
         updated_at: None,
@@ -95,7 +97,7 @@ fn segmented_plan_splits_lines_and_applies_interval_only_between_units() {
             ..Default::default()
         },
         Some(nyaterm_transport::SessionKind::Ssh),
-        false,
+        QuickCommandTextMode::Script,
     )
     .unwrap();
     assert_eq!(
@@ -123,7 +125,7 @@ fn segmented_plan_preserves_unicode_and_interprets_script_pauses_by_character() 
             ..Default::default()
         },
         Some(nyaterm_transport::SessionKind::Telnet),
-        false,
+        QuickCommandTextMode::Script,
     )
     .unwrap();
     assert_eq!(
@@ -440,6 +442,58 @@ fn literal_quick_command_sends_exact_text_without_variables_or_pauses_in_both_ex
 }
 
 #[test]
+fn plain_quick_commands_preserve_paths_and_submit_in_editor_order() {
+    let mut fixture = WireFixture::new(2);
+    for (mode, ending, suffix, all) in [
+        ("execute", "", "\r", false),
+        ("execute", "\n", "\r", true),
+        ("append", "", "", true),
+    ] {
+        fixture.cx.update_entity(&fixture.app, |app, cx| {
+            let mut command = command_with_execution_mode(Some(mode));
+            command.command =
+                format!("'A'+'1'\n'B'+'2'\r\n'{{{{name}}}} D:\\project\\target'{ending}");
+            command.raw_send = Some(true);
+            command.normalize_newlines = Some(true);
+            app.commands
+                .replace_quick_command_catalog(vec![command], Vec::new());
+            app.apply_quick_command_by_id("command-1", all, cx);
+            assert!(app.commands.quick_variable_prompt().is_none());
+        });
+        fixture.cx.run_until_parked();
+        let expected = format!("'A'+'1'\r'B'+'2'\r'{{{{name}}}} D:\\project\\target'{suffix}");
+        fixture.assert_wire(0, expected.as_bytes());
+        if all {
+            fixture.assert_wire(1, expected.as_bytes());
+        }
+    }
+}
+
+#[test]
+fn segmented_plain_text_uses_terminal_enters_without_expansion() {
+    use nyaterm_core::QuickCommandSegmentedSendMode::{Character, Line};
+
+    for mode in [Line, Character] {
+        let chunks = super::plan_segmented_quick_command(
+            "D:\\project\\target\r\n{{name}}\n",
+            nyaterm_core::QuickCommandSegmentedSend {
+                mode,
+                interval_ms: 20,
+                ..Default::default()
+            },
+            Some(nyaterm_transport::SessionKind::LocalPty),
+            QuickCommandTextMode::Plain,
+        )
+        .unwrap();
+        let bytes = chunks
+            .into_iter()
+            .flat_map(|chunk| chunk.bytes)
+            .collect::<Vec<_>>();
+        assert_eq!(bytes, b"D:\\project\\target\r{{name}}\r");
+    }
+}
+
+#[test]
 fn literal_quick_command_broadcast_preserves_text_for_each_session() {
     let mut fixture = WireFixture::new(2);
     let text = "  {{host}} \\p C:\\temp\n下一行 ";
@@ -579,7 +633,7 @@ fn segmented_literal_plan_preserves_actual_line_feed_by_character() {
             ..Default::default()
         },
         Some(nyaterm_transport::SessionKind::Ssh),
-        true,
+        QuickCommandTextMode::Literal,
     )
     .unwrap();
     assert_eq!(
@@ -1077,11 +1131,16 @@ fn explicit_stop_wakes_the_maximum_interval_without_advancing_the_clock() {
 fn segmented_targets_apply_each_protocol_line_ending() {
     let send = nyaterm_core::QuickCommandSegmentedSend::default();
     let bytes = |kind| {
-        super::plan_segmented_quick_command("AT\nATI", send.clone(), Some(kind), false)
-            .unwrap()
-            .into_iter()
-            .flat_map(|chunk| chunk.bytes)
-            .collect::<Vec<_>>()
+        super::plan_segmented_quick_command(
+            "AT\nATI",
+            send.clone(),
+            Some(kind),
+            QuickCommandTextMode::Script,
+        )
+        .unwrap()
+        .into_iter()
+        .flat_map(|chunk| chunk.bytes)
+        .collect::<Vec<_>>()
     };
     assert_eq!(bytes(nyaterm_transport::SessionKind::Ssh), b"AT\rATI\r");
     assert_eq!(

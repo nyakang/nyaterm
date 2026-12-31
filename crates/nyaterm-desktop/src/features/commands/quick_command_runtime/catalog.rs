@@ -524,6 +524,7 @@ mod tests {
                 ..QuickCommandSegmentedSend::default()
             }),
             raw_send: Some(true),
+            normalize_newlines: None,
             source: Some("windterm".to_string()),
             risk_level: Some(RiskLevel::High),
             updated_at: Some(200),

@@ -1,3 +1,4 @@
+use nyaterm_core::quick_command_script::QuickCommandTextMode;
 use nyaterm_i18n::t;
 
 use gpui::{Context, KeyDownEvent, Window};
@@ -11,6 +12,19 @@ use crate::shortcuts::{
 };
 
 use super::helpers::{unix_millis_now, validated_quick_command_text};
+
+impl crate::models::QuickCommandEditorState {
+    pub(in crate::features) fn command_placeholder(&self) -> std::borrow::Cow<'static, str> {
+        match self.text_mode {
+            QuickCommandTextMode::Literal => t!("quickCommands.rawCommandPlaceholder"),
+            QuickCommandTextMode::Plain => t!("quickCommands.plainCommandPlaceholder"),
+            QuickCommandTextMode::Script if self.execution_mode == "segmented" => {
+                t!("quickCommands.segmentedCommandPlaceholder")
+            }
+            QuickCommandTextMode::Script => t!("quickCommands.commandPlaceholder"),
+        }
+    }
+}
 
 impl NyaTermApp {
     fn clear_quick_command_category_search_input(&mut self, cx: &mut Context<Self>) {
@@ -181,11 +195,12 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn toggle_quick_command_editor_raw_send(
+    pub(in crate::features) fn set_quick_command_editor_text_mode(
         &mut self,
+        mode: QuickCommandTextMode,
         cx: &mut Context<Self>,
     ) {
-        if !self.commands.toggle_quick_editor_raw_send() {
+        if !self.commands.set_quick_editor_text_mode(mode) {
             return;
         }
         self.sync_quick_command_editor_command_placeholder(cx);
@@ -196,13 +211,7 @@ impl NyaTermApp {
         let Some(editor) = self.commands.quick_editor() else {
             return;
         };
-        let placeholder = if editor.raw_send {
-            t!("quickCommands.rawCommandPlaceholder")
-        } else if editor.execution_mode == "segmented" {
-            t!("quickCommands.segmentedCommandPlaceholder")
-        } else {
-            t!("quickCommands.commandPlaceholder")
-        };
+        let placeholder = editor.command_placeholder();
         if let Some(input) = self.existing_text_input("quick-command.editor.command") {
             input.update(cx, |input, cx| input.set_placeholder(placeholder, cx));
         }
@@ -318,7 +327,8 @@ impl NyaTermApp {
                 editor.execution_mode.clone()
             }),
             segmented_send,
-            raw_send: editor.raw_send.then_some(true),
+            raw_send: (editor.text_mode != QuickCommandTextMode::Script).then_some(true),
+            normalize_newlines: (editor.text_mode == QuickCommandTextMode::Plain).then_some(true),
             source: original.as_ref().and_then(|command| command.source.clone()),
             risk_level: original
                 .as_ref()

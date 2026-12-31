@@ -5,7 +5,26 @@ use super::sources::{
     MAX_QUICK_COMMAND_IMPORT_BYTES, decode_text, ensure_quick_command_import_size,
     parse_nyaterm_import, parse_windterm_quickbar, parse_xshell_quick_buttons_content,
 };
-use crate::quick_command_script::plan_quick_command;
+use crate::quick_command_script::{QuickCommandTextMode, plan_quick_command};
+
+#[test]
+fn plain_text_round_trip_preserves_whitespace_and_skips_expansion_for_legacy_readers() {
+    let text = "  {{变量}} D:\\project\\target\r\n下一行  ";
+    let raw = serde_json::json!([{
+        "id":"plain", "label":"Plain", "command":text, "raw_send":true, "normalize_newlines":true
+    }])
+    .to_string();
+    let mut config = QuickCommandsConfig::default();
+    merge_import(&mut config, parse_nyaterm_import(&raw).unwrap()).unwrap();
+    let exported = crate::models::quick_commands::export_quick_commands_json(config).unwrap();
+    let mut restored = QuickCommandsConfig::default();
+    merge_import(&mut restored, parse_nyaterm_import(&exported).unwrap()).unwrap();
+    let command = &restored.commands[0];
+    assert_eq!(command.command, text);
+    assert_eq!(command.raw_send, Some(true));
+    assert_eq!(command.text_mode(), QuickCommandTextMode::Plain);
+    assert!(command.extra.is_empty());
+}
 
 #[test]
 fn literal_json_export_import_preserves_mode_and_exact_command_text() {

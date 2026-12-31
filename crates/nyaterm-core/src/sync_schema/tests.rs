@@ -366,13 +366,19 @@ fn segmented_quick_command_options_survive_sync_projection() {
         "command": "one\ntwo",
         "execution_mode": "append",
         "segmented_send": {"mode": "character", "interval_ms": 20},
+        "raw_send": true,
+        "normalize_newlines": true,
         "future_local": "retained"
     });
     let projected = project_record("command", &original).unwrap();
     assert_eq!(projected["segmented_send"], original["segmented_send"]);
+    assert_eq!(projected["raw_send"], true);
+    assert_eq!(projected["normalize_newlines"], true);
     assert!(projected.get("future_local").is_none());
     let applied = apply_record("command", &original, &projected).unwrap();
     assert_eq!(applied["segmented_send"], original["segmented_send"]);
+    assert_eq!(applied["raw_send"], true);
+    assert_eq!(applied["normalize_newlines"], true);
     assert_eq!(applied["future_local"], "retained");
 }
 

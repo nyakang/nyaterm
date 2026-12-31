@@ -38,6 +38,7 @@ struct ImportCommand {
     execution_mode: Option<String>,
     segmented_send: Option<QuickCommandSegmentedSend>,
     raw_send: Option<bool>,
+    normalize_newlines: Option<bool>,
     source: Option<String>,
     risk_level: Option<RiskLevel>,
     sort_order: Option<i32>,

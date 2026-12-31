@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb, svg};
+use nyaterm_core::quick_command_script::QuickCommandTextMode;
 use nyaterm_i18n::t;
-use nyaterm_ui::{NyaSwitch, NyaTooltip};
+use nyaterm_ui::{NyaSelectOption, NyaTooltip};
 
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use crate::models::QuickCommandEditorField;
@@ -27,50 +28,60 @@ pub(in crate::features::panels) fn quick_command_editor_field(
     spec: QuickCommandEditorFieldSpec,
     cx: &mut Context<NyaTermApp>,
 ) -> gpui::AnyElement {
-    quick_command_editor_input(app, spec, false, None, cx)
+    quick_command_editor_input(app, spec, None, None, cx)
 }
 
 /// The script box, which is the one that takes newlines.
 pub(in crate::features::panels) fn quick_command_editor_script_field(
     app: &mut NyaTermApp,
     spec: QuickCommandEditorFieldSpec,
-    raw_send: bool,
-    syntax_help: Option<SharedString>,
+    text_mode: QuickCommandTextMode,
+    help: SharedString,
     cx: &mut Context<NyaTermApp>,
 ) -> gpui::AnyElement {
-    let toggle = div()
-        .debug_selector(|| "quick-command-editor-raw-send-control".into())
+    let selected = match text_mode {
+        QuickCommandTextMode::Script => "script",
+        QuickCommandTextMode::Plain => "plain",
+        QuickCommandTextMode::Literal => "literal",
+    };
+    let select = app.form_select_control(
+        "quick-command-editor-text-mode",
+        vec![
+            NyaSelectOption::new("script", t!("quickCommands.scriptSend")),
+            NyaSelectOption::new("plain", t!("quickCommands.plainSend")),
+            NyaSelectOption::new("literal", t!("quickCommands.rawSend")),
+        ],
+        Some(selected.to_string()),
+        false,
+        cx,
+    );
+    let control = div()
+        .debug_selector(|| "quick-command-editor-text-mode-control".into())
         .flex_none()
         .flex()
         .items_center()
         .gap_2()
-        .text_xs()
         .text_color(rgb(app.theme_palette().text_muted))
-        .when_some(syntax_help, |this, help| {
-            this.child(
-                div()
-                    .id("quick-command-syntax-help")
-                    .child(svg().size(px(14.)).path("icons/menu/info.svg"))
-                    .tooltip(move |window, cx| NyaTooltip::new(help.clone()).build(window, cx)),
-            )
-        })
-        .child(t!("quickCommands.rawSend"))
         .child(
-            NyaSwitch::new("quick-command-editor-raw-send")
-                .checked(raw_send)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle_quick_command_editor_raw_send(cx);
-                })),
+            div()
+                .id("quick-command-syntax-help")
+                .child(svg().size(px(14.)).path("icons/menu/info.svg"))
+                .tooltip(move |window, cx| NyaTooltip::new(help.clone()).build(window, cx)),
         )
+        .child(div().w(px(176.)).child(select))
         .into_any_element();
-    quick_command_editor_input(app, spec, true, Some(toggle), cx)
+    // Saved multiline commands hide the placeholder. Keep the PowerShell
+    // guidance visible when reopening a command that sends bare line feeds.
+    let hint = (text_mode == QuickCommandTextMode::Literal && spec.value.contains('\n'))
+        .then(|| spec.placeholder.clone());
+    quick_command_editor_input(app, spec, Some(control), hint, cx)
 }
 
 fn quick_command_editor_input(
     app: &mut NyaTermApp,
     spec: QuickCommandEditorFieldSpec,
-    multi_line: bool,
     caption_action: Option<gpui::AnyElement>,
+    hint: Option<Cow<'static, str>>,
     cx: &mut Context<NyaTermApp>,
 ) -> gpui::AnyElement {
     let QuickCommandEditorFieldSpec {
@@ -85,6 +96,7 @@ fn quick_command_editor_input(
         "quick-command.editor.{}",
         quick_command_editor_field_key(field)
     );
+    let multi_line = field == QuickCommandEditorField::Command;
     let input = if multi_line {
         app.text_input_box_with_language(
             input_id,
@@ -141,6 +153,15 @@ fn quick_command_editor_input(
                 ),
         )
         .child(input)
+        .when_some(hint, |this, hint| {
+            this.child(
+                div()
+                    .debug_selector(|| "quick-command-literal-newline-hint".into())
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .text_color(rgb(palette.text_muted))
+                    .child(hint),
+            )
+        })
         .into_any_element()
 }
 

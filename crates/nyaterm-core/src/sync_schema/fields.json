@@ -293,6 +293,7 @@
       "segmented_send": "portable:segmented_send",
       "extra": "unsupported",
       "raw_send": "portable:raw_send",
+      "normalize_newlines": "portable:normalize_newlines",
       "source": "local",
       "risk_level": "local",
       "updated_at": "local",

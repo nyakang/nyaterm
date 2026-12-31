@@ -1,4 +1,5 @@
 use gpui::Pixels;
+use nyaterm_core::quick_command_script::QuickCommandTextMode;
 use nyaterm_core::quick_command_script::variables::QuickCommandVariableDef;
 use nyaterm_core::{AiAction, AiContext, QuickCommand, QuickCommandCategory};
 
@@ -63,7 +64,7 @@ pub(crate) struct QuickCommandEditorState {
     pub(crate) execution_mode: String,
     pub(crate) segmented_send_mode: nyaterm_core::QuickCommandSegmentedSendMode,
     pub(crate) segmented_send_interval_input: String,
-    pub(crate) raw_send: bool,
+    pub(crate) text_mode: QuickCommandTextMode,
     pub(crate) error: Option<String>,
     /// Which field the error belongs to. `None` is a general error, which the
     /// dialog shows in its own box instead of beside a caption.
@@ -134,7 +135,7 @@ impl QuickCommandEditorState {
             execution_mode: "execute".to_string(),
             segmented_send_mode: nyaterm_core::QuickCommandSegmentedSendMode::Line,
             segmented_send_interval_input: "1.00".to_string(),
-            raw_send: false,
+            text_mode: QuickCommandTextMode::Script,
             error: None,
             error_field: None,
         }
@@ -189,7 +190,7 @@ impl QuickCommandEditorState {
             color_tag: command.color_tag.clone(),
             icon_tag: command.icon_tag.clone(),
             pinned: command.pinned.unwrap_or_default(),
-            raw_send: command.raw_send.unwrap_or_default(),
+            text_mode: command.text_mode(),
             execution_mode,
             segmented_send_mode,
             segmented_send_interval_input,

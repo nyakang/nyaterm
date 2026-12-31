@@ -71,6 +71,7 @@ pub(super) fn parse_import_command(value: Value) -> Result<ImportCommand, String
         execution_mode: optional_string_field(&object, "execution_mode")?,
         segmented_send: optional_segmented_send_field(&object)?,
         raw_send,
+        normalize_newlines: optional_bool_field(&object, "normalize_newlines")?,
         source: optional_string_field(&object, "source")?,
         risk_level: optional_risk_field(&object, "risk_level")?,
         sort_order: optional_i32_field(&object, "sort_order")?,
@@ -90,6 +91,7 @@ pub(super) fn parse_import_command(value: Value) -> Result<ImportCommand, String
                         | "execution_mode"
                         | "segmented_send"
                         | "raw_send"
+                        | "normalize_newlines"
                         | "source"
                         | "risk_level"
                         | "sort_order"

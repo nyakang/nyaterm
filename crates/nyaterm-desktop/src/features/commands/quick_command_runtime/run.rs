@@ -1,7 +1,7 @@
 use crate::features::terminal::terminal_runtime::StagedCommandInput;
 use futures::{FutureExt as _, StreamExt as _};
 use gpui::Context;
-use nyaterm_core::send_command::{SendCommandPlan, TextInterpretation};
+use nyaterm_core::send_command::SendCommandPlan;
 use nyaterm_core::{AiCommandCard, AppendAiAuditRequest, QuickCommand, QuickCommandCategory, uuid};
 use nyaterm_store::StoreDomain;
 use std::time::{Duration, Instant};
@@ -16,7 +16,7 @@ use crate::models::{CredentialAutofillTarget, OtpPromptTarget};
 use crate::send_command::{SendCommandLineEnding, SendCommandMode, target_line_ending};
 
 use super::escapes::{
-    QuickCommandChunk, plan_literal_quick_command, plan_quick_command, quick_command_needs_staging,
+    QuickCommandChunk, QuickCommandTextMode, plan_quick_command_text, quick_command_needs_staging,
 };
 use super::helpers::{
     ai_command_card_category_name, unique_quick_command_category_id, validated_quick_command_text,
@@ -26,6 +26,7 @@ use nyaterm_core::{ConnectionPostLogin, PostLoginCandidate, PostLoginMatchMode, 
 
 #[derive(Clone)]
 pub(super) struct QuickCommandSendOptions {
+    pub text_mode: QuickCommandTextMode,
     pub execute: bool,
     pub send_to_all: bool,
     pub segmented_send: Option<nyaterm_core::QuickCommandSegmentedSend>,
@@ -33,7 +34,7 @@ pub(super) struct QuickCommandSendOptions {
 
 struct QuickCommandSendPlan {
     chunks: Vec<QuickCommandChunk>,
-    literal: bool,
+    text_mode: QuickCommandTextMode,
     segmented: bool,
     execute: bool,
     send_to_all: bool,
@@ -43,13 +44,12 @@ struct QuickCommandSendPlan {
 impl QuickCommandSendPlan {
     fn new(
         chunks: Vec<QuickCommandChunk>,
-        literal: bool,
         segmented: bool,
         options: QuickCommandSendOptions,
     ) -> Self {
         Self {
             chunks,
-            literal,
+            text_mode: options.text_mode,
             segmented,
             execute: options.execute,
             send_to_all: options.send_to_all,
@@ -144,6 +144,7 @@ impl NyaTermApp {
                         execution_mode: Some("append".to_string()),
                         segmented_send: None,
                         raw_send: None,
+                        normalize_newlines: None,
                         source: Some("ai".to_string()),
                         risk_level: card.risk_level.clone(),
                         updated_at: None,
@@ -261,6 +262,7 @@ impl NyaTermApp {
             return;
         };
         let options = QuickCommandSendOptions {
+            text_mode: command.text_mode(),
             execute: quick_command_executes(&command),
             send_to_all,
             segmented_send: command.segmented_send.clone(),
@@ -272,28 +274,11 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        if command.raw_send.unwrap_or_default() {
-            if options.segmented_send.is_some() {
-                self.send_segmented_quick_command(
-                    command.id,
-                    command.label,
-                    command_text,
-                    true,
-                    options,
-                    cx,
-                );
-            } else {
-                let chunks = plan_literal_quick_command(&command_text, options.execute);
-                self.send_quick_command_plan(
-                    command.id,
-                    command.label,
-                    QuickCommandSendPlan::new(chunks, true, false, options),
-                    cx,
-                );
-            }
-            return;
-        }
-        let variables = parse_quick_command_variables(&command_text);
+        let variables = if options.text_mode == QuickCommandTextMode::Script {
+            parse_quick_command_variables(&command_text)
+        } else {
+            Vec::new()
+        };
         if !variables.is_empty() {
             self.commands
                 .request_quick_variable_prompt(QuickCommandVariablePromptState {
@@ -337,6 +322,7 @@ impl NyaTermApp {
             label,
             command_text,
             QuickCommandSendOptions {
+                text_mode: QuickCommandTextMode::Script,
                 execute,
                 send_to_all,
                 segmented_send: None,
@@ -354,14 +340,14 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if options.segmented_send.is_some() {
-            self.send_segmented_quick_command(command_id, label, command_text, false, options, cx);
+            self.send_segmented_quick_command(command_id, label, command_text, options, cx);
             return;
         }
-        let chunks = plan_quick_command(&command_text, options.execute);
+        let chunks = plan_quick_command_text(&command_text, options.execute, options.text_mode);
         self.send_quick_command_plan(
             command_id,
             label,
-            QuickCommandSendPlan::new(chunks, false, false, options),
+            QuickCommandSendPlan::new(chunks, false, options),
             cx,
         );
     }
@@ -371,7 +357,6 @@ impl NyaTermApp {
         command_id: String,
         label: String,
         text: String,
-        literal: bool,
         options: QuickCommandSendOptions,
         cx: &mut Context<Self>,
     ) {
@@ -382,7 +367,7 @@ impl NyaTermApp {
             return;
         }
         self.queue_quick_command_use_count(command_id);
-        let mut plan = QuickCommandSendPlan::new(Vec::new(), literal, true, options);
+        let mut plan = QuickCommandSendPlan::new(Vec::new(), true, options);
         plan.segmented_source = Some((text, send));
         self.send_staged_quick_command(label, plan, cx);
     }
@@ -402,7 +387,7 @@ impl NyaTermApp {
         }
         let QuickCommandSendPlan {
             mut chunks,
-            literal,
+            text_mode,
             segmented,
             execute,
             send_to_all,
@@ -439,7 +424,7 @@ impl NyaTermApp {
                     failed += 1;
                     continue;
                 }
-                let result = if literal {
+                let result = if text_mode == QuickCommandTextMode::Literal {
                     self.write_session_literal_input_recorded(&session.id, &command_bytes)
                 } else {
                     self.write_session_input_recorded(&session.id, &command_bytes)
@@ -472,7 +457,7 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        let sent = if literal {
+        let sent = if text_mode == QuickCommandTextMode::Literal {
             self.send_terminal_literal_input(command_bytes, cx)
         } else {
             self.send_terminal_input(command_bytes, cx)
@@ -576,7 +561,7 @@ impl NyaTermApp {
             None,
             QuickCommandSendPlan {
                 chunks,
-                literal: true,
+                text_mode: QuickCommandTextMode::Literal,
                 segmented: false,
                 execute: true,
                 send_to_all: false,
@@ -711,7 +696,7 @@ impl NyaTermApp {
     ) {
         let QuickCommandSendPlan {
             chunks,
-            literal,
+            text_mode,
             segmented,
             execute,
             send_to_all,
@@ -756,7 +741,7 @@ impl NyaTermApp {
                                     plan.clone()
                                 } else {
                                     let plan =
-                                        segmented_quick_command_plan(text, send, kind, literal);
+                                        segmented_quick_command_plan(text, send, kind, text_mode);
                                     cache.push((ending, plan.clone()));
                                     plan
                                 }
@@ -794,7 +779,7 @@ impl NyaTermApp {
                     this.poll_quick_command_targets(
                         &mut targets,
                         run_id,
-                        if literal {
+                        if text_mode == QuickCommandTextMode::Literal {
                             StagedCommandInput::Literal
                         } else {
                             StagedCommandInput::Text
@@ -1063,7 +1048,7 @@ fn segmented_quick_command_plan(
     text: &str,
     send: &nyaterm_core::QuickCommandSegmentedSend,
     session_kind: Option<nyaterm_transport::SessionKind>,
-    literal: bool,
+    text_mode: QuickCommandTextMode,
 ) -> SendCommandPlan {
     let mode = match send.mode {
         nyaterm_core::QuickCommandSegmentedSendMode::Line => SendCommandMode::Line,
@@ -1073,11 +1058,7 @@ fn segmented_quick_command_plan(
         text,
         mode,
         target_line_ending(session_kind, SendCommandLineEnding::Crlf),
-        if literal {
-            TextInterpretation::Literal
-        } else {
-            TextInterpretation::Script
-        },
+        text_mode.interpretation(),
         Duration::from_millis(send.interval_ms),
     )
 }
@@ -1087,10 +1068,10 @@ fn plan_segmented_quick_command(
     text: &str,
     send: nyaterm_core::QuickCommandSegmentedSend,
     session_kind: Option<nyaterm_transport::SessionKind>,
-    literal: bool,
+    text_mode: QuickCommandTextMode,
 ) -> Result<Vec<QuickCommandChunk>, String> {
     send.validate()?;
-    Ok(segmented_quick_command_plan(text, &send, session_kind, literal).collect())
+    Ok(segmented_quick_command_plan(text, &send, session_kind, text_mode).collect())
 }
 
 fn quick_command_delivery_status(
