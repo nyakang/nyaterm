@@ -25,8 +25,15 @@ pub(in crate::features) struct AiSkillsState {
     preparation: u64,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Extraction {
+    Note,
+    Skill,
+}
+
 #[derive(Default)]
 struct Manager {
+    from_chat: bool,
     query: String,
     editing: Option<Editor>,
     status: String,

@@ -165,4 +165,42 @@ impl AiPanel {
             .get(id)
             .map(|entry| entry.prepared.as_ref())
     }
+
+    /// Only ordinary bubbles and final answers belong to a conversation copy.
+    /// Don't mix an old projection or a partial parse with the active chat.
+    pub(super) fn conversation<'a>(
+        &'a self,
+        messages: &[Arc<AiMessage>],
+    ) -> Option<Vec<(&'a AiMessage, &'a str)>> {
+        let snapshot = self.snapshot.as_ref()?;
+        if snapshot.messages.len() != messages.len() {
+            return None;
+        }
+        let mut entries = Vec::new();
+        for row in self.transcript_rows.iter() {
+            let (AiTranscriptRow::Message { index, .. }
+            | AiTranscriptRow::FinalMessage { index, .. }) = row
+            else {
+                continue;
+            };
+            let message = &snapshot.messages[*index];
+            if message.role == nyaterm_core::AiMessageRole::System {
+                continue;
+            }
+            let cached = self.content.messages.get(&message.id)?;
+            if messages[*index].id != message.id
+                || !same_source(message, &messages[*index])
+                || !same_source(&cached.source, message)
+            {
+                return None;
+            }
+            let display = cached.prepared.display.as_str();
+            if !display.trim().is_empty()
+                && nyaterm_ai_gpui::messages::show_message_answer(message, display, false)
+            {
+                entries.push((message.as_ref(), display));
+            }
+        }
+        Some(entries)
+    }
 }

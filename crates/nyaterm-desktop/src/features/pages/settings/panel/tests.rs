@@ -2481,6 +2481,7 @@ fn ai_rule_drafts_apply_while_collapsed_and_cancel_restores_the_applied_values()
     let id = app.update(&mut cx, |app, cx| {
         app.open_page(NavItem::Settings, cx);
         let id = app.ai.pending_settings().terminal_ai_actions[0].id.clone();
+        app.toggle_ai_agent_auto_match_skills(cx);
         app.ai
             .toggle_settings_action_editor(AiActionListKind::Terminal, &id);
         app.apply_ai_action_input(
@@ -2516,7 +2517,11 @@ fn ai_rule_drafts_apply_while_collapsed_and_cancel_restores_the_applied_values()
             "discard this edit".into(),
             cx,
         );
+        let applied = app.ai.pending_settings().agent_auto_match_skills;
+        app.toggle_ai_agent_auto_match_skills(cx);
+        assert_ne!(app.ai.pending_settings().agent_auto_match_skills, applied);
         app.cancel_settings(cx);
+        assert_eq!(app.ai.pending_settings().agent_auto_match_skills, applied);
         assert_eq!(
             app.ai.pending_settings().terminal_ai_actions[0].prompt,
             "saved rule prompt"

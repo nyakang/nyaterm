@@ -22,6 +22,23 @@ pub(super) struct Source {
 }
 
 impl Source {
+    pub(super) fn for_answer(
+        session: &str,
+        messages: &[Arc<AiMessage>],
+        answer: &str,
+    ) -> Option<Self> {
+        let end = messages.iter().rposition(|m| {
+            m.role == AiMessageRole::Assistant && m.id == answer && !m.content.trim().is_empty()
+        })?;
+        Some(Self {
+            session: session.into(),
+            end,
+            whole: false,
+            used: None,
+            messages: messages.to_vec(),
+        })
+    }
+
     fn range(&self) -> &[Arc<AiMessage>] {
         if self.whole {
             return &self.messages;
@@ -64,23 +81,8 @@ fn request(model: String, language: String, input: String) -> AiChatRequest {
 }
 
 impl NyaTermApp {
-    pub(super) fn prepare_skill(&mut self, answer: Option<&str>, cx: &mut Context<Self>) {
-        let messages = self.ai.chat_messages().to_vec();
-        let Some(end) = messages.iter().rposition(|m| {
-            m.role == AiMessageRole::Assistant
-                && answer.is_none_or(|id| m.id == id)
-                && !m.content.trim().is_empty()
-        }) else {
-            return;
-        };
-        let mut source = Source {
-            used: None,
-            session: self.ai.chat_session_id().into(),
-            end,
-            whole: answer.is_none(),
-            messages,
-        };
-        let used = source.messages[..=end]
+    pub(super) fn prepare_skill(&mut self, mut source: Source, cx: &mut Context<Self>) {
+        let used = source.messages[..=source.end]
             .iter()
             .rev()
             .find(|m| m.role == AiMessageRole::User)
@@ -244,11 +246,41 @@ impl NyaTermApp {
 
 #[cfg(test)]
 mod tests {
-    use super::request;
+    use super::{Source, request};
     use nyaterm_core::ai::{
         AiProviderApiProtocol, AiSettings, completion::request_messages,
         harness::AgentToolRegistry, validate_ai_request_contract,
     };
+    use nyaterm_core::{AiMessage, AiMessageRole};
+    use std::sync::Arc;
+
+    #[test]
+    fn extraction_defaults_to_the_selected_turn_and_can_include_the_whole_chat() {
+        let messages = (0..4)
+            .map(|index| {
+                Arc::new(AiMessage {
+                    id: index.to_string(),
+                    session_id: "chat".into(),
+                    role: if index % 2 == 0 {
+                        AiMessageRole::User
+                    } else {
+                        AiMessageRole::Assistant
+                    },
+                    content: format!("message {index}"),
+                    created_at: String::new(),
+                    attachments: vec![],
+                    reasoning_content: None,
+                    command_cards: vec![],
+                })
+            })
+            .collect::<Vec<_>>();
+        assert!(Source::for_answer("chat", &messages, "missing").is_none());
+        assert!(Source::for_answer("chat", &messages, "2").is_none());
+        let mut source = Source::for_answer("chat", &messages, "3").unwrap();
+        assert_eq!(source.range(), &messages[2..]);
+        source.whole = true;
+        assert_eq!(source.range(), messages.as_slice());
+    }
 
     #[test]
     fn extraction_has_no_tools_terminal_or_history() {

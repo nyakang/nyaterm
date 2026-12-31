@@ -404,6 +404,22 @@ pub const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::AiRules,
+        key: "skills.autoMatch",
+        description: Some("skills.autoHint"),
+        parent: "ai.rules",
+        anchor: None,
+        aliases: "auto match skills 自动匹配技能",
+    },
+    Definition {
+        tab: SettingsTab::AiRules,
+        key: "skills.local",
+        description: Some("skills.manage"),
+        parent: "ai.rules",
+        anchor: None,
+        aliases: "skills 技能管理 管理技能",
+    },
+    Definition {
+        tab: SettingsTab::AiRules,
         key: "ai.maxAiFileSize",
         description: Some("ai.maxAiFileSizeDesc"),
         parent: "__page__",

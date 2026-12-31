@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use super::super::{
     settings_preference_row, settings_preference_rows, settings_preference_section,
-    settings_preference_section_with_action, settings_switch,
+    settings_preference_section_with_action, settings_preference_toggle_row, settings_switch,
 };
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::panel::SettingsPanel;
@@ -37,6 +37,40 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
+        let skills = settings_preference_rows(palette)
+            .child(settings_search_item(
+                "skills.autoMatch",
+                settings_preference_toggle_row(
+                    palette,
+                    self.content_width,
+                    t!("skills.autoMatch"),
+                    Some(t!("skills.autoHint").into()),
+                    settings_switch(
+                        palette,
+                        "ai-skills-toggle",
+                        self.ai.settings_config().agent_auto_match_skills,
+                        cx.listener(|panel, _, _, cx| panel.toggle_ai_agent_auto_match_skills(cx)),
+                    ),
+                )
+                .into_any_element(),
+                cx,
+            ))
+            .child(settings_search_item(
+                "skills.local",
+                settings_preference_row(
+                    palette,
+                    self.content_width,
+                    t!("skills.local"),
+                    None,
+                    NyaButton::new("ai-manage-skills", t!("skills.manage"))
+                        .form_control()
+                        .icon("icons/menu/book.svg")
+                        .on_click(cx.listener(|panel, _, window, cx| {
+                            panel.with_app(cx, |app, cx| app.open_skill_manager(window, cx));
+                        })),
+                ),
+                cx,
+            ));
         let limit = settings_search_item(
             "ai.maxAiFileSize",
             settings_preference_row(
@@ -58,9 +92,10 @@ impl SettingsPanel {
             .gap_6()
             .child(settings_search_item(
                 "ai.rules",
-                settings_preference_section(palette, None, None, limit).into_any_element(),
+                settings_preference_section(palette, Some(t!("skills.management")), None, skills),
                 cx,
             ))
+            .child(settings_preference_section(palette, None, None, limit))
             .child(settings_search_item("ai.terminalActions", terminal, cx))
             .child(settings_search_item("ai.fileActions", file, cx))
     }
