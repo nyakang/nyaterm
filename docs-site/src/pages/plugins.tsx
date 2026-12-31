@@ -212,6 +212,69 @@ function supportedPlatforms(component: NativeComponent, latest: NativeLatest | u
     : component.platforms;
 }
 
+// Immutable archives published before Content-Disposition was added to R2.
+// Keep newer releases on the browser's native, streaming download path.
+const lastUnnamedVersion = new Map([
+  ['android', '1.0.2'],
+  ['browser', '1.2.1'],
+  ['mtp', '1.0.1'],
+  ['rdp', '1.2.7'],
+  ['spice', '1.0.3'],
+  ['vnc', '1.0.3'],
+  ['x11', '1.0.1'],
+]);
+
+function PackageLink({id, version, item}: {id: string; version: string; item: NativePackage}) {
+  const [busy, setBusy] = useState(false);
+  const legacy = lastUnnamedVersion.get(id);
+
+  async function download(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (!legacy || compareVersions(version, legacy) > 0 || event.button !== 0 ||
+        event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.defaultPrevented) {
+      return;
+    }
+    event.preventDefault();
+    if (busy) {
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const response = await fetch(item.url, {redirect: 'error'});
+      if (!response.ok) {
+        throw new Error('Package download failed');
+      }
+      const archive = await response.blob();
+      if (archive.size !== item.size) {
+        throw new Error('Unexpected package size');
+      }
+      const link = document.createElement('a');
+      link.download = packageFilename(id, version, item);
+      link.href = URL.createObjectURL(archive);
+      // Give the browser time to start saving before releasing the blob.
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      link.click();
+    } catch {
+      window.location.assign(item.url);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <a href={item.url} onClick={download} aria-busy={busy}>
+      {busy ? <Translate>下载中…</Translate> : describeVariant(item)}
+    </a>
+  );
+}
+
+function packageFilename(id: string, version: string, {target, runtime}: NativePackage): string {
+  const arch = target.startsWith('aarch64') ? 'arm64' : 'x64';
+  const platform = platformOf(target)?.toLowerCase();
+  const suffix = platform === 'linux' ? `-${runtime.replace(/[^a-z0-9.-]/gi, '_')}` : '';
+  return `nyaterm-${id}-${version}-${platform}-${arch}${suffix}.zip`;
+}
+
 function describeVariant({target, runtime}: NativePackage): string {
   const arch = target.startsWith('aarch64') ? 'ARM64' : 'x64';
   const platform = platformOf(target);
@@ -498,7 +561,7 @@ function ComponentDetail({component, remote}: {component: NativeComponent; remot
                   <ul className={styles.packageList}>
                     {packages.map((item) => (
                       <li key={item.url}>
-                        <a href={item.url}>{describeVariant(item)}</a>
+                        <PackageLink id={component.id} version={latest.version} item={item} />
                         <span>{formatSize(item.size)}</span>
                       </li>
                     ))}
