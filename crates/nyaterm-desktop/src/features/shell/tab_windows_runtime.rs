@@ -6,13 +6,8 @@ use crate::features::{NyaTermApp, formatting::short_id};
 use crate::models::{NavItem, SmartSplitMode, TabDockZone};
 
 impl NyaTermApp {
-    /// Ensure every live session appears in the multi-leaf layout once it is enabled.
-    pub(in crate::features) fn reconcile_terminal_windows(&mut self) {
-        let mut live_ids = self
-            .ordered_tab_sessions()
-            .into_iter()
-            .map(|session| session.id)
-            .collect::<Vec<_>>();
+    fn live_workspace_tab_ids(&self) -> Vec<String> {
+        let mut live_ids = self.owned_tab_session_ids();
         live_ids.extend(
             self.transfer
                 .editor_documents()
@@ -49,6 +44,12 @@ impl NyaTermApp {
         );
         live_ids.extend(self.notes.workspace_keys());
         live_ids.extend(self.browser.tab_keys());
+        live_ids
+    }
+
+    /// Ensure every live session appears in the multi-leaf layout once it is enabled.
+    pub(in crate::features) fn reconcile_terminal_windows(&mut self) {
+        let live_ids = self.live_workspace_tab_ids();
         let preferred = self.current_terminal_group();
         let active = self.active_workspace_tab();
         self.shell
@@ -57,45 +58,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn ensure_terminal_windows_root(&mut self) {
-        let mut tab_ids = self
-            .ordered_tab_sessions()
-            .into_iter()
-            .map(|session| session.id)
-            .collect::<Vec<_>>();
-        tab_ids.extend(
-            self.transfer
-                .editor_documents()
-                .iter()
-                .filter(|document| {
-                    document.display == nyaterm_core::InternalEditorDisplay::Workspace
-                })
-                .map(|document| {
-                    crate::models::WorkspaceTabId::Editor(document.id.clone()).layout_key()
-                }),
-        );
-        tab_ids.extend(
-            self.file_manager
-                .workspaces()
-                .map(|(id, _)| crate::models::WorkspaceTabId::FileManager(id.clone()).layout_key()),
-        );
-        if self.settings.has_settings_draft() {
-            tab_ids.push(crate::models::WorkspaceTabId::settings_key());
-        }
-        if self.assets_tab_is_open() {
-            tab_ids.push(crate::models::WorkspaceTabId::assets_key());
-        }
-        if self.monitoring_tab_is_open() {
-            tab_ids.push(crate::models::WorkspaceTabId::monitoring_key());
-        }
-        tab_ids.extend(
-            self.plugins
-                .details
-                .keys()
-                .cloned()
-                .map(|key| crate::models::WorkspaceTabId::Plugin(key).layout_key()),
-        );
-        tab_ids.extend(self.notes.workspace_keys());
-        tab_ids.extend(self.browser.tab_keys());
+        let tab_ids = self.live_workspace_tab_ids();
         let active = self.active_workspace_tab();
         self.shell.ensure_terminal_windows_root(tab_ids, active);
     }
@@ -280,11 +243,7 @@ impl NyaTermApp {
         {
             return;
         }
-        let ordered = self
-            .ordered_tab_sessions()
-            .into_iter()
-            .map(|session| session.id)
-            .collect::<Vec<_>>();
+        let ordered = self.owned_tab_session_ids();
         // Wait until startup restore has created sessions so tab indexes can map
         // correctly. Once startup restore is complete, an empty session list
         // means there is nothing to restore; mark this done so the runtime can

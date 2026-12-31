@@ -75,14 +75,9 @@ impl NyaTermApp {
 
     pub(in crate::features) fn workspace_tab_ids(&self) -> Vec<String> {
         self.shell
-            .terminal_window_tree()
+            .terminal_window_tree_ref()
             .map(|tree| tree.collect_tab_ids())
-            .unwrap_or_else(|| {
-                self.ordered_tab_sessions()
-                    .into_iter()
-                    .map(|session| session.id)
-                    .collect()
-            })
+            .unwrap_or_else(|| self.owned_tab_session_ids())
     }
 
     pub(in crate::features) fn active_workspace_tab(&self) -> Option<String> {
