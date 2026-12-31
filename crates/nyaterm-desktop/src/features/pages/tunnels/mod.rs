@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, IntoElement, div, prelude::*};
+use gpui::{Context, IntoElement, div, prelude::*};
 use nyaterm_i18n::t;
 use nyaterm_tunnels_gpui::page::{
     TunnelsPageAction, TunnelsPageProps, network_empty_state, render_tunnels_page,
@@ -17,14 +17,14 @@ mod common;
 mod proxy;
 mod tunnel;
 
-use proxy::{network_proxy_editor_content, proxy_section};
-use tunnel::{network_tunnel_editor_content, tunnel_section};
+use proxy::proxy_section;
+use tunnel::tunnel_section;
 
 impl NyaTermApp {
     pub(in crate::features) fn tunnels_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = self.theme_palette();
         let surface_bg = self.shell_transparent_color(palette.surface);
-        let active_tab = self.connection_state.network_active_tab();
+        let active_tab = self.tunnel_state.page.tab;
         let has_connections = !self.connection_state.connections().is_empty();
 
         let list_content = match active_tab {
@@ -33,7 +33,7 @@ impl NyaTermApp {
                     self.tunnel_state.tunnels(),
                     self.tunnel_state.tunnel_groups(),
                     t!("network.ungrouped"),
-                    |key| self.connection_state.network_section_is_expanded(key),
+                    |key| self.tunnel_state.page.section_is_expanded(key),
                 );
                 let tunnel_snapshots = if sections.iter().any(|section| !section.visible.is_empty())
                 {
@@ -84,7 +84,7 @@ impl NyaTermApp {
                     self.tunnel_state.proxies(),
                     self.tunnel_state.proxy_groups(),
                     t!("network.ungrouped"),
-                    |key| self.connection_state.network_section_is_expanded(key),
+                    |key| self.tunnel_state.page.section_is_expanded(key),
                 );
                 let mut proxy_list = div().flex().flex_col().gap_2();
                 if self.tunnel_state.proxies().is_empty()
@@ -129,27 +129,5 @@ impl NyaTermApp {
             list_content,
             on_action,
         })
-    }
-
-    pub(in crate::features) fn network_tunnel_editor_dialog_content(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let palette = self.theme_palette();
-        let Some(editor) = self.connection_state.active_network_tunnel_editor() else {
-            return div().into_any_element();
-        };
-        network_tunnel_editor_content(palette, editor, self, cx).into_any_element()
-    }
-
-    pub(in crate::features) fn network_proxy_editor_dialog_content(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let palette = self.theme_palette();
-        let Some(editor) = self.connection_state.active_network_proxy_editor() else {
-            return div().into_any_element();
-        };
-        network_proxy_editor_content(palette, editor, self, cx).into_any_element()
     }
 }

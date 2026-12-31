@@ -4,12 +4,11 @@ use super::list_model::{ConnectionListRow, connection_sections, flatten_connecti
 use super::{
     ConnectionEditorFeatureState, adopt_serial_device_name, apply_connection_editor_shell_path,
     apply_connection_editor_working_dir, clear_connection_editor_runtime_state,
-    clear_connection_list_runtime_state, clear_network_proxy_editor, clear_network_tunnel_editor,
-    clear_selected_connection_ids, commit_connection_editor_new_group,
-    connection_drop_position_for_target, connection_editor_inline_panel_draft,
-    cycle_connection_sort_mode, drop_device_name, insert_connection_editor_description_newline,
-    move_connection_editor_ssh_algorithm, remove_connection_list_references,
-    remove_group_list_references, remove_network_group_references, remove_network_item_references,
+    clear_connection_list_runtime_state, clear_selected_connection_ids,
+    commit_connection_editor_new_group, connection_drop_position_for_target,
+    connection_editor_inline_panel_draft, cycle_connection_sort_mode, drop_device_name,
+    insert_connection_editor_description_newline, move_connection_editor_ssh_algorithm,
+    remove_connection_list_references, remove_group_list_references,
     retain_loaded_connection_references, retain_loaded_group_list_references,
     saved_connections_in_group_tree_for_list_state, select_connection_ids,
     select_saved_connection_after_editor_save, selected_connections_for_list_state,
@@ -18,11 +17,7 @@ use super::{
     set_connection_editor_password_source, set_connection_editor_select_value,
     set_connection_editor_serial_prompt_baud_rate, set_connection_editor_ssh_algorithm_enabled,
     set_connection_editor_ssh_algorithm_tab, set_connection_group_editor_error,
-    set_connection_group_hover, set_network_proxy_editor_error, set_network_proxy_editor_field,
-    set_network_proxy_protocol, set_network_tunnel_connection, set_network_tunnel_editor_error,
-    set_network_tunnel_editor_field, set_network_tunnel_group, set_network_tunnel_type,
-    sync_connection_search_expansion, toggle_connection_editor_flag,
-    toggle_network_tunnel_auto_open,
+    set_connection_group_hover, sync_connection_search_expansion, toggle_connection_editor_flag,
 };
 use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
 use crate::features::NyaTermApp;
@@ -34,8 +29,7 @@ use crate::models::{
     ConnectionEditorCredentialOverlay, ConnectionEditorField, ConnectionEditorForwardingTab,
     ConnectionEditorPasswordSource, ConnectionEditorSelect, ConnectionEditorSshAlgorithmTab,
     ConnectionEditorState, ConnectionGroupEditorMode, ConnectionGroupEditorState,
-    ConnectionKindTab, ConnectionSortMode, NetworkGroupEditorState, NetworkProxyEditorField,
-    NetworkProxyEditorState, NetworkTab, NetworkTunnelEditorField, NetworkTunnelEditorState,
+    ConnectionKindTab, ConnectionSortMode,
 };
 use gpui::{AppContext as _, TestAppContext};
 use nyaterm_core::{
@@ -2083,253 +2077,6 @@ fn set_connection_group_editor_error_updates_active_draft() {
     );
 }
 
-#[test]
-fn network_tunnel_editor_field_filters_ports_and_clears_error() {
-    let mut tunnel_editor = Some(NetworkTunnelEditorState {
-        focused_field: NetworkTunnelEditorField::Name,
-        listen_port: String::new(),
-        error: Some("stale validation".to_string()),
-        ..network_tunnel_editor("tunnel-a")
-    });
-
-    assert!(set_network_tunnel_editor_field(
-        &mut tunnel_editor,
-        NetworkTunnelEditorField::ListenPort,
-        "8x0".to_string(),
-    ));
-
-    let editor = tunnel_editor.expect("tunnel editor remains open");
-    assert_eq!(editor.listen_port, "80");
-    assert_eq!(editor.error, None);
-}
-
-#[test]
-fn network_tunnel_type_selection_resets_hidden_dynamic_focus() {
-    let mut tunnel_editor = Some(NetworkTunnelEditorState {
-        tunnel_type: "remote".to_string(),
-        focused_field: NetworkTunnelEditorField::TargetPort,
-        error: Some("stale validation".to_string()),
-        ..network_tunnel_editor("tunnel-a")
-    });
-
-    assert_eq!(
-        set_network_tunnel_type(&mut tunnel_editor, "dynamic").as_deref(),
-        Some("dynamic")
-    );
-
-    let editor = tunnel_editor.expect("tunnel editor remains open");
-    assert_eq!(editor.tunnel_type, "dynamic");
-    assert_eq!(editor.focused_field, NetworkTunnelEditorField::ListenPort);
-    assert_eq!(editor.error, None);
-}
-
-#[test]
-fn network_tunnel_selects_connection_group_and_flags() {
-    let mut tunnel_editor = Some(NetworkTunnelEditorState {
-        connection_id: Some("conn-a".to_string()),
-        group_id: None,
-        auto_open: false,
-        bind_address: "0.0.0.0".to_string(),
-        error: Some("stale validation".to_string()),
-        ..network_tunnel_editor("tunnel-a")
-    });
-
-    assert!(set_network_tunnel_connection(
-        &mut tunnel_editor,
-        Some("conn-b".to_string()),
-    ));
-    assert!(set_network_tunnel_group(
-        &mut tunnel_editor,
-        Some("group-a".to_string()),
-    ));
-    assert!(set_network_tunnel_editor_field(
-        &mut tunnel_editor,
-        NetworkTunnelEditorField::BindAddress,
-        "192.168.1.20".to_string(),
-    ));
-    assert_eq!(
-        toggle_network_tunnel_auto_open(&mut tunnel_editor),
-        Some(true)
-    );
-
-    let editor = tunnel_editor.expect("tunnel editor remains open");
-    assert_eq!(editor.connection_id.as_deref(), Some("conn-b"));
-    assert_eq!(editor.group_id.as_deref(), Some("group-a"));
-    assert_eq!(editor.bind_address, "192.168.1.20");
-    assert!(editor.auto_open);
-    assert_eq!(editor.error, None);
-}
-
-#[test]
-fn network_proxy_editor_field_filters_port_and_preserves_password_draft() {
-    let mut proxy_editor = Some(NetworkProxyEditorState {
-        focused_field: NetworkProxyEditorField::Port,
-        port: String::new(),
-        password: "draft-password".to_string().into(),
-        existing_password: Some("existing-password".to_string().into()),
-        error: Some("stale validation".to_string()),
-        ..network_proxy_editor("proxy-a")
-    });
-
-    assert!(set_network_proxy_editor_field(
-        &mut proxy_editor,
-        NetworkProxyEditorField::Port,
-        "1x2".to_string(),
-    ));
-
-    let editor = proxy_editor.expect("proxy editor remains open");
-    assert_eq!(editor.port, "12");
-    assert_eq!(editor.password.expose_secret(), "draft-password");
-    assert_eq!(
-        editor.existing_password.as_deref(),
-        Some("existing-password")
-    );
-    assert_eq!(editor.error, None);
-}
-
-#[test]
-fn network_proxy_protocol_selection_resets_hidden_focus() {
-    let mut proxy_editor = Some(NetworkProxyEditorState {
-        protocol: "http".to_string(),
-        focused_field: NetworkProxyEditorField::Password,
-        error: Some("stale validation".to_string()),
-        ..network_proxy_editor("proxy-a")
-    });
-
-    assert_eq!(
-        set_network_proxy_protocol(&mut proxy_editor, "proxycommand").as_deref(),
-        Some("proxycommand")
-    );
-
-    let editor = proxy_editor.expect("proxy editor remains open");
-    assert_eq!(editor.protocol, "proxycommand");
-    assert_eq!(editor.focused_field, NetworkProxyEditorField::Command);
-    assert_eq!(editor.error, None);
-}
-
-#[test]
-fn remove_network_item_references_clears_only_matching_tab_and_id() {
-    let mut tunnel_editor = Some(network_tunnel_editor("one"));
-    let mut proxy_editor = Some(network_proxy_editor("one"));
-
-    remove_network_item_references(
-        &mut tunnel_editor,
-        &mut proxy_editor,
-        NetworkTab::Tunnels,
-        "one",
-    );
-
-    assert_eq!(tunnel_editor, None);
-    assert_eq!(proxy_editor, Some(network_proxy_editor("one")));
-}
-
-#[test]
-fn remove_network_group_references_clears_matching_group_state() {
-    let mut group_editor = Some(NetworkGroupEditorState {
-        tab: NetworkTab::Tunnels,
-        id: Some("group-a".to_string()),
-        name: "Group A".to_string(),
-        error: Some("stale".to_string()),
-    });
-    let mut expanded_sections = HashSet::from([
-        "tunnel:group-a".to_string(),
-        "proxy:group-a".to_string(),
-        "tunnel:group-b".to_string(),
-    ]);
-
-    assert!(crate::features::tunnels::invalidate_group(
-        &mut group_editor,
-        NetworkTab::Tunnels,
-        "group-a"
-    ));
-    remove_network_group_references(&mut expanded_sections, NetworkTab::Tunnels, "group-a");
-
-    assert_eq!(group_editor, None);
-    assert_eq!(
-        expanded_sections,
-        HashSet::from(["proxy:group-a".to_string(), "tunnel:group-b".to_string()])
-    );
-}
-
-#[test]
-fn remove_network_group_and_item_references_clears_deleted_child_state() {
-    let mut group_editor = Some(NetworkGroupEditorState {
-        tab: NetworkTab::Proxies,
-        id: Some("group-a".to_string()),
-        name: "Group A".to_string(),
-        error: None,
-    });
-    let mut expanded_sections = HashSet::from(["proxy:group-a".to_string()]);
-    let mut tunnel_editor = Some(network_tunnel_editor("proxy-a"));
-    let mut proxy_editor = Some(network_proxy_editor("proxy-a"));
-
-    assert!(crate::features::tunnels::invalidate_group(
-        &mut group_editor,
-        NetworkTab::Proxies,
-        "group-a"
-    ));
-    remove_network_group_references(&mut expanded_sections, NetworkTab::Proxies, "group-a");
-    remove_network_item_references(
-        &mut tunnel_editor,
-        &mut proxy_editor,
-        NetworkTab::Proxies,
-        "proxy-a",
-    );
-
-    assert_eq!(group_editor, None);
-    assert!(expanded_sections.is_empty());
-    assert_eq!(proxy_editor, None);
-    assert_eq!(tunnel_editor, Some(network_tunnel_editor("proxy-a")));
-}
-
-#[test]
-fn clear_network_tunnel_editor_closes_active_draft() {
-    let mut tunnel_editor = Some(network_tunnel_editor("tunnel-a"));
-
-    clear_network_tunnel_editor(&mut tunnel_editor);
-
-    assert_eq!(tunnel_editor, None);
-}
-
-#[test]
-fn set_network_tunnel_editor_error_updates_active_editor() {
-    let mut tunnel_editor = Some(network_tunnel_editor("tunnel-a"));
-
-    assert!(set_network_tunnel_editor_error(
-        &mut tunnel_editor,
-        "Tunnel name is required".to_string()
-    ));
-
-    assert_eq!(
-        tunnel_editor.and_then(|editor| editor.error),
-        Some("Tunnel name is required".to_string())
-    );
-}
-
-#[test]
-fn clear_network_proxy_editor_clears_secret_draft() {
-    let mut proxy_editor = Some(network_proxy_editor("proxy-a"));
-
-    clear_network_proxy_editor(&mut proxy_editor);
-
-    assert_eq!(proxy_editor, None);
-}
-
-#[test]
-fn set_network_proxy_editor_error_updates_active_editor() {
-    let mut proxy_editor = Some(network_proxy_editor("proxy-a"));
-
-    assert!(set_network_proxy_editor_error(
-        &mut proxy_editor,
-        "Proxy host is required".to_string()
-    ));
-
-    assert_eq!(
-        proxy_editor.and_then(|editor| editor.error),
-        Some("Proxy host is required".to_string())
-    );
-}
-
 fn cache_test_app(cx: &mut TestAppContext) -> gpui::Entity<NyaTermApp> {
     let root = unique_test_dir("connection-list-cache");
     let runtime = AppRuntime::from_parts_for_test(
@@ -2642,43 +2389,6 @@ fn connection_editor_state_with_secret_draft() -> ConnectionEditorState {
         connect_after_save: false,
         section: crate::models::ConnectionEditorSection::Basic,
         focused_field: ConnectionEditorField::Name,
-        error: None,
-    }
-}
-
-fn network_tunnel_editor(id: &str) -> NetworkTunnelEditorState {
-    NetworkTunnelEditorState {
-        is_copy: false,
-        id: Some(id.to_string()),
-        is_open: false,
-        name: "Tunnel".to_string(),
-        tunnel_type: "local".to_string(),
-        connection_id: Some("conn".to_string()),
-        listen_port: "8080".to_string(),
-        target_host: "127.0.0.1".to_string(),
-        target_port: "80".to_string(),
-        auto_open: false,
-        bind_address: "127.0.0.1".to_string(),
-        group_id: None,
-        focused_field: NetworkTunnelEditorField::Name,
-        error: None,
-    }
-}
-
-fn network_proxy_editor(id: &str) -> NetworkProxyEditorState {
-    NetworkProxyEditorState {
-        id: Some(id.to_string()),
-        name: "Proxy".to_string(),
-        protocol: "socks5".to_string(),
-        host: "127.0.0.1".to_string(),
-        port: "1080".to_string(),
-        command: String::new(),
-        username: String::new(),
-        password: "draft-password".to_string().into(),
-        existing_password: Some("existing-password".to_string().into()),
-        password_id: None,
-        group_id: None,
-        focused_field: NetworkProxyEditorField::Name,
         error: None,
     }
 }

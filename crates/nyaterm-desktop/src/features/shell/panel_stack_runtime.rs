@@ -1201,7 +1201,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let count = match panel {
-            NavItem::Tunnels => Some(match self.connection_state.network_active_tab() {
+            NavItem::Tunnels => Some(match self.tunnel_state.page.tab {
                 NetworkTab::Tunnels => self.tunnel_state.tunnels().len(),
                 NetworkTab::Proxies => self.tunnel_state.proxies().len(),
             }),

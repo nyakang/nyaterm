@@ -57,29 +57,25 @@ impl SelectRegistry {
         changed: impl Fn(&mut T, &str, &Entity<NyaSelectState>, Option<&str>, &mut Context<T>) + 'static,
         cx: &mut Context<T>,
     ) -> Entity<NyaSelectState> {
-        let select = if let Some(select) = self.fields.get(&id) {
-            select.clone()
-        } else {
-            let select = cx.new(|cx| {
-                NyaSelectState::new(cx, options.clone(), selected_value.clone()).disabled(disabled)
+        if let Some(select) = self.fields.get(&id) {
+            select.update(cx, |select, cx| {
+                select.set_options(options, cx);
+                select.set_selected_value(selected_value, cx);
+                select.set_disabled(disabled, cx);
             });
-            let subscription_id = id.clone();
-            let subscription =
-                cx.subscribe(&select, move |app: &mut T, field, event, cx| match event {
-                    NyaSelectEvent::Changed(value) => {
-                        changed(app, &subscription_id, &field, value.as_deref(), cx);
-                    }
-                });
-            self.fields.insert(id.clone(), select.clone());
-            self.subscriptions.insert(id, subscription);
-            select
-        };
-
-        select.update(cx, |select, cx| {
-            select.set_options(options, cx);
-            select.set_selected_value(selected_value, cx);
-            select.set_disabled(disabled, cx);
-        });
+            return select.clone();
+        }
+        let select =
+            cx.new(|cx| NyaSelectState::new(cx, options, selected_value).disabled(disabled));
+        let subscription_id = id.clone();
+        let subscription =
+            cx.subscribe(&select, move |app: &mut T, field, event, cx| match event {
+                NyaSelectEvent::Changed(value) => {
+                    changed(app, &subscription_id, &field, value.as_deref(), cx);
+                }
+            });
+        self.fields.insert(id.clone(), select.clone());
+        self.subscriptions.insert(id, subscription);
         select
     }
 
@@ -604,20 +600,6 @@ impl NyaTermApp {
                 self.translation.select_target_language(value);
                 self.save_translation_settings(cx);
             }
-            "network-tunnel-editor-type" => self.set_network_tunnel_type(value, cx),
-            "network-tunnel-editor-connection" => self.set_network_tunnel_connection(
-                (value != NO_SELECTION_VALUE).then(|| value.to_string()),
-                cx,
-            ),
-            "network-tunnel-editor-group" => self.set_network_tunnel_group(
-                (value != NO_SELECTION_VALUE).then(|| value.to_string()),
-                cx,
-            ),
-            "network-proxy-editor-protocol" => self.set_network_proxy_protocol(value, cx),
-            "network-proxy-editor-group" => self.set_network_proxy_group(
-                (value != NO_SELECTION_VALUE).then(|| value.to_string()),
-                cx,
-            ),
             "temporary-link-protocol" => {
                 let protocol = match value {
                     "telnet" => TemporaryLinkProtocol::Telnet,

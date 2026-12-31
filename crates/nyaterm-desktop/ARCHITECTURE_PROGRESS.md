@@ -14,6 +14,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P1 visible sections | 361751 / 197548 | 1353 | 578 / 485 / 504 / 3829 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
 | P1 async group form | 361758 / 197571 | 1354 | 578 / 485 / 504 / 3824 | 78 / 81 | 21 | 6 | 85 / 42 / 45 |
 | Workspace shortcuts | 359844 / 196346 | 1349 | 578 / 485 / 504 / 3824 | 78 / 81 | 21 | 6 | 85 / 42 / 45 |
+| P1 network profile panels | 358986 / 196165 | 1345 | 575 / 484 / 503 / 3808 | 76 / 76 | 21 | 7 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -92,8 +93,8 @@ saved group vector for commit, avoiding a second full catalog clone.
 CI guards the local control and workspace observer boundaries. GPUI tests
 cover focus on create and rename, validation, stable field identity, local
 edits and busy transitions without workspace notifications, retry and late
-completion after replacement. Tunnel and proxy profile forms still use the
-workspace-backed content adapter until their drafts become local.
+completion after replacement. The profile migration below removes the remaining
+workspace-backed async form adapter.
 
 ## Workspace shortcuts
 
@@ -109,3 +110,19 @@ checks the exact digit and modifiers directly. The keymap rebuild retains
 its baseline instead of cloning it twice. Scope, copy fallback, disabled and
 unknown overrides, alternative chords and remote input exclusions remain
 covered by tests. CI exercises the browser dependency ban on presentations.
+
+## P1 network profiles
+
+TunnelFeatureState now owns the active tab and section expansion. Connection
+state no longer owns or forwards network editor actions. NetworkProfilePanel
+owns one draft, the text, port and select subscriptions and the dialog handle.
+Desktop handles status, validates live SSH and group references and commits
+the vector returned by the store. A late reply cannot mutate a replacement
+panel. Closing discards input contents and locking masks the proxy password.
+
+Tunnel GPUI handles field changes, validation, port ranges, protocol changes,
+copy semantics, credential retention and presentation. Profile controls and
+SSH options are built once on open. Edits redraw the endpoint preview or clear
+local validation without notifying the workspace. Selecting a target still
+publishes the existing status. CI guards both text prefixes and all five
+selector routes. The assembly uses the existing UI, core and tunnel crates.

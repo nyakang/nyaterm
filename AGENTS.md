@@ -69,7 +69,7 @@ must include explicit conversion logic and tests.
     Desktop installs the live keymap, maintains browser protocol mappings and
     routes actions. Desktop owns the search cache, tab identities, drag
     validation and commits, focus, window management and layout persistence.
-  * `nyaterm-tunnels-gpui`: tunnel/proxy tab and editor models, section grouping,
+  * `nyaterm-tunnels-gpui`: tunnel/proxy page state, editor validation, section grouping,
     row/section/page presentation, overflow menus, and tunnel/proxy editor layouts.
     Desktop owns SSH tunnel jobs, batch runs, input entities, and store persistence.
   * `nyaterm-connections-gpui`: connection list panel, immutable snapshots,
@@ -296,6 +296,9 @@ the workspace's import slot until the application handles its result, including
 catalog refresh and status delivery, even when the window has closed.
 
 `NetworkGroupPanel` owns the tunnel or proxy group name input and validation.
+`NetworkProfilePanel` owns one tunnel or proxy draft and its text, port and
+select controls. Desktop validates SSH and group selections against live
+catalogs on selection and save. It masks proxy input when locking.
 Desktop keeps a weak panel identity and commits successful writes even when
 the dialog has closed. `nyaterm_ui::dialog::async_form` owns the pending
 footer and checks the originating dialog before closing on completion.
@@ -369,7 +372,7 @@ Ordinary text inputs should use `nyaterm-ui::NyaInput` and `NyaInputState`,
 either owned by a focused feature or through the id-keyed registry in
 `features/text_inputs.rs`. Do not add hand-painted ordinary text inputs.
 
-Network tool, asset batch, quick command and sync group forms use
+Network profile, network group, network tool, asset batch, quick command and sync group forms use
 `LocalForm` for panel-local input and select subscriptions. Keep service-specific
 parsing in the feature. Retain control identities across redraws and lock
 suspension. Discard the controls and their subscriptions when leaving a

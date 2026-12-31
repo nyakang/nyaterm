@@ -181,6 +181,7 @@ impl NyaTermApp {
         }
         self.connection_state.hide_editor_secrets(cx);
         self.mask_networktool_inputs(cx);
+        self.tunnel_state.hide_profile_secrets(cx);
         if let Some(panel) = self.start_workspace.batch_panel() {
             panel.update(cx, |panel, cx| panel.controls.hide_secrets(cx));
         }
@@ -535,10 +536,6 @@ impl NyaTermApp {
             self.apply_session_number_input(rest, &text, cx);
         } else if let Some(rest) = id.strip_prefix("settings.search-engine.") {
             self.apply_search_engine_input(rest, text, cx);
-        } else if let Some(field) = id.strip_prefix("network.tunnel-editor.") {
-            self.apply_network_tunnel_editor_input(field, text, cx);
-        } else if let Some(field) = id.strip_prefix("network.proxy-editor.") {
-            self.apply_network_proxy_editor_input(field, text, cx);
         } else if id.as_ref() == "transfer.new-folder.name" {
             self.apply_transfer_new_folder_name(text, cx);
         } else if id.as_ref() == "transfer.new-file.name" {

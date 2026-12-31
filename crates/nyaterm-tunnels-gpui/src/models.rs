@@ -1,7 +1,8 @@
 use nyaterm_core::models::network::TunnelConfig;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum NetworkTab {
+    #[default]
     Tunnels,
     Proxies,
 }

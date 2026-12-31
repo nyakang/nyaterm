@@ -6,8 +6,8 @@ use nyaterm_ui::dialog::async_form::AsyncForm;
 
 use super::super::group_panel::NetworkGroupPanel;
 use crate::features::NyaTermApp;
-use crate::features::view_widgets::dialogs::FormSaveCompletion;
 use crate::models::{NetworkGroupEditorState, NetworkTab};
+use nyaterm_ui::dialog::async_form::FormSaveCompletion;
 
 enum GroupChange {
     Tunnels(Vec<TunnelGroup>),
@@ -264,15 +264,11 @@ impl NyaTermApp {
                             .into_iter()
                             .filter_map(|id| this.submit_tunnel_close(id).err())
                             .collect::<Vec<_>>();
-                        if let Some(panel) = &this.tunnel_state.group_panel {
-                            let _ = panel.update(cx, |panel, cx| {
-                                panel.invalidate(NetworkTab::Tunnels, &group_id, cx)
-                            });
-                        }
-                        this.connection_state.remove_network_group_references(
+                        this.tunnel_state.remove_group_references(
                             NetworkTab::Tunnels,
                             &group_id,
                             &deleted_tunnel_ids,
+                            cx,
                         );
                         if close_failures.is_empty() {
                             this.shell
@@ -319,15 +315,11 @@ impl NyaTermApp {
                     Ok(()) => {
                         let deleted_proxy_ids =
                             this.tunnel_state.commit_proxy_group_removal(removal);
-                        if let Some(panel) = &this.tunnel_state.group_panel {
-                            let _ = panel.update(cx, |panel, cx| {
-                                panel.invalidate(NetworkTab::Proxies, &group_id, cx)
-                            });
-                        }
-                        this.connection_state.remove_network_group_references(
+                        this.tunnel_state.remove_group_references(
                             NetworkTab::Proxies,
                             &group_id,
                             &deleted_proxy_ids,
+                            cx,
                         );
                         this.shell
                             .set_status(format!("proxy group '{label}' deleted"));

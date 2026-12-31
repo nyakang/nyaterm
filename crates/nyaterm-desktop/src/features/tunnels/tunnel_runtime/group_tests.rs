@@ -155,7 +155,7 @@ fn expanding_a_tunnel_group_does_not_build_rows_for_the_same_proxy_group_id() {
         }];
         for expected in [1, 0] {
             app.toggle_network_section(NetworkTab::Tunnels, group_id.into(), cx);
-            let expanded = |key: &str| app.connection_state.network_section_is_expanded(key);
+            let expanded = |key: &str| app.tunnel_state.page.section_is_expanded(key);
             let sections = tunnel_sections(&tunnel, &groups, "Other", expanded);
             assert_eq!(sections[0].visible.len(), expected);
             assert_eq!(sections[0].item_count, 1);

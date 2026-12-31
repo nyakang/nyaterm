@@ -1,3 +1,4 @@
+use nyaterm_tunnels_gpui::editor::ProfileDraft;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -87,27 +88,59 @@ fn tunnel_copy_dialog_cancels_reseeds_and_saves_independent_closed_profiles() {
         });
         draw(cx);
         draw(cx);
-        app.read_with(cx, |app, cx| {
-            let draft = app.connection_state.active_network_tunnel_editor().unwrap();
+        let panel = app.read_with(cx, |app, _| {
+            app.tunnel_state
+                .profile_panel
+                .as_ref()
+                .unwrap()
+                .upgrade()
+                .unwrap()
+        });
+        let (input, port) = panel.read_with(cx, |panel, cx| {
+            let Some(ProfileDraft::Tunnel(draft)) = &panel.draft else {
+                panic!("missing tunnel draft")
+            };
             assert_eq!(draft.id, None);
             assert!(draft.is_copy && !draft.is_open && !draft.auto_open);
             assert_eq!(draft.name, "Development (copy)");
-            let input = app
-                .existing_text_input("network.tunnel-editor.name")
-                .unwrap();
+            let input = panel.controls.field("network.tunnel-editor.name").unwrap();
             assert_eq!(input.read(cx).value(cx), "Development (copy)");
+            (
+                input,
+                panel
+                    .controls
+                    .number_field("network.tunnel-editor.listen-port")
+                    .unwrap(),
+            )
+        });
+        let observation = cx.update(|_, cx| {
+            cx.observe(&app, |_, _| panic!("local profile edit notified workspace"))
         });
         let name = format!("Copy {iteration}");
-        app.update(cx, |app, cx| {
-            app.reset_text_input("network.tunnel-editor.name", &name, cx);
-            app.apply_network_tunnel_editor_input("name", name.clone(), cx);
-            app.apply_network_tunnel_editor_input(
-                "listen-port",
-                (8081 + iteration).to_string(),
-                cx,
-            );
+        input.update(cx, |input, cx| {
+            input.set_content_silent(&name, cx);
+            cx.emit(nyaterm_ui::NyaInputEvent::Changed(name.clone()));
+        });
+        port.update(cx, |port, cx| {
+            let value = (8081 + iteration).to_string();
+            port.set_content_silent(&value, cx);
+            cx.emit(nyaterm_ui::NyaNumberInputEvent::Changed(value));
         });
         draw(cx);
+        panel.read_with(cx, |panel, _| {
+            assert_eq!(
+                panel.controls.field("network.tunnel-editor.name").unwrap(),
+                input
+            );
+            assert_eq!(
+                panel
+                    .controls
+                    .number_field("network.tunnel-editor.listen-port")
+                    .unwrap(),
+                port
+            );
+        });
+        drop(observation);
         let button = cx
             .debug_bounds(if save {
                 "nya-dialog-action-button"
@@ -125,6 +158,16 @@ fn tunnel_copy_dialog_cancels_reseeds_and_saves_independent_closed_profiles() {
             assert!(Instant::now() < deadline, "tunnel dialog did not close");
             std::thread::sleep(Duration::from_millis(5));
         }
+        panel.read_with(cx, |panel, _| {
+            assert!(panel.draft.is_none());
+            assert!(panel.controls.field("network.tunnel-editor.name").is_none());
+            assert!(
+                panel
+                    .controls
+                    .number_field("network.tunnel-editor.listen-port")
+                    .is_none()
+            );
+        });
         let saved = saved_tunnels(&store);
         assert_eq!(
             saved.iter().find(|tunnel| tunnel.id == source.id),
@@ -140,11 +183,7 @@ fn tunnel_copy_dialog_cancels_reseeds_and_saves_independent_closed_profiles() {
         }
         assert_eq!(saved.len(), 1 + copy_ids.len());
         app.read_with(cx, |app, _| {
-            assert!(
-                app.connection_state
-                    .active_network_tunnel_editor()
-                    .is_none()
-            );
+            assert!(app.tunnel_state.profile_panel.is_none());
             assert!(
                 app.existing_text_input("network.tunnel-editor.name")
                     .is_none()
@@ -156,11 +195,7 @@ fn tunnel_copy_dialog_cancels_reseeds_and_saves_independent_closed_profiles() {
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.copy_network_tunnel("missing".into(), window, cx);
-            assert!(
-                app.connection_state
-                    .active_network_tunnel_editor()
-                    .is_none()
-            );
+            assert!(app.tunnel_state.profile_panel.is_none());
         })
     });
     assert!(!cx.update(|window, cx| window.has_active_nya_dialog(cx)));
@@ -192,16 +227,139 @@ fn tunnel_copy_save_rejection_keeps_draft_and_existing_catalog() {
         app.connection_state.replace_loaded(vec![serde_json::from_value(serde_json::json!({
             "id": "gateway", "name": "Gateway", "type": "ssh", "host": "example.invalid", "username": "dev"
         })).unwrap()], Vec::new());
-        app.connection_state.begin_network_tunnel_edit(crate::models::NetworkTunnelEditorState::for_copy(source.clone()));
     });
-    app.update(&mut cx, |app, cx| {
-        assert!(!app.save_network_tunnel_editor(
+    app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+    let host = cx.new(|_| Host);
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.copy_network_tunnel("source".into(), window, cx)
+        })
+    });
+    draw(cx);
+    app.update(cx, |app, cx| {
+        let origin = app.tunnel_state.profile_panel.clone().unwrap();
+        assert!(!app.save_network_profile(
+            origin.clone(),
             Box::new(|_, _| panic!("rejected request must not complete")),
             cx
         ));
-        let draft = app.connection_state.active_network_tunnel_editor().unwrap();
+        let panel = origin.upgrade().unwrap();
+        let Some(ProfileDraft::Tunnel(draft)) = &panel.read(cx).draft else {
+            panic!("missing rejected draft")
+        };
         assert_eq!(draft.name, "Development (copy)");
         assert!(draft.is_copy && draft.error.is_some());
         assert_eq!(app.tunnel_state.tunnels(), &[source]);
+    });
+}
+
+#[test]
+fn proxy_inputs_are_local_masked_and_discarded_on_cancel() {
+    use nyaterm_ui::{NyaInputEvent, NyaSelectEvent};
+    let root = TestConfigDir::new("nyaterm-proxy-local");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "proxy-local");
+    app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+    let host = cx.new(|_| Host);
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.open_network_proxy_editor(None, window, cx)
+        })
+    });
+    draw(cx);
+    draw(cx);
+    let origin = app.read_with(cx, |app, _| app.tunnel_state.profile_panel.clone().unwrap());
+    let panel = origin.upgrade().unwrap();
+    let (password, protocol) = panel.read_with(cx, |panel, _| {
+        (
+            panel
+                .controls
+                .field("network.proxy-editor.password")
+                .unwrap(),
+            panel
+                .controls
+                .selects
+                .field(&"network-proxy-editor-protocol".into())
+                .unwrap(),
+        )
+    });
+    let observation = cx.update(|_, cx| {
+        cx.observe(&app, |_, _| {
+            panic!("proxy password edit notified workspace")
+        })
+    });
+    password.update(cx, |input, cx| {
+        assert!(input.is_masked());
+        input.set_content_silent("fixture", cx);
+        cx.emit(NyaInputEvent::Changed("fixture".into()));
+        input.set_masked(false, cx);
+    });
+    draw(cx);
+    panel.read_with(cx, |panel, _| {
+        let Some(ProfileDraft::Proxy(draft)) = &panel.draft else {
+            panic!("missing proxy draft")
+        };
+        assert!(draft.password.expose_secret() == "fixture");
+    });
+    drop(observation);
+    app.update(cx, |app, cx| app.hide_secret_inputs(cx));
+    assert!(password.read_with(cx, |field, _| field.is_masked()));
+    for value in ["proxycommand", "http"] {
+        protocol.update(cx, |select, cx| {
+            select.set_selected_value(Some(value.into()), cx);
+            cx.emit(NyaSelectEvent::Changed(Some(value.into())));
+        });
+        draw(cx);
+        panel.read_with(cx, |panel, _| {
+            let Some(ProfileDraft::Proxy(draft)) = &panel.draft else {
+                panic!("missing proxy draft")
+            };
+            assert_eq!(draft.protocol, value);
+            assert_eq!(
+                panel
+                    .controls
+                    .field("network.proxy-editor.password")
+                    .unwrap(),
+                password
+            );
+        });
+    }
+    let cancel = cx.debug_bounds("nya-dialog-cancel-button").unwrap();
+    cx.simulate_click(cancel.center(), Modifiers::default());
+    draw(cx);
+    assert!(password.read_with(cx, |field, cx| field.value(cx).is_empty()));
+    panel.read_with(cx, |panel, _| {
+        assert!(panel.draft.is_none());
+        assert!(
+            panel
+                .controls
+                .field("network.proxy-editor.password")
+                .is_none()
+        );
+    });
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.open_network_proxy_editor(None, window, cx);
+            assert!(!app.save_network_profile(
+                origin,
+                Box::new(|_, _| panic!("stale submission")),
+                cx
+            ));
+            let current = app
+                .tunnel_state
+                .profile_panel
+                .as_ref()
+                .unwrap()
+                .upgrade()
+                .unwrap();
+            let Some(ProfileDraft::Proxy(draft)) = &current.read(cx).draft else {
+                panic!("missing new draft")
+            };
+            assert!(draft.password.is_empty());
+            assert!(draft.error.is_none());
+        })
     });
 }

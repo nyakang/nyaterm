@@ -12,6 +12,10 @@ class LocalPanelTests(unittest.TestCase):
         for route in (
             'id.strip_prefix("networktools.")',
             'id.as_ref() == "network.group-editor.name"',
+            'id.strip_prefix("network.tunnel-editor.")',
+            'id.strip_prefix("network.proxy-editor.")',
+            '"network-tunnel-editor-connection" => {}',
+            '"network-proxy-editor-group" => {}',
             'id.starts_with("asset-batch.select.")',
             'id.starts_with(ASSET_BATCH_TEXT_PREFIX)',
             'id.as_ref() == "import-wizard.search"',
@@ -28,7 +32,7 @@ class LocalPanelTests(unittest.TestCase):
 
     def test_panel_observation_is_scoped_to_migrated_surfaces(self):
         for path in (
-            "tunnels/group_panel.rs", "networktools/config.rs", "panels/import_wizard/window.rs",
+            "tunnels/group_panel.rs", "tunnels/profile_panel.rs", "networktools/config.rs", "panels/import_wizard/window.rs",
             "assets/batch_edit/panel.rs", "panels/quick_command_editor_overlay.rs",
             "commands/quick_command_runtime/window.rs", "sync_input/window.rs",
             "sync_input/view.rs", "local_form/window.rs",

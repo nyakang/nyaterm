@@ -11,7 +11,7 @@ use gpui::{
 pub(in crate::features) use nyaterm_core::connection_list::ConnectionListRowsKey;
 use nyaterm_core::connection_list::ConnectionListSectionKey;
 use nyaterm_core::connection_search::normalize_connection_search_query;
-use nyaterm_core::{AppSettingsSummary, ConnectionType, Group, SavedConnection};
+use nyaterm_core::{AppSettingsSummary, Group, SavedConnection};
 use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
 
 #[cfg(test)]
@@ -30,8 +30,7 @@ use crate::models::{
     ConnectionEditorCredentialOverlay, ConnectionEditorField, ConnectionEditorForwardingTab,
     ConnectionEditorPasswordSource, ConnectionEditorSelect, ConnectionEditorSshAlgorithmTab,
     ConnectionEditorState, ConnectionGroupEditorMode, ConnectionGroupEditorState,
-    ConnectionKindTab, ConnectionListContextTarget, ConnectionSortMode, NetworkProxyEditorField,
-    NetworkProxyEditorState, NetworkTab, NetworkTunnelEditorField, NetworkTunnelEditorState,
+    ConnectionKindTab, ConnectionListContextTarget, ConnectionSortMode,
 };
 use nyaterm_ui::{
     NyaInputEvent, NyaInputState, NyaNumberInputEvent, NyaNumberInputOptions, NyaNumberInputState,
@@ -45,7 +44,7 @@ pub(in crate::features) mod import;
 pub(in crate::features) mod import_wizard;
 mod list_logic;
 pub(in crate::features) mod list_model;
-mod network_logic;
+
 mod password;
 mod rename;
 
@@ -85,14 +84,6 @@ use self::list_logic::{
     selected_connections_for_list_state, set_connection_group_hover,
     sync_connection_search_expansion,
 };
-use self::network_logic::{
-    clear_network_proxy_editor, clear_network_tunnel_editor, remove_network_group_references,
-    remove_network_item_references, set_network_proxy_editor_error, set_network_proxy_editor_field,
-    set_network_proxy_group, set_network_proxy_protocol, set_network_tunnel_connection,
-    set_network_tunnel_editor_error, set_network_tunnel_editor_field, set_network_tunnel_group,
-    set_network_tunnel_type, toggle_network_tunnel_auto_open,
-};
-
 pub(in crate::features) struct ConnectionFeatureState {
     pub(in crate::features) custom_icons: super::custom_icons::CustomIconState,
     pub(super) export: Option<super::session_export::SessionExport>,
@@ -104,7 +95,6 @@ pub(in crate::features) struct ConnectionFeatureState {
     editor: ConnectionEditorFeatureState,
     rename: Option<rename::ConnectionRename>,
     group_editor: ConnectionGroupEditorFeatureState,
-    network: NetworkFeatureState,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -234,13 +224,6 @@ struct ConnectionGroupEditorFeatureState {
     revision: u64,
 }
 
-struct NetworkFeatureState {
-    tab: NetworkTab,
-    expanded_sections: HashSet<String>,
-    tunnel_editor: Option<NetworkTunnelEditorState>,
-    proxy_editor: Option<NetworkProxyEditorState>,
-}
-
 impl ConnectionEditorPlaceholder {
     fn resolve(self) -> Cow<'static, str> {
         match self {
@@ -345,12 +328,6 @@ impl ConnectionFeatureState {
                 field: None,
                 field_subscription: None,
                 revision: 0,
-            },
-            network: NetworkFeatureState {
-                tab: NetworkTab::Tunnels,
-                expanded_sections: HashSet::new(),
-                tunnel_editor: None,
-                proxy_editor: None,
             },
         }
     }
@@ -2100,113 +2077,6 @@ impl ConnectionFeatureState {
         self.group_editor.bump_revision();
     }
 
-    pub fn network_active_tab(&self) -> NetworkTab {
-        self.network.active_tab()
-    }
-
-    pub fn network_section_is_expanded(&self, section_key: &str) -> bool {
-        self.network.section_is_expanded(section_key)
-    }
-
-    pub fn active_network_tunnel_editor(&self) -> Option<NetworkTunnelEditorState> {
-        self.network.active_tunnel_editor()
-    }
-
-    pub fn active_network_proxy_editor(&self) -> Option<NetworkProxyEditorState> {
-        self.network.active_proxy_editor()
-    }
-
-    pub fn set_network_tab(&mut self, tab: NetworkTab) {
-        self.network.set_tab(tab);
-    }
-
-    pub fn toggle_network_section(&mut self, section_key: String) -> bool {
-        self.network.toggle_section(section_key)
-    }
-
-    pub fn begin_network_tunnel_edit(&mut self, draft: NetworkTunnelEditorState) {
-        self.network.begin_tunnel_edit(draft);
-    }
-
-    pub fn close_network_tunnel_editor(&mut self) {
-        self.network.close_tunnel_editor();
-    }
-
-    pub fn set_network_tunnel_editor_field(
-        &mut self,
-        field: NetworkTunnelEditorField,
-        text: String,
-    ) -> bool {
-        self.network.set_tunnel_editor_field(field, text)
-    }
-
-    pub fn set_network_tunnel_type(&mut self, tunnel_type: &str) -> Option<String> {
-        self.network.set_tunnel_type(tunnel_type)
-    }
-
-    pub fn set_network_tunnel_connection(&mut self, connection_id: Option<String>) -> bool {
-        let connection_id = connection_id.filter(|id| {
-            self.catalog.connections().iter().any(|connection| {
-                connection.id == *id && matches!(&connection.config, ConnectionType::Ssh { .. })
-            })
-        });
-        self.network.set_tunnel_connection(connection_id)
-    }
-
-    pub fn set_network_tunnel_group(&mut self, group_id: Option<String>) -> bool {
-        self.network.set_tunnel_group(group_id)
-    }
-
-    pub fn toggle_network_tunnel_auto_open(&mut self) -> Option<bool> {
-        self.network.toggle_tunnel_auto_open()
-    }
-
-    pub fn set_network_tunnel_editor_error(&mut self, error: String) -> bool {
-        self.network.set_tunnel_editor_error(error)
-    }
-
-    pub fn begin_network_proxy_edit(&mut self, draft: NetworkProxyEditorState) {
-        self.network.begin_proxy_edit(draft);
-    }
-
-    pub fn close_network_proxy_editor(&mut self) {
-        self.network.close_proxy_editor();
-    }
-
-    pub fn set_network_proxy_editor_field(
-        &mut self,
-        field: NetworkProxyEditorField,
-        text: String,
-    ) -> bool {
-        self.network.set_proxy_editor_field(field, text)
-    }
-
-    pub fn set_network_proxy_protocol(&mut self, protocol: &str) -> Option<String> {
-        self.network.set_proxy_protocol(protocol)
-    }
-
-    pub fn set_network_proxy_group(&mut self, group_id: Option<String>) -> bool {
-        self.network.set_proxy_group(group_id)
-    }
-
-    pub fn set_network_proxy_editor_error(&mut self, error: String) -> bool {
-        self.network.set_proxy_editor_error(error)
-    }
-
-    pub fn remove_network_item_references(&mut self, tab: NetworkTab, id: &str) {
-        self.network.remove_item_references(tab, id);
-    }
-
-    pub fn remove_network_group_references(
-        &mut self,
-        tab: NetworkTab,
-        group_id: &str,
-        deleted_item_ids: &[String],
-    ) {
-        self.network
-            .remove_group_references(tab, group_id, deleted_item_ids);
-    }
-
     pub fn clear_editor_fields(&mut self) {
         self.editor.fields.clear();
         self.editor.field_subscriptions.clear();
@@ -3011,116 +2881,6 @@ fn connection_editor_number_options(field: ConnectionEditorField) -> Option<NyaN
                 .step(1.0),
         ),
         _ => None,
-    }
-}
-
-impl NetworkFeatureState {
-    pub fn active_tab(&self) -> NetworkTab {
-        self.tab
-    }
-
-    pub fn section_is_expanded(&self, section_key: &str) -> bool {
-        self.expanded_sections.contains(section_key)
-    }
-
-    pub fn active_tunnel_editor(&self) -> Option<NetworkTunnelEditorState> {
-        self.tunnel_editor.clone()
-    }
-
-    pub fn active_proxy_editor(&self) -> Option<NetworkProxyEditorState> {
-        self.proxy_editor.clone()
-    }
-
-    pub fn set_tab(&mut self, tab: NetworkTab) {
-        self.tab = tab;
-    }
-
-    pub fn toggle_section(&mut self, section_key: String) -> bool {
-        if self.expanded_sections.remove(&section_key) {
-            return false;
-        }
-        self.expanded_sections.insert(section_key);
-        true
-    }
-
-    pub fn begin_tunnel_edit(&mut self, draft: NetworkTunnelEditorState) {
-        self.tab = NetworkTab::Tunnels;
-        self.tunnel_editor = Some(draft);
-    }
-
-    pub fn close_tunnel_editor(&mut self) {
-        clear_network_tunnel_editor(&mut self.tunnel_editor);
-    }
-
-    /// Write one field of the tunnel draft, clearing any stale validation.
-    pub fn set_tunnel_editor_field(
-        &mut self,
-        field: NetworkTunnelEditorField,
-        text: String,
-    ) -> bool {
-        set_network_tunnel_editor_field(&mut self.tunnel_editor, field, text)
-    }
-
-    pub fn set_tunnel_type(&mut self, tunnel_type: &str) -> Option<String> {
-        set_network_tunnel_type(&mut self.tunnel_editor, tunnel_type)
-    }
-
-    pub fn set_tunnel_connection(&mut self, connection_id: Option<String>) -> bool {
-        set_network_tunnel_connection(&mut self.tunnel_editor, connection_id)
-    }
-
-    pub fn set_tunnel_group(&mut self, group_id: Option<String>) -> bool {
-        set_network_tunnel_group(&mut self.tunnel_editor, group_id)
-    }
-
-    pub fn toggle_tunnel_auto_open(&mut self) -> Option<bool> {
-        toggle_network_tunnel_auto_open(&mut self.tunnel_editor)
-    }
-
-    pub fn set_tunnel_editor_error(&mut self, error: String) -> bool {
-        set_network_tunnel_editor_error(&mut self.tunnel_editor, error)
-    }
-
-    pub fn begin_proxy_edit(&mut self, draft: NetworkProxyEditorState) {
-        self.tab = NetworkTab::Proxies;
-        self.proxy_editor = Some(draft);
-    }
-
-    pub fn close_proxy_editor(&mut self) {
-        clear_network_proxy_editor(&mut self.proxy_editor);
-    }
-
-    /// Write one field of the proxy draft, clearing any stale validation.
-    pub fn set_proxy_editor_field(&mut self, field: NetworkProxyEditorField, text: String) -> bool {
-        set_network_proxy_editor_field(&mut self.proxy_editor, field, text)
-    }
-
-    pub fn set_proxy_protocol(&mut self, protocol: &str) -> Option<String> {
-        set_network_proxy_protocol(&mut self.proxy_editor, protocol)
-    }
-
-    pub fn set_proxy_group(&mut self, group_id: Option<String>) -> bool {
-        set_network_proxy_group(&mut self.proxy_editor, group_id)
-    }
-
-    pub fn set_proxy_editor_error(&mut self, error: String) -> bool {
-        set_network_proxy_editor_error(&mut self.proxy_editor, error)
-    }
-
-    pub fn remove_item_references(&mut self, tab: NetworkTab, id: &str) {
-        remove_network_item_references(&mut self.tunnel_editor, &mut self.proxy_editor, tab, id);
-    }
-
-    pub fn remove_group_references(
-        &mut self,
-        tab: NetworkTab,
-        group_id: &str,
-        deleted_item_ids: &[String],
-    ) {
-        remove_network_group_references(&mut self.expanded_sections, tab, group_id);
-        for item_id in deleted_item_ids {
-            self.remove_item_references(tab, item_id);
-        }
     }
 }
 
