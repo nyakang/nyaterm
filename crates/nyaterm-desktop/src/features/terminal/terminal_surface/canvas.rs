@@ -81,7 +81,7 @@ impl NyaTermApp {
         }
     }
 
-    fn handle_terminal_surface_key_down(
+    pub(in crate::features::terminal) fn handle_terminal_surface_key_down(
         &mut self,
         event: &KeyDownEvent,
         window: &mut gpui::Window,
@@ -197,7 +197,13 @@ impl NyaTermApp {
             cx.stop_propagation();
             return;
         }
-        if self.handle_command_suggestion_key(event, cx) {
+        if self.terminal.command_suggestions_open()
+            && self.handle_command_suggestion_key_in_bounds(
+                event,
+                nyaterm_ui::overlay::window_overlay_bounds(window),
+                cx,
+            )
+        {
             self.open_pending_suggestion_paste(window, cx);
             cx.stop_propagation();
             return;
