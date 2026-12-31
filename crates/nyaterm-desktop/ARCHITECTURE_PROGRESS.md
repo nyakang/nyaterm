@@ -33,6 +33,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P3 session order | 356286 / 196622 | 1349 | 572 / 480 / 498 / 3742 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
 | P3 workspace tab projections | 356196 / 196642 | 1349 | 572 / 480 / 498 / 3744 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
 | P4 external edit prompt | 356143 / 196646 | 1349 | 572 / 480 / 499 / 3743 | 64 / 68 | 20 | 13 | 85 / 42 / 45 |
+| P4 creation forms | 355590 / 196711 | 1349 | 572 / 480 / 499 / 3726 | 60 / 68 | 20 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -419,3 +420,17 @@ closes only the affected windows. Decisions check the originating window
 or inline slot. CI guards the observer boundary. Tests cover fallback slot
 admission, Escape and each button. Native stacking still needs platform checks.
 Next work targets file, folder and symlink creation forms.
+
+## P4 creation forms
+
+A dialog-owned CreatePanel and LocalForm replace separate file, folder and
+symlink state on the workspace. The transfer state holds a weak reference.
+The panel redraws only when the name crosses the invalid-name threshold,
+options change or appearance changes. File browser GPUI owns the layout and
+permission controls. Files owns defaults, character limits and validation.
+Desktop checks the original session, instance and backend before scheduling.
+
+CI guards four retired global input paths and the panel observer boundary.
+The focus and permission integration tests exercise real controls. Additional
+coverage checks workspace notifications, an empty link target and stale
+submission. Next work covers move destinations and frozen source selections.

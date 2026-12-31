@@ -33,15 +33,10 @@ pub(in crate::features::pages::transfers) fn remote_parent_path(path: &str) -> S
     }
 }
 
-pub(in crate::features::pages::transfers) use nyaterm_file_browser_gpui::transfer_view::navigation::remote_child_path;
 pub(in crate::features::pages::transfers) fn normalized_transfer_browser_path(
     path: &str,
 ) -> String {
     nyaterm_files::file_browser::navigation::normalize_browser_path(path)
-}
-
-pub(in crate::features::pages::transfers) fn valid_remote_child_name(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && !name.contains('/')
 }
 
 fn looks_like_native_path(path: &str) -> bool {

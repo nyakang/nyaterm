@@ -527,22 +527,6 @@ impl NyaTermApp {
             self.apply_session_number_input(rest, &text, cx);
         } else if let Some(rest) = id.strip_prefix("settings.search-engine.") {
             self.apply_search_engine_input(rest, text, cx);
-        } else if id.as_ref() == "transfer.new-folder.name" {
-            self.apply_transfer_new_folder_name(text, cx);
-        } else if id.as_ref() == "transfer.new-file.name" {
-            self.apply_transfer_new_file_name(text, cx);
-        } else if id.as_ref() == "transfer.new-symlink.name" {
-            self.apply_transfer_new_symlink_input(
-                crate::models::TransferSymlinkField::Name,
-                text,
-                cx,
-            );
-        } else if id.as_ref() == "transfer.new-symlink.target" {
-            self.apply_transfer_new_symlink_input(
-                crate::models::TransferSymlinkField::Target,
-                text,
-                cx,
-            );
         } else if id.as_ref() == "transfer.move.path" {
             self.apply_transfer_move_path(text, cx);
         } else if id.as_ref() == "transfer.browser.path" {

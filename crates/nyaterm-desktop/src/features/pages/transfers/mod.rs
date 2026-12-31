@@ -20,7 +20,7 @@ mod editor;
 mod entry_row;
 pub(in crate::features) mod file_ops;
 mod flush;
-mod forms;
+pub(in crate::features) mod forms;
 mod helpers;
 mod menu_input;
 mod overlays;

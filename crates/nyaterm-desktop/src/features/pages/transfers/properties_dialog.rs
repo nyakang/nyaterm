@@ -1,6 +1,6 @@
 use super::{format_permissions_symbolic, parse_transfer_mode, remote_parent_path};
 use crate::features::{NyaTermApp, shell::gpui_code_font_family, text_inputs::TextInputSetup};
-use crate::models::{TransferPermissionTarget, TransferPropertiesField};
+use crate::models::TransferPropertiesField;
 use crate::theme::ThemePalette;
 use gpui::{AnyElement, Context, IntoElement, MouseButton, div, prelude::*, px, rgb, svg};
 use nyaterm_files::sftp::SftpFileType;
@@ -110,13 +110,8 @@ impl NyaTermApp {
             PropertiesPresentation, PropertyControls, dialog_content,
         };
         let permissions = if properties.is_some() {
-            self.transfer_permission_grid(
-                palette,
-                property_mode,
-                TransferPermissionTarget::Properties,
-                cx,
-            )
-            .into_any_element()
+            self.transfer_permission_grid(palette, property_mode, cx)
+                .into_any_element()
         } else {
             div().into_any_element()
         };

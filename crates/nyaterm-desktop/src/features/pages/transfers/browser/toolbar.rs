@@ -12,6 +12,7 @@ use gpui::{
 };
 use nyaterm_core::TransferBrowserViewMode;
 use nyaterm_core::models::settings::action_layout::ActionSurface;
+use nyaterm_files::file_browser::creation::Kind as CreateKind;
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem, NyaSearchInput};
 use std::collections::HashSet;
@@ -445,8 +446,8 @@ impl NyaTermApp {
             return;
         }
         match action {
-            Action::NewFile => self.open_transfer_new_file_dialog(window, cx),
-            Action::NewFolder => self.open_transfer_new_folder_dialog(window, cx),
+            Action::NewFile => self.open_transfer_creation(CreateKind::File, None, window, cx),
+            Action::NewFolder => self.open_transfer_creation(CreateKind::Folder, None, window, cx),
             Action::Download => self.start_selected_sftp_download_jobs(window, cx),
             Action::Delete => self.open_selected_transfer_delete_dialog(window, cx),
             Action::GoUp => self.open_transfer_parent_directory(window, cx),
