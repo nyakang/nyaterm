@@ -345,6 +345,15 @@ def local_panel_errors(feature_path: str, source: str) -> list[str]:
     return errors
 
 
+def transfer_admission_errors(path: str, source: str) -> list[str]:
+    if path == "transfers/state/admission.rs" and re.search(
+        r"\bjobs\s*\.\s*iter(?:_mut)?\s*\(\s*\)\s*\.\s*enumerate\s*\(\s*\)"
+        r"\s*\.\s*map\s*\([^;]*?\.\s*id\s*\.\s*clone\s*\(", source,
+    ):
+        return ["transfer admission: avoid copying the full job history to index active transfers"]
+    return []
+
+
 def projects_sessions_for_count(source: str) -> bool:
     return bool(re.search(
         r"\bself\s*\.\s*session\s*\.\s*ordered_sessions\s*\(\s*\)\s*\.\s*(?:len|is_empty)\s*\(",
@@ -363,6 +372,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         observer_files += int(bool(APP_OBSERVER.search(source)))
         feature_path = relative(path).removeprefix("crates/nyaterm-desktop/src/features/")
         errors.extend(local_panel_errors(feature_path, source))
+        errors.extend(transfer_admission_errors(feature_path, source))
         if projects_sessions_for_count(source):
             errors.append(f"session catalog: use catalog_len for counts in {feature_path}")
     print(f"Desktop trend (including tests): {impl_files} files with impl NyaTermApp, "

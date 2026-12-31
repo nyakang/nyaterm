@@ -378,3 +378,28 @@ fn delete_cancelled_after_admission_never_enters_the_operation() {
         worker.join().unwrap();
     }
 }
+
+#[test]
+fn removing_a_queued_row_discards_only_its_work() {
+    let mut scheduler = TransferAdmission::default();
+    let (events, mut rx) = unbounded();
+    let mut jobs = vec![job("obsolete", false), job("live", false)];
+    scheduler.enqueue(
+        &mut jobs[0],
+        "obsolete",
+        events.clone(),
+        Box::new(|| panic!("obsolete task ran")),
+    );
+    jobs.remove(0);
+    scheduler.enqueue(&mut jobs[0], "live", events, Box::new(|| {}));
+    let mut workers = scheduler.reconcile(&mut jobs, 1, 1);
+    assert!(!scheduler.manages("obsolete"));
+    assert!(scheduler.manages("live"));
+    assert_eq!(jobs[0].status, TransferJobStatus::Running);
+    workers.extend(scheduler.shutdown());
+    assert_eq!(workers.len(), 1);
+    for worker in workers {
+        worker.join().unwrap();
+    }
+    assert!(rx.try_recv().is_err());
+}

@@ -12,5 +12,6 @@ pub mod session_probe;
 pub mod sftp;
 pub mod sftp_transfer_types;
 pub mod text_document;
+pub mod transfer_admission;
 
 pub mod mtp;
