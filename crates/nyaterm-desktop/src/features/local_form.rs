@@ -1,6 +1,10 @@
 //! Entity-local form controls. A stable id owns one subscription until the form is dropped.
 mod window;
-use super::{NyaTermApp, selects::SelectRegistry, text_inputs::TextInputSetup};
+use super::{
+    NyaTermApp,
+    selects::{SelectOptions, SelectRegistry},
+    text_inputs::TextInputSetup,
+};
 use crate::theme::ThemePalette;
 use gpui::{App, AppContext as _, Context, Entity, Font, SharedString, Subscription};
 use nyaterm_ui::{
@@ -107,6 +111,43 @@ impl LocalForm {
         &mut self,
         id: SharedString,
         options: Vec<NyaSelectOption>,
+        selected: Option<String>,
+        disabled: bool,
+        changed: impl Fn(&mut T, &str, &mut Context<T>) + 'static,
+        cx: &mut Context<T>,
+    ) -> Entity<NyaSelectState> {
+        self.select_with_options(
+            id,
+            SelectOptions::Owned(options),
+            selected,
+            disabled,
+            changed,
+            cx,
+        )
+    }
+
+    pub(super) fn select_shared<T: 'static>(
+        &mut self,
+        id: SharedString,
+        options: std::sync::Arc<[NyaSelectOption]>,
+        selected: Option<String>,
+        changed: impl Fn(&mut T, &str, &mut Context<T>) + 'static,
+        cx: &mut Context<T>,
+    ) -> Entity<NyaSelectState> {
+        self.select_with_options(
+            id,
+            SelectOptions::Shared(options),
+            selected,
+            false,
+            changed,
+            cx,
+        )
+    }
+
+    fn select_with_options<T: 'static>(
+        &mut self,
+        id: SharedString,
+        options: SelectOptions,
         selected: Option<String>,
         disabled: bool,
         changed: impl Fn(&mut T, &str, &mut Context<T>) + 'static,

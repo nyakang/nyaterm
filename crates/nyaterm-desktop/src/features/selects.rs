@@ -45,13 +45,18 @@ pub(in crate::features) struct SelectRegistry {
     subscriptions: HashMap<SharedString, Subscription>,
 }
 
+pub(super) enum SelectOptions {
+    Owned(Vec<NyaSelectOption>),
+    Shared(std::sync::Arc<[NyaSelectOption]>),
+}
+
 impl SelectRegistry {
     // An id owns one subscription for its entire lifetime. Bind only stable
     // identities here and read current state when the event arrives.
     pub(super) fn get_or_create<T: 'static>(
         &mut self,
         id: SharedString,
-        options: Vec<NyaSelectOption>,
+        options: SelectOptions,
         selected_value: Option<String>,
         disabled: bool,
         changed: impl Fn(&mut T, &str, &Entity<NyaSelectState>, Option<&str>, &mut Context<T>) + 'static,
@@ -59,14 +64,24 @@ impl SelectRegistry {
     ) -> Entity<NyaSelectState> {
         if let Some(select) = self.fields.get(&id) {
             select.update(cx, |select, cx| {
-                select.set_options(options, cx);
+                match options {
+                    SelectOptions::Owned(options) => select.set_options(options, cx),
+                    SelectOptions::Shared(options) => select.set_options_shared(options, cx),
+                }
                 select.set_selected_value(selected_value, cx);
                 select.set_disabled(disabled, cx);
             });
             return select.clone();
         }
-        let select =
-            cx.new(|cx| NyaSelectState::new(cx, options, selected_value).disabled(disabled));
+        let select = cx.new(|cx| {
+            match options {
+                SelectOptions::Owned(options) => NyaSelectState::new(cx, options, selected_value),
+                SelectOptions::Shared(options) => {
+                    NyaSelectState::new_shared(cx, options, selected_value)
+                }
+            }
+            .disabled(disabled)
+        });
         let subscription_id = id.clone();
         let subscription =
             cx.subscribe(&select, move |app: &mut T, field, event, cx| match event {
@@ -142,7 +157,7 @@ impl NyaTermApp {
         let id = id.into();
         self.selects.get_or_create(
             id,
-            options,
+            SelectOptions::Owned(options),
             selected_value,
             disabled,
             |app, id, field, value, cx| {
@@ -274,10 +289,6 @@ impl NyaTermApp {
             return;
         };
 
-        if let Some(field) = id.strip_prefix("script.") {
-            self.apply_script_select(field, value, cx);
-            return;
-        }
         if let Some(field) = id.strip_prefix("macro.") {
             self.apply_macro_select(field, value, cx);
             return;

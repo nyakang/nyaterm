@@ -1,3 +1,5 @@
+pub mod targets;
+
 use gpui::{AnyElement, App, ClickEvent, Entity, IntoElement, Window, div, prelude::*, px, rgb};
 use nyaterm_i18n::t;
 use nyaterm_ui::{

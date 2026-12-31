@@ -308,6 +308,11 @@ automatic checks. Keep at most one compile in flight and one latest pending
 snapshot per mounted editor. Validate the originating panel and run generation
 before preparing bindings. Desktop authorizes runs and coordinates writes.
 
+`ScriptBindingsPanel` owns each pending run's parameter choices and controls.
+Share one immutable option list per binding kind. Presentation receives only
+option labels and indices. Desktop validates the originating panel and page
+and resolves the selected targets before dispatch.
+
 `TriggerEditorPanel` owns the rule draft, query, local fields and select
 subscriptions. It receives terminal IDs and labels when the connection catalog
 changes. The automation window retains the draft across closes and drops its
