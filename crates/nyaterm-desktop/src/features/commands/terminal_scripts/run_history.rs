@@ -333,14 +333,7 @@ impl ScriptFeatureState {
 
     fn trim_run_history_to(&mut self, bytes: usize, count: usize) {
         while self.runs.len() > count || self.retained_run_bytes() > bytes {
-            let Some(index) = self.runs.iter().position(|run| {
-                run.finished
-                    && self
-                        .ui
-                        .batch
-                        .as_ref()
-                        .is_none_or(|batch| !batch.active.contains(&run.id))
-            }) else {
+            let Some(index) = self.runs.iter().position(|run| run.finished) else {
                 break;
             };
             let run = self.runs.remove(index);

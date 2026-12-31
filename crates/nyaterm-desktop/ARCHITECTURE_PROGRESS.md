@@ -23,6 +23,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P2 macro step editor | 357921 / 196093 | 1347 | 574 / 483 / 501 / 3788 | 71 / 76 | 21 | 9 | 85 / 42 / 45 |
 | P2 trigger editor | 357592 / 196154 | 1347 | 573 / 482 / 500 / 3782 | 70 / 75 | 21 | 10 | 85 / 42 / 45 |
 | P2 script editor | 357680 / 196190 | 1348 | 573 / 482 / 500 / 3774 | 70 / 75 | 21 | 11 | 85 / 42 / 45 |
+| P2 script batches | 357649 / 196244 | 1348 | 573 / 482 / 500 / 3774 | 70 / 75 | 21 | 11 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -256,3 +257,18 @@ generation. Desktop retains execution policy, library requests and store writes.
 CI checks the local metadata routes and observer boundary. Tests cover the
 debounce deadline, superseded results, warnings, closing and local edits.
 Run parameters and target choices still use the application registry.
+
+## P2 script batches
+
+Automation runtime owns FIFO admission, the 256-target limit, concurrency
+and result accounting. Desktop supplies current occupancy and reports each
+run outcome at teardown, before trimming history. The scheduler ignores
+unrelated and late completions. Lock checks, session ownership, connection
+snapshots, credential checks and worker cleanup stay in desktop.
+
+The queue used to clone the document and bindings for every target. With
+256 targets and concurrency two, 254 entries now hold just target identities.
+The integration test checks source and program allocation identity, FIFO
+refill and cancellation. A separate test edits the catalog before the second
+run and checks the original connection. CI checks that the runtime cannot
+import the commands presentation crate, including through aliased dev edges.

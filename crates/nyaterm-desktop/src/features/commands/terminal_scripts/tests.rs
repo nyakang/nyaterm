@@ -391,14 +391,19 @@ fn batch_keeps_the_connection_snapshot_when_a_queued_target_is_edited() {
             *host = "after.example".into();
         }
         app.connection_state.update_connection(connection);
-        let queued = &app.commands.scripts.ui.batch.as_ref().unwrap().queued[0].1;
-        let frozen = queued.frozen_connections.as_ref().unwrap();
+        let queued = app.commands.scripts.ui.batch.as_ref().unwrap();
+        assert_eq!(queued.schedule.queued().len(), 1);
+        let frozen = &queued.connections;
+        assert!(std::sync::Arc::ptr_eq(frozen, &app.commands.scripts.active[&1].connections));
         assert_eq!(frozen["saved"].name, "Before");
         assert!(matches!(&frozen["saved"].config, nyaterm_core::ConnectionType::Telnet { host, .. } if host == "before.example"));
         assert!(app.commands.scripts.runs[0].target_label.contains("Before"));
         app.pause_terminal_script(1, true, cx);
         assert!(app.commands.scripts.runs[0].paused);
         assert!(app.commands.scripts.active[&1].control.is_paused());
+        app.stop_terminal_script(1, cx);
+        assert!(app.commands.scripts.runs[1].target_label.contains("Before"));
+        assert_eq!(app.commands.scripts.active[&2].connections["saved"].name, "Before");
         app.stop_all_terminal_scripts(cx);
     });
 }
@@ -544,7 +549,7 @@ fn late_cancellation_does_not_replace_a_finished_run_result() {
     let app = app_with_visible_local_session(&mut cx, dir.path(), "target");
     cx.update_entity(&app, |app, cx| {
         install(app, 1, &["target".into()]);
-        app.cancel_script_run_inner(1);
+        app.end_script_run_inner(1, "cancelled");
         app.commands.scripts.runs[0].finish("failed");
         app.stop_terminal_script(1, cx);
         assert_eq!(app.commands.scripts.runs[0].status, "failed");

@@ -107,7 +107,8 @@ must include explicit conversion logic and tests.
   dependency, including tests. Desktop injects the blocking history repository
   and event sink and owns persistence, approvals, settings and UI lifecycle.
 * `crates/nyaterm-automation-runtime`: UI-independent NyaScript parser, bounded
-  interpreter, structured tasks and streaming output matching. Only core is
+  interpreter, structured tasks, batch admission and streaming output matching.
+  Desktop freezes targets and connection snapshots at submission. Only core is
   allowed as a workspace dependency, including tests. Desktop injects connection,
   credential and terminal capabilities and owns input authorization and UI.
   Script source uses version 2 of the existing terminal-macro document envelope;

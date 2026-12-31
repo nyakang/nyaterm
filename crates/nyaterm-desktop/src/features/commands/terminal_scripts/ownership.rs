@@ -116,12 +116,12 @@ impl NyaTermApp {
             .get(session)
             .map(|lease| lease.run)
         {
-            self.cancel_script_run_inner(run);
+            self.end_script_run_inner(run, "cancelled");
             self.commands.scripts.trim_run_history();
         }
     }
 
-    pub(super) fn cancel_script_run_inner(&mut self, run: u64) {
+    pub(super) fn end_script_run_inner(&mut self, run: u64, status: &str) {
         if let Some(active) = self.commands.scripts.active.remove(&run) {
             active.control.cancel();
             let mut logs = active.logs.lock().expect("script logs");
@@ -190,7 +190,16 @@ impl NyaTermApp {
             .iter_mut()
             .find(|view| view.id == run && !view.finished)
         {
-            view.finish("cancelled");
+            view.finish(status);
+        }
+        if let Some(batch) = &mut self.commands.scripts.ui.batch {
+            use nyaterm_automation_runtime::batch::Outcome;
+            let outcome = match status {
+                "succeeded" => Outcome::Succeeded,
+                "cancelled" => Outcome::Cancelled,
+                _ => Outcome::Failed,
+            };
+            batch.schedule.complete(run, outcome);
         }
     }
 }

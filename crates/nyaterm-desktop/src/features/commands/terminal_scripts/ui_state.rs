@@ -1,10 +1,12 @@
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 
-use super::editor::ScriptMount;
-use nyaterm_automation_runtime::syntax::{BindingRequirement, Program};
+use nyaterm_automation_runtime::{
+    batch::Summary,
+    syntax::{BindingRequirement, Program},
+};
 use nyaterm_core::terminal_macro::TerminalMacro;
 
-use super::ScriptBindings;
+use super::{batch::ScriptBatch, editor::ScriptMount};
 use crate::models::CredentialAutofillTarget;
 
 #[derive(Default)]
@@ -16,10 +18,22 @@ pub(in crate::features) struct ScriptUiState {
     pub pending: Option<ScriptRunPrompt>,
     pub batch: Option<ScriptBatch>,
     pub selected_run: Option<u64>,
-    pub batch_summary: ScriptBatchSummary,
+    pub(super) last_batch: Summary,
 }
 
 impl ScriptUiState {
+    pub(super) fn batch_summary(&self) -> Summary {
+        self.batch
+            .as_ref()
+            .map_or(self.last_batch, |batch| batch.schedule.summary())
+    }
+
+    pub(super) fn cancel_batch(&mut self) {
+        if let Some(batch) = self.batch.take() {
+            self.last_batch = batch.schedule.cancel();
+        }
+    }
+
     pub(in crate::features) fn editor_id<'a>(&'a self, cx: &'a gpui::App) -> Option<&'a str> {
         self.editor.as_ref().map(|mount| mount.panel.read(cx).id())
     }
@@ -62,18 +76,4 @@ pub(in crate::features) struct ScriptRunPrompt {
     pub program: Option<std::sync::Arc<Program>>,
     pub concurrency: String,
     pub target_query: String,
-}
-
-pub(in crate::features) struct ScriptBatch {
-    pub queued: VecDeque<(TerminalMacro, ScriptBindings)>,
-    pub active: BTreeSet<u64>,
-    pub concurrency: usize,
-}
-
-#[derive(Default)]
-pub(in crate::features) struct ScriptBatchSummary {
-    pub total: usize,
-    pub succeeded: usize,
-    pub failed: usize,
-    pub cancelled: usize,
 }
