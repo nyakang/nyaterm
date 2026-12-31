@@ -234,10 +234,19 @@ impl NyaTermApp {
         if self.transfer.file_operation(&event.id).is_some() {
             return self.apply_file_operation_event(event, job_index, job, cx);
         }
-        let editor_event = matches!(
-            job.kind,
-            TransferJobKind::LoadEditor { .. } | TransferJobKind::SaveEditor { .. }
-        );
+        let editor_event = match &job.kind {
+            TransferJobKind::LoadEditor {
+                tab_id, generation, ..
+            }
+            | TransferJobKind::SaveEditor {
+                tab_id, generation, ..
+            } => self
+                .transfer
+                .editor_tab(tab_id)
+                .filter(|tab| tab.generation == *generation)
+                .map(|tab| tab.display),
+            _ => None,
+        };
         let mut dirty = false;
         let event_id = event.id.clone();
         let job_session_id = job.session_id.clone();
@@ -699,7 +708,10 @@ impl NyaTermApp {
             {
                 self.mark_session_disconnected(session_id, cx);
             }
-            if editor_event {
+            if let Some(display) = editor_event {
+                if display == nyaterm_core::InternalEditorDisplay::Window {
+                    cx.emit(super::EditorWindowChanged);
+                }
                 effects.notify_app = true;
             }
             self.continue_workspace_tabs_close(cx);

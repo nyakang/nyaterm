@@ -126,6 +126,7 @@ impl NyaTermApp {
         self.sync_import_wizard_appearance(cx);
         self.sync_export_wizard_appearance(cx);
         self.sync_networktool_appearance(cx);
+        cx.emit(crate::features::transfers::EditorWindowChanged);
         self.sync_batch_appearance(cx);
         self.sync_quick_editor_appearance(cx);
         self.sync_groups_appearance(cx);

@@ -178,7 +178,13 @@ impl NyaTermApp {
         self.sync_serial_connect_prompt(cx);
         self.sync_temporary_link(cx);
         self.refresh_external_sync_windows(cx);
-        if let Some(handle) = self.transfer.preview_window() {
+        for handle in [
+            self.transfer.preview_window(),
+            self.transfer.editor_window(),
+        ]
+        .into_iter()
+        .flatten()
+        {
             cx.defer(move |cx| {
                 let _ = handle.update(cx, |_, window, _| window.refresh());
             });

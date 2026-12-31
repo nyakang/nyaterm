@@ -183,6 +183,7 @@ impl NyaTermApp {
         {
             self.sync_transfer_internal_editor_font_input(cx);
             self.save_transfer_settings("internal editor font size saved", cx);
+            cx.emit(crate::features::transfers::EditorWindowChanged);
             cx.notify();
         }
     }
@@ -196,6 +197,7 @@ impl NyaTermApp {
         self.sync_transfer_internal_editor_font_input(cx);
         if changed {
             self.save_transfer_settings("internal editor font size saved", cx);
+            cx.emit(crate::features::transfers::EditorWindowChanged);
             cx.notify();
         }
     }

@@ -84,6 +84,13 @@ pub(super) fn editor_encoding_menu(
                         .on_click(move |_, _, cx| {
                             app.update(cx, |app, cx| {
                                 app.transfer.set_editor_save_format(&id, format);
+                                if app
+                                    .transfer
+                                    .active_editor_tab()
+                                    .is_some_and(|tab| tab.id == id)
+                                {
+                                    cx.emit(super::EditorWindowChanged);
+                                }
                                 cx.notify();
                             });
                         })

@@ -14,23 +14,16 @@ pub(in crate::features) struct WorkspaceEditorView {
     id: String,
     editor: Option<Entity<RemoteTextEditor>>,
     focus_requested: bool,
-    _app_observation: Subscription,
     editor_observation: Option<Subscription>,
 }
 
 impl WorkspaceEditorView {
-    pub(in crate::features) fn new(
-        app: Entity<NyaTermApp>,
-        id: String,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let observation = cx.observe(&app, |_, _, cx| cx.notify());
+    pub(in crate::features) fn new(app: Entity<NyaTermApp>, id: String) -> Self {
         Self {
             app: app.downgrade(),
             id,
             editor: None,
             focus_requested: true,
-            _app_observation: observation,
             editor_observation: None,
         }
     }
@@ -108,7 +101,9 @@ impl Render for WorkspaceEditorView {
             editor.clone()
         } else {
             let document = document.clone();
-            let editor = cx.new(|cx| RemoteTextEditor::new(app.clone(), &document, window, cx));
+            let owner = cx.entity_id();
+            let editor =
+                cx.new(|cx| RemoteTextEditor::new(app.clone(), owner, &document, window, cx));
             self.editor_observation = Some(cx.observe(&editor, |_, _, cx| cx.notify()));
             self.editor = Some(editor.clone());
             editor
@@ -388,7 +383,7 @@ impl NyaTermApp {
             view
         } else {
             let app = cx.entity();
-            let view = cx.new(|view_cx| WorkspaceEditorView::new(app, id.to_string(), view_cx));
+            let view = cx.new(|_| WorkspaceEditorView::new(app, id.to_string()));
             self.transfer
                 .set_workspace_editor_view(id.to_string(), view.clone());
             view
@@ -503,6 +498,70 @@ mod tests {
                     .update(cx, |app, cx| app.workspace_editor_content(&self.id, cx)),
             )
         }
+    }
+
+    #[test]
+    fn typing_refreshes_the_dirty_marker_once_and_closed_views_cannot_edit_a_reopened_file() {
+        use std::{cell::Cell, rc::Rc};
+
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let root = TestTempDir::new("nyaterm-editor-owner");
+        let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+        let document = || editor_document("local", "/owner.txt", InternalEditorDisplay::Workspace);
+        let id = app.update(&mut cx, |app, cx| {
+            app.sync_component_theme(cx);
+            let doc = document();
+            let id = doc.id.clone();
+            app.transfer.open_editor_tab(doc);
+            app.open_workspace_editor_tab(&id, cx);
+            id
+        });
+        let host_app = app.clone();
+        let host_id = id.clone();
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
+            let host = cx.new(|_| EditorHost {
+                app: host_app,
+                id: host_id,
+            });
+            nyaterm_ui::nya_root(host, window, cx)
+        });
+        draw(cx);
+        let view = app.read_with(cx, |app, _| {
+            app.transfer.workspace_editor_view(&id).unwrap()
+        });
+        let editor = view.read_with(cx, |view, _| view.editor.clone().unwrap());
+        let state = editor.read_with(cx, |editor, _| editor.document_for_test());
+        let calls = Rc::new(Cell::new(0));
+        let seen = calls.clone();
+        let _workspace = cx.update(|_, cx| cx.observe(&app, move |_, _| seen.set(seen.get() + 1)));
+        for offset in [8, 9] {
+            cx.update(|window, cx| {
+                state.update(cx, |doc, cx| {
+                    doc.apply_edit("!".into(), offset..offset, window, cx)
+                })
+            });
+            draw(cx);
+            assert_eq!(calls.get(), 1);
+        }
+        app.update(cx, |app, _| {
+            assert_eq!(app.transfer.editor_tab(&id).unwrap().content, "original!!");
+            assert_eq!(app.transfer.remove_editor_tabs_for_session("local"), 1);
+            assert!(app.transfer.workspace_editor_view(&id).is_none());
+            app.transfer.open_editor_tab(document());
+        });
+        draw(cx);
+        cx.update(|window, cx| {
+            state.update(cx, |doc, cx| doc.apply_edit("?".into(), 10..10, window, cx))
+        });
+        draw(cx);
+        app.read_with(cx, |app, _| {
+            assert_ne!(
+                view.entity_id(),
+                app.transfer.workspace_editor_view(&id).unwrap().entity_id()
+            );
+            assert_eq!(app.transfer.editor_tab(&id).unwrap().content, "original");
+        });
     }
 
     #[test]
