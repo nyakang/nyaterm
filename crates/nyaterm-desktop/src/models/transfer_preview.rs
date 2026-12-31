@@ -321,7 +321,7 @@ impl TransferPreviewState {
 /// The set of open preview tabs and which one is active.
 #[derive(Clone)]
 pub(crate) struct TransferPreviewWorkspaceState {
-    pub(crate) tabs: Vec<TransferPreviewState>,
+    pub(crate) tabs: Vec<Arc<TransferPreviewState>>,
     pub(crate) active_tab_id: String,
 }
 
@@ -329,11 +329,17 @@ impl TransferPreviewWorkspaceState {
     pub(crate) fn new(tab: TransferPreviewState) -> Self {
         Self {
             active_tab_id: tab.id.clone(),
-            tabs: vec![tab],
+            tabs: vec![Arc::new(tab)],
         }
     }
 
     pub(crate) fn active_tab(&self) -> Option<&TransferPreviewState> {
+        self.active_snapshot().map(Arc::as_ref)
+    }
+
+    /// The window holds this snapshot only while composing a frame. Most
+    /// edits have a unique reference and can update the tab in place.
+    pub(crate) fn active_snapshot(&self) -> Option<&Arc<TransferPreviewState>> {
         self.tabs
             .iter()
             .find(|tab| tab.id == self.active_tab_id)
@@ -346,7 +352,7 @@ impl TransferPreviewWorkspaceState {
             .iter()
             .position(|tab| tab.id == self.active_tab_id)
             .unwrap_or(0);
-        self.tabs.get_mut(active_index)
+        self.tabs.get_mut(active_index).map(Arc::make_mut)
     }
 
     pub(crate) fn remove_tab(&mut self, tab_id: &str) -> bool {
@@ -442,6 +448,26 @@ mod tests {
     }
 
     #[test]
+    fn frame_snapshot_shares_the_document_and_survives_tab_changes() {
+        let mut tab = preview_tab("session", "/large.txt");
+        let source = "data".repeat(250_000);
+        let ptr = source.as_ptr();
+        tab.content = PreviewContent::Text(source);
+        let mut workspace = TransferPreviewWorkspaceState::new(tab);
+        let frame = workspace.active_snapshot().unwrap().clone();
+        let PreviewContent::Text(text) = &frame.content else {
+            panic!("expected text");
+        };
+        assert_eq!(text.as_ptr(), ptr);
+        workspace.active_tab_mut().unwrap().content = PreviewContent::Loading;
+        assert!(matches!(
+            workspace.active_tab().unwrap().content,
+            PreviewContent::Loading
+        ));
+        assert_eq!(text.len(), 1_000_000);
+    }
+
+    #[test]
     fn removing_active_preview_tab_prefers_left_same_session_tab() {
         let first = preview_tab("session", "/one.txt");
         let first_id = first.id.clone();
@@ -449,7 +475,9 @@ mod tests {
         let third = preview_tab("session", "/three.txt");
         let second_id = second.id.clone();
         let mut workspace = TransferPreviewWorkspaceState::new(first);
-        workspace.tabs.extend([second, third]);
+        workspace
+            .tabs
+            .extend([second, third].map(std::sync::Arc::new));
         workspace.active_tab_id = second_id.clone();
 
         assert!(workspace.remove_tab(&second_id));
@@ -475,7 +503,7 @@ mod tests {
         let first = preview_tab("session", "/app/config.toml");
         let second = preview_tab("session", "/lib/config.toml");
         let mut workspace = TransferPreviewWorkspaceState::new(first);
-        workspace.tabs.push(second);
+        workspace.tabs.push(second.into());
         let labels: Vec<String> = workspace
             .tab_labels()
             .into_iter()
@@ -489,7 +517,7 @@ mod tests {
         let first = preview_tab("session", "/app/config.toml");
         let second = preview_tab("session", "/lib/readme.md");
         let mut workspace = TransferPreviewWorkspaceState::new(first);
-        workspace.tabs.push(second);
+        workspace.tabs.push(second.into());
         let labels: Vec<String> = workspace
             .tab_labels()
             .into_iter()

@@ -35,7 +35,7 @@ impl TransferFeatureState {
                 .is_some_and(|count| count.load(Ordering::Acquire) != 0)
         })
     }
-    pub(in crate::features) fn invalidate_file_readers(&mut self, sessions: &[String]) {
+    pub(in crate::features) fn invalidate_file_readers(&mut self, sessions: &[String]) -> bool {
         for id in sessions {
             self.cancel_file_probes(id);
         }
@@ -53,6 +53,7 @@ impl TransferFeatureState {
                 }
             }
         }
+        let mut active_preview_changed = false;
         if let Some(workspace) = self.preview.workspace.as_mut() {
             for tab in &mut workspace.tabs {
                 if tab
@@ -60,6 +61,8 @@ impl TransferFeatureState {
                     .as_ref()
                     .is_some_and(|id| sessions.contains(id))
                 {
+                    active_preview_changed |= tab.id == workspace.active_tab_id;
+                    let tab = Arc::make_mut(tab);
                     tab.generation = RemoteTextGeneration::next();
                     tab.content = crate::models::PreviewContent::Error(
                         nyaterm_i18n::t!("fileSudo.reload").to_string(),
@@ -67,5 +70,6 @@ impl TransferFeatureState {
                 }
             }
         }
+        active_preview_changed
     }
 }

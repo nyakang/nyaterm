@@ -407,7 +407,9 @@ impl NyaTermApp {
         self.transfer
             .close_properties_dialog_for_session(session_id);
         self.transfer.remove_editor_tabs_for_session(session_id);
-        self.transfer.remove_preview_tabs_for_session(session_id);
+        if self.transfer.remove_preview_tabs_for_session(session_id) > 0 {
+            cx.emit(crate::features::transfers::preview::PreviewChanged);
+        }
         self.sync_input.purge_session(session_id);
         self.reconcile_terminal_windows();
         if self.session.restore_is_complete() && !crate::models::is_playback_session_id(session_id)

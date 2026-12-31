@@ -28,5 +28,8 @@ impl NyaTermApp {
         // The tab strip names a page after its connection, so a rename here has
         // to reach the tabs that are already open.
         self.sync_browser_tab_names(cx);
+        if self.transfer.preview_has_workspace() {
+            cx.emit(crate::features::transfers::preview::PreviewChanged);
+        }
     }
 }

@@ -108,7 +108,7 @@ impl NyaTermApp {
                     .transfer
                     .complete_encoded_preview_tab(&tab_id, generation, content, format)
                 {
-                    effects.notify_app = true;
+                    effects.preview_updated(&self.transfer, &tab_id);
                 }
                 self.transfer.browser.status = format!("previewed {remote_path}");
                 self.shell
@@ -133,7 +133,7 @@ impl NyaTermApp {
                             .transfer
                             .complete_pdf_page(&tab_id, generation, page_index, page)
                         {
-                            effects.notify_app = true;
+                            effects.preview_updated(&self.transfer, &tab_id);
                         }
                     }
                     Err(_) => {

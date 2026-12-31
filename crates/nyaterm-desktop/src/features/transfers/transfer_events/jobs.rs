@@ -215,7 +215,7 @@ impl NyaTermApp {
                         tab_id, generation, ..
                     } => {
                         if self.transfer.fail_preview_tab(tab_id, *generation, error) {
-                            effects.notify_app = true;
+                            effects.preview_updated(&self.transfer, tab_id);
                         }
                     }
                     TransferJobKind::RasterizePdfPage {
