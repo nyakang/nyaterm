@@ -2,6 +2,9 @@
 
 mod catalog;
 mod locale;
+mod registry;
+#[cfg(test)]
+mod source;
 
 // Preserve the public facade used by the desktop and presentation crates.
 pub use catalog::{
