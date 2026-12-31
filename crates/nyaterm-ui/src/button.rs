@@ -462,6 +462,8 @@ pub struct NyaIconButton {
     on_click: Option<NyaButtonClickHandler>,
     content: Option<AnyElement>,
     radius: Option<Pixels>,
+    selected: bool,
+    selected_colors: Option<(Hsla, Hsla)>,
     toggled: Option<bool>,
 }
 
@@ -481,6 +483,8 @@ impl NyaIconButton {
             on_click: None,
             content: None,
             radius: None,
+            selected: false,
+            selected_colors: None,
             toggled: None,
         }
     }
@@ -503,6 +507,18 @@ impl NyaIconButton {
 
     pub fn radius(mut self, radius: Pixels) -> Self {
         self.radius = Some(radius);
+        self
+    }
+
+    /// Paint the button in its selected visual state.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    /// Override only this button's selected fill and border, preserving normal hover/focus styles.
+    pub fn selected_colors(mut self, background: impl Into<Hsla>, border: impl Into<Hsla>) -> Self {
+        self.selected_colors = Some((background.into(), border.into()));
         self
     }
 
@@ -572,6 +588,9 @@ impl RenderOnce for NyaIconButton {
         if let Some(radius) = self.radius {
             button = button.rounded(radius);
         }
+        if self.selected {
+            button = button.selected(true);
+        }
         if let Some(toggled) = self.toggled {
             button = button.toggled(toggled);
         }
@@ -586,8 +605,14 @@ impl RenderOnce for NyaIconButton {
         if let Some(size) = size {
             button = button.size(size).flex_none();
         }
-        if let Some(color) = self.color {
+        if let Some(color) = self.color.filter(|_| !self.disabled) {
             button = button.text_color(color);
+        }
+        if self.selected
+            && !self.disabled
+            && let Some((background, border)) = self.selected_colors
+        {
+            button = button.bg(background).border_1().border_color(border);
         }
         if let Some(tooltip) = self.tooltip {
             button = button.accessibility_label(tooltip.clone()).tooltip(tooltip);
@@ -612,7 +637,7 @@ mod tests {
         Window, div, px,
     };
 
-    use super::NyaButton;
+    use super::{NyaButton, NyaIconButton};
 
     struct AutofocusHost {
         show_button: bool,
@@ -775,5 +800,58 @@ mod tests {
 
         assert_eq!(button.icon_path.as_deref(), Some("icons/copy.svg"));
         assert_eq!(button.label.as_ref(), "Copy all");
+    }
+
+    #[gpui::test]
+    fn icon_button_selected_colors_keep_square_bounds_and_toggle_on_click(cx: &mut TestAppContext) {
+        struct ToggleHost {
+            active: bool,
+        }
+
+        impl Render for ToggleHost {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let active = self.active;
+                div().size_full().child(
+                    div().flex().child(
+                        div().debug_selector(|| "toggle-icon-button".into()).child(
+                            NyaIconButton::new("toggle-case", "icons/case-sensitive.svg")
+                                .size(px(22.))
+                                .icon_size(px(14.))
+                                .radius(px(4.))
+                                .toggled(active)
+                                .selected(active)
+                                .selected_colors(gpui::rgb(0x182c4d), gpui::rgb(0x3b82f6))
+                                .color(gpui::rgb(if active { 0x58a6ff } else { 0x8b949e }))
+                                .tooltip("Case sensitive")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.active = !this.active;
+                                    cx.notify();
+                                })),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        cx.update(gpui_kit::init);
+        let (host, ref mut cx) = cx.add_window_view(|_, _| ToggleHost { active: false });
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        let inactive_bounds = cx
+            .debug_bounds("toggle-icon-button")
+            .expect("inactive icon button must render");
+        assert_eq!(inactive_bounds.size.width, px(22.));
+        assert_eq!(inactive_bounds.size.height, px(22.));
+
+        cx.simulate_click(inactive_bounds.center(), gpui::Modifiers::default());
+        assert!(host.read_with(cx, |host, _| host.active));
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        let active_bounds = cx
+            .debug_bounds("toggle-icon-button")
+            .expect("active icon button must render");
+        assert_eq!(active_bounds, inactive_bounds);
     }
 }
