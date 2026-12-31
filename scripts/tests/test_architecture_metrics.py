@@ -29,6 +29,17 @@ impl Render for Panel {
         for name in ("tests/ui.rs", "src/panel_tests.rs", "src/tests/panel.rs"):
             self.assertEqual(production(Path(name), source), "")
 
+    def test_multiline_test_imports_end_before_the_next_item(self):
+        retained = "impl NyaTermApp {\n    fn production() {}\n}\n"
+        for visibility in ("", "pub ", "pub(crate) "):
+            source = (
+                "#[cfg(test)]\n#[allow(unused_imports)]\n"
+                + visibility + "use super::{\n    A, inner::{B, C},\n};\n"
+                + retained
+            )
+            with self.subTest(visibility=visibility):
+                self.assertEqual(production(Path("src/editor.rs"), source), retained)
+
     def test_registry_counts_joint_arms_once_and_ignores_nested_matches(self):
         self.assertEqual(routes("""    fn change(id: &str) {
         if id == "special" {
