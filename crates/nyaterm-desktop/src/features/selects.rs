@@ -93,6 +93,15 @@ impl SelectRegistry {
         select
     }
 
+    pub(in crate::features) fn owns(&self, id: &str, field: &Entity<NyaSelectState>) -> bool {
+        self.fields.get(id) == Some(field)
+    }
+
+    pub(in crate::features) fn forget_editor_rows(&mut self) {
+        self.forget_prefix("connection-editor-post-login-step-");
+        self.forget_prefix("connection-editor-ssh-agent-forwarding-endpoint-");
+    }
+
     pub(in crate::features) fn forget_prefix(&mut self, prefix: &str) {
         self.subscriptions.retain(|id, _| !id.starts_with(prefix));
         self.fields.retain(|id, _| !id.starts_with(prefix));
@@ -160,7 +169,7 @@ impl NyaTermApp {
             selected_value,
             disabled,
             |app, id, field, value, cx| {
-                if app.selects.fields.get(id) == Some(field) {
+                if app.selects.owns(id, field) {
                     app.on_select_changed(id, value, cx);
                 }
             },
@@ -353,14 +362,6 @@ impl NyaTermApp {
             {
                 self.set_connection_editor_kind(kind, cx);
             }
-            return;
-        }
-
-        if let Some(index) = id
-            .strip_prefix("connection-editor-ssh-agent-forwarding-endpoint-")
-            .and_then(|index| index.parse::<usize>().ok())
-        {
-            self.set_connection_editor_agent_endpoint_type(index, value, cx);
             return;
         }
 

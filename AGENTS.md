@@ -303,6 +303,10 @@ The GPUI Entity stores each own state that `NyaTermApp` does not own:
 * `StartupRestoreStore`: startup-restore queue.
 * `OverlayStore`: authoritative quick-switch overlay state.
 
+Each SSH Agent forwarding endpoint has one indexed editor. Core checks row
+bounds and endpoint types. Never bind a second pair of generic fields to a
+selected endpoint. Keep agent identity policy and explicit consent separate.
+
 `models::sessions::post_login_editor` in core owns interactive step edits.
 Connection editor controls use typed row addresses. Preserve focused inputs
 on redraw and release indexed controls on reorder, removal and close.

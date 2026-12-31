@@ -1,4 +1,5 @@
 use crate::models::ConnectionEditorSection;
+use nyaterm_core::models::connection::agent_endpoints::Edit as EndpointEdit;
 use nyaterm_core::models::sessions::post_login_editor::{Edit as LoginEdit, Field as LoginField};
 use nyaterm_i18n::t;
 
@@ -614,16 +615,13 @@ fn ssh_forwarding(
                                 .gap_2()
                                 .children(endpoints.iter().enumerate().map(|(index, endpoint)| {
                                     let remove = cx.listener(move |this, _, _, cx| {
-                                        this.remove_connection_editor_agent_endpoint(index, cx);
+                                        this.edit_forwarding_endpoint(EndpointEdit::Remove(index), cx);
                                     });
                                     let move_up = cx.listener(move |this, _, _, cx| {
-                                        this.move_connection_editor_agent_endpoint(index, -1, cx);
+                                        this.edit_forwarding_endpoint(EndpointEdit::Move(index,-1), cx);
                                     });
                                     let move_down = cx.listener(move |this, _, _, cx| {
-                                        this.move_connection_editor_agent_endpoint(index, 1, cx);
-                                    });
-                                    let select_endpoint = cx.listener(move |this, _, _, cx| {
-                                        this.select_connection_editor_agent_endpoint(index, cx);
+                                        this.edit_forwarding_endpoint(EndpointEdit::Move(index,1), cx);
                                     });
                                     div()
                                         .id(SharedString::from(format!(
@@ -636,7 +634,6 @@ fn ssh_forwarding(
                                         .border_color(rgb(palette.border))
                                         .rounded_md()
                                         .p_2()
-                                        .on_click(select_endpoint)
                                         .child(
                                             div()
                                                 .items_center()
@@ -729,7 +726,7 @@ fn ssh_forwarding(
                                         )
                                 }));
                             let add_endpoint = cx.listener(|this, _, _, cx| {
-                                this.add_connection_editor_agent_endpoint(cx);
+                                this.edit_forwarding_endpoint(EndpointEdit::Add, cx);
                             });
                             let allowlist_fingerprints = match &editor.agent_forwarding_config.policy {
                                 nyaterm_core::SshAgentForwardingPolicy::Allowlist { fingerprints } => {

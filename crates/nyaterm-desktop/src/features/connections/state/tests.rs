@@ -2322,7 +2322,6 @@ fn connection_editor_state_with_secret_draft() -> ConnectionEditorState {
         agent_endpoint: Default::default(),
         agent_forwarding_config: Default::default(),
         agent_allow_all_confirmed: false,
-        agent_forwarding_endpoint_index: 0,
         agent_auth_policy: Default::default(),
         agent_picker_purpose: Default::default(),
         agent_preview: None,

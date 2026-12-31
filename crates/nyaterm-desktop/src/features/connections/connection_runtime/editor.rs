@@ -1,4 +1,5 @@
 use crate::features::shell::status::ShellStatus;
+use nyaterm_core::models::connection::agent_endpoints::Edit as EndpointEdit;
 use nyaterm_core::{PostLoginSend, models::sessions::post_login_editor::Edit as LoginEdit};
 use nyaterm_i18n::t;
 
@@ -338,7 +339,6 @@ impl NyaTermApp {
             agent_endpoint: Default::default(),
             agent_forwarding_config: nyaterm_core::SshAgentForwardingConfig::default(),
             agent_allow_all_confirmed: false,
-            agent_forwarding_endpoint_index: 0,
             agent_auth_policy: Default::default(),
             agent_picker_purpose: Default::default(),
             agent_preview: None,
@@ -591,8 +591,7 @@ impl NyaTermApp {
             return;
         }
         self.connection_state.close_editor();
-        self.selects
-            .forget_prefix("connection-editor-post-login-step-");
+        self.selects.forget_editor_rows();
         // The tab was what kept discovery (and our adb server) alive.
         self.sync_android_discovery(cx);
         self.shell
@@ -1135,85 +1134,17 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn add_connection_editor_agent_endpoint(
+    pub(in crate::features) fn edit_forwarding_endpoint(
         &mut self,
+        edit: EndpointEdit,
         cx: &mut Context<Self>,
     ) {
-        if self.connection_state.add_editor_agent_endpoint() {
-            self.connection_state
-                .rebuild_editor_forwarding_endpoint_fields(cx);
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn remove_connection_editor_agent_endpoint(
-        &mut self,
-        index: usize,
-        cx: &mut Context<Self>,
-    ) {
-        if self.connection_state.remove_editor_agent_endpoint(index) {
-            self.connection_state
-                .rebuild_editor_forwarding_endpoint_fields(cx);
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn select_connection_editor_agent_endpoint(
-        &mut self,
-        index: usize,
-        cx: &mut Context<Self>,
-    ) {
-        if self.connection_state.select_editor_agent_endpoint(index) {
-            self.connection_state.sync_editor_fields_from_draft(cx);
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn set_connection_editor_agent_endpoint_type(
-        &mut self,
-        index: usize,
-        value: &str,
-        cx: &mut Context<Self>,
-    ) {
-        if self
-            .connection_state
-            .set_editor_agent_endpoint_type(index, value)
-        {
-            self.connection_state
-                .rebuild_editor_forwarding_endpoint_fields(cx);
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn set_connection_editor_agent_endpoint_field(
-        &mut self,
-        index: usize,
-        field: ConnectionEditorField,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        if self
-            .connection_state
-            .set_editor_agent_endpoint_field(index, field, text)
-        {
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn move_connection_editor_agent_endpoint(
-        &mut self,
-        index: usize,
-        direction: i8,
-        cx: &mut Context<Self>,
-    ) {
-        if self
-            .connection_state
-            .move_editor_agent_endpoint(index, direction)
-        {
-            // The fields are keyed by index, so a reorder must rebuild them
-            // rather than rely on the render-time draft mirror.
-            self.connection_state
-                .rebuild_editor_forwarding_endpoint_fields(cx);
+        let reindexed = matches!(edit, EndpointEdit::Move(..) | EndpointEdit::Remove(_));
+        if self.connection_state.edit_forwarding_endpoint(edit, cx) {
+            if reindexed {
+                self.selects
+                    .forget_prefix("connection-editor-ssh-agent-forwarding-endpoint-");
+            }
             cx.notify();
         }
     }
@@ -2006,8 +1937,7 @@ impl NyaTermApp {
                     };
                     this.connection_state
                         .finish_editor_save(saved.id.clone(), saved.group_id.clone());
-                    this.selects
-                        .forget_prefix("connection-editor-post-login-step-");
+                    this.selects.forget_editor_rows();
                     this.shell
                         .set_status(t!("dialog.connectionSaved").to_string());
                     if connect_after_save {
