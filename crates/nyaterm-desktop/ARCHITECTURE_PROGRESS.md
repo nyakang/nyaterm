@@ -44,6 +44,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 playback worker | 355005 / 197029 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 | P5 recording library edits | 355028 / 197097 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 | P3 saved connection lookup | 354922 / 197114 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
+| P5 recording rows | 354996 / 197161 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -591,3 +592,16 @@ took 3.4 ms to build. The map needed at least 818752 bytes for keys and
 slots. At 16 entries a scan took 1.8 ms versus 2.3 ms for binary search.
 These measurements isolate ID comparisons and exclude UI and I/O.
 Next work covers recording list rendering and visible session projections.
+
+## P5 recording rows
+
+The virtual list borrows each visible session and its status. History rows
+use the indexed file directly, without a synthetic transport session or a
+copy of the parent path. Visible rows use shared IDs for listeners and
+can draw without updating the workspace. Only opening a menu or requesting
+a start tooltip resolves live settings. Typed requests route selection,
+opening a file and toggling playback or recording back to desktop.
+
+A standalone GPUI test draws a panel with failing menu and tooltip callbacks,
+then checks selection and toggle events. CI keeps NyaTermApp out of the
+row view. Next work covers remaining window observers and settings inputs.

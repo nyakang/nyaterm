@@ -221,6 +221,13 @@ impl RecordingFeatureState {
         &self.index
     }
 
+    pub(in crate::features) fn playback_sources(&self) -> Vec<std::sync::Weak<[PathBuf]>> {
+        self.playbacks
+            .values()
+            .map(|playback| Arc::downgrade(&playback.paths))
+            .collect()
+    }
+
     pub(in crate::features) fn is_playback_path(&self, path: &std::path::Path) -> bool {
         self.playbacks
             .values()
