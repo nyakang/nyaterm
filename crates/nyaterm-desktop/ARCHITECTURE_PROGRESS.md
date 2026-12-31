@@ -42,6 +42,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 recording index | 355140 / 197003 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
 | P5 recording panel | 355241 / 197067 | 1349 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 | P5 playback worker | 355005 / 197029 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
+| P5 recording library edits | 355028 / 197097 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -557,3 +558,16 @@ active session and presents frames. The dependency graph stays unchanged.
 Tests cover paused seeks, invalid speeds, skipped output, multi-byte
 characters split across chunks and receiver shutdown. CI keeps the reader
 out of desktop. Next work covers recording rename policy and dialog state.
+
+## P5 recording library edits
+
+The rename dialog owns its input and uses a weak workspace reference.
+Rename and delete consume the source once and check the original library
+and lock state before submitting a job. The recording library normalizes
+display names and completes extensions before its existing checks for
+active paths, root containment and destination collisions.
+
+Tests cover both file formats, Unicode, conflicts, active recordings,
+stale confirmations, repeated submission and canceling a local draft.
+CI guards the dialog and library boundary. Next work covers session row
+projection and elapsed-time refresh costs.

@@ -292,7 +292,7 @@ def sync_classification_errors() -> list[str]:
 # IDs can legitimately share these prefixes.
 LOCAL_CONTROL = (
     r'(?:networktools\.|network\.(?:group|tunnel|proxy)-editor\.|network-(?:tunnel|proxy)-editor-|asset-batch\.|import-wizard\.|quick-command\.(?:(?:editor|variable)\.|category-(?:create|rename))|'
-    r'recording\.search|'
+    r'recording\.(?:search|rename)|'
     r'transfer\.(?:new-(?:file|folder|symlink)|move|properties)\.|'
     r'macro\.variable\.|trigger\.|script\.|serial-prompt\.|temporary-ssh\.|temporary-link-|connection-editor-(?:post-login-step|ssh-agent-forwarding-endpoint)-|quick-command-editor-|quick-command\.search|command-history\.search|sync\.groups\.search|sync\.group-name\.)'
 )
@@ -364,6 +364,10 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
 
 
 def recording_index_errors(path: str, source: str) -> list[str]:
+    if path == "panels/recording_panel.rs" and re.search(
+        r"\b(?:safe_recording_name|text_input_box|forget_text_inputs|open_form_dialog)\s*\(", source
+    ):
+        return ["recording: keep rename inputs local and normalize names in nyaterm-recording"]
     if path.startswith("recording/") and re.search(r"\b(?:PlaybackTextFilter|next_playback_event)\b", source):
         return ["recording playback: keep the reader and output filter in nyaterm-recording"]
     if path == "recording/playback.rs" and re.search(

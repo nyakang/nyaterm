@@ -360,7 +360,9 @@ controls. Desktop checks the originating panel before applying save replies.
 `RecordingPanel` owns the search control, normalized query, measured list,
 count view and elapsed-time clock. It requests filtered rows through typed
 events. The recording feature owns scans, writers and the history projection.
-Clock ticks must stay local and reuse the existing rows.
+Clock ticks must stay local and reuse the existing rows. Recording rename
+controls live with the dialog. Revalidate the source library at confirmation
+and keep name normalization and filesystem checks in nyaterm-recording.
 
 The desktop `ImportWizardPanel` owns the only connection import draft, its
 inputs, table entities and local interactions. The application subscribes to
