@@ -7,6 +7,7 @@ pub mod host_io;
 pub mod manager;
 pub mod native;
 pub mod package;
+mod permissions;
 mod process;
 mod process_tree;
 pub mod runtime;

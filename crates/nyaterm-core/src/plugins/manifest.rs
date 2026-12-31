@@ -36,6 +36,9 @@ pub struct ActionManifest {
     pub name: String,
     pub description: String,
     pub result: ResultKind,
+    /// Omit the default to preserve existing package identities and signed receipts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
     pub template: Option<String>,
     #[serde(default)]
     pub quoting: Quoting,

@@ -1,0 +1,40 @@
+schema_version = 2
+id = "network-inspector"
+name = "Network inspector"
+version = "1.0.0"
+publisher = "nyakang"
+authors = ["NyaTerm"]
+description = "Read show version and show interfaces on an interactive device CLI."
+host_version = ">=2.2.1"
+api_version = "2.0.0"
+component = "plugin.wasm"
+capabilities = ["ui", "terminal_read", "terminal_write"]
+
+[contributions]
+terminal_menu = ["open"]
+
+[[actions]]
+id = "open"
+name = "Inspect network device"
+description = "Open from the target device terminal menu."
+result = "text"
+
+[[actions]]
+id = "run"
+name = "Inspect"
+description = "Read device details."
+result = "text"
+hidden = true
+
+[[actions.parameters]]
+id = "prompt"
+name = "Exact device prompt"
+kind = "string"
+required = true
+
+[[actions]]
+id = "stop"
+name = "Stop"
+description = "Cancel the current operation."
+result = "text"
+hidden = true

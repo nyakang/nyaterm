@@ -104,6 +104,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "network-inspector"
+version = "1.0.0"
+dependencies = [
+ "nyaterm-plugin-api",
+ "serde_json",
+]
+
+[[package]]
 name = "nyaterm-plugin-api"
 version = "2.0.0"
 dependencies = [

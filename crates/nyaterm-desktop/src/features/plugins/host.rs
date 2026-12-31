@@ -74,9 +74,17 @@ impl NyaTermApp {
                 }).collect();
                 let _ = reply.send(complete(serde_json::to_vec(&values).unwrap()));
             }
+            HostRequest::TerminalObserve { .. }
+            | HostRequest::TerminalReadSince { .. }
+            | HostRequest::TerminalWait { .. }
+            | HostRequest::TerminalCloseObserver { .. } => {
+                let event = self.dispatch_observer(request, context, cx);
+                let _ = reply.send(Ok(event));
+            }
             HostRequest::TerminalSnapshot { session, lines } => {
                 let output = recent_terminal_output(
-                    self.terminal_buffer_tail_for_session(&session.id),
+                    self.terminal_session_output_tail(&session.id)
+                        .unwrap_or_default(),
                     (*lines as usize).clamp(1, 500),
                 );
                 let _ = reply.send(complete(output.into_bytes()));
@@ -123,6 +131,12 @@ impl NyaTermApp {
                 }
                 // Session writes enqueue bounded transport work. Keep admission and
                 // enqueue in the same update so a script cannot acquire in between.
+                if !self.plugin_write_allowed(&session.id, &context) {
+                    let _ = reply.send(Ok(TaskEvent::Failed {
+                        code: "SessionBusy".into(),
+                    }));
+                    return;
+                }
                 let result = if self.script_owns_terminal(&session.id)
                     || self.commands.staged.has_owner(&session.id)
                     || self.mcp.capabilities.terminal_executions.busy(&session.id)

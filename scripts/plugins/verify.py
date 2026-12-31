@@ -20,6 +20,7 @@ def main():
         ["cargo", "test", "--locked", "-p", "nyaterm-core", "--test", "plugins"],
         ["cargo", "test", "--locked", "-p", "nyaterm-store", "plugin_preferences"],
         ["cargo", "test", "--locked", "-p", "nyaterm-plugin-host"],
+        ["cargo", "test", "--locked", "-p", "nyaterm-plugin-host", "--lib", "packaged_inspector", "--", "--ignored"],
         ["cargo", "test", "--locked", "-p", "nyaterm-desktop", "features::plugins"],
     ]
     if options.workspace:

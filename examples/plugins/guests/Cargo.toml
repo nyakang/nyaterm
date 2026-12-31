@@ -1,5 +1,5 @@
 [workspace]
-members = ["diagnostic-command", "text-tools", "lifecycle-fixture", "remote-tools"]
+members = ["diagnostic-command", "text-tools", "lifecycle-fixture", "remote-tools", "network-inspector"]
 resolver = "3"
 
 [workspace.dependencies]

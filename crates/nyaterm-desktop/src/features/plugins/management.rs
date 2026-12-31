@@ -34,6 +34,8 @@ impl ManagementAction {
                 | PluginOperation::Enable { id, .. }
                 | PluginOperation::Reload { id }
                 | PluginOperation::Uninstall { id }
+                | PluginOperation::SetActionsCollapsed { id, .. }
+                | PluginOperation::AuthorizeBatch { id, .. }
                 | PluginOperation::Authorize { id, .. }
                 | PluginOperation::RevokeAuthorizations { id } => id.clone(),
                 _ => "\0global".into(),

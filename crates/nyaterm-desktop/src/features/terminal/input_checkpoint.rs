@@ -37,7 +37,7 @@ impl NyaTermApp {
             && self.session.active_id() == Some(context.session_id.as_str())
             && !self.security.screen_locked()
             && !self.active_terminal_input_blocked()
-            && !self.script_owns_terminal(&context.session_id)
+            && !self.automation_owns_terminal(&context.session_id)
             && !self
                 .mcp
                 .capabilities

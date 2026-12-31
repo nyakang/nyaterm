@@ -3,6 +3,7 @@ mod draft;
 mod host;
 mod management;
 mod native;
+mod observation;
 mod process;
 mod projection;
 mod state;

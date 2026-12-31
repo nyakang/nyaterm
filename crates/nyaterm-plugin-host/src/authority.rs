@@ -11,7 +11,9 @@ pub struct Authority {
     declared: Arc<Vec<Capability>>,
     authorization: Arc<RwLock<Authorization>>,
     active: Arc<AtomicBool>,
-    denied_request: Option<Arc<dyn Fn(Grant) + Send + Sync>>,
+    instance_id: u64,
+    pending: Arc<std::sync::Mutex<crate::permissions::Pending>>,
+    changed: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Authority {
@@ -20,18 +22,69 @@ impl Authority {
             declared: Arc::new(declared),
             authorization: Arc::new(RwLock::new(authorization)),
             active: Arc::new(AtomicBool::new(true)),
-            denied_request: None,
+            instance_id: {
+                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            },
+            pending: Default::default(),
+            changed: Arc::new(|| {}),
         }
     }
 
-    pub fn with_requests(mut self, handler: Arc<dyn Fn(Grant) + Send + Sync>) -> Self {
-        self.denied_request = Some(handler);
+    pub(crate) fn with_change_handler(mut self, handler: Arc<dyn Fn() + Send + Sync>) -> Self {
+        self.changed = handler;
         self
     }
-
+    pub(crate) fn instance_id(&self) -> u64 {
+        self.instance_id
+    }
+    pub(crate) fn matches_source(&self, source: &str) -> bool {
+        self.authorization.read().unwrap().source == source
+    }
+    pub(crate) fn pending(&self) -> (Vec<Grant>, Option<(u64, u64)>) {
+        let auth = self.authorization.read().unwrap();
+        let pending = self.pending.lock().unwrap();
+        (pending.list(&auth.grants), pending.origin())
+    }
+    pub(crate) fn resolve(&self, reviewed: &[Grant], cancelled: bool) {
+        let auth = self.authorization.read().unwrap();
+        self.pending
+            .lock()
+            .unwrap()
+            .resolve(reviewed, &auth.grants, cancelled);
+        (self.changed)();
+    }
+    pub(crate) fn request_permissions(
+        &self,
+        grants: Vec<Grant>,
+        task: crate::tasks::Completion,
+    ) -> PluginResult<nyaterm_core::plugins::extension::TaskEvent> {
+        let grants = crate::permissions::validate_batch(grants)?;
+        let auth = self.authorization.read().unwrap();
+        if !self.is_active()
+            || grants
+                .iter()
+                .any(|g| !self.declared.contains(&g.capability))
+        {
+            return Err(denied());
+        }
+        let result = self
+            .pending
+            .lock()
+            .unwrap()
+            .submit(grants, task, &auth.grants)?;
+        (self.changed)();
+        Ok(result)
+    }
+    pub(crate) fn cancel_request(&self, id: u64) {
+        if self.pending.lock().unwrap().cancel(id) {
+            (self.changed)();
+        }
+    }
     pub fn revoke(&self) {
         self.active.store(false, Ordering::Release);
         self.authorization.write().unwrap().grants.clear();
+        *self.pending.lock().unwrap() = Default::default();
     }
 
     pub(crate) fn update_authorization(&self, authorization: &Authorization) {
@@ -41,6 +94,10 @@ impl Authority {
             && current.source == authorization.source
         {
             *current = authorization.clone();
+            self.pending
+                .lock()
+                .unwrap()
+                .resolve(&[], &current.grants, false);
         }
     }
 
@@ -59,8 +116,24 @@ impl Authority {
     }
 
     pub fn check(&self, request: &HostRequest) -> PluginResult<()> {
+        self.check_from(request, None)
+    }
+    pub(crate) fn check_from(
+        &self,
+        request: &HostRequest,
+        origin: Option<u64>,
+    ) -> PluginResult<()> {
         if !self.active.load(Ordering::Acquire) {
             return Err(denied());
+        }
+        if let HostRequest::RequestPermissions { grants } = request {
+            return if (1..=16).contains(&grants.len())
+                && grants.iter().all(|g| self.declared.contains(&g.capability))
+            {
+                Ok(())
+            } else {
+                Err(denied())
+            };
         }
         let capability = request.capability();
         if !self.declared.contains(&capability) {
@@ -70,18 +143,22 @@ impl Authority {
             return Ok(());
         }
         let scope = request_scope(request)?;
-        if self
-            .authorization
-            .read()
-            .unwrap()
-            .grants
-            .iter()
-            .any(|grant| grant.capability == capability && grant.scope == scope)
-        {
+        let auth = self.authorization.read().unwrap();
+        let grant = Grant { capability, scope };
+        if auth.grants.contains(&grant) {
             Ok(())
         } else {
-            if let Some(handler) = &self.denied_request {
-                handler(Grant { capability, scope });
+            // Avoid putting malformed or unbounded guest strings in the approval UI.
+            let grant = crate::permissions::validate_batch(vec![grant])
+                .map_err(|_| denied())?
+                .remove(0);
+            if self
+                .pending
+                .lock()
+                .unwrap()
+                .deny(grant, &auth.grants, origin)
+            {
+                (self.changed)();
             }
             Err(denied())
         }

@@ -227,7 +227,7 @@ impl NyaTermApp {
         {
             return Some("unavailable");
         }
-        if self.script_owns_terminal(session_id) {
+        if self.automation_owns_terminal(session_id) {
             return Some("script_active");
         }
         if self
