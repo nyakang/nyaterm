@@ -84,7 +84,7 @@ class PluginDependencyTests(unittest.TestCase):
                 return check_architecture.dependency_errors()
 
     def test_feature_presentations_reject_runtime_and_cross_feature_dependencies(self):
-        forbidden = {"nyaterm-desktop", "nyaterm-store", "nyaterm-transport", "gpui-kit", "gpui-base"}
+        forbidden = {"nyaterm-desktop", "nyaterm-store", "nyaterm-transport", "nyaterm-browser", "gpui-kit", "gpui-base"}
         for source, extra in check_architecture.PRESENTATION_DEPENDENCIES.items():
             allowed = check_architecture.PRESENTATION_BASE | extra | {"gpui", "gpui-platform"}
             targets = allowed | forbidden | set(check_architecture.PRESENTATION_DEPENDENCIES)

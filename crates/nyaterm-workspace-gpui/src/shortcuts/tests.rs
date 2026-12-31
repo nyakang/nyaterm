@@ -286,12 +286,12 @@ fn invalid_override_disables_and_conflicts_keep_registry_first() {
         resolved.diagnostic(ShortcutId::CloseTab),
         Some(ShortcutDiagnosticKind::Conflict(ShortcutId::NewSession))
     ));
-    assert!(
-        !resolved
-            .shortcuts
-            .iter()
-            .any(|item| { matches!(item.id, ShortcutId::TerminalFind | ShortcutId::CloseTab) })
-    );
+    assert!(!resolved.shortcuts.iter().any(|item| {
+        matches!(
+            item.definition.id,
+            ShortcutId::TerminalFind | ShortcutId::CloseTab
+        )
+    }));
 }
 
 #[gpui::test]
@@ -302,7 +302,7 @@ fn empty_overrides_release_copy_alternatives_and_indexed_tab_bindings(
     let default_copy = defaults
         .shortcuts
         .iter()
-        .find(|item| item.id == ShortcutId::TerminalCopy)
+        .find(|item| item.definition.id == ShortcutId::TerminalCopy)
         .unwrap();
     let overrides = HashMap::from([
         (ShortcutId::TerminalCopy.as_str().into(), String::new()),
@@ -311,7 +311,12 @@ fn empty_overrides_release_copy_alternatives_and_indexed_tab_bindings(
     let resolved = ResolvedKeymap::resolve(&overrides);
     for id in [ShortcutId::TerminalCopy, ShortcutId::SwitchToTab] {
         assert_eq!(resolved.diagnostic(id), None);
-        assert!(!resolved.shortcuts.iter().any(|item| item.id == id));
+        assert!(
+            !resolved
+                .shortcuts
+                .iter()
+                .any(|item| item.definition.id == id)
+        );
         assert_eq!(
             shortcut_keys_for(id.as_str(), &overrides).as_deref(),
             Some("")
@@ -1016,7 +1021,7 @@ fn invocation_resolution_expands_tab_indices_and_keeps_local_scopes_local() {
     let switch_template = resolved
         .shortcuts
         .iter()
-        .find(|item| item.id == ShortcutId::SwitchToTab)
+        .find(|item| item.definition.id == ShortcutId::SwitchToTab)
         .unwrap()
         .binding
         .chords()[0]
@@ -1169,7 +1174,12 @@ fn workspace_layout_bindings_report_conflicts_with_existing_workspace_actions() 
             resolved.diagnostic(id),
             Some(ShortcutDiagnosticKind::Conflict(ShortcutId::NewSession))
         ));
-        assert!(!resolved.shortcuts.iter().any(|shortcut| shortcut.id == id));
+        assert!(
+            !resolved
+                .shortcuts
+                .iter()
+                .any(|shortcut| shortcut.definition.id == id)
+        );
     }
 }
 
@@ -1238,4 +1248,42 @@ fn focus_alt_enter_yields_to_remote_input_and_preserves_custom_bindings(
             );
         }
     }
+}
+
+#[test]
+fn indexed_invocations_match_only_exact_digits_and_keep_their_scope() {
+    let map = ResolvedKeymap::resolve(&HashMap::new());
+    let tabs = map
+        .workspace_chords()
+        .filter(|(_, action)| action.id == ShortcutId::SwitchToTab)
+        .collect::<Vec<_>>();
+    assert_eq!(tabs.len(), 9);
+    for (key, action) in &tabs {
+        assert_eq!(resolve_invocation(&map, key, &[]), Some(*action));
+        assert_eq!(
+            resolve_invocation(&map, key, &[KeyContext::parse("ScreenLocked").unwrap()]),
+            None
+        );
+    }
+    let mut event = tabs[0].0.clone();
+    for key in ["01", "10", "0", "+1", "９"] {
+        event.key = key.to_string();
+        assert!(!matches!(
+            resolve_invocation(&map, &event, &[]),
+            Some(ShortcutInvocation {
+                id: ShortcutId::SwitchToTab,
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
+fn canonical_event_keys_do_not_need_an_owned_copy() {
+    use super::binding::normalize_key_name;
+    use std::borrow::Cow;
+    for key in ["a", "f12", "comma", "spacebar", "enter", "7"] {
+        assert!(matches!(normalize_key_name(key), Cow::Borrowed(_)));
+    }
+    assert_eq!(normalize_key_name("  ReTuRn "), "enter");
 }

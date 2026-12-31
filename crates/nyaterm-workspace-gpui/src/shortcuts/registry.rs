@@ -1,13 +1,13 @@
 use super::binding::{ShortcutBinding, ShortcutChord};
-pub(crate) const WORKSPACE_KEY_CONTEXT: &str = "NyaWorkspace";
-pub(crate) const RDP_FULLSCREEN_KEY_CONTEXT: &str = "NyaRdpFullscreen";
-pub(crate) const FILE_EXPLORER_KEY_CONTEXT: &str = "FileExplorer";
-pub(crate) use nyaterm_connections_gpui::panel::SAVED_CONNECTIONS_KEY_CONTEXT;
-pub(crate) use nyaterm_ui::overlay::MODAL_KEY_CONTEXT;
-pub(crate) const SCREEN_LOCKED_KEY_CONTEXT: &str = "ScreenLocked";
+pub const WORKSPACE_KEY_CONTEXT: &str = "NyaWorkspace";
+pub const RDP_FULLSCREEN_KEY_CONTEXT: &str = "NyaRdpFullscreen";
+pub const FILE_EXPLORER_KEY_CONTEXT: &str = "FileExplorer";
+pub(super) use nyaterm_ui::key_context::SAVED_CONNECTIONS_KEY_CONTEXT;
+pub(super) use nyaterm_ui::overlay::MODAL_KEY_CONTEXT;
+pub const SCREEN_LOCKED_KEY_CONTEXT: &str = "ScreenLocked";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum ShortcutId {
+pub enum ShortcutId {
     TerminalCopy,
     TerminalPaste,
     TerminalPasteSelected,
@@ -65,7 +65,7 @@ pub(crate) enum ShortcutId {
 }
 
 impl ShortcutId {
-    pub(crate) const fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::TerminalCopy => "terminal.copy",
             Self::TerminalPaste => "terminal.paste",
@@ -124,14 +124,14 @@ impl ShortcutId {
         }
     }
 
-    pub(crate) fn definition(self) -> &'static ShortcutDefinition {
+    pub fn definition(self) -> &'static ShortcutDefinition {
         SHORTCUT_REGISTRY
             .iter()
             .find(|item| item.id == self)
             .expect("shortcut ID must have a definition")
     }
 
-    pub(crate) fn parse(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         SHORTCUT_REGISTRY
             .iter()
             .find(|definition| definition.id.as_str() == value)
@@ -140,10 +140,10 @@ impl ShortcutId {
 }
 
 /// Stable semantic action identity stored by every registry definition.
-pub(crate) type ShortcutSemanticAction = ShortcutId;
+pub type ShortcutSemanticAction = ShortcutId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ShortcutCategory {
+pub enum ShortcutCategory {
     Terminal,
     Tab,
     View,
@@ -153,7 +153,7 @@ pub(crate) enum ShortcutCategory {
 }
 
 impl ShortcutCategory {
-    pub(crate) fn label_key(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
             Self::Terminal => "settings.shortcutCategories.terminal",
             Self::Tab => "settings.shortcutCategories.tab",
@@ -166,7 +166,7 @@ impl ShortcutCategory {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ShortcutNativeStatus {
+pub enum ShortcutNativeStatus {
     Supported,
     Partial,
     Contextual,
@@ -174,7 +174,7 @@ pub(crate) enum ShortcutNativeStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(dead_code)] // Reserved scopes are part of the shortcut compatibility model.
-pub(crate) enum ShortcutScope {
+pub enum ShortcutScope {
     Global,
     Workspace,
     Terminal,
@@ -197,7 +197,7 @@ impl ShortcutScope {
         }
     }
 
-    pub(crate) fn overlaps(self, other: Self) -> bool {
+    pub fn overlaps(self, other: Self) -> bool {
         use ShortcutScope::*;
         match (self, other) {
             (Global, _) | (_, Global) => true,
@@ -209,23 +209,23 @@ impl ShortcutScope {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ShortcutKind {
+pub enum ShortcutKind {
     Direct,
     IndexedTab { first: u8, last: u8 },
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct ShortcutDefinition {
-    pub(crate) id: ShortcutId,
-    pub(crate) action: ShortcutSemanticAction,
-    pub(crate) category: ShortcutCategory,
-    pub(crate) label_key: &'static str,
-    pub(crate) scope: ShortcutScope,
-    pub(crate) kind: ShortcutKind,
+pub struct ShortcutDefinition {
+    pub id: ShortcutId,
+    pub action: ShortcutSemanticAction,
+    pub category: ShortcutCategory,
+    pub label_key: &'static str,
+    pub scope: ShortcutScope,
+    pub kind: ShortcutKind,
     non_macos_defaults: &'static str,
     macos_defaults: &'static str,
-    pub(crate) native_status: ShortcutNativeStatus,
-    pub(crate) note: &'static str,
+    pub native_status: ShortcutNativeStatus,
+    pub note: &'static str,
 }
 
 impl ShortcutDefinition {
@@ -241,7 +241,7 @@ impl ShortcutDefinition {
                 })
     }
 
-    pub(crate) fn default_binding(&self) -> ShortcutBinding {
+    pub fn default_binding(&self) -> ShortcutBinding {
         self.default_binding_for(if cfg!(target_os = "macos") {
             ShortcutPlatform::MacOs
         } else if cfg!(target_os = "windows") {
@@ -251,7 +251,7 @@ impl ShortcutDefinition {
         })
     }
 
-    pub(crate) fn default_binding_for(&self, platform: ShortcutPlatform) -> ShortcutBinding {
+    pub fn default_binding_for(&self, platform: ShortcutPlatform) -> ShortcutBinding {
         let source = if platform == ShortcutPlatform::MacOs {
             self.macos_defaults
         } else {
@@ -264,19 +264,19 @@ impl ShortcutDefinition {
         }
     }
 
-    pub(crate) fn default_keys(&self) -> String {
+    pub fn default_keys(&self) -> String {
         self.default_binding().canonical()
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ShortcutPlatform {
+pub enum ShortcutPlatform {
     Windows,
     Linux,
     MacOs,
 }
 
-pub(crate) const SHORTCUT_CATEGORIES: [ShortcutCategory; 6] = [
+pub const SHORTCUT_CATEGORIES: [ShortcutCategory; 6] = [
     ShortcutCategory::Terminal,
     ShortcutCategory::Tab,
     ShortcutCategory::View,
@@ -302,7 +302,7 @@ macro_rules! shortcut {
     };
 }
 
-pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 54] = [
+pub const SHORTCUT_REGISTRY: [ShortcutDefinition; 54] = [
     shortcut!(
         TerminalCopy,
         Terminal,

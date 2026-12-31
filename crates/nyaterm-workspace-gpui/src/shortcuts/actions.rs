@@ -64,6 +64,6 @@ actions!(
 
 #[derive(Clone, Debug, PartialEq, Eq, gpui::Action)]
 #[action(namespace = nyaterm_shortcuts, no_json)]
-pub(crate) struct SwitchToTab {
-    pub(crate) index: usize,
+pub struct SwitchToTab {
+    pub index: usize,
 }

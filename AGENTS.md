@@ -64,7 +64,10 @@ must include explicit conversion logic and tests.
     and texture lifetimes, input routing, certificate decisions and native windows.
   * `nyaterm-workspace-gpui`: quick-switch overlay, activity bar layout, title
     status, session tab presentation, drag previews, transient reorder geometry
-    and split layout. Desktop owns the search cache, tab identities, drag
+    and split layout. Its `shortcuts` module owns the keyboard grammar, registry,
+    conflict policy, scoped resolution, GPUI actions and binding construction.
+    Desktop installs the live keymap, maintains browser protocol mappings and
+    routes actions. Desktop owns the search cache, tab identities, drag
     validation and commits, focus, window management and layout persistence.
   * `nyaterm-tunnels-gpui`: tunnel/proxy tab and editor models, section grouping,
     row/section/page presentation, overflow menus, and tunnel/proxy editor layouts.
