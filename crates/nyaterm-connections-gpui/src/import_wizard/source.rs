@@ -32,7 +32,7 @@ pub fn source_tile(
     hint: SharedString,
     selected: bool,
     on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
-) -> impl IntoElement {
+) -> impl IntoElement + Styled + ParentElement {
     let icon_element = if icon.starts_with("color/") {
         color_icon(icon, 24.).into_any_element()
     } else {
@@ -40,6 +40,7 @@ pub fn source_tile(
     };
     div()
         .id(id)
+        .debug_selector(move || id.to_owned())
         .flex_none()
         .w(px(132.))
         .min_h(px(78.))

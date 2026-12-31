@@ -1,4 +1,11 @@
 {
+  "exportWizard": {
+    "format": "Format",
+    "options": "Options",
+    "save": "Enregistrer",
+    "excelDescription": "Choisissez les connexions et les champs à exporter. Le classeur n’est pas chiffré.",
+    "backupDescription": "Sauvegardez toute la configuration dans un fichier chiffré par mot de passe."
+  },
   "excel": {
     "title": "Exporter vers Excel",
     "backup": "Exporter la sauvegarde chiffrée (.nya)",

@@ -91,8 +91,14 @@ pub fn step_bar(
             true,
         ),
     ];
-    let last = labels.len();
+    wizard_steps(palette, current, labels)
+}
 
+pub(crate) fn wizard_steps<const N: usize>(
+    palette: ThemePalette,
+    current: usize,
+    labels: [(String, bool); N],
+) -> AnyElement {
     let mut bar = div().flex().items_center().gap_2().w_full();
     for (index, (label, available)) in labels.into_iter().enumerate() {
         let active = index == current;
@@ -132,7 +138,7 @@ pub fn step_bar(
                         .child(SharedString::from(label)),
                 ),
         );
-        if index + 1 < last {
+        if index + 1 < N {
             bar = bar.child(
                 div()
                     .flex_1()

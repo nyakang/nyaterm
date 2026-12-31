@@ -1472,6 +1472,7 @@ impl NyaTermApp {
     pub(in crate::features) fn modal_child_window_is_open_or_pending(&self) -> bool {
         self.commands.automation.window.is_open_or_pending()
             || self.connection_state.editor_window_is_open_or_pending()
+            || self.export_wizard_is_open_or_pending()
             || self.commands.quick_editor_window_is_open_or_pending()
             || self.sync_input.window_is_open_or_pending()
             || self.networktools.config_window_is_open_or_pending()

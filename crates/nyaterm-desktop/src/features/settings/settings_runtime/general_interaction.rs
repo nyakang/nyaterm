@@ -124,6 +124,7 @@ impl NyaTermApp {
     ) {
         self.settings.set_language(language);
         self.sync_import_wizard_appearance(cx);
+        self.sync_export_wizard_appearance(cx);
         self.sync_networktool_appearance(cx);
         self.sync_batch_appearance(cx);
         self.sync_quick_editor_appearance(cx);

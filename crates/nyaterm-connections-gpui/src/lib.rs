@@ -3,6 +3,7 @@ pub mod batch_editor;
 pub mod details;
 pub mod editor_frame;
 pub mod editor_options;
+pub mod export_wizard;
 pub mod forms;
 pub mod hover_card;
 pub mod import_wizard;

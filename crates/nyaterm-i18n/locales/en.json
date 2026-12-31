@@ -1,4 +1,11 @@
 {
+  "exportWizard": {
+    "format": "Choose format",
+    "options": "Export options",
+    "save": "Save file",
+    "excelDescription": "Choose connections and fields to export. The workbook is unencrypted.",
+    "backupDescription": "Back up all settings in a password-encrypted file."
+  },
   "excel": {
     "title": "Export to Excel",
     "backup": "Export encrypted backup (.nya)",

@@ -162,6 +162,7 @@ impl NyaTermApp {
 
     pub(in crate::features) fn sync_component_theme(&self, cx: &mut App) {
         self.sync_import_wizard_appearance(cx);
+        self.sync_export_wizard_appearance(cx);
         self.sync_networktool_appearance(cx);
         self.sync_batch_appearance(cx);
         self.sync_quick_editor_appearance(cx);
