@@ -24,6 +24,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P2 trigger editor | 357592 / 196154 | 1347 | 573 / 482 / 500 / 3782 | 70 / 75 | 21 | 10 | 85 / 42 / 45 |
 | P2 script editor | 357680 / 196190 | 1348 | 573 / 482 / 500 / 3774 | 70 / 75 | 21 | 11 | 85 / 42 / 45 |
 | P2 script batches | 357649 / 196244 | 1348 | 573 / 482 / 500 / 3774 | 70 / 75 | 21 | 11 | 85 / 42 / 45 |
+| P2 script bindings | 357743 / 196321 | 1349 | 573 / 482 / 500 / 3771 | 69 / 74 | 21 | 12 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -272,3 +273,16 @@ The integration test checks source and program allocation identity, FIFO
 refill and cancellation. A separate test edits the catalog before the second
 run and checks the original connection. CI checks that the runtime cannot
 import the commands presentation crate, including through aliased dev edges.
+
+## P2 script bindings
+
+Each run prompt owns its choices, controls and selection. A single compiled
+program determines both the requirements and the eventual run. Session,
+connection and credential choices are built at most once per kind in the
+prompt. Selects share immutable options. Batch search matches cached labels
+and uses original indices in a virtual list, preserving hidden selections.
+
+Cancel and submit must match the current panel, page and open window.
+Validation uses the same bounds for enabling and accepting a run. The two
+remaining script registry routes are removed. CI protects the prefix and
+panel observer boundary. Local ownership adds 94 desktop production lines.

@@ -74,13 +74,24 @@ impl Render for AutomationWindow {
             .as_ref()
             .filter(|_| page == AutomationPage::ScriptEditor)
             .map(|mount| mount.panel.clone());
+        let bindings = self
+            .app
+            .read(cx)
+            .commands
+            .scripts
+            .ui
+            .pending
+            .as_ref()
+            .filter(|_| page == AutomationPage::ScriptBindings)
+            .map(|mount| mount.panel.clone());
         let surface = (
             page,
             parameters
                 .as_ref()
                 .map(|panel| panel.entity_id())
                 .or_else(|| trigger.as_ref().map(|panel| panel.entity_id()))
-                .or_else(|| script.as_ref().map(|panel| panel.entity_id())),
+                .or_else(|| script.as_ref().map(|panel| panel.entity_id()))
+                .or_else(|| bindings.as_ref().map(|panel| panel.entity_id())),
         );
         let changed_page = self.rendered_page != Some(surface);
         if changed_page {
@@ -121,7 +132,12 @@ impl Render for AutomationWindow {
                 app.macro_input_view(cx)
             }
             AutomationPage::ScriptBindings if app.commands.scripts.ui.pending.is_some() => {
-                app.script_bindings_view(cx)
+                let panel = bindings.as_ref().unwrap();
+                let appearance = crate::features::local_form::FormAppearance::from_app(app);
+                panel.update(cx, |panel, cx| {
+                    panel.sync(appearance, &app.commands.scripts.ui.status, cx)
+                });
+                panel.clone().into_any_element()
             }
             AutomationPage::Runs => app.script_runs_view(cx),
             _ => app.macro_library_view(cx),

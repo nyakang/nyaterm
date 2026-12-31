@@ -239,9 +239,7 @@ impl NyaTermApp {
         self.commands.triggers.editor = None;
         self.commands.scripts.ui.generation += 1;
         self.forget_text_inputs("macro.");
-        self.forget_text_inputs("script.");
         self.forget_send_command_selects("macro.");
-        self.forget_send_command_selects("script.");
         match action {
             DraftAction::Edit(edit) => {
                 let DraftEdit { document, expected } = *edit;

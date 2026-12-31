@@ -113,10 +113,8 @@ impl NyaTermApp {
             self.commands.automation.page = AutomationPage::Library;
         }
         self.commands.triggers.discard_controls(cx);
-        for prefix in ["macro.", "script."] {
-            self.forget_text_inputs(prefix);
-            self.forget_send_command_selects(prefix);
-        }
+        self.forget_text_inputs("macro.");
+        self.forget_send_command_selects("macro.");
         let restore = self.commands.automation.restore_focus.take();
         let parent = self.shell.main_window();
         let app = cx.weak_entity();
@@ -159,8 +157,6 @@ impl NyaTermApp {
         self.commands.scripts.ui.pending = None;
         self.commands.scripts.ui.generation += 1;
         self.commands.scripts.ui.busy = false;
-        self.forget_text_inputs("script.concurrency");
-        self.forget_send_command_selects("script.binding.");
         self.commands.automation.page = self.commands.automation.return_page;
         cx.notify();
     }

@@ -99,7 +99,6 @@ impl NyaTermApp {
         let Ok(script) = document.script_source() else {
             return;
         };
-        self.forget_text_inputs("script.");
         self.commands.scripts.ui.generation += 1;
 
         self.commands.scripts.ui.busy = false;
@@ -135,12 +134,7 @@ impl NyaTermApp {
                     program,
                 } => {
                     if *generation == app.commands.scripts.ui.generation {
-                        app.prepare_script_bindings(
-                            (**document).clone(),
-                            program.bindings().to_vec(),
-                            program.clone(),
-                            cx,
-                        );
+                        app.prepare_script_bindings((**document).clone(), program.clone(), cx);
                         cx.notify();
                     }
                 }
@@ -284,7 +278,6 @@ impl NyaTermApp {
                         if run {
                             this.prepare_script_bindings(
                                 document,
-                                program.bindings().to_vec(),
                                 std::sync::Arc::new(program),
                                 cx,
                             );
@@ -303,28 +296,6 @@ impl NyaTermApp {
             });
         })
         .detach();
-        cx.notify();
-    }
-
-    pub(in crate::features) fn apply_script_input(
-        &mut self,
-        field: &str,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        match field {
-            "concurrency" => {
-                if let Some(prompt) = &mut self.commands.scripts.ui.pending {
-                    prompt.concurrency = text;
-                }
-            }
-            "target_query" => {
-                if let Some(prompt) = &mut self.commands.scripts.ui.pending {
-                    prompt.target_query = text;
-                }
-            }
-            _ => {}
-        }
         cx.notify();
     }
 }

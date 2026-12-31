@@ -136,6 +136,9 @@ async fn warnings_allow_explicit_run_and_closed_editor_drops_pending_checks(
                 .pending
                 .as_ref()
                 .unwrap()
+                .panel
+                .read(cx)
+                .prompt
                 .document
                 .script_source()
                 .unwrap()
