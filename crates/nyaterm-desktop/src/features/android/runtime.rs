@@ -723,9 +723,7 @@ impl NyaTermApp {
                 self.request_android_view(config, kind, SavedConnectionStartOptions::default(), cx);
             } else if let Some(connection) = self
                 .connection_state
-                .connections()
-                .iter()
-                .find(|connection| connection.id == config.device_key)
+                .connection_by_id(&config.device_key)
                 .cloned()
             {
                 let existing = self.android.views.iter().find_map(|(id, view)| {
@@ -795,7 +793,7 @@ impl NyaTermApp {
             || self
                 .session
                 .start_pending_entries()
-                .any(|(_, pending)| android_session(pending.kind) && !pending.source_connection_id.as_ref().and_then(|id| self.connection_state.connections().iter().find(|c| &c.id == id)).is_some_and(|c| matches!(&c.config, ConnectionType::Adb { device, .. } if device.is_mtp())))
+                .any(|(_, pending)| android_session(pending.kind) && !pending.source_connection_id.as_ref().and_then(|id| self.connection_state.connection_by_id(id)).is_some_and(|c| matches!(&c.config, ConnectionType::Adb { device, .. } if device.is_mtp())))
             || self
                 .connection_state
                 .editor_draft_ref()

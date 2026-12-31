@@ -380,10 +380,7 @@ impl ConnectionFeatureState {
     }
 
     pub fn connection_by_id(&self, connection_id: &str) -> Option<&SavedConnection> {
-        self.catalog
-            .connections()
-            .iter()
-            .find(|connection| connection.id == connection_id)
+        self.catalog.connection_by_id(connection_id)
     }
 
     pub fn serial_ports(&self) -> &[nyaterm_transport::SerialPortInfo] {

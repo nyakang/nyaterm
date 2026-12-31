@@ -292,12 +292,7 @@ impl NyaTermApp {
         let Some(id) = metadata.source_connection_id.as_ref() else {
             return false;
         };
-        let connection = self
-            .connection_state
-            .connections()
-            .iter()
-            .find(|connection| &connection.id == id)
-            .cloned();
+        let connection = self.connection_state.connection_by_id(id).cloned();
         let result = match connection.as_ref() {
             None => Err(nyaterm_i18n::t!("terminal.savedConnectionDeleted").to_string()),
             Some(connection)
@@ -577,11 +572,7 @@ impl NyaTermApp {
         if config.session.backend == RdpBackend::Builtin
             && config.session.password.is_none()
             && let Some(connection_id) = metadata.source_connection_id.as_deref()
-            && let Some(connection) = self
-                .connection_state
-                .connections()
-                .iter()
-                .find(|connection| connection.id == connection_id)
+            && let Some(connection) = self.connection_state.connection_by_id(connection_id)
         {
             authentication_disabled =
                 remote_desktop_authentication_disabled(connection.auth.as_ref());

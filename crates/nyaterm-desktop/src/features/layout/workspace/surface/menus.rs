@@ -444,10 +444,7 @@ impl NyaTermApp {
                     .metadata(&active_pane)
                     .and_then(|metadata| metadata.source_connection_id.as_deref())
                     .and_then(|connection_id| {
-                        self.connection_state
-                            .connections()
-                            .iter()
-                            .find(|connection| connection.id == connection_id)
+                        self.connection_state.connection_by_id(connection_id)
                     });
                 let icon_kind = connection.map_or_else(
                     || match session.kind {
@@ -1045,9 +1042,7 @@ impl NyaTermApp {
                 this.close_new_session_menu(cx);
                 if let Some(connection) = this
                     .connection_state
-                    .connections()
-                    .iter()
-                    .find(|item| item.id == connection_id)
+                    .connection_by_id(&connection_id)
                     .cloned()
                 {
                     this.start_saved_connection(connection, window, cx);
@@ -1142,9 +1137,7 @@ impl NyaTermApp {
                 this.close_new_session_menu(cx);
                 if let Some(connection) = this
                     .connection_state
-                    .connections()
-                    .iter()
-                    .find(|item| item.id == connection_id)
+                    .connection_by_id(&connection_id)
                     .cloned()
                 {
                     this.start_saved_connection(connection, window, cx);

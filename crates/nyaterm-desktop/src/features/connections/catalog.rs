@@ -3,11 +3,12 @@
 //! Persistence remains implemented by `nyaterm-core::ConnectionStore`; this
 //! state only owns the validated values currently presented by the desktop.
 
+use nyaterm_core::connection_list::IndexedConnections;
 use nyaterm_core::{Group, SavedConnection};
 use nyaterm_transport::SerialPortInfo;
 
 pub(super) struct ConnectionCatalogState {
-    connections: Vec<SavedConnection>,
+    connections: IndexedConnections,
     groups: Vec<Group>,
     serial_ports: Vec<SerialPortInfo>,
     serial_ports_loading: bool,
@@ -19,7 +20,7 @@ pub(super) struct ConnectionCatalogState {
 impl ConnectionCatalogState {
     pub(super) fn new(connections: Vec<SavedConnection>, groups: Vec<Group>) -> Self {
         Self {
-            connections,
+            connections: IndexedConnections::new(connections),
             groups,
             serial_ports: Vec::new(),
             serial_ports_loading: false,
@@ -30,7 +31,11 @@ impl ConnectionCatalogState {
     }
 
     pub(super) fn connections(&self) -> &[SavedConnection] {
-        &self.connections
+        self.connections.as_slice()
+    }
+
+    pub(super) fn connection_by_id(&self, id: &str) -> Option<&SavedConnection> {
+        self.connections.get(id)
     }
 
     pub(super) fn groups(&self) -> &[Group] {
@@ -58,7 +63,7 @@ impl ConnectionCatalogState {
     }
 
     pub(super) fn replace_loaded(&mut self, connections: Vec<SavedConnection>, groups: Vec<Group>) {
-        self.connections = connections;
+        self.connections = IndexedConnections::new(connections);
         self.groups = groups;
         self.connections_revision = self.connections_revision.wrapping_add(1);
         self.groups_revision = self.groups_revision.wrapping_add(1);
@@ -85,14 +90,9 @@ impl ConnectionCatalogState {
     }
 
     pub(super) fn update_connection(&mut self, updated: SavedConnection) -> bool {
-        let Some(connection) = self
-            .connections
-            .iter_mut()
-            .find(|connection| connection.id == updated.id)
-        else {
+        if !self.connections.update(updated) {
             return false;
-        };
-        *connection = updated;
+        }
         self.connections_revision = self.connections_revision.wrapping_add(1);
         true
     }
@@ -104,7 +104,7 @@ impl ConnectionCatalogState {
         group_id: &Option<String>,
     ) -> Vec<SavedConnection> {
         let mut staying = self
-            .connections
+            .connections()
             .iter()
             .filter(|connection| {
                 &connection.group_id == group_id && !source_ids.contains(&connection.id)
@@ -114,7 +114,7 @@ impl ConnectionCatalogState {
         staying.sort_by_key(|connection| connection.sort_order);
 
         for connection in self
-            .connections
+            .connections()
             .iter()
             .filter(|connection| source_ids.contains(&connection.id))
         {
@@ -186,6 +186,23 @@ mod tests {
             updated_at_ms: None,
             last_used_at_ms: None,
         }
+    }
+
+    #[test]
+    fn replacing_the_catalog_rebuilds_lookup_and_keeps_item_updates_visible() {
+        let records = (0..128)
+            .map(|n| connection(&format!("host-{n}"), None, n))
+            .collect();
+        let mut catalog = ConnectionCatalogState::new(records, vec![]);
+        assert_eq!(catalog.connection_by_id("host-77").unwrap().sort_order, 77);
+        assert!(catalog.update_connection(connection("host-77", None, 1)));
+        assert_eq!(catalog.connection_by_id("host-77").unwrap().sort_order, 1);
+        assert_eq!(catalog.connections_revision(), 1);
+        catalog.replace_loaded(vec![connection("other", None, 5)], vec![]);
+        assert!(catalog.connection_by_id("host-77").is_none());
+        assert_eq!(catalog.connection_by_id("other").unwrap().sort_order, 5);
+        assert!(!catalog.update_connection(connection("host-77", None, 2)));
+        assert_eq!(catalog.connections_revision(), 2);
     }
 
     #[test]

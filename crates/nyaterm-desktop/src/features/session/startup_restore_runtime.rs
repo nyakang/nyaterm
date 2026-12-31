@@ -667,9 +667,7 @@ impl NyaTermApp {
         if let Some(connection_id) = tab.connection_id.as_ref().filter(|id| !id.is_empty()) {
             let connection = self
                 .connection_state
-                .connections()
-                .iter()
-                .find(|connection| &connection.id == connection_id)
+                .connection_by_id(connection_id)
                 .cloned();
             let Some(connection) = connection else {
                 self.shell

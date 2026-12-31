@@ -377,6 +377,14 @@ def recording_index_errors(path: str, source: str) -> list[str]:
     return []
 
 
+def scans_saved_connections_by_id(source: str) -> bool:
+    return bool(re.search(
+        r"\bconnection_state\s*\.\s*connections\s*\(\s*\)\s*\.\s*iter\s*\(\s*\)"
+        r"\s*\.\s*(?:find|any)\s*\(\s*\|(\w+)\|\s*&?\1\s*\.\s*id\s*=="
+        r"\s*[&\w.]+\s*\)", source,
+    ))
+
+
 def projects_sessions_for_count(source: str) -> bool:
     return bool(re.search(
         r"\bself\s*\.\s*session\s*\.\s*ordered_sessions\s*\(\s*\)\s*\.\s*(?:len|is_empty)\s*\(",
@@ -397,6 +405,8 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         errors.extend(local_panel_errors(feature_path, source))
         errors.extend(transfer_state_errors(feature_path, source))
         errors.extend(recording_index_errors(feature_path, source))
+        if scans_saved_connections_by_id(source):
+            errors.append(f"connection catalog: use connection_by_id in {feature_path}")
         if projects_sessions_for_count(source):
             errors.append(f"session catalog: use catalog_len for counts in {feature_path}")
     print(f"Desktop trend (including tests): {impl_files} files with impl NyaTermApp, "

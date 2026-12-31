@@ -43,6 +43,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 recording panel | 355241 / 197067 | 1349 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 | P5 playback worker | 355005 / 197029 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 | P5 recording library edits | 355028 / 197097 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
+| P3 saved connection lookup | 354922 / 197114 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -571,3 +572,22 @@ Tests cover both file formats, Unicode, conflicts, active recordings,
 stale confirmations, repeated submission and canceling a local draft.
 CI guards the dialog and library boundary. Next work covers session row
 projection and elapsed-time refresh costs.
+
+## P3 saved connection lookup
+
+Individual lookups in recording, session recovery, tab menus, connection
+editors and other consumers use the same ordered catalog. Core indexes
+positions without copying IDs or saved records. Small catalogs below 64
+entries retain linear lookup. Replacement rebuilds the index, while an
+update preserves the ID, its position and the first match for duplicate
+IDs. Tests cover both paths, missing IDs, order, revisions and reloads.
+CI checks for direct scans of the catalog by ID.
+
+A local optimized Rust microbenchmark used 36-byte synthetic IDs, 10000
+queries in permuted order with 20% misses and three runs under build load.
+At 10000 entries, median linear / sorted / owned-key hash lookup times were
+567 / 6.8 / 2.9 ms. The position array used 80000 bytes on x86-64 and
+took 3.4 ms to build. The map needed at least 818752 bytes for keys and
+slots. At 16 entries a scan took 1.8 ms versus 2.3 ms for binary search.
+These measurements isolate ID comparisons and exclude UI and I/O.
+Next work covers recording list rendering and visible session projections.

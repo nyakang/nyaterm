@@ -339,12 +339,7 @@ impl NyaTermApp {
             .session
             .metadata(id)
             .and_then(|m| m.source_connection_id.as_deref())
-            .and_then(|id| {
-                self.connection_state
-                    .connections()
-                    .iter()
-                    .find(|c| c.id == id)
-            })
+            .and_then(|id| self.connection_state.connection_by_id(id))
             .and_then(|c| c.recording.as_ref());
         let mode = overrides
             .and_then(|s| s.mode)
@@ -401,12 +396,7 @@ impl NyaTermApp {
         let saved_connection = metadata
             .source_connection_id
             .as_deref()
-            .and_then(|connection_id| {
-                self.connection_state
-                    .connections()
-                    .iter()
-                    .find(|connection| connection.id == connection_id)
-            });
+            .and_then(|connection_id| self.connection_state.connection_by_id(connection_id));
         let context = RecordingContext {
             session_id: session_id.to_string(),
             session_name,
@@ -477,12 +467,7 @@ impl NyaTermApp {
         metadata
             .source_connection_id
             .as_deref()
-            .and_then(|connection_id| {
-                self.connection_state
-                    .connections()
-                    .iter()
-                    .find(|connection| connection.id == connection_id)
-            })
+            .and_then(|connection_id| self.connection_state.connection_by_id(connection_id))
             .and_then(|connection| connection.recording.as_ref())
             .and_then(|settings| settings.auto_start)
             .unwrap_or(self.settings.summary().recording_auto_start)
