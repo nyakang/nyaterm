@@ -184,7 +184,9 @@ must include explicit conversion logic and tests.
   recording, or remote-operations crates.
 * `crates/nyaterm-files`: local and remote file services, SFTP and shell file
   backends, file revisions, path safety, listing/sort and navigation policies, and
-  file-transfer policies, transfer path helpers and time-injected progress gating. Desktop owns listing caches and navigation state. Its
+  file-transfer policies, transfer path helpers, per-direction FIFO admission,
+  job status and time-injected progress gating. Desktop owns worker lifetimes,
+  terminal events, listing caches and navigation state. Its
   `external_edit` module owns private workspaces and blocking file watching;
   desktop injects platform permissions and owns editor/upload orchestration.
 * `crates/nyaterm-remote-ops`: system metrics, process management, Docker, and

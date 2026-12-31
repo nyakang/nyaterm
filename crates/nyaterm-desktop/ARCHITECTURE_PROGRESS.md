@@ -35,6 +35,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P4 external edit prompt | 356143 / 196646 | 1349 | 572 / 480 / 499 / 3743 | 64 / 68 | 20 | 13 | 85 / 42 / 45 |
 | P4 creation forms | 355590 / 196711 | 1349 | 572 / 480 / 499 / 3726 | 60 / 68 | 20 | 13 | 85 / 42 / 45 |
 | P4 move destinations | 355467 / 196784 | 1349 | 572 / 480 / 499 / 3724 | 59 / 68 | 20 | 13 | 85 / 42 / 45 |
+| P4 transfer admission | 355380 / 196809 | 1349 | 572 / 480 / 499 / 3724 | 59 / 68 | 20 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -448,3 +449,24 @@ Creation and move dialogs check session identity, input instance and backend
 before dispatch. Tests cover raw identities, invalid paths, batch ordering,
 empty destinations and session changes. CI guards the destination route.
 Next work covers transfer queue scheduling, properties and editor windows.
+
+## P4 transfer admission
+
+Files owns job status, directional quotas and FIFO readmission. The queue
+retains one slot per managed task and returns retired payloads for desktop
+cleanup. Desktop owns cancellation events, blocking work and thread handles.
+The previous scheduler cloned an ID for every row and built a separate set
+of waiting IDs on each pass. The new pass borrows row IDs, queues a new ID
+only for readmission and skips the scan when no workers remain.
+
+Independent tests exercise paused and cancelling slots, row reordering,
+quota changes and 10000 historical rows. Desktop tests cover removed work,
+spawn failure and retry. CI checks for the old history projection. Next work
+targets property dialog catalogs and permissions.
+
+A Linux allocation probe used rustc -O, a counting System allocator and a
+steady-state queue with 10000 completed rows and one running download.
+The previous row index alone took 10002 allocations per pass. The new
+reconciliation took zero after warm-up. Median times over nine samples of
+100 passes were 1715 and 546 microseconds respectively. Concurrent builds
+and the narrower baseline make this an allocation comparison only.

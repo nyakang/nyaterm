@@ -82,6 +82,14 @@ class LocalPanelTests(unittest.TestCase):
         self.assertFalse(check(path, "self.session.session_info(id)"))
         self.assertFalse(check(path, "self.session.ordered_session_ids()"))
 
+    def test_transfer_admission_does_not_clone_historical_job_ids(self):
+        check = check_architecture.transfer_admission_errors
+        path = "transfers/state/admission.rs"
+        copy = "jobs.iter()\n.enumerate().map(|(i, job)| (job.id.clone(), i)).collect()"
+        self.assertTrue(check(path, copy))
+        self.assertFalse(check(path, "self.tasks.enqueue(job.id.clone(), direction, task)"))
+        self.assertFalse(check("transfers/state/tests.rs", copy))
+
     def test_session_counts_skip_list_projection(self):
         check = check_architecture.projects_sessions_for_count
         self.assertTrue(check("self.session.ordered_sessions().len()"))
