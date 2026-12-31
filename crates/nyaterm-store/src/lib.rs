@@ -11,6 +11,7 @@ pub mod safety_backup;
 mod storage;
 pub use storage::maintenance;
 pub use storage::runtime_auth;
+pub use storage::session_export;
 
 pub use runtime::{
     BootstrapSnapshot, FlushBarrier, LoadBootstrap, LoadBootstrapWithLanguage,

@@ -56,6 +56,7 @@ impl NyaTermApp {
             A::OpenGroup(id) => self.open_connection_group_open_confirm(id, window, cx),
             A::DeleteGroup(id) => self.open_connection_group_delete_confirm(id, window, cx),
             A::ExpandAll(expanded) => self.set_all_connection_groups_expanded(expanded, cx),
+            A::Excel(scope) => self.open_session_export(scope, window, cx),
             A::Export => {
                 window.close_nya_dialog(cx);
                 self.prompt_encrypted_portable_snapshot_export(window, cx);
@@ -430,6 +431,7 @@ mod tests {
                 nyaterm_i18n::t!("savedConnections.rename").to_string(),
                 nyaterm_i18n::t!("savedConnections.copySelected").to_string(),
                 nyaterm_i18n::t!("savedConnections.moveToGroup").to_string(),
+                nyaterm_i18n::t!("excel.title").to_string(),
                 String::new(),
                 nyaterm_i18n::t!("savedConnections.delete").to_string(),
             ];

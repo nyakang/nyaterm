@@ -1,5 +1,6 @@
 //! Menu presentation with frozen targets. The host revalidates them on activation.
 use gpui::{App, ClickEvent, Window};
+use nyaterm_core::session_export::SessionExportScope;
 use nyaterm_core::{ConnectionType, Group, SavedConnection};
 use nyaterm_i18n::t;
 use nyaterm_ui::NyaMenuItem;
@@ -39,6 +40,7 @@ pub enum ConnectionMenuAction {
     DeleteGroup(String),
     ExpandAll(bool),
     Export,
+    Excel(SessionExportScope),
     Import,
     ClearAll,
 }
@@ -52,6 +54,12 @@ impl ConnectionMenus {
     pub fn new(groups: Vec<(Group, usize)>, handler: ConnectionMenuHandler) -> Self {
         Self { groups, handler }
     }
+    fn excel(&self, scope: SessionExportScope) -> NyaMenuItem {
+        NyaMenuItem::action(t!("excel.title"))
+            .icon("icons/menu/export.svg")
+            .on_click(self.listener(ConnectionMenuAction::Excel(scope)))
+    }
+
     fn listener(
         &self,
         action: ConnectionMenuAction,
@@ -157,6 +165,7 @@ impl ConnectionMenus {
                 })),
             NyaMenuItem::submenu(t!("savedConnections.moveToGroup"), move_items)
                 .icon("icons/net/move.svg"),
+            self.excel(SessionExportScope::Selected(target_ids.clone())),
             NyaMenuItem::separator(),
             NyaMenuItem::action(t!("savedConnections.delete"))
                 .icon("icons/net/delete.svg")
@@ -200,6 +209,7 @@ impl ConnectionMenus {
                     ),
             ]);
         }
+        items.push(self.excel(SessionExportScope::Group(group_id.clone())));
         let mut destinations = Vec::new();
         let move_to = |parent| {
             self.listener(ConnectionMenuAction::MoveGroup {
@@ -292,7 +302,8 @@ impl ConnectionMenus {
         let mut items = if selected.is_empty() {
             Vec::new()
         } else {
-            let mut items = self.connection_selected_menu_items(selected);
+            let mut items = self.connection_selected_menu_items(selected.clone());
+            items.push(self.excel(SessionExportScope::Selected(selected)));
             items.push(NyaMenuItem::separator());
             items
         };
@@ -345,7 +356,8 @@ impl ConnectionMenus {
             ]);
         }
         items.extend([
-            NyaMenuItem::action(t!("settings.exportConfig"))
+            self.excel(SessionExportScope::All),
+            NyaMenuItem::action(t!("excel.backup"))
                 .icon("icons/menu/export.svg")
                 .on_click(self.listener(ConnectionMenuAction::Export)),
             NyaMenuItem::action(t!("settings.importConfig"))
@@ -399,7 +411,7 @@ mod tests {
         ConnectionMenuAction, ConnectionMenuSource, ConnectionMenus, group_destinations,
     };
     use gpui::{Context, IntoElement, Render, TestAppContext, Window, div};
-    use nyaterm_core::SavedConnection;
+    use nyaterm_core::{SavedConnection, session_export::SessionExportScope};
     use std::{cell::RefCell, rc::Rc};
 
     fn connection(kind: &str, sftp: bool) -> SavedConnection {
@@ -495,6 +507,46 @@ mod tests {
         assert!(matches!(&received[0], ConnectionMenuAction::Connect(ids) if ids == &["first"]));
         assert!(
             matches!(&received[1], ConnectionMenuAction::Copy { ids, clear_selection: false } if ids == &["first"])
+        );
+    }
+
+    #[gpui::test]
+    fn excel_export_uses_one_frozen_scope_per_menu(cx: &mut TestAppContext) {
+        let received = Rc::new(RefCell::new(Vec::new()));
+        let sink = received.clone();
+        let mut menus = ConnectionMenus::new(
+            Vec::new(),
+            Rc::new(move |action, _, _| sink.borrow_mut().push(action)),
+        );
+        let items = [
+            menus.connection_more_menu_items(vec!["first".into()], true),
+            menus.connection_group_context_menu_items("folder".into(), 2),
+            menus.build_connection_target_menu_items(
+                &connection("ssh", true),
+                vec!["first".into(), "second".into()],
+                ConnectionMenuSource::Assets,
+            ),
+        ];
+        let (_, ref mut vcx) = cx.add_window_view(|_, _| MenuHost);
+        vcx.update(|window, cx| {
+            for menu in &items {
+                let mut actions = menu
+                    .iter()
+                    .filter(|item| item.test_label() == nyaterm_i18n::t!("excel.title"));
+                actions.next().unwrap().test_on_click().unwrap()(&Default::default(), window, cx);
+                assert!(actions.next().is_none());
+            }
+        });
+        let received = received.borrow();
+        assert!(matches!(
+            &received[0],
+            ConnectionMenuAction::Excel(SessionExportScope::All)
+        ));
+        assert!(
+            matches!(&received[1],ConnectionMenuAction::Excel(SessionExportScope::Group(id)) if id=="folder")
+        );
+        assert!(
+            matches!(&received[2],ConnectionMenuAction::Excel(SessionExportScope::Selected(ids)) if ids==&["first","second"])
         );
     }
 

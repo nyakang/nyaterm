@@ -276,6 +276,22 @@ When you need to run the same operation on several hosts at once, use a **synchr
 
 Configuration, filtering, broadcast control, and the send command panel are documented in [Layout & Workspace → Synchronized input groups](./layout-and-workspace#synchronized-input-groups).
 
+## Export connections to Excel
+
+Choose **File → Export to Excel** or **More → Export to Excel** in the connection sidebar to export all saved connections. Right-click a connection, a selection, or a group to start with that scope. You can also right-click selected connections in Assets.
+
+1. Choose a scope and filter by protocol. Groups include their subgroups by default. The dialog shows the resulting connection and sheet counts.
+2. Choose whether to include protocol settings, tags and notes. The first sheet lists one row per connection with the full group path. Each protocol has its own optional detail sheet. Connection IDs link rows within this workbook only.
+3. Save the workbook as a new `.xlsx` file. Existing files are never overwritten.
+
+:::warning
+The workbook is unencrypted. Check names, addresses, usernames and notes before sharing. Browser addresses include only the scheme, host and port, since paths and queries can contain tokens.
+:::
+
+**Login password**, **SSH private key** and **Key passphrase** are off by default. Selecting any of them requires reviewing the counts, accepting the risk and entering your master password again. Set one in **Settings → Security** if needed. Only saved credentials used by the selected connections are included. Unsaved values stay blank. Shared keys appear once, linked by key ID, and retain any existing passphrase protection. OTP secrets, proxy passwords, temporary credentials and agent identities are excluded.
+
+Use **Export encrypted backup (.nya)** for a complete backup and restore. NyaTerm currently does not import Excel workbooks.
+
 ## Import sessions from other clients
 
 NyaTerm can import session definitions from other terminal clients. Current supported imports are:

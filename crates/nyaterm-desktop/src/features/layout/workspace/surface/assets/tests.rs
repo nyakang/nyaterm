@@ -476,7 +476,7 @@ fn asset_menu_on_an_unselected_asset_connects_copies_moves_and_deletes_only_that
         });
         let position = item_position(cx, mode, "third");
         click(cx, position, MouseButton::Right, 1);
-        cx.simulate_keystrokes("down down down down down down enter");
+        cx.simulate_keystrokes(DELETE_ASSET_KEYS);
         draw(cx);
         cx.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
         cx.simulate_keystrokes("escape");
@@ -484,7 +484,7 @@ fn asset_menu_on_an_unselected_asset_connects_copies_moves_and_deletes_only_that
         cx.update(|window, cx| assert!(!window.has_active_nya_dialog(cx)));
         let position = item_position(cx, mode, "third");
         click(cx, position, MouseButton::Right, 1);
-        cx.simulate_keystrokes("down down down down down down enter");
+        cx.simulate_keystrokes(DELETE_ASSET_KEYS);
         draw(cx);
         // Mount the dialog, then paint its final layout before reading bounds.
         draw(cx);
@@ -713,7 +713,7 @@ fn asset_menu_delete_includes_selection_hidden_by_search_and_cancel_preserves_it
         });
         let position = item_position(cx, mode, "second");
         click(cx, position, MouseButton::Right, 1);
-        cx.simulate_keystrokes("down down down down down down enter");
+        cx.simulate_keystrokes(DELETE_ASSET_KEYS);
         draw(cx);
         cx.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
         cx.simulate_keystrokes("escape");
@@ -736,11 +736,14 @@ fn asset_menu_delete_includes_selection_hidden_by_search_and_cancel_preserves_it
     }
 }
 
+// The local connection menu places Excel export immediately before Delete.
+const DELETE_ASSET_KEYS: &str = "down down down down down down down enter";
+
 /// Open the context menu of ID and confirm its Delete entry.
 fn delete_from_asset_menu(cx: &mut VisualTestContext, mode: AssetViewMode, id: &str) {
     let position = item_position(cx, mode, id);
     click(cx, position, MouseButton::Right, 1);
-    cx.simulate_keystrokes("down down down down down down enter");
+    cx.simulate_keystrokes(DELETE_ASSET_KEYS);
     draw(cx);
     // Mount the dialog, then paint its final layout before reading bounds.
     draw(cx);

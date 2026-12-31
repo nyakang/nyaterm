@@ -219,6 +219,7 @@ zed_reqwest = { package = "zed-reqwest", version = "0.12.15-zed", default-featur
     "rustls-tls-native-roots",
     "socks",
 ] }
+rust_xlsxwriter = "0.99.1"
 zip = { version = "8.2.0", default-features = false, features = ["deflate"] }
 toml = "0.9"
 wasmtime = { version = "=39.0.1", default-features = false, features = ["std", "runtime", "cranelift", "component-model"] }

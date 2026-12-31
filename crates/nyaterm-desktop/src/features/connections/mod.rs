@@ -4,6 +4,7 @@ mod connection_import_runtime;
 mod connection_runtime;
 mod custom_icons;
 mod interaction;
+mod session_export;
 pub(in crate::features) mod state;
 
 pub(in crate::features) use connection_runtime::{

@@ -179,6 +179,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.cancel_session_export(cx);
         self.hide_secret_inputs(cx);
         self.security.lock_secrets();
         self.cancel_credential_autofill(cx);
