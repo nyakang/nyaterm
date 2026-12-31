@@ -41,6 +41,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P4 property requests | 355172 / 196958 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
 | P5 recording index | 355140 / 197003 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
 | P5 recording panel | 355241 / 197067 | 1349 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
+| P5 playback worker | 355005 / 197029 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -545,3 +546,14 @@ Row measurement compares the existing snapshots and no longer clones a
 vector of session IDs each time. The GPUI tests cover measurements,
 search counts, control reuse and clock isolation. CI guards the retired
 registry path and the observer boundary. Next work covers playback workers.
+
+## P5 playback worker
+
+The recording crate now prepares a bounded playback queue and a blocking
+reader. It owns segment transitions, the playback clock, UTF-8 batching
+and pause, seek and speed handling. Desktop starts the reader, checks the
+active session and presents frames. The dependency graph stays unchanged.
+
+Tests cover paused seeks, invalid speeds, skipped output, multi-byte
+characters split across chunks and receiver shutdown. CI keeps the reader
+out of desktop. Next work covers recording rename policy and dialog state.

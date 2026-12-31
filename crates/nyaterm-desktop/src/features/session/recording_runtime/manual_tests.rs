@@ -376,7 +376,9 @@ fn paused_seek_reconstructs_prior_segments_then_reports_corruption(cx: &mut Test
     let id = cx.update_entity(&app, |app, cx| {
         let id = app.session.active_id_owned().unwrap();
         assert_eq!(app.recording.toggle_playback_pause(&id), Some(true));
-        app.recording.set_playback_speed(&id, 2.);
+        assert!(!app.recording.set_playback_speed(&id, f64::NAN));
+        assert_eq!(app.recording.playback_speed(&id), 1.);
+        assert!(app.recording.set_playback_speed(&id, 2.));
         app.seek_playback(&id, Duration::from_secs(35), false, cx);
         id
     });

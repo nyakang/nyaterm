@@ -201,7 +201,10 @@ must include explicit conversion logic and tests.
 * `crates/nyaterm-recording`: recording, transcripts, rotation, and terminal
   history search over the core and terminal contracts. Its `library::index` owns
   history filtering, segment order and playback timeline projection. Desktop
-  owns scan generations and writer status. The recording `pipeline` module
+  owns scan generations and writer status. Recording `playback` owns the blocking
+  timeline, controls and bounded frame delivery. Desktop owns its thread,
+  generation guards, terminal acknowledgements and window visibility.
+  The recording `pipeline` module
   owns the recording writer, bounded queues, and coalesced events; desktop owns
   lifecycle coordination. Its default-off `test-support` feature exposes only
   cross-crate test helpers.
