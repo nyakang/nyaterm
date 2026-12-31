@@ -468,6 +468,16 @@ impl DesktopController {
         target: Option<SettingsTab>,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.activate_settings_target(requester, target, false, cx)
+    }
+
+    pub(crate) fn activate_settings_target(
+        &mut self,
+        requester: WorkspaceId,
+        target: Option<SettingsTab>,
+        sync_now: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         match self.settings_owner {
             Some(owner) if owner == requester => false,
             Some(owner) if self.windows.contains_key(&owner) => {
@@ -504,7 +514,12 @@ impl DesktopController {
                             .and_then(|entry| entry.shell.upgrade())
                             .and_then(|shell| shell.read(cx).app.clone());
                         if let Some(app) = app {
-                            app.update(cx, |app, cx| app.reveal_settings_editor(target, cx));
+                            app.update(cx, |app, cx| {
+                                app.reveal_settings_editor(target, cx);
+                                if sync_now {
+                                    app.reveal_manual_sync(cx);
+                                }
+                            });
                         }
                     });
                     return true;

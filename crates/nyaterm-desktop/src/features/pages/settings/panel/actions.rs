@@ -458,6 +458,7 @@ forward_app_action!(
     toggle_alt_as_meta,
     toggle_cloud_sync_auto_check,
     toggle_cloud_sync_auto_pull_remote_changes,
+    toggle_cloud_sync_automatic,
     toggle_cloud_sync_auto_push,
     toggle_cloud_sync_enabled,
     toggle_command_suggestions,

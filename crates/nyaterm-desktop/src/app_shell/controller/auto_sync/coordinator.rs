@@ -68,10 +68,15 @@ impl AutoSyncCoordinator {
         observed_generation: Option<u64>,
     ) {
         let completion = match result {
-            Ok(AutoSyncResult::V4(report)) if !report.verified => AutoSyncCompletion::V4Unverified,
-            Ok(AutoSyncResult::V4(_) | AutoSyncResult::Synced(_) | AutoSyncResult::UpToDate(_)) => {
-                AutoSyncCompletion::Success
+            Ok(AutoSyncResult::V4(report, _)) if !report.verified => {
+                AutoSyncCompletion::V4Unverified
             }
+            Ok(
+                AutoSyncResult::V4(..)
+                | AutoSyncResult::Synced(_)
+                | AutoSyncResult::UpToDate(_)
+                | AutoSyncResult::LocalChanges(_),
+            ) => AutoSyncCompletion::Success,
             Ok(AutoSyncResult::Disabled) => AutoSyncCompletion::Disabled,
             Ok(AutoSyncResult::Skipped(_)) => AutoSyncCompletion::Skipped,
             Ok(AutoSyncResult::Debouncing(remaining)) => AutoSyncCompletion::Debouncing(*remaining),
@@ -98,7 +103,7 @@ impl AutoSyncCoordinator {
             .started_at
             .take()
             .map(|start| now.duration_since(start).as_millis() as u64);
-        if let Ok(AutoSyncResult::V4(report)) = result {
+        if let Ok(AutoSyncResult::V4(report, _)) = result {
             if report.verified && (report.conflicts > 0 || !report.deferred.is_empty()) {
                 let attention = (report.conflicts, report.deferred.clone());
                 self.had_error = false;
@@ -127,7 +132,7 @@ impl AutoSyncCoordinator {
                     },
                 )
             }
-            Ok(AutoSyncResult::V4(report)) if report.verified && report.published => {
+            Ok(AutoSyncResult::V4(report, _)) if report.verified && report.published => {
                 self.had_error = false;
                 CloudSyncHistoryEntry::sync(
                     "success",
@@ -140,7 +145,7 @@ impl AutoSyncCoordinator {
             // A publication that did not verify repeats on every pass until the
             // transport recovers; one entry per quarter hour keeps the list
             // readable without hiding that publishing is broken.
-            Ok(AutoSyncResult::V4(report)) if !report.verified => {
+            Ok(AutoSyncResult::V4(report, _)) if !report.verified => {
                 self.had_error = true;
                 self.history_errors
                     .retain(|_, at| now.duration_since(*at) < Duration::from_secs(900));
@@ -162,7 +167,7 @@ impl AutoSyncCoordinator {
             }
             // A verified no-op V4 pass is "both sides match": worth a recovery
             // note after failures, not an entry on every check.
-            Ok(AutoSyncResult::V4(report))
+            Ok(AutoSyncResult::V4(report, _))
                 if report.verified && !report.published && self.had_error =>
             {
                 self.had_error = false;

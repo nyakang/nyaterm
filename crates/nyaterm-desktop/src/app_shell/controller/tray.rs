@@ -312,19 +312,21 @@ impl DesktopController {
             .find(|(id, _)| *id == target_id)
             .expect("ready tray target")
             .1;
-        let (enabled, minimize, lock_available) = self
+        let (enabled, causal, minimize, lock_available) = self
             .process_state
             .as_ref()
             .map(|state| {
                 let snapshot = state.read(cx).snapshot();
                 (
                     snapshot.cloud_sync_settings.enabled,
+                    crate::features::sync::uses_causal_sync(&snapshot.cloud_sync_settings),
                     snapshot.settings.minimize_to_tray,
                     snapshot.settings.enable_startup_lock || snapshot.settings.enable_idle_lock,
                 )
             })
             .unwrap_or((
                 target.sync_enabled,
+                target.causal,
                 target.minimize_to_tray,
                 target.lock_available,
             ));
@@ -342,7 +344,7 @@ impl DesktopController {
             .iter_mut()
             .flat_map(|(_, snapshot)| std::mem::take(&mut snapshot.sessions))
             .collect();
-        TraySnapshot::new(sessions, sync, minimize, lock_available, locked)
+        TraySnapshot::new(sessions, sync, causal, minimize, lock_available, locked)
     }
 
     pub(in crate::app_shell) fn request_tray_refresh(&mut self, cx: &mut Context<Self>) {
@@ -447,7 +449,10 @@ impl DesktopController {
                         };
                         if matches!(
                             action,
-                            TrayAction::SyncPush | TrayAction::SyncPull | TrayAction::Lock
+                            TrayAction::SyncNow
+                                | TrayAction::SyncPush
+                                | TrayAction::SyncPull
+                                | TrayAction::Lock
                         ) && !state.tray_snapshot(cx).action_enabled(&action)
                         {
                             return None;

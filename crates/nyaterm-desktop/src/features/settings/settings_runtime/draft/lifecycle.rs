@@ -236,6 +236,7 @@ impl NyaTermApp {
         if !self.settings.edit_master_password_draft(text) {
             return;
         }
+        self.cloud_sync.invalidate_preview();
         self.shell
             .set_status(t!("settings.masterPasswordEdited").to_string());
         self.request_settings_panel_refresh(cx);
@@ -243,6 +244,7 @@ impl NyaTermApp {
     }
 
     pub(super) fn finish_settings_page(&mut self, cx: &mut Context<Self>) {
+        self.cloud_sync.invalidate_preview();
         self.translation.close_settings_editor();
         let browser_was_visible = self.transfer_browser_is_visible();
         self.collapse_open_search_engine(cx);

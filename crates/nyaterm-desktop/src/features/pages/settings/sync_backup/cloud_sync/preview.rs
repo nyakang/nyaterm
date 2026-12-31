@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, IntoElement, div};
+use gpui::{AnyElement, Context, IntoElement, div, prelude::*};
+use nyaterm_i18n::t;
+use nyaterm_settings_gpui::forms::settings_button;
 use nyaterm_settings_gpui::sections::cloud_sync_preview::{
     CloudSyncPreviewAction, CloudSyncPreviewProps, SyncCategoryPreviewView, SyncConflictView,
     SyncPreviewView, conflict_signature, render_cloud_sync_preview,
@@ -15,11 +17,41 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.theme_palette();
+        let generation = self.cloud_sync.preview_generation;
+        if self.sync_preview_generation != generation {
+            self.sync_preview_generation = generation;
+            self.cloud_sync_conflict_selection.clear();
+            self.cloud_sync_conflict_choices.clear();
+        }
         let Some(summary) = self.cloud_sync.v4_preview.clone() else {
-            return div().into_any_element();
+            return div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .items_start()
+                .child(div().text_sm().child(t!("settings.syncPreviewHint")))
+                .child(
+                    settings_button(
+                        "sync-v3-preview",
+                        t!("settings.syncNow"),
+                        cx.listener(move |this, _, _, cx| {
+                            this.with_app(cx, move |app, cx| {
+                                if app.cloud_sync.preview_generation() == generation
+                                    && !app.cloud_sync.has_preview()
+                                {
+                                    app.run_cloud_sync_v3_preview(cx);
+                                }
+                            });
+                        }),
+                    )
+                    .variant(nyaterm_ui::NyaButtonVariant::Primary)
+                    .disabled(!actions_enabled),
+                )
+                .into_any_element();
         };
         let preview = SyncPreviewView {
             resources: summary.resources,
+            local_edits: summary.local_edits,
             categories: summary
                 .categories
                 .iter()
@@ -62,12 +94,23 @@ impl SettingsPanel {
                 let conflicts = conflicts_for_actions.clone();
                 let _ = panel.update(cx, |panel, cx| match action {
                     CloudSyncPreviewAction::RunPreview => {
-                        panel.with_app(cx, |app, cx| app.run_cloud_sync_v3_preview(cx));
+                        panel.with_app(cx, move |app, cx| {
+                            if app.cloud_sync.preview_generation() == generation {
+                                app.run_cloud_sync_v3_preview(cx);
+                            }
+                        });
+                    }
+                    CloudSyncPreviewAction::Cancel => {
+                        panel.with_app(cx, move |app, cx| {
+                            if app.cloud_sync.preview_generation() == generation {
+                                app.cancel_manual_preview(cx);
+                            }
+                        });
                     }
                     CloudSyncPreviewAction::SelectAll(checked, total) => {
                         if checked {
-                            for index in 0..total {
-                                panel.cloud_sync_conflict_selection.insert(index);
+                            for conflict in conflicts.iter().take(total) {
+                                panel.cloud_sync_conflict_selection.insert(conflict.index);
                             }
                         } else {
                             panel.cloud_sync_conflict_selection.clear();
@@ -160,12 +203,20 @@ impl SettingsPanel {
                         cx.notify();
                     }
                     CloudSyncPreviewAction::ApplyStaged(decisions) => {
-                        panel.with_app(cx, |app, cx| {
-                            app.resolve_cloud_sync_v3_preview_batch(decisions, cx)
+                        panel.with_app(cx, move |app, cx| {
+                            if app.cloud_sync.preview_generation() == generation {
+                                app.resolve_cloud_sync_v3_preview_batch(decisions, cx)
+                            }
                         });
                     }
                     CloudSyncPreviewAction::ApplyPreview => {
-                        panel.with_app(cx, |app, cx| app.apply_cloud_sync_v3_preview(cx));
+                        if panel.cloud_sync_conflict_choices.is_empty() {
+                            panel.with_app(cx, move |app, cx| {
+                                if app.cloud_sync.preview_generation() == generation {
+                                    app.apply_cloud_sync_v3_preview(cx);
+                                }
+                            });
+                        }
                     }
                 });
             },

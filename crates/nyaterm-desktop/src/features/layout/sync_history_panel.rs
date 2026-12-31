@@ -8,7 +8,7 @@ use crate::features::formatting::{
     SyncHistoryTimeFormatter, cloud_sync_status_dot_color, configured_cloud_sync_provider,
     format_cloud_provider,
 };
-use crate::features::sync::SyncHistoryFilter;
+use crate::features::sync::{CloudSyncLiveState, SyncHistoryFilter, uses_causal_sync};
 use crate::features::view_widgets::{cloud_sync_history_row, dialog_action_button};
 use crate::widgets::small_button;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable, NyaTabItem, NyaTabs, NyaTabsVariant};
@@ -24,12 +24,22 @@ impl NyaTermApp {
         let provider_label = format_cloud_provider(&provider);
         let status_message = self.cloud_sync.status().to_string();
         let state = self.cloud_sync.activity_status();
-        let state_label = t!(match state {
-            "disabled" => "settings.syncState.disabled",
-            "conflict" => "settings.syncHistory.needsAttention",
-            "running" => "settings.syncState.running",
-            _ => "settings.syncState.idle",
-        });
+        let display = self
+            .cloud_sync
+            .display_state(self.cloud_sync_form_enabled());
+        let state_label = t!(display.label_key());
+        let causal = uses_causal_sync(self.cloud_sync.settings());
+        let needs_setup = matches!(
+            display,
+            CloudSyncLiveState::Disabled | CloudSyncLiveState::Incomplete
+        );
+        let retry = causal
+            && matches!(
+                display,
+                CloudSyncLiveState::Failed
+                    | CloudSyncLiveState::Unpublished
+                    | CloudSyncLiveState::Attention
+            );
         let formatter = SyncHistoryTimeFormatter::new();
         let last_success = self
             .cloud_sync
@@ -280,6 +290,45 @@ impl NyaTermApp {
                     )
                 },
             );
+        let preview = self.cloud_sync.v4_summary();
+        let review = (needs_setup || preview.is_some() || retry).then(|| {
+            let label = if needs_setup {
+                "settings.syncProviderConfig"
+            } else if preview.is_some() {
+                "settings.syncReview"
+            } else {
+                "settings.syncNow"
+            };
+            div()
+                .mx_2()
+                .mt_2()
+                .p_2()
+                .rounded_md()
+                .bg(rgb(palette.input))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .when_some(preview, |card, summary| {
+                    card.child(div().text_sm().child(t!(
+                        "settings.syncV3PreviewCounts",
+                        resources = summary.resources,
+                        conflicts = summary.conflicts.len()
+                    )))
+                    .when(summary.local_edits > 0, |card| {
+                        card.child(
+                            div()
+                                .text_xs()
+                                .child(t!("settings.syncLocalEdits", count = summary.local_edits)),
+                        )
+                    })
+                })
+                .child(
+                    NyaButton::new("sync-history-review", t!(label))
+                        .full_width()
+                        .disabled(display.running())
+                        .on_click(cx.listener(|this, _, _, cx| this.open_manual_sync(cx))),
+                )
+        });
         div()
             .size_full()
             .flex()
@@ -287,6 +336,7 @@ impl NyaTermApp {
             .overflow_hidden()
             .bg(self.shell_transparent_color(palette.surface))
             .child(header)
+            .children(review)
             .when_some(conflict, |this, conflict| {
                 let can_resolve = conflict.preview.local_content_hash.is_some();
                 let can_pull = can_resolve && conflict.selected_revision.is_some();
@@ -529,6 +579,14 @@ mod tests {
     }
 
     fn test_app(cx: &mut TestAppContext, root: &Path) -> Entity<NyaTermApp> {
+        app_with_settings(cx, root, CloudSyncSettings::default())
+    }
+
+    fn app_with_settings(
+        cx: &mut TestAppContext,
+        root: &Path,
+        settings: CloudSyncSettings,
+    ) -> Entity<NyaTermApp> {
         let store = ConnectionStore::open(root.join("config")).expect("test store");
         store
             .save_master_password(Some("synthetic-password"))
@@ -537,7 +595,7 @@ mod tests {
             .save_cloud_sync_settings(CloudSyncSettings {
                 enabled: true,
                 provider: "local_directory".to_string(),
-                ..CloudSyncSettings::default()
+                ..settings
             })
             .expect("test sync settings");
         drop(store);
@@ -572,6 +630,50 @@ mod tests {
         let bounds = cx.debug_bounds(id).expect("sync action should render");
         cx.simulate_click(bounds.center(), Modifiers::default());
         draw(cx);
+    }
+
+    #[test]
+    fn sync_sidebar_selected_sync_opens_one_review_and_records_only_confirmed_work() {
+        let dir = TestConfigDir::new("nyaterm-sync-sidebar-review");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let mut settings = CloudSyncSettings::default();
+        settings.selection.set(
+            nyaterm_core::sync_schema::selection::CloudSyncCategory::Notes,
+            false,
+        );
+        let app = app_with_settings(&mut cx, dir.path(), settings);
+        let host_app = app.clone();
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
+            let host = cx.new(|_| SidebarHost { app: host_app });
+            nya_root(host, window, cx)
+        });
+        click_action(cx, "sync-history-sync-now");
+        assert!(cx.debug_bounds("sync-history-push-now").is_none());
+        assert!(cx.debug_bounds("sync-history-pull-now").is_none());
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while app.read_with(cx, |app, _| app.cloud_sync.job_running()) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+            draw(cx);
+        }
+        let generation = app.read_with(cx, |app, _| {
+            assert_eq!(
+                app.shell.settings_active_tab(),
+                crate::models::SettingsTab::SyncBackup
+            );
+            assert!(app.cloud_sync.has_preview());
+            assert!(app.auto_cloud_sync_pull_blocked());
+            assert!(app.cloud_sync.history().is_empty());
+            app.cloud_sync.preview_generation()
+        });
+        click_action(cx, "sync-history-sync-now");
+        app.update(cx, |app, cx| {
+            assert_eq!(generation, app.cloud_sync.preview_generation());
+            app.apply_cloud_sync_v3_preview(cx);
+        });
+        assert_eq!(wait_for_history(cx, &app, "manual_sync"), "success");
+        assert!(!app.read_with(cx, |app, _| app.manual_sync_active()));
     }
 
     #[test]

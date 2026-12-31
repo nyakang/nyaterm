@@ -37,7 +37,7 @@ impl AutoSyncSkipReason {
 }
 
 pub(crate) enum AutoSyncResult {
-    V4(super::cloud_sync_v4::SyncReport),
+    V4(super::cloud_sync_v4::SyncReport, Box<CloudSyncState>),
     Disabled,
     Skipped(AutoSyncSkipReason),
     Debouncing(Duration),
@@ -47,6 +47,7 @@ pub(crate) enum AutoSyncResult {
         revision: Option<String>,
     },
     UpToDate(Box<CloudSyncState>),
+    LocalChanges(Box<CloudSyncState>),
     Synced(Box<CloudSyncResult>),
 }
 
@@ -129,6 +130,16 @@ fn run_auto_sync_inner(
         master_password: password,
         enabled: true,
     };
+    // Return the post-commit timestamps with the worker result. Each window
+    // consumes the same snapshot without a synchronous store call on the UI thread.
+    let completed = |report| {
+        let latest = store
+            .request_fn(StoreDomain::CloudSync, |store| {
+                store.load_cloud_sync_state()
+            })
+            .unwrap_or_else(|_| state.clone());
+        AutoSyncResult::V4(report, Box::new(latest))
+    };
     if super::uses_selected_sync(&settings) {
         if trigger == AutoSyncTrigger::Change && !remote_available {
             let caches = super::io_runtime::CloudSyncIoRuntime::shared().caches(
@@ -164,7 +175,7 @@ fn run_auto_sync_inner(
             preview,
             &controls.sync,
         )
-        .map(AutoSyncResult::V4);
+        .map(completed);
     }
     if protocol_version == 4 {
         let preview = if trigger == AutoSyncTrigger::Change {
@@ -215,6 +226,21 @@ fn run_auto_sync_inner(
                     database.load_cloud_sync_state()
                 })
                 .map_err(|error| CloudSyncError::LocalStore(error.category().to_string()))?;
+            let summary = preview.presentation();
+            if !summary.conflicts.is_empty() || !summary.deferred.is_empty() {
+                // An unchanged document can still have outstanding decisions.
+                return Ok(AutoSyncResult::V4(
+                    super::cloud_sync_v4::SyncReport {
+                        conflicts: summary.conflicts.len(),
+                        deferred: summary.deferred.clone(),
+                        kept: vec![],
+                        verified: true,
+                        published: false,
+                        publication_error: None,
+                    },
+                    Box::new(state),
+                ));
+            }
             return Ok(AutoSyncResult::UpToDate(Box::new(state)));
         }
         before_apply()?;
@@ -225,7 +251,7 @@ fn run_auto_sync_inner(
             preview,
             &controls.sync,
         )
-        .map(AutoSyncResult::V4);
+        .map(completed);
     }
     if trigger == AutoSyncTrigger::Change {
         let caches = super::io_runtime::CloudSyncIoRuntime::shared().caches(
@@ -295,6 +321,7 @@ fn run_auto_sync_inner(
         }),
         CloudRemoteCheckDecision::Conflict => unreachable!("conflict returned by remote check"),
         CloudRemoteCheckDecision::UpToDate | CloudRemoteCheckDecision::LocalChanged => {
+            let checked_decision = checked.decision;
             let checked = checked.state;
             let persisted = checked.clone();
             controls.sync.begin_commit()?;
@@ -303,7 +330,13 @@ fn run_auto_sync_inner(
                     database.save_cloud_sync_state(&persisted)
                 })
                 .map_err(|error| CloudSyncError::LocalStore(error.category().to_string()))?;
-            Ok(AutoSyncResult::UpToDate(Box::new(checked)))
+            Ok(
+                if checked_decision == CloudRemoteCheckDecision::LocalChanged {
+                    AutoSyncResult::LocalChanges(Box::new(checked))
+                } else {
+                    AutoSyncResult::UpToDate(Box::new(checked))
+                },
+            )
         }
     }
 }
@@ -371,7 +404,8 @@ fn now_ms() -> u64 {
 
 impl NyaTermApp {
     pub(crate) fn auto_cloud_sync_pull_blocked(&self) -> bool {
-        self.session.has_live_remote_sessions()
+        self.manual_sync_active()
+            || self.session.has_live_remote_sessions()
             || self.session.start_is_busy()
             || self.remote_desktop.blocks_configuration_replacement()
             || self.settings_draft_dirty()
@@ -386,29 +420,29 @@ impl NyaTermApp {
             return;
         }
         match result {
-            Ok(AutoSyncResult::V4(report)) => {
-                let message = report.status_message();
-                // The V4 worker persisted the check/sync timestamps just now;
-                // the in-memory copy predates that write.
-                let state = self
-                    .store_blocking_client()
-                    .request_fn(StoreDomain::CloudSync, |store| {
-                        store.load_cloud_sync_state()
-                    })
-                    .unwrap_or_else(|_| self.cloud_sync.state().clone());
-                self.cloud_sync.complete_job(state, message.clone());
-                self.shell.set_status(message);
+            Ok(AutoSyncResult::V4(report, state)) => {
+                self.cloud_sync
+                    .finish_report(state.as_ref().clone(), report);
+                self.shell.set_status(self.cloud_sync.status().to_owned());
                 self.refresh_store_from_runtime_and_sync_theme(cx);
             }
-            Ok(AutoSyncResult::RemoteAvailable { .. }) => {
+            Ok(AutoSyncResult::RemoteAvailable {
+                retry_when_safe, ..
+            }) => {
+                let message =
+                    if !retry_when_safe && super::uses_causal_sync(self.cloud_sync.settings()) {
+                        t!("settings.syncPreviewHint")
+                    } else {
+                        t!("settings.syncRemoteAvailable")
+                    };
                 self.cloud_sync
-                    .set_status(t!("settings.syncRemoteAvailable"));
+                    .finish_check(self.cloud_sync.state().clone(), message.to_string());
+            }
+            Ok(AutoSyncResult::LocalChanges(state)) => {
+                self.cloud_sync.finish_unpublished(state.as_ref().clone());
             }
             Ok(AutoSyncResult::UpToDate(state)) => {
-                self.cloud_sync.complete_job(
-                    state.as_ref().clone(),
-                    t!("settings.syncUpToDate").to_string(),
-                );
+                self.cloud_sync.finish_current(state.as_ref().clone());
             }
             Ok(AutoSyncResult::Synced(sync)) => {
                 let message = match sync.outcome {
@@ -430,7 +464,7 @@ impl NyaTermApp {
                 // failure the user has to act on.
                 let message = t!("settings.syncLocalChangeRetry").to_string();
                 self.cloud_sync
-                    .complete_job(self.cloud_sync.state().clone(), message.clone());
+                    .finish_check(self.cloud_sync.state().clone(), message.clone());
                 self.shell.set_status(message);
             }
             Err(error) => {
@@ -508,6 +542,11 @@ mod tests {
             }));
             assert_eq!(app.cloud_sync.state().last_checked_at_ms, Some(123));
             assert!(app.cloud_sync.state().last_synced_at_ms.is_none());
+            app.apply_auto_cloud_sync_result(&Ok(AutoSyncResult::LocalChanges(Box::default())), cx);
+            assert_eq!(
+                app.cloud_sync.live_state(),
+                crate::features::sync::CloudSyncLiveState::Unpublished
+            );
         });
     }
 

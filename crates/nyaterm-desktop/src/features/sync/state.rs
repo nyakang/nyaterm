@@ -18,12 +18,137 @@ use crate::models::{
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(in crate::features) enum CloudSyncLiveState {
+pub(crate) enum CloudSyncLiveState {
     #[default]
     Idle,
     Running,
     Success,
     Failed,
+    Disabled,
+    Incomplete,
+    Checking,
+    Applying,
+    Preview,
+    Conflict,
+    Current,
+    Attention,
+    Unpublished,
+}
+
+impl CloudSyncLiveState {
+    pub(crate) fn running(self) -> bool {
+        matches!(self, Self::Running | Self::Checking | Self::Applying)
+    }
+
+    pub(crate) fn label_key(self) -> &'static str {
+        match self {
+            Self::Disabled => "settings.syncState.disabled",
+            Self::Incomplete => "settings.syncIncomplete",
+            Self::Idle => "settings.syncState.idle",
+            Self::Running => "settings.syncState.running",
+            Self::Checking => "settings.syncChecking",
+            Self::Applying => "settings.syncApplying",
+            Self::Preview => "settings.syncAwaiting",
+            Self::Conflict => "settings.syncState.conflict",
+            Self::Success => "settings.syncState.success",
+            Self::Current => "settings.syncUpToDate",
+            Self::Attention => "settings.syncHistory.needsAttention",
+            Self::Unpublished => "settings.syncUnpublished",
+            Self::Failed => "settings.syncState.failed",
+        }
+    }
+}
+
+pub(in crate::features) fn cloud_sync_validation_key(
+    settings: &CloudSyncSettings,
+) -> Option<&'static str> {
+    match settings.provider.as_str() {
+        "webdav" if settings.webdav.endpoint.trim().is_empty() => {
+            Some("settings.webdavEndpointRequired")
+        }
+        "s3" if settings.s3.endpoint.trim().is_empty() => Some("settings.s3EndpointRequired"),
+        "s3" if settings.s3.bucket.trim().is_empty() => Some("settings.s3BucketRequired"),
+        "s3" if settings
+            .s3
+            .access_key_id
+            .as_deref()
+            .unwrap_or_default()
+            .trim()
+            .is_empty()
+            != settings
+                .s3
+                .secret_access_key
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .is_empty() =>
+        {
+            Some("settings.s3CredentialsIncomplete")
+        }
+        "gitee_snippet" if settings.gitee_snippet.api_endpoint.trim().is_empty() => {
+            Some("settings.giteeSnippetEndpointRequired")
+        }
+        "gitee_snippet" if settings.gitee_snippet.gist_id.trim().is_empty() => {
+            Some("settings.giteeSnippetIdRequired")
+        }
+        "gitee_snippet"
+            if settings
+                .gitee_snippet
+                .access_token
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .is_empty() =>
+        {
+            Some("settings.giteeSnippetTokenRequired")
+        }
+        "google_drive" => cloud_sync_drive_validation_key(
+            settings.google_drive.refresh_token.as_deref(),
+            settings.google_drive.client_id.as_deref(),
+            settings.google_drive.client_secret.as_deref(),
+        ),
+        "onedrive" => cloud_sync_drive_validation_key(
+            settings.onedrive.refresh_token.as_deref(),
+            settings.onedrive.client_id.as_deref(),
+            settings.onedrive.client_secret.as_deref(),
+        ),
+        "aliyun_drive" => cloud_sync_drive_validation_key(
+            settings.aliyun_drive.refresh_token.as_deref(),
+            settings.aliyun_drive.client_id.as_deref(),
+            settings.aliyun_drive.client_secret.as_deref(),
+        ),
+        "github_gist" if settings.github_gist.gist_id.trim().is_empty() => {
+            Some("settings.githubGistRequired")
+        }
+        "github_gist"
+            if settings
+                .github_gist
+                .access_token
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .is_empty() =>
+        {
+            Some("settings.githubGistTokenRequired")
+        }
+        _ => None,
+    }
+}
+
+fn cloud_sync_drive_validation_key(
+    refresh_token: Option<&str>,
+    client_id: Option<&str>,
+    client_secret: Option<&str>,
+) -> Option<&'static str> {
+    if refresh_token.unwrap_or_default().trim().is_empty() {
+        Some("settings.driveRefreshTokenRequired")
+    } else if client_id.unwrap_or_default().trim().is_empty() {
+        Some("settings.driveClientIdRequired")
+    } else if client_secret.unwrap_or_default().trim().is_empty() {
+        Some("settings.driveClientSecretRequired")
+    } else {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -64,6 +189,7 @@ pub(in crate::features) struct CloudSyncFeatureState {
     live_state: CloudSyncLiveState,
     focused_field: CloudSyncInputField,
     github: GithubGistAuthFeatureState,
+    preview_generation: u64,
     v4_preview: Option<super::coordinator::Preview>,
     compatibility_repair_candidates:
         Option<Vec<nyaterm_core::cloud_sync::CompatibilityPointerCandidate>>,
@@ -126,6 +252,7 @@ impl CloudSyncFeatureState {
             status: String::new(),
             live_state: CloudSyncLiveState::Idle,
             focused_field: CloudSyncInputField::RemoteRoot,
+            preview_generation: 0,
             v4_preview: None,
             compatibility_repair_candidates: None,
             github: GithubGistAuthFeatureState {
@@ -143,6 +270,7 @@ impl CloudSyncFeatureState {
         if self.github.auth.pending && field == CloudSyncInputField::GithubGistId {
             return false;
         }
+        self.invalidate_configuration();
         self.focused_field = field;
         *self.input_value_mut() = text;
         self.status = t!("settings.syncSettingsEdited").to_string();
@@ -209,8 +337,16 @@ impl CloudSyncFeatureState {
     pub(in crate::features) fn activity_status(&self) -> &'static str {
         if self.job_running() {
             "running"
-        } else if self.conflict.is_some() {
+        } else if self.conflict.is_some()
+            || self.has_preview()
+            || matches!(
+                self.live_state,
+                CloudSyncLiveState::Attention | CloudSyncLiveState::Unpublished
+            )
+        {
             "conflict"
+        } else if self.live_state == CloudSyncLiveState::Failed {
+            "failed"
         } else if !self.settings.enabled {
             "disabled"
         } else {
@@ -248,9 +384,103 @@ impl CloudSyncFeatureState {
     }
 
     pub(in crate::features) fn job_running(&self) -> bool {
-        self.live_state == CloudSyncLiveState::Running
+        self.live_state.running()
     }
 
+    pub(in crate::features) fn display_state(&self, has_password: bool) -> CloudSyncLiveState {
+        if self.job_running() {
+            self.live_state
+        } else if !self.settings.enabled {
+            CloudSyncLiveState::Disabled
+        } else if self.conflict.is_some() {
+            CloudSyncLiveState::Conflict
+        } else if !has_password
+            || self.settings.selection.is_empty()
+            || cloud_sync_validation_key(&self.settings).is_some()
+        {
+            CloudSyncLiveState::Incomplete
+        } else if let Some(preview) = &self.v4_preview {
+            if !preview.summary().conflicts.is_empty() {
+                CloudSyncLiveState::Conflict
+            } else {
+                CloudSyncLiveState::Preview
+            }
+        } else {
+            self.live_state
+        }
+    }
+
+    pub(in crate::features) fn has_preview(&self) -> bool {
+        self.v4_preview.is_some()
+    }
+
+    pub(in crate::features) fn preview_generation(&self) -> u64 {
+        self.preview_generation
+    }
+
+    pub(in crate::features) fn invalidate_preview(&mut self) {
+        self.preview_generation = self.preview_generation.wrapping_add(1);
+        if self.v4_preview.take().is_some() && !self.job_running() {
+            self.status.clear();
+            self.live_state = CloudSyncLiveState::Idle;
+        }
+    }
+
+    // Reviews, conflict decisions and live completion messages describe one
+    // destination and selection. History and stored timestamps remain intact.
+    fn invalidate_configuration(&mut self) {
+        self.invalidate_preview();
+        self.conflict = None;
+        self.pending_resolution = None;
+        self.compatibility_repair_candidates = None;
+        if !self.job_running() {
+            self.live_state = CloudSyncLiveState::Idle;
+            self.status.clear();
+        }
+    }
+
+    pub(super) fn start_manual(&mut self, apply: bool) -> u64 {
+        self.invalidate_preview();
+        self.live_state = if apply {
+            CloudSyncLiveState::Applying
+        } else {
+            CloudSyncLiveState::Checking
+        };
+        self.status = t!(self.live_state.label_key()).to_string();
+        self.preview_generation
+    }
+
+    pub(super) fn finish_check(&mut self, state: CloudSyncState, message: String) {
+        self.state = state;
+        self.live_state = CloudSyncLiveState::Idle;
+        self.status = message;
+    }
+
+    pub(super) fn finish_report(
+        &mut self,
+        state: CloudSyncState,
+        report: &super::cloud_sync_v4::SyncReport,
+    ) {
+        self.complete_job(state, report.status_message());
+        if !report.verified {
+            self.live_state = CloudSyncLiveState::Unpublished;
+        } else if report.conflicts > 0 || !report.deferred.is_empty() {
+            self.live_state = CloudSyncLiveState::Attention;
+        }
+    }
+
+    pub(super) fn finish_unpublished(&mut self, state: CloudSyncState) {
+        self.state = state;
+        self.live_state = CloudSyncLiveState::Unpublished;
+        self.status = t!("settings.syncUnpublished").to_string();
+    }
+
+    pub(super) fn finish_current(&mut self, state: CloudSyncState) {
+        self.complete_job(state, t!("settings.syncUpToDate").to_string());
+        self.live_state = CloudSyncLiveState::Current;
+    }
+
+    #[cfg(test)]
     pub(in crate::features) fn live_state(&self) -> CloudSyncLiveState {
         self.live_state
     }
@@ -303,10 +533,8 @@ impl CloudSyncFeatureState {
         secret_draft: CloudSyncSecretDraft,
     ) {
         self.compatibility_repair_candidates = None;
-        if self.settings.provider != settings.provider {
-            self.v4_preview = None;
-            self.conflict = None;
-            self.pending_resolution = None;
+        if self.settings != settings || self.secret_draft != secret_draft {
+            self.invalidate_configuration();
         }
         self.settings = settings;
         self.secret_draft = secret_draft;
@@ -377,7 +605,7 @@ impl CloudSyncFeatureState {
         self.status = status.into();
     }
 
-    pub(in crate::features) fn v4_summary(&self) -> Option<super::cloud_sync_v4::PreviewSummary> {
+    pub(in crate::features) fn v4_summary(&self) -> Option<&super::cloud_sync_v4::PreviewSummary> {
         self.v4_preview
             .as_ref()
             .map(super::coordinator::Preview::summary)
@@ -392,16 +620,14 @@ impl CloudSyncFeatureState {
 
     pub(in crate::features) fn select_provider(&mut self, provider: &str) {
         if self.settings.provider != provider {
-            self.v4_preview = None;
-            self.conflict = None;
-            self.pending_resolution = None;
-            self.compatibility_repair_candidates = None;
+            self.invalidate_configuration();
         }
         self.settings.provider = provider.to_string();
         self.status = t!("settings.syncProviderSetTo", provider = provider).to_string();
     }
 
     pub(in crate::features) fn toggle_enabled(&mut self) {
+        self.invalidate_configuration();
         self.settings.enabled = !self.settings.enabled;
         self.status = if self.settings.enabled {
             t!("settings.syncEnabledSaveToPersist").to_string()
@@ -416,11 +642,12 @@ impl CloudSyncFeatureState {
     ) {
         let enabled = self.settings.selection.enabled(category);
         self.settings.selection.set(category, !enabled);
-        self.v4_preview = None;
+        self.invalidate_configuration();
         self.status = t!("settings.syncSelectionEdited").to_string();
     }
 
     pub(in crate::features) fn toggle_s3_virtual_host_style(&mut self) {
+        self.invalidate_configuration();
         self.settings.s3.virtual_host_style = !self.settings.s3.virtual_host_style;
         self.status = if self.settings.s3.virtual_host_style {
             t!("settings.s3VirtualHostStyleEnabled").to_string()
@@ -432,6 +659,14 @@ impl CloudSyncFeatureState {
     pub(in crate::features) fn toggle_auto_check(&mut self) {
         self.settings.auto_check_on_startup = !self.settings.auto_check_on_startup;
         self.status = t!("settings.syncAutoCheckEdited").to_string();
+    }
+
+    pub(in crate::features) fn toggle_auto_sync(&mut self) {
+        let enabled =
+            !(self.settings.auto_push_on_change && self.settings.auto_pull_remote_changes);
+        self.settings.auto_push_on_change = enabled;
+        self.settings.auto_pull_remote_changes = enabled;
+        self.status = t!("settings.syncSettingsEdited").to_string();
     }
 
     pub(in crate::features) fn toggle_auto_push(&mut self) {
@@ -640,6 +875,7 @@ impl CloudSyncFeatureState {
     ) {
         self.github.cancel = None;
         self.secret_draft.github_token = access_token;
+        self.invalidate_configuration();
         self.settings.github_gist.gist_id = gist_id;
         self.github.auth = GithubGistAuthState {
             pending: false,
@@ -870,6 +1106,27 @@ mod tests {
     use super::{CloudSyncFeatureState, CloudSyncLiveState, SyncHistoryFilter};
 
     #[test]
+    fn mixed_automatic_settings_are_preserved_until_the_switch_is_changed() {
+        for push in [true, false] {
+            let saved = CloudSyncSettings {
+                auto_push_on_change: push,
+                auto_pull_remote_changes: !push,
+                ..Default::default()
+            };
+            let mut state = CloudSyncFeatureState::new(saved.clone(), Default::default(), vec![]);
+            assert!(state.pending_settings() == saved);
+            state.toggle_auto_sync();
+            assert!(
+                state.settings().auto_push_on_change && state.settings().auto_pull_remote_changes
+            );
+            state.toggle_auto_sync();
+            assert!(
+                !state.settings().auto_push_on_change && !state.settings().auto_pull_remote_changes
+            );
+        }
+    }
+
+    #[test]
     fn historical_success_and_cancelled_prompts_do_not_claim_current_sync_health() {
         let mut cloud_sync = CloudSyncFeatureState::new(
             CloudSyncSettings {
@@ -1052,6 +1309,17 @@ mod tests {
         assert!(cloud_sync.conflict().is_none());
         assert_eq!(cloud_sync.state().device_id, "device-2");
         assert_eq!(cloud_sync.status(), "push complete");
+    }
+
+    #[test]
+    fn changing_target_or_selection_resets_the_live_result() {
+        let mut state = CloudSyncFeatureState::new(Default::default(), Default::default(), vec![]);
+        state.finish_current(Default::default());
+        state.apply_input(CloudSyncInputField::RemoteRoot, "elsewhere".into());
+        assert_eq!(state.live_state(), CloudSyncLiveState::Idle);
+        state.complete_job(Default::default(), "ok".into());
+        state.toggle_category(nyaterm_core::sync_schema::selection::CloudSyncCategory::Notes);
+        assert_eq!(state.live_state(), CloudSyncLiveState::Idle);
     }
 
     #[test]

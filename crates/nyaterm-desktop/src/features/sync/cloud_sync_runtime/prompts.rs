@@ -29,6 +29,10 @@ impl NyaTermApp {
         message
     }
 
+    pub(crate) fn manual_sync_active(&self) -> bool {
+        self.cloud_sync.job_running() || self.cloud_sync.has_preview()
+    }
+
     pub(crate) fn cloud_sync_job_running(&self) -> bool {
         self.cloud_sync.job_running()
     }
@@ -50,6 +54,10 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if self.block_cloud_sync_for_settings_draft(cx) {
+            return;
+        }
+        if super::super::uses_causal_sync(self.cloud_sync.settings()) {
+            self.open_manual_sync(cx);
             return;
         }
         if let Some(message) =

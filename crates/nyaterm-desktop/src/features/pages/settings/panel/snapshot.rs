@@ -20,7 +20,6 @@ use gpui::Entity;
 use gpui::SharedString;
 use nyaterm_core::AiSettings;
 use nyaterm_core::AppSettingsSummary;
-use nyaterm_core::CloudSyncHistoryEntry;
 use nyaterm_core::CloudSyncSettings;
 use nyaterm_core::CloudSyncState;
 use nyaterm_core::KeywordHighlightConfig;
@@ -325,10 +324,10 @@ impl AiSettingsPresentation {
 
 #[derive(Clone, PartialEq)]
 pub(in crate::features) struct CloudSyncPresentation {
+    pub(in crate::features) preview_generation: u64,
     pub(in crate::features) v4_preview: Option<crate::features::sync::V4PreviewSummary>,
     pub(in crate::features) settings: Arc<CloudSyncSettings>,
     pub(in crate::features) state: CloudSyncState,
-    pub(in crate::features) history: Vec<CloudSyncHistoryEntry>,
     pub(in crate::features) pending_settings: CloudSyncSettings,
     pub(in crate::features) secret_draft: CloudSyncSecretDraft,
     pub(in crate::features) status: String,
@@ -343,10 +342,10 @@ pub(in crate::features) struct CloudSyncPresentation {
 impl Default for CloudSyncPresentation {
     fn default() -> Self {
         Self {
+            preview_generation: 0,
             v4_preview: None,
             settings: Arc::new(CloudSyncSettings::default()),
             state: CloudSyncState::default(),
-            history: Vec::new(),
             pending_settings: CloudSyncSettings::default(),
             secret_draft: CloudSyncSecretDraft::default(),
             status: String::new(),
@@ -366,10 +365,6 @@ impl CloudSyncPresentation {
 
     pub(in crate::features) fn state(&self) -> &CloudSyncState {
         &self.state
-    }
-
-    pub(in crate::features) fn history(&self) -> &[CloudSyncHistoryEntry] {
-        &self.history
     }
 
     pub(in crate::features) fn pending_settings(&self) -> CloudSyncSettings {

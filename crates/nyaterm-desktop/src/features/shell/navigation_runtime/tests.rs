@@ -505,3 +505,27 @@ fn hiding_ai_via_hotkey_dismisses_open_ai_popovers_before_restoring_terminal_foc
         assert!(app_ref.terminal.input_focus().is_focused(window));
     });
 }
+
+#[test]
+fn manual_sync_reveals_the_existing_settings_owner_without_overwriting_its_draft() {
+    with_two_workspaces(|owner, other, cx| {
+        owner.update(cx, |app, cx| {
+            app.open_settings_page(Some(SettingsTab::Security), cx);
+            app.set_terminal_scrollback_lines(
+                app.settings.summary().terminal_scrollback_lines + 1,
+                cx,
+            );
+        });
+        other.update(cx, |app, cx| app.open_manual_sync(cx));
+        cx.run_until_parked();
+        cx.read(|cx| {
+            assert_eq!(
+                owner.read(cx).shell.settings_active_tab(),
+                SettingsTab::SyncBackup
+            );
+            assert!(owner.read(cx).settings_draft_dirty());
+            assert!(!other.read(cx).settings.has_settings_draft());
+            assert!(!other.read(cx).manual_sync_active());
+        });
+    });
+}

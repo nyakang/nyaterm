@@ -251,6 +251,19 @@ impl SettingsPanel {
         )
     }
 
+    pub(in crate::features) fn reveal_sync_section(
+        &mut self,
+        key: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        self.clear_global_search(cx);
+        self.jump_to_setting(
+            SettingsItemId::new(SettingsTab::SyncBackup, key),
+            t!(key).to_string(),
+            cx,
+        );
+    }
+
     pub(in crate::features) fn reveal_action_layout(
         &mut self,
         surface: nyaterm_core::models::settings::action_layout::ActionSurface,
@@ -258,8 +271,15 @@ impl SettingsPanel {
     ) {
         self.clear_global_search(cx);
         self.action_layout_expanded = Some(surface);
+        self.jump_to_setting(
+            SettingsItemId::new(SettingsTab::Interaction, surface.settings_key()),
+            t!(surface.settings_key()).to_string(),
+            cx,
+        );
+    }
+
+    fn jump_to_setting(&mut self, id: SettingsItemId, label: String, cx: &mut Context<Self>) {
         self.search.generation += 1;
-        let id = SettingsItemId::new(SettingsTab::Interaction, surface.settings_key());
         self.search
             .focus
             .entry(id)
@@ -269,7 +289,7 @@ impl SettingsPanel {
             candidates: vec![id],
             measured: Default::default(),
             scheduled: false,
-            label: t!(surface.settings_key()).to_string(),
+            label,
         });
         cx.notify();
     }

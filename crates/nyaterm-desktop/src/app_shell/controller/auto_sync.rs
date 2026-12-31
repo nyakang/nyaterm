@@ -62,7 +62,18 @@ impl DesktopController {
     }
 
     pub(super) fn tick_auto_sync(&mut self, cx: &mut Context<Self>) {
-        if self.process_quitting || self.auto_sync.running() {
+        // Leave the scheduler's pending generations intact while a manual
+        // operation or review owns the next decision.
+        if self.process_quitting
+            || self.auto_sync.running()
+            || self.windows.values().any(|entry| {
+                entry
+                    .shell
+                    .upgrade()
+                    .and_then(|shell| shell.read(cx).app.clone())
+                    .is_some_and(|app| app.read(cx).manual_sync_active())
+            })
+        {
             return;
         }
         let Some(runtime_store) = self.startup.shared_store_runtime() else {

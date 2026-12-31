@@ -273,7 +273,11 @@ impl NyaTermApp {
         }
         let form_enabled = self.cloud_sync_form_enabled();
         let settings = self.cloud_sync.settings();
-        let debounce_enabled = form_enabled && settings.enabled && settings.auto_push_on_change;
+        let debounce_enabled = form_enabled
+            && settings.enabled
+            && settings.auto_push_on_change
+            && (!crate::features::sync::uses_causal_sync(settings)
+                || settings.auto_pull_remote_changes);
         self.ensure_number_input(
             "cloud-sync.number.debounce",
             &settings.sync_debounce_seconds.to_string(),
@@ -1958,7 +1962,7 @@ mod tests {
                 "expected a success, got: {}",
                 app.cloud_sync.status()
             );
-            assert_eq!(app.cloud_sync.live_state(), CloudSyncLiveState::Success);
+            assert_eq!(app.cloud_sync.live_state(), CloudSyncLiveState::Idle);
         });
         server.join().expect("mock WebDAV server finishes");
     }
