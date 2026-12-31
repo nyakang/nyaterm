@@ -161,6 +161,15 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn sync_component_theme(&self, cx: &mut App) {
+        if let Some(about) = self.settings.about() {
+            about.update(cx, |dialog, cx| {
+                dialog.sync_appearance(
+                    self.theme_palette(),
+                    &self.settings.summary().app_icon_color,
+                    cx,
+                )
+            });
+        }
         self.sync_import_wizard_appearance(cx);
         self.sync_export_wizard_appearance(cx);
         self.sync_networktool_appearance(cx);
