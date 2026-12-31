@@ -7,6 +7,13 @@ pub enum NetworkTab {
 }
 
 impl NetworkTab {
+    pub fn section_key(self, id: &str) -> String {
+        match self {
+            Self::Tunnels => format!("tunnel:{id}"),
+            Self::Proxies => format!("proxy:{id}"),
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Tunnels => "Tunnels",

@@ -61,7 +61,7 @@ pub(super) fn remove_network_group_references(
     tab: NetworkTab,
     group_id: &str,
 ) {
-    expanded_sections.remove(&network_section_key(tab, group_id));
+    expanded_sections.remove(&tab.section_key(group_id));
     if group_editor
         .as_ref()
         .is_some_and(|editor| editor.tab == tab && editor.id.as_deref() == Some(group_id))
@@ -259,11 +259,4 @@ pub(super) fn set_network_proxy_editor_error(
     };
     editor.error = Some(error);
     true
-}
-
-fn network_section_key(tab: NetworkTab, section_id: &str) -> String {
-    match tab {
-        NetworkTab::Tunnels => format!("tunnel:{section_id}"),
-        NetworkTab::Proxies => format!("proxy:{section_id}"),
-    }
 }
