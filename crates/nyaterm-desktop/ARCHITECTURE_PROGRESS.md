@@ -1,0 +1,49 @@
+# Desktop architecture progress
+
+Run `python3 scripts/ci/architecture_metrics.py` from the repository root.
+The JSON includes every desktop source group and the declared Cargo graph.
+Run `python3 -m unittest scripts.tests.test_architecture_metrics scripts.tests.test_check_architecture`
+and `python3 scripts/ci/check_architecture.py` for regression checks.
+
+## Baseline and checkpoints
+
+| Revision or batch | Production / test lines | Rust files | App references / impl files / blocks / methods | Text / select branches | Workspace observers | Event panels | Direct deps / workspace direct / reachable |
+| --- | --- | ---: | --- | --- | ---: | ---: | --- |
+| 243f47886b | 362064 / 197791 | 1354 | 579 / 485 / 504 / 3830 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
+
+Physical line estimates cover src and tests, including comments and blanks.
+Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
+App references and observer counts are production files matching a name or
+the CI observer pattern. Methods are direct functions in inherent impls.
+Registry counts include outer if branches and literal match arms in the two
+change handlers. These are trends and may miss macro expansions, aliases,
+multiline conditions or unusual formatting. Event panels are desktop Panel
+types implementing Render and EventEmitter. Review actual ownership separately.
+Cargo metadata includes optional, build and platform dependencies, deduplicated
+by package name. Dev edges are listed separately and excluded from reachability.
+
+## Findings and sequence
+
+The baseline has 48 workspace crates and 133 direct workspace edges outside
+dev dependencies. Desktop reaches 45 other crates, including et, mosh and
+plugin-api indirectly. Existing transport, runtime and presentation boundaries
+cover most candidates. A new crate needs its own workload and tests and a
+measurable dependency benefit.
+
+Zed's workspace crate depends on project, ui and gpui. In
+`crates/workspace/src/workspace.rs`, workspace subscribes to typed pane events
+when creating each pane and removes weak registrations on release. Use this
+pattern for local forms in NyaTerm, retaining session checks, store writes
+and job lifetimes in desktop. Keep the stricter GPUI-free domain boundary here.
+
+| Phase | Baseline findings and work queue |
+| --- | --- |
+| P0 | Metrics and graph implemented. Track warm builds separately from cold builds and lock waits. |
+| P1 | Extract group scheduling into transport. Localize group, tunnel and proxy drafts, controls and async save replies. Audit three possible networktools observers and window suspension. |
+| P2 | Commands (242 app methods), variables and category prompts, history/search, automation editors, execution planning and shortcuts. Keep authorization at dispatch. |
+| P3 | Session (296 methods), connections (163), terminal (546). Separate prompts, dynamic fields, directory and tab policies from session and window lifetimes. |
+| P4 | Transfers (17399 production lines, three observer files), file manager and pages. Localize operation forms, properties and external edit, isolate queue policy from frozen targets and I/O. |
+| P5 | Settings (345 methods), AI (211), sync, translation, recording, security, plugins and Android. Extract projections and scope refresh to visible panels. |
+| P6 | Pages (42683 lines), shell (411 methods), layout and app_shell. Recheck global routing, lifecycle, dependencies and superseded adapters after each migration. |
+
+No changes to persistence, credentials, configuration or execution policy in P0.
