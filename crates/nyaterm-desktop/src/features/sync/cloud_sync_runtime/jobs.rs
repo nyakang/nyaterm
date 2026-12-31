@@ -20,8 +20,8 @@ use nyaterm_core::cloud_sync::{
 use nyaterm_store::StoreDomain;
 
 use super::super::{
-    cleanup_provider_snapshots, pull_provider_snapshot, push_provider_snapshot,
-    recover_provider_snapshot, test_provider_connection,
+    cleanup_provider_snapshots, cloud_sync_provider, pull_provider_snapshot,
+    push_provider_snapshot, recover_provider_snapshot, test_provider_connection,
 };
 
 impl NyaTermApp {
@@ -1016,6 +1016,7 @@ impl NyaTermApp {
         let settings = self.cloud_sync.settings().clone();
         let runtime = self.runtime.clone();
         let local_store = self.store_blocking_client();
+        self.cloud_sync.clear_compatibility_repair_candidates();
         self.cloud_sync
             .set_status(t!("settings.syncRepairScanning"));
         let control = CloudSyncOperationControl::default();
@@ -1035,15 +1036,15 @@ impl NyaTermApp {
                 let state = load_current_cloud_sync_state(&local_store)?;
                 let options = load_cloud_sync_options(&local_store, &runtime, &settings, &state)?;
                 let operation_store = worker_control.local_store(&local_store);
-                super::super::cloud_sync_provider::with_remote(
+                cloud_sync_provider::with_remote(
                     &local_store,
                     &settings,
                     &options,
-                    "check",
+                    cloud_sync_provider::POINTER_SCAN,
                     |remote, _| {
-                        nyaterm_core::cloud_sync::scan_compatibility_pointer_candidates(
+                        cloud_sync::scan_compatibility_pointer_candidates(
                             &operation_store,
-                            remote,
+                            &worker_control.remote(remote),
                             &options.remote_root,
                             options.master_password.expose_secret(),
                         )
@@ -1069,11 +1070,15 @@ impl NyaTermApp {
                 match result {
                     Ok((candidates, state)) => {
                         let count = candidates.len();
-                        this.cloud_sync
-                            .set_compatibility_repair_candidates(candidates);
+                        if count > 0 {
+                            this.cloud_sync
+                                .set_compatibility_repair_candidates(candidates);
+                        }
                         this.cloud_sync.finish_check(
                             state,
-                            if count == 1 {
+                            if count == 0 {
+                                t!("settings.syncRepairNoCandidates").to_string()
+                            } else if count == 1 {
                                 t!("settings.syncRepairOneCandidate").to_string()
                             } else {
                                 t!("settings.syncRepairMultipleCandidates", count = count)
@@ -1125,13 +1130,14 @@ impl NyaTermApp {
                 let state = load_current_cloud_sync_state(&local_store)?;
                 let options = load_cloud_sync_options(&local_store, &runtime, &settings, &state)?;
                 let operation_store = worker_control.local_store(&local_store);
-                super::super::cloud_sync_provider::with_remote(
+                cloud_sync_provider::with_remote(
                     &local_store,
                     &settings,
                     &options,
-                    "resolve",
+                    cloud_sync_provider::POINTER_REPAIR,
                     |remote, _| {
-                        nyaterm_core::cloud_sync::repair_compatibility_pointer(
+                        worker_control.begin_commit()?;
+                        cloud_sync::repair_compatibility_pointer(
                             &operation_store,
                             remote,
                             &options.remote_root,

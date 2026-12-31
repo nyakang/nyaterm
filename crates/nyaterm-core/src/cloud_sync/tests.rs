@@ -2604,8 +2604,16 @@ fn a_truncated_compatibility_pointer_does_not_block_push_when_a_device_head_exis
         })
         .expect("seed source");
     let remote = MemoryRemote::default();
-    push_snapshot_with_remote(&source_options, &remote, &CloudSyncState::default(), true)
-        .expect("first push");
+    let first =
+        push_snapshot_with_remote(&source_options, &remote, &CloudSyncState::default(), false)
+            .expect("first push");
+    ConnectionStore::open(&source_dir)
+        .unwrap()
+        .replace_sessions(&SessionsConfig {
+            connections: vec![local_connection("conn-1", "After edit", "bash")],
+            ..Default::default()
+        })
+        .unwrap();
     let latest_path = remote_path(&source_options.remote_root, super::SYNC_LATEST_FILE);
     remote
         .files
@@ -2622,9 +2630,9 @@ fn a_truncated_compatibility_pointer_does_not_block_push_when_a_device_head_exis
     );
     super::probe_remote_sync(&store, &remote, &source_options.remote_root)
         .expect("a device head makes the shared pointer advisory");
-    let pushed =
-        push_snapshot_with_remote(&source_options, &remote, &CloudSyncState::default(), true)
-            .expect("a truncated pointer must not block a push");
+    let pushed = push_snapshot_with_remote(&source_options, &remote, &first.state, false)
+        .expect("a truncated pointer must not block a push");
+    assert_eq!(pushed.outcome, CloudSyncOutcome::Uploaded);
     assert_eq!(
         super::load_sync_pointer_from_remote(&store, &remote, &source_options.remote_root)
             .expect("repair read"),

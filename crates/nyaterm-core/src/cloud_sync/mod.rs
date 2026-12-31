@@ -808,12 +808,7 @@ pub fn publish_merged_sync_snapshot(
         Some(heads.next_clock(state.last_synced_clock.as_ref(), &options.device_id)?);
     let uploaded =
         protocol::upload_sync_snapshot(store, remote, options, &snapshot, heads.selected.as_ref())?;
-    protocol::ensure_remote_head_unchanged(
-        store,
-        remote,
-        &options.remote_root,
-        heads.compatibility.as_ref(),
-    )?;
+    heads.ensure_unchanged(store, remote, &options.remote_root)?;
     control.begin_commit()?;
     let pointer = protocol::pointer_from_snapshot(&snapshot);
     heads::publish(remote, &options.remote_root, &pointer)?;
@@ -1122,12 +1117,7 @@ fn push_snapshot_prepared(
     next_state.last_validated_remote_revision = Some(pointer.revision_id.clone());
     next_state.last_full_validation_at_ms = Some(current_time_ms());
     if !force {
-        protocol::ensure_remote_head_unchanged(
-            local_store,
-            remote,
-            &options.remote_root,
-            heads.compatibility.as_ref(),
-        )?;
+        heads.ensure_unchanged(local_store, remote, &options.remote_root)?;
     }
     control.begin_commit()?;
     heads::publish(remote, &options.remote_root, &pointer)?;

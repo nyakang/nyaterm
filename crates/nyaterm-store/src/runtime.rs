@@ -1685,6 +1685,70 @@ mod tests {
     }
 
     #[test]
+    fn reviewed_merge_replaces_a_truncated_redb_pointer_after_a_local_edit() {
+        use nyaterm_core::cloud_sync::{
+            CloudLocalStore, CloudSyncOutcome, CloudSyncState, LocalCloudSyncOptions,
+        };
+
+        let dir = temp_dir("cloud-redb-repair");
+        let runtime = StoreRuntime::spawn(StoreConfig {
+            config_dir: dir.path().to_path_buf(),
+            portable_key_path: None,
+        })
+        .unwrap();
+        let client = runtime.blocking_client();
+        let options = LocalCloudSyncOptions {
+            device_name: None,
+            config_dir: dir.path().to_path_buf(),
+            portable_key_path: None,
+            remote_dir: dir.join("remote"),
+            remote_root: "test".into(),
+            device_id: "device".into(),
+            app_version: "test".into(),
+            master_password: "test-password".into(),
+            enabled: true,
+        };
+        use nyaterm_core::cloud_sync::{
+            LocalDirectoryRemote, load_sync_pointer_from_remote, probe_remote_sync,
+            publish_merged_sync_snapshot, read_legacy_sync_branches,
+        };
+        let remote = LocalDirectoryRemote::new(options.remote_dir.clone());
+        let publish = |state: &CloudSyncState, inputs: &[String]| {
+            let snapshot = client.build_sync_snapshot(&options).unwrap();
+            publish_merged_sync_snapshot(
+                &client,
+                &remote,
+                &options,
+                state,
+                &snapshot,
+                inputs,
+                &Default::default(),
+            )
+        };
+        let first = publish(&Default::default(), &[]).unwrap();
+        let path = options.remote_dir.join("test/sync/latest.redb");
+        let good = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &good[..good.len() / 3]).unwrap();
+        assert!(load_sync_pointer_from_remote(&client, &remote, &options.remote_root).is_err());
+        probe_remote_sync(&client, &remote, &options.remote_root).unwrap();
+        let branches = read_legacy_sync_branches(&client, &remote, &options).unwrap();
+        assert_eq!(branches.len(), 1);
+        let inputs = vec![branches[0].source_payload_hash().to_owned()];
+        client
+            .request_mutation_fn(StoreDomain::Settings, |store| {
+                store.create_note(None, Some("Local edit".into()), Some("Text".into()))
+            })
+            .unwrap();
+        let published = publish(&first.state, &inputs).unwrap();
+        assert_eq!(published.outcome, CloudSyncOutcome::Uploaded);
+        assert_ne!(published.pointer, first.pointer);
+        assert_eq!(
+            load_sync_pointer_from_remote(&client, &remote, &options.remote_root).unwrap(),
+            published.pointer
+        );
+    }
+
+    #[test]
     fn cloud_apply_checks_local_content_and_persists_the_applied_baseline_in_one_job() {
         use nyaterm_core::cloud_sync::{
             CloudLocalStore, CloudSyncError, CloudSyncState, LocalCloudSyncOptions,

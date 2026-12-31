@@ -5622,6 +5622,7 @@
     "syncCandidateRemote": "원격 후보 %{index}",
     "syncRepairScan": "클라우드 포인터 스캔 및 복구",
     "syncRepairScanning": "복구 가능한 클라우드 스냅샷 스캔 중…",
+    "syncRepairNoCandidates": "클라우드 포인터를 복구할 수 있는 스냅샷이 없습니다.",
     "syncRepairOneCandidate": "복구 후보 1개를 찾았습니다. 선택하여 포인터를 재구성하세요.",
     "syncRepairMultipleCandidates": "복구 후보 %{count}개를 찾았습니다. 포인터를 재구성할 항목을 선택하세요.",
     "syncRepairApplying": "클라우드 포인터 재구성 중…",

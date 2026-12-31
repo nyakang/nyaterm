@@ -96,7 +96,7 @@ fn webdav_native_and_opendal_share_paths_bytes_listings_and_safe_publication() {
 
 #[test]
 fn webdav_replace_file_stages_then_moves_with_overwrite_and_preserves_old_on_failure() {
-    for fail_move in [false, true] {
+    for (fail_move, truncate) in [(false, false), (true, false), (false, true)] {
         let files = Arc::new(Mutex::new(
             std::collections::BTreeMap::<String, Vec<u8>>::from([(
                 "/dav/apps/nyaterm/nyaterm/sync/latest.redb".into(),
@@ -109,7 +109,11 @@ fn webdav_replace_file_stages_then_moves_with_overwrite_and_preserves_old_on_fai
             match request.method.as_str() {
                 "MKCOL" => Reply::new(201, ""),
                 "PUT" => {
-                    files.insert(request.target.clone(), request.body.clone());
+                    let mut bytes = request.body.clone();
+                    if truncate {
+                        bytes.truncate(2);
+                    }
+                    files.insert(request.target.clone(), bytes);
                     Reply::new(200, "")
                 }
                 "MOVE" => {
@@ -136,7 +140,16 @@ fn webdav_replace_file_stages_then_moves_with_overwrite_and_preserves_old_on_fai
         });
         let remote = OpenDalRemote::webdav(&server.webdav(), Default::default()).unwrap();
         let result = remote.replace_file("nyaterm/sync/latest.redb", b"new-pointer");
-        assert_eq!(result.is_err(), fail_move);
+        assert_eq!(result.is_err(), fail_move || truncate);
+        assert_eq!(
+            server
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|r| r.method == "MOVE"),
+            !truncate
+        );
         let files = files.lock().unwrap();
         let target = files
             .iter()
@@ -145,7 +158,7 @@ fn webdav_replace_file_stages_then_moves_with_overwrite_and_preserves_old_on_fai
             .unwrap();
         assert_eq!(
             target,
-            if fail_move {
+            if fail_move || truncate {
                 b"old-pointer"
             } else {
                 b"new-pointer"
@@ -1089,6 +1102,38 @@ fn progressing_response_can_exceed_read_deadline_but_stalled_response_times_out(
             ));
         } else {
             result.unwrap();
+        }
+    }
+}
+
+#[test]
+fn webdav_full_reads_reject_partial_objects_before_caching() {
+    for (status, range, valid) in [
+        (200, None, true),
+        (206, Some("bytes 0-2/3"), true),
+        (206, Some("bytes 0-2/9"), false),
+        (206, None, false),
+        (206, Some("bytes 3-5/6"), false),
+        (200, Some("bytes 0-2/9"), false),
+    ] {
+        let server = Server::new(move |request| {
+            assert!(!request.headers.contains_key("range"));
+            let reply = Reply::new(status, "abc");
+            match range {
+                Some(range) => reply.header("Content-Range", range),
+                None => reply,
+            }
+        });
+        let settings = server.webdav();
+        let native = NativeWebdavRemote::new(&settings).unwrap();
+        let remote = OpenDalRemote::webdav(&settings, Default::default()).unwrap();
+        for reader in [&native as &dyn CloudSyncRemote, &remote] {
+            let result = reader.read_if_exists("nyaterm/sync/latest.redb");
+            if valid {
+                assert_eq!(result.unwrap().unwrap(), b"abc");
+            } else {
+                assert!(result.is_err(), "accepted {status} {range:?}");
+            }
         }
     }
 }

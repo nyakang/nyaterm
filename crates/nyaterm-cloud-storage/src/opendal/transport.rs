@@ -292,6 +292,13 @@ impl HttpTransport for Transport {
                 }
                 .into_opendal());
             }
+            if self.webdav.is_some()
+                && method == http::Method::GET
+                && !parts.headers.contains_key(http::header::RANGE)
+                && !crate::webdav::complete_object(status, &headers, response_body.len())
+            {
+                return Err(Failure::Transport(CloudStorageErrorKind::Unexpected).into_opendal());
+            }
             let mut result = Response::builder().status(status);
             *result.headers_mut().expect("valid HTTP response") = headers;
             let length = response_body.len() as u64;
