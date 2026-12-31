@@ -159,15 +159,18 @@ fn macro_metadata_and_invalid_step_text_survive_close_and_reopen(cx: &mut TestAp
     cx.run_until_parked();
     app.update(cx, |app, _| {
         let editor = app.commands.macros.editor.as_ref().unwrap();
-        assert_eq!(editor.document.name, "Renamed draft");
-        assert_eq!(editor.document.description, "Description kept in memory");
-        assert_eq!(editor.number, "invalid duration");
-        assert!(editor.step_draft.is_some());
+        assert_eq!(editor.document().name, "Renamed draft");
+        assert_eq!(editor.document().description, "Description kept in memory");
         assert_eq!(
-            editor.document.steps,
+            editor.displayed_number(editor.displayed_step().as_ref()),
+            "invalid duration"
+        );
+        assert!(editor.step_draft().is_some());
+        assert_eq!(
+            editor.document().steps,
             [MacroStep::Delay { milliseconds: 1000 }.value()]
         );
-        assert!(app.macro_editor_is_dirty());
+        assert!(app.commands.macros.editor_is_dirty());
         assert!(app.existing_text_input("macro.name").is_none());
         assert!(
             !app.number_input_fields_snapshot()
@@ -278,6 +281,20 @@ fn script_source_becomes_a_snapshot_and_reopens_in_a_new_editor_entity(cx: &mut 
     });
 }
 
+// First activation writes the sync selection and asynchronously refreshes the
+// workspace. Observe typing in a workspace where commands are already enabled.
+fn enable_commands(app: &Entity<NyaTermApp>, cx: &mut TestAppContext) {
+    app.update(cx, |app, _| {
+        let mut settings = app.cloud_sync.settings().clone();
+        settings.selection.set(
+            nyaterm_core::sync_schema::selection::CloudSyncCategory::Commands,
+            true,
+        );
+        app.cloud_sync
+            .replace_settings(settings, Default::default());
+    });
+}
+
 #[gpui::test]
 fn cancelling_run_parameters_returns_to_editor_without_starting_a_macro(cx: &mut TestAppContext) {
     // The application store and automation runtime wake futures from owned OS threads.
@@ -285,6 +302,7 @@ fn cancelling_run_parameters_returns_to_editor_without_starting_a_macro(cx: &mut
     let _cleanup = crate::test_support::TestAppCleanup::new(cx);
     let dir = TestTempDir::new("nyaterm-automation-cancel-parameters");
     let app = app_with_visible_local_session(cx, dir.path(), "session");
+    enable_commands(&app, cx);
     parent_window(cx, &app);
     let mut document = TerminalMacro::new("parameters".into(), "Parameters".into());
     document.steps.push(
@@ -452,8 +470,11 @@ fn replacing_a_dirty_draft_requires_cancel_discard_or_successful_save(cx: &mut T
     app.update(cx, |app, _| {
         assert!(app.commands.automation.pending_action.is_none());
         let editor = app.commands.macros.editor.as_ref().unwrap();
-        assert_eq!(editor.document.id, "first");
-        assert_eq!(editor.number, "invalid duration");
+        assert_eq!(editor.document().id, "first");
+        assert_eq!(
+            editor.displayed_number(editor.displayed_step().as_ref()),
+            "invalid duration"
+        );
     });
 
     app.update(cx, |app, cx| {
@@ -465,7 +486,7 @@ fn replacing_a_dirty_draft_requires_cancel_discard_or_successful_save(cx: &mut T
     app.update(cx, |app, _| {
         assert!(!app.commands.macros.busy);
         assert_eq!(
-            app.commands.macros.editor.as_ref().unwrap().document.id,
+            app.commands.macros.editor.as_ref().unwrap().document().id,
             "first"
         );
         assert!(app.commands.automation.pending_action.is_some());
@@ -474,7 +495,7 @@ fn replacing_a_dirty_draft_requires_cancel_discard_or_successful_save(cx: &mut T
     app.update(cx, |app, _| {
         assert!(app.commands.automation.pending_action.is_none());
         assert_eq!(
-            app.commands.macros.editor.as_ref().unwrap().document.id,
+            app.commands.macros.editor.as_ref().unwrap().document().id,
             "next"
         );
         assert!(
@@ -483,7 +504,7 @@ fn replacing_a_dirty_draft_requires_cancel_discard_or_successful_save(cx: &mut T
                 .editor
                 .as_ref()
                 .unwrap()
-                .step_draft
+                .step_draft()
                 .is_none()
         );
     });
@@ -513,7 +534,7 @@ fn replacing_a_dirty_draft_requires_cancel_discard_or_successful_save(cx: &mut T
                 .any(|document| document.id == "next")
         );
         assert_eq!(
-            app.commands.macros.editor.as_ref().unwrap().document.id,
+            app.commands.macros.editor.as_ref().unwrap().document().id,
             "last"
         );
         assert!(app.commands.automation.pending_action.is_none());
@@ -582,9 +603,9 @@ fn recording_releases_the_modal_and_stopping_opens_its_recorded_draft(cx: &mut T
         assert!(app.commands.macros.recording.is_none());
         assert!(app.commands.automation.page == AutomationPage::MacroEditor);
         let editor = app.commands.macros.editor.as_ref().unwrap();
-        assert!(editor.expected.is_none());
-        assert!(!editor.document.steps.is_empty());
-        assert!(app.macro_editor_is_dirty());
+        assert!(editor.expected().is_none());
+        assert!(!editor.document().steps.is_empty());
+        assert!(app.commands.macros.editor_is_dirty());
     });
 }
 
@@ -642,7 +663,7 @@ fn macro_steps_scroll_with_metadata_and_footer_fixed_at_default_and_minimum_size
                     .editor
                     .as_ref()
                     .unwrap()
-                    .selected),
+                    .selected()),
                 39
             );
         }

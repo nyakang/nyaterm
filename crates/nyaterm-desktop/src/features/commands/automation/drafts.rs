@@ -23,7 +23,7 @@ impl NyaTermApp {
             .macros
             .editor
             .as_ref()
-            .is_some_and(|editor| editor.document.id == document.id)
+            .is_some_and(|editor| editor.document().id == document.id)
         {
             self.open_automation_page(AutomationPage::MacroEditor, cx);
             return;
@@ -76,7 +76,7 @@ impl NyaTermApp {
         if self.commands.automation.pending_action.is_some() || self.commands.macros.busy {
             return;
         }
-        if !self.macro_editor_is_dirty()
+        if !self.commands.macros.editor_is_dirty()
             && !self.script_editor_is_dirty(cx)
             && !self.trigger_editor_is_dirty()
         {
@@ -284,7 +284,7 @@ impl NyaTermApp {
             .macros
             .editor
             .as_ref()
-            .map(|editor| &editor.document.id)
+            .map(|editor| &editor.document().id)
             .or_else(|| {
                 self.commands
                     .scripts
@@ -302,7 +302,7 @@ impl NyaTermApp {
             });
         let action = self.commands.automation.pending_action.take();
         if current == Some(&submitted.id)
-            && !self.macro_editor_is_dirty()
+            && !self.commands.macros.editor_is_dirty()
             && !self.script_editor_is_dirty(cx)
             && !self.trigger_editor_is_dirty()
             && let Some(action) = action

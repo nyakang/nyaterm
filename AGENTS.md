@@ -56,8 +56,9 @@ must include explicit conversion logic and tests.
   * `nyaterm-commands-gpui`: quick command list, tile, compact, sidebar and
     command bar presentation, menus, drag previews, script editor and binding
     layouts, dialogs, variable prompt models and rows, run rows and macro controls.
-    Core owns filtering, ordering and session command history reconciliation.
-    The presentation crate virtualizes history rows. Desktop owns drafts, inputs, focus, drag
+    The presentation crate virtualizes history and macro step rows. Core owns
+    filtering, ordering, session command history reconciliation, staged macro
+    edits, step transitions and the saved baseline. Desktop owns drafts, inputs, focus, drag
     validation, execution authorization, terminal writes and persistence.
   * `nyaterm-remote-desktop-gpui`: framebuffer and cursor painting, display
     scaling, pointer event translation, certificate and status views, fullscreen
