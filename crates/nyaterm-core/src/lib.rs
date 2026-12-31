@@ -22,6 +22,7 @@ pub mod credential_autofill;
 pub mod credentials_crypto;
 pub mod data_directory;
 pub mod diagnostics;
+pub mod docker_command;
 pub mod document_edit;
 pub mod document_language;
 pub mod et;

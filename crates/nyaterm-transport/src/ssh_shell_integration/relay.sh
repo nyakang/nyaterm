@@ -1,5 +1,11 @@
 # Use the existing shell integration callbacks. A dormant shell has no
 # docker/sudo functions, remote state or extra SSH command.
+__nyaterm_relay_cli() {
+    command sh -c @SUDO_HELPER@ nyaterm '@ROUTE@' "$@"
+}
+__nyaterm_agent_pull() {
+    __nyaterm_relay_cli --agent "$@"
+}
 __nyaterm_relay_refresh() {
     local _nya_state= _nya_rest=
     if [ -n '@ROUTE@' ]; then
@@ -77,7 +83,7 @@ if ! alias sudo >/dev/null 2>&1 && ! typeset -f sudo >/dev/null 2>&1; then
                     command sudo "$@"
                     return $?
                 fi
-                command sh -c @SUDO_HELPER@ nyaterm '@ROUTE@' "$@"
+                __nyaterm_relay_cli "$@"
                 return $?
             fi
             printf '%s\n' 'NyaTerm: Docker Relay unavailable' >&2

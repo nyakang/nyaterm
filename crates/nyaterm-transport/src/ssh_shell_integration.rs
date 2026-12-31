@@ -828,6 +828,41 @@ pub(super) fn rc_managed_block(shell: ShellKind) -> Option<String> {
     ))
 }
 
+impl crate::DockerShellEndpoint {
+    /// Background exec has no interactive shell hooks. Only accept a literal
+    /// argument list here, never interpolate caller-provided shell programs.
+    pub fn automation_command(&self, command: &str) -> anyhow::Result<String> {
+        use nyaterm_core::docker_command::{PullCommand, classify};
+        anyhow::ensure!(
+            matches!(
+                classify(command),
+                Some(PullCommand::Plain | PullCommand::Sudo)
+            ),
+            "unsupported relay command"
+        );
+        anyhow::ensure!(
+            self.route.starts_with("/tmp/nyaterm-route-")
+                && self.route.ends_with("/route")
+                && self
+                    .route
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/-".contains(&b)),
+            "invalid relay route"
+        );
+        let helper = include_str!("ssh_shell_integration/relay_sudo.sh").replace("\r\n", "\n");
+        let args = command
+            .split_ascii_whitespace()
+            .map(sh_single_quote)
+            .collect::<Vec<_>>()
+            .join(" ");
+        Ok(format!(
+            "sh -c {} nyaterm {} --agent {args}",
+            sh_single_quote(&helper),
+            sh_single_quote(&self.route)
+        ))
+    }
+}
+
 fn sh_single_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
@@ -1944,17 +1979,20 @@ __nyaterm_relay_refresh
             std::fs::write(&path, format!("#!/bin/sh\n{contents}\n")).unwrap();
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
-        let run = |mapping: &str, denied: &str| {
+        let run_mode = |mapping: &str, denied: &str, automated: bool| {
             std::process::Command::new("/bin/sh")
                 .args([
                     "-c",
                     include_str!("ssh_shell_integration/relay_sudo.sh"),
                     "test",
                     "route",
-                    "docker",
-                    "pull",
-                    "alpine",
                 ])
+                .args(if automated {
+                    &["--agent", "sudo"][..]
+                } else {
+                    &[]
+                })
+                .args(["docker", "pull", "alpine"])
                 .current_dir(dir.path())
                 .env_clear()
                 .env("PATH", "./")
@@ -1964,6 +2002,7 @@ __nyaterm_relay_refresh
                 .unwrap()
                 .status
         };
+        let run = |mapping: &str, denied: &str| run_mode(mapping, denied, false);
         let calls = dir.path().join("calls");
         assert!(!run("--host=untrusted", "0").success());
         assert!(!calls.exists());
@@ -1983,6 +2022,44 @@ __nyaterm_relay_refresh
             std::fs::read_to_string(&calls).unwrap(),
             format!("docker pull {mapped}\ndocker tag {mapped} alpine\ndocker image rm {mapped}\n")
         );
+        std::fs::write(&calls, "").unwrap();
+        assert_eq!(run_mode(&mapped, "7", true).code(), Some(7));
+        assert_eq!(
+            std::fs::read_to_string(&calls).unwrap(),
+            format!("-n docker pull {mapped}\n")
+        );
+        std::fs::write(&calls, "").unwrap();
+        assert!(run_mode(&mapped, "0", true).success());
+        assert_eq!(
+            std::fs::read_to_string(&calls).unwrap(),
+            format!(
+                "-n docker pull {mapped}\n-n docker tag {mapped} alpine\n-n docker image rm {mapped}\n"
+            )
+        );
+    }
+
+    #[test]
+    fn docker_relay_exec_rechecks_arguments_and_route() {
+        let mut endpoint = crate::DockerShellEndpoint {
+            route: "/tmp/nyaterm-route-abc123/route".into(),
+            lease: std::sync::Arc::new(()),
+        };
+        let exec = endpoint
+            .automation_command("sudo docker pull nginx")
+            .unwrap();
+        assert!(exec.ends_with(" --agent 'sudo' 'docker' 'pull' 'nginx'"));
+        assert!(
+            endpoint
+                .automation_command("docker pull nginx; id")
+                .is_err()
+        );
+        assert!(
+            endpoint
+                .automation_command("sudo docker run nginx")
+                .is_err()
+        );
+        endpoint.route = "/tmp/nyaterm-route-abc'123/route".into();
+        assert!(endpoint.automation_command("docker pull nginx").is_err());
     }
 
     #[test]

@@ -1361,7 +1361,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
         let mut snapshot = config.clone();
         snapshot.docker_relay = None;
         let ssh = multiplex.clone();
-        match tokio::task::spawn_blocking(move || factory(snapshot, ssh)).await {
+        match tokio::task::spawn_blocking(move || (factory.attach)(snapshot, ssh)).await {
             Ok(Ok(Some(endpoint))) => {
                 integration.bind_docker_relay(&endpoint.route);
                 Some(endpoint)

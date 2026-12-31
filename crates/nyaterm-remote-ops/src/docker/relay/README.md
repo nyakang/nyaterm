@@ -65,3 +65,24 @@ restored tag can already have an empty `RepoDigests` list before cleanup.
 Keeping the temporary reference cannot make the original repository's
 digest resolvable. Applications that require a pinned reference should
 use a native pull by digest.
+
+## Agent and MCP execution
+
+Managed SSH terminal commands use the global switch and the selected server's
+opt-in. Interactive execution needs the integrated shell. Background SSH exec
+creates a job-scoped route on its own SSH lease, including for saved targets.
+A missing route, mismatched context or failed startup stops the managed pull.
+The Docker panel and tools outside NyaTerm's terminal execution APIs are unchanged.
+
+Use standalone literal commands such as `docker pull alpine`, `docker image pull nginx`
+or `docker compose pull`. The automation parser is deliberately limited. It does
+not evaluate scripts, dynamically constructed names, aliases or custom endpoints.
+It is not a sandbox for arbitrary shell programs.
+
+Managed SSH sudo pulls require one-time approval and run with `sudo -n`.
+No password is requested by the helper. The server must already authorize the
+individual Docker operations. For the relay path these are pull, tag and removal
+of the temporary reference. Bare `sudo docker compose pull` resolves images as
+the login user and pulls public tagged images individually. Extra sudo options
+other than `-n`, service filters for sudo, and digest references are unsupported
+in this path. Manual interactive sudo retains its existing password prompt.

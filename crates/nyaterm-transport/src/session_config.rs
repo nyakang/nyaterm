@@ -379,7 +379,12 @@ pub struct DockerShellEndpoint {
     pub route: String,
     pub lease: std::sync::Arc<dyn Send + Sync>,
 }
-pub type DockerRelayBinding = std::sync::Arc<
+#[derive(Clone)]
+pub struct DockerRelayBinding {
+    pub enabled: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
+    pub attach: DockerRelayFactory,
+}
+pub type DockerRelayFactory = std::sync::Arc<
     dyn Fn(
             SshSessionConfig,
             Option<crate::SshMultiplexHandle>,

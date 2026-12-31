@@ -1,3 +1,9 @@
+function __nyaterm_relay_cli
+    command sh -c @SUDO_HELPER@ nyaterm '@ROUTE@' $argv
+end
+function __nyaterm_agent_pull
+    __nyaterm_relay_cli --agent $argv
+end
 function __nyaterm_relay_refresh --on-event fish_preexec --on-event fish_prompt
     if test -n '@ROUTE@'
         test -f '@ROUTE@'; and not test -L '@ROUTE@'; or return 0
@@ -95,7 +101,7 @@ if not functions -q sudo; and not abbr -q sudo
                         command sudo $argv
                         return $status
                     end
-                    command sh -c @SUDO_HELPER@ nyaterm '@ROUTE@' $argv
+                    __nyaterm_relay_cli $argv
                     return $status
                 end
                 echo 'NyaTerm: Docker Relay unavailable' >&2

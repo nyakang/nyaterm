@@ -527,3 +527,45 @@ fn native_grants_bind_run_target_tool_and_identical_arguments_while_mcp_retains_
         mcp_grant_key(&request("mcp", CapabilityCaller::Mcp, "ls"))
     );
 }
+
+#[gpui::test]
+fn docker_relay_mcp_sudo_needs_single_approval_and_honors_denial(cx: &mut gpui::TestAppContext) {
+    use crate::features::mcp::McpApprovalDecision;
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::test_support::TestConfigDir;
+    cx.executor().allow_parking();
+    let dir = TestConfigDir::new("nyaterm-sudo-mcp");
+    let app = app_with_visible_ssh_session(cx, dir.path(), "s");
+    cx.update_entity(&app, |app, cx| {
+        let generation = app.mcp.enable_public_for_test();
+        for name in [tool::TERMINAL_START, tool::TERMINAL_EXECUTE] {
+            let mut invocation =
+                request(name, CapabilityCaller::Mcp, "sudo docker pull hello-world");
+            invocation.generation = generation.clone();
+            invocation.permission_mode = AiPermissionMode::FullAccess;
+            invocation.tool = name.into();
+            if name == tool::TERMINAL_START {
+                invocation.arguments["backend"] = json!("ssh_exec");
+            }
+            let id = invocation.request_id.clone();
+            let (tx, mut rx) = tokio::sync::oneshot::channel();
+            invocation.reply = tx;
+            assert!(app.authorize_capability_request(invocation, cx).is_none());
+            let view = app
+                .mcp
+                .capabilities
+                .external_approval_view(&id)
+                .expect("one-time prompt");
+            assert!(!view.approval.allow_session);
+            assert_eq!(view.approval.risk_level, "critical");
+            assert!(
+                view.approval
+                    .parameter_summary
+                    .contains(nyaterm_core::docker_command::SUDO_NOTICE)
+            );
+            app.respond_to_mcp_approval(&id, McpApprovalDecision::Deny, cx);
+            assert_eq!(rx.try_recv().unwrap().unwrap_err().code, "approval_denied");
+            assert!(app.mcp.capabilities.external_approval_view(&id).is_none());
+        }
+    });
+}
