@@ -14,7 +14,7 @@ pub struct TranscriptIndex {
     running: bool,
     streaming_id: Option<String>,
     message_ids: HashMap<String, usize>,
-    step_positions: HashMap<u16, usize>,
+    step_positions: HashMap<u64, usize>,
     card_owners: HashMap<String, usize>,
     card_steps: HashMap<String, usize>,
     message_steps: HashMap<String, Vec<usize>>,
@@ -109,7 +109,7 @@ impl TranscriptIndex {
     pub fn card_step(&self, id: &str) -> Option<usize> {
         self.card_steps.get(id).copied()
     }
-    pub fn step_position(&self, id: u16) -> Option<usize> {
+    pub fn step_position(&self, id: u64) -> Option<usize> {
         self.step_positions.get(&id).copied()
     }
     pub fn card_owner(&self, id: &str) -> Option<usize> {

@@ -301,14 +301,43 @@ impl SettingsPanel {
             false,
             cx,
         );
+        let shortcut = self.form_select_control(
+            "ai-send-shortcut",
+            vec![
+                NyaSelectOption::new("enter", "Enter"),
+                NyaSelectOption::new("modifier", nyaterm_ai_gpui::components::send_shortcut(true)),
+            ],
+            Some(
+                if settings.send_with_modifier {
+                    "modifier"
+                } else {
+                    "enter"
+                }
+                .into(),
+            ),
+            false,
+            cx,
+        );
         let params = settings_preference_rows(palette)
+            .child(settings_search_item(
+                "ai.sendShortcut",
+                settings_preference_row(
+                    palette,
+                    self.content_width,
+                    t!("ai.sendShortcut"),
+                    None,
+                    shortcut,
+                )
+                .into_any_element(),
+                cx,
+            ))
             .child(settings_search_item(
                 "ai.agentMaxSteps",
                 settings_preference_row(
                     palette,
                     self.content_width,
                     t!("ai.agentMaxSteps"),
-                    None,
+                    Some(t!("ai.agentMaxStepsDesc").into()),
                     self.existing_number_input_box("ai.number.agent-steps"),
                 )
                 .into_any_element(),

@@ -64,9 +64,6 @@ impl AiCommandPhase {
     pub fn offers_approval(self) -> bool {
         self == Self::NeedsApproval
     }
-    pub fn offers_run(self) -> bool {
-        self == Self::Suggested
-    }
     pub fn offers_reuse(self) -> bool {
         !matches!(self, Self::NeedsApproval | Self::Preparing | Self::Running)
     }
@@ -92,7 +89,7 @@ pub struct AiAgentStepView {
     pub source_message_id: Option<String>,
     pub command_card_id: Option<String>,
     pub exit_code: Option<i32>,
-    pub step_index: u16,
+    pub step_index: u64,
     pub status: AiAgentStepStatus,
     pub title: String,
     /// Short summary line (Tauri duration / status meta).

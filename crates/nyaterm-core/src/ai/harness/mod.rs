@@ -11,5 +11,6 @@ pub use decision::{
 pub use registry::{AgentRequestPolicy, AgentTool, AgentToolCall, AgentToolRegistry};
 pub use run::{
     AgentPlan, AgentPlanTask, AgentQuestion, AgentRequestContext, AgentRun, AgentRunStatus,
-    AgentTaskStatus, AgentToolResult, AgentVerification, AgentVerificationStatus,
+    AgentTaskStatus, AgentToolResult, AgentVerification, AgentVerificationStatus, PauseReason,
+    ResumeAction, StepBudget,
 };

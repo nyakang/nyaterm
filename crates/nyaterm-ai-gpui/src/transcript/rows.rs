@@ -81,7 +81,7 @@ pub enum AiTranscriptRow {
     AgentHeader,
     AgentStep {
         index: usize,
-        step_index: u16,
+        step_index: u64,
     },
     Command {
         index: usize,

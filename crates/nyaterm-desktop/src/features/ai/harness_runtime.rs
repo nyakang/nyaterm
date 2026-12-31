@@ -13,6 +13,38 @@ use crate::features::capability_runtime::{CapabilityCaller, CapabilityRequest};
 
 use super::presentation::AiAgentStepKind;
 
+fn terminal_result_failed(value: &Value) -> bool {
+    value["exitCode"].as_i64() != Some(0)
+        || value["timedOut"] == true
+        || value["sourceTruncated"] == true
+}
+
+fn terminal_result_detail(value: &Value, is_error: bool) -> String {
+    if value["timedOut"] == true || value["code"] == "timeout" {
+        return t!("ai.toolTimeout").to_string();
+    }
+    if is_error {
+        return match value["code"].as_str() {
+            Some("target_busy") => t!("ai.terminalBusy").to_string(),
+            Some("target_recovery_required" | "target_not_ready") => {
+                t!("ai.checkPrompt").to_string()
+            }
+            Some("target_disconnected") => t!("terminal.sessionDisconnected").to_string(),
+            _ => value["message"]
+                .as_str()
+                .map(|s| nyaterm_core::truncate_preview(s, 300))
+                .unwrap_or_else(|| t!("ai.unknownResult").to_string()),
+        };
+    }
+    if value["exitCode"].is_null() || value["sourceTruncated"] == true {
+        return t!("ai.unknownResult").to_string();
+    }
+    value["durationMs"]
+        .as_u64()
+        .map(|ms| format!("{ms} ms"))
+        .unwrap_or_default()
+}
+
 impl NyaTermApp {
     pub(in crate::features) fn respond_to_native_capability_approval(
         &mut self,
@@ -299,10 +331,8 @@ impl NyaTermApp {
                                 (json!({"code":error.code,"message":error.message}), true)
                             }
                         };
-                        let uncertain_execution = tool_kind == AgentTool::TerminalExecute
-                            && (value["exitCode"].is_null()
-                                || value["timedOut"] == true
-                                || value["sourceTruncated"] == true);
+                        let failed_execution = tool_kind == AgentTool::TerminalExecute
+                            && terminal_result_failed(&value);
                         let stop_run = matches!(
                             value["code"].as_str(),
                             Some("target_disconnected" | "cancelled")
@@ -317,7 +347,9 @@ impl NyaTermApp {
                         ) {
                             this.upsert_ai_agent_step(
                                 this.ai.last_agent_step_index(),
-                                if is_error || uncertain_execution {
+                                if value["code"] == "cancelled" {
+                                    crate::features::runtime_jobs::AiAgentStepStatus::Cancelled
+                                } else if is_error || failed_execution {
                                     crate::features::runtime_jobs::AiAgentStepStatus::Failed
                                 } else {
                                     crate::features::runtime_jobs::AiAgentStepStatus::Completed
@@ -328,7 +360,11 @@ impl NyaTermApp {
                                     AiAgentStepKind::ToolProgress
                                 },
                                 tool_kind.name(),
-                                nyaterm_core::truncate_preview(&value.to_string(), 500),
+                                if tool_kind == AgentTool::TerminalExecute {
+                                    terminal_result_detail(&value, is_error)
+                                } else {
+                                    nyaterm_core::truncate_preview(&value.to_string(), 500)
+                                },
                             );
                             this.ai.record_native_tool_output(&value);
                             if stop_run {
@@ -430,9 +466,38 @@ impl NyaTermApp {
         }
     }
 
+    pub(in crate::features) fn resume_native_agent(
+        &mut self,
+        run_id: &str,
+        action: nyaterm_core::ai::harness::ResumeAction,
+        instruction: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.security.screen_locked()
+            || (instruction.is_some() && !self.ai.attachment_drafts().is_empty())
+            || !self.ai.resume_native(run_id, action, instruction)
+        {
+            return;
+        }
+        if instruction.is_some() {
+            self.persist_native_chat_projection(cx);
+            self.set_ai_prompt_draft("", cx);
+        }
+        self.start_native_agent_continuation(cx);
+    }
+
     pub(in crate::features) fn start_native_agent_continuation(&mut self, cx: &mut Context<Self>) {
+        if self.ai.native_paused() {
+            self.defer_ai_panel_snapshot_flush(cx);
+            return;
+        }
         if let Some(call) = self.ai.next_native_call() {
             self.dispatch_native_agent_call(call, cx);
+            return;
+        }
+        // An invalid model decision may itself have consumed the last step.
+        if self.ai.native_paused() {
+            self.defer_ai_panel_snapshot_flush(cx);
             return;
         }
         let Some((launch, request)) = self.ai.begin_native_continuation() else {
@@ -513,5 +578,28 @@ impl NyaTermApp {
         };
         self.ai.present_native_command(card.clone());
         self.dispatch_shared_terminal_execute(request, session_id, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{terminal_result_detail, terminal_result_failed};
+    use serde_json::json;
+
+    #[test]
+    fn terminal_success_requires_a_confirmed_zero_exit() {
+        assert!(!terminal_result_failed(&json!({"exitCode": 0})));
+        for value in [
+            json!({"exitCode": 1}),
+            json!({"exitCode": null}),
+            json!({"exitCode": 0, "timedOut": true}),
+            json!({"exitCode": 0, "sourceTruncated": true}),
+        ] {
+            assert!(terminal_result_failed(&value));
+        }
+        assert_eq!(
+            terminal_result_detail(&json!({"exitCode": 0, "durationMs": 42}), false),
+            "42 ms"
+        );
     }
 }

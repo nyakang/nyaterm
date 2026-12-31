@@ -90,7 +90,8 @@ fn all_languages_keep_context_and_safety_without_translating_user_data() {
                 assert!(system.contains(invariant), "{locale}: {invariant}");
             }
         }
-        assert!(system_prompt(locale).contains("commandCards"));
+        assert!(!system_prompt(locale).contains("commandCards"));
+        assert!(system_prompt(locale).contains("Markdown"));
         for status in ["low", "medium", "high", "critical"] {
             assert!(agent_system_prompt(locale).contains(status));
         }
@@ -126,7 +127,7 @@ fn native_fallback_and_repair_use_the_task_language_on_every_provider() {
         call.id = "fixture-call".into();
         request.options.agent_context = Some(AgentRequestContext {
             run_id: "fixture-run".into(),
-            remaining_steps: 0,
+            remaining_steps: Some(0),
             turns: vec![
                 (
                     call,
@@ -287,7 +288,7 @@ fn agent_custom_instructions_preserve_default_prompts_when_blank() {
         for with_context in [false, true] {
             request.options.agent_context = with_context.then(|| AgentRequestContext {
                 run_id: "fixture-run".into(),
-                remaining_steps: 3,
+                remaining_steps: Some(3),
                 turns: Vec::new(),
             });
             for json_protocol in [false, true] {
@@ -338,7 +339,7 @@ fn agent_custom_instructions_precede_run_guidance_and_repair_on_every_provider()
         for with_context in [false, true] {
             request.options.agent_context = with_context.then(|| AgentRequestContext {
                 run_id: "fixture-run".into(),
-                remaining_steps: 3,
+                remaining_steps: Some(3),
                 turns: Vec::new(),
             });
             for json_protocol in [false, true] {

@@ -20,7 +20,7 @@ use super::{AiPanel, AiPanelSnapshot};
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum TextOwner {
     Message(String),
-    Step(u16),
+    Step(u64),
     Command(String),
     Approval(String),
     Run(String),
@@ -43,6 +43,84 @@ pub(super) struct TranscriptTextCache {
     pub(super) entries: HashMap<TextKey, TextEntry>,
     pub reset_selection: bool,
     rows: HashMap<TextOwner, Vec<usize>>,
+}
+
+#[derive(Clone)]
+pub(super) struct CodeTarget {
+    chat: String,
+    message: String,
+    terminal: Option<String>,
+    instance: Option<u64>,
+}
+
+impl CodeTarget {
+    pub(super) fn new(snapshot: &AiPanelSnapshot, message: String) -> Self {
+        Self {
+            chat: snapshot.current_ai_session_id.clone(),
+            message,
+            terminal: snapshot.owner_terminal_id.clone(),
+            instance: snapshot.owner_instance,
+        }
+    }
+
+    pub(super) fn apply(
+        &self,
+        app: &mut crate::features::NyaTermApp,
+        code: &str,
+        handoff: bool,
+        window: &mut gpui::Window,
+        cx: &mut Context<crate::features::NyaTermApp>,
+    ) {
+        let failed = |window: &mut gpui::Window, cx: &mut gpui::App| {
+            window.notify_operation(
+                "ai-code",
+                NyaNotificationKind::Error,
+                t!("ai.notSent").to_string(),
+                cx,
+            );
+        };
+        let (Some(id), Some(instance)) = (&self.terminal, self.instance) else {
+            return failed(window, cx);
+        };
+        let messages = app.ai.chat_messages();
+        let Some(index) = messages
+            .iter()
+            .position(|m| m.id == self.message && m.role == AiMessageRole::Assistant)
+        else {
+            return failed(window, cx);
+        };
+        if app.security.screen_locked()
+            || app.ai.chat_session_id() != self.chat
+            || app.ai.chat_or_agent_is_running()
+            || app.session.active_id() != Some(id.as_str())
+            || app.session.input_instance(id) != Some(instance)
+            || app.ai_effective_target_session_ids().as_slice() != std::slice::from_ref(id)
+        {
+            return failed(window, cx);
+        }
+        if handoff {
+            let question = messages[..index]
+                .iter()
+                .rev()
+                .find(|m| m.role == AiMessageRole::User)
+                .map(|m| m.content.as_str())
+                .unwrap_or_default();
+            let draft = format!(
+                "{}\n\n{}\n{}\n\n{}",
+                app.ai.chat_prompt_draft(),
+                t!("ai.handoffTask"),
+                question,
+                code
+            )
+            .trim()
+            .to_owned();
+            app.ai.prepare_handoff((id.clone(), instance));
+            app.set_ai_prompt_draft(draft, cx);
+            app.focus_text_input_if_present("ai.chat.prompt", window, cx);
+        } else if !app.fill_ai_code(id, code, window, cx) {
+            failed(window, cx);
+        }
+    }
 }
 
 impl AiPanel {
@@ -387,6 +465,18 @@ impl AiPanel {
         };
         let palette = self.palette();
         let style = NyaTextStyle::transcript(palette, answer);
+        let code_target = self.snapshot.as_ref().and_then(|snapshot| match &owner {
+            TextOwner::Message(id)
+                if purpose == "answer"
+                    && !snapshot.agent_mode
+                    && !snapshot.running
+                    && snapshot.owner_instance.is_some() =>
+            {
+                Some(CodeTarget::new(snapshot, id.clone()))
+            }
+            _ => None,
+        });
+        let app = self.app.clone();
         let content = match entry.format {
             NyaTextFormat::Code => NyaSelectableCode::from_state(
                 &entry.state,
@@ -413,7 +503,7 @@ impl AiPanel {
                         .items_center()
                         .gap_2()
                         .pl_1()
-                        .when_some(lang, |element, lang| {
+                        .when_some(lang.clone(), |element, lang| {
                             element.child(
                                 div()
                                     .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
@@ -435,19 +525,71 @@ impl AiPanel {
                                         .size(px(20.))
                                         .color(rgb(palette.text).opacity(0.8))
                                         .tooltip(t!("ai.copyCode"))
-                                        .on_click(move |_, window, cx| {
-                                            cx.write_clipboard(
-                                                gpui::ClipboardKind::Standard,
-                                                gpui::ClipboardItem::new_string(code.clone()),
-                                            );
-                                            window.notify_operation(
-                                                "copy-ai-code-block",
-                                                NyaNotificationKind::Success,
-                                                t!("common.copied").to_string(),
-                                                cx,
-                                            );
+                                        .on_click({
+                                            let code = code.clone();
+                                            move |_, window, cx| {
+                                                cx.write_clipboard(
+                                                    gpui::ClipboardKind::Standard,
+                                                    gpui::ClipboardItem::new_string(code.clone()),
+                                                );
+                                                window.notify_operation(
+                                                    "copy-ai-code-block",
+                                                    NyaNotificationKind::Success,
+                                                    t!("common.copied").to_string(),
+                                                    cx,
+                                                );
+                                            }
                                         }),
                                 ),
+                        )
+                        .when_some(
+                            code_target.as_ref().filter(|_| {
+                                lang.as_ref().is_some_and(|lang| {
+                                    matches!(
+                                        lang.to_ascii_lowercase().as_str(),
+                                        "sh" | "bash"
+                                            | "zsh"
+                                            | "shell"
+                                            | "fish"
+                                            | "powershell"
+                                            | "pwsh"
+                                            | "cmd"
+                                            | "bat"
+                                    )
+                                })
+                            }),
+                            |mut row, target| {
+                                for (id, label, handoff) in [
+                                    ("fill", t!("ai.insertCommand"), false),
+                                    ("handoff", t!("ai.handoff"), true),
+                                ] {
+                                    let target = target.clone();
+                                    let app = app.clone();
+                                    let code = code.clone();
+                                    row = row.child(
+                                        NyaIconButton::new(
+                                            id,
+                                            if handoff {
+                                                "icons/ai/send.svg"
+                                            } else {
+                                                "icons/conn/terminal.svg"
+                                            },
+                                        )
+                                        .icon_size(px(12.))
+                                        .size(px(20.))
+                                        .color(rgb(palette.text).opacity(0.8))
+                                        .tooltip(label)
+                                        .on_click(
+                                            move |_, window, cx| {
+                                                let _ = app.update(cx, |app, cx| {
+                                                    target.apply(app, &code, handoff, window, cx)
+                                                });
+                                            },
+                                        ),
+                                    );
+                                }
+                                row
+                            },
                         )
                 })
                 .into_any_element(),

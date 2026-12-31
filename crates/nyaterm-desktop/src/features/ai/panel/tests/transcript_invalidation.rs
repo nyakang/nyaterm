@@ -123,6 +123,7 @@ fn native_run_details_remeasure_when_borrowed_summary_stays_the_same() {
     Arc::make_mut(&mut answer).role = AiMessageRole::Assistant;
     previous.messages = vec![transcript_message(0), answer].into();
     previous.native_run = Some(NativeRunView {
+        used_steps: 1,
         run_id: "run".into(),
         call_id: Some("call".into()),
         status: AgentRunStatus::WaitingForUser,

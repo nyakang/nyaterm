@@ -30,7 +30,7 @@ pub(in crate::features) enum TerminalExecutionEvent {
         session_id: String,
         source: String,
         command: String,
-        step_index: u16,
+        step_index: u64,
         max_lines: u16,
     },
     Finished {
@@ -38,7 +38,7 @@ pub(in crate::features) enum TerminalExecutionEvent {
         session_id: String,
         source: String,
         command: String,
-        step_index: u16,
+        step_index: u64,
         max_lines: u16,
         output: String,
         exit_code: Option<i32>,
@@ -89,7 +89,7 @@ fn render_execution(event: TerminalExecutionEvent) -> (String, String) {
                 session_id,
                 format!(
                     "\r\n\x1b[1m{command}{RESET}\r\n{ACCENT}┌ AI #{} · {source} ────────────────────{RESET}\r\n",
-                    u32::from(step_index) + 1
+                    step_index.saturating_add(1)
                 ),
             )
         }
@@ -154,7 +154,7 @@ impl NyaTermApp {
             .replace(['\r', '\n'], " ");
         let mut text = format!(
             "┌ AI #{} · {source} · Background SSH\n",
-            u32::from(step_index) + 1
+            step_index.saturating_add(1)
         );
         let command = RecordingSanitizer::default().feed(&command);
         for line in command.lines() {

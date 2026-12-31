@@ -6,6 +6,7 @@ use nyaterm_ai_gpui::tool_call::{
 };
 use nyaterm_core::ai::AiCommandCard;
 use nyaterm_i18n::t;
+use nyaterm_ui::notification::NyaNotificationWindowExt as _;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaMenuItem};
 
 use crate::features::ai::panel::components::ai_command_target_label;
@@ -145,13 +146,14 @@ impl AiPanel {
         let linked = snapshot.command_step(&key);
         if let Some(presentation) = linked {
             let step = &presentation.step;
-            if matches!(
+            if (matches!(
                 phase,
-                AiCommandPhase::Failed | AiCommandPhase::Rejected | AiCommandPhase::Cancelled
-            ) && step
-                .observation
-                .as_deref()
-                .is_none_or(|output| output.trim().is_empty())
+                AiCommandPhase::Failed
+                    | AiCommandPhase::Rejected
+                    | AiCommandPhase::Cancelled
+                    | AiCommandPhase::Observed
+            ) || (phase == AiCommandPhase::Completed
+                && step.kind == nyaterm_ai_gpui::presentation::AiAgentStepKind::Command))
                 && !step.detail.trim().is_empty()
             {
                 block = block.child(div().text_color(rgb(color)).child(self.selectable_text(
@@ -161,26 +163,77 @@ impl AiPanel {
                     cx,
                 )));
             }
-            if step.exit_code.is_some_and(|code| code != 0) {
+            if matches!(phase, AiCommandPhase::Failed | AiCommandPhase::Observed)
+                && let Some(id) = &card.target_terminal_session_id
+            {
+                let mut actions = div().flex().flex_wrap().gap_1();
+                for (check, label) in [(true, t!("ai.checkAgain")), (false, t!("ai.showTarget"))] {
+                    let id = id.clone();
+                    let chat = snapshot.current_ai_session_id.clone();
+                    actions = actions.child(secondary(
+                        format!("ai-check-{key}-{check}"),
+                        label,
+                        NyaButtonVariant::Secondary,
+                        cx.listener(move |panel, _, window, cx| {
+                            panel.with_app(cx, |app, cx| {
+                                if app.security.screen_locked() || app.ai.chat_session_id() != chat
+                                {
+                                    return;
+                                }
+                                if !check {
+                                    app.select_session(id.clone(), cx);
+                                    app.focus_active_workspace_surface(window, cx);
+                                    return;
+                                }
+                                let (kind, message) = app.check_ai_terminal(&id, cx);
+                                window.notify_operation("ai-terminal-check", kind, message, cx);
+                                if app
+                                    .mcp
+                                    .capabilities
+                                    .terminal_executions
+                                    .recovery_required(&id)
+                                    || app.can_confirm_current_posix_shell(&id)
+                                {
+                                    app.open_tab_actions_at(id.clone(), None, window, cx);
+                                }
+                            });
+                        }),
+                    ));
+                }
+                block = block.child(actions);
+            }
+            if step.exit_code.is_some() {
                 block = block.child(
                     div()
                         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.danger))
+                        .text_color(rgb(color))
                         .child(self.selectable_text(owner.clone(), "exit-code", false, cx)),
                 );
             }
         }
         let mut menu_items = Vec::new();
+        let declared = card.target_terminal_session_id.as_deref().or_else(|| {
+            card.target
+                .as_ref()
+                .map(|target| target.terminal_session_id.as_str())
+        });
+        let target = snapshot
+            .card_owner(&key)
+            .filter(|_| declared.is_none() || declared == snapshot.owner_terminal_id.as_deref())
+            .map(|owner| super::super::texts::CodeTarget::new(snapshot, owner.to_string()));
         if phase.offers_reuse() {
-            let id = key.clone();
-            menu_items.push(
-                NyaMenuItem::action(t!("ai.insertCommand")).on_click(cx.listener(
-                    move |panel, _, _, cx| {
-                        let id = id.clone();
-                        panel.with_app(cx, move |app, cx| app.insert_ai_command_card_by_id(id, cx));
-                    },
-                )),
-            );
+            if let Some(target) = target.clone() {
+                let code = card.command.clone();
+                menu_items.push(
+                    NyaMenuItem::action(t!("ai.insertCommand")).on_click(cx.listener(
+                        move |panel, _, window, cx| {
+                            panel.with_app(cx, |app, cx| {
+                                target.apply(app, &code, false, window, cx)
+                            });
+                        },
+                    )),
+                );
+            }
             let id = key.clone();
             menu_items.push(
                 NyaMenuItem::action(t!("ai.saveCommand")).on_click(cx.listener(
@@ -279,49 +332,68 @@ impl AiPanel {
             block = block.child(details);
         }
         let mut decisions = div().flex().flex_wrap().items_center().gap_1();
-        if phase.offers_approval() || phase.offers_run() {
-            let id = key.clone();
-            decisions = decisions.child(
-                div()
-                    .debug_selector({
-                        let key = key.clone();
-                        move || format!("ai-command-run-{key}")
-                    })
-                    .child(
-                        NyaButton::new(
-                            format!("ai-command-run-{key}"),
-                            if phase.offers_approval() {
-                                t!("ai.approveCommand")
-                            } else {
-                                t!("ai.runCommand")
-                            },
-                        )
-                        .small()
-                        .variant(NyaButtonVariant::Primary)
-                        .on_click(cx.listener(move |panel, _, _, cx| {
-                            let id = id.clone();
-                            panel
-                                .with_app(cx, move |app, cx| app.run_ai_command_card_by_id(id, cx));
-                        })),
-                    ),
-            );
-        }
         if phase.offers_approval() {
-            let id = key.clone();
-            decisions = decisions.child(secondary(
-                format!("ai-command-reject-{key}"),
-                t!("ai.rejectCommand"),
+            for allow in [true, false] {
+                let chat = snapshot.current_ai_session_id.clone();
+                let run = snapshot.native_run.as_ref().map(|r| r.run_id.clone());
+                let message = snapshot.card_owner(&key).map(str::to_owned);
+                let card = card.clone();
+                let action = if allow { "run" } else { "reject" };
+                let selector = format!("ai-command-{action}-{key}");
+                decisions = decisions.child(
+                    div()
+                        .debug_selector({
+                            let selector = selector.clone();
+                            move || selector.clone()
+                        })
+                        .child(
+                            NyaButton::new(
+                                selector,
+                                if allow {
+                                    t!("ai.approveCommand")
+                                } else {
+                                    t!("ai.rejectCommand")
+                                },
+                            )
+                            .small()
+                            .variant(if allow {
+                                NyaButtonVariant::Primary
+                            } else {
+                                NyaButtonVariant::Secondary
+                            })
+                            .on_click(cx.listener(
+                                move |panel, _, _, cx| {
+                                    panel.with_app(cx, |app, cx| {
+                                        app.approve_ai_command_card(
+                                            &chat,
+                                            run.as_deref(),
+                                            message.as_deref(),
+                                            &card,
+                                            allow,
+                                            cx,
+                                        )
+                                    });
+                                },
+                            )),
+                        ),
+                );
+            }
+            block = block.child(decisions);
+        } else if matches!(
+            phase,
+            AiCommandPhase::Suggested | AiCommandPhase::Failed | AiCommandPhase::Observed
+        ) && !snapshot.running
+            && let Some(target) = target
+        {
+            let code = card.command.clone();
+            block = block.child(secondary(
+                format!("ai-handoff-{key}"),
+                t!("ai.handoff"),
                 NyaButtonVariant::Secondary,
-                cx.listener(move |panel, _, _, cx| {
-                    let id = id.clone();
-                    panel.with_app(cx, move |app, cx| {
-                        app.reject_ai_agent_command_card_by_id(id, cx)
-                    });
+                cx.listener(move |panel, _, window, cx| {
+                    panel.with_app(cx, |app, cx| target.apply(app, &code, true, window, cx));
                 }),
             ));
-        }
-        if phase.offers_approval() || phase.offers_run() {
-            block = block.child(decisions);
         }
         let mut row = div()
             .debug_selector(move || format!("ai-tool-call-{key}"))

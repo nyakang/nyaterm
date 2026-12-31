@@ -187,7 +187,14 @@ impl AiPanel {
                 .child(mention)
                 .into_any_element(),
             model_control,
-            ai_send_button(palette, snapshot.running, send_disabled, cx).into_any_element(),
+            ai_send_button(
+                snapshot.send_with_modifier,
+                palette,
+                snapshot.running,
+                send_disabled,
+                cx,
+            )
+            .into_any_element(),
         );
         let toolbar_entity = cx.weak_entity();
         let footer = nyaterm_ai_gpui::composer::footer(
@@ -351,6 +358,64 @@ impl AiPanel {
                         this.child(self.ai_mention_popover(snapshot, cx))
                     }),
             )
+            .when_some(snapshot.native_run.as_ref(), |this, run| {
+                use nyaterm_core::ai::harness::{AgentRunStatus, PauseReason, ResumeAction};
+                let AgentRunStatus::Paused(reason) = run.status else {
+                    return this;
+                };
+                let label = match reason {
+                    PauseReason::UncertainExecution => t!("ai.unknownResult"),
+                    PauseReason::StepLimit => t!("ai.stepPaused"),
+                    PauseReason::RepeatedFailure => t!("ai.repeatPaused"),
+                    PauseReason::NoProgress => t!("ai.noProgress"),
+                };
+                let mut buttons = div().flex().flex_wrap().gap_1();
+                for (id, title, action, instruction) in [
+                    ("resume", t!("ai.resumeRun"), ResumeAction::Continue, None),
+                    (
+                        "instruct",
+                        t!("ai.resumeWithText"),
+                        ResumeAction::Continue,
+                        Some(snapshot.prompt_draft.clone()),
+                    ),
+                    (
+                        "unlimited",
+                        t!("ai.unlimitedRun"),
+                        ResumeAction::Unlimited,
+                        None,
+                    ),
+                    ("summary", t!("ai.endRun"), ResumeAction::Summarize, None),
+                ] {
+                    if instruction
+                        .as_ref()
+                        .is_some_and(|s| s.trim().is_empty() || !snapshot.attachments.is_empty())
+                    {
+                        continue;
+                    }
+                    let run_id = run.run_id.clone();
+                    buttons = buttons.child(NyaButton::new(id, title).small().on_click(
+                        cx.listener(move |panel, _, _, cx| {
+                            panel.with_app(cx, |app, cx| {
+                                app.resume_native_agent(
+                                    &run_id,
+                                    action,
+                                    instruction.as_deref(),
+                                    cx,
+                                );
+                            });
+                        }),
+                    ));
+                }
+                this.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .text_color(rgb(palette.warning))
+                        .child(format!("{label} · {}", run.used_steps))
+                        .child(buttons),
+                )
+            })
             .when(snapshot.file_action_ready, |this| {
                 this.child(
                     div()

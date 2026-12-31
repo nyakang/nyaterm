@@ -340,7 +340,7 @@ pub(in crate::features) struct AiAgentLoopState {
     pub(in crate::features) available_targets: Vec<nyaterm_core::AiTerminalTarget>,
     pub(in crate::features) default_target_session_id: Option<String>,
     pub(in crate::features) command: String,
-    pub(in crate::features) step_index: u16,
+    pub(in crate::features) step_index: u64,
     pub(in crate::features) max_steps: u16,
 }
 

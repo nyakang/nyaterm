@@ -523,6 +523,8 @@ impl AiFeatureState {
                     && let Some(submission) = &self.chat.attachments.submitted
                 {
                     self.chat.prompt_draft = submission.draft.clone();
+                    self.chat.handoff_target =
+                        self.agent.native.as_ref().and_then(|n| n.handoff.clone());
                 }
                 if let Some(native) = &mut self.agent.native {
                     native.run.status = nyaterm_core::ai::harness::AgentRunStatus::Failed;

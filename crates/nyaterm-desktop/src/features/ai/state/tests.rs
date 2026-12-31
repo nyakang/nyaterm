@@ -1813,12 +1813,91 @@ fn a_matching_job_id_cannot_finish_another_ai_session() {
 }
 
 #[test]
-fn agent_step_limit_ends_the_run_and_removes_pending_approval() {
+fn native_step_limit_blocks_queued_operations_and_resume_is_scoped() {
+    use nyaterm_core::ai::harness::{
+        AgentRunStatus, AgentToolRegistry, AgentToolResult, PauseReason, ResumeAction,
+    };
+    use serde_json::json;
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    state.set_settings_agent_steps(1);
+    state.begin_native_run(
+        serde_json::from_value(
+            json!({"mode":"agent","action":"generate_command","userInput":"inspect"}),
+        )
+        .unwrap(),
+    );
+    let call =
+        AgentToolRegistry::parse(&[], r#"{"action":"get_environment","arguments":{}}"#).unwrap();
+    let (id, _, _) = state.begin_native_call(call.clone()).unwrap();
+    assert!(state.complete_native_call(
+        &id,
+        AgentToolResult {
+            call_id: call.id,
+            value: json!({}),
+            is_error: false
+        }
+    ));
+    assert!(state.native_paused());
+    assert_eq!(
+        state.native_run_view().unwrap().status,
+        AgentRunStatus::Paused(PauseReason::StepLimit)
+    );
+    assert!(state.begin_native_continuation().is_none());
+    let scope = state.active_scope_key().to_owned();
+    state.switch_scope("terminal:another");
+    assert!(!state.resume_native(&id, ResumeAction::Continue, None));
+    state.switch_scope(&scope);
+    state.set_chat_prompt_draft("check free space".into());
+    assert!(!state.resume_native(&id, ResumeAction::Unlimited, Some("stale")));
+    assert!(state.resume_native(&id, ResumeAction::Unlimited, Some("check free space")));
+    assert_eq!(
+        state.chat_messages().last().unwrap().content,
+        "check free space"
+    );
+    assert!(!state.resume_native(&id, ResumeAction::Continue, None));
+    let (_, request) = state.begin_native_continuation().unwrap();
+    assert_eq!(request.user_input, "inspect\n\ncheck free space");
+    let context = request.options.agent_context.unwrap();
+    assert_eq!(context.remaining_steps, None);
+    assert_eq!(context.turns.len(), 1);
+    assert_eq!(state.settings_max_agent_steps(), 1);
+    state.cancel_chat_and_agent();
+    assert!(!state.resume_native(&id, ResumeAction::Continue, None));
+}
+
+#[test]
+fn handoff_is_bound_to_one_task_and_does_not_change_defaults() {
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let default_mode = state.settings_config().default_mode.clone();
+    state.prepare_handoff(("session".into(), 12));
+    assert_eq!(state.chat_run_mode(), AiMode::Agent);
+    assert_eq!(state.settings_config().default_mode, default_mode);
+    state.begin_native_run(
+        serde_json::from_value(
+            serde_json::json!({"mode":"agent","action":"generate_command","userInput":"inspect"}),
+        )
+        .unwrap(),
+    );
+    let id = state.native_run_view().unwrap().run_id;
+    assert_eq!(state.native_handoff(&id), Some(&("session".into(), 12)));
+    assert!(state.handoff_target().is_none());
+    state.cancel_chat_and_agent();
+    state.start_new_chat();
+    assert!(state.handoff_target().is_none());
+}
+
+#[test]
+fn legacy_step_guard_rejects_a_second_operation_at_limit_one() {
     let cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let mut state = state(&cx);
     state.begin_chat_request("inspect".to_string(), AiMode::Agent, None);
     state.chat.pending = false;
+    assert!(state.begin_agent_step(1).is_ok());
     assert!(state.begin_agent_step(1).is_err());
     assert!(!state.agent_task_is_active());
     assert!(!state.chat_or_agent_is_running());
@@ -1989,6 +2068,7 @@ fn agent_step_limit_and_command_association_stay_on_the_owner() {
     let cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let mut state = state(&cx);
+    assert!(state.begin_agent_step(1).is_ok());
     assert!(state.begin_agent_step(1).is_err());
 
     state.set_agent_loop(AiAgentLoopState {
@@ -2613,7 +2693,7 @@ fn consecutive_agent_commands_and_full_final_answer_own_distinct_assistant_messa
                 },
                 "Observation".into(),
             );
-            let step = &state.agent_steps()[usize::from(step_index)];
+            let step = &state.agent_steps()[step_index as usize];
             assert_eq!(step.command_card_id.as_deref(), Some(card_id.as_str()));
             assert_eq!(step.source_message_id.as_deref(), Some(id.as_str()));
             launch = state
@@ -2729,7 +2809,7 @@ fn command_results_distinguish_success_failure_and_unknown_exit_codes() {
         assert_eq!(AiCommandPhase::from_step(step), phase);
         assert_eq!(step.command.as_deref(), Some("echo fixture"));
         assert_eq!(step.observation.as_deref(), Some("line one\nline two"));
-        assert!(!phase.offers_approval() && !phase.offers_run());
+        assert!(!phase.offers_approval());
         assert!(phase.offers_reuse());
     }
 }

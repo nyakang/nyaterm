@@ -302,7 +302,7 @@ fn standalone_tools_and_failures_are_visible_without_internal_progress_rows() {
         .enumerate()
         .map(|(index, (title, status))| {
             let mut step = linked_command_step(status);
-            step.step.step_index = index as u16;
+            step.step.step_index = index as u64;
             step.step.kind = crate::presentation::AiAgentStepKind::ToolProgress;
             step.step.title = title.into();
             step.step.command_card_id = None;
@@ -485,7 +485,7 @@ fn activity_summary_counts_visible_tools_once_without_internal_progress() {
         ),
     ] {
         let mut step = linked_command_step(status);
-        step.step.step_index = steps.len() as u16;
+        step.step.step_index = steps.len() as u64;
         step.step.kind = kind;
         step.step.title = title.into();
         step.step.source_message_id = Some("message-1".into());

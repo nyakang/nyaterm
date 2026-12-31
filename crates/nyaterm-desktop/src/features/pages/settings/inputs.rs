@@ -702,8 +702,8 @@ impl NyaTermApp {
             (
                 "ai.number.agent-steps",
                 config.max_agent_steps.unwrap_or(10) as f64,
-                1.0,
-                50.0,
+                0.0,
+                u16::MAX as f64,
                 1.0,
             ),
             (

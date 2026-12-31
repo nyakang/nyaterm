@@ -334,7 +334,7 @@ impl AiFeatureState {
     }
 
     pub(in crate::features) fn settings_max_agent_steps(&self) -> u16 {
-        self.settings.config.max_agent_steps.unwrap_or(10).max(1)
+        self.settings.config.max_agent_steps.unwrap_or(10)
     }
 
     pub(in crate::features) fn settings_context_line_limit(&self) -> usize {
@@ -845,9 +845,13 @@ impl AiFeatureState {
         self.panel.status = "AI timeout updated".to_string();
     }
 
+    pub(in crate::features) fn set_send_with_modifier(&mut self, enabled: bool) {
+        self.settings.config.send_with_modifier = enabled;
+    }
+
     pub(in crate::features) fn set_settings_agent_steps(&mut self, value: u16) {
         self.invalidate_provider_jobs();
-        self.settings.config.max_agent_steps = Some(value.clamp(1, 50));
+        self.settings.config.max_agent_steps = Some(value);
         self.panel.status = "AI Agent max steps updated".to_string();
     }
 

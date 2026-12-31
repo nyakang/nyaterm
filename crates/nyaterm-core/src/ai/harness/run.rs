@@ -121,6 +121,7 @@ pub struct AgentVerification {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentRunStatus {
+    Paused(PauseReason),
     Planning,
     Running,
     NeedsApproval,
@@ -162,7 +163,105 @@ impl std::fmt::Debug for AgentToolResult {
 pub struct AgentRequestContext {
     pub run_id: String,
     pub turns: Vec<AgentTurnRecord>,
-    pub remaining_steps: u16,
+    pub remaining_steps: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepBudget {
+    Limited(u64),
+    Unlimited,
+}
+
+impl StepBudget {
+    pub fn configured(steps: u16) -> Self {
+        match steps {
+            0 => Self::Unlimited,
+            n => Self::Limited(n.into()),
+        }
+    }
+
+    pub fn remaining(self, used: u64) -> Option<u64> {
+        match self {
+            Self::Limited(n) => Some(n.saturating_sub(used)),
+            Self::Unlimited => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PauseReason {
+    StepLimit,
+    RepeatedFailure,
+    NoProgress,
+    UncertainExecution,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResumeAction {
+    Continue,
+    Unlimited,
+    Summarize,
+}
+
+#[derive(Default)]
+struct ProgressGuard {
+    last: Option<u64>,
+    repeats: u8,
+}
+
+impl ProgressGuard {
+    fn observe(
+        &mut self,
+        tool: &str,
+        args: &Value,
+        result: &AgentToolResult,
+    ) -> Option<PauseReason> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let failed = result.is_error
+            || result.value["timedOut"] == true
+            || result.value["exitCode"].as_i64().is_some_and(|n| n != 0);
+        // Keep only an in-memory fingerprint. Timing and request ids are not progress.
+        let mut hash = DefaultHasher::new();
+        tool.hash(&mut hash);
+        failed.hash(&mut hash);
+        for (value, ignored) in [
+            (args, &["idempotencyKey", "thought", "riskReason"][..]),
+            (
+                &result.value,
+                &[
+                    "durationMs",
+                    "elapsedMs",
+                    "requestId",
+                    "timestamp",
+                    "callId",
+                ][..],
+            ),
+        ] {
+            if let Some(values) = value.as_object() {
+                for (key, v) in values {
+                    if !ignored.contains(&key.as_str()) {
+                        key.hash(&mut hash);
+                        v.hash(&mut hash);
+                    }
+                }
+            } else {
+                value.hash(&mut hash);
+            }
+        }
+        let key = hash.finish();
+        self.repeats = if self.last.replace(key) == Some(key) {
+            self.repeats.saturating_add(1)
+        } else {
+            1
+        };
+        if failed && self.repeats >= 3 {
+            Some(PauseReason::RepeatedFailure)
+        } else if self.repeats >= 5 {
+            Some(PauseReason::NoProgress)
+        } else {
+            None
+        }
+    }
 }
 
 pub struct AgentRun {
@@ -172,8 +271,11 @@ pub struct AgentRun {
     pub status: AgentRunStatus,
     pub plan: AgentPlan,
     pub final_verification: Option<AgentVerification>,
-    pub max_steps: u16,
-    pub used_steps: u16,
+    budget: StepBudget,
+    increment: u16,
+    progress: ProgressGuard,
+    summary_only: bool,
+    pub used_steps: u64,
     pending_active: bool,
     pub questions: Vec<AgentQuestion>,
     pub turns: Vec<AgentTurnRecord>,
@@ -189,13 +291,51 @@ impl AgentRun {
             status: AgentRunStatus::Planning,
             plan: AgentPlan::default(),
             final_verification: None,
-            max_steps,
+            budget: StepBudget::configured(max_steps),
+            increment: max_steps,
+            progress: ProgressGuard::default(),
+            summary_only: false,
             used_steps: 0,
             pending_active: false,
             questions: Vec::new(),
             turns: Vec::new(),
             seen_calls: HashSet::new(),
         }
+    }
+
+    pub fn checkpoint(&mut self) -> bool {
+        if self.status == AgentRunStatus::Planning
+            && !self.summary_only
+            && self.budget.remaining(self.used_steps) == Some(0)
+        {
+            self.status = AgentRunStatus::Paused(PauseReason::StepLimit);
+        }
+        matches!(self.status, AgentRunStatus::Paused(_))
+    }
+
+    pub fn resume(&mut self, action: ResumeAction) -> bool {
+        if !matches!(self.status, AgentRunStatus::Paused(_)) {
+            return false;
+        }
+        // Re-plan from paired results instead of replaying a stale queued operation.
+        self.skip_remaining();
+        match action {
+            ResumeAction::Unlimited => self.budget = StepBudget::Unlimited,
+            ResumeAction::Continue => {
+                if let StepBudget::Limited(limit) = &mut self.budget
+                    && self.used_steps >= *limit
+                {
+                    *limit = limit.saturating_add(self.increment.into());
+                }
+            }
+            ResumeAction::Summarize => {
+                self.budget = StepBudget::Limited(self.used_steps);
+                self.summary_only = true;
+            }
+        }
+        self.progress = ProgressGuard::default();
+        self.status = AgentRunStatus::Planning;
+        true
     }
 
     pub fn queue_batch(&mut self, batch: AgentToolBatch) -> Result<(), String> {
@@ -207,6 +347,12 @@ impl AgentRun {
         {
             return Err("run is not ready for a model turn".into());
         }
+        if self.summary_only
+            && (batch.calls.len() != 1
+                || !matches!(&batch.calls[0].action, Ok(call) if call.tool == AgentTool::FinalAnswer))
+        {
+            return Err("Only a final summary is allowed".into());
+        }
         let mut ids = HashSet::new();
         for entry in &batch.calls {
             let id = entry.source.id.as_deref().ok_or("missing agent call id")?;
@@ -215,6 +361,10 @@ impl AgentRun {
             }
         }
         self.seen_calls.extend(ids);
+        // Keep complete provider turns together. Retain ids separately for replay protection.
+        if self.turns.len() >= 100 {
+            self.turns.remove(0);
+        }
         self.turns.push(AgentTurnRecord {
             batch,
             results: Vec::new(),
@@ -251,19 +401,26 @@ impl AgentRun {
         let error = match &entry.action {
             Err(_) => Some("invalid_argument"),
             Ok(call)
-                if call.tool != AgentTool::FinalAnswer && self.used_steps >= self.max_steps =>
+                if call.tool != AgentTool::FinalAnswer
+                    && self.budget.remaining(self.used_steps) == Some(0) =>
             {
                 Some("step_limit")
             }
             _ => None,
         };
         if let Some(code) = error {
-            self.used_steps = self.used_steps.saturating_add(1).min(self.max_steps);
-            turn.results.push(AgentToolResult {
+            if self.budget.remaining(self.used_steps) != Some(0) {
+                self.used_steps = self.used_steps.saturating_add(1);
+            }
+            let result = AgentToolResult {
                 call_id: entry.source.id.clone().expect("validated call id"),
                 value: serde_json::json!({"code":code,"message":"Call was not executed. Correct the decision using the available results and remaining steps."}),
                 is_error: true,
-            });
+            };
+            if let Some(reason) = self.progress.observe("invalid", &Value::Null, &result) {
+                self.status = AgentRunStatus::Paused(reason);
+            }
+            turn.results.push(result);
             self.skip_remaining();
             return None;
         }
@@ -275,7 +432,8 @@ impl AgentRun {
             return Err("run is not ready for a tool call".into());
         }
         AgentToolRegistry::validate(&call)?;
-        if call.tool != AgentTool::FinalAnswer && self.used_steps >= self.max_steps {
+        if call.tool != AgentTool::FinalAnswer && self.budget.remaining(self.used_steps) == Some(0)
+        {
             return Err("Agent reached its step limit; provide a final summary".into());
         }
         if !self.has_queued_call() {
@@ -318,6 +476,24 @@ impl AgentRun {
                         .is_some_and(|code| code != 0)
                     || result.value["timedOut"] == true
                     || result.value["sourceTruncated"] == true));
+        let tool = call.tool.name();
+        let turn = self.turns.last().expect("pending turn");
+        let args = &turn.batch.calls[turn.results.len()]
+            .action
+            .as_ref()
+            .expect("pending action")
+            .arguments;
+        let pause = if call.tool == AgentTool::TerminalExecute
+            && ((!result.is_error && result.value["exitCode"].is_null())
+                || result.value["timedOut"] == true
+                || matches!(
+                    result.value["code"].as_str(),
+                    Some("target_recovery_required" | "timeout" | "host_unavailable")
+                )) {
+            Some(PauseReason::UncertainExecution)
+        } else {
+            self.progress.observe(tool, args, &result)
+        };
         self.turns
             .last_mut()
             .expect("pending turn")
@@ -326,7 +502,10 @@ impl AgentRun {
         self.pending_active = false;
         self.questions.clear();
         self.status = AgentRunStatus::Planning;
-        if stop_batch {
+        if let Some(reason) = pause {
+            self.status = AgentRunStatus::Paused(reason);
+        }
+        if stop_batch || pause.is_some() {
             self.skip_remaining();
         }
         true
@@ -349,7 +528,7 @@ impl AgentRun {
         if self.status != AgentRunStatus::Planning
             || self.pending_active
             || self.has_queued_call()
-            || self.used_steps < self.max_steps
+            || self.budget.remaining(self.used_steps) != Some(0)
             || call.tool == AgentTool::FinalAnswer
             || AgentToolRegistry::validate(&call).is_err()
         {
@@ -455,7 +634,7 @@ impl AgentRun {
                 .filter(|turn| turn.results.len() == turn.batch.calls.len())
                 .cloned()
                 .collect(),
-            remaining_steps: self.max_steps.saturating_sub(self.used_steps),
+            remaining_steps: self.budget.remaining(self.used_steps),
         }
     }
 }
@@ -481,6 +660,73 @@ mod tests {
             "",
         )
         .unwrap()
+    }
+
+    fn observe(run: &mut AgentRun, id: &str, output: i32, failed: bool) {
+        run.begin_call(call("get_environment", json!({}), id))
+            .unwrap();
+        assert!(run.complete_call(AgentToolResult {
+            call_id: id.into(),
+            value: json!({"output":output,"durationMs":run.used_steps}),
+            is_error: failed
+        }));
+    }
+
+    #[test]
+    fn unlimited_budget_does_not_wrap_or_grow_model_history_without_bound() {
+        let mut run = AgentRun::new("task".into(), CapabilityScope::AllSessions, 0);
+        run.used_steps = u64::from(u16::MAX);
+        for n in 0..105 {
+            observe(&mut run, &n.to_string(), n, false);
+            assert!(!run.checkpoint());
+        }
+        assert_eq!(run.used_steps, 65640);
+        assert_eq!(run.request_context().remaining_steps, None);
+        assert_eq!(run.request_context().turns.len(), 100);
+        assert!(
+            run.begin_call(call("get_environment", json!({}), "0"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn budget_pause_is_single_use_and_summary_cannot_dispatch() {
+        use super::{PauseReason, ResumeAction};
+        let mut run = AgentRun::new("task".into(), CapabilityScope::AllSessions, 1);
+        observe(&mut run, "a", 1, false);
+        assert!(run.checkpoint());
+        assert_eq!(run.status, AgentRunStatus::Paused(PauseReason::StepLimit));
+        assert!(run.resume(ResumeAction::Continue));
+        assert!(!run.resume(ResumeAction::Continue));
+        assert_eq!(run.request_context().remaining_steps, Some(1));
+        observe(&mut run, "b", 2, false);
+        assert!(run.checkpoint());
+        assert!(run.resume(ResumeAction::Summarize));
+        assert!(
+            run.begin_call(call("get_environment", json!({}), "c"))
+                .is_err()
+        );
+        run.finish_text().unwrap();
+    }
+
+    #[test]
+    fn repeated_failures_and_stale_results_pause_only_after_consecutive_matches() {
+        use super::{PauseReason, ResumeAction};
+        for (failed, count, reason) in [
+            (true, 3, PauseReason::RepeatedFailure),
+            (false, 5, PauseReason::NoProgress),
+        ] {
+            let mut run = AgentRun::new("task".into(), CapabilityScope::AllSessions, 0);
+            observe(&mut run, "other", 1, failed);
+            for n in 0..count {
+                assert!(!run.checkpoint());
+                observe(&mut run, &n.to_string(), 2, failed);
+            }
+            assert_eq!(run.status, AgentRunStatus::Paused(reason));
+            assert!(run.resume(ResumeAction::Unlimited));
+            observe(&mut run, "next", 2, failed);
+            assert!(!run.checkpoint());
+        }
     }
 
     #[test]
@@ -513,7 +759,8 @@ mod tests {
 
     #[test]
     fn step_limit_allows_a_final_summary_but_not_another_operation() {
-        let mut run = AgentRun::new("task".into(), CapabilityScope::AllSessions, 0);
+        let mut run = AgentRun::new("task".into(), CapabilityScope::AllSessions, 1);
+        run.used_steps = 1;
         assert!(
             run.begin_call(call("get_environment", json!({}), "read"))
                 .is_err()

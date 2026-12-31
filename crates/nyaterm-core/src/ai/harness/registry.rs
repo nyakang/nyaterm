@@ -100,7 +100,7 @@ impl AgentToolRegistry {
             .options
             .agent_context
             .as_ref()
-            .is_some_and(|context| context.remaining_steps == 0)
+            .is_some_and(|context| context.remaining_steps == Some(0))
         {
             &[AgentTool::FinalAnswer]
         } else if request.mode == AiMode::Agent

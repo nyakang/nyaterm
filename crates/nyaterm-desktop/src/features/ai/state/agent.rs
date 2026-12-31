@@ -23,11 +23,11 @@ pub(super) struct AiAgentState {
     pub(super) task_language: Option<String>,
     pub(super) conversation: Vec<AiMessage>,
     pub(super) json_protocol: bool,
-    pub(super) step_index: u16,
+    pub(super) step_index: u64,
     pub(super) loop_state: Option<AiAgentLoopState>,
     pub(super) steps: Vec<AiAgentStepView>,
-    pub(super) thought_expanded: HashSet<u16>,
-    pub(super) output_expanded: HashSet<u16>,
+    pub(super) thought_expanded: HashSet<u64>,
+    pub(super) output_expanded: HashSet<u64>,
 }
 
 impl AiAgentState {
@@ -51,13 +51,13 @@ impl AiFeatureState {
         &self.agent.steps
     }
 
-    pub(in crate::features) fn toggle_agent_thought_expanded(&mut self, step_index: u16) {
+    pub(in crate::features) fn toggle_agent_thought_expanded(&mut self, step_index: u64) {
         if !self.agent.thought_expanded.remove(&step_index) {
             self.agent.thought_expanded.insert(step_index);
         }
     }
 
-    pub(in crate::features) fn toggle_agent_output_expanded(&mut self, step_index: u16) {
+    pub(in crate::features) fn toggle_agent_output_expanded(&mut self, step_index: u64) {
         if !self.agent.output_expanded.remove(&step_index) {
             self.agent.output_expanded.insert(step_index);
         }
@@ -73,7 +73,7 @@ impl AiFeatureState {
     pub(in crate::features) fn begin_agent_step(
         &mut self,
         max_steps: u16,
-    ) -> Result<(String, u16), String> {
+    ) -> Result<(String, u64), String> {
         if let Some(native) = &self.agent.native {
             return Ok((
                 native.run.objective.clone(),
@@ -81,7 +81,7 @@ impl AiFeatureState {
             ));
         }
         let step_index = self.agent.step_index;
-        if step_index.saturating_add(1) >= max_steps {
+        if max_steps != 0 && step_index >= u64::from(max_steps) {
             self.agent.loop_state = None;
             self.agent.task_prompt = None;
             self.agent.conversation.clear();
@@ -157,7 +157,11 @@ impl AiFeatureState {
         self.chat.response_preview = t!(
             "ai.status.agentContinuationStep",
             step = state.step_index + 2,
-            total = state.max_steps
+            total = if state.max_steps == 0 {
+                "∞".to_owned()
+            } else {
+                state.max_steps.to_string()
+            }
         )
         .to_string();
         self.chat.response_preview_placeholder = false;
@@ -190,11 +194,11 @@ impl AiFeatureState {
         self.agent.json_protocol
     }
 
-    pub(in crate::features) fn agent_thought_is_expanded(&self, step_index: u16) -> bool {
+    pub(in crate::features) fn agent_thought_is_expanded(&self, step_index: u64) -> bool {
         self.agent.thought_expanded.contains(&step_index)
     }
 
-    pub(in crate::features) fn agent_output_is_expanded(&self, step_index: u16) -> bool {
+    pub(in crate::features) fn agent_output_is_expanded(&self, step_index: u64) -> bool {
         self.agent.output_expanded.contains(&step_index)
     }
 
@@ -226,7 +230,7 @@ impl AiFeatureState {
         self.set_settings_command_mode(AgentCommandExecutionMode::Auto)
     }
 
-    pub(in crate::features) fn last_agent_step_index(&self) -> u16 {
+    pub(in crate::features) fn last_agent_step_index(&self) -> u64 {
         if self.agent.native.is_some() {
             return self.agent.step_index;
         }

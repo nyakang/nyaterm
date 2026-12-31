@@ -20,6 +20,8 @@ use crate::features::capability_runtime::terminal_execution::TerminalExecutionPo
 
 pub(super) struct NativeRunState {
     terminal_policy: TerminalExecutionPolicy,
+    confirm_after_resume: bool,
+    pub(super) handoff: Option<(String, u64)>,
     pub run: AgentRun,
     pub request: AiChatRequest,
     initial_history: Vec<AiMessage>,
@@ -35,6 +37,7 @@ pub(in crate::features) struct NativeQuestionnaire {
 
 #[derive(Clone)]
 pub(in crate::features) struct NativeRunView {
+    pub used_steps: u64,
     pub run_id: String,
     pub call_id: Option<String>,
     pub status: AgentRunStatus,
@@ -89,6 +92,8 @@ impl AiFeatureState {
         initial_history.drain(..skip);
         self.agent.task_prompt = Some(request.user_input.clone());
         self.agent.native = Some(NativeRunState {
+            confirm_after_resume: false,
+            handoff: self.chat.handoff_target.take(),
             terminal_policy: TerminalExecutionPolicy {
                 background: self.settings.config.agent_background_execution_enabled,
                 max_lines: self.settings.config.terminal_output_lines,
@@ -100,6 +105,19 @@ impl AiFeatureState {
             questionnaire: None,
             call_started_at: None,
         });
+    }
+
+    /// Older command-card responses have no structured tool turn. Carry the paired
+    /// conversation into the same budget and pause machinery as native tool calls.
+    pub(in crate::features) fn adopt_command_run(&mut self, request: AiChatRequest, used: u64) {
+        let objective = self.agent_task_prompt_or_preview();
+        self.begin_native_run(request);
+        let native = self.agent.native.as_mut().expect("just started");
+        native.run.objective = objective.clone();
+        native.run.used_steps = used;
+        native.initial_history = std::mem::take(&mut self.agent.conversation);
+        self.agent.task_prompt = Some(objective);
+        self.chat.command_cards.clear();
     }
 
     pub(in crate::features) fn native_terminal_policy(&self) -> Option<TerminalExecutionPolicy> {
@@ -125,6 +143,7 @@ impl AiFeatureState {
 
     pub(in crate::features) fn native_run_view(&self) -> Option<NativeRunView> {
         self.agent.native.as_ref().map(|native| NativeRunView {
+            used_steps: native.run.used_steps,
             run_id: native.run.id.clone(),
             call_id: native.run.pending_call().map(|call| call.id.clone()),
             status: native.run.status,
@@ -132,6 +151,22 @@ impl AiFeatureState {
             questions: native.run.questions.clone(),
             verification: native.run.final_verification.clone(),
         })
+    }
+
+    fn native_by_id(&self, id: &str) -> Option<&NativeRunState> {
+        std::iter::once(&self.agent)
+            .chain(self.inactive_scopes.values().map(|scope| &scope.agent))
+            .filter_map(|agent| agent.native.as_ref())
+            .find(|native| native.run.id == id)
+    }
+
+    pub(in crate::features) fn native_handoff(&self, id: &str) -> Option<&(String, u64)> {
+        self.native_by_id(id)?.handoff.as_ref()
+    }
+
+    pub(in crate::features) fn native_requires_confirmation(&self, id: &str) -> bool {
+        self.native_by_id(id)
+            .is_some_and(|run| run.handoff.is_some() || run.confirm_after_resume)
     }
 
     pub(in crate::features) fn native_run_is_live(
@@ -208,6 +243,58 @@ impl AiFeatureState {
             return Err("Agent run cancelled".into());
         }
         native.run.queue_batch(batch)
+    }
+
+    pub(in crate::features) fn native_paused(&mut self) -> bool {
+        self.agent
+            .native
+            .as_mut()
+            .is_some_and(|native| native.run.checkpoint())
+    }
+
+    pub(in crate::features) fn resume_native(
+        &mut self,
+        id: &str,
+        action: nyaterm_core::ai::harness::ResumeAction,
+        instruction: Option<&str>,
+    ) -> bool {
+        let Some(native) = self.agent.native.as_mut() else {
+            return false;
+        };
+        if native.run.id != id
+            || native.cancellation.is_cancelled()
+            || self.chat.pending
+            || instruction
+                .is_some_and(|text| text.trim().is_empty() || text != self.chat.prompt_draft)
+        {
+            return false;
+        }
+        let uncertain = matches!(
+            native.run.status,
+            AgentRunStatus::Paused(nyaterm_core::ai::harness::PauseReason::UncertainExecution)
+        );
+        if !native.run.resume(action) {
+            return false;
+        }
+        if let Some(text) = instruction {
+            native.request.user_input.push_str("\n\n");
+            native.request.user_input.push_str(text);
+            self.chat.messages.push(Arc::new(AiMessage {
+                attachments: Vec::new(),
+                id: format!("user-{}", uuid::Uuid::new_v4()),
+                session_id: self.chat.session_id.clone(),
+                role: AiMessageRole::User,
+                content: text.to_owned(),
+                created_at: nyaterm_core::now_rfc3339(),
+                reasoning_content: None,
+                command_cards: Vec::new(),
+            }));
+        }
+        // An uncertain result can have side effects. The next attempt must be reviewed.
+        if uncertain {
+            native.confirm_after_resume = true;
+        }
+        true
     }
 
     pub(in crate::features) fn next_native_call(&mut self) -> Option<AgentToolCall> {

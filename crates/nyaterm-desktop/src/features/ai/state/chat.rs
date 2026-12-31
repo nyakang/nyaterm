@@ -30,6 +30,7 @@ pub(super) struct AiChatState {
     pub(super) run_mode: AiMode,
     pub(super) agent_kind: AiAgentKind,
     pub(super) prompt_draft: String,
+    pub(super) handoff_target: Option<(String, u64)>,
     pub(super) target_session_ids: Vec<String>,
     pub(super) mention_open: bool,
     pub(super) mention_query: String,
@@ -78,6 +79,7 @@ impl AiChatState {
             references: Default::default(),
             attachments: Default::default(),
             prompt_draft: String::new(),
+            handoff_target: None,
             target_session_ids: Vec::new(),
             mention_open: false,
             mention_query: String::new(),
@@ -289,6 +291,16 @@ impl AiFeatureState {
         true
     }
 
+    pub(in crate::features) fn prepare_handoff(&mut self, target: (String, u64)) {
+        self.chat.run_mode = AiMode::Agent;
+        self.chat.agent_kind = AiAgentKind::Nyaterm;
+        self.chat.handoff_target = Some(target);
+    }
+
+    pub(in crate::features) fn handoff_target(&self) -> Option<&(String, u64)> {
+        self.chat.handoff_target.as_ref()
+    }
+
     pub(in crate::features) fn chat_prompt_draft(&self) -> &str {
         &self.chat.prompt_draft
     }
@@ -386,6 +398,9 @@ impl AiFeatureState {
     }
 
     pub(in crate::features) fn set_chat_prompt_draft(&mut self, text: String) {
+        if text.trim().is_empty() {
+            self.chat.handoff_target = None;
+        }
         self.chat.prompt_draft = text;
         self.chat.sync_mention_from_prompt();
     }

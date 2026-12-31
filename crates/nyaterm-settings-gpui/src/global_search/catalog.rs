@@ -356,8 +356,16 @@ pub const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::AiGeneral,
-        key: "ai.agentMaxSteps",
+        key: "ai.sendShortcut",
         description: None,
+        parent: "__page__",
+        anchor: None,
+        aliases: "Ctrl+Enter Cmd+Enter",
+    },
+    Definition {
+        tab: SettingsTab::AiGeneral,
+        key: "ai.agentMaxSteps",
+        description: Some("ai.agentMaxStepsDesc"),
         parent: "__page__",
         anchor: None,
         aliases: "",

@@ -64,7 +64,7 @@ fn fixture(snapshot: &mut AiPanelSnapshot, output_open: bool) {
         } else {
             AiAgentStepStatus::Completed
         });
-        step.step.step_index = index as u16;
+        step.step.step_index = index as u64;
         step.step.source_message_id = Some(format!("message-{index}"));
         step.step.command_card_id = Some(id);
         step.step.kind = AiAgentStepKind::Observation;
@@ -92,6 +92,7 @@ fn fixture(snapshot: &mut AiPanelSnapshot, output_open: bool) {
     snapshot.expanded_execution_plans = Vec::new().into();
     snapshot.expanded_message_thoughts = Vec::new().into();
     snapshot.native_run = Some(NativeRunView {
+        used_steps: 1,
         run_id: "probe-run".into(),
         call_id: None,
         status: AgentRunStatus::Failed,

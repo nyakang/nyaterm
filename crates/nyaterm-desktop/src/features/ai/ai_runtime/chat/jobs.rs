@@ -98,6 +98,17 @@ impl NyaTermApp {
             None
         };
         let target_session_ids = self.ai_effective_target_session_ids();
+        if let Some((target, instance)) = self.ai.handoff_target()
+            && (mode != AiMode::Agent
+                || agent_kind != AiAgentKind::Nyaterm
+                || target_session_ids.as_slice() != std::slice::from_ref(target)
+                || self.session.input_instance(target) != Some(*instance))
+        {
+            self.ai
+                .reject_chat_start(t!("ai.notSent").to_string(), true);
+            self.defer_ai_panel_snapshot_flush(cx);
+            return;
+        }
         let target_session_id = target_session_ids.first().cloned();
         if mode == AiMode::Agent && target_session_id.is_none() {
             self.ai
