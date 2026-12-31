@@ -1,7 +1,8 @@
 use nyaterm_core::{
     QuickCommand, QuickCommandCategory,
     quick_command_list::{
-        QuickCommandSortMode, filtered_quick_commands, ordered_quick_command_categories,
+        QuickCommandSortMode, matching_quick_commands, ordered_quick_command_categories,
+        sort_quick_commands,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -9,21 +10,58 @@ use std::collections::{HashMap, HashSet};
 pub const PINNED_VIRTUAL_CATEGORY_ID: &str = "__pinned__";
 
 #[derive(Debug)]
-pub struct SidebarCategoryNode {
+pub struct SidebarCategoryNode<'a> {
     pub id: String,
     pub label: String,
     pub depth: usize,
     pub count: usize,
     pub expanded: bool,
-    pub commands: Vec<QuickCommand>,
+    pub commands: Vec<&'a QuickCommand>,
 }
 
 #[derive(Debug)]
-pub struct SidebarTreeProjection {
+pub struct SidebarTreeProjection<'a> {
     pub total_matched: usize,
-    pub pinned: Option<SidebarCategoryNode>,
-    pub categories: Vec<SidebarCategoryNode>,
-    pub uncategorized: Option<SidebarCategoryNode>,
+    pub pinned: Option<SidebarCategoryNode<'a>>,
+    pub categories: Vec<SidebarCategoryNode<'a>>,
+    pub uncategorized: Option<SidebarCategoryNode<'a>>,
+}
+
+#[derive(Default)]
+struct Group<'a> {
+    count: usize,
+    rows: Vec<&'a QuickCommand>,
+}
+
+impl<'a> Group<'a> {
+    fn add(&mut self, command: &'a QuickCommand, expanded: bool) {
+        self.count += 1;
+        if expanded {
+            self.rows.push(command);
+        }
+    }
+
+    fn sorted(mut self, mode: QuickCommandSortMode) -> Vec<&'a QuickCommand> {
+        sort_quick_commands(&mut self.rows, mode);
+        self.rows
+    }
+
+    fn virtual_node(
+        self,
+        id: &str,
+        label: String,
+        expanded: bool,
+        mode: QuickCommandSortMode,
+    ) -> Option<SidebarCategoryNode<'a>> {
+        (self.count > 0).then(|| SidebarCategoryNode {
+            id: id.into(),
+            label,
+            depth: 0,
+            count: self.count,
+            expanded,
+            commands: self.sorted(mode),
+        })
+    }
 }
 
 /// Builds the single-column Explorer tree projection for Sidebar mode.
@@ -32,83 +70,64 @@ pub struct SidebarTreeProjection {
 /// `expanded_ids`. While `query` is non-empty, categories whose subtree contains
 /// matches auto-expand and non-matching branches hide without mutating
 /// `expanded_ids`; clearing `query` restores `expanded_ids` verbatim.
-pub fn build_sidebar_tree_projection(
-    commands: &[QuickCommand],
+pub fn build_sidebar_tree_projection<'a>(
+    commands: &'a [QuickCommand],
     categories: &[QuickCommandCategory],
     query: &str,
     sort_mode: QuickCommandSortMode,
     expanded_ids: &HashSet<String>,
     pinned_label: String,
     uncategorized_label: String,
-) -> SidebarTreeProjection {
+) -> SidebarTreeProjection<'a> {
     let is_searching = !query.trim().is_empty();
-    let matched_all = filtered_quick_commands(commands, categories, query, "all", sort_mode);
-    let total_matched = matched_all.len();
-
-    let pinned_commands: Vec<QuickCommand> = matched_all
-        .iter()
-        .filter(|cmd| cmd.pinned.unwrap_or_default())
-        .cloned()
-        .collect();
-    let pinned = (!pinned_commands.is_empty()).then(|| {
-        let expanded = is_searching || expanded_ids.contains(PINNED_VIRTUAL_CATEGORY_ID);
-        let count = pinned_commands.len();
-        SidebarCategoryNode {
-            id: PINNED_VIRTUAL_CATEGORY_ID.to_string(),
-            label: pinned_label,
-            depth: 0,
-            count,
-            expanded,
-            commands: if expanded {
-                pinned_commands
-            } else {
-                Vec::new()
-            },
-        }
-    });
-
     let ordered = ordered_quick_command_categories(categories);
-    let known_category_ids: HashSet<&str> =
-        ordered.iter().map(|(cat, _)| cat.id.as_str()).collect();
-
-    let mut direct_by_category: HashMap<&str, Vec<QuickCommand>> = HashMap::new();
-    let mut uncategorized_commands = Vec::new();
-    for command in &matched_all {
-        match command
+    let mut groups: HashMap<&str, Group> = ordered
+        .iter()
+        .map(|(category, _)| (category.id.as_str(), Group::default()))
+        .collect();
+    let mut uncategorized = Group::default();
+    let mut pinned = Group::default();
+    let mut total_matched = 0;
+    let expanded = |id: &str| is_searching || expanded_ids.contains(id);
+    for (_, command) in matching_quick_commands(commands, categories, query, "all") {
+        total_matched += 1;
+        if command.pinned.unwrap_or_default() {
+            pinned.add(command, expanded(PINNED_VIRTUAL_CATEGORY_ID));
+        }
+        if let Some(id) = command
             .category_id
             .as_deref()
             .map(str::trim)
-            .filter(|id| !id.is_empty() && known_category_ids.contains(id))
+            .filter(|id| !id.is_empty())
+            && let Some(group) = groups.get_mut(id)
         {
-            Some(category_id) => {
-                direct_by_category
-                    .entry(category_id)
-                    .or_default()
-                    .push(command.clone());
-            }
-            None => uncategorized_commands.push(command.clone()),
+            group.add(command, expanded(id));
+        } else {
+            uncategorized.add(command, expanded("uncategorized"));
         }
     }
+    let pinned = pinned.virtual_node(
+        PINNED_VIRTUAL_CATEGORY_ID,
+        pinned_label,
+        expanded(PINNED_VIRTUAL_CATEGORY_ID),
+        sort_mode,
+    );
+    let uncategorized = uncategorized.virtual_node(
+        "uncategorized",
+        uncategorized_label,
+        expanded("uncategorized"),
+        sort_mode,
+    );
 
-    // Subtree counts: in depth-first order, a node's subtree is the contiguous
-    // run of following entries with strictly greater depth.
+    // Accumulate children into their parent once in reverse depth-first order.
     let mut subtree_counts = vec![0_usize; ordered.len()];
-    for index in 0..ordered.len() {
-        let (category, base_depth) = ordered[index];
-        let mut count = direct_by_category
-            .get(category.id.as_str())
-            .map_or(0, Vec::len);
-        for (child, child_depth) in ordered.iter().skip(index + 1) {
-            if *child_depth <= base_depth {
-                break;
-            }
-            count += direct_by_category
-                .get(child.id.as_str())
-                .map_or(0, Vec::len);
-        }
+    let mut descendants = vec![0_usize; ordered.len() + 2];
+    for (index, (category, depth)) in ordered.iter().copied().enumerate().rev() {
+        let count =
+            groups[category.id.as_str()].count + std::mem::take(&mut descendants[depth + 1]);
         subtree_counts[index] = count;
+        descendants[depth] += count;
     }
-
     let mut category_nodes = Vec::new();
     let mut collapsed_ancestor_depth: Option<usize> = None;
     for (index, (category, depth)) in ordered.iter().copied().enumerate() {
@@ -122,14 +141,15 @@ pub fn build_sidebar_tree_projection(
         if is_searching && subtree_count == 0 {
             continue;
         }
-        let expanded = is_searching || expanded_ids.contains(&category.id);
+        let expanded = expanded(&category.id);
         if !expanded {
             collapsed_ancestor_depth = Some(depth);
         }
         let direct_commands = if expanded {
-            direct_by_category
+            groups
                 .remove(category.id.as_str())
                 .unwrap_or_default()
+                .sorted(sort_mode)
         } else {
             Vec::new()
         };
@@ -142,23 +162,6 @@ pub fn build_sidebar_tree_projection(
             commands: direct_commands,
         });
     }
-
-    let uncategorized = (!uncategorized_commands.is_empty()).then(|| {
-        let expanded = is_searching || expanded_ids.contains("uncategorized");
-        let count = uncategorized_commands.len();
-        SidebarCategoryNode {
-            id: "uncategorized".to_string(),
-            label: uncategorized_label,
-            depth: 0,
-            count,
-            expanded,
-            commands: if expanded {
-                uncategorized_commands
-            } else {
-                Vec::new()
-            },
-        }
-    });
 
     SidebarTreeProjection {
         total_matched,
@@ -264,9 +267,75 @@ mod tests {
         let pinned = selective.pinned.expect("virtual pinned group");
         assert!(pinned.expanded);
         assert_eq!(pinned.commands[0].id, "c1");
+        assert!(std::ptr::eq(pinned.commands[0], &commands[0]));
+        assert!(std::ptr::eq(
+            selective.categories[0].commands[0],
+            &commands[0]
+        ));
         assert!(selective.categories[0].expanded);
         assert_eq!(selective.categories[0].commands[0].id, "c1");
         assert!(!selective.uncategorized.expect("uncategorized").expanded);
+    }
+
+    #[test]
+    fn collapsed_quick_command_groups_count_every_descendant_without_allocating_rows() {
+        let categories = vec![
+            category("a", "A", None, 0),
+            category("b", "B", Some("a"), 0),
+            category("c", "C", Some("b"), 0),
+            category("d", "D", Some("a"), 1),
+            category("e", "E", None, 1),
+            category("f", "F", Some("e"), 0),
+        ];
+        let commands = (0..1000)
+            .map(|i| {
+                command(
+                    &i.to_string(),
+                    "test",
+                    "echo",
+                    Some(["c", "d", "f", "missing"][i % 4]),
+                    true,
+                )
+            })
+            .collect::<Vec<_>>();
+        let build = |expanded: &HashSet<String>| {
+            build_sidebar_tree_projection(
+                &commands,
+                &categories,
+                "",
+                QuickCommandSortMode::Name,
+                expanded,
+                "Pinned".into(),
+                "Other".into(),
+            )
+        };
+        let closed = build(&HashSet::new());
+        assert_eq!(closed.total_matched, 1000);
+        assert_eq!(
+            closed
+                .categories
+                .iter()
+                .map(|n| n.count)
+                .collect::<Vec<_>>(),
+            [500, 250]
+        );
+        assert_eq!(closed.pinned.as_ref().unwrap().count, 1000);
+        assert_eq!(closed.uncategorized.as_ref().unwrap().count, 250);
+        for group in closed
+            .categories
+            .iter()
+            .chain(closed.pinned.iter())
+            .chain(closed.uncategorized.iter())
+        {
+            assert_eq!(group.commands.capacity(), 0);
+        }
+        let open = build(&HashSet::from(["a".into(), "b".into(), "c".into()]));
+        assert_eq!(
+            open.categories.iter().map(|n| n.count).collect::<Vec<_>>(),
+            [500, 250, 250, 250, 250]
+        );
+        assert_eq!(open.categories[2].commands.len(), 250);
+        assert!(std::ptr::eq(open.categories[2].commands[0], &commands[0]));
     }
 
     #[test]

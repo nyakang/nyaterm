@@ -8,12 +8,13 @@ use gpui::{
     uniform_list,
 };
 
-use super::super::{filtered_quick_commands, quick_command_category_options};
+use super::super::quick_command_category_options;
 use crate::features::{
     NyaTermApp, text_inputs::TextInputSetup, view_widgets::APP_OVERLAY_PRIORITY,
 };
 use crate::models::{QuickCommandSortMode, QuickCommandViewMode};
 use crate::widgets::small_button;
+use nyaterm_core::quick_command_list::filtered_quick_command_indices;
 use nyaterm_ui::{NyaContextMenu, NyaIconButton, NyaScrollable, NyaSearchInput};
 
 mod command_bar;
@@ -47,8 +48,9 @@ impl NyaTermApp {
         &mut self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let filtered_commands = filtered_quick_commands(
-            self.commands.quick_commands(),
+        let commands = self.commands.quick_commands_snapshot();
+        let filtered_commands = filtered_quick_command_indices(
+            &commands,
             self.commands.quick_command_categories(),
             self.commands.quick_search_draft(),
             self.commands.quick_selected_category(),
@@ -56,12 +58,6 @@ impl NyaTermApp {
         );
         let total_commands = self.commands.quick_commands().len();
         let visible_commands = filtered_commands.len();
-        let _pinned_commands = self
-            .commands
-            .quick_commands()
-            .iter()
-            .filter(|command| command.pinned.unwrap_or_default())
-            .count();
         let categories = quick_command_category_options(
             self.commands.quick_commands(),
             self.commands.quick_command_categories(),
@@ -74,14 +70,9 @@ impl NyaTermApp {
             palette,
             popover_bg,
         };
-        let search_draft = self.commands.quick_search_draft().to_string();
-        let ai_prompt_draft = self.commands.quick_ai_prompt_draft().to_string();
-        let search_field = self.text_input(
-            "quick-command.search",
-            &search_draft,
-            TextInputSetup::placeholder(t!("quickCommands.search")),
-            cx,
-        );
+        let search_field = self.quick_command_search_input(cx);
+        let is_searching = !self.commands.quick_search_draft().trim().is_empty();
+        let ai_prompt_draft = self.commands.quick_ai_prompt_draft().to_owned();
         let ai_prompt_input = self
             .text_input_box(
                 "quick-command.ai-prompt",
@@ -92,7 +83,7 @@ impl NyaTermApp {
             .into_any_element();
         // Tauri shows a clear button inside the box while a query is present. It
         // clears only the query; Escape below still drops the category filter too.
-        let clear_search = (!search_draft.trim().is_empty()).then(|| {
+        let clear_search = is_searching.then(|| {
             div()
                 .id(SharedString::from("quick-command-search-clear"))
                 .size(px(16.))
@@ -111,8 +102,7 @@ impl NyaTermApp {
                         .text_color(rgb(palette.text_dimmed)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.commands.set_quick_search_draft(String::new());
-                    this.reset_text_input("quick-command.search", "", cx);
+                    this.commands.clear_quick_search(cx);
                     cx.notify();
                 }))
                 .into_any_element()
@@ -184,8 +174,15 @@ impl NyaTermApp {
             // width and wrap when the row fills. That cannot be expressed as
             // uniform_list rows without guessing how many chips fit, and a wrong
             // guess is exactly the ragged padding this replaces.
-            let tiles =
-                self.quick_command_items(&filtered_commands, palette, &context_target_for_rows, cx);
+            let tiles = self.quick_command_items(
+                &filtered_commands
+                    .iter()
+                    .map(|&i| &commands[i])
+                    .collect::<Vec<_>>(),
+                palette,
+                &context_target_for_rows,
+                cx,
+            );
             div()
                 .id(SharedString::from("quick-command-tiles-scroll"))
                 .flex_1()
@@ -207,11 +204,11 @@ impl NyaTermApp {
                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                     let mut rows = Vec::with_capacity(range.len());
                     for index in range {
-                        let Some(command) = filtered_commands.get(index) else {
+                        let Some(&command_index) = filtered_commands.get(index) else {
                             continue;
                         };
                         let command_items = this.quick_command_items(
-                            std::slice::from_ref(command),
+                            &[&commands[command_index]],
                             palette,
                             &context_target_for_rows,
                             cx,
@@ -297,13 +294,8 @@ impl NyaTermApp {
                                         |this, event: &KeyDownEvent, _, cx| {
                                             if event.keystroke.key == "escape" {
                                                 cx.stop_propagation();
-                                                this.commands.clear_quick_filters();
+                                                this.commands.clear_quick_filters(cx);
                                                 this.sync_quick_command_selected_category(cx);
-                                                this.reset_text_input(
-                                                    "quick-command.search",
-                                                    "",
-                                                    cx,
-                                                );
                                                 this.shell.set_status(
                                                     "quick command filters cleared".to_string(),
                                                 );
@@ -411,7 +403,7 @@ impl NyaTermApp {
                         toolbar_context,
                         QuickCommandAiPopoverConfig {
                             open: self.commands.quick_ai_popover_is_open(),
-                            prompt: self.commands.quick_ai_prompt_draft().to_string(),
+                            prompt: ai_prompt_draft,
                             prompt_input: ai_prompt_input,
                             button_label: t!("ai.generateCommand"),
                             generate_label: t!("ai.generate"),

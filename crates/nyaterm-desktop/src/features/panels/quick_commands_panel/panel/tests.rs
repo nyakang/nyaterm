@@ -1792,7 +1792,10 @@ impl Render for QuickCommandHoverFixture {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let items = self.app.update(cx, |app, cx| {
             app.quick_command_items(
-                &app.commands.quick_commands_snapshot(),
+                &app.commands
+                    .quick_commands_snapshot()
+                    .iter()
+                    .collect::<Vec<_>>(),
                 app.theme_palette(),
                 &std::rc::Rc::new(std::cell::RefCell::new(None)),
                 cx,

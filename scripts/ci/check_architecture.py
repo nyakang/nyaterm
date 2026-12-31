@@ -280,7 +280,7 @@ def sync_classification_errors() -> list[str]:
 # IDs can legitimately share these prefixes.
 LOCAL_CONTROL = (
     r'(?:networktools\.|network\.(?:group|tunnel|proxy)-editor\.|network-(?:tunnel|proxy)-editor-|asset-batch\.|import-wizard\.|quick-command\.(?:(?:editor|variable)\.|category-(?:create|rename))|'
-    r'quick-command-editor-|command-history\.search|sync\.groups\.search|sync\.group-name\.)'
+    r'quick-command-editor-|quick-command\.search|command-history\.search|sync\.groups\.search|sync\.group-name\.)'
 )
 GLOBAL_ROUTE = re.compile(
     r'(?:\.\s*(?:strip_prefix|starts_with)\s*\(\s*|==\s*|!=\s*)"'

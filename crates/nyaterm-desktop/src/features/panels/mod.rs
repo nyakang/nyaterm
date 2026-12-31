@@ -32,8 +32,7 @@ const TAB_PRESET_COLORS: [(&str, u32); 11] = [
 ];
 
 pub(in crate::features::panels) use helpers::{
-    QuickCommandCategoryOption, filtered_quick_commands, quick_command_category_options,
-    terminal_action_prompt_text,
+    QuickCommandCategoryOption, quick_command_category_options, terminal_action_prompt_text,
 };
 
 mod send_command_helpers;

@@ -26,12 +26,8 @@ pub(in crate::features) use state::{
 use crate::features::NyaTermApp;
 impl NyaTermApp {
     pub(in crate::features) fn refresh_command_shortcuts(&mut self) {
-        let keys = self.settings.summary().keybindings.clone();
-        let commands = self.commands.quick_commands().to_vec();
-        let macros = self.commands.macros.catalog.clone();
         self.commands
-            .shortcut_registry
-            .rebuild(&commands, &macros, &keys);
+            .rebuild_shortcuts(&self.settings.summary().keybindings);
         if self.commands.shortcut_registry.disabled_count() > 0 {
             self.shell
                 .set_status("Some command shortcuts were disabled due to conflicts".to_string());

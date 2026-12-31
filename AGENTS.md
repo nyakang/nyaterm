@@ -272,6 +272,9 @@ The completion feature separates input, search, interaction, fill, view and diag
 core owns candidate merging, and completion-runtime publishes caller-owned futures.
 Desktop retains path I/O, scheduling, stale-result checks and terminal fill authorization.
 
+Quick command layouts share a LocalForm search control owned by the list.
+Keep virtual row indices paired with their immutable catalog snapshot.
+
 CommandHistoryPanel owns the search field, query, visible indices and scroll
 handle. Session state owns the history and source filter. The panel receives
 a weak row snapshot and emits session and entry IDs for desktop to revalidate.

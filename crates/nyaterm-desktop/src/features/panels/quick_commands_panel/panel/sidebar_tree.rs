@@ -10,7 +10,6 @@ use nyaterm_ui::{
     NyaSearchInput,
 };
 
-use super::super::super::filtered_quick_commands;
 use super::rows::QUICK_COMMAND_MENU_WIDTH;
 use super::{
     QuickCommandDragKind, QuickCommandDragPayload, QuickCommandDragPreview,
@@ -20,11 +19,11 @@ use super::{
 use crate::features::{
     NyaTermApp,
     commands::{QuickCommandDropPosition, QuickCommandDropTarget},
-    text_inputs::TextInputSetup,
     view_widgets::mono_icon,
 };
 use crate::models::{NavItem, PanelSide};
 use crate::widgets::small_button;
+use nyaterm_core::quick_command_list::matching_quick_commands;
 
 use nyaterm_commands_gpui::projection::{SidebarCategoryNode, build_sidebar_tree_projection};
 
@@ -58,14 +57,13 @@ impl NyaTermApp {
         let text = if query.is_empty() {
             total.to_string()
         } else {
-            let visible = filtered_quick_commands(
+            let visible = matching_quick_commands(
                 self.commands.quick_commands(),
                 self.commands.quick_command_categories(),
                 query,
                 "all",
-                self.commands.quick_sort_mode(),
             )
-            .len();
+            .count();
             format!("{visible}/{total}")
         };
         Some(
@@ -146,14 +144,8 @@ impl NyaTermApp {
             PanelSide::Left => NyaPopoverPlacement::Right,
         };
 
-        let search_draft = self.commands.quick_search_draft().to_string();
-        let is_searching = !search_draft.trim().is_empty();
-        let search_field = self.text_input(
-            "quick-command.search",
-            &search_draft,
-            TextInputSetup::placeholder(t!("quickCommands.search")),
-            cx,
-        );
+        let search_field = self.quick_command_search_input(cx);
+        let is_searching = !self.commands.quick_search_draft().trim().is_empty();
         let search_focused = search_field.read(cx).has_focus();
         let search_expanded = search_focused || is_searching;
 
@@ -162,8 +154,7 @@ impl NyaTermApp {
                 if event.keystroke.key == "escape" {
                     cx.stop_propagation();
                     if !this.commands.quick_search_draft().trim().is_empty() {
-                        this.commands.set_quick_search_draft(String::new());
-                        this.reset_text_input("quick-command.search", "", cx);
+                        this.commands.clear_quick_search(cx);
                     } else {
                         window.blur(cx);
                     }
@@ -188,8 +179,7 @@ impl NyaTermApp {
                     })
                     .on_click(cx.listener(|this, _, window, cx| {
                         cx.stop_propagation();
-                        this.commands.set_quick_search_draft(String::new());
-                        this.reset_text_input("quick-command.search", "", cx);
+                        this.commands.clear_quick_search(cx);
                         window.blur(cx);
                         cx.notify();
                     }))
@@ -331,13 +321,13 @@ impl NyaTermApp {
             .child(more_menu)
             .children(expanded_search);
 
-        let expanded_ids = self.commands.quick_sidebar_expanded_categories().clone();
+        let commands = self.commands.quick_commands_snapshot();
         let projection = build_sidebar_tree_projection(
-            self.commands.quick_commands(),
+            &commands,
             self.commands.quick_command_categories(),
-            &search_draft,
+            self.commands.quick_search_draft(),
             self.commands.quick_sort_mode(),
-            &expanded_ids,
+            self.commands.quick_sidebar_expanded_categories(),
             t!("quickCommands.pinnedCommands").to_string(),
             t!("quickCommands.uncategorized").to_string(),
         );
@@ -492,7 +482,7 @@ impl NyaTermApp {
     #[allow(clippy::too_many_arguments)]
     fn render_sidebar_category_section(
         &mut self,
-        node: SidebarCategoryNode,
+        node: SidebarCategoryNode<'_>,
         kind: SidebarSectionKind,
         is_searching: bool,
         palette: crate::theme::ThemePalette,

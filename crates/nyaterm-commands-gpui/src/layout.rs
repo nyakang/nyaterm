@@ -39,7 +39,7 @@ pub fn estimate_command_bar_chip_width(command: &QuickCommand) -> f32 {
 /// `available_width_px`, capping the trailing chip when enough space remains to
 /// show a meaningful truncated label instead of leaving an empty gap.
 pub fn plan_command_bar_layout(
-    commands: &[QuickCommand],
+    commands: &[&QuickCommand],
     available_width_px: f32,
 ) -> CommandBarLayoutPlan {
     if commands.is_empty() || !available_width_px.is_finite() || available_width_px <= 0.0 {
@@ -132,12 +132,13 @@ mod tests {
             })
             .collect();
 
+        let commands = commands.iter().collect::<Vec<_>>();
         assert_eq!(plan_command_bar_layout(&[], 500.0).visible_count, 0);
         assert_eq!(plan_command_bar_layout(&commands, 0.0).visible_count, 0);
 
-        let w0 = estimate_command_bar_chip_width(&commands[0]);
-        let w1 = estimate_command_bar_chip_width(&commands[1]);
-        let w2 = estimate_command_bar_chip_width(&commands[2]);
+        let w0 = estimate_command_bar_chip_width(commands[0]);
+        let w1 = estimate_command_bar_chip_width(commands[1]);
+        let w2 = estimate_command_bar_chip_width(commands[2]);
 
         // Exact budget for 3 full chips + small remainder (< 86px): keeps 3 without trailing cap.
         let exact_three = w0 + 4.0 + w1 + 4.0 + w2 + 20.0;
@@ -160,11 +161,11 @@ mod tests {
 
     #[test]
     fn command_bar_plan_keeps_one_truncated_chip_in_narrow_non_zero_strip() {
-        let long = vec![
+        let long = [
             sample_command("long-1", "列出全部工作负载与容器镜像仓库标签详情", true),
             sample_command("long-2", "扫描默认网关", false),
         ];
-        let plan = plan_command_bar_layout(&long, 96.0);
+        let plan = plan_command_bar_layout(&[&long[0], &long[1]], 96.0);
         assert_eq!(plan.visible_count, 1);
         assert!(plan.trailing_max_width.is_some());
     }

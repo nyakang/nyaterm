@@ -14,6 +14,9 @@ use nyaterm_store::StoreBlockingClient;
 use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
 
 use crate::blocking_jobs::BlockingJobScheduler;
+use crate::features::{local_form::LocalForm, text_inputs::TextInputSetup};
+use nyaterm_ui::NyaInputState;
+
 use crate::features::{
     runtime_jobs::CommandPersistenceRequest, runtime_jobs::CommandPersistenceResult,
 };
@@ -28,6 +31,10 @@ use super::staged::StagedQuickCommands;
 use crate::features::panels::quick_command_editor_overlay::QuickCommandEditorPanel;
 use nyaterm_core::completion::types::ShellCommandContext;
 use std::collections::HashMap;
+
+use nyaterm_core::quick_command_list::{matching_quick_commands, sort_quick_commands};
+
+const QUICK_SEARCH: &str = "quick-command.search";
 
 pub(in crate::features) struct CommandFeatureState {
     pub(in crate::features) automation: super::automation::AutomationUiState,
@@ -214,8 +221,8 @@ impl CommandFeatureState {
             && (!self.quick_commands().is_empty() || !self.quick_command_categories().is_empty())
     }
 
-    pub(in crate::features) fn reset_cleared_quick_command_state(&mut self) {
-        self.clear_quick_filters();
+    pub(in crate::features) fn reset_cleared_quick_command_state(&mut self, cx: &mut gpui::App) {
+        self.clear_quick_filters(cx);
         self.clear_quick_details();
         self.quick.dialogs.variable_panel = None;
         self.clear_quick_drop_target();
@@ -532,6 +539,28 @@ impl CommandFeatureState {
         }
     }
 
+    pub(in crate::features) fn bar_matches<'a>(
+        &self,
+        commands: &'a [QuickCommand],
+        query: &str,
+    ) -> Vec<&'a QuickCommand> {
+        let mut matches = matching_quick_commands(
+            commands,
+            self.quick_command_categories(),
+            query,
+            self.quick_selected_category(),
+        )
+        .map(|(_, command)| command)
+        .collect::<Vec<_>>();
+        sort_quick_commands(&mut matches, self.quick_sort_mode());
+        matches
+    }
+
+    pub(super) fn rebuild_shortcuts(&mut self, keys: &HashMap<String, String>) {
+        self.shortcut_registry
+            .rebuild(&self.catalog.commands, &self.macros.catalog, keys);
+    }
+
     pub(in crate::features) fn quick_search_draft(&self) -> &str {
         &self.quick.list.search_draft
     }
@@ -774,13 +803,50 @@ impl CommandFeatureState {
         self.quick.list.view_mode
     }
 
-    pub(in crate::features) fn set_quick_search_draft(&mut self, text: String) {
-        self.quick.list.search_draft = text;
-        self.quick.list.command_bar_popup_highlight = 0;
+    /// The five layouts share one editing history and one subscription.
+    pub(super) fn mount_quick_search<T: 'static>(
+        &mut self,
+        changed: impl Fn(&mut T, &str, &mut gpui::Context<T>) + 'static,
+        cx: &mut gpui::Context<T>,
+    ) -> Entity<NyaInputState> {
+        let list = &mut self.quick.list;
+        list.search_form.input(
+            QUICK_SEARCH.into(),
+            &list.search_draft,
+            TextInputSetup::placeholder(nyaterm_i18n::t!("quickCommands.search")),
+            changed,
+            cx,
+        )
     }
 
-    pub(in crate::features) fn clear_quick_filters(&mut self) {
-        self.quick.list.search_draft.clear();
+    #[cfg(test)]
+    pub(in crate::features) fn quick_search_field(&self) -> Option<Entity<NyaInputState>> {
+        self.quick.list.search_form.field(QUICK_SEARCH)
+    }
+
+    pub(super) fn update_quick_search(&mut self, text: &str) -> bool {
+        if self.quick.list.search_draft == text {
+            return false;
+        }
+        text.clone_into(&mut self.quick.list.search_draft);
+        self.quick.list.command_bar_popup_highlight = 0;
+        true
+    }
+
+    #[cfg(test)]
+    pub(in crate::features) fn set_quick_search_draft(&mut self, text: String) {
+        self.update_quick_search(&text);
+    }
+
+    pub(in crate::features) fn clear_quick_search(&mut self, cx: &mut gpui::App) {
+        self.update_quick_search("");
+        if let Some(field) = self.quick.list.search_form.field(QUICK_SEARCH) {
+            field.update(cx, |input, cx| input.set_content_silent("", cx));
+        }
+    }
+
+    pub(in crate::features) fn clear_quick_filters(&mut self, cx: &mut gpui::App) {
+        self.clear_quick_search(cx);
         self.quick.list.selected_category = "all".to_string();
     }
 
@@ -1063,6 +1129,7 @@ impl CommandCatalogState {
 /// Panel list state: search, category filter, sort/view mode and their menus.
 struct QuickCommandListState {
     search_draft: String,
+    search_form: LocalForm,
     selected_category: String,
     sort_mode: QuickCommandSortMode,
     view_mode: QuickCommandViewMode,
@@ -1124,6 +1191,7 @@ impl QuickCommandFeatureState {
         Self {
             list: QuickCommandListState {
                 search_draft: String::new(),
+                search_form: LocalForm::default(),
                 selected_category,
                 sort_mode,
                 view_mode,

@@ -18,6 +18,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P2 variable prompt | 358944 / 196204 | 1345 | 574 / 483 / 502 / 3804 | 75 / 76 | 21 | 8 | 85 / 42 / 45 |
 | P2 command categories | 358782 / 196284 | 1346 | 574 / 483 / 502 / 3797 | 73 / 76 | 21 | 8 | 85 / 42 / 45 |
 | P2 session history | 358468 / 196079 | 1347 | 574 / 483 / 501 / 3796 | 72 / 76 | 21 | 8 | 85 / 42 / 45 |
+| P2 quick command search | 358481 / 196091 | 1347 | 574 / 483 / 501 / 3795 | 71 / 76 | 21 | 8 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -171,3 +172,18 @@ rows expires on mutation, so a hidden panel cannot keep a deleted command
 alive. Repeated workspace renders reuse the matching indices. The commands
 presentation crate builds rows on demand from the visible range and a sizing
 sample. The viewport test covers the start, middle and end of 128 entries.
+
+## P2 quick command search and projections
+
+The list state owns one search field and subscription across the five
+layouts. Reopening preserves focus and editing history. An unchanged submit
+keeps the highlighted row and skips workspace notification. A changed query
+still updates workspace-owned headers and results. CI protects the search
+route. Separating the remaining toolbar and tree actions is follow-up work.
+
+Core filters catalog indices and orders borrowed rows. The command bar
+reuses its rows for overflow, and shortcut rebuilds borrow both catalogs
+and the keymap. Category choices count direct assignments in one pass.
+The sidebar counts descendants in a reverse traversal and sorts visible
+groups only. The 1000-command test checks counts across three depths,
+zero row capacity for collapsed groups and references into the input catalog.

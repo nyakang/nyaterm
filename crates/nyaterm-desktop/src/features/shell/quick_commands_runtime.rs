@@ -1,7 +1,6 @@
 use gpui::{Context, Window};
-use nyaterm_i18n::t;
 
-use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
+use crate::features::NyaTermApp;
 use crate::models::{BottomPanelMode, NavItem, PanelSide, QuickCommandViewMode};
 
 impl NyaTermApp {
@@ -150,13 +149,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let search = self.commands.quick_search_draft().to_string();
-        let field = self.text_input(
-            "quick-command.search",
-            &search,
-            TextInputSetup::placeholder(t!("quickCommands.search")),
-            cx,
-        );
+        let field = self.quick_command_search_input(cx);
         window.focus(&field.read(cx).focus_handle(), cx);
     }
 
