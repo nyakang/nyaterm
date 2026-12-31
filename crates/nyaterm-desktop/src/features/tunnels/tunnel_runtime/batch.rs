@@ -4,7 +4,7 @@ use gpui::Context;
 use nyaterm_ui::notification::NyaNotificationKind;
 
 use crate::features::NyaTermApp;
-use crate::features::tunnels::batch::{TunnelBatchAction, TunnelBatchBegin, TunnelBatchReport};
+use nyaterm_transport::tunnel_batch::{TunnelBatchAction, TunnelBatchBegin, TunnelBatchReport};
 
 /// Failures listed by name in a batch summary before the rest are counted.
 const TUNNEL_BATCH_REPORTED_FAILURES: usize = 3;
@@ -32,7 +32,11 @@ impl NyaTermApp {
         action: TunnelBatchAction,
         cx: &mut Context<Self>,
     ) {
-        let Some(label) = self.tunnel_group_name(&group_id) else {
+        let Some(label) = self
+            .tunnel_state
+            .tunnel_group_name(&group_id)
+            .map(str::to_owned)
+        else {
             self.shell
                 .set_status("tunnel group is no longer available".to_string());
             cx.notify();
@@ -57,14 +61,6 @@ impl NyaTermApp {
             }
         }
         cx.notify();
-    }
-
-    fn tunnel_group_name(&self, group_id: &str) -> Option<String> {
-        self.tunnel_state
-            .tunnel_groups()
-            .iter()
-            .find(|group| group.id == group_id)
-            .map(|group| group.name.clone())
     }
 
     /// Dispatch queued batch work into free slots and report finished batches.
@@ -100,8 +96,9 @@ impl NyaTermApp {
 
     fn report_tunnel_batch(&mut self, report: TunnelBatchReport, cx: &mut Context<Self>) {
         let name = self
+            .tunnel_state
             .tunnel_group_name(&report.group_id)
-            .unwrap_or_else(|| report.group_id.clone());
+            .unwrap_or(&report.group_id);
         let failed = report.failures.len();
         let mut message = match report.action {
             TunnelBatchAction::Start => t!(
@@ -142,10 +139,11 @@ impl NyaTermApp {
         } else {
             NyaNotificationKind::Error
         };
-        self.notify_background_operation("tunnel-batch", kind, message, cx);
-        self.shell.set_status(format!(
+        let status = format!(
             "tunnel group '{name}': {} succeeded, {} skipped, {failed} failed",
             report.succeeded, report.skipped
-        ));
+        );
+        self.notify_background_operation("tunnel-batch", kind, message, cx);
+        self.shell.set_status(status);
     }
 }

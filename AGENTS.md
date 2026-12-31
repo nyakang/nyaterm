@@ -165,7 +165,9 @@ must include explicit conversion logic and tests.
   SSH recovery and notices. Session credentials are memory-only.
 * `crates/nyaterm-mosh`: UI-independent authenticated Mosh UDP protocol, state synchronization, framebuffer and prediction engine, adapted from NyaMosh. It has no workspace dependencies. Transport owns SSH bootstrap and worker lifetimes; desktop owns auxiliary SSH recovery.
 * `crates/nyaterm-transport`: local PTY, SSH authentication and channels, Mosh, ET, Telnet,
-  Serial, tunnels, session lifecycle, tmux, and transfer-protocol runtime. It
+  Serial, tunnels, session lifecycle, tmux, and transfer-protocol runtime.
+  Its `tunnel_batch` module owns pure group dispatch limits and result aggregation.
+  Desktop owns live membership, individual jobs and notifications. Transport
   exposes file-session probe injection and must not depend on the file,
   recording, or remote-operations crates.
 * `crates/nyaterm-files`: local and remote file services, SFTP and shell file

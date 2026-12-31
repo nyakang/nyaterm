@@ -4,6 +4,7 @@ use std::rc::Rc;
 use gpui::{AnyElement, Context, IntoElement, px};
 use nyaterm_core::TunnelGroup;
 use nyaterm_i18n::t;
+use nyaterm_transport::tunnel_batch::TunnelBatchAction;
 use nyaterm_transport::{SshTunnelInfo, SshTunnelStatus};
 use nyaterm_tunnels_gpui::models::TunnelBatchProgressView;
 pub(in crate::features::pages::tunnels) use nyaterm_tunnels_gpui::tunnel::{
@@ -14,7 +15,6 @@ use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
 
 use super::super::common::{NetworkItemMenuConfig, network_move_menu_items};
 use super::row::{TunnelNetworkRow, tunnel_network_row};
-use crate::features::tunnels::TunnelBatchAction;
 use crate::features::{NyaTermApp, formatting::tunnel_name};
 use crate::models::NetworkTab;
 

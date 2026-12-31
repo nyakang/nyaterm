@@ -192,7 +192,11 @@ def dependency_errors() -> list[str]:
                 and package not in {"nyaterm-core", "nyaterm-terminal", "nyaterm-transport", "nyaterm-recording"}
             )
             wrong_leaf_direction = crate in {"nyaterm-i18n", "nyaterm-executor", "nyaterm-mosh", "nyaterm-et"} and package.startswith("nyaterm-")
-            if wrong_leaf_direction or wrong_terminal_runtime_direction or wrong_mcp_direction or wrong_sync_direction or wrong_adapter_direction or package in forbidden or package == "gpui" or package.startswith("gpui-"):
+            transport_presentation = (
+                crate == "nyaterm-transport" and package.startswith("nyaterm-")
+                and package.endswith("-gpui")
+            )
+            if transport_presentation or wrong_leaf_direction or wrong_terminal_runtime_direction or wrong_mcp_direction or wrong_sync_direction or wrong_adapter_direction or package in forbidden or package == "gpui" or package.startswith("gpui-"):
                 errors.append(f"crate_boundary: {crate} must not depend on {package}")
     host_tools = tomllib.loads(
         (ROOT / "crates/nyaterm-host-tools-gpui/Cargo.toml").read_text(encoding="utf-8")

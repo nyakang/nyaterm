@@ -168,7 +168,7 @@ class PluginDependencyTests(unittest.TestCase):
         ])
 
     def test_transport_cannot_depend_on_business_crates_even_through_aliases(self):
-        for crate in ["nyaterm-files", "nyaterm-recording", "nyaterm-remote-ops"]:
+        for crate in ["nyaterm-files", "nyaterm-recording", "nyaterm-remote-ops", "nyaterm-tunnels-gpui"]:
             with self.subTest(crate=crate):
                 errors = self.check_dependencies("", "", {"nyaterm-transport":
                     f'[target.\'cfg(windows)\'.dev-dependencies]\nhidden = {{ package = "{crate}", version = "1" }}\n'})

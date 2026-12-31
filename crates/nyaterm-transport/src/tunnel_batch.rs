@@ -1,26 +1,22 @@
-//! Group-scoped batch start/stop coordination for SSH tunnels.
-//!
-//! This is pure bookkeeping: it decides which single-tunnel jobs to dispatch
-//! next and aggregates their outcomes. Dispatch stays with `NyaTermApp`, which
-//! reuses the ordinary single-tunnel job path, so a batch never owns an SSH
-//! transport and never blocks a GPUI callback.
+//! Group-scoped SSH tunnel scheduling. Callers supply current tunnel states,
+//! dispatch jobs and return one completion or rejection for each dispatch.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Batch jobs share the application-wide blocking pool with store and file
 /// work, and a tunnel open can wait up to 30 seconds for its SSH handshake.
 /// Keeping batches well below the pool size leaves workers for everything else.
-pub(in crate::features) const TUNNEL_BATCH_MAX_IN_FLIGHT: usize = 3;
+const TUNNEL_BATCH_MAX_IN_FLIGHT: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::features) enum TunnelBatchAction {
+pub enum TunnelBatchAction {
     Start,
     Stop,
 }
 
 /// Runtime state of one tunnel as seen by the batch at a decision point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::features) enum TunnelRuntimeState {
+pub enum TunnelRuntimeState {
     Closed,
     Open,
     /// An open or close job is already running for this tunnel.
@@ -28,29 +24,29 @@ pub(in crate::features) enum TunnelRuntimeState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::features) struct TunnelBatchMember {
-    pub(in crate::features) id: String,
-    pub(in crate::features) name: String,
+pub struct TunnelBatchMember {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::features) struct TunnelBatchFailure {
-    pub(in crate::features) tunnel_id: String,
-    pub(in crate::features) name: String,
-    pub(in crate::features) error: String,
+pub struct TunnelBatchFailure {
+    pub tunnel_id: String,
+    pub name: String,
+    pub error: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::features) struct TunnelBatchReport {
-    pub(in crate::features) group_id: String,
-    pub(in crate::features) action: TunnelBatchAction,
-    pub(in crate::features) succeeded: usize,
-    pub(in crate::features) skipped: usize,
-    pub(in crate::features) failures: Vec<TunnelBatchFailure>,
+pub struct TunnelBatchReport {
+    pub group_id: String,
+    pub action: TunnelBatchAction,
+    pub succeeded: usize,
+    pub skipped: usize,
+    pub failures: Vec<TunnelBatchFailure>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::features) enum TunnelBatchBegin {
+pub enum TunnelBatchBegin {
     Started,
     /// The same action is already running for the group; nothing changed.
     AlreadyRunning,
@@ -59,16 +55,16 @@ pub(in crate::features) enum TunnelBatchBegin {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::features) struct TunnelBatchDispatch {
-    pub(in crate::features) action: TunnelBatchAction,
-    pub(in crate::features) tunnel_id: String,
+pub struct TunnelBatchDispatch {
+    pub action: TunnelBatchAction,
+    pub tunnel_id: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::features) struct TunnelBatchProgress {
-    pub(in crate::features) action: TunnelBatchAction,
-    pub(in crate::features) done: usize,
-    pub(in crate::features) total: usize,
+pub struct TunnelBatchProgress {
+    pub action: TunnelBatchAction,
+    pub done: usize,
+    pub total: usize,
 }
 
 struct TunnelGroupBatch {
@@ -123,10 +119,12 @@ impl TunnelGroupBatch {
     }
 }
 
-/// All running group batches. Owned by `TunnelFeatureState`.
+/// Coordinates all groups sharing one dispatch limit.
 #[derive(Default)]
-pub(in crate::features) struct TunnelBatchCoordinator {
+pub struct TunnelBatchCoordinator {
     batches: Vec<TunnelGroupBatch>,
+    // Cancellation drops the report, but cannot reclaim a worker until it returns.
+    retired: HashSet<String>,
 }
 
 impl TunnelBatchCoordinator {
@@ -135,7 +133,7 @@ impl TunnelBatchCoordinator {
         self.batches.iter().any(|batch| batch.group_id == group_id)
     }
 
-    pub(in crate::features) fn progress(&self, group_id: &str) -> Option<TunnelBatchProgress> {
+    pub fn progress(&self, group_id: &str) -> Option<TunnelBatchProgress> {
         self.batches
             .iter()
             .find(|batch| batch.group_id == group_id)
@@ -147,7 +145,12 @@ impl TunnelBatchCoordinator {
     }
 
     fn in_flight_count(&self) -> usize {
-        self.batches.iter().map(|batch| batch.in_flight.len()).sum()
+        self.retired.len()
+            + self
+                .batches
+                .iter()
+                .map(|batch| batch.in_flight.len())
+                .sum::<usize>()
     }
 
     /// Start a batch for exactly the given members.
@@ -155,11 +158,11 @@ impl TunnelBatchCoordinator {
     /// The opposite action supersedes a running batch: its queued work is
     /// dropped, and its in-flight jobs become pending tunnels that the new
     /// batch waits for before deciding what to do with them.
-    pub(in crate::features) fn begin(
+    pub fn begin(
         &mut self,
         group_id: &str,
         action: TunnelBatchAction,
-        members: Vec<TunnelBatchMember>,
+        members: impl IntoIterator<Item = TunnelBatchMember>,
         state: impl Fn(&str) -> TunnelRuntimeState,
     ) -> TunnelBatchBegin {
         if let Some(index) = self
@@ -170,12 +173,8 @@ impl TunnelBatchCoordinator {
             if self.batches[index].action == action {
                 return TunnelBatchBegin::AlreadyRunning;
             }
-            self.batches.remove(index);
+            self.retire(index);
         }
-        if members.is_empty() {
-            return TunnelBatchBegin::Empty;
-        }
-
         let mut batch = TunnelGroupBatch {
             group_id: group_id.to_string(),
             action,
@@ -195,22 +194,35 @@ impl TunnelBatchCoordinator {
             batch.names.insert(member.id.clone(), member.name);
             batch.classify(member.id, runtime);
         }
+        if batch.names.is_empty() {
+            return TunnelBatchBegin::Empty;
+        }
         self.batches.push(batch);
         TunnelBatchBegin::Started
     }
 
     /// Drop a group's batch without reporting it, e.g. when the group is deleted.
-    pub(in crate::features) fn cancel_group(&mut self, group_id: &str) -> bool {
-        let before = self.batches.len();
-        self.batches.retain(|batch| batch.group_id != group_id);
-        self.batches.len() != before
+    pub fn cancel_group(&mut self, group_id: &str) -> bool {
+        let Some(index) = self
+            .batches
+            .iter()
+            .position(|batch| batch.group_id == group_id)
+        else {
+            return false;
+        };
+        self.retire(index);
+        true
+    }
+
+    fn retire(&mut self, index: usize) {
+        self.retired.extend(self.batches.remove(index).in_flight);
     }
 
     /// Take queued tunnels up to the global in-flight limit.
     ///
     /// State is re-read at dispatch time because a queued tunnel may have been
     /// toggled individually, or by auto-open, since the batch began.
-    pub(in crate::features) fn next_dispatches(
+    pub fn next_dispatches(
         &mut self,
         state: impl Fn(&str) -> TunnelRuntimeState,
     ) -> Vec<TunnelBatchDispatch> {
@@ -243,7 +255,8 @@ impl TunnelBatchCoordinator {
     }
 
     /// The dispatched job could not be submitted at all.
-    pub(in crate::features) fn record_dispatch_rejected(&mut self, tunnel_id: &str, error: String) {
+    pub fn record_dispatch_rejected(&mut self, tunnel_id: &str, error: String) {
+        self.retired.remove(tunnel_id);
         if let Some(batch) = self
             .batches
             .iter_mut()
@@ -256,12 +269,13 @@ impl TunnelBatchCoordinator {
 
     /// Apply a finished tunnel job. Returns whether a batch dispatched it, in
     /// which case the batch report replaces any per-tunnel notification.
-    pub(in crate::features) fn job_finished(
+    pub fn job_finished(
         &mut self,
         tunnel_id: &str,
         outcome: Result<(), &str>,
         state_after: TunnelRuntimeState,
     ) -> bool {
+        self.retired.remove(tunnel_id);
         let mut owned = false;
         for batch in &mut self.batches {
             if batch.in_flight.remove(tunnel_id) {
@@ -277,7 +291,7 @@ impl TunnelBatchCoordinator {
         owned
     }
 
-    pub(in crate::features) fn take_completed(&mut self) -> Vec<TunnelBatchReport> {
+    pub fn take_completed(&mut self) -> Vec<TunnelBatchReport> {
         let mut reports = Vec::new();
         self.batches.retain_mut(|batch| {
             if !batch.is_finished() {
@@ -576,6 +590,52 @@ mod tests {
         assert_eq!(dispatched[0].tunnel_id, "b");
         // A late result for a cancelled group's tunnel is not batch-owned.
         assert!(!batches.job_finished("a", Ok(()), TunnelRuntimeState::Open));
+    }
+
+    #[test]
+    fn cancelled_and_superseded_jobs_hold_slots_until_returning() {
+        let mut batches = TunnelBatchCoordinator::default();
+        let closed = |_: &str| TunnelRuntimeState::Closed;
+        batches.begin("a", TunnelBatchAction::Start, members(&["1", "2"]), closed);
+        batches.begin("b", TunnelBatchAction::Start, members(&["3"]), closed);
+        assert_eq!(batches.next_dispatches(closed).len(), 3);
+        assert!(batches.cancel_group("a"));
+        batches.begin("b", TunnelBatchAction::Stop, members(&["3"]), |_| {
+            TunnelRuntimeState::Pending
+        });
+        batches.begin(
+            "c",
+            TunnelBatchAction::Start,
+            members(&["4", "5", "6"]),
+            closed,
+        );
+        assert!(batches.next_dispatches(closed).is_empty());
+        assert!(!batches.job_finished("1", Ok(()), TunnelRuntimeState::Open));
+        assert_eq!(batches.next_dispatches(closed).len(), 1);
+        assert!(!batches.job_finished("3", Err("failed"), TunnelRuntimeState::Closed));
+        let reports = batches.take_completed();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].group_id, "b");
+        assert_eq!(reports[0].skipped, 1);
+        assert!(reports[0].failures.is_empty());
+        assert_eq!(batches.next_dispatches(closed).len(), 1);
+    }
+
+    #[test]
+    fn duplicate_begin_never_materializes_the_catalog() {
+        let mut batches = TunnelBatchCoordinator::default();
+        batches.begin("a", TunnelBatchAction::Start, members(&["1"]), |_| {
+            TunnelRuntimeState::Closed
+        });
+        assert_eq!(
+            batches.begin(
+                "a",
+                TunnelBatchAction::Start,
+                std::iter::once_with(|| panic!("duplicate read the catalog")),
+                |_| panic!("duplicate queried the manager")
+            ),
+            TunnelBatchBegin::AlreadyRunning
+        );
     }
 
     #[test]
