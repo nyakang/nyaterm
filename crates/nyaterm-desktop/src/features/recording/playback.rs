@@ -254,25 +254,10 @@ impl NyaTermApp {
             .map_or(Duration::ZERO, |request| request.position);
         let paused = old.is_some_and(|p| p.paused) && restart.as_ref().is_some_and(|r| !r.resume);
         let metadata = old.and_then(|p| p.metadata.clone()).or_else(|| {
-            let files = self.recording.library_files();
-            let mut combined = AsciicastMetadata::default();
-            for path in paths.iter() {
-                let entry = files.iter().find(|f| {
-                    &f.path == path && f.state == nyaterm_recording::library::IndexState::Ready
-                })?;
-                combined.markers.extend(
-                    entry
-                        .cast
-                        .markers
-                        .iter()
-                        .take(4096usize.saturating_sub(combined.markers.len()))
-                        .map(|at| combined.duration.saturating_add(*at)),
-                );
-                combined.duration = combined.duration.saturating_add(entry.cast.duration);
-                combined.input_bytes = combined.input_bytes.saturating_add(entry.cast.input_bytes);
-                combined.has_binary_graphics |= entry.cast.has_binary_graphics;
-            }
-            Some(Arc::new(combined))
+            self.recording
+                .index()
+                .playback_metadata(&paths)
+                .map(Arc::new)
         });
         let source_paths = Arc::clone(&paths);
         let (control, commands) = channel();

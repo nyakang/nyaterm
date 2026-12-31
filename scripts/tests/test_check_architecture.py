@@ -105,6 +105,12 @@ class LocalPanelTests(unittest.TestCase):
             self.assertTrue(check_architecture.transfer_state_errors(path, "t.properties_dialog()\n.cloned()"))
             self.assertFalse(check_architecture.transfer_state_errors(path, "t.properties_dialog()"))
 
+    def test_playback_does_not_scan_the_library_for_each_segment(self):
+        check = check_architecture.recording_index_errors
+        path = "recording/playback.rs"
+        self.assertTrue(check(path, "for path in paths.iter() { let entry = files.iter().find(f) }"))
+        self.assertFalse(check(path, "index.playback_metadata(&paths)"))
+
     def test_session_counts_skip_list_projection(self):
         check = check_architecture.projects_sessions_for_count
         self.assertTrue(check("self.session.ordered_sessions().len()"))

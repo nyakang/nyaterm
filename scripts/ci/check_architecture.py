@@ -362,6 +362,14 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
     return []
 
 
+def recording_index_errors(path: str, source: str) -> list[str]:
+    if path == "recording/playback.rs" and re.search(
+        r"for\s+path\s+in\s+paths[^{}]*\{[^{}]*files\s*\.\s*iter\(\)\s*\.\s*find\(", source
+    ):
+        return ["recording playback: use RecordingIndex for multi-part metadata"]
+    return []
+
+
 def projects_sessions_for_count(source: str) -> bool:
     return bool(re.search(
         r"\bself\s*\.\s*session\s*\.\s*ordered_sessions\s*\(\s*\)\s*\.\s*(?:len|is_empty)\s*\(",
@@ -381,6 +389,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         feature_path = relative(path).removeprefix("crates/nyaterm-desktop/src/features/")
         errors.extend(local_panel_errors(feature_path, source))
         errors.extend(transfer_state_errors(feature_path, source))
+        errors.extend(recording_index_errors(feature_path, source))
         if projects_sessions_for_count(source):
             errors.append(f"session catalog: use catalog_len for counts in {feature_path}")
     print(f"Desktop trend (including tests): {impl_files} files with impl NyaTermApp, "
