@@ -1,3 +1,5 @@
+pub mod inventory;
+
 use crate::package::{StagingDirectory, load, snapshot};
 use minisign_verify::{PublicKey, Signature};
 use nyaterm_core::plugins::catalog::{Catalog, Listing, Release};

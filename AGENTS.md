@@ -161,6 +161,10 @@ must include explicit conversion logic and tests.
   cancellation and helper progress execution are injected through callbacks.
   These adapter crates may depend on `nyaterm-core`, but not GPUI, desktop,
   store, other business crates, or each other, including in development dependencies.
+* `crates/nyaterm-plugin-host`: its `catalog::inventory` joins borrowed
+  installed and store metadata and compares available versions. Desktop
+  owns localized presentation, job state and live checks before submitting
+  an update.
 * `crates/nyaterm-browser`: UI-independent asynchronous helper supervision,
   bounded IPC queues, process-wide admission, watchdogs and ephemeral profile
   leases. It may depend on the pinned native protocol, never GPUI or desktop.

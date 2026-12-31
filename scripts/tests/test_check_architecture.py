@@ -204,6 +204,12 @@ class PluginDependencyTests(unittest.TestCase):
             with patch.object(check_architecture, "ROOT", root):
                 return check_architecture.dependency_errors()
 
+    def test_plugin_version_selection_stays_out_of_desktop(self):
+        errors = self.check_dependencies("", "", {
+            "nyaterm-desktop": '[dependencies]\nversions = { package = "semver", version = "1" }\n',
+        })
+        self.assertEqual(errors, ["crate_boundary: keep plugin version selection outside nyaterm-desktop"])
+
     def test_platform_dependencies_are_limited_to_target_builds_and_tests(self):
         for crate, dependencies in check_architecture.PLATFORM_DEPENDENCIES.items():
             for package in dependencies:
