@@ -256,23 +256,12 @@ impl NyaTermApp {
         setup: TextInputSetup,
         cx: &mut Context<Self>,
     ) -> Entity<NyaInputState> {
-        self.text_input_with_language(id, seed, setup, None, cx)
-    }
-
-    fn text_input_with_language(
-        &mut self,
-        id: impl Into<SharedString>,
-        seed: &str,
-        setup: TextInputSetup,
-        language: Option<SharedString>,
-        cx: &mut Context<Self>,
-    ) -> Entity<NyaInputState> {
         let id = id.into();
         if let Some(field) = self.text_inputs.fields.get(&id) {
             return field.clone();
         }
 
-        let entity = setup.create(seed, language, cx);
+        let entity = setup.create(seed, None, cx);
         let subscription_id = id.clone();
         let subscription =
             cx.subscribe(
@@ -332,25 +321,6 @@ impl NyaTermApp {
         let id = id.into();
         let multi_line = setup.multi_line;
         let field = self.text_input(id.clone(), seed, setup, cx);
-        let shell = NyaInputShell::new(id, &field).metrics(self.effective_ui_metrics());
-        if multi_line {
-            shell.multi_line()
-        } else {
-            shell
-        }
-    }
-
-    pub(in crate::features) fn text_input_box_with_language<I: Into<SharedString>>(
-        &mut self,
-        id: I,
-        seed: &str,
-        setup: TextInputSetup,
-        language: SharedString,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<I> {
-        let id = id.into();
-        let multi_line = setup.multi_line;
-        let field = self.text_input_with_language(id.clone(), seed, setup, Some(language), cx);
         let shell = NyaInputShell::new(id, &field).metrics(self.effective_ui_metrics());
         if multi_line {
             shell.multi_line()
@@ -597,8 +567,6 @@ impl NyaTermApp {
             self.apply_transfer_properties_input(field, text, cx);
         } else if id.starts_with("transfer.rename.") {
             self.apply_transfer_rename_input(text, cx);
-        } else if let Some(field) = id.strip_prefix("quick-command.editor.") {
-            self.apply_quick_command_editor_input(field, text, cx);
         } else if let Some(index) = id
             .strip_prefix("quick-command.variable.")
             .and_then(|index| index.parse::<usize>().ok())
@@ -640,10 +608,6 @@ impl NyaTermApp {
             self.apply_recording_search(text, cx);
         } else if id.as_ref() == "settings.keybindings.search" {
             self.apply_keybinding_search(text, cx);
-        } else if id.as_ref() == "sync.groups.search" {
-            self.apply_sync_groups_search(text, cx);
-        } else if let Some(group_id) = id.strip_prefix("sync.group-name.") {
-            self.apply_sync_group_name(group_id, text, cx);
         } else if id.as_ref() == "temporary-ssh.link" {
             self.apply_temporary_ssh_link(text, cx);
         } else if id.as_ref() == "temporary-ssh.serial-port" {

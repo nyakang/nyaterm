@@ -297,6 +297,18 @@ the editor immediately, including during a save. Apply a delayed save result
 to the originating panel only. Catalog refresh and workspace feedback still
 belong to the application.
 
+`QuickCommandEditorPanel` owns the draft, recorder focus, category picker,
+controls and pending save generation. Native and inline surfaces share the
+same entity. Reopening preserves the draft. Desktop validates shortcuts against
+the live catalogs and applies store results to the originating panel only.
+Successful writes still refresh the catalog after the editor closes.
+
+`SyncGroupsPanel` owns local search, filters and input controls. It receives
+coalesced session and group snapshots only while open. `SyncInputFeatureState`
+owns group selection, membership, pauses, broadcast and routing revisions
+across window lifetimes. Validate the originating panel, group and session
+before applying a request.
+
 For new or substantially changed features:
 
 * Prefer a focused feature-state struct or a deliberately authoritative GPUI
@@ -347,10 +359,11 @@ Ordinary text inputs should use `nyaterm-ui::NyaInput` and `NyaInputState`,
 either owned by a focused feature or through the id-keyed registry in
 `features/text_inputs.rs`. Do not add hand-painted ordinary text inputs.
 
-Network tool and asset batch forms use `LocalForm` for panel-local input and
-select subscriptions. Keep service-specific parsing in the feature. Retain
-control identities across redraws and lock suspension. Discard the controls
-and their subscriptions when leaving a batch scope or ending a session.
+Network tool, asset batch, quick command and sync group forms use
+`LocalForm` for panel-local input and select subscriptions. Keep service-specific
+parsing in the feature. Retain control identities across redraws and lock
+suspension. Discard the controls and their subscriptions when leaving a
+batch scope or ending a session.
 `FormWindow` hosts the cached panel and listens for appearance changes.
 
 Terminal input, paste review, and `RemoteTextEditor` are full editing surfaces

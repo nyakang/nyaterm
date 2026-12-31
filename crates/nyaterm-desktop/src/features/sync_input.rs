@@ -2,10 +2,12 @@ use std::collections::HashSet;
 
 use gpui::{Context, FocusHandle, Window};
 use nyaterm_core::uuid;
-use nyaterm_transport::SessionInfo;
 use nyaterm_ui::ChildWindowSlot;
 
+mod panel;
+mod snapshot;
 pub(in crate::features) mod tab_state;
+mod view;
 mod window;
 
 use super::NyaTermApp;
@@ -27,9 +29,7 @@ pub(in crate::features) struct SyncInputFeatureState {
     groups: Vec<SyncInputGroup>,
     window: ChildWindowSlot,
     restore_focus: Option<FocusHandle>,
-    focus: FocusHandle,
-    search_draft: String,
-    session_filter: SyncGroupSessionFilter,
+    active: Option<window::ActiveGroups>,
     selected_id: Option<String>,
     delete_pending: Option<String>,
     broadcast_to_all: bool,
@@ -57,7 +57,14 @@ impl SyncInputFeatureState {
         self.revision
     }
 
+    fn invalidate_groups(&mut self) {
+        if let Some(active) = &mut self.active {
+            let _ = active.changes.try_send(());
+        }
+    }
+
     fn note_routing_change(&mut self) {
+        self.invalidate_groups();
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -128,14 +135,12 @@ impl SyncInputFeatureState {
                 .any(|group| group.session_ids.iter().any(|member| member == id))
     }
 
-    pub(in crate::features) fn new(focus: FocusHandle) -> Self {
+    pub(in crate::features) fn new() -> Self {
         Self {
             groups: Vec::new(),
             window: ChildWindowSlot::default(),
             restore_focus: None,
-            focus,
-            search_draft: String::new(),
-            session_filter: SyncGroupSessionFilter::All,
+            active: None,
             selected_id: None,
             delete_pending: None,
             broadcast_to_all: false,
@@ -148,8 +153,6 @@ impl SyncInputFeatureState {
         if !self.window.begin_open() {
             return false;
         }
-        self.search_draft.clear();
-        self.session_filter = SyncGroupSessionFilter::All;
         self.delete_pending = None;
         if self.selected_id.is_none() {
             self.selected_id = self.groups.first().map(|group| group.id.clone());
@@ -165,22 +168,6 @@ impl SyncInputFeatureState {
         self.window.is_open_or_pending()
     }
 
-    pub(in crate::features) fn focus(&self) -> &FocusHandle {
-        &self.focus
-    }
-
-    pub(in crate::features) fn search_draft(&self) -> &str {
-        &self.search_draft
-    }
-
-    pub(in crate::features) fn session_filter(&self) -> SyncGroupSessionFilter {
-        self.session_filter
-    }
-
-    pub(in crate::features) fn set_session_filter(&mut self, filter: SyncGroupSessionFilter) {
-        self.session_filter = filter;
-    }
-
     pub(in crate::features) fn pending_delete_group(&self) -> Option<&SyncInputGroup> {
         self.delete_pending
             .as_deref()
@@ -193,8 +180,7 @@ impl SyncInputFeatureState {
 
     pub(in crate::features) fn close(&mut self) {
         self.window.clear();
-        self.search_draft.clear();
-        self.session_filter = SyncGroupSessionFilter::All;
+        self.active = None;
         self.delete_pending = None;
     }
 
@@ -232,22 +218,8 @@ impl SyncInputFeatureState {
             .unwrap_or(0);
         let next_color = GROUP_COLORS[(current_idx + 1) % GROUP_COLORS.len()];
         group.color = next_color;
+        self.invalidate_groups();
         Some(next_color)
-    }
-
-    pub(in crate::features) fn other_group_names_for_session(
-        &self,
-        session_id: &str,
-    ) -> Vec<String> {
-        let selected_id = self.selected_id.as_deref();
-        self.groups
-            .iter()
-            .filter(|group| {
-                Some(group.id.as_str()) != selected_id
-                    && group.session_ids.iter().any(|id| id == session_id)
-            })
-            .map(|group| group.name.clone())
-            .collect()
     }
 
     pub(in crate::features) fn delete_selected(&mut self) -> bool {
@@ -272,7 +244,9 @@ impl SyncInputFeatureState {
         let Some(group_id) = self.delete_pending.take() else {
             return false;
         };
-        self.selected_id = Some(group_id);
+        if self.selected_id.as_ref() != Some(&group_id) || self.selected_group().is_none() {
+            return false;
+        }
         self.delete_selected()
     }
 
@@ -280,15 +254,12 @@ impl SyncInputFeatureState {
         self.delete_pending = None;
     }
 
-    pub(in crate::features) fn set_search(&mut self, text: String) {
-        self.search_draft = text;
-    }
-
     pub(in crate::features) fn rename_group(&mut self, group_id: &str, text: String) -> bool {
         let Some(group) = self.groups.iter_mut().find(|group| group.id == group_id) else {
             return false;
         };
         group.name = text;
+        self.invalidate_groups();
         true
     }
 
@@ -296,6 +267,7 @@ impl SyncInputFeatureState {
         if !self.groups.iter().any(|group| group.id == group_id) {
             return false;
         }
+        self.invalidate_groups();
         self.selected_id = Some(group_id);
         true
     }
@@ -640,8 +612,7 @@ impl SyncInputFeatureState {
 impl NyaTermApp {
     pub(in crate::features) fn close_sync_groups(&mut self, cx: &mut Context<Self>) {
         self.sync_input.close();
-        self.forget_text_inputs("sync.groups.search");
-        self.forget_text_inputs("sync.group-name.");
+        self.session.set_session_list_listener(None);
         self.shell.set_status("sync groups closed".to_string());
         let restore_focus = self.sync_input.restore_focus.take();
         if let Some(parent) = self.shell.main_window() {
@@ -674,15 +645,6 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn set_sync_groups_session_filter(
-        &mut self,
-        filter: SyncGroupSessionFilter,
-        cx: &mut Context<Self>,
-    ) {
-        self.sync_input.set_session_filter(filter);
-        cx.notify();
-    }
-
     pub(in crate::features) fn request_delete_selected_sync_group(
         &mut self,
         window: &mut Window,
@@ -696,6 +658,12 @@ impl NyaTermApp {
         let Some(group) = self.sync_input.pending_delete_group() else {
             return;
         };
+        let origin = self
+            .sync_input
+            .active
+            .as_ref()
+            .map(|active| active.panel.entity_id());
+        let group_id = group.id.clone();
         let message =
             nyaterm_i18n::t!("syncGroup.deleteGroupConfirm", name = &group.name).to_string();
         self.open_confirm_dialog_with_cancel(
@@ -704,11 +672,19 @@ impl NyaTermApp {
                 message,
                 nyaterm_i18n::t!("syncGroup.deleteGroup").to_string(),
                 true,
-                |app, _, cx| {
-                    app.confirm_delete_sync_group(cx);
+                move |app, _, cx| {
+                    if app.sync_input.active.as_ref().map(|a| a.panel.entity_id()) == origin
+                        && app.sync_input.delete_pending.as_ref() == Some(&group_id)
+                    {
+                        app.confirm_delete_sync_group(cx);
+                    }
                     true
                 },
-                |app, cx| app.cancel_delete_sync_group(cx),
+                move |app, cx| {
+                    if app.sync_input.active.as_ref().map(|a| a.panel.entity_id()) == origin {
+                        app.cancel_delete_sync_group(cx)
+                    }
+                },
             ),
             window,
             cx,
@@ -727,15 +703,6 @@ impl NyaTermApp {
         }
         self.shell.set_status("sync group deleted".to_string());
         self.align_command_suggestion_sync_revision(cx);
-        cx.notify();
-    }
-
-    pub(in crate::features) fn apply_sync_groups_search(
-        &mut self,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.sync_input.set_search(text);
         cx.notify();
     }
 
@@ -774,43 +741,6 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn add_filtered_sync_group_sessions(&mut self, cx: &mut Context<Self>) {
-        let query = self.sync_input.search_draft().trim().to_ascii_lowercase();
-        let session_ids = self
-            .session
-            .ordered_sessions()
-            .into_iter()
-            .filter(|session| self.sync_group_session_matches_search(session, &query))
-            .map(|session| session.id)
-            .collect::<Vec<_>>();
-        if session_ids.is_empty() {
-            return;
-        }
-        self.sync_input.ensure_selected_group();
-        if self.sync_input.add_selected_sessions(session_ids) {
-            self.align_command_suggestion_sync_revision(cx);
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn remove_filtered_sync_group_sessions(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) {
-        let query = self.sync_input.search_draft().trim().to_ascii_lowercase();
-        let remove_ids = self
-            .session
-            .ordered_sessions()
-            .into_iter()
-            .filter(|session| self.sync_group_session_matches_search(session, &query))
-            .map(|session| session.id)
-            .collect::<HashSet<_>>();
-        if self.sync_input.remove_selected_sessions(&remove_ids) {
-            self.align_command_suggestion_sync_revision(cx);
-            cx.notify();
-        }
-    }
-
     pub(in crate::features) fn select_same_host_sync_group_sessions(
         &mut self,
         cx: &mut Context<Self>,
@@ -842,28 +772,6 @@ impl NyaTermApp {
             self.align_command_suggestion_sync_revision(cx);
             cx.notify();
         }
-    }
-
-    pub(in crate::features) fn sync_group_session_matches_search(
-        &self,
-        session: &SessionInfo,
-        query: &str,
-    ) -> bool {
-        if query.is_empty() {
-            return true;
-        }
-        let endpoint = self.session.endpoint(&session.id).unwrap_or_default();
-        let host = self.session.ssh_host(&session.id).unwrap_or_default();
-        format!(
-            "{} {:?} {} {} {}",
-            self.session.display_name_by_info(session),
-            session.kind,
-            endpoint,
-            host,
-            session.id
-        )
-        .to_ascii_lowercase()
-        .contains(query)
     }
 
     pub(in crate::features) fn select_sync_group(
@@ -1078,16 +986,11 @@ impl NyaTermApp {
 mod tests {
     use std::collections::HashSet;
 
-    use gpui::TestAppContext;
-
-    use super::{GROUP_COLORS, SyncGroupSessionFilter, SyncInputFeatureState};
+    use super::{GROUP_COLORS, SyncInputFeatureState};
     use crate::models::SyncInputGroup;
 
     fn state() -> SyncInputFeatureState {
-        let cx = TestAppContext::single();
-        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let focus = cx.update(|cx| cx.focus_handle());
-        SyncInputFeatureState::new(focus)
+        SyncInputFeatureState::new()
     }
 
     fn group(id: &str, name: &str) -> SyncInputGroup {
@@ -1398,23 +1301,17 @@ mod tests {
         assert_eq!(next_color, Some(GROUP_COLORS[1]));
         assert_eq!(state.selected_group().unwrap().color, GROUP_COLORS[1]);
 
-        state.set_session_filter(SyncGroupSessionFilter::Selected);
-        assert_eq!(state.session_filter(), SyncGroupSessionFilter::Selected);
         assert!(state.request_open());
-        assert_eq!(state.session_filter(), SyncGroupSessionFilter::All);
     }
 
     #[test]
     fn window_open_requests_are_deduplicated_and_failures_allow_retry() {
         let mut state = state();
         assert!(state.request_open());
-        state.set_search("keep pending search".into());
         assert!(!state.request_open());
-        assert_eq!(state.search_draft(), "keep pending search");
         state.window.fail_open();
         assert!(!state.window_is_open_or_pending());
         assert!(state.request_open());
-        assert!(state.search_draft().is_empty());
     }
 
     #[test]
@@ -1426,14 +1323,10 @@ mod tests {
         state.rename_group(&id, "Edited group".into());
         state.add_selected_sessions(vec!["session-a".into()]);
         state.toggle_selected_session_paused("session-a".into());
-        state.set_search("query".into());
-        state.set_session_filter(SyncGroupSessionFilter::Selected);
         assert!(state.request_delete_selected());
 
         state.close();
         assert!(!state.window_is_open_or_pending());
-        assert!(state.search_draft().is_empty());
-        assert_eq!(state.session_filter(), SyncGroupSessionFilter::All);
         assert!(state.pending_delete_group().is_none());
         let edited = state.selected_group().unwrap();
         assert_eq!(edited.name, "Edited group");

@@ -7,6 +7,52 @@ from unittest.mock import patch
 from scripts.ci import check_architecture
 
 
+class LocalPanelTests(unittest.TestCase):
+    def test_global_dispatch_rejects_migrated_control_ids(self):
+        for route in (
+            'id.strip_prefix("networktools.")',
+            'id.starts_with("asset-batch.select.")',
+            'id.starts_with(ASSET_BATCH_TEXT_PREFIX)',
+            'id.as_ref() == "import-wizard.search"',
+            'id.strip_prefix("quick-command.editor.")',
+            '"quick-command-editor-text-mode" => {}',
+            '"quick-command-editor-execution-mode" => {}',
+            '"quick-command-editor-segmented-mode" => {}',
+            'id == "sync.groups.search"',
+            'id.strip_prefix("sync.group-name.")',
+        ):
+            for registry in ("text_inputs.rs", "selects.rs"):
+                with self.subTest(route=route, registry=registry):
+                    self.assertTrue(check_architecture.local_panel_errors(registry, route))
+
+    def test_panel_observation_is_scoped_to_migrated_surfaces(self):
+        for path in (
+            "networktools/config.rs", "panels/import_wizard/window.rs",
+            "assets/batch_edit/panel.rs", "panels/quick_command_editor_overlay.rs",
+            "commands/quick_command_runtime/window.rs", "sync_input/window.rs",
+            "sync_input/view.rs", "local_form/window.rs",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(check_architecture.local_panel_errors(
+                    path, "cx.observe_in(\n &self.app, window, |_, _, _, cx| cx.notify())"))
+                self.assertEqual(check_architecture.local_panel_errors(
+                    path, "cx.observe_release_in(owner, window, handler); cx.observe(&input, f);"), [])
+
+    def test_legitimate_adapters_tests_and_unrelated_ids_are_allowed(self):
+        for path, source in (
+            ("text_inputs.rs", 'id.strip_prefix("quick-command.variable.")'),
+            ("selects.rs", 't!("networktools.common.title"); // id == "sync.groups.search"'),
+            ("panels/import_wizard/tests.rs", "cx.observe(&app, f)"),
+            ("networktools/config.rs", "#[cfg(test)]\nmod tests {\n cx.observe(&app, f);\n}"),
+            ("networktools/port_scan/view.rs", "cx.observe(&app, f)"),
+            ("sync_input/window.rs", "impl NyaTermApp { fn open(&self) {} }"),
+            ("local_form/window.rs", "cx.observe(&app.settings_panel, changed)"),
+            ("sync_input/view.rs", 'form.input("sync.groups.search", seed, setup, changed, cx)'),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(check_architecture.local_panel_errors(path, source), [])
+
+
 class PluginDependencyTests(unittest.TestCase):
     def check_dependencies(self, sdk, host, overrides=None):
         with tempfile.TemporaryDirectory() as temporary:

@@ -1,50 +1,91 @@
+use nyaterm_core::quick_command_script::QuickCommandTextMode;
 use nyaterm_i18n::t;
 use nyaterm_ui::icons::QUICK_COMMAND_ICON_OPTIONS;
 
-use gpui::{
-    AnyElement, App, Context, IntoElement, KeyDownEvent, Window, div, prelude::*, px, rgb, svg,
-};
-use nyaterm_core::quick_command_script::QuickCommandTextMode;
+use gpui::{App, Context, IntoElement, KeyDownEvent, Window, div, prelude::*, px, rgb, svg};
 use nyaterm_core::truncate_preview;
 use nyaterm_ui::{NyaButton, NyaPopover, NyaScrollable};
 
-use super::{
-    QuickCommandEditorFieldSpec, quick_command_editor_field, quick_command_editor_script_field,
-};
+mod fields;
+mod interaction;
+pub(in crate::features) mod state;
 use crate::features::{
-    NyaTermApp, commands::QUICK_COMMAND_COLOR_OPTIONS, commands::state::QuickCommandCategoryChoice,
+    commands::QUICK_COMMAND_COLOR_OPTIONS,
+    local_form::{AppearanceChanged, FormAppearance, FormPanel, LocalForm},
     text_inputs::TextInputSetup,
 };
-use crate::models::{QuickCommandEditorField, QuickCommandEditorState};
+use crate::models::QuickCommandEditorField;
+use fields::{
+    QuickCommandEditorFieldSpec, quick_command_editor_field, quick_command_editor_script_field,
+};
 
-impl NyaTermApp {
-    pub(in crate::features) fn quick_command_editor_overlay(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.quick_command_editor_surface(self.shell.viewport_size().0, false, cx)
+use gpui::{EventEmitter, FocusHandle, Render};
+use state::{QuickCommandCategoryChoice, QuickEditorState};
+
+pub(in crate::features) enum QuickEditorRequest {
+    Close,
+    ValidateShortcut(String),
+    Save {
+        generation: u64,
+        command: Box<nyaterm_core::QuickCommand>,
+        category_draft: String,
+    },
+}
+
+pub(in crate::features) struct QuickCommandEditorPanel {
+    pub(in crate::features) state: QuickEditorState,
+    pub(in crate::features) form: LocalForm,
+    pub(in crate::features) appearance: FormAppearance,
+    pub(in crate::features) inline_colors: (gpui::Rgba, gpui::Rgba),
+    pub(in crate::features) native: bool,
+    #[cfg(test)]
+    pub(in crate::features) renders: usize,
+}
+
+impl EventEmitter<QuickEditorRequest> for QuickCommandEditorPanel {}
+impl EventEmitter<AppearanceChanged> for QuickCommandEditorPanel {}
+
+impl FormPanel for QuickCommandEditorPanel {
+    fn appearance(&self) -> &FormAppearance {
+        &self.appearance
     }
-
-    pub(in crate::features) fn quick_command_editor_window_view(
-        &mut self,
-        viewport_width: f32,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.quick_command_editor_surface(viewport_width, true, cx)
+    fn title(&self) -> String {
+        self.editor_title().into_owned()
     }
+    fn initial_focus(&self) -> Option<FocusHandle> {
+        Some(self.state.quick_editor_focus().clone())
+    }
+}
 
-    fn quick_command_editor_surface(
-        &mut self,
-        viewport_width: f32,
-        native_window: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let palette = self.theme_palette();
-        let editor = self
-            .commands
-            .quick_editor_snapshot()
-            .unwrap_or_else(QuickCommandEditorState::blank);
-        let title = self.quick_command_editor_title();
+impl QuickCommandEditorPanel {
+    fn editor_title(&self) -> std::borrow::Cow<'static, str> {
+        if self.state.draft.original.is_some() {
+            t!("quickCommands.editCommand")
+        } else {
+            t!("quickCommands.addCommand")
+        }
+    }
+    pub(in crate::features) fn close(&mut self, cx: &mut Context<Self>) {
+        cx.emit(QuickEditorRequest::Close);
+    }
+}
+
+impl Render for QuickCommandEditorPanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.renders += 1;
+        }
+        let viewport_width = f32::from(window.viewport_size().width);
+        let native_window = self.native;
+        let palette = self.appearance.palette;
+        let title = self.editor_title();
+        let editor = &self.state.draft;
+        let mut fields = fields::EditorFields {
+            form: &mut self.form,
+            appearance: &self.appearance,
+        };
+
         let uncategorized_label = t!("quickCommands.uncategorized");
         let category_search_label = t!("quickCommands.searchOrCreateCategory");
         let description_label = t!("quickCommands.description");
@@ -83,18 +124,18 @@ impl NyaTermApp {
             .clone()
             .filter(|_| editor.error_field.is_none());
         let segmented_interval_error = field_error(QuickCommandEditorField::SegmentedInterval);
-        let execution_mode_select = self.form_select_control(
+        let execution_mode_select = fields.select(
             "quick-command-editor-execution-mode",
             vec![
                 nyaterm_ui::NyaSelectOption::new("execute", execute_label),
                 nyaterm_ui::NyaSelectOption::new("append", append_label),
                 nyaterm_ui::NyaSelectOption::new("segmented", t!("quickCommands.segmentedSend")),
             ],
-            Some(editor.execution_mode.clone()),
-            false,
+            editor.execution_mode.clone(),
+            Self::set_quick_command_editor_execution_mode,
             cx,
         );
-        let segmented_mode_select = self.form_select_control(
+        let segmented_mode_select = fields.select(
             "quick-command-editor-segmented-mode",
             vec![
                 nyaterm_ui::NyaSelectOption::new("line", t!("serialSend.lineByLine")),
@@ -103,19 +144,26 @@ impl NyaTermApp {
                     t!("serialSend.characterByCharacter"),
                 ),
             ],
-            Some(
-                match editor.segmented_send_mode {
-                    nyaterm_core::QuickCommandSegmentedSendMode::Line => "line",
-                    nyaterm_core::QuickCommandSegmentedSendMode::Character => "character",
-                }
-                .to_string(),
-            ),
-            false,
+            match editor.segmented_send_mode {
+                nyaterm_core::QuickCommandSegmentedSendMode::Line => "line",
+                nyaterm_core::QuickCommandSegmentedSendMode::Character => "character",
+            }
+            .to_string(),
+            |panel, value, cx| {
+                panel.set_quick_command_editor_segmented_mode(
+                    if value == "character" {
+                        nyaterm_core::QuickCommandSegmentedSendMode::Character
+                    } else {
+                        nyaterm_core::QuickCommandSegmentedSendMode::Line
+                    },
+                    cx,
+                )
+            },
             cx,
         );
-        let segmented_interval_input = self
-            .text_input_box(
-                "quick-command.editor.segmented-interval",
+        let segmented_interval_input = fields
+            .input(
+                QuickCommandEditorField::SegmentedInterval,
                 &editor.segmented_send_interval_input,
                 TextInputSetup::default(),
                 cx,
@@ -127,26 +175,24 @@ impl NyaTermApp {
                     .text_color(rgb(palette.text_muted))
                     .child(t!("serialSend.seconds")),
             );
-        // Built before the card, which reads `self` all the way down: creating
-        // an input needs it mutably.
         let label_input = quick_command_editor_field(
-            self,
+            &mut fields,
             QuickCommandEditorFieldSpec {
                 field: QuickCommandEditorField::Label,
                 label: label_name,
                 placeholder: label_placeholder,
-                value: editor.label.clone(),
+                value: &editor.label,
                 error: label_error,
             },
             cx,
         );
         let description_input = quick_command_editor_field(
-            self,
+            &mut fields,
             QuickCommandEditorFieldSpec {
                 field: QuickCommandEditorField::Description,
                 label: description_label,
                 placeholder: description_placeholder,
-                value: editor.description.clone(),
+                value: &editor.description,
                 error: None,
             },
             cx,
@@ -169,7 +215,7 @@ impl NyaTermApp {
                             .min_w_0()
                             .debug_selector(|| "quick-command-shortcut-record".into())
                             .child(QuickShortcutRecorder {
-                                focus: self.commands.quick_shortcut_recorder().clone(),
+                                focus: self.state.quick_shortcut_recorder().clone(),
                                 shortcut: editor.shortcut.clone(),
                             }),
                     )
@@ -185,11 +231,11 @@ impl NyaTermApp {
                                     .height(px(32.))
                                     .on_click(cx.listener(
                                         |this, _, _, cx| {
-                                            this.apply_quick_command_editor_input(
-                                                "shortcut",
+                                            this.state.apply_quick_editor_input(
+                                                QuickCommandEditorField::Shortcut,
                                                 String::new(),
-                                                cx,
                                             );
+                                            cx.notify();
                                         },
                                     )),
                                 ),
@@ -201,38 +247,35 @@ impl NyaTermApp {
                 |field, error| field.child(div().text_color(rgb(palette.danger)).child(error)),
             );
         let command_input = quick_command_editor_script_field(
-            self,
+            &mut fields,
             QuickCommandEditorFieldSpec {
                 field: QuickCommandEditorField::Command,
                 label: command_script_label,
                 placeholder: command_placeholder,
-                value: editor.command.clone(),
+                value: &editor.command,
                 error: command_error,
             },
             editor.text_mode,
             syntax_help.into(),
             cx,
         );
-        let category_search_draft = self
-            .commands
-            .quick_editor_category_search_draft()
-            .to_string();
+        let category_search_draft = self.state.quick_editor_category_search_draft();
         let category_app = cx.entity();
-        let category_search_input = self
-            .text_input_box(
-                "quick-command.editor.category",
-                &category_search_draft,
+        let category_search_input = fields
+            .input(
+                QuickCommandEditorField::Category,
+                category_search_draft,
                 TextInputSetup::placeholder(category_search_label),
                 cx,
             )
             .on_plain_enter(move |window, cx| {
                 category_app.update(cx, |this, cx| {
-                    let index = this.commands.quick_editor_category_highlight();
+                    let index = this.state.quick_editor_category_highlight();
                     this.commit_quick_command_editor_category_choice(index, window, cx);
                 });
             })
             .on_vertical_navigation(cx.listener(|this, down, _, cx| {
-                if this.commands.move_quick_editor_category_highlight(*down) {
+                if this.state.move_quick_editor_category_highlight(*down) {
                     cx.notify();
                 }
             }));
@@ -240,15 +283,15 @@ impl NyaTermApp {
             .category_id
             .as_deref()
             .and_then(|id| {
-                self.commands
-                    .quick_command_categories()
+                self.state
+                    .categories
                     .iter()
                     .find(|category| category.id == id)
             })
             .map(|category| category.name.clone())
             .unwrap_or_else(|| uncategorized_label.to_string());
         let category_display = if editor.category_draft.trim().is_empty() {
-            category_label.clone()
+            category_label
         } else {
             t!(
                 "quickCommands.createCategory",
@@ -268,26 +311,24 @@ impl NyaTermApp {
                 }),
             ));
         }
-        let icon_options = QUICK_COMMAND_ICON_OPTIONS
-            .iter()
-            .copied()
-            .flatten()
-            .collect::<Vec<_>>();
+        let icon_picker_open = self.state.quick_editor_icon_picker_is_open();
         let mut icon_grid = div().grid().grid_cols(6).gap_1();
-        for option in icon_options {
-            let selected = editor.icon_tag.as_deref() == Some(option);
-            icon_grid = icon_grid.child(quick_command_icon_option(
-                palette,
-                option,
-                editor.color_tag.as_deref(),
-                selected,
-                cx.listener(move |this, _, _, cx| {
-                    this.set_quick_command_editor_icon(Some(option), cx);
-                }),
-            ));
+        if icon_picker_open {
+            for option in QUICK_COMMAND_ICON_OPTIONS.iter().copied().flatten() {
+                let selected = editor.icon_tag.as_deref() == Some(option);
+                icon_grid = icon_grid.child(quick_command_icon_option(
+                    palette,
+                    option,
+                    editor.color_tag.as_deref(),
+                    selected,
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_quick_command_editor_icon(Some(option), cx);
+                    }),
+                ));
+            }
         }
-        let category_scroll = self.commands.quick_editor_category_scroll().clone();
-        let highlighted = self.commands.quick_editor_category_highlight();
+        let category_picker_open = self.state.quick_editor_category_picker_is_open();
+        let category_scroll = self.state.quick_editor_category_scroll().clone();
         let mut category_choices = div()
             .id("quick-command-editor-category-list")
             .debug_selector(|| "quick-command-editor-category-list".to_string())
@@ -297,62 +338,64 @@ impl NyaTermApp {
             .flex_col()
             .overflow_y_scroll()
             .track_scroll(&category_scroll);
-        for (index, choice) in self
-            .commands
-            .quick_editor_category_choices()
-            .into_iter()
-            .enumerate()
-        {
-            let (id, label, selected, create) = match choice {
-                QuickCommandCategoryChoice::Uncategorized => (
-                    "quick-command-editor-category-none".to_string(),
-                    uncategorized_label.to_string(),
-                    editor.category_id.is_none() && editor.category_draft.trim().is_empty(),
-                    false,
-                ),
-                QuickCommandCategoryChoice::Existing { id, name } => (
-                    format!("quick-command-editor-category-{id}"),
-                    name,
-                    editor.category_draft.trim().is_empty()
-                        && editor.category_id.as_deref() == Some(id.as_str()),
-                    false,
-                ),
-                QuickCommandCategoryChoice::Create(name) => (
-                    "quick-command-editor-category-create".to_string(),
-                    t!("quickCommands.createCategory", name = name).to_string(),
-                    false,
-                    true,
-                ),
-            };
-            category_choices = category_choices.child(
-                quick_command_category_choice(
-                    palette,
-                    id,
-                    label,
-                    selected,
-                    index == highlighted,
-                    create,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.commit_quick_command_editor_category_choice(index, window, cx);
-                }))
-                .on_hover(cx.listener(move |this, hovered, _, cx| {
-                    if *hovered {
-                        this.highlight_quick_command_editor_category(index, cx);
-                    }
-                })),
-            );
+        if category_picker_open {
+            let highlighted = self.state.quick_editor_category_highlight();
+            for (index, choice) in self
+                .state
+                .quick_editor_category_choices()
+                .into_iter()
+                .enumerate()
+            {
+                let (id, label, selected, create) = match choice {
+                    QuickCommandCategoryChoice::Uncategorized => (
+                        "quick-command-editor-category-none".to_string(),
+                        uncategorized_label.to_string(),
+                        editor.category_id.is_none() && editor.category_draft.trim().is_empty(),
+                        false,
+                    ),
+                    QuickCommandCategoryChoice::Existing { id, name } => (
+                        format!("quick-command-editor-category-{id}"),
+                        name,
+                        editor.category_draft.trim().is_empty()
+                            && editor.category_id.as_deref() == Some(id.as_str()),
+                        false,
+                    ),
+                    QuickCommandCategoryChoice::Create(name) => (
+                        "quick-command-editor-category-create".to_string(),
+                        t!("quickCommands.createCategory", name = name).to_string(),
+                        false,
+                        true,
+                    ),
+                };
+                category_choices = category_choices.child(
+                    quick_command_category_choice(
+                        palette,
+                        id,
+                        label,
+                        selected,
+                        index == highlighted,
+                        create,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.commit_quick_command_editor_category_choice(index, window, cx);
+                    }))
+                    .on_hover(cx.listener(move |this, hovered, _, cx| {
+                        if *hovered {
+                            this.highlight_quick_command_editor_category(index, cx);
+                        }
+                    })),
+                );
+            }
         }
         let category_list = div()
             .w_full()
             .relative()
             .child(category_choices)
             .vertical_scrollbar(&category_scroll);
-        let category_picker_open = self.commands.quick_editor_category_picker_is_open();
         let category_picker_trigger = div()
             .id("quick-command-editor-category-trigger")
             .debug_selector(|| "quick-command-editor-category-trigger".to_string())
-            .track_focus(self.commands.quick_editor_category_trigger_focus())
+            .track_focus(self.state.quick_editor_category_trigger_focus())
             .min_h(gpui::rems(2.25))
             .w_full()
             .px_3()
@@ -398,7 +441,7 @@ impl NyaTermApp {
             .bg(if native_window {
                 rgb(palette.surface)
             } else {
-                self.shell_surface_color(palette.surface)
+                self.inline_colors.1
             })
             .shadow_lg()
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -416,13 +459,14 @@ impl NyaTermApp {
         .on_open_change(cx.listener(|this, open, window, cx| {
             this.set_quick_command_editor_category_picker_open(*open, cx);
             if *open {
-                this.focus_text_input_if_present("quick-command.editor.category", window, cx);
+                if let Some(input) = this.form.field("quick-command.editor.category") {
+                    window.focus(&input.read(cx).focus_handle(), cx);
+                }
             } else {
-                window.focus(this.commands.quick_editor_category_trigger_focus(), cx);
+                window.focus(this.state.quick_editor_category_trigger_focus(), cx);
             }
         }));
 
-        let icon_picker_open = self.commands.quick_editor_icon_picker_is_open();
         let icon_picker_trigger = div()
             .id("quick-command-editor-icon-trigger")
             .size(px(24.))
@@ -455,7 +499,7 @@ impl NyaTermApp {
             .bg(if native_window {
                 rgb(palette.surface)
             } else {
-                self.shell_surface_color(palette.surface)
+                self.inline_colors.1
             })
             .shadow_lg()
             .child(icon_grid);
@@ -471,20 +515,20 @@ impl NyaTermApp {
         }));
         let can_save = !editor.label.trim().is_empty()
             && !editor.command.trim().is_empty()
-            && !self.commands.quick_editor_save_in_flight();
+            && !self.state.quick_editor_save_in_flight();
         let dialog_bg = if native_window {
             rgb(palette.bg)
         } else {
-            self.shell_surface_color(palette.bg)
+            self.inline_colors.0
         };
 
         nyaterm_commands_gpui::editor::editor_surface(
             nyaterm_commands_gpui::editor::QuickCommandEditorProps {
-                focus: self.commands.quick_editor_focus().clone(),
-                icon_tag: editor.icon_tag,
-                color_tag: editor.color_tag,
+                focus: self.state.quick_editor_focus().clone(),
+                icon_tag: editor.icon_tag.clone(),
+                color_tag: editor.color_tag.clone(),
                 pinned: editor.pinned,
-                execution_mode: editor.execution_mode,
+                execution_mode: editor.execution_mode.clone(),
                 palette,
                 native_window,
                 title,
@@ -510,7 +554,7 @@ impl NyaTermApp {
                 }
             }),
             cx.listener(|this, _, _, cx| this.toggle_quick_command_editor_pinned(cx)),
-            cx.listener(|this, _, _, cx| this.close_quick_command_editor(cx)),
+            cx.listener(|this, _, _, cx| this.close(cx)),
             cx.listener(|this, _, _, cx| this.save_quick_command_editor(cx)),
         )
     }
@@ -551,3 +595,5 @@ impl gpui::RenderOnce for QuickShortcutRecorder {
 
 #[cfg(test)]
 mod category_picker_tests;
+#[cfg(test)]
+mod state_tests;

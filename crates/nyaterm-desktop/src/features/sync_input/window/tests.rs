@@ -229,12 +229,9 @@ fn escape_dismisses_delete_confirmation_before_closing_groups_window(cx: &mut Te
     let app = app_with_visible_local_session(cx, dir.path(), "session-0");
     let parent = parent_window(cx, &app);
     let mut visual = open_groups(cx, &app, parent);
-    visual.update(|window, cx| {
-        app.update(cx, |app, cx| {
-            app.create_sync_group(cx);
-            app.request_delete_selected_sync_group(window, cx);
-        });
-    });
+    visual.simulate_keystrokes("n");
+    draw(&mut visual);
+    visual.simulate_keystrokes("delete");
     draw(&mut visual);
     visual.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
     visual.simulate_keystrokes("escape");
@@ -282,7 +279,17 @@ fn name_and_search_focus_rings_remain_visible_at_panel_edges(cx: &mut TestAppCon
                 draw(&mut visual);
                 for id in &input_ids {
                     visual.update(|window, cx| {
-                        let field = app.read(cx).existing_text_input(id).unwrap();
+                        let field = app
+                            .read(cx)
+                            .sync_input
+                            .active
+                            .as_ref()
+                            .unwrap()
+                            .panel
+                            .read(cx)
+                            .form
+                            .field(id)
+                            .unwrap();
                         let focus = field.read(cx).component_focus_handle(cx);
                         window.focus(&focus, cx);
                     });
@@ -312,4 +319,130 @@ fn name_and_search_focus_rings_remain_visible_at_panel_edges(cx: &mut TestAppCon
             }
         }
     }
+}
+
+#[gpui::test]
+fn search_and_filter_are_local_and_reset_between_windows(cx: &mut TestAppContext) {
+    use super::{GroupAction, SyncGroupsRequest};
+    use crate::features::sync_input::SyncGroupSessionFilter;
+
+    let _cleanup = crate::test_support::TestAppCleanup::new(cx);
+    let dir = TestTempDir::new("nyaterm-groups-local");
+    let app = app_with_visible_local_session(cx, dir.path(), "session-0");
+    let parent = parent_window(cx, &app);
+    let mut visual = open_groups(cx, &app, parent);
+    let panel = app.read_with(cx, |app, _| {
+        app.sync_input.active.as_ref().unwrap().panel.clone()
+    });
+    let renders = panel.read_with(cx, |panel, _| panel.renders);
+    app.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(panel.read_with(cx, |panel, _| panel.renders), renders);
+    {
+        let _guard = cx
+            .update(|cx| cx.observe(&app, |_, _| panic!("local group filter notified workspace")));
+        let search = panel.read_with(cx, |panel, _| {
+            panel.form.field("sync.groups.search").unwrap()
+        });
+        visual.update(|window, cx| window.focus(&search.read(cx).component_focus_handle(cx), cx));
+        draw(&mut visual);
+        visual.simulate_input("session-0");
+        panel.update(cx, |panel, cx| {
+            panel.set_sync_groups_session_filter(SyncGroupSessionFilter::Selected, cx)
+        });
+        draw(&mut visual);
+        assert!(visual.debug_bounds("sync-session-session-0").is_none());
+        assert_eq!(
+            panel.read_with(cx, |panel, _| panel.matching_ids()),
+            ["session-0"]
+        );
+    }
+    panel.update(cx, |panel, cx| panel.emit(GroupAction::AddMatches, cx));
+    draw(&mut visual);
+    assert!(visual.debug_bounds("sync-session-session-0").is_some());
+    let first = panel.read_with(cx, |p, _| p.snapshot.selected.clone());
+    app.update(cx, |app, cx| app.create_sync_group(cx));
+    draw(&mut visual);
+    panel.update(cx, |_, cx| {
+        cx.emit(SyncGroupsRequest {
+            selected: first,
+            action: GroupAction::ToggleMember("session-0".into()),
+        })
+    });
+    assert!(app.read_with(cx, |app, _| {
+        app.sync_input
+            .selected_group()
+            .unwrap()
+            .session_ids
+            .is_empty()
+    }));
+    visual.simulate_keystrokes("ctrl-w");
+    cx.run_until_parked();
+    let _visual = open_groups(cx, &app, parent);
+    panel.update(cx, |panel, cx| panel.close(cx));
+    app.read_with(cx, |app, cx| {
+        let next = &app.sync_input.active.as_ref().unwrap().panel;
+        assert_ne!(next, &panel);
+        assert_eq!(next.read(cx).filter, SyncGroupSessionFilter::All);
+        assert!(next.read(cx).search.is_empty());
+        assert_eq!(app.sync_input.groups().len(), 2);
+    });
+}
+
+#[gpui::test]
+fn session_and_group_changes_are_coalesced_without_workspace_notifications(
+    cx: &mut TestAppContext,
+) {
+    let _cleanup = crate::test_support::TestAppCleanup::new(cx);
+    let dir = TestTempDir::new("nyaterm-groups-snapshot");
+    let app = app_with_visible_local_session(cx, dir.path(), "first");
+    let parent = parent_window(cx, &app);
+    let mut visual = open_groups(cx, &app, parent);
+    let panel = app.read_with(cx, |app, _| {
+        app.sync_input.active.as_ref().unwrap().panel.clone()
+    });
+    app.update(cx, |app, _| {
+        let metadata = app.session.metadata("first").unwrap().clone();
+        app.session.register_session_metadata("second", metadata);
+        app.sync_input.create_group();
+        app.sync_input.toggle_selected_session("second".into());
+        let group = app.sync_input.selected_group().unwrap().id.clone();
+        app.sync_input.rename_group(&group, "One".into());
+        app.sync_input.create_group();
+        app.session
+            .set_custom_name("second".into(), "Renamed".into());
+    });
+    draw(&mut visual);
+    panel.read_with(cx, |panel, _| {
+        assert_eq!(panel.snapshot.sessions[1].title, "Renamed");
+        assert_eq!(panel.snapshot.sessions[1].other_groups, ["One"]);
+    });
+    app.update(cx, |app, _| {
+        app.session.move_session_to_index("second", 0);
+        app.session.select_active_session("second");
+    });
+    draw(&mut visual);
+    panel.read_with(cx, |panel, _| {
+        assert!(panel.snapshot.sessions[0].active);
+        assert_eq!(panel.snapshot.sessions[0].id, "second");
+        assert!(panel.snapshot.sessions[0].search.contains("renamed"));
+    });
+    let renders = panel.read_with(cx, |p, _| p.renders);
+    app.update(cx, |app, _| {
+        let moved = app
+            .sync_input
+            .detach_sessions_for_transfer(&["second".into()]);
+        app.sync_input.restore_sessions_after_failed_transfer(moved);
+    });
+    cx.run_until_parked();
+    assert_eq!(panel.read_with(cx, |p, _| p.renders), renders);
+    app.update(cx, |app, _| {
+        app.session.remove_session_catalog("second");
+        app.sync_input.purge_session("second");
+    });
+    draw(&mut visual);
+    assert_eq!(
+        panel.read_with(cx, |panel, _| panel.snapshot.sessions.len()),
+        1
+    );
 }

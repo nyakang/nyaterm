@@ -51,10 +51,16 @@ impl NyaTermApp {
                     // Interceptors run before GPUI's keymap, so this is the only place
                     // that can keep a key being recorded (Ctrl+W, Ctrl+Shift+W, ...)
                     // from also firing the action already bound to it.
-                    if this.commands.quick_editor().is_some()
-                        && this.commands.quick_shortcut_recorder().is_focused(window)
+                    if let Some(panel) = this.commands.quick_editor()
+                        && panel
+                            .read(cx)
+                            .state
+                            .quick_shortcut_recorder()
+                            .is_focused(window)
                     {
-                        this.record_quick_command_shortcut(&event.keystroke, window, cx);
+                        panel.update(cx, |panel, cx| {
+                            panel.record_quick_command_shortcut(&event.keystroke, window, cx)
+                        });
                         return true;
                     }
                     if this.settings.has_settings_draft()

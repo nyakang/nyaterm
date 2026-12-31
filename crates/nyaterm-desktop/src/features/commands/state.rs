@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{FocusHandle, ScrollHandle, UniformListScrollHandle};
-use nyaterm_core::quick_command_script::QuickCommandTextMode;
 use nyaterm_core::{
     CommandHistoryEntry, QuickCommand, QuickCommandCategory, QuickCommandCategoryPosition,
     QuickCommandRelativePosition, QuickCommandsConfig, quick_command_category_move_neighbor,
@@ -18,14 +17,14 @@ use crate::features::{
 };
 use crate::models::{
     QuickCommandCategoryCreateState, QuickCommandCategoryDeleteState,
-    QuickCommandCategoryRenameState, QuickCommandDetailsState, QuickCommandEditorField,
-    QuickCommandEditorState, QuickCommandImportPathPromptKind, QuickCommandSortMode,
-    QuickCommandVariablePromptState, QuickCommandViewMode,
+    QuickCommandCategoryRenameState, QuickCommandDetailsState, QuickCommandImportPathPromptKind,
+    QuickCommandSortMode, QuickCommandVariablePromptState, QuickCommandViewMode,
 };
 
 use super::completion_runtime::CompletionRuntime;
 use super::runtime_state::CommandRuntimeState;
 use super::staged::StagedQuickCommands;
+use crate::features::panels::quick_command_editor_overlay::QuickCommandEditorPanel;
 use nyaterm_core::completion::types::ShellCommandContext;
 use std::collections::HashMap;
 
@@ -801,9 +800,6 @@ impl CommandFeatureState {
             std::mem::take(&mut self.quick.list.sidebar_expanded_categories),
             &self.catalog.categories,
         );
-        if self.quick.editor.category_picker_open {
-            self.reset_quick_editor_category_highlight();
-        }
     }
 
     pub(in crate::features) fn set_quick_view_mode(&mut self, mode: QuickCommandViewMode) {
@@ -844,364 +840,33 @@ impl CommandFeatureState {
         changed
     }
 
-    pub(in crate::features) fn quick_editor(&self) -> Option<&QuickCommandEditorState> {
-        self.quick.editor.draft.as_ref()
+    pub(in crate::features) fn quick_editor(
+        &self,
+    ) -> Option<&gpui::Entity<QuickCommandEditorPanel>> {
+        self.quick.editor.active.as_ref().map(|(panel, _)| panel)
     }
 
-    pub(in crate::features) fn quick_editor_snapshot(&self) -> Option<QuickCommandEditorState> {
-        self.quick.editor.draft.clone()
+    #[cfg(test)]
+    pub(in crate::features) fn editor_panel<'a>(
+        &self,
+        cx: &'a gpui::App,
+    ) -> &'a QuickCommandEditorPanel {
+        self.quick_editor()
+            .expect("open quick command editor")
+            .read(cx)
     }
 
-    pub(in crate::features) fn quick_editor_focus(&self) -> &FocusHandle {
-        &self.quick.editor.focus
-    }
-
-    pub(in crate::features) fn quick_shortcut_recorder(&self) -> &FocusHandle {
-        &self.quick.editor.shortcut_recorder
-    }
-
-    pub(in crate::features) fn open_quick_editor(&mut self, editor: QuickCommandEditorState) {
-        self.quick.editor.draft = Some(editor);
-        self.quick.editor.save_in_flight = None;
-        self.quick.editor.category_search_draft.clear();
-        self.quick.editor.category_picker_open = false;
-        self.quick.editor.icon_picker_open = false;
-    }
-
-    /// Claim the editor's single save slot; `None` while a save is already running.
-    pub(in crate::features) fn begin_quick_editor_save(&mut self) -> Option<u64> {
-        let editor = &mut self.quick.editor;
-        if editor.draft.is_none() || editor.save_in_flight.is_some() {
-            return None;
-        }
-        editor.save_generation = editor.save_generation.wrapping_add(1);
-        editor.save_in_flight = Some(editor.save_generation);
-        Some(editor.save_generation)
-    }
-
-    /// Release the save slot; false when the reply belongs to a superseded draft.
-    pub(in crate::features) fn finish_quick_editor_save(&mut self, generation: u64) -> bool {
-        if self.quick.editor.save_in_flight != Some(generation) {
-            return false;
-        }
-        self.quick.editor.save_in_flight = None;
-        true
-    }
-
-    pub(in crate::features) fn quick_editor_save_in_flight(&self) -> bool {
-        self.quick.editor.save_in_flight.is_some()
+    pub(in crate::features) fn attach_quick_editor(
+        &mut self,
+        panel: gpui::Entity<QuickCommandEditorPanel>,
+        events: gpui::Subscription,
+    ) {
+        self.quick.editor.active = Some((panel, events));
     }
 
     pub(in crate::features) fn close_quick_editor(&mut self) {
-        self.quick.editor.draft = None;
-        self.quick.editor.save_in_flight = None;
-        self.quick.editor.category_search_draft.clear();
+        self.quick.editor.active = None;
         self.quick.editor.window.clear();
-        self.quick.editor.category_picker_open = false;
-        self.quick.editor.icon_picker_open = false;
-    }
-
-    pub(in crate::features) fn quick_editor_category_picker_is_open(&self) -> bool {
-        self.quick.editor.category_picker_open
-    }
-
-    pub(in crate::features) fn quick_editor_category_search_draft(&self) -> &str {
-        &self.quick.editor.category_search_draft
-    }
-
-    pub(in crate::features) fn quick_editor_category_choices(
-        &self,
-    ) -> Vec<QuickCommandCategoryChoice> {
-        if self.quick.editor.draft.is_none() {
-            return Vec::new();
-        }
-        let draft = self.quick.editor.category_search_draft.trim();
-        let query = draft.to_lowercase();
-        let mut choices = Vec::new();
-        if draft.is_empty() {
-            choices.push(QuickCommandCategoryChoice::Uncategorized);
-        }
-        choices.extend(
-            self.catalog
-                .categories
-                .iter()
-                .filter(|category| {
-                    query.is_empty() || category.name.to_lowercase().contains(&query)
-                })
-                .map(|category| QuickCommandCategoryChoice::Existing {
-                    id: category.id.clone(),
-                    name: category.name.clone(),
-                }),
-        );
-        // Match the existing save-time duplicate rule, not the fuzzy search results.
-        if !draft.is_empty()
-            && !self
-                .catalog
-                .categories
-                .iter()
-                .any(|category| category.name.eq_ignore_ascii_case(draft))
-        {
-            choices.push(QuickCommandCategoryChoice::Create(draft.to_string()));
-        }
-        choices
-    }
-
-    pub(in crate::features) fn quick_editor_category_highlight(&self) -> usize {
-        self.quick
-            .editor
-            .category_highlight
-            .min(self.quick_editor_category_choices().len().saturating_sub(1))
-    }
-
-    pub(in crate::features) fn quick_editor_category_scroll(&self) -> &ScrollHandle {
-        &self.quick.editor.category_scroll
-    }
-
-    pub(in crate::features) fn quick_editor_category_trigger_focus(&self) -> &FocusHandle {
-        &self.quick.editor.category_trigger_focus
-    }
-
-    fn reset_quick_editor_category_highlight(&mut self) {
-        let selected = self
-            .quick
-            .editor
-            .draft
-            .as_ref()
-            .filter(|editor| editor.category_draft.trim().is_empty())
-            .and_then(|editor| editor.category_id.as_deref());
-        let index = if self.quick.editor.category_search_draft.trim().is_empty() {
-            self.quick_editor_category_choices().iter().position(|choice| {
-                matches!(choice, QuickCommandCategoryChoice::Existing { id, .. } if Some(id.as_str()) == selected)
-            }).unwrap_or(0)
-        } else {
-            0
-        };
-        self.quick.editor.category_highlight = index;
-        self.quick.editor.category_scroll.scroll_to_item(index);
-    }
-
-    pub(in crate::features) fn apply_quick_editor_category_search(&mut self, text: String) -> bool {
-        if self.quick.editor.category_search_draft == text {
-            return false;
-        }
-        self.quick.editor.category_search_draft = text;
-        self.reset_quick_editor_category_highlight();
-        true
-    }
-
-    pub(in crate::features) fn highlight_quick_editor_category(&mut self, index: usize) -> bool {
-        if !self.quick.editor.category_picker_open
-            || index >= self.quick_editor_category_choices().len()
-            || self.quick.editor.category_highlight == index
-        {
-            return false;
-        }
-        self.quick.editor.category_highlight = index;
-        self.quick.editor.category_scroll.scroll_to_item(index);
-        true
-    }
-
-    pub(in crate::features) fn move_quick_editor_category_highlight(&mut self, down: bool) -> bool {
-        let current = self.quick_editor_category_highlight();
-        let next = if down {
-            (current + 1).min(self.quick_editor_category_choices().len().saturating_sub(1))
-        } else {
-            current.saturating_sub(1)
-        };
-        self.highlight_quick_editor_category(next)
-    }
-
-    pub(in crate::features) fn commit_quick_editor_category_choice(
-        &mut self,
-        index: usize,
-    ) -> bool {
-        if !self.quick.editor.category_picker_open {
-            return false;
-        }
-        let Some(choice) = self.quick_editor_category_choices().into_iter().nth(index) else {
-            return false;
-        };
-        let (category_id, category_draft) = match choice {
-            QuickCommandCategoryChoice::Uncategorized => (None, String::new()),
-            QuickCommandCategoryChoice::Existing { id, .. } => (Some(id), String::new()),
-            QuickCommandCategoryChoice::Create(name) => (None, name),
-        };
-        self.set_quick_editor_category(category_id, category_draft)
-    }
-
-    pub(in crate::features) fn set_quick_editor_category_picker_open(
-        &mut self,
-        open: bool,
-    ) -> bool {
-        if self.quick.editor.category_picker_open == open {
-            return false;
-        }
-        self.quick.editor.category_picker_open = open;
-        if !open {
-            self.quick.editor.category_search_draft.clear();
-        }
-        if open {
-            self.quick.editor.icon_picker_open = false;
-        }
-        self.reset_quick_editor_category_highlight();
-        true
-    }
-
-    pub(in crate::features) fn quick_editor_icon_picker_is_open(&self) -> bool {
-        self.quick.editor.icon_picker_open
-    }
-
-    pub(in crate::features) fn set_quick_editor_icon_picker_open(&mut self, open: bool) -> bool {
-        if self.quick.editor.icon_picker_open == open {
-            return false;
-        }
-        self.quick.editor.icon_picker_open = open;
-        if open {
-            self.quick.editor.category_picker_open = false;
-        }
-        true
-    }
-
-    pub(in crate::features) fn apply_quick_editor_input(
-        &mut self,
-        field: QuickCommandEditorField,
-        text: String,
-    ) -> bool {
-        if field == QuickCommandEditorField::Category {
-            let changed = self.apply_quick_editor_category_search(text);
-            if changed && let Some(editor) = self.quick.editor.draft.as_mut() {
-                editor.focused_field = field;
-                editor.error = None;
-                editor.error_field = None;
-            }
-            return changed;
-        }
-        let Some(editor) = self.quick.editor.draft.as_mut() else {
-            return false;
-        };
-        editor.focused_field = field;
-        match field {
-            QuickCommandEditorField::Label => editor.label = text,
-            QuickCommandEditorField::Command => editor.command = text,
-            QuickCommandEditorField::Shortcut => editor.shortcut = text,
-            QuickCommandEditorField::Description => editor.description = text,
-            QuickCommandEditorField::SegmentedInterval => {
-                editor.segmented_send_interval_input = text
-            }
-            QuickCommandEditorField::Category => unreachable!(),
-        }
-        editor.error = None;
-        editor.error_field = None;
-        true
-    }
-
-    pub(in crate::features) fn set_quick_editor_category(
-        &mut self,
-        category_id: Option<String>,
-        category_draft: String,
-    ) -> bool {
-        let Some(editor) = self.quick.editor.draft.as_mut() else {
-            return false;
-        };
-        editor.category_id = category_id;
-        editor.category_draft = category_draft;
-        editor.error = None;
-        editor.error_field = None;
-        self.quick.editor.category_search_draft.clear();
-        self.quick.editor.category_picker_open = false;
-        true
-    }
-
-    pub(in crate::features) fn set_quick_editor_color(
-        &mut self,
-        color_tag: Option<String>,
-    ) -> bool {
-        let Some(editor) = self.quick.editor.draft.as_mut() else {
-            return false;
-        };
-        editor.color_tag = color_tag;
-        editor.icon_tag = None;
-        editor.error = None;
-        editor.error_field = None;
-        self.quick.editor.icon_picker_open = false;
-        true
-    }
-
-    pub(in crate::features) fn set_quick_editor_icon(&mut self, icon_tag: Option<String>) -> bool {
-        let Some(editor) = self.quick.editor.draft.as_mut() else {
-            return false;
-        };
-        editor.icon_tag = icon_tag;
-        if editor.icon_tag.is_some() {
-            editor.color_tag = None;
-        }
-        editor.error = None;
-        editor.error_field = None;
-        self.quick.editor.icon_picker_open = false;
-        true
-    }
-
-    pub(in crate::features) fn toggle_quick_editor_pinned(&mut self) -> bool {
-        let Some(editor) = self.quick.editor.draft.as_mut() else {
-            return false;
-        };
-        editor.pinned = !editor.pinned;
-        editor.error = None;
-        editor.error_field = None;
-        true
-    }
-
-    pub(in crate::features) fn set_quick_editor_text_mode(
-        &mut self,
-        mode: QuickCommandTextMode,
-    ) -> bool {
-        let Some(editor) = self.quick.editor.draft.as_mut() else {
-            return false;
-        };
-        editor.text_mode = mode;
-        true
-    }
-
-    pub(in crate::features) fn set_quick_editor_execution_mode(&mut self, mode: &str) -> bool {
-        let Some(editor) = self.quick.editor.draft.as_mut() else {
-            return false;
-        };
-        editor.execution_mode = match mode {
-            "append" => "append",
-            "segmented" => "segmented",
-            _ => "execute",
-        }
-        .to_string();
-        editor.error = None;
-        editor.error_field = None;
-        true
-    }
-
-    pub(in crate::features) fn set_quick_editor_segmented_mode(
-        &mut self,
-        mode: nyaterm_core::QuickCommandSegmentedSendMode,
-    ) -> Option<String> {
-        let editor = self.quick.editor.draft.as_mut()?;
-        editor.segmented_send_mode = mode;
-        editor.segmented_send_interval_input =
-            nyaterm_core::send_command::format_interval_ms(mode.default_interval_ms());
-        editor.error = None;
-        editor.error_field = None;
-        Some(editor.segmented_send_interval_input.clone())
-    }
-
-    pub(in crate::features) fn set_quick_editor_error(
-        &mut self,
-        error: String,
-        field: Option<QuickCommandEditorField>,
-    ) {
-        if let Some(editor) = self.quick.editor.draft.as_mut() {
-            editor.error = Some(error);
-            editor.error_field = field;
-            if let Some(field) = field {
-                editor.focused_field = field;
-            }
-        }
     }
 
     pub(in crate::features) fn quick_editor_window(&self) -> Option<NyaWindowHandle> {
@@ -1217,7 +882,7 @@ impl CommandFeatureState {
     }
 
     pub(in crate::features) fn quick_editor_is_inline(&self) -> bool {
-        self.quick.editor.draft.is_some() && !self.quick.editor.window.is_open_or_pending()
+        self.quick.editor.active.is_some() && !self.quick.editor.window.is_open_or_pending()
     }
 
     pub(in crate::features) fn quick_editor_window_slot(&mut self) -> &mut ChildWindowSlot {
@@ -1229,7 +894,7 @@ impl CommandFeatureState {
     /// Also refuses when there is no draft to show, so the caller can fall back
     /// to focusing the inline editor.
     pub(in crate::features) fn request_quick_editor_window(&mut self) -> bool {
-        if self.quick.editor.draft.is_none() {
+        if self.quick.editor.active.is_none() {
             return false;
         }
         self.quick.editor.window.begin_open()
@@ -1243,10 +908,6 @@ impl CommandFeatureState {
             Some(window) => self.quick.editor.window.finish_open(window),
             None => self.quick.editor.window.fail_open(),
         }
-    }
-
-    pub(in crate::features) fn cancel_quick_editor_window_request(&mut self) {
-        self.quick.editor.window.cancel_open();
     }
 
     pub(in crate::features) fn quick_details(&self) -> Option<&QuickCommandDetailsState> {
@@ -1286,12 +947,6 @@ impl CommandFeatureState {
         self.quick.dialogs.category_delete = None;
         if self.quick.list.selected_category == category_id {
             self.quick.list.selected_category = "all".to_string();
-        }
-        if let Some(editor) = self.quick.editor.draft.as_mut()
-            && editor.category_id.as_deref() == Some(category_id)
-        {
-            editor.category_id = None;
-            editor.category_draft.clear();
         }
     }
 
@@ -1507,9 +1162,6 @@ impl CommandCatalogState {
 
 /// Focus handles the quick command state needs at construction time.
 pub(in crate::features) struct QuickCommandFeatureFocus {
-    pub editor: FocusHandle,
-    pub category_trigger: FocusHandle,
-    pub shortcut_recorder: FocusHandle,
     pub details: FocusHandle,
     pub variable: FocusHandle,
 }
@@ -1541,29 +1193,10 @@ pub(in crate::features) use nyaterm_commands_gpui::drag::{
     QuickCommandDropPosition, QuickCommandDropTarget,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::features) enum QuickCommandCategoryChoice {
-    Uncategorized,
-    Existing { id: String, name: String },
-    Create(String),
-}
-
-/// Quick command editor draft and its optional detached window.
+#[derive(Default)]
 struct QuickCommandEditorFeatureState {
-    draft: Option<QuickCommandEditorState>,
-    focus: FocusHandle,
+    active: Option<(gpui::Entity<QuickCommandEditorPanel>, gpui::Subscription)>,
     window: ChildWindowSlot,
-    category_picker_open: bool,
-    icon_picker_open: bool,
-    category_search_draft: String,
-    category_highlight: usize,
-    category_scroll: ScrollHandle,
-    category_trigger_focus: FocusHandle,
-    shortcut_recorder: FocusHandle,
-    save_generation: u64,
-    /// Generation of the in-flight save; cleared when the draft is replaced or
-    /// closed, so a late store reply cannot close or fail a different draft.
-    save_in_flight: Option<u64>,
 }
 
 /// Delete/details/create/rename confirmations and the variable prompt.
@@ -1618,20 +1251,7 @@ impl QuickCommandFeatureState {
                 sidebar_expanded_categories,
                 sidebar_scroll: ScrollHandle::new(),
             },
-            editor: QuickCommandEditorFeatureState {
-                draft: None,
-                focus: focus.editor,
-                window: ChildWindowSlot::default(),
-                category_picker_open: false,
-                icon_picker_open: false,
-                category_search_draft: String::new(),
-                category_highlight: 0,
-                category_scroll: ScrollHandle::new(),
-                category_trigger_focus: focus.category_trigger,
-                shortcut_recorder: focus.shortcut_recorder,
-                save_generation: 0,
-                save_in_flight: None,
-            },
+            editor: QuickCommandEditorFeatureState::default(),
             dialogs: QuickCommandDialogState {
                 details: None,
                 details_focus: focus.details,
@@ -1670,14 +1290,13 @@ mod tests {
 
     use crate::blocking_jobs::BlockingJobScheduler;
     use crate::models::{
-        QuickCommandEditorState, QuickCommandImportPathPromptKind, QuickCommandSortMode,
-        QuickCommandVariablePromptState, QuickCommandViewMode,
+        QuickCommandImportPathPromptKind, QuickCommandSortMode, QuickCommandVariablePromptState,
+        QuickCommandViewMode,
     };
     use crate::test_support::{TestConfigDir, blocking_test_store};
 
     use super::{
-        CommandCatalogState, CommandFeatureInit, CommandFeatureState, QuickCommandCategoryChoice,
-        QuickCommandFeatureFocus,
+        CommandCatalogState, CommandFeatureInit, CommandFeatureState, QuickCommandFeatureFocus,
     };
 
     fn command(id: &str) -> QuickCommand {
@@ -1728,9 +1347,6 @@ mod tests {
             selected_category: selected_category.to_string(),
             sidebar_expanded_category_ids: Vec::new(),
             focus: QuickCommandFeatureFocus {
-                editor: focus(),
-                category_trigger: focus(),
-                shortcut_recorder: focus(),
                 details: focus(),
                 variable: focus(),
             },
@@ -1867,263 +1483,19 @@ mod tests {
     }
 
     #[test]
-    fn quick_editor_restores_text_mode_without_changing_the_script() {
-        use nyaterm_core::quick_command_script::QuickCommandTextMode;
-
-        let test_dir = TestConfigDir::new("nyaterm-command-state-test");
-        let mut state = command_state(test_dir.path());
-        assert!(!state.set_quick_editor_text_mode(QuickCommandTextMode::Plain));
-        state.open_quick_editor(QuickCommandEditorState::blank());
-        assert_eq!(
-            state.quick_editor().unwrap().text_mode,
-            QuickCommandTextMode::Script
-        );
-
-        let mut saved = command("literal");
-        saved.raw_send = Some(true);
-        saved.command = "  {{变量}}\\p  ".into();
-        state.open_quick_editor(QuickCommandEditorState::from_command(saved.clone()));
-        assert_eq!(
-            state.quick_editor().unwrap().text_mode,
-            QuickCommandTextMode::Literal
-        );
-        assert!(state.set_quick_editor_text_mode(QuickCommandTextMode::Plain));
-        assert_eq!(state.quick_editor().unwrap().command, saved.command);
-        saved.normalize_newlines = Some(true);
-        state.open_quick_editor(QuickCommandEditorState::from_command(saved));
-        assert_eq!(
-            state.quick_editor().unwrap().text_mode,
-            QuickCommandTextMode::Plain
-        );
-    }
-
-    #[test]
-    fn quick_editor_restores_millisecond_intervals_without_rounding() {
-        for interval_ms in [1, 15, 999, 1001, 60000, 300001, 3600000, u64::MAX] {
-            let mut saved = command("milliseconds");
-            saved.segmented_send = Some(nyaterm_core::QuickCommandSegmentedSend {
-                interval_ms,
-                ..Default::default()
-            });
-            let editor = QuickCommandEditorState::from_command(saved);
-            assert_eq!(
-                nyaterm_core::send_command::parse_interval_ms(
-                    &editor.segmented_send_interval_input
-                ),
-                Some(interval_ms)
-            );
-        }
-    }
-
-    #[test]
-    fn quick_editor_segmented_options_restore_and_follow_unit_defaults() {
-        let test_dir = TestConfigDir::new("nyaterm-command-state-test");
-        let mut state = command_state(test_dir.path());
-        let mut saved = command("segmented");
-        saved.execution_mode = Some("append".to_string());
-        saved.segmented_send = Some(nyaterm_core::QuickCommandSegmentedSend {
-            mode: nyaterm_core::QuickCommandSegmentedSendMode::Character,
-            interval_ms: 20,
-            ..Default::default()
-        });
-        let editor = QuickCommandEditorState::from_command(saved);
-        assert_eq!(editor.execution_mode, "segmented");
-        assert_eq!(
-            editor.segmented_send_mode,
-            nyaterm_core::QuickCommandSegmentedSendMode::Character
-        );
-        assert_eq!(editor.segmented_send_interval_input, "0.02");
-
-        state.open_quick_editor(editor);
-        assert_eq!(
-            state
-                .set_quick_editor_segmented_mode(nyaterm_core::QuickCommandSegmentedSendMode::Line),
-            Some("1.00".to_string())
-        );
-        assert_eq!(
-            state.set_quick_editor_segmented_mode(
-                nyaterm_core::QuickCommandSegmentedSendMode::Character
-            ),
-            Some("0.02".to_string())
-        );
-        assert!(state.apply_quick_editor_input(
-            crate::models::QuickCommandEditorField::SegmentedInterval,
-            "2.50".to_string()
-        ));
-        assert_eq!(
-            state.quick_editor().unwrap().segmented_send_interval_input,
-            "2.50"
-        );
-        assert!(state.set_quick_editor_execution_mode("append"));
-        assert!(state.set_quick_editor_execution_mode("segmented"));
-        assert_eq!(
-            state.quick_editor().unwrap().segmented_send_interval_input,
-            "2.50"
-        );
-    }
-
-    #[test]
-    fn quick_command_clear_all_accepts_empty_categories_but_protects_open_editors() {
+    fn quick_command_clear_all_accepts_empty_categories() {
         let dir = TestConfigDir::new("nyaterm-command-clear-all");
         let mut state = command_state(dir.path());
         assert!(!state.can_clear_quick_commands());
         state.replace_quick_command_catalog(Vec::new(), vec![category("empty", None, 0)]);
         assert!(state.can_clear_quick_commands());
-        state.open_quick_editor(QuickCommandEditorState::blank());
-        assert!(!state.can_clear_quick_commands());
-        state.close_quick_editor();
-        assert!(state.can_clear_quick_commands());
     }
 
     #[test]
-    fn quick_editor_picker_state_is_exclusive_and_resets_on_close() {
-        let test_dir = TestConfigDir::new("nyaterm-command-state-test");
-        let mut state = command_state(test_dir.path());
-        state.open_quick_editor(QuickCommandEditorState::blank());
-
-        assert!(state.set_quick_editor_category_picker_open(true));
-        assert!(state.quick_editor_category_picker_is_open());
-        assert!(!state.quick_editor_icon_picker_is_open());
-
-        assert!(state.set_quick_editor_icon_picker_open(true));
-        assert!(!state.quick_editor_category_picker_is_open());
-        assert!(state.quick_editor_icon_picker_is_open());
-
-        assert!(state.set_quick_editor_icon(Some("docker".to_string())));
-        assert!(!state.quick_editor_icon_picker_is_open());
-
-        assert!(state.set_quick_editor_icon_picker_open(true));
-        assert!(state.set_quick_editor_color(Some("blue".to_string())));
-        assert!(!state.quick_editor_icon_picker_is_open());
-
-        assert!(state.set_quick_editor_category_picker_open(true));
-        assert!(state.set_quick_editor_category(Some("category-1".to_string()), String::new()));
-        assert!(!state.quick_editor_category_picker_is_open());
-
-        state.set_quick_editor_icon_picker_open(true);
-        state.close_quick_editor();
-        assert!(!state.quick_editor_category_picker_is_open());
-        assert!(!state.quick_editor_icon_picker_is_open());
-    }
-
-    #[test]
-    fn quick_editor_preserves_terminal_selection_exactly() {
-        let selected = "  printf 'a\\nb'  \n".to_string();
-        let editor = QuickCommandEditorState::from_terminal_selection(selected.clone());
-        assert_eq!(editor.command, selected);
-        assert_eq!(
-            editor.focused_field,
-            crate::models::QuickCommandEditorField::Command
-        );
-    }
-
-    #[test]
-    fn quick_editor_category_choices_offer_creation_for_partial_but_not_exact_matches() {
-        let dir = TestConfigDir::new("nyaterm-command-category-choices");
-        let mut state = command_state_with_category(
-            dir.path(),
-            "all",
-            vec![category("TEST123", None, 0), category("中文分类", None, 1)],
-        );
-        assert!(state.quick_editor_category_choices().is_empty());
-        state.open_quick_editor(QuickCommandEditorState::blank());
-        for text in ["", "   "] {
-            state.apply_quick_editor_category_search(text.into());
-            assert_eq!(state.quick_editor_category_choices().len(), 3);
-            assert_eq!(
-                state.quick_editor_category_choices()[0],
-                QuickCommandCategoryChoice::Uncategorized
-            );
-        }
-        for text in ["TEST123", "  test123  ", "中文分类"] {
-            state.apply_quick_editor_category_search(text.into());
-            assert_eq!(state.quick_editor_category_choices().len(), 1);
-            assert!(matches!(
-                state.quick_editor_category_choices()[0],
-                QuickCommandCategoryChoice::Existing { .. }
-            ));
-        }
-        state.apply_quick_editor_category_search("  TEST1  ".into());
-        assert_eq!(
-            state.quick_editor_category_choices(),
-            vec![
-                QuickCommandCategoryChoice::Existing {
-                    id: "TEST123".into(),
-                    name: "TEST123".into()
-                },
-                QuickCommandCategoryChoice::Create("TEST1".into()),
-            ]
-        );
-        state.apply_quick_editor_category_search("新的分类".into());
-        assert_eq!(
-            state.quick_editor_category_choices(),
-            vec![QuickCommandCategoryChoice::Create("新的分类".into())]
-        );
-    }
-
-    #[test]
-    fn quick_editor_category_navigation_prefers_existing_and_resets_on_search_and_reopen() {
-        let dir = TestConfigDir::new("nyaterm-command-category-navigation");
-        let mut state =
-            command_state_with_category(dir.path(), "all", vec![category("TEST123", None, 0)]);
-        state.open_quick_editor(QuickCommandEditorState::blank());
-        state.set_quick_editor_category(Some("TEST123".into()), String::new());
-        state.set_quick_editor_category_picker_open(true);
-        assert_eq!(state.quick_editor_category_highlight(), 1);
-        state.apply_quick_editor_category_search("TEST1".into());
-        assert_eq!(state.quick_editor_category_highlight(), 0);
-        assert!(!state.move_quick_editor_category_highlight(false));
-        assert!(state.move_quick_editor_category_highlight(true));
-        assert_eq!(state.quick_editor_category_highlight(), 1);
-        assert!(!state.move_quick_editor_category_highlight(true));
-        state.apply_quick_editor_category_search("TEST123".into());
-        assert_eq!(state.quick_editor_category_highlight(), 0);
-        state.set_quick_editor_category_picker_open(false);
-        assert_eq!(state.quick_editor_category_search_draft(), "");
-        state.set_quick_editor_category_picker_open(true);
-        assert_eq!(state.quick_editor_category_highlight(), 1);
-        state.apply_quick_editor_category_search("TEST1".into());
-        state.highlight_quick_editor_category(1);
-        state.replace_quick_command_catalog(Vec::new(), Vec::new());
-        assert_eq!(state.quick_editor_category_highlight(), 0);
-        assert!(!state.highlight_quick_editor_category(99));
-    }
-
-    #[test]
-    fn quick_editor_category_submission_only_stages_creation_and_cannot_submit_twice() {
-        let dir = TestConfigDir::new("nyaterm-command-category-draft");
-        let mut state =
-            command_state_with_category(dir.path(), "all", vec![category("TEST123", None, 0)]);
-        state.open_quick_editor(QuickCommandEditorState::blank());
-        state.set_quick_editor_category_picker_open(true);
-        state.apply_quick_editor_category_search("TEST1".into());
-        assert!(state.commit_quick_editor_category_choice(1));
-        assert!(!state.commit_quick_editor_category_choice(1));
-        assert_eq!(state.quick_editor().unwrap().category_draft, "TEST1");
-        assert_eq!(state.quick_editor().unwrap().category_id, None);
-        assert_eq!(state.quick_editor_category_search_draft(), "");
-        assert!(!state.quick_editor_category_picker_is_open());
-        assert_eq!(state.quick_command_categories().len(), 1);
-        state.set_quick_editor_category_picker_open(true);
-        state.apply_quick_editor_category_search("test123".into());
-        assert!(state.commit_quick_editor_category_choice(0));
-        assert_eq!(
-            state.quick_editor().unwrap().category_id.as_deref(),
-            Some("TEST123")
-        );
-        assert_eq!(state.quick_editor().unwrap().category_draft, "");
-        state.set_quick_editor_category_picker_open(true);
-        assert!(state.commit_quick_editor_category_choice(0));
-        assert_eq!(state.quick_editor().unwrap().category_id, None);
-    }
-
-    #[test]
-    fn category_deletion_clears_filter_and_matching_editor_category() {
+    fn category_deletion_clears_filter_and_confirmation() {
         let test_dir = TestConfigDir::new("nyaterm-command-state-test");
         let mut state = command_state(test_dir.path());
         state.replace_quick_command_catalog(Vec::new(), vec![category("category-1", None, 0)]);
-        state.open_quick_editor(QuickCommandEditorState::blank());
-        assert!(state.set_quick_editor_category(Some("category-1".to_string()), String::new(),));
         state.select_quick_category("category-1".to_string());
         state.request_quick_category_delete(crate::models::QuickCommandCategoryDeleteState {
             id: "category-1".to_string(),
@@ -2133,12 +1505,6 @@ mod tests {
         state.finish_quick_category_delete("category-1");
 
         assert_eq!(state.quick_selected_category(), "all");
-        assert_eq!(
-            state
-                .quick_editor()
-                .and_then(|editor| editor.category_id.as_deref()),
-            None
-        );
         assert!(state.quick_category_delete().is_none());
     }
 
@@ -2178,23 +1544,13 @@ mod tests {
     }
 
     #[test]
-    fn import_and_detached_editor_lifecycles_clear_pending_state_atomically() {
+    fn import_lifecycle_clears_pending_state() {
         let test_dir = TestConfigDir::new("nyaterm-command-state-test");
         let mut state = command_state(test_dir.path());
         assert!(state.request_quick_import_path(QuickCommandImportPathPromptKind::NyatermJson));
         assert!(!state.request_quick_import_path(QuickCommandImportPathPromptKind::XshellXts));
         state.finish_quick_import_path();
         assert!(state.request_quick_import_path(QuickCommandImportPathPromptKind::XshellXts));
-
-        state.open_quick_editor(QuickCommandEditorState::blank());
-        assert!(state.request_quick_editor_window());
-        assert!(state.quick_editor_window_is_pending());
-        // A second request must not start a second window.
-        assert!(!state.request_quick_editor_window());
-        state.close_quick_editor();
-        assert!(state.quick_editor().is_none());
-        assert!(state.quick_editor_window().is_none());
-        assert!(!state.quick_editor_window_is_pending());
     }
 
     #[test]

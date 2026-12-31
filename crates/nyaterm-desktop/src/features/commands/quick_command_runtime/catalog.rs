@@ -124,6 +124,15 @@ impl NyaTermApp {
     ) {
         self.commands
             .replace_quick_command_catalog(commands, categories);
+        if let Some(panel) = self.commands.quick_editor() {
+            let categories = self.commands.quick_command_categories();
+            if panel.read(cx).state.categories != categories {
+                panel.update(cx, |panel, cx| {
+                    panel.state.replace_categories(categories.to_vec());
+                    cx.notify();
+                });
+            }
+        }
         self.refresh_command_shortcuts();
         self.sync_quick_command_selected_category(cx);
         self.sync_quick_command_sidebar_expanded_categories(cx);

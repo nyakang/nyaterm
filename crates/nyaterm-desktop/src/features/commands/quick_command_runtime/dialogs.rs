@@ -27,19 +27,14 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.commands
-            .open_quick_editor(QuickCommandEditorState::from_terminal_selection(command));
-        self.forget_text_inputs("quick-command.editor.");
-        self.shell
-            .set_status("quick command editor opened from selection".to_string());
-        if !self.open_quick_command_window(cx) {
-            window.focus(self.commands.quick_editor_focus(), cx);
-        }
-        cx.notify();
+        self.show_quick_editor(
+            QuickCommandEditorState::from_terminal_selection(command),
+            "quick command editor opened from selection",
+            window,
+            cx,
+        );
     }
 
-    /// The child window reads the editor state when
-    /// it opens, so seeding the draft first is what carries the category across.
     pub(in crate::features) fn open_new_quick_command_editor_in_category(
         &mut self,
         category_id: Option<String>,
@@ -50,16 +45,7 @@ impl NyaTermApp {
             category_id,
             self.commands.quick_command_categories(),
         );
-        self.commands.open_quick_editor(editor);
-        // The boxes own their text, so they have to be dropped for the next
-        // command to seed from its own values.
-        self.forget_text_inputs("quick-command.editor.");
-        self.shell
-            .set_status("quick command editor opened".to_string());
-        if !self.open_quick_command_window(cx) {
-            window.focus(self.commands.quick_editor_focus(), cx);
-        }
-        cx.notify();
+        self.show_quick_editor(editor, "quick command editor opened", window, cx);
     }
 
     pub(in crate::features) fn open_edit_quick_command_editor(
@@ -80,22 +66,25 @@ impl NyaTermApp {
             cx.notify();
             return;
         };
-        self.commands
-            .open_quick_editor(QuickCommandEditorState::from_command(command));
-        // The boxes own their text, so they have to be dropped for the next
-        // command to seed from its own values.
-        self.forget_text_inputs("quick-command.editor.");
-        self.shell
-            .set_status("quick command editor opened".to_string());
-        if !self.open_quick_command_window(cx) {
-            window.focus(self.commands.quick_editor_focus(), cx);
-        }
-        cx.notify();
+        self.show_quick_editor(
+            QuickCommandEditorState::from_command(command),
+            "quick command editor opened",
+            window,
+            cx,
+        );
     }
 
     pub(in crate::features) fn close_quick_command_editor(&mut self, cx: &mut Context<Self>) {
+        let handle = self.commands.quick_editor_window();
+        if let Some(panel) = self.commands.quick_editor() {
+            panel.update(cx, |panel, cx| panel.form.discard(cx));
+        }
         self.commands.close_quick_editor();
-        self.forget_text_inputs("quick-command.editor.");
+        if let Some(handle) = handle {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            });
+        }
         self.shell
             .set_status("quick command editor closed".to_string());
         cx.notify();
