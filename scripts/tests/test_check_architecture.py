@@ -84,7 +84,7 @@ class PluginDependencyTests(unittest.TestCase):
                 "nyaterm-mcp-host", "nyaterm-agent-client",
                 "nyaterm-ai-client", "nyaterm-cloud-storage", "nyaterm-updater", "nyaterm-preview", "nyaterm-translation-client",
             )
-            crates = (*crates, *check_architecture.PRESENTATION_DEPENDENCIES)
+            crates = (*crates, "nyaterm-windows-rdp", *check_architecture.PRESENTATION_DEPENDENCIES)
             for crate in crates:
                 directory = root / "crates" / crate
                 directory.mkdir(parents=True)
@@ -93,6 +93,18 @@ class PluginDependencyTests(unittest.TestCase):
                 (directory / "Cargo.toml").write_text(document, encoding="utf-8")
             with patch.object(check_architecture, "ROOT", root):
                 return check_architecture.dependency_errors()
+
+    def test_platform_dependencies_are_limited_to_target_builds_and_tests(self):
+        for crate, dependencies in check_architecture.PLATFORM_DEPENDENCIES.items():
+            for package in dependencies:
+                for section in ("dependencies", "build-dependencies", "dev-dependencies",
+                                "target.'cfg(windows)'.dependencies"):
+                    with self.subTest(crate=crate, package=package, section=section):
+                        errors = self.check_dependencies("", "", {crate:
+                            f'[{section}]\nalias = {{ package = "{package}", version = "1" }}\n'})
+                        self.assertEqual(errors, [
+                            f"platform_dependency: {crate} must scope {package} to its target"
+                        ] if section in {"dependencies", "build-dependencies"} else [])
 
     def test_feature_presentations_reject_runtime_and_cross_feature_dependencies(self):
         forbidden = {"nyaterm-desktop", "nyaterm-store", "nyaterm-transport", "nyaterm-browser", "gpui-kit", "gpui-base"}
