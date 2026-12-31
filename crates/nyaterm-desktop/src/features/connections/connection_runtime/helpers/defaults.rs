@@ -58,6 +58,10 @@ pub(in crate::features::connections::connection_runtime) fn apply_session_defaul
     }
     editor.mosh = defaults.mosh.clone();
     editor.et = defaults.et.clone();
+    editor.route = Default::default();
+    if editor.kind == ConnectionKindTab::Spice {
+        editor.spice = defaults.spice.clone();
+    }
     editor.proxy_id = defaults.proxy_id.clone();
     editor.proxy_jump_id = defaults.proxy_jump_id.clone();
     editor.agent_endpoint = defaults.agent_endpoint.clone();

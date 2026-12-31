@@ -32,6 +32,7 @@ pub(in crate::features::connections::connection_runtime) enum ConnectionEditorVa
     RdpReconnectAttemptsInvalid,
     RdpWindowsAuthenticationRequired,
     RdpRelayUnsupported,
+    RouteRequired,
     RdpMstscRelayUnsupported,
     RdpMstscHostInvalid,
     VncReconnectAttemptsInvalid,

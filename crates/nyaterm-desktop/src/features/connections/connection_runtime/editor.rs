@@ -148,6 +148,9 @@ impl NyaTermApp {
             ConnectionEditorValidationError::RdpRelayUnsupported => {
                 t!("dialog.rdpActiveXRelayUnsupported").into()
             }
+            ConnectionEditorValidationError::RouteRequired => {
+                t!("network.routeRequired").to_string()
+            }
             ConnectionEditorValidationError::RdpMstscRelayUnsupported => {
                 t!("dialog.rdpMstscRelayUnsupported").into()
             }
@@ -327,6 +330,7 @@ impl NyaTermApp {
             auto_fill_otp: false,
             proxy_id: None,
             proxy_jump_id: None,
+            route: Default::default(),
             host_key_alias: None,
             x11_forwarding: false,
             dynamic_tab_title: false,

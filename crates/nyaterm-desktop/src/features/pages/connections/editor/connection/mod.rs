@@ -24,6 +24,7 @@ mod ftp;
 mod layout;
 mod local;
 mod mosh;
+mod network;
 pub(in crate::features) mod options;
 mod rdp;
 mod recording;
@@ -36,7 +37,7 @@ mod vnc;
 
 use nyaterm_i18n::t;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, SharedString, div,
@@ -45,7 +46,7 @@ use gpui::{
     },
     px, rgb, rgba,
 };
-use nyaterm_core::{SavedConnection, truncate_preview};
+use nyaterm_connections_gpui::network::RouteMode;
 use nyaterm_ui::{
     NyaInput, NyaPopover, NyaScrollable, NyaSelectGroup, NyaSelectOption, NyaSelectState,
     NyaSwitch, NyaTooltip,
@@ -313,50 +314,6 @@ impl NyaTermApp {
                     })
             })
             .unwrap_or_else(|| t!("dialog.noOtp").to_string());
-        let proxy_label = editor
-            .proxy_id
-            .as_deref()
-            .and_then(|id| {
-                self.tunnel_state
-                    .proxies()
-                    .iter()
-                    .find(|proxy| proxy.id == id)
-                    .map(|proxy| {
-                        if proxy.protocol == "proxycommand" {
-                            let command = proxy.command.as_deref().unwrap_or("").trim();
-                            if command.is_empty() {
-                                format!("{} · {}", proxy.name, proxy.protocol.to_ascii_uppercase())
-                            } else {
-                                format!(
-                                    "{} · {} {}",
-                                    proxy.name,
-                                    proxy.protocol.to_ascii_uppercase(),
-                                    truncate_preview(command, 18)
-                                )
-                            }
-                        } else {
-                            format!(
-                                "{} · {} {}:{}",
-                                proxy.name,
-                                proxy.protocol.to_ascii_uppercase(),
-                                proxy.host,
-                                proxy.port
-                            )
-                        }
-                    })
-            })
-            .unwrap_or_else(|| t!("dialog.noProxy").to_string());
-        let jump_label = editor
-            .proxy_jump_id
-            .as_deref()
-            .and_then(|id| {
-                self.connection_state
-                    .connections()
-                    .iter()
-                    .find(|connection| connection.id == id)
-                    .map(|connection| connection.name.clone())
-            })
-            .unwrap_or_else(|| t!("dialog.noProxyJump").to_string());
         let auth_options = options::ssh_auth_choices(&editor.auth_mode);
         let key_options =
             options::ssh_key_choices(self.security.ssh_keys(), editor.key_id.as_deref());
@@ -388,13 +345,27 @@ impl NyaTermApp {
         };
         let otp_options =
             options::otp_choices(self.security.otp_entries(), editor.otp_id.as_deref());
-        let proxy_options =
-            options::proxy_choices(self.tunnel_state.proxies(), editor.proxy_id.as_deref());
-        let jump_options = options::proxy_jump_choices(
-            self.connection_state.connections(),
-            editor.id.as_deref(),
-            editor.proxy_jump_id.as_deref(),
-        );
+        let network = editor.section == ConnectionEditorSection::Network;
+        let mode = editor.route_mode();
+        let et_proxy = editor.kind == ConnectionKindTab::Et && mode == RouteMode::Jump;
+        let mut proxy_options = if network && (mode == RouteMode::Proxy || et_proxy) {
+            options::proxy_choices(self.tunnel_state.proxies(), editor.proxy_id.as_deref())
+        } else {
+            Vec::new()
+        };
+        if !et_proxy {
+            proxy_options.retain(|choice| choice.value.is_some());
+        }
+        let mut jump_options = if network && mode == RouteMode::Jump {
+            options::proxy_jump_choices(
+                self.connection_state.connections(),
+                editor.id.as_deref().as_slice(),
+                editor.proxy_jump_id.as_deref(),
+            )
+        } else {
+            Vec::new()
+        };
+        jump_options.retain(|choice| choice.value.is_some());
         let backspace_options = options::backspace_choices(&editor.backspace_mode);
         let telnet_enter_options = options::telnet_enter_choices(&editor.telnet_enter_mode);
         let sftp_pipeline_options =
@@ -487,12 +458,12 @@ impl NyaTermApp {
             (
                 ConnectionEditorSelect::Proxy,
                 proxy_options.as_slice(),
-                proxy_label.clone(),
+                t!("network.routeMissing").to_string(),
             ),
             (
                 ConnectionEditorSelect::ProxyJump,
                 jump_options.as_slice(),
-                jump_label.clone(),
+                t!("savedConnections.jumpHostMissing").to_string(),
             ),
             (
                 ConnectionEditorSelect::Backspace,
@@ -659,11 +630,13 @@ impl NyaTermApp {
                     && self.connection_state.serial_ports_loading();
             select.update(cx, |select, cx| {
                 match select_key {
-                    ConnectionEditorSelect::Proxy => {
-                        select.set_groups(self.proxy_select_groups(), cx)
+                    ConnectionEditorSelect::Proxy
+                        if network && (mode == RouteMode::Proxy || et_proxy) =>
+                    {
+                        select.set_groups(self.proxy_select_groups(), cx);
                     }
-                    ConnectionEditorSelect::ProxyJump => {
-                        select.set_groups(editor_jump_groups(&group_options), cx)
+                    ConnectionEditorSelect::ProxyJump if network && mode == RouteMode::Jump => {
+                        select.set_groups(editor_jump_groups(&group_options), cx);
                     }
                     _ => {}
                 }
@@ -1257,45 +1230,53 @@ impl NyaTermApp {
                         ),
                 )
             })
-            .when(editor.kind.is_ssh_backed(), |this| {
-                this.child(connection_editor_ssh_section(
-                    section_context,
-                    SshConnectionSectionLabels {
-                        otp: otp_label.clone(),
-                        proxy: proxy_label.clone(),
-                        jump: jump_label.clone(),
-                    },
-                    SshConnectionSectionOptions { auth: auth_options },
-                    cx,
-                ))
-            })
-            .when(editor.kind == ConnectionKindTab::Adb, |this| {
-                let snapshot = self.android.device_snapshot();
-                this.child(android::section(self, section_context, snapshot, cx))
-            })
-            .when(editor.kind == ConnectionKindTab::Local, |this| {
-                this.child(connection_editor_local_section(section_context, cx))
-            })
-            .when(editor.kind == ConnectionKindTab::Telnet, |this| {
-                this.child(connection_editor_telnet_section(section_context, cx))
-            })
-            .when(editor.kind == ConnectionKindTab::Serial, |this| {
-                this.child(connection_editor_serial_section(section_context, cx))
-            })
-            .when(editor.kind == ConnectionKindTab::Rdp, |this| {
-                this.child(connection_editor_rdp_section(section_context, cx))
-            })
-            .when(editor.kind == ConnectionKindTab::Spice, |this| {
-                this.child(spice::section(section_context, cx))
-            })
-            .when(editor.kind == ConnectionKindTab::Vnc, |this| {
-                this.child(connection_editor_vnc_section(section_context, cx))
-            })
-            .when(editor.kind == ConnectionKindTab::Ftp, |this| {
-                this.child(connection_editor_ftp_section(section_context, cx))
-            })
-            .when(editor.kind == ConnectionKindTab::Browser, |this| {
-                this.child(connection_editor_browser_section(section_context, cx))
+            .map(|this| {
+                if network {
+                    return this.child(self.route_editor(
+                        section_context,
+                        (width - navigation_width - 48.).min(640.),
+                        height,
+                        cx,
+                    ));
+                }
+                this.when(editor.kind.is_ssh_backed(), |this| {
+                    this.child(connection_editor_ssh_section(
+                        section_context,
+                        SshConnectionSectionLabels {
+                            otp: otp_label.clone(),
+                        },
+                        SshConnectionSectionOptions { auth: auth_options },
+                        cx,
+                    ))
+                })
+                .when(editor.kind == ConnectionKindTab::Adb, |this| {
+                    let snapshot = self.android.device_snapshot();
+                    this.child(android::section(self, section_context, snapshot, cx))
+                })
+                .when(editor.kind == ConnectionKindTab::Local, |this| {
+                    this.child(connection_editor_local_section(section_context, cx))
+                })
+                .when(editor.kind == ConnectionKindTab::Telnet, |this| {
+                    this.child(connection_editor_telnet_section(section_context, cx))
+                })
+                .when(editor.kind == ConnectionKindTab::Serial, |this| {
+                    this.child(connection_editor_serial_section(section_context, cx))
+                })
+                .when(editor.kind == ConnectionKindTab::Rdp, |this| {
+                    this.child(connection_editor_rdp_section(section_context, cx))
+                })
+                .when(editor.kind == ConnectionKindTab::Spice, |this| {
+                    this.child(spice::section(section_context, cx))
+                })
+                .when(editor.kind == ConnectionKindTab::Vnc, |this| {
+                    this.child(connection_editor_vnc_section(section_context, cx))
+                })
+                .when(editor.kind == ConnectionKindTab::Ftp, |this| {
+                    this.child(connection_editor_ftp_section(section_context, cx))
+                })
+                .when(editor.kind == ConnectionKindTab::Browser, |this| {
+                    this.child(connection_editor_browser_section(section_context, cx))
+                })
             })
             .when(editor.section == ConnectionEditorSection::Basic, |this| {
                 this.child(tags::connection_tags_field(palette, &editor, &fields, cx))
@@ -1449,29 +1430,6 @@ fn connection_description_field(
                 })
                 .children(entity.map(NyaInput::new)),
         )
-}
-
-fn connection_proxy_jump_would_cycle(
-    connections: &[SavedConnection],
-    current_id: Option<&str>,
-    candidate: &SavedConnection,
-) -> bool {
-    let Some(current_id) = current_id else {
-        return false;
-    };
-    let mut seen = HashSet::new();
-    let mut next_id = Some(candidate.id.clone());
-    while let Some(id) = next_id {
-        if id == current_id || !seen.insert(id.clone()) {
-            return true;
-        }
-        next_id = connections
-            .iter()
-            .find(|connection| connection.id == id)
-            .and_then(|connection| connection.network.as_ref())
-            .and_then(|network| network.proxy_jump_id.clone());
-    }
-    false
 }
 
 #[cfg(test)]

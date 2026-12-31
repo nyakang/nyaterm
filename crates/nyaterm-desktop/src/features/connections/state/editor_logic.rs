@@ -215,8 +215,8 @@ pub(super) fn set_connection_editor_select_value(
                 editor.auto_fill_otp = false;
             }
         }
-        ConnectionEditorSelect::Proxy => editor.proxy_id = value,
-        ConnectionEditorSelect::ProxyJump => editor.proxy_jump_id = value,
+        ConnectionEditorSelect::Proxy => editor.choose_proxy(value),
+        ConnectionEditorSelect::ProxyJump => editor.choose_jump(value),
         ConnectionEditorSelect::Backspace => {
             editor.backspace_mode = value.unwrap_or_else(|| "del".to_string());
         }

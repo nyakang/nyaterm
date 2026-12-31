@@ -11,9 +11,8 @@ use crate::features::{NyaTermApp, connections::ConnectionEditorToggle};
 use crate::models::{ConnectionEditorField, ConnectionEditorSelect};
 
 use super::super::super::list::{
-    ConnectionEditorRenderContext, EditorCalloutTone, connection_editor_select, editor_callout,
-    editor_field, editor_row_list, editor_section_group, editor_stepper_field, editor_toggle_row,
-    required,
+    ConnectionEditorRenderContext, connection_editor_select, editor_field, editor_row_list,
+    editor_section_group, editor_stepper_field, editor_toggle_row, required,
 };
 
 use super::{ConnectionEditorSectionContext, recording::connection_editor_recording_section};
@@ -58,7 +57,6 @@ pub(super) fn connection_editor_telnet_section(
             .child(telnet_basic(section, cx))
             .child(telnet_authentication(section, cx)),
         ConnectionEditorSection::Terminal => telnet_terminal(section, cx),
-        ConnectionEditorSection::Network => telnet_network(section, cx),
         ConnectionEditorSection::Compatibility => telnet_compatibility(section, cx),
         ConnectionEditorSection::AutoLogin => telnet_auto_login(section, cx),
         _ => div(),
@@ -69,70 +67,6 @@ pub(super) fn connection_editor_telnet_section(
         .flex_col()
         .gap_4()
         .child(content)
-}
-
-fn telnet_network(
-    section: ConnectionEditorSectionContext<'_>,
-    cx: &mut Context<NyaTermApp>,
-) -> gpui::Div {
-    let ConnectionEditorSectionContext {
-        palette,
-        fields,
-        narrow,
-        ..
-    } = section;
-    div().flex().flex_col().gap_4().child(editor_section_group(
-        palette,
-        Some(t!("panel.network").into()),
-        Some(t!("dialog.telnetNetworkRouteDescription").into()),
-        None,
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .when(!narrow, |this| this.flex_wrap())
-                    .when(narrow, |this| this.flex_col())
-                    .gap_3()
-                    .child(
-                        div()
-                            .min_w(px(180.))
-                            .flex_1()
-                            .child(connection_editor_select(
-                                ConnectionEditorRenderContext {
-                                    palette,
-                                    fields,
-                                    cx,
-                                },
-                                "connection-editor-telnet-proxy",
-                                t!("dialog.proxySelect"),
-                                ConnectionEditorSelect::Proxy,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .min_w(px(180.))
-                            .flex_1()
-                            .child(connection_editor_select(
-                                ConnectionEditorRenderContext {
-                                    palette,
-                                    fields,
-                                    cx,
-                                },
-                                "connection-editor-telnet-jump",
-                                t!("dialog.proxyJump"),
-                                ConnectionEditorSelect::ProxyJump,
-                            )),
-                    ),
-            )
-            .child(editor_callout(
-                palette,
-                EditorCalloutTone::Info,
-                t!("dialog.telnetNetworkPlaintextDescription"),
-            )),
-    ))
 }
 
 fn telnet_basic(

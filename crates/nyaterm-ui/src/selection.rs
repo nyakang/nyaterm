@@ -790,6 +790,13 @@ impl NyaSelectState {
     }
 
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
+        if let Some(focus) = self
+            .grouped
+            .as_ref()
+            .and_then(|picker| picker.inline_focus(cx))
+        {
+            return focus;
+        }
         self.state
             .as_ref()
             .map(|state| state.read(cx).focus_handle(cx))
@@ -815,7 +822,7 @@ impl NyaSelectState {
 
     pub fn is_menu_focused(&self, window: &Window, cx: &App) -> bool {
         if let Some(menu) = self.grouped.as_deref() {
-            return menu.has_focus(window, cx);
+            return menu.inline_focus(cx).is_none() && menu.has_focus(window, cx);
         }
         let Some(trigger_focus) = self.trigger_focus.as_ref() else {
             return false;
@@ -935,6 +942,7 @@ impl NyaSelectState {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.register(window, cx);
+        self.prepare_inline(window, cx);
         if let Some(picker) = self.grouped.as_deref() {
             return self.render_grouped(
                 picker,

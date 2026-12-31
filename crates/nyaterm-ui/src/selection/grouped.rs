@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use gpui::{
-    AnyElement, App, Context, Entity, ScrollStrategy, SharedString, Subscription,
-    UniformListScrollHandle, Window, div, prelude::*, px, svg, uniform_list,
+    AnyElement, App, Context, Entity, HighlightStyle, ListOffset, ListState, SharedString,
+    StyledText, Subscription, Window, div, list, prelude::*, px, svg,
 };
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, ThemeStyled as _, select::Caret};
 
@@ -42,7 +42,10 @@ enum Row {
 struct Menu {
     input: Entity<NyaInputState>,
     _subscription: Subscription,
-    scroll: UniformListScrollHandle,
+    scroll: ListState,
+    metrics: UiMetrics,
+    query: String,
+    counts: Vec<usize>,
     rows: Vec<Row>,
     cursor: usize,
     searching: bool,
@@ -51,9 +54,20 @@ struct Menu {
 pub(super) struct GroupedSelect {
     tree: GroupTree,
     menu: Option<Menu>,
+    inline: bool,
+    narrow: bool,
+    empty: SharedString,
+    no_matches: SharedString,
 }
 
 impl GroupedSelect {
+    pub(super) fn inline_focus(&self, cx: &App) -> Option<gpui::FocusHandle> {
+        self.menu
+            .as_ref()
+            .filter(|_| self.inline)
+            .map(|menu| menu.input.read(cx).component_focus_handle(cx))
+    }
+
     pub(super) fn has_focus(&self, window: &Window, cx: &App) -> bool {
         self.menu.as_ref().is_some_and(|menu| {
             menu.input
@@ -105,23 +119,50 @@ impl GroupTree {
         self.by_id.get(option.group_id.as_ref()?).copied()
     }
 
+    fn reveal(&mut self, item: &NyaSelectOption) {
+        let mut parent = self.group(item);
+        while let Some(index) = parent {
+            self.collapsed.remove(&self.groups[index].id);
+            parent = self.parents[index];
+        }
+    }
+
+    fn counts(&self, options: &[NyaSelectOption]) -> Vec<usize> {
+        let mut counts = vec![0; self.groups.len()];
+        for index in options.iter().filter_map(|item| self.group(item)) {
+            counts[index] += 1;
+        }
+        for (index, parent) in self.parents.iter().enumerate().rev() {
+            if let Some(parent) = parent {
+                counts[*parent] += counts[index];
+            }
+        }
+        counts
+    }
+
     fn rows(&self, options: &[NyaSelectOption], query: &str) -> Vec<Row> {
+        if !query.is_empty() {
+            let words: Vec<_> = query.split_whitespace().collect();
+            return options
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| {
+                    let path = self
+                        .group(item)
+                        .map(|i| self.normalized_paths[i].as_str())
+                        .unwrap_or_default();
+                    words
+                        .iter()
+                        .all(|word| path.contains(word) || item.matches_query(word))
+                })
+                .map(|(i, _)| Row::Item(i))
+                .collect();
+        }
         let mut rows = Vec::new();
         let mut root = Vec::new();
         let mut children = vec![Vec::new(); self.groups.len()];
-        let matched_groups: Vec<_> = self
-            .normalized_paths
-            .iter()
-            .map(|path| !query.is_empty() && path.contains(query))
-            .collect();
         for (index, option) in options.iter().enumerate() {
             let group = self.group(option);
-            if !query.is_empty()
-                && !group.is_some_and(|i| matched_groups[i])
-                && !option.matches_query(query)
-            {
-                continue;
-            }
             match group {
                 Some(i) => children[i].push(Row::Item(index)),
                 None if option.pinned => rows.push(Row::Item(index)),
@@ -156,7 +197,7 @@ impl GroupTree {
 }
 
 impl NyaSelectState {
-    /// Enable a searchable, two-line menu, including for catalogs with only root items.
+    /// Enable searchable grouped choices, including catalogs with only root items.
     pub fn set_groups(&mut self, groups: Vec<NyaSelectGroup>, cx: &mut Context<Self>) {
         if self
             .grouped
@@ -169,14 +210,66 @@ impl NyaSelectState {
             self.dismiss_menu(cx);
         }
         let mut tree = GroupTree::new(groups);
-        let menu = self.grouped.take().and_then(|previous| {
-            tree.collapsed = previous.tree.collapsed;
+        if let Some(previous) = self.grouped.as_mut() {
+            tree.collapsed = std::mem::take(&mut previous.tree.collapsed);
             tree.collapsed.retain(|id| tree.by_id.contains_key(id));
-            previous.menu
-        });
-        self.grouped = Some(Box::new(GroupedSelect { tree, menu }));
+            previous.tree = tree;
+        } else {
+            self.grouped = Some(Box::new(GroupedSelect {
+                tree,
+                menu: None,
+                inline: false,
+                narrow: false,
+                empty: SharedString::default(),
+                no_matches: SharedString::default(),
+            }));
+        }
         self.refresh_groups(cx);
         cx.notify();
+    }
+
+    /// Inline catalogs use the parent's width and stay open after selection.
+    pub fn set_group_presentation(
+        &mut self,
+        inline: bool,
+        narrow: bool,
+        empty: impl Into<SharedString>,
+        no_matches: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(picker) = self.grouped.as_mut() else {
+            return;
+        };
+        let (empty, no_matches) = (empty.into(), no_matches.into());
+        if picker.inline == inline
+            && picker.narrow == narrow
+            && picker.empty == empty
+            && picker.no_matches == no_matches
+        {
+            return;
+        }
+        if picker.inline != inline {
+            picker.menu = None;
+        } else if picker.narrow != narrow
+            && let Some(menu) = &picker.menu
+        {
+            menu.scroll.remeasure();
+        }
+        picker.inline = inline;
+        picker.narrow = narrow;
+        picker.empty = empty;
+        picker.no_matches = no_matches;
+        cx.notify();
+    }
+
+    pub(super) fn prepare_inline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .grouped
+            .as_ref()
+            .is_some_and(|picker| picker.inline && picker.menu.is_none())
+        {
+            self.open_groups(window, cx);
+        }
     }
 
     pub(super) fn close_groups(&mut self) {
@@ -193,15 +286,33 @@ impl NyaSelectState {
             return;
         };
         let query = menu.input.read(cx).value(cx).trim().to_lowercase();
+        let selected = self.selected_value.as_deref();
         let rows = picker.tree.rows(&self.options, &query);
         menu.searching = !query.is_empty();
-        menu.cursor = rows
-            .iter()
-            .position(|row| matches!(row, Row::Item(i) if !self.options[*i].disabled))
+        menu.query = query;
+        let chosen = rows.iter().position(|row| {
+            matches!(row, Row::Item(i) if !menu.searching && selected == Some(&self.options[*i].value))
+        });
+        menu.cursor = chosen
+            .or_else(|| {
+                rows.iter()
+                    .position(|row| matches!(row, Row::Item(i) if !self.options[*i].disabled))
+            })
             .unwrap_or(0);
+        if !menu.searching {
+            menu.counts = picker.tree.counts(&self.options);
+        }
+        menu.scroll.reset_with_uniform_height(
+            rows.len(),
+            item_height(menu.metrics, picker.narrow || menu.searching),
+        );
         menu.rows = rows;
-        menu.scroll
-            .scroll_to_item(menu.cursor, ScrollStrategy::Nearest);
+        if chosen.is_some() {
+            menu.scroll.scroll_to(ListOffset {
+                item_ix: menu.cursor.saturating_sub(1),
+                ..Default::default()
+            });
+        }
         cx.notify();
     }
 
@@ -213,33 +324,45 @@ impl NyaSelectState {
         let Some(picker) = self.grouped.as_mut() else {
             return;
         };
-        let mut parent = selected.and_then(|i| picker.tree.group(&self.options[i]));
-        while let Some(index) = parent {
-            picker.tree.collapsed.remove(&picker.tree.groups[index].id);
-            parent = picker.tree.parents[index];
+        if let Some(index) = selected {
+            picker.tree.reveal(&self.options[index]);
         }
         let input = cx.new(|cx| {
             NyaInputState::single_line(cx, "")
                 .placeholder(self.search_placeholder.clone().unwrap_or_default())
         });
-        let subscription = cx.subscribe(&input, |this, _, event, cx| match event {
+        let inline = picker.inline;
+        let subscription = cx.subscribe(&input, move |this, _, event, cx| match event {
             NyaInputEvent::Changed(_) => this.refresh_groups(cx),
-            NyaInputEvent::Blurred(_) => {
+            NyaInputEvent::Blurred(_) if !inline => {
                 this.close_groups();
                 cx.notify();
             }
             _ => {}
         });
-        input.update(cx, |input, cx| input.focus_with_cursor_at_end(window, cx));
+        if !inline {
+            input.update(cx, |input, cx| input.focus_with_cursor_at_end(window, cx));
+        }
         let rows = picker.tree.rows(&self.options, "");
         let cursor = selected
             .and_then(|i| rows.iter().position(|row| *row == Row::Item(i)))
             .unwrap_or(0);
-        let scroll = UniformListScrollHandle::new();
-        scroll.scroll_to_item(cursor, ScrollStrategy::Nearest);
+        let metrics = crate::sizing::window_ui_metrics(window, cx);
+        let row_height = item_height(metrics, picker.narrow);
+        let scroll = ListState::new(rows.len(), gpui::ListAlignment::Top, px(100.))
+            .with_uniform_item_height(row_height);
+        if cursor > 0 {
+            scroll.scroll_to(ListOffset {
+                item_ix: cursor - 1,
+                ..Default::default()
+            });
+        }
         picker.menu = Some(Menu {
             input,
             _subscription: subscription,
+            metrics,
+            query: String::new(),
+            counts: picker.tree.counts(&self.options),
             scroll,
             rows,
             cursor,
@@ -264,6 +387,9 @@ impl NyaSelectState {
         let Some(&row) = menu.rows.get(index) else {
             return;
         };
+        if self.disabled {
+            return;
+        }
         // A catalog update between pointer down and click can reuse the row index.
         if target.is_some_and(|id| id != picker.tree.row_target(row, &self.options).as_ref()) {
             return;
@@ -275,14 +401,27 @@ impl NyaSelectState {
                     picker.tree.collapsed.insert(id.clone());
                 }
                 let rows = picker.tree.rows(&self.options, "");
+                let offset = menu.scroll.logical_scroll_top();
+                menu.scroll.reset_with_uniform_height(
+                    rows.len(),
+                    item_height(menu.metrics, picker.narrow),
+                );
+                menu.scroll.scroll_to(offset);
                 menu.rows = rows;
                 menu.cursor = index;
             }
             Row::Item(i) if !self.options[i].disabled => {
                 self.selected_value = Some(self.options[i].value.clone());
                 cx.emit(NyaSelectEvent::Changed(self.selected_value.clone()));
-                picker.menu = None;
-                window.focus(&self.focus, cx);
+                if picker.inline {
+                    picker.tree.reveal(&self.options[i]);
+                    menu.cursor = index;
+                    menu.input
+                        .update(cx, |input, cx| input.focus_with_cursor_at_end(window, cx));
+                } else {
+                    picker.menu = None;
+                    window.focus(&self.focus, cx);
+                }
             }
             _ => return,
         }
@@ -318,7 +457,7 @@ impl NyaSelectState {
             }
         }
         menu.cursor = index;
-        menu.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        menu.scroll.scroll_to_reveal_item(index);
         cx.notify();
     }
 
@@ -360,6 +499,13 @@ impl NyaSelectState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if picker.inline {
+            return picker
+                .menu
+                .as_ref()
+                .map(|menu| menu.render(metrics, picker, window, cx))
+                .unwrap_or_else(|| div().into_any_element());
+        }
         let open = picker.menu.is_some();
         let selected = self.selected_index().map(|index| &self.options[index.row]);
         let label = selected
@@ -408,7 +554,7 @@ impl NyaSelectState {
         let content = picker
             .menu
             .as_ref()
-            .map(|menu| menu.render(metrics, window, cx));
+            .map(|menu| menu.render(metrics, picker, window, cx));
         let popover = NyaPopover::new("grouped-popup", trigger, div().children(content))
             .placement(NyaPopoverPlacement::Bottom)
             .align(NyaPopoverAlign::Start)
@@ -445,18 +591,95 @@ impl NyaSelectState {
     }
 }
 
+struct RowLayout {
+    height: gpui::Pixels,
+    narrow: bool,
+    focused: bool,
+}
+
+fn highlight(text: SharedString, query: &str, color: gpui::Hsla) -> StyledText {
+    if query.is_empty() {
+        return StyledText::new(text);
+    }
+    // Lowercasing may change UTF-8 lengths. Offset only at original character boundaries.
+    let mut normalized = String::new();
+    let mut offsets = Vec::new();
+    for (i, ch) in text.char_indices() {
+        normalized.extend(ch.to_lowercase());
+        offsets.resize(normalized.len(), i);
+    }
+    offsets.push(text.len());
+    let mut ranges = query
+        .split_whitespace()
+        .flat_map(|word| {
+            normalized
+                .match_indices(word)
+                .map(|(start, found)| offsets[start]..offsets[start + found.len()])
+        })
+        .collect::<Vec<_>>();
+    ranges.sort_unstable_by_key(|range| range.start);
+    let mut merged: Vec<std::ops::Range<usize>> = Vec::new();
+    for range in ranges {
+        if let Some(last) = merged.last_mut()
+            && last.end >= range.start
+        {
+            last.end = last.end.max(range.end);
+        } else if !range.is_empty() {
+            merged.push(range);
+        }
+    }
+    StyledText::new(text).with_highlights(merged.into_iter().map(|range| {
+        (
+            range,
+            HighlightStyle {
+                color: Some(color),
+                font_weight: Some(gpui::FontWeight::BOLD),
+                ..Default::default()
+            },
+        )
+    }))
+}
+
+fn item_height(metrics: UiMetrics, two_lines: bool) -> gpui::Pixels {
+    px(if two_lines {
+        metrics.text_height(48., 2)
+    } else {
+        metrics.text_height(40., 1)
+    })
+}
+
 impl Menu {
     fn render(
         &self,
         metrics: UiMetrics,
+        picker: &GroupedSelect,
         window: &mut Window,
         cx: &mut Context<NyaSelectState>,
     ) -> AnyElement {
         let size = window.viewport_size();
         let width = px(metrics.scale_px(500.)).min(size.width - px(20.));
-        let row_height = px(metrics.text_height(46., 2));
-        let height = (row_height * self.rows.len().clamp(1, 7) as f32)
-            .min((size.height * 0.5 - px(76.)).max(row_height));
+        let inline = picker.inline;
+        let narrow = if inline {
+            picker.narrow
+        } else {
+            width < px(metrics.scale_px(460.))
+        };
+        let item_height = item_height(metrics, narrow || self.searching);
+        let folder_height = px(metrics.text_height(32., 1));
+        let height = self
+            .rows
+            .iter()
+            .take(7)
+            .map(|row| {
+                if matches!(row, Row::Folder(_)) {
+                    folder_height
+                } else {
+                    item_height
+                }
+            })
+            .fold(px(0.), |a, b| a + b)
+            .min(size.height * 0.5 - px(76.))
+            .max(item_height);
         let state = cx.entity();
         let enter = state.clone();
         let escape = state.clone();
@@ -477,29 +700,50 @@ impl Menu {
             })
             .on_escape(move |window, cx| {
                 escape.update(cx, |this, cx| {
-                    this.close_groups();
-                    window.focus(&this.focus, cx);
+                    if inline {
+                        if let Some(menu) = this.grouped.as_ref().and_then(|g| g.menu.as_ref()) {
+                            menu.input.update(cx, |input, cx| input.clear(cx));
+                        }
+                        this.refresh_groups(cx);
+                    } else {
+                        this.close_groups();
+                        window.focus(&this.focus, cx);
+                    }
                     cx.notify();
                 })
             });
-        let list = uniform_list("grouped-rows", self.rows.len(), move |range, _, cx| {
+        let focused = picker.has_focus(window, cx);
+        let list = list(self.scroll.clone(), move |index, _, cx| {
             let select = state.read(cx);
-            let Some(picker) = select.grouped.as_ref() else {
-                return Vec::new();
-            };
-            let Some(menu) = picker.menu.as_ref() else {
-                return Vec::new();
-            };
-            range
-                .take_while(|&index| index < menu.rows.len())
-                .map(|index| menu.row(index, &picker.tree, &state, row_height, cx))
-                .collect()
+            if let Some(picker) = select.grouped.as_ref()
+                && let Some(menu) = picker.menu.as_ref()
+                && let Some(row) = menu.rows.get(index)
+            {
+                let height = if matches!(row, Row::Folder(_)) {
+                    folder_height
+                } else {
+                    item_height
+                };
+                menu.row(
+                    index,
+                    &picker.tree,
+                    &state,
+                    RowLayout {
+                        height,
+                        narrow,
+                        focused,
+                    },
+                    cx,
+                )
+            } else {
+                div().into_any_element()
+            }
         })
-        .track_scroll(&self.scroll)
         .size_full();
         let theme = cx.theme();
         div()
-            .w(width)
+            .when(inline, |el| el.size_full())
+            .when(!inline, |el| el.w(width).shadow_md())
             .flex()
             .flex_col()
             .rounded(theme.radius)
@@ -507,7 +751,6 @@ impl Menu {
             .border_color(theme.border)
             .bg(theme.popover)
             .text_color(theme.popover_foreground)
-            .shadow_md()
             .child(
                 div()
                     .w_full()
@@ -521,13 +764,25 @@ impl Menu {
                 div()
                     .relative()
                     .m_1()
-                    .h(height)
+                    .when(inline, |el| el.flex_1().min_h_0())
+                    .when(!inline, |el| el.h(height))
                     .when(self.rows.is_empty(), |el| {
-                        el.flex().items_center().justify_center().child(
-                            Icon::new(IconName::Inbox)
-                                .size(px(22.))
-                                .text_color(theme.muted_foreground),
-                        )
+                        el.flex()
+                            .items_center()
+                            .justify_center()
+                            .gap_2()
+                            .text_color(theme.muted_foreground)
+                            .text_size(UI_COMPACT_REMS)
+                            .child(
+                                Icon::new(IconName::Inbox)
+                                    .size(px(22.))
+                                    .text_color(theme.muted_foreground),
+                            )
+                            .child(if self.searching {
+                                picker.no_matches.clone()
+                            } else {
+                                picker.empty.clone()
+                            })
                     })
                     .when(!self.rows.is_empty(), |el| {
                         el.child(
@@ -548,12 +803,17 @@ impl Menu {
         index: usize,
         picker: &GroupTree,
         state: &Entity<NyaSelectState>,
-        height: gpui::Pixels,
+        layout: RowLayout,
         cx: &App,
     ) -> AnyElement {
         let select = state.read(cx);
         let theme = cx.theme();
         let muted = theme.muted_foreground;
+        let RowLayout {
+            height,
+            narrow,
+            focused,
+        } = layout;
         let (depth, label, subtitle, detail, selected, disabled) = match self.rows[index] {
             Row::Folder(i) => {
                 let group = &picker.groups[i];
@@ -572,7 +832,7 @@ impl Menu {
                     .group(option)
                     .map_or(0, |g| picker.groups[g].depth + 1);
                 (
-                    depth,
+                    if self.searching { 0 } else { depth },
                     option.label.clone(),
                     option.subtitle.clone(),
                     picker.detail(option),
@@ -602,11 +862,16 @@ impl Menu {
             .flex()
             .items_center()
             .gap_2()
-            .pl(px(10. + 15. * depth.min(10) as f32))
+            .pl(px(10. + 16. * depth.min(if narrow { 4 } else { 10 }) as f32))
             .pr_2()
             .rounded_sm()
             .text_size(UI_BODY_REMS)
-            .when(index == self.cursor, |el| el.bg(theme.list_active))
+            .when(selected, |el| {
+                el.bg(theme.list_active).text_color(theme.primary)
+            })
+            .when(index == self.cursor && focused, |el| {
+                el.border_1().border_color(theme.ring)
+            })
             .when(!disabled, |el| {
                 let mut el = el;
                 if matches!(self.rows[index], Row::Folder(_)) {
@@ -669,6 +934,8 @@ impl Menu {
                                 .size(px(16.))
                                 .text_color(muted),
                         )
+                        .text_color(muted)
+                        .text_size(UI_COMPACT_REMS)
                         .font_weight(gpui::FontWeight::MEDIUM)
                 }
                 Row::Item(_) => el.when(disabled, |el| el.opacity(0.5)),
@@ -678,18 +945,43 @@ impl Menu {
                     .min_w_0()
                     .flex_1()
                     .flex()
-                    .flex_col()
-                    .child(div().truncate().child(label))
+                    .when(narrow || self.searching, |el| el.flex_col())
+                    .when(!narrow && !self.searching, |el| {
+                        el.items_center().justify_between().gap_2()
+                    })
+                    .child(div().min_w_0().truncate().child(highlight(
+                        label,
+                        &self.query,
+                        theme.primary,
+                    )))
                     .when_some(subtitle, |el, text| {
+                        let text = if self.searching
+                            && let Row::Item(i) = self.rows[index]
+                            && let Some(group) = picker.group(&select.options[i])
+                        {
+                            format!("{}  ·  {}", picker.paths[group], text).into()
+                        } else {
+                            text
+                        };
                         el.child(
                             div()
+                                .min_w_0()
                                 .truncate()
                                 .text_color(muted)
                                 .text_size(UI_COMPACT_REMS)
-                                .child(text),
+                                .child(highlight(text, &self.query, theme.primary)),
                         )
                     }),
             )
+            .map(|el| match self.rows[index] {
+                Row::Folder(i) => el.child(
+                    div()
+                        .text_size(UI_COMPACT_REMS)
+                        .text_color(muted)
+                        .child(self.counts[i].to_string()),
+                ),
+                _ => el,
+            })
             .when(selected, |el| {
                 el.child(
                     Icon::new(IconName::Check)
@@ -775,9 +1067,10 @@ mod tests {
     }
 
     #[test]
-    fn search_reveals_only_matching_branches_without_losing_folds_or_orphans() {
+    fn flat_search_matches_across_fields_without_losing_folds_or_orphans() {
         let mut picker = GroupTree::new(groups());
         let options = options();
+        assert_eq!(picker.counts(&options), [1, 1, 0, 1]);
         picker.collapsed.insert("a".into());
         let folded = [
             Row::Item(0),
@@ -787,11 +1080,14 @@ mod tests {
             Row::Item(3),
         ];
         assert_eq!(picker.rows(&options, ""), folded);
-        for query in ["production", "production / tokyo", "admin", "2222"] {
-            assert_eq!(
-                picker.rows(&options, query),
-                [Row::Folder(0), Row::Folder(1), Row::Item(1)]
-            );
+        for query in [
+            "production",
+            "production / tokyo",
+            "admin",
+            "2222",
+            "tokyo admin 2222",
+        ] {
+            assert_eq!(picker.rows(&options, query), [Row::Item(1)]);
         }
         assert_eq!(picker.rows(&options, ""), folded);
         assert!(picker.rows(&options, "missing").is_empty());

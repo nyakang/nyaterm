@@ -39,8 +39,6 @@ use super::{ConnectionEditorSectionContext, recording::connection_editor_recordi
 
 pub(super) struct SshConnectionSectionLabels {
     pub(super) otp: String,
-    pub(super) proxy: String,
-    pub(super) jump: String,
 }
 
 pub(super) struct SshConnectionSectionOptions {
@@ -272,7 +270,6 @@ pub(super) fn connection_editor_ssh_section(
                 section.editor.kind == crate::models::ConnectionKindTab::Mosh,
                 |panel| panel.child(super::mosh::settings(section, cx)),
             ),
-        ConnectionEditorSection::Network => ssh_network(section, labels.proxy, labels.jump, cx),
         ConnectionEditorSection::Forwarding => ssh_forwarding(section, cx),
         ConnectionEditorSection::PostLogin => post_login_section(section, cx),
         ConnectionEditorSection::Terminal
@@ -584,64 +581,6 @@ fn ssh_authentication(
                     }),
                 )),
         ))
-}
-
-fn ssh_network(
-    section: ConnectionEditorSectionContext<'_>,
-    proxy_label: String,
-    jump_label: String,
-    cx: &mut Context<NyaTermApp>,
-) -> gpui::Div {
-    let ConnectionEditorSectionContext {
-        palette,
-        fields,
-        narrow,
-        ..
-    } = section;
-    div().flex().flex_col().gap_3().child(ssh_advanced_content(
-        palette,
-        t!("panel.network"),
-        format!(
-            "{} · {}",
-            truncate_preview(&proxy_label, 28),
-            truncate_preview(&jump_label, 28)
-        ),
-        div()
-            .flex()
-            .when(!narrow, |this| this.flex_wrap())
-            .when(narrow, |this| this.flex_col())
-            .gap_3()
-            .child(
-                div()
-                    .min_w(px(180.))
-                    .flex_1()
-                    .child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "connection-editor-proxy",
-                        t!("dialog.proxySelect"),
-                        ConnectionEditorSelect::Proxy,
-                    )),
-            )
-            .child(
-                div()
-                    .min_w(px(180.))
-                    .flex_1()
-                    .child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "connection-editor-jump",
-                        t!("dialog.selectProxyJump"),
-                        ConnectionEditorSelect::ProxyJump,
-                    )),
-            ),
-    ))
 }
 
 fn ssh_forwarding(

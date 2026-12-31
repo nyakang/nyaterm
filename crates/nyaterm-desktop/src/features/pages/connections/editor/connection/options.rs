@@ -97,11 +97,8 @@ pub(in crate::features) fn proxy_choices(
         .map(|proxy| {
             let protocol = proxy.protocol.to_ascii_uppercase();
             let subtitle = if proxy.protocol == "proxycommand" {
-                [protocol.as_str(), proxy.command.as_deref().unwrap_or("")]
-                    .into_iter()
-                    .filter(|part| !part.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" · ")
+                // Commands can include credentials. Keep them out of search and tooltips.
+                protocol.clone()
             } else {
                 [
                     format!("{} {}:{}", protocol, proxy.host, proxy.port),
@@ -118,7 +115,6 @@ pub(in crate::features) fn proxy_choices(
                 proxy.host.clone(),
                 proxy.port.to_string(),
                 proxy.username.clone().unwrap_or_default(),
-                proxy.command.clone().unwrap_or_default(),
             ]
             .into_iter()
             .filter(|part| !part.is_empty())
@@ -137,16 +133,13 @@ pub(in crate::features) fn proxy_choices(
 }
 pub(in crate::features) fn proxy_jump_choices(
     connections: &[SavedConnection],
-    current_id: Option<&str>,
+    excluded: &[&str],
     selected: Option<&str>,
 ) -> Vec<ConnectionEditorChoice> {
+    let eligible = nyaterm_core::models::network::routes::eligible_jumps(connections, excluded);
     let candidates = connections
         .iter()
-        .filter(|connection| matches!(connection.config, ConnectionType::Ssh { .. }))
-        .filter(|connection| current_id != Some(connection.id.as_str()))
-        .filter(|connection| {
-            !super::connection_proxy_jump_would_cycle(connections, current_id, connection)
-        })
+        .filter(|connection| eligible.contains(connection.id.as_str()))
         .map(|connection| {
             let ConnectionType::Ssh {
                 host,
@@ -232,7 +225,7 @@ mod tests {
             {"id":"cycle", "name":"Loop", "type":"ssh", "host":"loop.example", "network":{"proxy_jump_id":"target"}},
             {"id":"jump", "name":"Gateway", "type":"ssh", "host":"jump.example", "port":2222, "username":"ops", "group_id":"servers"}
         ])).unwrap();
-        let choices = proxy_jump_choices(&connections, Some("target"), Some("jump"));
+        let choices = proxy_jump_choices(&connections, &["target"], Some("jump"));
         assert_eq!(choices.len(), 2);
         assert!(choices[0].value.is_none());
         assert!(choices[1].selected);
@@ -241,6 +234,18 @@ mod tests {
             choices[1].subtitle.as_deref(),
             Some("ops@jump.example:2222")
         );
+    }
+
+    #[test]
+    fn proxy_commands_are_absent_from_display_and_search() {
+        let proxy = ProxyConfig {
+            protocol: "proxycommand".into(),
+            command: Some("example --private".into()),
+            ..Default::default()
+        };
+        let choices = proxy_choices(&[proxy], None);
+        assert_eq!(choices[1].subtitle.as_deref(), Some("PROXYCOMMAND"));
+        assert!(!choices[1].search_text.as_ref().unwrap().contains("private"));
     }
 
     fn port(name: &str) -> SerialPortInfo {

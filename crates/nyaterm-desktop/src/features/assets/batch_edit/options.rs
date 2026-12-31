@@ -180,13 +180,8 @@ pub(super) fn proxy_jump_select_options(
     selected_ids: &[String],
 ) -> Vec<NyaSelectOption> {
     let selected = (!selected.trim().is_empty()).then_some(selected);
-    let mut choices = options::proxy_jump_choices(connections, None, selected);
-    choices.retain(|choice| {
-        choice
-            .value
-            .as_deref()
-            .is_none_or(|value| !selected_ids.iter().any(|id| id == value))
-    });
+    let targets = selected_ids.iter().map(String::as_str).collect::<Vec<_>>();
+    let choices = options::proxy_jump_choices(connections, &targets, selected);
     choice_options(choices)
 }
 
@@ -293,4 +288,23 @@ pub(super) fn scope_select_options(draft: &AssetBatchEditDraft) -> Vec<NyaSelect
         .disabled(count == 0)
     }))
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::proxy_jump_select_options;
+    use nyaterm_core::SavedConnection;
+
+    #[test]
+    fn batch_jump_choices_exclude_targets_and_hosts_that_route_through_them() {
+        let connections: Vec<SavedConnection> = serde_json::from_value(serde_json::json!([
+            {"id":"one","name":"A","type":"ssh","host":"a"},
+            {"id":"two","name":"B","type":"ssh","host":"b","network":{"proxy_jump_id":"one"}},
+            {"id":"three","name":"C","type":"ssh","host":"c"}
+        ]))
+        .unwrap();
+        let options = proxy_jump_select_options(&connections, "", &["one".into()]);
+        assert_eq!(options.len(), 1);
+        assert_eq!(options[0].value(), "three");
+    }
 }

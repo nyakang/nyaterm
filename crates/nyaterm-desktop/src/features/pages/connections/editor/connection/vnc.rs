@@ -51,7 +51,6 @@ pub(super) fn connection_editor_vnc_section(
             .gap_3()
             .child(vnc_basic(section, cx))
             .child(vnc_authentication(section, cx)),
-        ConnectionEditorSection::Network => vnc_network(section, cx),
         ConnectionEditorSection::Display => vnc_display(section, cx),
         ConnectionEditorSection::Security => vnc_security(section, cx),
         ConnectionEditorSection::Session => vnc_session(section, cx),
@@ -121,59 +120,6 @@ fn vnc_authentication(
             fields,
             cx,
         ))
-}
-
-fn vnc_network(
-    section: ConnectionEditorSectionContext<'_>,
-    cx: &mut Context<NyaTermApp>,
-) -> gpui::Div {
-    let ConnectionEditorSectionContext {
-        palette,
-        fields,
-        narrow,
-        ..
-    } = section;
-    div().flex().flex_col().gap_4().child(editor_section_group(
-        palette,
-        Some(t!("panel.network").into()),
-        None,
-        None,
-        div()
-            .flex()
-            .when(!narrow, |this| this.flex_wrap())
-            .when(narrow, |this| this.flex_col())
-            .gap_3()
-            .child(
-                div()
-                    .min_w(px(180.))
-                    .flex_1()
-                    .child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "connection-editor-vnc-proxy",
-                        t!("dialog.proxySelect"),
-                        ConnectionEditorSelect::Proxy,
-                    )),
-            )
-            .child(
-                div()
-                    .min_w(px(180.))
-                    .flex_1()
-                    .child(connection_editor_select(
-                        ConnectionEditorRenderContext {
-                            palette,
-                            fields,
-                            cx,
-                        },
-                        "connection-editor-vnc-jump",
-                        t!("dialog.proxyJump"),
-                        ConnectionEditorSelect::ProxyJump,
-                    )),
-            ),
-    ))
 }
 
 fn vnc_display(

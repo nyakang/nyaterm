@@ -570,6 +570,7 @@ fn editor(group_id: Option<&str>, pending_group_name: Option<&str>) -> Connectio
         auto_fill_otp: false,
         proxy_id: None,
         proxy_jump_id: None,
+        route: Default::default(),
         host_key_alias: None,
         x11_forwarding: false,
         dynamic_tab_title: false,
@@ -1720,40 +1721,108 @@ fn network_pickers_commit_to_the_draft_and_escape_keeps_the_editor_open(cx: &mut
         });
     });
     draw_editor(&app, vcx);
-    for (key, query) in [
-        (ConnectionEditorSelect::Proxy, "o f f i c e"),
-        (ConnectionEditorSelect::ProxyJump, "b a s t i o n"),
+    use nyaterm_connections_gpui::network::RouteMode;
+    assert!(vcx.debug_bounds("connection-route-catalog").is_none());
+    for (mode, key, query) in [
+        (
+            RouteMode::Proxy,
+            ConnectionEditorSelect::Proxy,
+            "o f f i c e",
+        ),
+        (
+            RouteMode::Jump,
+            ConnectionEditorSelect::ProxyJump,
+            "b a s t i o n",
+        ),
     ] {
+        let tabs = vcx.debug_bounds("connection-route-tabs").unwrap();
+        let mut button = tabs.center();
+        if mode == RouteMode::Jump {
+            button.x += tabs.size.width / 3.;
+        }
+        vcx.simulate_click(button, Modifiers::default());
+        draw_editor(&app, vcx);
+        draw_editor(&app, vcx);
+        let catalog = vcx.debug_bounds("connection-route-catalog").unwrap();
+        assert!(catalog.size.height > px(180.));
         vcx.update(|window, cx| {
             app.update(cx, |app, cx| {
-                assert!(app.focus_connection_editor_select(key, window, cx))
-            });
+                assert!(app.focus_connection_editor_select(key, window, cx));
+                assert!(!app.connection_editor_select_menu_is_focused(window, cx));
+            })
         });
-        draw_editor(&app, vcx);
-        vcx.simulate_keystrokes("enter");
-        draw_editor(&app, vcx);
-        assert!(vcx.update(|window, cx| {
-            app.read(cx)
-                .connection_editor_select_menu_is_focused(window, cx)
-        }));
         vcx.simulate_keystrokes(query);
         draw_editor(&app, vcx);
         let row = vcx.debug_bounds("grouped-row-0").unwrap();
         assert!(row.size.width > px(320.));
-        vcx.simulate_click(row.center(), Modifiers::default());
+        assert!(row.left() >= catalog.left() && row.right() <= catalog.right());
+        if mode == RouteMode::Proxy {
+            vcx.simulate_click(row.center(), Modifiers::default());
+        } else {
+            vcx.simulate_keystrokes("enter");
+        }
         draw_editor(&app, vcx);
-        vcx.simulate_keystrokes("enter escape");
+        vcx.simulate_keystrokes("escape");
         draw_editor(&app, vcx);
         vcx.update(|window, cx| {
             let app = app.read(cx);
             let draft = app.connection_state.active_editor_draft().unwrap();
-            assert_eq!(draft.proxy_id.as_deref(), Some("office"));
-            if key == ConnectionEditorSelect::ProxyJump {
-                assert_eq!(draft.proxy_jump_id.as_deref(), Some("bastion"));
-            }
+            assert_eq!(draft.route_mode(), mode);
+            assert!(!draft.route.incomplete());
+            assert_eq!(
+                draft.proxy_id.as_deref(),
+                (mode == RouteMode::Proxy).then_some("office")
+            );
+            assert_eq!(
+                draft.proxy_jump_id.as_deref(),
+                (mode == RouteMode::Jump).then_some("bastion")
+            );
             assert!(app.connection_editor_select_is_focused(window, cx));
-            assert!(!app.connection_editor_select_menu_is_focused(window, cx));
         });
+    }
+}
+
+#[test]
+fn network_catalog_resizes_with_font_and_theme_without_covering_the_form() {
+    use crate::models::ConnectionEditorSection;
+    for (width, height, font, theme) in [
+        (900., 680., 14, "github-dark"),
+        (420., 480., 24, "github-light"),
+    ] {
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let dir = TestConfigDir::new("nyaterm-route-layout");
+        let (app, ref mut vcx) = hosted_editor(&mut cx, dir.path(), width, height, font as f32);
+        app.update(vcx, |app,cx|{
+            app.update_appearance_theme(theme,cx);
+            app.set_ui_font_size_from_input(font,cx);
+            app.sync_component_theme(cx);
+            let host = serde_json::from_value(serde_json::json!({
+                "id":"gate","type":"ssh","name":"Gateway","host":"gateway.example","group_id":"group"
+            })).unwrap();
+            app.connection_state.replace_loaded(vec![host], vec![group("group","Production",None,0)]);
+            let mut draft=editor(None,None);
+            draft.proxy_jump_id=Some("gate".into());
+            app.connection_state.begin_editor(draft);
+            app.connection_state.build_editor_fields(cx);
+            app.set_connection_editor_section(ConnectionEditorSection::Network,cx);
+        });
+        for _ in 0..3 {
+            draw_editor(&app, vcx);
+        }
+        let scroll = vcx.debug_bounds("connection-editor-scroll").unwrap();
+        let catalog = vcx.debug_bounds("connection-route-catalog").unwrap();
+        let folder = vcx.debug_bounds("grouped-row-0").unwrap();
+        let item = vcx.debug_bounds("grouped-row-1").unwrap();
+        assert!(
+            catalog.left() >= scroll.left() && catalog.right() <= scroll.right(),
+            "{catalog:?} in {scroll:?}"
+        );
+        assert!(folder.size.height < item.size.height);
+        assert!(item.top() >= folder.bottom() && item.bottom() <= catalog.bottom());
+        if width < 500. {
+            assert!(item.size.height >= px(48.));
+        }
     }
 }
 
@@ -2616,7 +2685,13 @@ fn connection_editor_categories_fit_wide_and_compact_viewports() {
                     let host = vcx.debug_bounds("connection-editor-test-host").unwrap();
                     let panel = vcx.debug_bounds("connection-editor-panel").unwrap();
                     let scroll = vcx.debug_bounds("connection-editor-scroll").unwrap();
-                    let body = vcx.debug_bounds(protocol_selectors(kind).0).unwrap();
+                    let body = vcx
+                        .debug_bounds(if *section == ConnectionEditorSection::Network {
+                            "connection-route-page"
+                        } else {
+                            protocol_selectors(kind).0
+                        })
+                        .unwrap();
                     if *section == ConnectionEditorSection::Basic
                         && matches!(
                             kind,

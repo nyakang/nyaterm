@@ -230,6 +230,7 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         key_id: auth.key_id,
         otp_id: auth.otp_id,
         auto_fill_otp: auth.auto_fill_otp,
+        route: Default::default(),
         proxy_id: network.proxy_id,
         proxy_jump_id: network.proxy_jump_id,
         host_key_alias: network.host_key_alias,

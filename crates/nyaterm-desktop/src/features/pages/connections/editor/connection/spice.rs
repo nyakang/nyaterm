@@ -1,15 +1,14 @@
-use gpui::prelude::{FluentBuilder, InteractiveElement, ParentElement, Styled};
+use gpui::prelude::{InteractiveElement, ParentElement, Styled};
 use gpui::{Context, Div, IntoElement, SharedString, div, px, rgb, rgba};
 use nyaterm_i18n::t;
 use nyaterm_ui::NyaInputShell;
 
 use super::super::super::list::{
-    ConnectionEditorRenderContext, connection_editor_select, editor_field, editor_row_list,
-    editor_section_group, editor_toggle_row,
+    editor_field, editor_row_list, editor_section_group, editor_toggle_row,
 };
 use super::ConnectionEditorSectionContext;
 use crate::features::{NyaTermApp, connections::ConnectionEditorToggle};
-use crate::models::{ConnectionEditorField, ConnectionEditorSection, ConnectionEditorSelect};
+use crate::models::{ConnectionEditorField, ConnectionEditorSection};
 
 pub(super) fn section(
     section: ConnectionEditorSectionContext<'_>,
@@ -64,70 +63,6 @@ pub(super) fn section(
                     ConnectionEditorField::Username,
                     cx,
                 ));
-        }
-        ConnectionEditorSection::Network => {
-            let mut body = div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(field(
-                    t!("spice.httpProxy").into(),
-                    ConnectionEditorField::SpiceProxy,
-                    cx,
-                ))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("spice.proxyHint")),
-                );
-            body = body.child(
-                div()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(rgba(palette.divider_border_rgba()))
-                    .flex()
-                    .when(!narrow, |this| this.flex_wrap())
-                    .when(narrow, |this| this.flex_col())
-                    .gap_3()
-                    .child(
-                        div()
-                            .min_w(px(180.))
-                            .flex_1()
-                            .child(connection_editor_select(
-                                ConnectionEditorRenderContext {
-                                    palette,
-                                    fields,
-                                    cx,
-                                },
-                                "spice-proxy-profile",
-                                t!("dialog.proxySelect"),
-                                ConnectionEditorSelect::Proxy,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .min_w(px(180.))
-                            .flex_1()
-                            .child(connection_editor_select(
-                                ConnectionEditorRenderContext {
-                                    palette,
-                                    fields,
-                                    cx,
-                                },
-                                "spice-jump",
-                                t!("dialog.proxyJump"),
-                                ConnectionEditorSelect::ProxyJump,
-                            )),
-                    ),
-            );
-            content = content.child(editor_section_group(
-                palette,
-                Some(t!("panel.network").into()),
-                None,
-                None,
-                body,
-            ));
         }
         ConnectionEditorSection::Security => {
             let mut body = div()
