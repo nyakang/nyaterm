@@ -609,25 +609,6 @@ impl TransferFeatureState {
         self.queue.visit_jobs_mut(visit);
     }
 
-    pub(in crate::features) fn transfer_jobs_mut_for_protocol(
-        &mut self,
-        session_id: &str,
-        xymodem: bool,
-    ) -> impl Iterator<Item = &mut TransferJobState> {
-        self.queue.jobs.iter_mut().filter(move |job| {
-            job.session_id.as_deref() == Some(session_id)
-                && if xymodem {
-                    matches!(
-                        job.kind,
-                        crate::models::TransferJobKind::XmodemUpload { .. }
-                            | crate::models::TransferJobKind::YmodemUpload { .. }
-                    )
-                } else {
-                    false
-                }
-        })
-    }
-
     pub(in crate::features) fn enqueue_transfer_job(&mut self, mut job: TransferJobState) {
         job.ensure_presentation_fields();
         if let Some(progress) = &job.progress {

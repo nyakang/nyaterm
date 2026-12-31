@@ -312,15 +312,7 @@ impl NyaTermApp {
         if let TransferJobKind::XmodemUpload { session_id, .. }
         | TransferJobKind::YmodemUpload { session_id, .. } = job.kind.clone()
         {
-            let id = job.id.clone();
-            job.status = TransferJobStatus::Cancelling;
-            job.detail = t!("fileTransfer.cancelling").to_string();
-            job.progress = None;
-            job.speed.reset();
-            self.cancel_xymodem_transfer(&session_id);
-            self.shell
-                .set_status(t!("terminalCtx.serialUploadCancelling", id = id.as_str()).to_string());
-            cx.notify();
+            self.cancel_xymodem_job(&session_id, job_id, cx);
             return;
         }
 
