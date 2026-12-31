@@ -289,19 +289,15 @@ impl NyaTermApp {
                                             t!("remoteDesktop.retry")
                                         },
                                         cx.listener(move |this, _, _, cx| {
-                                            if temporary_spice {
-                                                this.prompt_spice_connection_file(cx);
-                                            } else {
-                                                this.recover_remote_desktop(
-                                                    &retry_id,
-                                                    if reenter_password {
-                                                        RemoteDesktopRecovery::RdpPassword
-                                                    } else {
-                                                        RemoteDesktopRecovery::Retry
-                                                    },
-                                                    cx,
-                                                );
-                                            }
+                                            this.recover_remote_desktop(
+                                                &retry_id,
+                                                if reenter_password {
+                                                    RemoteDesktopRecovery::RdpPassword
+                                                } else {
+                                                    RemoteDesktopRecovery::Retry
+                                                },
+                                                cx,
+                                            );
                                             cx.notify();
                                         }),
                                     )),
@@ -415,11 +411,7 @@ impl NyaTermApp {
                                 t!("remoteDesktop.retry")
                             },
                             cx.listener(move |this, _, _, cx| {
-                                if temporary_spice {
-                                    this.prompt_spice_connection_file(cx);
-                                } else {
-                                    this.retry_rdp_runtime(&retry_id, cx);
-                                }
+                                this.retry_rdp_runtime(&retry_id, cx);
                                 cx.notify();
                             }),
                         ))

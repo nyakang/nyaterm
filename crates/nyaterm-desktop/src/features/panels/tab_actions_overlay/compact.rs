@@ -673,7 +673,11 @@ impl NyaTermApp {
                                             cx.notify();
                                             return;
                                         }
-                                        this.reconnect_active_session(window, cx);
+                                        this.reconnect_session(
+                                            reconnect_session_id.clone(),
+                                            window,
+                                            cx,
+                                        );
                                     }),
                                 ))
                             })

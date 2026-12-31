@@ -6,7 +6,8 @@ use gpui::{
 };
 use nyaterm_core::models::workspace_layout::BaseLayoutMode;
 use nyaterm_i18n::t;
-use nyaterm_remote_desktop::{RdpBackend, RdpSessionConfig};
+use nyaterm_remote_desktop::spice::protocol::SpiceCredentialLifetime;
+use nyaterm_remote_desktop::{RdpBackend, RdpSessionConfig, RemoteDesktopViewState};
 
 use crate::features::{NyaTermApp, test_support::app_with_visible_local_session};
 use crate::models::SessionLaunchConfig;
@@ -175,6 +176,7 @@ fn compact_rdp_tab_menu_exposes_remote_desktop_actions() {
                 let _ = window.draw(cx);
             });
 
+            assert!(cx.debug_bounds("tab-ctx-reconnect").is_some());
             assert!(cx.debug_bounds("tab-ctx-rdp-fullscreen").is_some());
             assert!(cx.debug_bounds("tab-ctx-rdp-refit").is_some());
             assert!(
@@ -201,8 +203,124 @@ fn separate_rdp_toolbar_does_not_duplicate_remote_desktop_actions_in_tab_menu() 
                 let _ = window.draw(cx);
             });
 
+            assert!(cx.debug_bounds("tab-ctx-reconnect").is_some());
             assert!(cx.debug_bounds("tab-ctx-rdp-fullscreen").is_none());
             assert!(cx.debug_bounds("tab-ctx-rdp-refit").is_none());
+        },
+    );
+}
+
+fn remote_connection(protocol: &str) -> nyaterm_core::SavedConnection {
+    // Stop at credential resolution without starting a native component.
+    let mut saved = serde_json::json!({
+        "id": "saved", "name": "Old", "type": protocol, "username": "user",
+        "auth": {"mode": "password", "password_id": "missing"}
+    });
+    if protocol == "spice" {
+        saved["endpoint"] = serde_json::json!({"host": "127.0.0.1", "tls_port": 5901});
+    } else {
+        saved["host"] = "127.0.0.1".into();
+        saved["port"] = 5900.into();
+    }
+    serde_json::from_value(saved).unwrap()
+}
+
+#[test]
+fn remote_tab_reconnect_reloads_saved_targets_in_place() {
+    with_menu(
+        "remote_tab_reconnect_reloads_saved_targets_in_place",
+        "en",
+        720.,
+        |cx, app| {
+            for protocol in ["rdp", "vnc", "spice"] {
+                cx.update(|window, cx| {
+                    app.update(cx, |app, cx| {
+                        let mut saved = remote_connection(protocol);
+                        let launch = app
+                            .saved_remote_desktop_launch_config(&saved, None)
+                            .unwrap();
+                        let metadata = app.session.metadata_mut("target").unwrap();
+                        metadata.launch_config = launch;
+                        metadata.source_connection_id = Some(saved.id.clone());
+                        metadata.disconnected = protocol == "spice";
+                        saved.name = "Updated".into();
+                        app.connection_state.replace_loaded(vec![saved], vec![]);
+                        app.remote_desktop.remove_session("target");
+                        // Explicit disconnect leaves just the tab metadata.
+                        if protocol != "spice" {
+                            app.remote_desktop.insert_disconnected("target".into());
+                            app.remote_desktop.set_view_state_for_test(
+                                "target",
+                                RemoteDesktopViewState::Connected,
+                            );
+                        }
+                        app.open_tab_actions_at("target".into(), Some((8., 20.)), window, cx);
+                    });
+                    let _ = window.draw(cx);
+                });
+                let reconnect = cx.debug_bounds("tab-ctx-reconnect").unwrap();
+                cx.simulate_click(reconnect.center(), Default::default());
+                app.read_with(cx, |app, _| {
+                    assert_eq!(app.session.session_order_len(), 1);
+                    assert_eq!(app.session.active_id(), Some("target"));
+                    assert!(app.remote_desktop.is_session("target"));
+                    let launch = &app.session.metadata("target").unwrap().launch_config;
+                    let name = match launch {
+                        SessionLaunchConfig::Rdp(config) => &config.session.name,
+                        SessionLaunchConfig::Vnc(config) => &config.name,
+                        SessionLaunchConfig::Spice(config) => {
+                            assert_eq!(config.session.session_id, "target");
+                            &config.name
+                        }
+                        _ => panic!("expected {protocol}"),
+                    };
+                    assert_eq!(name, "Updated", "{protocol}");
+                });
+            }
+        },
+    );
+}
+
+#[test]
+fn temporary_spice_reconnect_requests_a_fresh_file_and_allows_cancel() {
+    with_menu(
+        "temporary_spice_reconnect_requests_a_fresh_file_and_allows_cancel",
+        "en",
+        720.,
+        |cx, app| {
+            cx.update(|window, cx| {
+                app.update(cx, |app, cx| {
+                    let saved = remote_connection("spice");
+                    let SessionLaunchConfig::Spice(mut config) = app
+                        .saved_remote_desktop_launch_config(&saved, None)
+                        .unwrap()
+                    else {
+                        panic!("expected SPICE");
+                    };
+                    config.session.credential_lifetime = SpiceCredentialLifetime::Temporary;
+                    config.session.session_id = "target".into();
+                    let metadata = app.session.metadata_mut("target").unwrap();
+                    metadata.launch_config = SessionLaunchConfig::Spice(config);
+                    metadata.source_connection_id = None;
+                    app.remote_desktop.insert_disconnected("target".into());
+                    app.remote_desktop
+                        .set_view_state_for_test("target", RemoteDesktopViewState::Connected);
+                    app.open_tab_actions_at("target".into(), Some((8., 20.)), window, cx);
+                });
+                let _ = window.draw(cx);
+            });
+            let reconnect = cx.debug_bounds("tab-ctx-reconnect").unwrap();
+            cx.simulate_click(reconnect.center(), Default::default());
+            assert!(cx.platform().did_prompt_for_paths());
+            cx.platform().simulate_path_prompt_response(|_| None);
+            cx.run_until_parked();
+            app.read_with(cx, |app, _| {
+                assert_eq!(app.session.session_order_len(), 1);
+                assert_eq!(
+                    app.remote_desktop.session_view_state("target"),
+                    Some(RemoteDesktopViewState::Connected)
+                );
+            });
         },
     );
 }

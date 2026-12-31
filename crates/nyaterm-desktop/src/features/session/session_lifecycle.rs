@@ -584,6 +584,11 @@ impl NyaTermApp {
                 | SessionLaunchConfig::Vnc(_)
                 | SessionLaunchConfig::Spice(_)
         ) {
+            // An explicit disconnect removes the remote view but keeps the tab.
+            // Route preparation and credential prompts need a fresh start token.
+            if !self.remote_desktop.is_session(&session_id) {
+                self.remote_desktop.insert_disconnected(session_id.clone());
+            }
             self.retry_rdp_runtime(&session_id, cx);
             return;
         }

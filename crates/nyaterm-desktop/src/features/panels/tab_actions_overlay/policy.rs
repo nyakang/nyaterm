@@ -123,7 +123,11 @@ impl TabActionPolicy {
             reconnect: supports_terminal_actions
                 || matches!(
                     input.session,
-                    TabSessionCapability::AdbView | TabSessionCapability::MtpFiles
+                    TabSessionCapability::Rdp
+                        | TabSessionCapability::Vnc
+                        | TabSessionCapability::Spice
+                        | TabSessionCapability::AdbView
+                        | TabSessionCapability::MtpFiles
                 ),
             disconnect: supports_terminal_actions
                 || matches!(
@@ -308,15 +312,24 @@ mod tests {
                 TabActionMenuGroup::Close,
             ]
         );
+    }
 
-        for session in [TabSessionCapability::Vnc, TabSessionCapability::Spice] {
+    #[test]
+    fn remote_desktops_can_reconnect_without_terminal_or_toolbar_actions() {
+        for session in [
+            TabSessionCapability::Rdp,
+            TabSessionCapability::Vnc,
+            TabSessionCapability::Spice,
+        ] {
             let mut context = input(session);
             context.has_source_connection = true;
+            context.terminal_available = false;
             let policy = TabActionPolicy::from_input(context);
 
             assert!(!policy.support.session_spawn);
             assert!(!policy.support.ssh_multiplex);
-            assert!(!policy.support.reconnect);
+            assert!(policy.support.reconnect);
+            assert!(policy.availability.reconnect);
             assert!(!policy.support.disconnect);
             assert!(!policy.support.ai);
             assert!(!policy.support.split);
@@ -325,20 +338,25 @@ mod tests {
             assert!(!policy.support.rdp_refit);
             assert_eq!(
                 policy.menu_groups(),
-                vec![TabActionMenuGroup::General, TabActionMenuGroup::Close]
+                vec![
+                    TabActionMenuGroup::General,
+                    TabActionMenuGroup::Session,
+                    TabActionMenuGroup::Close,
+                ]
             );
-        }
-    }
 
-    #[test]
-    fn rdp_actions_are_hidden_without_compact_menu_capabilities() {
-        let policy = TabActionPolicy::from_input(input(TabSessionCapability::Rdp));
-        assert!(!policy.support.rdp_fullscreen);
-        assert!(!policy.support.rdp_refit);
-        assert_eq!(
-            policy.menu_groups(),
-            vec![TabActionMenuGroup::General, TabActionMenuGroup::Close]
-        );
+            context.is_disconnected = true;
+            assert!(TabActionPolicy::from_input(context).availability.reconnect);
+            for (is_busy, reconnect_pending) in [(true, false), (false, true)] {
+                let policy = TabActionPolicy::from_input(TabActionPolicyInput {
+                    is_busy,
+                    reconnect_pending,
+                    ..context
+                });
+                assert!(policy.support.reconnect);
+                assert!(!policy.availability.reconnect);
+            }
+        }
     }
 
     #[test]
@@ -419,12 +437,6 @@ mod tests {
 
     #[test]
     fn menu_groups_never_create_empty_or_adjacent_separator_slots() {
-        let remote = TabActionPolicy::from_input(input(TabSessionCapability::Vnc));
-        assert_eq!(
-            remote.menu_groups(),
-            vec![TabActionMenuGroup::General, TabActionMenuGroup::Close]
-        );
-
         let terminal = TabActionPolicy::from_input(input(TabSessionCapability::Ssh));
         let groups = terminal.menu_groups();
         assert_eq!(groups.first(), Some(&TabActionMenuGroup::General));
