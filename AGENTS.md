@@ -354,6 +354,11 @@ subscriptions. It receives terminal IDs and labels when the connection catalog
 changes. The automation window retains the draft across closes and drops its
 controls. Desktop checks the originating panel before applying save replies.
 
+`RecordingPanel` owns the search control, normalized query, measured list,
+count view and elapsed-time clock. It requests filtered rows through typed
+events. The recording feature owns scans, writers and the history projection.
+Clock ticks must stay local and reuse the existing rows.
+
 The desktop `ImportWizardPanel` owns the only connection import draft, its
 inputs, table entities and local interactions. The application subscribes to
 typed requests, supplies appearance changes and coordinates blocking jobs.

@@ -20,7 +20,7 @@ use crate::models::{
 };
 use crate::theme::ThemePalette;
 use nyaterm_ui::presentation::{
-    conversation_panel_header_with_actions_with_metrics, panel_header_with_actions_with_metrics,
+    conversation_panel_header_with_actions_with_metrics, panel_header_with_meta_element,
 };
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDialogWindowExt as _, NyaTooltip, nya_popup_is_active,
@@ -1062,7 +1062,7 @@ impl NyaTermApp {
         &self,
         panel: NavItem,
         title: impl Into<SharedString>,
-        meta: SharedString,
+        meta: Option<AnyElement>,
         palette: ThemePalette,
         actions: Option<AnyElement>,
         full_width_search: bool,
@@ -1092,8 +1092,8 @@ impl NyaTermApp {
             )
             .into_any_element()
         } else {
-            panel_header_with_actions_with_metrics(
-                title,
+            panel_header_with_meta_element(
+                title.into(),
                 meta,
                 palette,
                 background,
@@ -1110,19 +1110,17 @@ impl NyaTermApp {
         panel: NavItem,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (SharedString, AnyElement) {
+    ) -> (Option<AnyElement>, AnyElement) {
         match panel {
             NavItem::ActiveSessions => {
                 let model = self.active_sessions_panel_model();
                 let meta = SharedString::from(model.count_label());
                 let body = self.active_sessions_panel(model, cx).into_any_element();
-                (meta, body)
+                (Some(meta.into_any_element()), body)
             }
             NavItem::Recording => {
-                let model = self.recording_sessions_panel_model(cx);
-                let meta = SharedString::from(model.count_label());
-                let body = self.recording_panel(model, cx).into_any_element();
-                (meta, body)
+                let (count, panel) = self.recording_panel(cx);
+                (Some(count), panel)
             }
             _ => {
                 let meta = self.side_panel_meta(side, panel);
@@ -1130,7 +1128,7 @@ impl NyaTermApp {
                     PanelSide::Left => self.left_panel_body(panel, window, cx),
                     PanelSide::Right => self.right_panel_body(panel, window, cx),
                 };
-                (meta, body)
+                ((!meta.is_empty()).then(|| meta.into_any_element()), body)
             }
         }
     }

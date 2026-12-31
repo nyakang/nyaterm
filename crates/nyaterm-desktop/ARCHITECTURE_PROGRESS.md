@@ -40,6 +40,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P4 preview events | 355089 / 196873 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
 | P4 property requests | 355172 / 196958 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
 | P5 recording index | 355140 / 197003 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
+| P5 recording panel | 355241 / 197067 | 1349 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -531,3 +532,16 @@ Desktop owns scans and invalidates the visible rows when a writer stops
 even if its final status still names its previous path. Unchanged byte
 progress reuses the same rows. CI guards against nested library scans.
 Next work covers search controls, rename and recording session projection.
+
+## P5 recording panel
+
+RecordingPanel owns the search control, normalized query, list measurements
+and local clock. The header can host an independently updated count.
+Typing requests a new projection without notifying the workspace. Escape
+also updates the shell status. A clock tick reuses the rows and cannot
+re-arm if the panel is hidden. History is weakly held by the panel.
+
+Row measurement compares the existing snapshots and no longer clones a
+vector of session IDs each time. The GPUI tests cover measurements,
+search counts, control reuse and clock isolation. CI guards the retired
+registry path and the observer boundary. Next work covers playback workers.

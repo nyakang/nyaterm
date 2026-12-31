@@ -1,6 +1,5 @@
 use super::playback::PlaybackState;
 use crate::models::{RecordingEventReceiver, RecordingWriteHandle, RecordingWritePipeline};
-use gpui::{ListAlignment, ListState, px};
 use nyaterm_recording::{
     library::{IndexedRecording, index::RecordingIndex},
     recording::RecordingStatus,
@@ -11,12 +10,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub(in crate::features) struct RecordingFeatureState {
-    pub(in crate::features) timer_pending: bool,
+    pub(in crate::features) panel: Option<(
+        gpui::Entity<crate::features::panels::recording_panel::RecordingPanel>,
+        gpui::Subscription,
+    )>,
     pipeline: RecordingWritePipeline,
-    search_draft: String,
-    panel_list: ListState,
-    /// Invalidates cached measurements when optional lines appear or disappear.
-    panel_row_layout: Vec<RecordingPanelRowLayout>,
     busy_actions: HashMap<String, String>,
     rekeyed_sessions: HashMap<String, String>,
     statuses: HashMap<String, RecordingStatus>,
@@ -27,19 +25,11 @@ pub(in crate::features) struct RecordingFeatureState {
     library_scan_pending: bool,
     scan_cancel: Option<nyaterm_executor::blocking::JobCancellationHandle>,
     history_projection: Option<(String, Arc<Vec<Arc<IndexedRecording>>>)>,
-    history_changed: bool,
     pub(in crate::features) legacy_downloads: bool,
     pub(in crate::features) scan_failed: bool,
     library_dirty: bool,
     library_generation: u64,
     resolved_root: Option<PathBuf>,
-}
-
-#[derive(PartialEq, Eq)]
-pub(in crate::features) struct RecordingPanelRowLayout {
-    pub session_id: String,
-    pub has_path: bool,
-    pub has_error: bool,
 }
 
 #[derive(Default)]
@@ -53,11 +43,8 @@ impl RecordingFeatureState {
     pub(in crate::features) fn new(memory_limit_bytes: usize) -> Self {
         let pipeline = RecordingWritePipeline::spawn(memory_limit_bytes);
         Self {
-            timer_pending: false,
+            panel: None,
             pipeline,
-            search_draft: String::new(),
-            panel_list: ListState::new(0, ListAlignment::Top, px(100.)),
-            panel_row_layout: Vec::new(),
             busy_actions: HashMap::new(),
             rekeyed_sessions: HashMap::new(),
             statuses: HashMap::new(),
@@ -68,7 +55,6 @@ impl RecordingFeatureState {
             library_scan_pending: false,
             scan_cancel: None,
             history_projection: None,
-            history_changed: true,
             legacy_downloads: false,
             scan_failed: false,
             library_dirty: true,
@@ -84,31 +70,6 @@ impl RecordingFeatureState {
         self.library_scan_pending = false;
         self.library_dirty = false;
         self.resolved_root = Some(root);
-    }
-
-    pub(in crate::features) fn panel_list(
-        &mut self,
-        rows: Vec<RecordingPanelRowLayout>,
-        count: usize,
-    ) -> ListState {
-        if std::mem::take(&mut self.history_changed)
-            || !self
-                .panel_row_layout
-                .iter()
-                .map(|row| &row.session_id)
-                .eq(rows.iter().map(|row| &row.session_id))
-        {
-            self.panel_list.reset(count);
-        } else {
-            // Recording start/stop and failures can change even an off-screen row's height.
-            for (index, (previous, next)) in self.panel_row_layout.iter().zip(&rows).enumerate() {
-                if previous != next {
-                    self.panel_list.remeasure_items(index..index + 1);
-                }
-            }
-        }
-        self.panel_row_layout = rows;
-        self.panel_list.clone()
     }
 
     pub(in crate::features) fn observe_prompt(
@@ -256,18 +217,6 @@ impl RecordingFeatureState {
         current.to_string()
     }
 
-    pub(in crate::features) fn search_draft(&self) -> &str {
-        &self.search_draft
-    }
-
-    pub(in crate::features) fn set_search_draft(&mut self, text: String) {
-        self.search_draft = text;
-    }
-
-    pub(in crate::features) fn clear_search_draft(&mut self) {
-        self.search_draft.clear();
-    }
-
     pub(in crate::features) fn index(&self) -> &RecordingIndex {
         &self.index
     }
@@ -294,7 +243,6 @@ impl RecordingFeatureState {
                 .filter_map(|s| s.file_path.as_deref()),
         );
         self.history_projection = Some((query.into(), Arc::clone(&rows)));
-        self.history_changed = true;
         rows
     }
 

@@ -470,9 +470,10 @@ pub fn panel_header_with_actions_with_metrics(
     actions: Option<AnyElement>,
     metrics: UiMetrics,
 ) -> impl IntoElement {
-    panel_header_with_actions_body(
+    let meta = meta.into();
+    panel_header_with_meta_element(
         title.into(),
-        meta.into(),
+        (!meta.is_empty()).then(|| meta.into_any_element()),
         palette,
         background,
         actions,
@@ -480,17 +481,16 @@ pub fn panel_header_with_actions_with_metrics(
     )
 }
 
-// Share the visual tree and unwind paths across input types.
+/// A panel may update its own count independently of the workspace.
 #[inline(never)]
-fn panel_header_with_actions_body(
+pub fn panel_header_with_meta_element(
     title: SharedString,
-    meta: SharedString,
+    meta: Option<AnyElement>,
     palette: ThemePalette,
     background: gpui::Rgba,
     actions: Option<AnyElement>,
     metrics: UiMetrics,
 ) -> gpui::Div {
-    let show_meta = !meta.is_empty();
     let heading = div()
         .min_w_0()
         .flex_1()
@@ -507,7 +507,7 @@ fn panel_header_with_actions_body(
                 .text_color(rgb(palette.text_muted))
                 .child(title.to_uppercase()),
         )
-        .when(show_meta, |this| {
+        .when_some(meta, |this, meta| {
             this.child(
                 div()
                     .min_w_0()
