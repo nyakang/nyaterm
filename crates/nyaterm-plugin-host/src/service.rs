@@ -124,7 +124,7 @@ pub struct PluginService {
     pub native: Arc<crate::native::NativeService>,
     requests: Sender<Message>,
     queued: Arc<AtomicUsize>,
-    snapshot: Arc<RwLock<CatalogSnapshot>>,
+    snapshot: Arc<RwLock<Arc<CatalogSnapshot>>>,
     stop: Arc<AtomicBool>,
     dispatch: Arc<Mutex<()>>,
     worker: Mutex<Option<JoinHandle<()>>>,
@@ -163,7 +163,7 @@ impl PluginService {
                     .try_send(PluginEvent::CatalogChanged);
             }),
         )?;
-        let snapshot = Arc::new(RwLock::new(CatalogSnapshot::default()));
+        let snapshot = Arc::new(RwLock::new(Arc::new(CatalogSnapshot::default())));
         let stop = Arc::new(AtomicBool::new(false));
         let dispatch = Arc::new(Mutex::new(()));
         let snapshot_for_worker = snapshot.clone();
@@ -201,7 +201,10 @@ impl PluginService {
                         Some((manager, notified))
                     }
                     Err(error) => {
-                        snapshot_for_worker.write().unwrap().startup_error = Some(error);
+                        *snapshot_for_worker.write().unwrap() = Arc::new(CatalogSnapshot {
+                            startup_error: Some(error),
+                            ..CatalogSnapshot::default()
+                        });
                         let _ = events.try_send(PluginEvent::CatalogChanged);
                         None
                     }
@@ -436,10 +439,11 @@ impl PluginService {
                 } else {
                     CatalogSnapshot {
                         stopped: true,
-                        ..snapshot_for_worker.read().unwrap().clone()
+                        startup_error: snapshot_for_worker.read().unwrap().startup_error.clone(),
+                        ..CatalogSnapshot::default()
                     }
                 };
-                *snapshot_for_worker.write().unwrap() = final_snapshot;
+                *snapshot_for_worker.write().unwrap() = Arc::new(final_snapshot);
                 let _ = events.try_send(PluginEvent::CatalogChanged);
             })
             .map_err(|_| {
@@ -470,7 +474,9 @@ impl PluginService {
         ))
     }
 
-    pub fn snapshot(&self) -> CatalogSnapshot {
+    /// Share one immutable publication across readers. A retained snapshot
+    /// does not keep an invocation lease current or hold the registry lock.
+    pub fn snapshot(&self) -> Arc<CatalogSnapshot> {
         self.snapshot.read().unwrap().clone()
     }
 
@@ -695,12 +701,12 @@ fn operation_id(operation: &PluginOperation) -> Option<&str> {
 
 fn publish(
     manager: &PluginManager,
-    snapshot: &RwLock<CatalogSnapshot>,
+    snapshot: &RwLock<Arc<CatalogSnapshot>>,
     events: &mut async_channel::Sender<PluginEvent>,
 ) {
     let current = manager.snapshot();
-    if *snapshot.read().unwrap() != current {
-        *snapshot.write().unwrap() = current;
+    if **snapshot.read().unwrap() != current {
+        *snapshot.write().unwrap() = Arc::new(current);
         // Coalescing is safe: readers always fetch the latest snapshot.
         let _ = events.try_send(PluginEvent::CatalogChanged);
     }

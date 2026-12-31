@@ -183,7 +183,7 @@ impl PluginPanel {
                     ));
             }
         } else if let PluginKey::Wasm(id) = key {
-            let snapshot = self.process.read(cx).snapshot.clone();
+            let snapshot = self.catalog(cx);
             if let Some(plugin) = snapshot.plugins.iter().find(|plugin| &plugin.id == id) {
                 body = body.child(self.render_plugin_card(plugin, &snapshot, palette, cx));
                 if detail_tab == 3 {

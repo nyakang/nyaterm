@@ -114,6 +114,13 @@ class LocalPanelTests(unittest.TestCase):
         self.assertFalse(scan(records + ".any(|c| c.id == id && c.recording.is_some())"))
         self.assertFalse(scan("state.connection_by_id(id)"))
 
+    def test_plugin_windows_share_catalog_publications(self):
+        check = check_architecture.plugin_catalog_errors
+        self.assertTrue(check("plugins/process.rs", "snapshot: CatalogSnapshot,"))
+        self.assertTrue(check("plugins/view.rs", "fn catalog(&self) -> manager::CatalogSnapshot"))
+        self.assertFalse(check("plugins/view.rs", "fn catalog(&self) -> Arc<CatalogSnapshot>"))
+        self.assertFalse(check("plugins/process.rs", "snapshot: Arc<CatalogSnapshot>,"))
+
     def test_recording_rows_render_from_local_snapshots(self):
         check = check_architecture.recording_index_errors
         path = "panels/recording_panel/row.rs"

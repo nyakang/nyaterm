@@ -444,12 +444,13 @@ impl NyaTermApp {
                     .read(cx)
                     .catalog(cx)
                     .contributions
-                    .into_iter()
+                    .iter()
                     .find(|current| {
                         current.id == contribution.id
                             && current.plugin_id == contribution.plugin_id
                             && current.revision == contribution.revision
-                    });
+                    })
+                    .cloned();
                 if let Some(current) = current {
                     self.open_panel(crate::models::NavItem::Plugins, cx);
                     self.plugins

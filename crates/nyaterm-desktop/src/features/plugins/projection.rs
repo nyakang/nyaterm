@@ -253,17 +253,19 @@ mod state_tests {
             component(NativeComponentId::Vnc),
         ];
         process.native[1].installed_version = Some("1.0.0".into());
-        process.snapshot.plugins.push(PluginSnapshot {
-            install_path: "/plugins/local".into(),
-            session_events_authorized: false,
-            id: "local".into(),
-            manifest: None,
-            enabled: false,
-            source: PluginSource::Managed,
-            status: PluginStatus::LoadFailed,
-            revision: 1,
-            error: Some(PluginError::new(ErrorCode::Io, "Unavailable")),
-        });
+        std::sync::Arc::make_mut(&mut process.snapshot)
+            .plugins
+            .push(PluginSnapshot {
+                install_path: "/plugins/local".into(),
+                session_events_authorized: false,
+                id: "local".into(),
+                manifest: None,
+                enabled: false,
+                source: PluginSource::Managed,
+                status: PluginStatus::LoadFailed,
+                revision: 1,
+                error: Some(PluginError::new(ErrorCode::Io, "Unavailable")),
+            });
         let rows = entries(&process);
         assert_eq!(rows.iter().filter(|row| row.installed).count(), 2);
         for row in &rows {
@@ -272,7 +274,9 @@ mod state_tests {
             assert_eq!(one.group(), row.group());
             assert_eq!(one.update_available, row.update_available);
         }
-        process.snapshot.plugins.clear();
+        std::sync::Arc::make_mut(&mut process.snapshot)
+            .plugins
+            .clear();
         assert!(entry(&process, &rows[2].key).is_none());
         assert!(!rows[0].installed);
         assert_eq!(rows[1].group(), InstalledGroup::Updates);
