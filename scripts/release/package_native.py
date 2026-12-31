@@ -4,8 +4,6 @@
 from __future__ import annotations
 
 import os
-import hashlib
-import json
 import plistlib
 import re
 import shutil
@@ -17,7 +15,6 @@ import time
 import tomllib
 import zipfile
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 
 import prepare_conpty
@@ -326,48 +323,6 @@ def copy_helpers(destination: Path, target: str) -> list[Path]:
             make_executable(binary)
         copied.append(binary)
     return copied
-
-
-@lru_cache(maxsize=6)
-def spice_runtime(target: str) -> Path:
-    import prepare_spice
-    override = os.environ.get("NYATERM_SPICE_RUNTIME")
-    runtime = Path(override).resolve(strict=True) if override else prepare_spice.prepare(target)
-    prepare_spice.verify_runtime(runtime, target)
-    return runtime
-
-
-def copy_spice_resources(destination: Path, target: str) -> list[Path]:
-    import prepare_spice
-    runtime = spice_runtime(target)
-    output = destination / "spice"
-    shutil.copytree(runtime, output, dirs_exist_ok=True)
-    manifest = prepare_spice.verify_runtime(output, target)
-    names = sorted([*manifest["files"], "SOURCE.json"])
-    if "windows" in target and {"spice/" + name for name in names} != set(windows_portable.LAYOUT["spice_files"][target]):
-        raise RuntimeError("SPICE runtime differs from the shared portable contract; review and run prepare_spice.py --write-portable-contract")
-    return [output / name for name in names]
-
-
-def spice_resource_paths(destination: Path) -> list[Path]:
-    manifest = json.loads((destination / "spice/SOURCE.json").read_text(encoding="utf-8"))
-    return [destination / "spice" / name for name in sorted([*manifest["files"], "SOURCE.json"])]
-
-
-def spice_glibc_requirement(destination: Path) -> str:
-    import spice_release
-    return spice_release.linux_glibc_requirement(destination / "spice")
-
-
-def copy_android_resources(destination: Path, target: str) -> list[Path]:
-    """Stage the same pinned resources used by development and CI."""
-    import prepare_android
-    adb = prepare_android.STAGING / "adb" / target
-    ffmpeg = prepare_android.STAGING / "ffmpeg" / target
-    if not adb.is_dir() or not ffmpeg.is_dir():
-        raise FileNotFoundError("Run prepare_android.py before packaging")
-    prepare_android.stage_runtime(adb, ffmpeg, destination)
-    return prepare_android.write_resource_manifest(destination, target)
 
 
 def copy_release_documents(destination: Path, version: str) -> None:

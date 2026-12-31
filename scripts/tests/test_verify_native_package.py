@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import io
-import json
-import hashlib
 import plistlib
 import struct
 import sys
@@ -52,91 +50,6 @@ def fake_macho(cpu_type: int) -> bytes:
     struct.pack_into("<II", data, 16, 1, 24)
     struct.pack_into("<IIIIII", data, 32, 0x32, 24, 1, 12 << 16, 15 << 16, 0)
     return bytes(data)
-
-
-def android_fixture(target):
-    import prepare_android
-    entries = {"adb/SOURCE.json": b"{}", "adb/NOTICE.txt": b"license", "android-libs/SOURCE.json": b"{}", "android-libs/LICENSE.txt": b"license"}
-    if "windows" in target:
-        entries.update({name: fake_pe(0x14C) for name in ["adb/adb.exe", "adb/AdbWinApi.dll", "adb/AdbWinUsbApi.dll"]})
-        machine = 0xAA64 if target.startswith("aarch64") else 0x8664
-        entries.update({name: fake_pe(machine) for name in ["avcodec-62.dll", "avformat-62.dll", "avutil-60.dll", "swscale-9.dll"]})
-    elif "apple" in target:
-        entries["adb/adb"] = b"\xca\xfe\xba\xbe" + (2).to_bytes(4,"big") + b"".join(cpu.to_bytes(4,"big") + bytes(16) for cpu in [0x01000007, 0x0100000C])
-        entries.update({f"android-libs/lib{name}.{version}.dylib": fake_macho(0x0100000C if target.startswith("aarch64") else 0x01000007) for name, version in [("avcodec",62),("avformat",62),("avutil",60),("swscale",9)]})
-    else:
-        elf = bytearray(64); elf[:6] = b"\x7fELF\x02\x01"; elf[18:20] = (183 if target.startswith("aarch64") else 62).to_bytes(2,"little")
-        entries["adb/adb"] = bytes(elf)
-        entries.update({f"android-libs/lib{name}.so.{version}": bytes(elf) for name, version in [("avcodec",62),("avformat",62),("avutil",60),("swscale",9)]})
-    manifest = {"schema":1,"target":target,"dependencies":prepare_android.METADATA,"files":{name:hashlib.sha256(data).hexdigest() for name,data in entries.items()}}
-    entries["android-resources.json"] = json.dumps(manifest).encode()
-    return entries
-
-
-def stage_android_fixture(destination, target):
-    paths = []
-    for name, data in android_fixture(target).items():
-        path = destination / name; path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(data); paths.append(path)
-    return paths
-
-
-def spice_fixture(target):
-    import prepare_spice
-    import windows_portable
-    sources = json.loads(prepare_spice.SOURCES_PATH.read_text(encoding="utf-8"))
-    windows, macos = "windows" in target, "apple" in target
-    if windows:
-        names = {name.removeprefix("spice/") for name in windows_portable.LAYOUT["spice_files"][target]} - {"SOURCE.json"}
-        native = fake_pe(0xAA64 if target.startswith("aarch64") else 0x8664)
-    else:
-        suffix = ".dylib" if macos else ".so"
-        names = {"ca-bundle.pem", "openssl.cnf", "NOTICE.txt", "licenses/fixture.txt"}
-        names |= {f"lib{name}.0.dylib" if macos else f"lib{name}.so.0"
-                  for name in ("glib-2.0", "gobject-2.0", "gio-2.0", "gstreamer-1.0")}
-        names.add("libspice-client-glib-2.0.8.dylib" if macos else "libspice-client-glib-2.0.so.8")
-        names |= {f"gstreamer-1.0/libgst{name}{suffix}" for name in prepare_spice.VIDEO_PLUGINS}
-        names |= {f"sasl2/lib{name}{suffix}" for name in prepare_spice.SASL_PLUGINS}
-        if macos:
-            native = fake_macho(0x0100000C if target.startswith("aarch64") else 0x01000007)
-        else:
-            elf = bytearray(64)
-            elf[:6] = b"\x7fELF\x02\x01"
-            elf[18:20] = (183 if target.startswith("aarch64") else 62).to_bytes(2, "little")
-            native = bytes(elf)
-    entries = {"spice/" + name: native if name.endswith((".dll", ".dylib", ".so")) or ".so." in name
-               else ("fixture: " + name).encode() for name in names}
-    manifest = {"schema": 1, "target": target, "sources_sha256": prepare_spice.sha256(prepare_spice.SOURCES_PATH.read_bytes()),
-                "files": {name.removeprefix("spice/"): hashlib.sha256(data).hexdigest() for name, data in entries.items()}}
-    if windows:
-        entry = json.loads(prepare_spice.LOCK_PATH.read_text(encoding="utf-8"))["targets"][target]
-        manifest.update(lock_sha256=prepare_spice.sha256(prepare_spice.LOCK_PATH.read_bytes()), packages=entry["packages"])
-    else:
-        manifest["native_source"] = sources["unix_git"]
-        windows_entry = json.loads(prepare_spice.LOCK_PATH.read_text(encoding="utf-8"))["targets"]["x86_64-pc-windows-msvc"]
-        manifest["ca_package"] = windows_entry["packages"][windows_entry["files"]["ca-bundle.pem"]["package"]]
-    entries["spice/SOURCE.json"] = json.dumps(manifest).encode()
-    return entries
-
-
-def fixture_spice_locked_files(target):
-    return json.loads(spice_fixture(target)["spice/SOURCE.json"])["files"]
-
-
-def stage_spice_fixture(destination, target):
-    paths = []
-    for name, data in spice_fixture(target).items():
-        path = destination / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        paths.append(path)
-    return paths
-
-
-def patch_spice_lock(test):
-    import spice_release
-    patcher = mock.patch.object(spice_release, "locked_files", side_effect=fixture_spice_locked_files)
-    patcher.start()
-    test.addCleanup(patcher.stop)
 
 
 def newc_entry(name: str, content: bytes) -> bytes:
@@ -234,21 +147,14 @@ def verify_installer_fixture(
 
 
 class VerifyNativePackageTests(unittest.TestCase):
-    def test_android_resource_hashes_and_windows_adb_x86_are_enforced(self):
-        target="aarch64-pc-windows-msvc"
-        entries=android_fixture(target)
-        verify_native_package.verify_android_resources(entries.__getitem__,target)
-        entries["adb/AdbWinApi.dll"]=fake_pe(0xAA64)
-        with self.assertRaisesRegex(RuntimeError,"checksum"):
-            verify_native_package.verify_android_resources(entries.__getitem__,target)
-        manifest=json.loads(entries["android-resources.json"])
-        manifest["files"]["adb/AdbWinApi.dll"]=hashlib.sha256(entries["adb/AdbWinApi.dll"]).hexdigest()
-        entries["android-resources.json"]=json.dumps(manifest).encode()
-        with self.assertRaisesRegex(RuntimeError,"PE architecture"):
-            verify_native_package.verify_android_resources(entries.__getitem__,target)
+    def test_base_package_rejects_optional_native_components(self):
+        for target, suffix in (("x86_64-pc-windows-msvc", ".exe"), ("x86_64-unknown-linux-gnu", "")):
+            for name in ("android-resources.json", "spice/SOURCE.json",
+                         *(f"nyaterm-{kind}-helper{suffix}" for kind in ("android", "spice", "rdp", "vnc"))):
+                with self.subTest(target=target, name=name), self.assertRaisesRegex(RuntimeError, "optional native component"):
+                    verify_native_package.verify_native_resources({name: b""}.__getitem__, target)
 
     def setUp(self) -> None:
-        patch_spice_lock(self)
         # Synthetic PE fixtures only contain directory headers. Test metadata
         # comparisons separately; the Windows resource build test uses real PEs.
         patcher = mock.patch.object(verify_native_package, "windows_version_info")

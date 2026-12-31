@@ -13,7 +13,6 @@ import tempfile
 import textwrap
 import unittest
 from unittest import mock
-from scripts.tests.test_verify_native_package import stage_android_fixture, stage_spice_fixture, fixture_spice_locked_files
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "compat/linux-focal/package.py"
@@ -167,6 +166,8 @@ print(count.value)
             for dynamic, linkage in (
                 ("(NEEDED) Shared library: [libssl.so.3]", ""),
                 ("(NEEDED) Shared library: [libcairo.so.3]", ""),
+                ("(NEEDED) Shared library: [libavcodec.so.62]", ""),
+                ("(RPATH) Library rpath: [$ORIGIN/android-libs]", ""),
                 ("(RUNPATH) Library runpath: [/workspace/build]", ""),
                 ("(NEEDED) Shared library: [libc.so.6]", "undefined symbol: g_memdup2"),
                 ("(NEEDED) Shared library: [libc.so.6]", "libffi.so.8 => not found"),
@@ -252,14 +253,13 @@ print(count.value)
                 (root / name).chmod(0o600)
             runtime = root / "opengl"
             runtime.mkdir()
-            stage_android_fixture(root, "x86_64-unknown-linux-gnu")
-            stage_spice_fixture(root, "x86_64-unknown-linux-gnu")
-            with mock.patch.dict(os.environ, {"NYATERM_COMPONENT_BUILD_ID": "a" * 40}), \
-                    mock.patch.object(focal.os, "confstr", return_value="glibc 2.31"), \
+            for relative in ("android-resources.json", "adb/adb", "android-libs/libavcodec.so", "spice/SOURCE.json"):
+                path = root / relative
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes(b"optional component")
+            with mock.patch.object(focal.os, "confstr", return_value="glibc 2.31"), \
                     mock.patch.object(focal, "audit", side_effect=lambda p, **kwargs: {"name": p.name}), \
                     mock.patch.object(focal.subprocess, "run"), \
-                    mock.patch.object(focal.spice_release, "locked_files", side_effect=fixture_spice_locked_files), \
-                    mock.patch.object(focal, "command", side_effect=spice_elf_output), \
                     mock.patch.object(focal, "audit_opengl", return_value=[]):
                 previous_umask = os.umask(0o077)
                 try:
@@ -275,7 +275,7 @@ print(count.value)
                     if member.isdir():
                         self.assertEqual(member.mode, 0o755)
                     elif member.isfile():
-                        executable = Path(member.name).name in (*focal.BINARIES, "adb", "start-nyaterm.sh", "diagnose.sh")
+                        executable = Path(member.name).name in (*focal.BINARIES, "start-nyaterm.sh", "diagnose.sh")
                         self.assertEqual(member.mode, 0o755 if executable else 0o644)
                 for name in (*focal.BINARIES, "nyaterm-portable", "diagnose.sh", "LICENSE",
                              "OFFLINE-README.zh-CN.md", "abi-report.json", "start-nyaterm.sh",
@@ -285,7 +285,10 @@ print(count.value)
                 self.assertEqual(report["target"], arch.target)
                 self.assertEqual(handle.extractfile(prefix + "opengl/opengl-lock.txt").read(),
                                  SCRIPT.with_name(arch.runtime_lock).read_bytes())
-                self.assertNotIn(prefix + "spice/SOURCE.json", handle.getnames())
+                for name in handle.getnames():
+                    relative = name.removeprefix(prefix)
+                    self.assertFalse(relative.startswith(("spice/", "adb/", "android-libs/")), name)
+                    self.assertFalse(relative.endswith("-helper"), name)
                 self.assertNotIn(prefix + "android-resources.json", handle.getnames())
                 self.assertEqual(len(report["binaries"]), 2)
                 self.assertEqual(report["android_runtime"], [])
@@ -297,41 +300,6 @@ print(count.value)
         with mock.patch.object(focal.os, "confstr", return_value="glibc 2.41", create=True):
             with self.assertRaisesRegex(ValueError, "glibc 2.31"):
                 focal.create_package(Path("missing"), Path("dist"), "2.0.0", Path("missing"))
-
-    def test_spice_private_closure_rejects_new_abi_external_dependencies_and_build_paths(self):
-        cases = (
-            ("Name: GLIBC_2.34", None, None, "exceeds focal"),
-            (None, "(RUNPATH) Library runpath: [/builder/lib]", None, "non-relocatable"),
-            (None, "(RUNPATH) Library runpath: [$ORIGIN/..]\n(NEEDED) Shared library: [libmissing.so.1]", None, "incomplete SPICE"),
-            (None, None, "undefined symbol: g_memdup2", "unresolved SPICE"),
-        )
-        for version, dynamic, linkage, error in cases:
-            with self.subTest(error=error), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                stage_spice_fixture(root, "x86_64-unknown-linux-gnu")
-                def output(*args, **kwargs):
-                    if args[0] == "ldd" and linkage is not None:
-                        return linkage
-                    if "--version-info" in args and version is not None:
-                        return "Version needs section\n" + version
-                    if "--dynamic" in args and dynamic is not None:
-                        return dynamic
-                    return spice_elf_output(*args, **kwargs)
-                with mock.patch.object(focal.spice_release, "locked_files", side_effect=fixture_spice_locked_files), \
-                        mock.patch.object(focal, "command", side_effect=output), self.assertRaisesRegex(ValueError, error):
-                    focal.stage_spice(root, root / "stage")
-
-
-def spice_elf_output(*args, **kwargs):
-    if "--version-info" in args:
-        return "Version needs section\nName: GLIBC_2.31"
-    if "--dynamic" in args:
-        path = Path(args[-1])
-        origin = "$ORIGIN" if path.parent.name == "spice" else "$ORIGIN/.."
-        return "(RUNPATH) Library runpath: [" + origin + "]\n(NEEDED) Shared library: [libc.so.6]"
-    if args[0] == "ldd":
-        return "libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6"
-    raise AssertionError(args)
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "POSIX bash required")
