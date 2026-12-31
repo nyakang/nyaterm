@@ -3,7 +3,6 @@ mod helpers;
 pub(in crate::features) mod import_wizard;
 mod lock_screen_overlay;
 mod multi_line_paste_overlay;
-mod quick_command_category_overlays;
 mod quick_command_details_overlay;
 pub(in crate::features) mod quick_command_editor_overlay;
 mod quick_command_import_overlay;

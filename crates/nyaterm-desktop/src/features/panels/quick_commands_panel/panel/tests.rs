@@ -603,12 +603,17 @@ fn quick_command_category_blank_menu_creates_a_root_category() {
     right_click(cx, blank.center());
     cx.simulate_keystrokes("down enter");
     draw(cx);
-    app.read_with(cx, |app, _| {
-        let create = app
+    app.read_with(cx, |app, cx| {
+        let panel = app
             .commands
-            .quick_category_create()
+            .category_panel()
             .expect("blank sidebar should open category creation");
-        assert_eq!(create.parent_id, None);
+        assert_eq!(
+            panel.read(cx).edit(),
+            &nyaterm_core::models::quick_commands::category_edit::CategoryEdit::Create {
+                parent_id: None
+            }
+        );
     });
 }
 
@@ -1349,7 +1354,6 @@ fn quick_command_external_release_escape_and_capture_loss_preserve_order() {
 
 #[test]
 fn category_rename_resets_cached_input_and_retires_it_on_cancel_and_confirm() {
-    use crate::features::text_inputs::TextInputSetup;
     let root = TestTempDir::new("nyaterm-category-rename");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -1367,82 +1371,150 @@ fn category_rename_resets_cached_input_and_retires_it_on_cancel_and_confirm() {
             .unwrap();
     });
     let cx = &mut host(&mut cx, &app);
-    let input = app.update(cx, |app, cx| {
-        app.text_input(
-            "quick-command.category-rename",
-            "stale",
-            TextInputSetup::default(),
-            cx,
-        )
-    });
-    cx.update(|window, cx| {
-        app.update(cx, |app, cx| {
-            app.open_rename_quick_command_category("first".into(), window, cx)
-        })
-    });
-    draw(cx);
-    cx.read(|cx| assert_eq!(input.read(cx).value(cx), "first"));
-    // Reopen directly to verify reset even if a previous lifecycle left a cache.
-    cx.update(|window, cx| {
-        app.update(cx, |app, cx| {
-            app.open_rename_quick_command_category("second".into(), window, cx)
-        })
-    });
-    draw(cx);
-    cx.read(|cx| assert_eq!(input.read(cx).value(cx), "second"));
-    app.update(cx, |app, cx| app.cancel_rename_quick_command_category(cx));
-    let fresh = app.update(cx, |app, cx| {
-        app.text_input(
-            "quick-command.category-rename",
-            "fresh",
-            TextInputSetup::default(),
-            cx,
-        )
-    });
-    assert_ne!(fresh.entity_id(), input.entity_id());
-    cx.update(|window, cx| {
-        app.update(cx, |app, cx| {
-            app.open_rename_quick_command_category("first".into(), window, cx)
-        })
-    });
-    draw(cx);
+    let open = |id: &str, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.open_rename_quick_command_category(id.into(), window, cx)
+            })
+        });
+        draw(cx);
+        let panel = app.read_with(cx, |app, _| {
+            app.commands.category_panel().expect("mounted category")
+        });
+        let input = panel.read_with(cx, |panel, _| panel.field().unwrap());
+        assert_eq!(input.read_with(cx, |input, cx| input.value(cx)), id);
+        (panel, input)
+    };
+    let (first, input) = open("first", cx);
+    input.update(cx, |field, cx| field.set_content_silent("stale", cx));
+    // A replacement retires the previous form even if its dialog is still mounted.
+    let (second, second_input) = open("second", cx);
+    assert_ne!(input, second_input);
+    first.read_with(cx, |panel, _| assert!(panel.field().is_none()));
+    assert!(input.read_with(cx, |input, cx| input.value(cx).is_empty()));
     app.update(cx, |app, cx| {
-        app.commands.apply_quick_category_rename(String::new());
-        assert!(!app.confirm_rename_quick_command_category(cx));
-        let retained = app.text_input(
-            "quick-command.category-rename",
-            "ignored",
-            TextInputSetup::default(),
-            cx,
-        );
-        assert_eq!(retained.entity_id(), fresh.entity_id());
-        app.commands.apply_quick_category_rename("renamed".into());
-        assert!(app.confirm_rename_quick_command_category(cx));
-        assert!(app.commands.quick_category_rename().is_none());
-        let next = app.text_input(
-            "quick-command.category-rename",
-            "next",
-            TextInputSetup::default(),
-            cx,
-        );
-        assert_ne!(next.entity_id(), fresh.entity_id());
+        assert!(app.submit_category_edit(&first, cx));
+        assert_eq!(app.commands.category_panel().as_ref(), Some(&second));
     });
-    cx.update(|window, cx| {
-        app.update(cx, |app, cx| {
-            app.open_rename_quick_command_category("second".into(), window, cx)
-        })
+    let cancel = cx.debug_bounds("nya-dialog-cancel-button").unwrap();
+    cx.simulate_click(cancel.center(), Modifiers::default());
+    draw(cx);
+    second.read_with(cx, |panel, _| assert!(panel.field().is_none()));
+    app.read_with(cx, |app, _| {
+        assert!(app.commands.category_panel().is_none())
     });
-    // Wait for the previous save, then deliver its completion to the newly opened form.
-    app.update(cx, |app, _| {
+
+    let (panel, fresh) = open("first", cx);
+    assert_ne!(fresh.entity_id(), input.entity_id());
+    assert_ne!(fresh.entity_id(), second_input.entity_id());
+    let observation =
+        cx.update(|_, cx| cx.observe(&app, |_, _| panic!("category typing notified workspace")));
+    for invalid in ["", " SECOND "] {
+        fresh.update(cx, |field, cx| {
+            field.set_content_silent(invalid, cx);
+            cx.emit(nyaterm_ui::NyaInputEvent::Changed(invalid.into()));
+        });
+        draw(cx);
+        assert_eq!(fresh.read_with(cx, |field, cx| field.value(cx)), invalid);
+        app.update(cx, |app, cx| assert!(!app.submit_category_edit(&panel, cx)));
+        panel.read_with(cx, |panel, _| {
+            assert!(panel.error().is_some());
+            assert_eq!(panel.field().unwrap().entity_id(), fresh.entity_id());
+        });
+    }
+    fresh.update(cx, |field, cx| {
+        field.set_content_silent("renamed", cx);
+        cx.emit(nyaterm_ui::NyaInputEvent::Changed("renamed".into()));
+    });
+    draw(cx);
+    assert_eq!(fresh.read_with(cx, |field, cx| field.value(cx)), "renamed");
+    panel.read_with(cx, |panel, _| assert_eq!(panel.error(), None));
+    drop(observation);
+    app.update(cx, |app, cx| {
+        assert!(app.submit_category_edit(&panel, cx));
+        assert!(app.commands.category_panel().is_none());
+    });
+    panel.read_with(cx, |panel, _| assert!(panel.field().is_none()));
+    let (replacement, next) = open("second", cx);
+    assert_ne!(fresh.entity_id(), next.entity_id());
+    let saved = app.update(cx, |app, _| {
         app.store_blocking_client()
             .request_fn(nyaterm_store::StoreDomain::Commands, |store| {
                 store.load_quick_commands()
             })
             .unwrap()
     });
+    assert_eq!(
+        saved
+            .categories
+            .iter()
+            .find(|c| c.id == "first")
+            .unwrap()
+            .name,
+        "renamed"
+    );
     draw(cx);
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.commands.quick_category_rename().unwrap().id, "second")
+    app.read_with(cx, |app, cx| {
+        assert_eq!(app.commands.category_panel().as_ref(), Some(&replacement));
+        assert_eq!(
+            replacement.read(cx).edit(),
+            &nyaterm_core::models::quick_commands::category_edit::CategoryEdit::Rename {
+                id: "second".into()
+            }
+        );
+        assert_eq!(next.read(cx).value(cx), "second");
+    });
+}
+
+#[test]
+fn category_creation_commits_once_and_leaves_a_later_draft_untouched() {
+    let root = TestTempDir::new("nyaterm-category-create");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, &root);
+    let cx = &mut host(&mut cx, &app);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.open_new_quick_command_category(None, window, cx);
+        })
+    });
+    draw(cx);
+    let first = app.read_with(cx, |app, _| app.commands.category_panel().unwrap());
+    let name = first.read_with(cx, |panel, _| panel.field().unwrap());
+    name.update(cx, |field, cx| field.set_content_silent("Created", cx));
+    draw(cx);
+    assert_eq!(name.read_with(cx, |field, cx| field.value(cx)), "Created");
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            assert!(app.submit_category_edit(&first, cx));
+            assert!(app.submit_category_edit(&first, cx));
+            app.open_new_quick_command_category(None, window, cx);
+        })
+    });
+    let current = app.read_with(cx, |app, _| app.commands.category_panel().unwrap());
+    let input = current.read_with(cx, |panel, _| panel.field().unwrap());
+    assert_ne!(input, name);
+    input.update(cx, |input, cx| input.set_content_silent("Later", cx));
+    let saved = app.update(cx, |app, _| {
+        app.store_blocking_client()
+            .request_fn(nyaterm_store::StoreDomain::Commands, |store| {
+                store.load_quick_commands()
+            })
+            .unwrap()
+    });
+    assert_eq!(
+        saved
+            .categories
+            .iter()
+            .filter(|item| item.name == "Created")
+            .count(),
+        1
+    );
+    draw(cx);
+    app.read_with(cx, |app, cx| {
+        assert_eq!(app.commands.category_panel().as_ref(), Some(&current));
+        assert_eq!(input.read(cx).value(cx), "Later");
+        assert_eq!(current.read(cx).error(), None);
     });
 }
 
