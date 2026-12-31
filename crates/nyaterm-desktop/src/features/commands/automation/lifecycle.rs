@@ -112,7 +112,8 @@ impl NyaTermApp {
         } else if self.commands.automation.page == AutomationPage::MacroInput {
             self.commands.automation.page = AutomationPage::Library;
         }
-        for prefix in ["macro.", "script.", "trigger."] {
+        self.commands.triggers.discard_controls(cx);
+        for prefix in ["macro.", "script."] {
             self.forget_text_inputs(prefix);
             self.forget_send_command_selects(prefix);
         }

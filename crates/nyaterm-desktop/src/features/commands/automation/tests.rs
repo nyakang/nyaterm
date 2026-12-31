@@ -700,3 +700,64 @@ fn page_navigation_moves_focus_out_of_the_hidden_editor(cx: &mut TestAppContext)
         app.commands.automation.window.is_open_or_pending()
     }));
 }
+
+#[gpui::test]
+fn trigger_edits_stay_local_and_reopen_with_fresh_controls(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let _cleanup = crate::test_support::TestAppCleanup::new(cx);
+    let dir = TestTempDir::new("nyaterm-automation-trigger-editor");
+    let app = app_with_visible_local_session(cx, dir.path(), "session");
+    enable_commands(&app, cx);
+    parent_window(cx, &app);
+    let rule = nyaterm_core::terminal_macro::trigger::TriggerDocument::new(
+        "Next".into(),
+        nyaterm_core::terminal_macro::trigger::TriggerAction::SendKey {
+            key: nyaterm_core::terminal_macro::trigger::TriggerKey::Space,
+        },
+    );
+    let document = TerminalMacro::new_trigger("rule".into(), "Original".into(), rule);
+    app.update(cx, |app, cx| {
+        app.edit_terminal_trigger(document.clone(), Some(document), cx)
+    });
+    let mut visual = child_window(cx, &app);
+    let panel = app.read_with(cx, |app, cx| {
+        assert!(!app.commands.triggers.dirty(cx));
+        assert!(app.existing_text_input("trigger.name").is_none());
+        assert!(
+            !app.number_input_fields_snapshot()
+                .contains_key("trigger.cooldown")
+        );
+        app.commands.triggers.editor.as_ref().unwrap().panel.clone()
+    });
+    let name = panel.update(cx, |panel, cx| panel.mount_name(cx));
+    let observation = visual.update(|window, cx| {
+        assert!(name.read(cx).component_focus_handle(cx).is_focused(window));
+        cx.observe(&app, |_, _| panic!("trigger input notified workspace"))
+    });
+    visual.simulate_input("changed");
+    draw(&mut visual);
+    drop(observation);
+    let edited = name.read_with(cx, |input, cx| input.value(cx).to_string());
+    assert!(edited.contains("changed"));
+    assert!(panel.read_with(cx, |panel, _| panel.dirty()));
+    visual.simulate_keystrokes("ctrl-w");
+    cx.run_until_parked();
+    assert!(name.read_with(cx, |input, cx| input.value(cx).is_empty()));
+    app.update(cx, |app, cx| app.open_automation_window(cx));
+    let mut visual = child_window(cx, &app);
+    let reopened = panel.update(cx, |panel, cx| panel.mount_name(cx));
+    assert_ne!(name.entity_id(), reopened.entity_id());
+    assert_eq!(
+        reopened.read_with(cx, |input, cx| input.value(cx).to_string()),
+        edited
+    );
+    app.update(cx, |app, cx| app.new_terminal_macro(cx));
+    draw(&mut visual);
+    visual.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
+    click(&mut visual, "automation-draft-discard");
+    assert!(
+        app.read_with(cx, |app, _| app.commands.triggers.editor.is_none()
+            && app.commands.macros.editor.is_some())
+    );
+    assert!(reopened.read_with(cx, |input, cx| input.value(cx).is_empty()));
+}

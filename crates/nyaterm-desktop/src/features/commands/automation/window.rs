@@ -55,7 +55,22 @@ impl Render for AutomationWindow {
         } else {
             None
         };
-        let surface = (page, parameters.as_ref().map(|panel| panel.entity_id()));
+        let trigger = self
+            .app
+            .read(cx)
+            .commands
+            .triggers
+            .editor
+            .as_ref()
+            .filter(|_| page == AutomationPage::TriggerEditor)
+            .map(|mount| mount.panel.clone());
+        let surface = (
+            page,
+            parameters
+                .as_ref()
+                .map(|panel| panel.entity_id())
+                .or_else(|| trigger.as_ref().map(|panel| panel.entity_id())),
+        );
         let changed_page = self.rendered_page != Some(surface);
         if changed_page {
             window.focus(&self.focus, cx);
@@ -71,7 +86,9 @@ impl Render for AutomationWindow {
                 app.script_editor_view(window, cx)
             }
             AutomationPage::TriggerEditor if app.commands.triggers.editor.is_some() => {
-                app.trigger_editor_view(cx)
+                let mount = app.commands.triggers.editor.as_ref().unwrap();
+                mount.sync(app, cx);
+                mount.panel.clone().into_any_element()
             }
             AutomationPage::MacroVariables => {
                 let Some(panel) = parameters.as_ref() else {
@@ -101,6 +118,9 @@ impl Render for AutomationWindow {
             self.app.update(cx, |app, cx| {
                 if page == AutomationPage::ScriptEditor {
                     app.focus_script_editor(window, cx);
+                } else if let Some(panel) = &trigger {
+                    let field = panel.update(cx, |panel, cx| panel.mount_name(cx));
+                    window.focus(&field.read(cx).focus_handle(), cx);
                 } else if let Some(panel) = &parameters {
                     if let Some(field) = panel.read(cx).first_field() {
                         window.focus(&field.read(cx).focus_handle(), cx);
@@ -108,7 +128,6 @@ impl Render for AutomationWindow {
                 } else {
                     let field = match page {
                         AutomationPage::MacroEditor => Some("macro.name"),
-                        AutomationPage::TriggerEditor => Some("trigger.name"),
                         AutomationPage::MacroInput => Some("macro.input"),
                         AutomationPage::Library => Some("macro.search"),
                         _ => None,

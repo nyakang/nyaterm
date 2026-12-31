@@ -274,10 +274,6 @@ impl NyaTermApp {
             return;
         };
 
-        if let Some(field) = id.strip_prefix("trigger.") {
-            self.apply_trigger_select(field, value, cx);
-            return;
-        }
         if let Some(field) = id.strip_prefix("script.") {
             self.apply_script_select(field, value, cx);
             return;
