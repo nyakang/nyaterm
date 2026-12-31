@@ -55,6 +55,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P4 editor reads | 354946 / 196628 | 1349 | 572 / 479 / 499 / 3719 | 57 / 68 | 15 | 14 | 83 / 42 / 45 |
 | P4 editor events | 355040 / 196737 | 1349 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword validation | 354797 / 196658 | 1348 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
+| P5 keyword list | 354713 / 196612 | 1347 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -776,3 +777,17 @@ copying the output vector for unchanged rules and builds a fallback index
 only when needed. Tests cover metadata edits, engine policy, reload, rejected
 inputs and ordering. CI guards the validation boundary. Next work covers
 rule lists and the global draft index.
+
+## P5 keyword list
+
+Core computes global rule changes with temporary borrowed indexes. The
+window retains changed IDs and the relative order flag. The unused session
+index is gone. Navigation borrows the two ordered groups and copies only
+the destination ID. Selection and appearance update the list independently
+of draft revisions. Rendering borrows visible rules, and editing one group
+leaves the other group's search results and pattern storage intact.
+
+Tests cover reverting edits, deletion, shared order, Unicode filtering and
+drag targets, including identity checks for unchanged rows. CI guards the
+selection and paint paths. Next work covers remaining workspace observers
+and the terminal editor's application lifetime.

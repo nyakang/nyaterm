@@ -371,32 +371,42 @@ impl KeywordListDelegate {
         }
     }
 
-    /// Replace the snapshot with the editor's current state.
-    pub(super) fn set_snapshot(
+    pub(super) fn set_rules(
         &mut self,
-        session: Vec<KeywordHighlightRule>,
-        global: Vec<KeywordHighlightRule>,
+        session: &[KeywordHighlightRule],
+        global: &[KeywordHighlightRule],
         dirty: HashSet<String>,
+    ) {
+        self.dirty = dirty;
+        if self.session != session {
+            session.clone_into(&mut self.session);
+            self.session_rows = matching_rows(session, &self.query);
+        }
+        if self.global != global {
+            global.clone_into(&mut self.global);
+            self.global_rows = matching_rows(global, &self.query);
+        }
+    }
+
+    pub(super) fn set_presentation(
+        &mut self,
         selected: Option<String>,
         palette: ThemePalette,
         controls_enabled: bool,
     ) {
-        let rules_changed = self.session != session || self.global != global;
-        self.session = session;
-        self.global = global;
-        self.dirty = dirty;
         self.selected = selected;
         self.palette = palette;
         self.controls_enabled = controls_enabled;
-        if rules_changed {
-            self.refilter();
-        }
     }
 
-    fn refilter(&mut self) {
-        let query = self.query.trim().to_lowercase();
-        self.session_rows = matching_rows(&self.session, &query);
-        self.global_rows = matching_rows(&self.global, &query);
+    fn search(&mut self, query: &str) {
+        let query = query.trim().to_lowercase();
+        if self.query == query {
+            return;
+        }
+        self.query = query;
+        self.session_rows = matching_rows(&self.session, &self.query);
+        self.global_rows = matching_rows(&self.global, &self.query);
     }
 
     fn rules(&self, section: usize) -> &Vec<KeywordHighlightRule> {
@@ -536,8 +546,7 @@ impl ListDelegate for KeywordListDelegate {
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) -> Task<()> {
-        self.query = query.to_string();
-        self.refilter();
+        self.search(query);
         Task::ready(())
     }
 
@@ -549,7 +558,7 @@ impl ListDelegate for KeywordListDelegate {
     ) -> Option<Self::Item> {
         let palette = self.palette;
         let controls_enabled = self.controls_enabled;
-        let Some(rule) = self.rule_at(ix).cloned() else {
+        let Some(rule) = self.rule_at(ix) else {
             // An empty group still accepts a rule that is dragged into it.
             let base = self.empty_group_row(ix, cx);
             let drop_position = self.drop_position_for(ix);
@@ -599,7 +608,7 @@ impl ListDelegate for KeywordListDelegate {
         Some(KeywordRuleItem::rule(
             base,
             palette,
-            &rule,
+            rule,
             dirty,
             selected,
             drop_position,
@@ -907,5 +916,52 @@ impl KeywordListDelegate {
                     })
                     .ok();
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DropPosition, GLOBAL_SECTION, KeywordListDelegate, SESSION_SECTION};
+    use crate::features::terminal::keyword_highlight_popup::tests::editor_for;
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+    use gpui::TestAppContext;
+    use nyaterm_core::KeywordHighlightRule;
+
+    #[test]
+    fn selection_and_other_group_changes_reuse_search_results_and_rule_storage() {
+        let dir = TestConfigDir::new("nyaterm-highlight-reuse");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
+        let editor = editor_for(&mut cx, app.clone(), "local", "");
+        let palette = app.read_with(&cx, |app, _| app.theme_palette());
+        let mut list = KeywordListDelegate::new(editor.downgrade(), palette);
+        let rule = |id: &str, text: &str| KeywordHighlightRule {
+            id: id.into(),
+            patterns: vec![text.into()],
+            ..Default::default()
+        };
+        let session = [rule("a", "INFO"), rule("b", "Échec")];
+        let global = [rule("c", "Échec")];
+        list.set_rules(&session, &global, Default::default());
+        list.search("  éChEc  ");
+        let index = list.index_of("b").unwrap();
+        assert_eq!(index.section, SESSION_SECTION);
+        assert_eq!(index.row, 0);
+        assert!(list.index_of("a").is_none());
+        let patterns = list.rule_at(index).unwrap().patterns.as_ptr();
+        let rows = list.session_rows.as_ptr();
+        list.set_presentation(Some("b".into()), palette, true);
+        list.search("échec");
+        list.set_rules(&session, &[rule("c", "INFO")], Default::default());
+        assert_eq!(list.session_rows.as_ptr(), rows);
+        assert_eq!(list.rule_at(index).unwrap().patterns.as_ptr(), patterns);
+        assert!(list.rows(GLOBAL_SECTION).is_empty());
+        list.update_drop_target(index, Some(DropPosition::Before));
+        assert_eq!(
+            list.pending_drop(index),
+            Some((Some("b".into()), DropPosition::Before))
+        );
     }
 }

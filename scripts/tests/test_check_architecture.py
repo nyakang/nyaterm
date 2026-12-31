@@ -132,6 +132,13 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check(path, "validation::validate_keyword_highlight_patterns(&patterns)"))
         self.assertFalse(check(path, "input.validate(policy)"))
 
+    def test_keyword_selection_reuses_the_list(self):
+        check = check_architecture.keyword_editor_errors
+        path = "terminal/keyword_highlight_popup.rs"
+        self.assertTrue(check(path, "fn sync_list() { self.global.clone() }"))
+        self.assertFalse(check(path, "fn sync_list() { delegate.set_rules(&self.session, &self.global, dirty) }"))
+        self.assertTrue(check("terminal/keyword_highlight_popup/list.rs", "self.rule_at(ix).cloned()"))
+
     def test_docker_details_render_outside_the_workspace(self):
         check = check_architecture.docker_details_errors
         path = "pages/remote/docker/details.rs"

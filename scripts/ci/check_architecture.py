@@ -381,6 +381,14 @@ def keyword_editor_errors(path: str, source: str) -> list[str]:
         r"\bstruct\s+(?:SessionValidation|MatchInput)\b|\bvalidate_keyword_highlight_patterns\s*\(", source
     ):
         return ["keyword editor: use the terminal presentation draft and validation policy"]
+    if path == "terminal/keyword_highlight_popup.rs":
+        sync = source.partition("fn sync_list(")[2].partition("\n    }")[0]
+        if "fn flattened_rules(" in source or re.search(r"self\.(?:session|global)\.clone\(", sync):
+            return ["keyword editor: reuse list rules during selection and appearance changes"]
+    if path == "terminal/keyword_highlight_popup/list.rs" and re.search(
+        r"\.rule_at\([^)]*\)\s*\.cloned\(", source
+    ):
+        return ["keyword editor: render borrowed rules"]
     return []
 
 
