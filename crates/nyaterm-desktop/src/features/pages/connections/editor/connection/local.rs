@@ -190,5 +190,15 @@ fn local_terminal(
                         )),
                 ),
         ))
+        .child(connection_editor_select(
+            ConnectionEditorRenderContext {
+                palette,
+                fields,
+                cx,
+            },
+            "connection-editor-local-ai-profile-field",
+            t!("dialog.localAiProfile"),
+            ConnectionEditorSelect::LocalAiExecutionProfile,
+        ))
         .child(connection_editor_recording_section(section, cx))
 }

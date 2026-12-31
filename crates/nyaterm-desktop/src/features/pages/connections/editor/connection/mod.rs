@@ -417,6 +417,7 @@ impl NyaTermApp {
             options::ssh_agent_endpoint_choices(&editor.agent_endpoint);
         let shell_label = match editor.shell_path.as_str() {
             "powershell.exe" => t!("dialog.shellPowerShell"),
+            "pwsh.exe" => "PowerShell 7".into(),
             "cmd.exe" => t!("dialog.shellCmd"),
             "bash" => t!("dialog.shellBash"),
             "wsl.exe" => t!("dialog.shellWsl"),
@@ -424,6 +425,10 @@ impl NyaTermApp {
             _ => t!("dialog.shellCustom"),
         };
         let shell_options = options::shell_choices(&editor.shell_path);
+        let local_ai_options = options::local_ai_profile_choices(
+            &editor.shell_path,
+            editor.local_ai_execution_profile,
+        );
         let serial_port_placeholder = if self.connection_state.serial_ports_loading() {
             t!("dialog.loadingSerialPorts").to_string()
         } else if let Some(error) = self.connection_state.serial_ports_error() {
@@ -584,6 +589,11 @@ impl NyaTermApp {
                 ConnectionEditorSelect::Shell,
                 shell_options.as_slice(),
                 shell_label.to_string(),
+            ),
+            (
+                ConnectionEditorSelect::LocalAiExecutionProfile,
+                local_ai_options.as_slice(),
+                String::new(),
             ),
             (
                 ConnectionEditorSelect::SerialPort,

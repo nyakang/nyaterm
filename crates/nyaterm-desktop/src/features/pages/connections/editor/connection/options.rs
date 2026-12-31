@@ -9,14 +9,14 @@ use nyaterm_core::{ConnectionType, OtpEntry, ProxyConfig, SavedConnection, Saved
 pub(in crate::features) use nyaterm_connections_gpui::editor_options::protocol::{
     backspace_choices, baud_rate_choices, browser_open_mode_choices, data_bits_choices,
     encoding_choices, flow_control_choices, ftp_filename_encoding_choices,
-    ftp_passive_mode_choices, ftp_security_mode_choices, ftp_tls_version_choices, parity_choices,
-    password_auth_choices_with_none_label, rdp_audio_choices, rdp_backend_choices,
-    rdp_certificate_policy_choices, rdp_display_mode_choices, recording_mode_choices,
-    sftp_cwd_follow_choices, sftp_filename_encoding_choices, sftp_pipeline_depth_choices,
-    shell_choices, ssh_agent_endpoint_choices, ssh_agent_endpoint_value,
-    ssh_agent_forwarding_policy_choices, ssh_algorithm_mode_choices, ssh_auth_choices,
-    ssh_profile_choices, ssh_terminal_type_choices, stop_bits_choices, telnet_enter_choices,
-    vnc_scale_choices, vnc_security_choices,
+    ftp_passive_mode_choices, ftp_security_mode_choices, ftp_tls_version_choices,
+    local_ai_profile_choices, parity_choices, password_auth_choices_with_none_label,
+    rdp_audio_choices, rdp_backend_choices, rdp_certificate_policy_choices,
+    rdp_display_mode_choices, recording_mode_choices, sftp_cwd_follow_choices,
+    sftp_filename_encoding_choices, sftp_pipeline_depth_choices, shell_choices,
+    ssh_agent_endpoint_choices, ssh_agent_endpoint_value, ssh_agent_forwarding_policy_choices,
+    ssh_algorithm_mode_choices, ssh_auth_choices, ssh_profile_choices, ssh_terminal_type_choices,
+    stop_bits_choices, telnet_enter_choices, vnc_scale_choices, vnc_security_choices,
 };
 
 fn account_options(accounts: &[SavedPassword]) -> Vec<AccountOption> {

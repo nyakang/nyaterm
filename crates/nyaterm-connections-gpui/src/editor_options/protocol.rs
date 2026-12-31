@@ -609,9 +609,50 @@ pub fn ssh_agent_endpoint_choices(endpoint: &SshAgentEndpoint) -> Vec<Connection
     choices
 }
 
+pub fn local_ai_profile_choices(
+    program: &str,
+    selected: nyaterm_core::AiExecutionProfile,
+) -> Vec<ConnectionEditorChoice> {
+    use nyaterm_core::AiExecutionProfile;
+    use nyaterm_core::agent_capture::local::LocalCommandShell;
+    let shell = LocalCommandShell::from_program(program);
+    let selected = shell.setting(selected);
+    [
+        (
+            AiExecutionProfile::Auto,
+            "auto",
+            t!("dialog.localAiAuto").to_string(),
+        ),
+        (AiExecutionProfile::Posix, "posix", "POSIX".into()),
+        (
+            AiExecutionProfile::Powershell,
+            "powershell",
+            "PowerShell".into(),
+        ),
+        (AiExecutionProfile::Cmd, "cmd", "CMD".into()),
+        (
+            AiExecutionProfile::SendOnly,
+            "send_only",
+            t!("dialog.localAiSendOnly").to_string(),
+        ),
+        (
+            AiExecutionProfile::Disabled,
+            "disabled",
+            t!("dialog.disabled").to_string(),
+        ),
+    ]
+    .into_iter()
+    .filter(|(profile, _, _)| shell.setting(*profile) == *profile)
+    .map(|(profile, value, label)| {
+        ConnectionEditorChoice::new(Some(value.into()), label, selected == profile)
+    })
+    .collect()
+}
+
 pub fn shell_choices(selected: &str) -> Vec<ConnectionEditorChoice> {
     [
         ("powershell.exe", t!("dialog.shellPowerShell")),
+        ("pwsh.exe", "PowerShell 7".into()),
         ("cmd.exe", t!("dialog.shellCmd")),
         ("bash", t!("dialog.shellBash")),
         ("wsl.exe", t!("dialog.shellWsl")),
@@ -626,7 +667,29 @@ pub fn shell_choices(selected: &str) -> Vec<ConnectionEditorChoice> {
 
 #[cfg(test)]
 mod tests {
-    use super::password_auth_choices_with_none_label;
+    use super::{local_ai_profile_choices, password_auth_choices_with_none_label, shell_choices};
+    use nyaterm_core::AiExecutionProfile;
+
+    #[test]
+    fn local_shell_choices_support_pwsh_and_legacy_profile_repair() {
+        assert!(
+            shell_choices("pwsh.exe")
+                .iter()
+                .any(|choice| choice.selected && choice.label == "PowerShell 7")
+        );
+        for (program, configured, expected) in [
+            ("pwsh.exe", AiExecutionProfile::Posix, "auto"),
+            ("launcher", AiExecutionProfile::Posix, "posix"),
+            ("pwsh.exe", AiExecutionProfile::Disabled, "disabled"),
+            ("pwsh.exe", AiExecutionProfile::SendOnly, "send_only"),
+        ] {
+            let choices = local_ai_profile_choices(program, configured);
+            let selected: Vec<_> = choices.iter().filter(|choice| choice.selected).collect();
+            assert_eq!(selected.len(), 1);
+            assert_eq!(selected[0].value.as_deref(), Some(expected));
+        }
+    }
+
     #[test]
     fn ftp_anonymous_login_leads_the_password_tab() {
         let choices =

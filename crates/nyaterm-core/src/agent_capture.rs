@@ -1,3 +1,5 @@
+pub mod local;
+
 use base64::{Engine as _, engine::general_purpose};
 
 use crate::models::connection::AiExecutionProfile;

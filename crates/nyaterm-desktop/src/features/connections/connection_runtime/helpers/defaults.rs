@@ -71,6 +71,7 @@ pub(in crate::features::connections::connection_runtime) fn apply_session_defaul
     editor.agent_forwarding_endpoint_index = 0;
     editor.backspace_mode = defaults.backspace_mode.clone();
     editor.encoding = defaults.encoding.clone();
+    editor.local_ai_execution_profile = defaults.local_ai_execution_profile;
     editor.x11_forwarding = defaults.x11_forwarding;
     editor.dynamic_tab_title = defaults.dynamic_tab_title;
     editor.terminal_type = defaults.terminal_type;

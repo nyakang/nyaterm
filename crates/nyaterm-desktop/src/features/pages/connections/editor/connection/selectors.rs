@@ -49,7 +49,7 @@ impl NyaTermApp {
     }
 }
 
-pub(super) fn connection_editor_select_keys() -> [ConnectionEditorSelect; 38] {
+pub(super) fn connection_editor_select_keys() -> [ConnectionEditorSelect; 39] {
     [
         ConnectionEditorSelect::Group,
         ConnectionEditorSelect::SavedPassword,
@@ -77,6 +77,7 @@ pub(super) fn connection_editor_select_keys() -> [ConnectionEditorSelect; 38] {
         ConnectionEditorSelect::RecordingMode,
         ConnectionEditorSelect::TelnetEnterMode,
         ConnectionEditorSelect::Shell,
+        ConnectionEditorSelect::LocalAiExecutionProfile,
         ConnectionEditorSelect::SerialPort,
         ConnectionEditorSelect::BaudRate,
         ConnectionEditorSelect::DataBits,
@@ -123,6 +124,7 @@ pub(super) fn connection_editor_select_id(select: ConnectionEditorSelect) -> &'s
         ConnectionEditorSelect::RecordingMode => "connection-editor-recording-mode",
         ConnectionEditorSelect::TelnetEnterMode => "connection-editor-telnet-enter-mode",
         ConnectionEditorSelect::Shell => "connection-editor-shell",
+        ConnectionEditorSelect::LocalAiExecutionProfile => "connection-editor-local-ai-profile",
         ConnectionEditorSelect::SerialPort => "connection-editor-serial-port",
         ConnectionEditorSelect::BaudRate => "connection-editor-baud-rate",
         ConnectionEditorSelect::DataBits => "connection-editor-data-bits",

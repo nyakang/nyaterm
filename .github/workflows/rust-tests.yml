@@ -126,6 +126,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test -p nyaterm-transport --lib local_shell_integration::windows::tests --locked -- --ignored --test-threads=1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NYATERM_TEST_PWSH = (Get-Command pwsh.exe).Source
+          cargo test -p nyaterm-transport --lib --locked -- --ignored --test-threads=1 powershell_capture_recovers_exit_code_from_legacy_local_profile local_background_runs_powershell_syntax_and_preserves_exit_status
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:NYATERM_TEST_PWSH = 'powershell.exe'
           cargo test -p nyaterm-transport --lib powershell_script_preserves_custom_prompt_status_and_error_collection --locked -- --ignored --test-threads=1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

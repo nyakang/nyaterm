@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use gpui::Context;
+use nyaterm_core::agent_capture::local::LocalCommandShell;
 use nyaterm_core::network_cli_prompt::{
     resolve_ssh_execution_profile, ssh_allows_background_execution,
 };
@@ -279,6 +280,22 @@ impl NyaTermApp {
         } else {
             configured
         };
+        if matches!(
+            configured,
+            AiExecutionProfile::Auto | AiExecutionProfile::Posix
+        ) && let Some(metadata) = self.session.metadata(session_id)
+            && let crate::models::SessionLaunchConfig::Local(config) = &metadata.launch_config
+        {
+            if metadata.disconnected {
+                return AiExecutionProfile::SendOnly;
+            }
+            let program = self.session.manager().local_shell_program(session_id);
+            let shell = program
+                .as_deref()
+                .or(config.shell_path.as_deref())
+                .unwrap_or_default();
+            return LocalCommandShell::from_program(shell).execution_profile(configured);
+        }
         if configured != AiExecutionProfile::Auto {
             return configured;
         }
@@ -293,11 +310,10 @@ impl NyaTermApp {
                         target_output,
                     )
                 }
-                SessionKind::LocalPty | SessionKind::Telnet | SessionKind::RawTcp => {
-                    AiExecutionProfile::Posix
-                }
+                SessionKind::Telnet | SessionKind::RawTcp => AiExecutionProfile::Posix,
                 SessionKind::AdbFiles | SessionKind::AdbScreen => AiExecutionProfile::Disabled,
-                SessionKind::AdbShell
+                SessionKind::LocalPty
+                | SessionKind::AdbShell
                 | SessionKind::Serial
                 | SessionKind::Rdp
                 | SessionKind::Vnc => AiExecutionProfile::SendOnly,

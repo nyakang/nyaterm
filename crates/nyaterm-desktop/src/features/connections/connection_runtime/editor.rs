@@ -363,6 +363,7 @@ impl NyaTermApp {
             ssh_algorithm_macs: Vec::new(),
             ssh_algorithm_host_keys: Vec::new(),
             ssh_algorithm_tab: ConnectionEditorSshAlgorithmTab::KeyExchange,
+            local_ai_execution_profile: Default::default(),
             shell_path: String::new(),
             shell_args: String::new(),
             working_dir: String::new(),

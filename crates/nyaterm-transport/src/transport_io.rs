@@ -35,7 +35,7 @@ use crate::{SessionEventConsumerId, SessionInfo, ssh_mailbox};
 pub struct LocalPtyTransport {
     pub(crate) info: SessionInfo,
     pub(crate) cwd_path_style: LocalShellPathStyle,
-    pub(crate) directory_shell: Option<crate::directory_command::DirectoryShell>,
+    pub(crate) shell_program: Arc<str>,
     pub(crate) cwd_hook_installed: bool,
     pub(crate) wsl_distro: Option<String>,
     pub(crate) startup_files: Option<tempfile::TempDir>,

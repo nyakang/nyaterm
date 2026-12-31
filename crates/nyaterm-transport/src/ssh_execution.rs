@@ -4,6 +4,7 @@ pub mod sudo;
 use crate::{
     SshClientHandler, SshMultiplexHandle, SshSessionConfig, open_authenticated_ssh_handle,
 };
+use nyaterm_core::agent_capture::local::LocalCommandShell;
 use russh::{ChannelMsg, Disconnect, client};
 use std::future::Future;
 use std::path::PathBuf;
@@ -84,10 +85,39 @@ pub fn run_local_command(
     cwd: Option<PathBuf>,
     timeout: Duration,
 ) -> anyhow::Result<RemoteCommandOutput> {
-    let command = command.as_ref().to_string();
+    let program = if cfg!(windows) { "cmd" } else { "sh" };
+    run_local_shell_command(program, command.as_ref(), cwd, timeout)
+}
+
+/// An independent process must not replay interactive startup arguments or
+/// silently change host (for example, from a selected WSL distro to Windows).
+pub fn run_local_shell_command(
+    program: &str,
+    command: &str,
+    cwd: Option<PathBuf>,
+    timeout: Duration,
+) -> anyhow::Result<RemoteCommandOutput> {
+    let mut child = tokio::process::Command::new(program);
+    match LocalCommandShell::from_program(program) {
+        LocalCommandShell::PowerShell => {
+            child.args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                command,
+            ]);
+        }
+        LocalCommandShell::Cmd => {
+            child.args(["/D", "/C", command]);
+        }
+        LocalCommandShell::Posix => {
+            child.args(["-lc", command]);
+        }
+        _ => anyhow::bail!("This shell requires inline terminal execution."),
+    }
     run_ssh_exec_operation(async move {
         tokio::time::timeout(timeout, async move {
-            let mut child = local_shell_command(&command);
             if let Some(cwd) = cwd.filter(|value| !value.as_os_str().is_empty()) {
                 child.current_dir(cwd);
             }
@@ -154,19 +184,6 @@ pub fn run_local_command(
     })
 }
 
-#[cfg(windows)]
-fn local_shell_command(command: &str) -> tokio::process::Command {
-    let mut child = tokio::process::Command::new("cmd");
-    child.args(["/C", command]);
-    child
-}
-
-#[cfg(not(windows))]
-fn local_shell_command(command: &str) -> tokio::process::Command {
-    let mut child = tokio::process::Command::new("sh");
-    child.args(["-lc", command]);
-    child
-}
 pub fn run_ssh_exec_operation<T, F>(operation: F) -> anyhow::Result<T>
 where
     T: Send + 'static,

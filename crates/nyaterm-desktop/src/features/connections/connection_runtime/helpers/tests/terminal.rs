@@ -301,3 +301,29 @@ fn an_unnamed_serial_connection_is_titled_after_its_device() {
         "Serial"
     );
 }
+
+#[test]
+fn local_editor_repairs_legacy_powershell_and_preserves_explicit_profiles() {
+    let legacy: SavedConnection = serde_json::from_str(
+        r#"{"id":"local","name":"Local","type":"local_terminal","shell_path":"pwsh.exe","ai_execution_profile":"posix"}"#,
+    ).unwrap();
+    let mut editor = connection_editor_from_saved(legacy, false);
+    assert_eq!(editor.local_ai_execution_profile, AiExecutionProfile::Auto);
+    for profile in [
+        AiExecutionProfile::Auto,
+        AiExecutionProfile::Powershell,
+        AiExecutionProfile::Cmd,
+        AiExecutionProfile::SendOnly,
+        AiExecutionProfile::Disabled,
+        AiExecutionProfile::Posix,
+    ] {
+        if profile == AiExecutionProfile::Posix {
+            editor.shell_path = "custom-launcher".into();
+        }
+        editor.local_ai_execution_profile = profile;
+        let saved = build_saved_connection_from_editor(&editor).unwrap();
+        let json = serde_json::to_string(&saved).unwrap();
+        let restored = connection_editor_from_saved(serde_json::from_str(&json).unwrap(), false);
+        assert_eq!(restored.local_ai_execution_profile, profile);
+    }
+}
