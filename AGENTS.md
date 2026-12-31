@@ -184,7 +184,10 @@ must include explicit conversion logic and tests.
   its default-off `test-support` feature exposes only integration fixtures.
 * `crates/nyaterm-terminal-gpui`: GPUI-specific terminal layout, input,
   highlighting (including request keys and viewport range planning), images, and
-  painting. Its `scrollbar`, `decorations`, `gutter` and `ime`
+  painting. Its `keywords::draft` owns validation generations, matching input
+  changes and publication of accepted session rules. Desktop schedules the
+  checks and retains editor controls, session updates and store writes.
+  Its `scrollbar`, `decorations`, `gutter` and `ime`
   modules own reusable presentation; desktop retains drag/session routing,
   action-link cache selection and composition editing state.
 * `crates/nyaterm-et`: UI-independent Eternal Terminal protocol, authenticated

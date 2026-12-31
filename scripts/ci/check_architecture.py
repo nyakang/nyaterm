@@ -376,6 +376,14 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
     return []
 
 
+def keyword_editor_errors(path: str, source: str) -> list[str]:
+    if path.startswith("terminal/keyword_highlight_popup") and re.search(
+        r"\bstruct\s+(?:SessionValidation|MatchInput)\b|\bvalidate_keyword_highlight_patterns\s*\(", source
+    ):
+        return ["keyword editor: use the terminal presentation draft and validation policy"]
+    return []
+
+
 def docker_details_errors(path: str, source: str) -> list[str]:
     if path == "pages/remote/docker/details.rs" and re.search(
         r"\bimpl\s+Render\s+for\s+DockerDetails|\bfn\s+docker_detail_line\b|\.docker_presentation\s*\(", source
@@ -451,6 +459,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         feature_path = relative(path).removeprefix("crates/nyaterm-desktop/src/features/")
         errors.extend(local_panel_errors(feature_path, source))
         errors.extend(transfer_state_errors(feature_path, source))
+        errors.extend(keyword_editor_errors(feature_path, source))
         errors.extend(docker_details_errors(feature_path, source))
         errors.extend(quick_switch_errors(feature_path, source))
         errors.extend(plugin_catalog_errors(feature_path, source))
