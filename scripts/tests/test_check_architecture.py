@@ -109,6 +109,15 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check_architecture.local_panel_errors(
             "text_inputs.rs", 'id.as_ref() == "recording.search"'))
 
+    def test_recording_rename_uses_local_input_and_library_policy(self):
+        self.assertTrue(check_architecture.local_panel_errors(
+            "text_inputs.rs", 'id.as_ref() == "recording.rename"'))
+        check = check_architecture.recording_index_errors
+        path = "panels/recording_panel.rs"
+        for source in ("self.open_form_dialog(", "safe_recording_name(&name)", "app.text_input_box("):
+            self.assertTrue(check(path, source))
+        self.assertFalse(check(path, "lib.rename_from_display_name(&source, &name, active)"))
+
     def test_playback_worker_stays_outside_desktop(self):
         check = check_architecture.recording_index_errors
         for source in ("reader.next_playback_event()", "filter: PlaybackTextFilter"):

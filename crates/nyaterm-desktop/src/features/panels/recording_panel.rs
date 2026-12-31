@@ -14,7 +14,10 @@ use nyaterm_recording::{
     recording::{RecordingMode, RecordingStatus, RecordingStatusState},
 };
 use nyaterm_transport::SessionInfo;
-use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem, NyaScrollable, NyaSearchInput};
+use nyaterm_ui::{
+    NyaConfirmDialog, NyaDialogFooter, NyaDialogWindowExt as _, NyaDropdownMenu, NyaInputShell,
+    NyaMenuItem, NyaScrollable, NyaSearchInput,
+};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -1236,6 +1239,31 @@ fn format_recording_duration(duration: std::time::Duration) -> String {
     }
 }
 
+// A confirmation belongs to one library, even if the workspace changes
+// sources while the dialog is still open. Consume it at most once.
+struct LibraryTarget {
+    root: std::path::PathBuf,
+    source: std::cell::Cell<Option<std::path::PathBuf>>,
+}
+
+impl LibraryTarget {
+    fn new(app: &NyaTermApp, path: std::path::PathBuf) -> Option<Self> {
+        if app.security.screen_locked() {
+            return None;
+        }
+        Some(Self {
+            root: app.recording.library_root()?,
+            source: std::cell::Cell::new(Some(path)),
+        })
+    }
+
+    fn take(&self, app: &NyaTermApp) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+        let source = self.source.take()?;
+        let root = app.recording.library_root()?;
+        (!app.security.screen_locked() && self.root == root).then_some((root, source))
+    }
+}
+
 impl NyaTermApp {
     fn export_recording_output(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
         let Some(root) = self.recording.library_root() else {
@@ -1270,57 +1298,58 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(initial_name) = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .map(str::to_owned)
-        else {
+        let Some(initial_name) = path.file_name().and_then(|name| name.to_str()) else {
             self.shell
                 .set_status(t!("recording.renameEmpty").to_string());
             return;
         };
-        let input_id = "recording.rename";
-        self.forget_text_inputs(input_id);
-        let initial_for_render = initial_name.clone();
-        self.open_form_dialog(
-            (
-                t!("recording.renameTitle").to_string(),
-                420.,
-                t!("recording.rename").to_string(),
-                move |app, _, cx| {
-                    div()
-                        .p_3()
-                        .child(app.text_input_box(
-                            input_id,
-                            &initial_for_render,
-                            TextInputSetup::default().submit_on_enter(),
-                            cx,
-                        ))
-                        .into_any_element()
-                },
-                move |app, _, cx| {
-                    let value = app
-                        .existing_text_input(input_id)
-                        .map(|field| field.read(cx).value(cx))
-                        .unwrap_or_else(|| initial_name.clone())
-                        .trim()
-                        .to_owned();
-                    if value.is_empty() {
-                        app.shell
-                            .set_status(t!("recording.renameEmpty").to_string());
-                        return false;
-                    }
-                    app.forget_text_inputs(input_id);
-                    app.rename_recording(path.clone(), value, cx);
-                    true
-                },
-                move |app, _| {
-                    app.forget_text_inputs(input_id);
-                },
-            ),
-            window,
-            cx,
-        );
+        let field = TextInputSetup::default()
+            .submit_on_enter()
+            .create(initial_name, None, cx);
+        let Some(target) = LibraryTarget::new(self, path) else {
+            return;
+        };
+        let target = std::rc::Rc::new(target);
+        let owner = cx.weak_entity();
+        let input = field.clone();
+        window.open_nya_dialog(cx, move |dialog, _, cx| {
+            let submit = owner.clone();
+            let target = target.clone();
+            let field = input.clone();
+            let mut shell = NyaInputShell::new("recording.rename", &field);
+            if let Some(app) = owner.upgrade() {
+                shell = shell.metrics(app.read(cx).effective_ui_metrics());
+            }
+            NyaConfirmDialog::new(
+                dialog
+                    .title(t!("recording.renameTitle").to_string())
+                    .width(420.),
+                NyaDialogFooter::new(
+                    t!("common.cancel").to_string(),
+                    t!("recording.rename").to_string(),
+                ),
+            )
+            .content(div().p_3().child(shell))
+            .on_confirm(move |_, _, cx| {
+                submit
+                    .update(cx, |app, cx| {
+                        let name = field.read(cx).value(cx);
+                        if name.trim().is_empty() {
+                            app.shell
+                                .set_status(t!("recording.renameEmpty").to_string());
+                            cx.notify();
+                            return false;
+                        }
+                        if let Some((root, source)) = target.take(app) {
+                            app.rename_recording(root, source, name, cx);
+                        }
+                        true
+                    })
+                    .unwrap_or(true)
+            })
+            .into_dialog()
+        });
+        field.update(cx, |field, cx| field.focus_with_cursor_at_end(window, cx));
     }
 
     fn open_recording_delete_dialog(
@@ -1330,6 +1359,9 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         let display = path.display().to_string();
+        let Some(target) = LibraryTarget::new(self, path) else {
+            return;
+        };
         self.open_confirm_dialog(
             (
                 t!("recording.deleteTitle").to_string(),
@@ -1337,7 +1369,9 @@ impl NyaTermApp {
                 t!("common.delete").to_string(),
                 crate::features::view_widgets::dialogs::ConfirmationOptions::default_action(true),
                 move |app, _, cx| {
-                    app.delete_recording(path.clone(), cx);
+                    if let Some((root, source)) = target.take(app) {
+                        app.delete_recording(root, source, cx);
+                    }
                     true
                 },
             ),
@@ -1348,33 +1382,20 @@ impl NyaTermApp {
 
     fn rename_recording(
         &mut self,
+        root: std::path::PathBuf,
         source: std::path::PathBuf,
         requested_name: String,
         cx: &mut Context<Self>,
     ) {
-        let mut destination_name =
-            nyaterm_recording::recording::safe_recording_name(&requested_name);
-        let source_name = source
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or_default();
-        if source_name.ends_with(".cast.zst") && !destination_name.ends_with(".cast.zst") {
-            if destination_name.ends_with(".cast") {
-                destination_name.push_str(".zst");
-            } else {
-                destination_name.push_str(".cast.zst");
-            }
-        } else if source_name.ends_with(".cast") && !destination_name.ends_with(".cast") {
-            destination_name.push_str(".cast");
-        }
-        let Some(root) = self.recording.library_root() else {
-            return;
-        };
         let active_paths = self.recording.active_recording_paths();
         let task = self
             .blocking_jobs
             .submit_task("recording-rename", move |_| {
-                RecordingLibrary::new(root).rename(source, &destination_name, active_paths)
+                RecordingLibrary::new(root).rename_from_display_name(
+                    &source,
+                    &requested_name,
+                    active_paths,
+                )
             });
         cx.spawn(async move |this, cx| {
             let result = await_blocking_job(task)
@@ -1396,10 +1417,12 @@ impl NyaTermApp {
         .detach();
     }
 
-    fn delete_recording(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
-        let Some(root) = self.recording.library_root() else {
-            return;
-        };
+    fn delete_recording(
+        &mut self,
+        root: std::path::PathBuf,
+        path: std::path::PathBuf,
+        cx: &mut Context<Self>,
+    ) {
         let active_paths = self.recording.active_recording_paths();
         let task = self
             .blocking_jobs

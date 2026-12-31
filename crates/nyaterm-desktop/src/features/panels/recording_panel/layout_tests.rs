@@ -262,3 +262,71 @@ fn recording_clock_and_search_update_only_the_panel_and_its_count(cx: &mut TestA
         });
     }
 }
+
+#[gpui::test]
+fn recording_confirmations_are_single_use_and_bound_to_the_original_library(
+    cx: &mut TestAppContext,
+) {
+    use super::LibraryTarget;
+
+    let root = TestTempDir::new("nyaterm-recording-edit-origin");
+    let app = app_with_visible_local_session(cx, root.path(), "fixture");
+    app.update(cx, |app, _| {
+        let origin = root.join("first");
+        let path = origin.join("source.cast");
+        let generation = app.recording.begin_library_scan(origin.clone()).unwrap();
+        app.recording
+            .finish_library_scan(generation, Ok((origin.clone(), vec![])))
+            .unwrap();
+        let first = LibraryTarget::new(app, path.clone()).unwrap();
+        let stale = LibraryTarget::new(app, path.clone()).unwrap();
+        assert_eq!(first.take(app), Some((origin, path)));
+        assert!(first.take(app).is_none());
+        let next = root.join("next");
+        let generation = app.recording.begin_library_scan(next.clone()).unwrap();
+        app.recording
+            .finish_library_scan(generation, Ok((next, vec![])))
+            .unwrap();
+        assert!(stale.take(app).is_none());
+    });
+}
+
+#[gpui::test]
+fn recording_rename_typing_and_cancellation_stay_local(cx: &mut TestAppContext) {
+    use nyaterm_ui::{NyaDialogWindowExt as _, init_components, nya_root};
+
+    cx.update(init_components);
+    let root = TestTempDir::new("nyaterm-recording-rename");
+    let app = app_with_visible_local_session(cx, root.path(), "fixture");
+    let body = app.update(cx, |app, cx| {
+        app.recording.seed_library_scan_for_test();
+        app.sync_component_theme(cx);
+        let _ = app.recording_panel(cx);
+        app.recording.panel.as_ref().unwrap().0.clone()
+    });
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(body, window, cx));
+    cx.run_until_parked_with_frame();
+    let _observe =
+        cx.update(|_, cx| cx.observe(&app, |_, _| panic!("rename input notified workspace")));
+    for name in ["first.cast", "second.cast.zst"] {
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.open_recording_rename_dialog(root.join(name), window, cx)
+            });
+        });
+        cx.run_until_parked_with_frame();
+        cx.simulate_input("草稿");
+        cx.run_until_parked_with_frame();
+        cx.update(|window, cx| {
+            assert!(window.has_active_nya_dialog(cx));
+            assert!(
+                app.read(cx)
+                    .existing_text_input("recording.rename")
+                    .is_none()
+            );
+        });
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked_with_frame();
+        cx.update(|window, cx| assert!(!window.has_active_nya_dialog(cx)));
+    }
+}
