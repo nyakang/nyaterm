@@ -5,6 +5,9 @@
   "首页": {
     "message": "Home"
   },
+  "下载中…": {
+    "message": "Downloading…"
+  },
   "下载": {
     "message": "Download"
   },
