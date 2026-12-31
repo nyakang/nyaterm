@@ -77,18 +77,37 @@ impl TerminalWindowNode {
 
     pub fn collect_tab_ids(&self) -> Vec<String> {
         let mut out = Vec::new();
-        self.collect_tab_ids_into(&mut out);
+        self.visit_tabs(&mut |id| out.push(id.to_owned()));
         out
     }
 
-    pub(super) fn collect_tab_ids_into(&self, out: &mut Vec<String>) {
+    fn visit_tabs<'a>(&'a self, visit: &mut impl FnMut(&'a str)) {
         match self {
-            Self::Leaf { tab_ids, .. } => out.extend(tab_ids.iter().cloned()),
+            Self::Leaf { tab_ids, .. } => {
+                for id in tab_ids {
+                    visit(id);
+                }
+            }
             Self::Split { first, second, .. } => {
-                first.collect_tab_ids_into(out);
-                second.collect_tab_ids_into(out);
+                first.visit_tabs(visit);
+                second.visit_tabs(visit);
             }
         }
+    }
+
+    /// Restored groups set strip order. Newly registered tabs stay in catalog
+    /// order after the restored tabs until the next layout reconciliation.
+    pub fn sort_by_tab_order(&self, ids: &mut [&str]) {
+        if ids.len() < 2 {
+            return;
+        }
+        let mut positions = std::collections::HashMap::with_capacity(ids.len());
+        let mut index = 0usize;
+        self.visit_tabs(&mut |id| {
+            positions.insert(id, index);
+            index += 1;
+        });
+        ids.sort_by_key(|id| positions.get(*id).copied().unwrap_or(usize::MAX));
     }
 
     pub fn contains_tab(&self, tab_id: &str) -> bool {
@@ -220,5 +239,23 @@ impl TerminalWindowNode {
                     || second.insert_tab_into_leaf(leaf_id, tab_id)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::{SmartSplitMode, TerminalWindowNode};
+
+    #[test]
+    fn restored_tabs_precede_unplaced_tabs_without_reordering_new_sessions() {
+        let tree = TerminalWindowNode::build_smart_split_layout(
+            &["c", "editor", "a", "b"].map(String::from),
+            SmartSplitMode::Auto,
+        )
+        .unwrap();
+        let mut ids = ["new2", "a", "new1", "b", "c"];
+        tree.sort_by_tab_order(&mut ids);
+        assert_eq!(ids, ["c", "a", "b", "new2", "new1"]);
+        assert_eq!(tree.collect_tab_ids(), ["c", "editor", "a", "b"]);
     }
 }

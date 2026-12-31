@@ -31,6 +31,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P3 agent endpoint fields | 356399 / 196579 | 1349 | 572 / 480 / 498 / 3742 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
 | P3 protocol drafts | 356398 / 196606 | 1349 | 572 / 480 / 498 / 3742 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
 | P3 session order | 356286 / 196622 | 1349 | 572 / 480 / 498 / 3742 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
+| P3 workspace tab projections | 356196 / 196642 | 1349 | 572 / 480 / 498 / 3744 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -386,3 +387,18 @@ Eight count and emptiness queries now use the catalog length. This includes
 disconnected entries and provisional reconnects that have no slot in tab
 order. Desktop tests cover that difference and CI guards the removed list
 projections. Next work covers tab ordering and layout consumers.
+
+## P3 workspace tab projections
+
+Catalog and workspace order now operate on borrowed IDs. Core traverses
+restored groups without copying IDs and preserves the order of unplaced
+sessions. Window creation and reconciliation share the same live tab list
+builder. Workspace ID queries borrow the tree. Drag validation and layout
+indexing skip display names and working directories. Quick switch builds
+the layout index once and computes each sort key once.
+
+Pane serialization looks up one session per leaf, replacing a full catalog
+projection per leaf. Focus and lock checks stop on the first matching pane.
+The restore test checks the temporary SPICE root and its eligible sibling
+separately. CI guards the direct lookup path. Next work targets file operation
+forms and broad window subscriptions. Native focus and drag checks remain.

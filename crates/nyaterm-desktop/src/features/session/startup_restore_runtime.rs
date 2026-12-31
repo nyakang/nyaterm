@@ -24,23 +24,20 @@ impl NyaTermApp {
         ))
     }
 
-    fn restorable_tab_source(&self, session: &SessionInfo) -> Option<SessionInfo> {
-        if self.session_allows_restore(&session.id) {
-            return Some(session.clone());
+    fn restorable_tab_source<'a>(&'a self, id: &'a str) -> Option<&'a str> {
+        if self.session_allows_restore(id) {
+            return Some(id);
         }
-        self.shell
-            .workspace_pane_root(&session.id)?
-            .session_ids()
-            .into_iter()
-            .filter(|id| self.session_allows_restore(id))
-            .find_map(|id| self.session.session_info(&id))
+        self.shell.workspace_pane_root(id)?.find_session(&|leaf| {
+            self.session_allows_restore(leaf) && self.session.has_session(leaf)
+        })
     }
 
     fn restorable_tab_ids(&self) -> Vec<String> {
-        self.ordered_tab_sessions()
+        self.ordered_tab_ids()
             .into_iter()
-            .filter(|session| self.restorable_tab_source(session).is_some())
-            .map(|session| session.id)
+            .filter(|id| self.restorable_tab_source(id).is_some())
+            .map(str::to_owned)
             .collect()
     }
     fn mark_startup_restore_complete(&mut self) {
@@ -124,10 +121,9 @@ impl NyaTermApp {
             self.sync_workspace_split_from_active_tab();
             let ordered = self
                 .session
-                .ordered_sessions()
-                .into_iter()
-                .filter(|session| self.session_allows_restore(&session.id))
-                .map(|session| session.id)
+                .ordered_session_ids()
+                .filter(|id| self.session_allows_restore(id))
+                .map(str::to_owned)
                 .collect::<Vec<_>>();
             self.shell
                 .workspace_split()
@@ -217,16 +213,16 @@ impl NyaTermApp {
         }
 
         // One strip tab per tab-root; attach RestorablePaneNode when that tab is split.
-        self.ordered_tab_sessions()
+        self.ordered_tab_ids()
             .into_iter()
-            .filter_map(|session| {
-                let source = self.restorable_tab_source(&session)?;
+            .filter_map(|id| {
+                let source = self.session.session_info(self.restorable_tab_source(id)?)?;
                 let mut tab = self.serialize_open_tab_for_session(&source);
-                if let Some(root) = self.shell.workspace_pane_root(&session.id)
+                if let Some(root) = self.shell.workspace_pane_root(id)
                     && root.is_split()
                     && let Some(pane_root) = self.workspace_pane_to_restorable_pane(root)
                 {
-                    let active = self.active_pane_for_tab_root(&session.id);
+                    let active = self.active_pane_for_tab_root(id);
                     tab.active_pane_id = Some(
                         if pane_root
                             .collect_leaves()
@@ -312,9 +308,8 @@ impl NyaTermApp {
         }
         let ordered = self
             .session
-            .ordered_sessions()
-            .into_iter()
-            .filter(|session| self.session_allows_restore(&session.id))
+            .ordered_session_ids()
+            .filter(|id| self.session_allows_restore(id))
             .collect::<Vec<_>>();
         if ordered.len() < 2 {
             return None;
@@ -330,7 +325,7 @@ impl NyaTermApp {
         // Require the pane tree to cover exactly the ordered session set.
         let ordered_set = ordered
             .iter()
-            .map(|session| session.id.as_str())
+            .copied()
             .collect::<std::collections::HashSet<_>>();
         if split_ids
             .iter()
@@ -340,8 +335,8 @@ impl NyaTermApp {
         }
 
         let pane_root = self.workspace_pane_to_restorable_pane(root)?;
-        let first = ordered.first()?;
-        let mut tab = self.serialize_open_tab_for_session(first);
+        let first = self.session.session_info(ordered.first()?)?;
+        let mut tab = self.serialize_open_tab_for_session(&first);
         // Title/type from first leaf; root carries the full tree.
         let leaves = pane_root.collect_leaves();
         tab.active_pane_id = self
@@ -362,11 +357,7 @@ impl NyaTermApp {
                 if !self.session_allows_restore(session_id) {
                     return None;
                 }
-                let session = self
-                    .session
-                    .ordered_sessions()
-                    .into_iter()
-                    .find(|session| &session.id == session_id)?;
+                let session = self.session.session_info(session_id)?;
                 let tab = self.serialize_open_tab_for_session(&session);
                 // Use runtime session id as RestorablePane leaf id so active_pane_id roundtrips.
                 Some(RestorablePaneNode::Leaf {
@@ -628,14 +619,13 @@ impl NyaTermApp {
             }
             // Focus last requested active pane leaf if still present.
             if let Some(index) = pending_active.last().copied() {
-                let ordered = self
+                let selected = self
                     .session
-                    .ordered_sessions()
-                    .into_iter()
-                    .map(|session| session.id)
-                    .collect::<Vec<_>>();
-                if let Some(session_id) = ordered.get(index) {
-                    self.activate_session_id(session_id, cx);
+                    .ordered_session_ids()
+                    .nth(index)
+                    .map(str::to_owned);
+                if let Some(session_id) = selected {
+                    self.activate_session_id(&session_id, cx);
                     self.sync_workspace_split_from_active_tab();
                 }
             }
@@ -867,9 +857,8 @@ impl NyaTermApp {
     fn apply_restorable_workspace_pane_layout(&mut self, layout: RestorableWorkspacePaneNode) {
         let ordered = self
             .session
-            .ordered_sessions()
-            .into_iter()
-            .map(|session| session.id)
+            .ordered_session_ids()
+            .map(str::to_owned)
             .collect::<Vec<_>>();
         if ordered.len() < 2 {
             return;
@@ -997,6 +986,8 @@ mod tests {
             let tabs = app.serialize_open_tabs();
             assert_eq!(tabs.len(), 1);
             assert_eq!(app.restorable_tab_ids(), vec!["temporary-spice"]);
+            assert_eq!(app.ordered_tab_ids(), ["temporary-spice"]);
+            assert_eq!(app.restorable_tab_source("temporary-spice"), Some("local"));
             assert_eq!(tabs[0].active_pane_id.as_deref(), Some("local"));
             let leaves = tabs[0].root.as_ref().unwrap().collect_leaves();
             assert_eq!(leaves.len(), 1);

@@ -796,23 +796,21 @@ impl SessionFeatureState {
         }
         moved
     }
+    /// During reconnect, metadata can arrive before an order slot is assigned.
+    pub(in crate::features) fn ordered_session_ids(&self) -> impl Iterator<Item = &str> {
+        let mut seen = HashSet::with_capacity(self.metadata.len());
+        self.order
+            .iter()
+            .filter(|id| self.metadata.contains_key(*id))
+            .chain(self.metadata.keys())
+            .map(String::as_str)
+            .filter(move |id| seen.insert(*id))
+    }
+
     pub(in crate::features) fn ordered_sessions(&self) -> Vec<SessionInfo> {
-        let mut ordered = Vec::with_capacity(self.order.len());
-        let mut seen = HashSet::with_capacity(self.order.len());
-        for session_id in &self.order {
-            if !seen.insert(session_id.as_str()) {
-                continue;
-            }
-            if let Some(metadata) = self.metadata.get(session_id) {
-                ordered.push(session_info_from_metadata(session_id, metadata));
-            }
-        }
-        for (session_id, metadata) in &self.metadata {
-            if seen.insert(session_id.as_str()) {
-                ordered.push(session_info_from_metadata(session_id, metadata));
-            }
-        }
-        ordered
+        self.ordered_session_ids()
+            .filter_map(|id| self.session_info(id))
+            .collect()
     }
     pub(in crate::features) fn session_info(&self, session_id: &str) -> Option<SessionInfo> {
         self.metadata

@@ -1,3 +1,4 @@
+#[cfg(test)]
 use nyaterm_transport::SessionInfo;
 
 use crate::features::NyaTermApp;
@@ -199,54 +200,44 @@ impl NyaTermApp {
         let tab_root = self.tab_root_for_session(session_id);
         self.session.tab_is_locked(&tab_root)
             || self
-                .tab_tree_session_ids(&tab_root)
-                .iter()
-                .any(|id| self.session.tab_is_locked(id))
+                .shell
+                .workspace_pane_root(&tab_root)
+                .is_some_and(|root| {
+                    root.find_session(&|id| self.session.tab_is_locked(id))
+                        .is_some()
+                })
     }
 
-    /// Sessions shown in the global tab strip / multi-leaf tab lists (tab roots only).
-    pub(in crate::features) fn ordered_tab_sessions(&self) -> Vec<SessionInfo> {
-        let mut ordered = Vec::with_capacity(self.session.session_order_len());
-        let mut seen = std::collections::HashSet::with_capacity(self.session.session_order_len());
-        for session_id in self.session.session_order() {
-            if !seen.insert(session_id.as_str()) {
-                continue;
-            }
-            if self.is_secondary_pane_session(session_id)
-                || self.shell.session_tab_is_hidden(session_id)
-            {
-                continue;
-            }
-            if let Some(session) = self.session.session_info(session_id) {
-                ordered.push(session);
-            }
-        }
-        for (session_id, _) in self.session.metadata_entries() {
-            if seen.insert(session_id)
-                && !self.shell.session_tab_is_hidden(session_id)
-                && !self.is_secondary_pane_session(session_id)
-                && let Some(session) = self.session.session_info(session_id)
-            {
-                ordered.push(session);
-            }
-        }
+    pub(in crate::features) fn ordered_tab_ids(&self) -> Vec<&str> {
+        let mut ids = self
+            .session
+            .ordered_session_ids()
+            .filter(|id| {
+                !self.is_secondary_pane_session(id) && !self.shell.session_tab_is_hidden(id)
+            })
+            .collect::<Vec<_>>();
         if self.shell.terminal_windows_restore_is_complete()
             && self.shell.workspace_pane_roots().is_empty()
+            && let Some(tree) = self.shell.terminal_window_tree_ref()
         {
-            let ids = self.shell.terminal_window_tab_ids();
-            let positions = ids
-                .iter()
-                .enumerate()
-                .map(|(index, id)| (id.as_str(), index))
-                .collect::<std::collections::HashMap<_, _>>();
-            ordered.sort_by_key(|session| {
-                positions
-                    .get(session.id.as_str())
-                    .copied()
-                    .unwrap_or(usize::MAX)
-            });
+            tree.sort_by_tab_order(&mut ids);
         }
-        ordered
+        ids
+    }
+
+    pub(in crate::features) fn owned_tab_session_ids(&self) -> Vec<String> {
+        self.ordered_tab_ids()
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(in crate::features) fn ordered_tab_sessions(&self) -> Vec<SessionInfo> {
+        self.ordered_tab_ids()
+            .into_iter()
+            .filter_map(|id| self.session.session_info(id))
+            .collect()
     }
 
     /// Prefer the currently focused leaf when it belongs to `tab_root`, else the tab root.
@@ -257,9 +248,9 @@ impl NyaTermApp {
             return active.to_string();
         }
         if let Some(root) = self.shell.workspace_pane_root(tab_root)
-            && let Some(first) = root.session_ids().into_iter().next()
+            && let Some(first) = root.find_session(&|_| true)
         {
-            return first;
+            return first.to_owned();
         }
         tab_root.to_string()
     }

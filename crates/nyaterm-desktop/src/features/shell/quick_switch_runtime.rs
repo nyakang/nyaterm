@@ -152,13 +152,16 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn quick_switch_session_items(&self) -> Vec<QuickSwitchItem> {
-        let sessions = self.ordered_tab_sessions();
+        let sessions = self.ordered_tab_ids();
         let active_tab = self
             .selected_session_strip_tab(&self.current_terminal_group())
             .map(|id| id.layout_key());
         let mut session_items = Vec::new();
-        for session in &sessions {
-            let title = self.session.display_name_by_info(session);
+        for session in sessions
+            .iter()
+            .filter_map(|id| self.session.session_info(id))
+        {
+            let title = self.session.display_name_by_info(&session);
             let active = active_tab.as_deref() == Some(session.id.as_str());
             let mut subtitle = format!(
                 "{} - {}",
@@ -170,7 +173,6 @@ impl NyaTermApp {
                 subtitle.push_str(&path.display().to_string());
             }
             session_items.push(QuickSwitchItem::Session {
-                id: session.id.clone(),
                 title,
                 subtitle,
                 active,
@@ -209,16 +211,20 @@ impl NyaTermApp {
                     }
                     .map(|(host, port)| (host.to_owned(), port))
                 }),
+                id: session.id,
             });
         }
 
-        for key in self.workspace_tab_ids() {
-            match crate::models::WorkspaceTabId::from_layout_key(&key) {
+        let order = self.workspace_tab_ids();
+        let mut positions = std::collections::HashMap::with_capacity(order.len());
+        for (index, key) in order.iter().enumerate() {
+            positions.entry(key.as_str()).or_insert(index);
+            match crate::models::WorkspaceTabId::from_layout_key(key) {
                 crate::models::WorkspaceTabId::Editor(id) => {
                     if let Some(document) = self.transfer.editor_tab_snapshot(&id) {
                         session_items.push(QuickSwitchItem::Session {
-                            active: active_tab.as_deref() == Some(&key),
-                            id: key,
+                            active: active_tab.as_deref() == Some(key.as_str()),
+                            id: key.clone(),
                             title: document.name,
                             subtitle: document.remote_path,
                             endpoint: None,
@@ -227,8 +233,8 @@ impl NyaTermApp {
                 }
                 crate::models::WorkspaceTabId::FileManager(id) => {
                     session_items.push(QuickSwitchItem::Session {
-                        active: active_tab.as_deref() == Some(&key),
-                        id: key,
+                        active: active_tab.as_deref() == Some(key.as_str()),
+                        id: key.clone(),
                         title: t!("fileManager.tabTitle").to_string(),
                         subtitle: id,
                         endpoint: None,
@@ -236,8 +242,8 @@ impl NyaTermApp {
                 }
                 crate::models::WorkspaceTabId::Plugin(id) => {
                     session_items.push(QuickSwitchItem::Session {
-                        active: active_tab.as_deref() == Some(&key),
-                        id: key,
+                        active: active_tab.as_deref() == Some(key.as_str()),
+                        id: key.clone(),
                         title: id.id(),
                         subtitle: t!("plugins.title").to_string(),
                         endpoint: None,
@@ -245,8 +251,8 @@ impl NyaTermApp {
                 }
                 crate::models::WorkspaceTabId::Settings => {
                     session_items.push(QuickSwitchItem::Session {
-                        active: active_tab.as_deref() == Some(&key),
-                        id: key,
+                        active: active_tab.as_deref() == Some(key.as_str()),
+                        id: key.clone(),
                         title: t!("settings.title").to_string(),
                         subtitle: t!("settings.title").to_string(),
                         endpoint: None,
@@ -254,8 +260,8 @@ impl NyaTermApp {
                 }
                 crate::models::WorkspaceTabId::Assets => {
                     session_items.push(QuickSwitchItem::Session {
-                        active: active_tab.as_deref() == Some(&key),
-                        id: key,
+                        active: active_tab.as_deref() == Some(key.as_str()),
+                        id: key.clone(),
                         title: t!("assets.title").to_string(),
                         subtitle: t!("assets.title").to_string(),
                         endpoint: None,
@@ -263,8 +269,8 @@ impl NyaTermApp {
                 }
                 crate::models::WorkspaceTabId::Monitoring => {
                     session_items.push(QuickSwitchItem::Session {
-                        active: active_tab.as_deref() == Some(&key),
-                        id: key,
+                        active: active_tab.as_deref() == Some(key.as_str()),
+                        id: key.clone(),
                         title: t!("monitoring.title").to_string(),
                         subtitle: t!("monitoring.title").to_string(),
                         endpoint: None,
@@ -272,8 +278,8 @@ impl NyaTermApp {
                 }
                 crate::models::WorkspaceTabId::Note(id) => {
                     session_items.push(QuickSwitchItem::Session {
-                        active: active_tab.as_deref() == Some(&key),
-                        id: key,
+                        active: active_tab.as_deref() == Some(key.as_str()),
+                        id: key.clone(),
                         title: self
                             .notes
                             .node(&id)
@@ -285,8 +291,8 @@ impl NyaTermApp {
                 }
                 crate::models::WorkspaceTabId::Browser(id) => {
                     session_items.push(QuickSwitchItem::Session {
-                        active: active_tab.as_deref() == Some(&key),
-                        id: key,
+                        active: active_tab.as_deref() == Some(key.as_str()),
+                        id: key.clone(),
                         title: self.browser_tab_title(&id),
                         subtitle: t!("browser.openExternal").to_string(),
                         endpoint: None,
@@ -295,11 +301,10 @@ impl NyaTermApp {
                 crate::models::WorkspaceTabId::Session(_) => {}
             }
         }
-        let order = self.workspace_tab_ids();
-        session_items.sort_by_key(|item| {
-            order
-                .iter()
-                .position(|key| item.id() == *key)
+        session_items.sort_by_cached_key(|item| {
+            positions
+                .get(item.id().as_str())
+                .copied()
                 .unwrap_or(usize::MAX)
         });
         let mut transient_items = self
@@ -310,9 +315,10 @@ impl NyaTermApp {
                 let insert_index = quick_switch_transient_insert_index(
                     sessions.len(),
                     pending.insert_index,
-                    pending.after_session_id.as_deref().and_then(|after_id| {
-                        sessions.iter().position(|session| session.id == after_id)
-                    }),
+                    pending
+                        .after_session_id
+                        .as_deref()
+                        .and_then(|after_id| sessions.iter().position(|id| *id == after_id)),
                 );
                 let title = pending
                     .custom_name
@@ -348,7 +354,7 @@ impl NyaTermApp {
                             sessions.len(),
                             pending.insert_index,
                             pending.after_session_id.as_deref().and_then(|after_id| {
-                                sessions.iter().position(|session| session.id == after_id)
+                                sessions.iter().position(|id| *id == after_id)
                             }),
                         );
                         let title = pending

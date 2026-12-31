@@ -318,6 +318,10 @@ GLOBAL_REGISTRIES = ("text_inputs.rs", "selects.rs")
 
 def local_panel_errors(feature_path: str, source: str) -> list[str]:
     """Guard panel wiring while allowing application adapters and release hooks."""
+    if feature_path == "session/startup_restore_runtime.rs" and re.search(
+        r"\bself\s*\.\s*session\s*\.\s*ordered_sessions\s*\(", source
+    ):
+        return ["session restore: use ordered IDs and query individual leaves directly"]
     if feature_path == "android/runtime.rs" and re.search(
         r"\.\s*(?:active_editor_draft\s*\(|editor_draft_ref\s*\(\s*\)\s*\.\s*cloned\s*\()", source
     ):

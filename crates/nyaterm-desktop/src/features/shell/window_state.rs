@@ -292,6 +292,7 @@ impl ShellFeatureState {
     pub(in crate::features) fn terminal_window_tree(&self) -> Option<TerminalWindowNode> {
         self.workspace.windows.tree.clone()
     }
+    #[cfg(test)]
     pub(in crate::features) fn terminal_window_tab_ids(&self) -> Vec<String> {
         self.workspace
             .windows

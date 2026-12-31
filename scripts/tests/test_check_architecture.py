@@ -68,6 +68,13 @@ class LocalPanelTests(unittest.TestCase):
                 self.assertEqual(check_architecture.local_panel_errors(
                     path, "cx.observe_release_in(owner, window, handler); cx.observe(&input, f);"), [])
 
+    def test_restore_uses_ids_and_direct_leaf_lookups(self):
+        check = check_architecture.local_panel_errors
+        path = "session/startup_restore_runtime.rs"
+        self.assertTrue(check(path, "self.session\n.ordered_sessions().into_iter().find(f)"))
+        self.assertFalse(check(path, "self.session.session_info(id)"))
+        self.assertFalse(check(path, "self.session.ordered_session_ids()"))
+
     def test_session_counts_skip_list_projection(self):
         check = check_architecture.projects_sessions_for_count
         self.assertTrue(check("self.session.ordered_sessions().len()"))
