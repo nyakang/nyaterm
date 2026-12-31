@@ -357,6 +357,7 @@ impl FileManagerWorkspace {
             label = label.child(
                 div()
                     .id(resize_id.clone())
+                    .debug_selector(|| resize_id.to_string())
                     .group(resize_id.clone())
                     .absolute()
                     .right_0()

@@ -746,6 +746,61 @@ fn draw_file_manager(cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn column_resize_stops_on_divider_release_or_lost_mouse_up(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px};
+
+    cx.executor().allow_parking();
+    let root = TestTempDir::new("nyaterm-file-manager-column-resize");
+    let app = app_with_visible_local_session(cx, root.path(), "file-manager-test");
+    cx.update(|cx| {
+        nyaterm_ui::apply_component_theme(
+            crate::theme::theme_palette("dark"),
+            gpui::font("Segoe UI"),
+            px(14.),
+            cx,
+        );
+    });
+    let workspace = workspace(cx, &app, &root.path().to_string_lossy());
+    let fixture = cx.new(|_| FileManagerLayoutFixture {
+        workspace: workspace.clone(),
+        width: 900.,
+    });
+    let (_, ref mut cx) =
+        cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture, window, cx));
+    draw_file_manager(cx);
+
+    for (pane, selector, release) in [
+        (PaneId::Left, "fm-resize-left-name", true),
+        (PaneId::Right, "fm-resize-right-name", false),
+    ] {
+        let start = cx.debug_bounds(selector).unwrap().center();
+        let direction = cx.read(|cx| workspace.read(cx).pane(pane).sort_direction);
+        let end = start + point(px(32.), px(0.));
+        cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+        draw_file_manager(cx);
+        assert!(cx.debug_bounds(selector).unwrap().contains(&end));
+        let width = cx.read(|cx| {
+            let state = workspace.read(cx);
+            assert!(state.column_resize.is_some());
+            state.pane(pane).column_widths.name
+        });
+        if release {
+            cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+            cx.read(|cx| assert!(workspace.read(cx).column_resize.is_none()));
+        }
+        cx.simulate_mouse_move(end + point(px(48.), px(60.)), None, Modifiers::none());
+        draw_file_manager(cx);
+        cx.read(|cx| {
+            let state = workspace.read(cx);
+            assert!(state.column_resize.is_none());
+            assert_eq!(state.pane(pane).column_widths.name, width);
+            assert_eq!(state.pane(pane).sort_direction, direction);
+        });
+    }
+}
+
+#[gpui::test]
 fn context_action_bar_copy_keeps_the_original_selection_after_focus_changes(
     cx: &mut TestAppContext,
 ) {

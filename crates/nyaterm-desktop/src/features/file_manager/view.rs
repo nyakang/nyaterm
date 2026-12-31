@@ -7,8 +7,8 @@ mod table;
 
 use gpui::{
     AnyElement, App, Context, CursorStyle, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div, prelude::*, px, relative,
-    rgb,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Render, SharedString, Styled as _, Window,
+    div, prelude::*, px, relative, rgb,
 };
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
@@ -262,7 +262,12 @@ impl Render for FileManagerWorkspace {
                 this.handle_key(event, window, cx)
             }))
             .on_modifiers_changed(|_, window, _| window.refresh())
-            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                // A release outside the window may never reach this workspace.
+                if !event.dragging() {
+                    this.finish_resize(window, cx);
+                    return;
+                }
                 if this.dragging_split
                     && let Some(bounds) = this.bounds
                 {
@@ -290,10 +295,12 @@ impl Render for FileManagerWorkspace {
                     cx.notify();
                 }
             }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.finish_resize(window, cx)),
-            )
+            // Divider clicks stop bubbling to prevent header sorting.
+            .capture_any_mouse_up(cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                if event.button == MouseButton::Left {
+                    this.finish_resize(window, cx);
+                }
+            }))
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.finish_resize(window, cx)),
