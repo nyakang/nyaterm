@@ -5240,6 +5240,8 @@
       "nextTerminalGroup": "Следующая группа терминалов",
       "previousTerminalGroup": "Предыдущая группа терминалов",
       "openChat": "Показать или скрыть ИИ-помощника",
+      "openAssets": "Открыть ресурсы",
+      "openMonitoring": "Открыть мониторинг",
       "openSettings": "Открыть настройки",
       "prevTab": "Предыдущая вкладка",
       "quickSwitch": "Открыть палитру команд",

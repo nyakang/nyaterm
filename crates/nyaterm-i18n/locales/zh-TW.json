@@ -5240,6 +5240,8 @@
       "nextTerminalGroup": "下一個終端區域",
       "previousTerminalGroup": "上一個終端區域",
       "openChat": "顯示／隱藏 AI 助理",
+      "openAssets": "開啟資產",
+      "openMonitoring": "開啟監控",
       "openSettings": "開啟設定",
       "prevTab": "上一個標籤",
       "quickSwitch": "開啟命令面板",

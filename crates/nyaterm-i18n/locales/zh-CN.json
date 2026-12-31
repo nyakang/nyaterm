@@ -5240,6 +5240,8 @@
       "nextTerminalGroup": "下一个终端区域",
       "previousTerminalGroup": "上一个终端区域",
       "openChat": "显示／隐藏 AI 助手",
+      "openAssets": "打开资产",
+      "openMonitoring": "打开监控",
       "openSettings": "打开设置",
       "prevTab": "上一个标签",
       "quickSwitch": "打开命令面板",

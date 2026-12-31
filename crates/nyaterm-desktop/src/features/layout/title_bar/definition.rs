@@ -88,6 +88,8 @@ impl TitleMenuCommand {
             Self::TerminalClear => Box::new(shortcuts::TerminalClear),
             Self::TerminalLocalMode => Box::new(shortcuts::TerminalLocalMode),
             Self::ManageSyncGroups => Box::new(shortcuts::ManageSyncGroups),
+            Self::OpenAssets => Box::new(shortcuts::OpenAssets),
+            Self::OpenMonitoring => Box::new(shortcuts::OpenMonitoring),
             Self::OpenSettings => Box::new(shortcuts::OpenSettings),
             Self::ToggleLeftSidebar => Box::new(shortcuts::ToggleLeftSidebar),
             Self::ToggleRightSidebar => Box::new(shortcuts::ToggleRightSidebar),

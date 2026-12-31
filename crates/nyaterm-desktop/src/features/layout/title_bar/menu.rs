@@ -352,9 +352,11 @@ impl NyaTermApp {
                 .command(TitleMenuCommand::OpenFileManager),
             TitleMenuDefinition::action(t!("menu.assets"))
                 .icon(crate::features::assets::ASSETS_TAB_ICON)
+                .shortcut(self.display_shortcut_for("view.openAssets", ""))
                 .command(TitleMenuCommand::OpenAssets),
             TitleMenuDefinition::action(t!("monitoring.title"))
                 .icon("icons/resources.svg")
+                .shortcut(self.display_shortcut_for("view.openMonitoring", ""))
                 .command(TitleMenuCommand::OpenMonitoring),
             TitleMenuDefinition::separator(),
             TitleMenuDefinition::action(t!("settings.importConfig"))
@@ -846,6 +848,71 @@ mod tests {
                 .track_focus(&self.focus);
             self.app
                 .update(cx, |app, cx| app.with_shortcut_action_handlers(root, cx))
+        }
+    }
+
+    #[test]
+    fn custom_shortcuts_open_and_reactivate_assets_and_monitoring_tabs() {
+        use crate::models::WorkspaceTabId;
+
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = menu_app(&mut cx);
+        cx.update_entity(&app, |app, cx| {
+            let saved = app
+                .store_blocking_client()
+                .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
+                    store.save_keybindings(&std::collections::HashMap::from([
+                        ("view.openAssets".into(), "Ctrl+Alt+U".into()),
+                        ("view.openMonitoring".into(), "Ctrl+Alt+J".into()),
+                    ]))
+                })
+                .expect("save page shortcuts");
+            app.apply_gpui_settings(saved, cx);
+            let items = app.title_menu_definitions(TitleMenu::File, cx);
+            for (command, label) in [
+                (TitleMenuCommand::OpenAssets, "Ctrl+Alt+U"),
+                (TitleMenuCommand::OpenMonitoring, "Ctrl+Alt+J"),
+            ] {
+                let item = items
+                    .iter()
+                    .find(|item| item.kind == TitleMenuKind::Action(Some(command.clone())))
+                    .unwrap();
+                assert_eq!(item.shortcut.as_deref(), Some(label));
+                assert_eq!(
+                    cx.key_bindings()
+                        .borrow()
+                        .bindings_for_action(command.native_action().as_ref())
+                        .count(),
+                    1
+                );
+            }
+        });
+        let window = cx.add_window(|window, cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            ShortcutCommandWindow {
+                app: app.clone(),
+                focus,
+            }
+        });
+        for _ in 0..2 {
+            for (keys, tab) in [
+                ("ctrl-alt-u", WorkspaceTabId::assets_key()),
+                ("ctrl-alt-j", WorkspaceTabId::monitoring_key()),
+            ] {
+                cx.simulate_keystrokes(window.into(), keys);
+                cx.read_entity(&app, |app, _| {
+                    assert_eq!(app.active_workspace_tab().as_ref(), Some(&tab));
+                    assert_eq!(
+                        app.workspace_tab_ids()
+                            .iter()
+                            .filter(|id| **id == tab)
+                            .count(),
+                        1
+                    );
+                });
+            }
         }
     }
 

@@ -5240,6 +5240,8 @@
       "nextTerminalGroup": "Groupe de terminaux suivant",
       "previousTerminalGroup": "Groupe de terminaux précédent",
       "openChat": "Afficher/masquer l’assistant IA",
+      "openAssets": "Ouvrir les ressources",
+      "openMonitoring": "Ouvrir la surveillance",
       "openSettings": "Ouvrir les paramètres",
       "prevTab": "Onglet précédent",
       "quickSwitch": "Ouvrir la palette de commandes",
