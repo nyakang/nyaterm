@@ -45,68 +45,11 @@ pub(in crate::features::session) struct SessionDialogState {
     pub(super) serial_connect_prompt: Option<SerialConnectPromptState>,
 }
 
-/// Runtime questions for one serial start or reconnect.
-///
-/// The saved values are only defaults here: the pending start resumes with
-/// `SerialConnectSelection` built from this state, and the saved connection is
-/// never rewritten.
+/// A continuation holds the start request while its panel owns the editable answer.
 pub(in crate::features) struct SerialConnectPromptState {
-    pub(in crate::features) connection_name: String,
-    pub(in crate::features) default_baud_rate: u32,
+    pub(in crate::features::session) panel:
+        gpui::Entity<super::super::serial_connect_prompt::SerialPromptPanel>,
     pub(in crate::features) continuation: SerialConnectContinuation,
-    pub(in crate::features) port_name: String,
-    pub(in crate::features) baud_rate: String,
-    /// The device is being typed rather than picked from the list, which is
-    /// also what decides whether the free-text field is on screen.
-    pub(in crate::features) custom_port: bool,
-    /// Discovery may seed an empty field only until the user edits or selects it.
-    pub(in crate::features) device_edited: bool,
-    pub(in crate::features) ask_port: bool,
-    pub(in crate::features) ask_baud_rate: bool,
-    pub(in crate::features) error: Option<&'static str>,
-}
-
-impl SerialConnectPromptState {
-    pub(in crate::features) fn set_port_text(&mut self, text: String) {
-        self.device_edited = true;
-        self.port_name = text;
-        self.error = None;
-    }
-
-    pub(in crate::features) fn select_port(&mut self, port: Option<String>) {
-        self.device_edited = true;
-        self.custom_port = port.is_none();
-        if let Some(port) = port {
-            self.port_name = port;
-        }
-        self.error = None;
-    }
-
-    pub(in crate::features) fn set_baud_text(&mut self, text: String) {
-        self.baud_rate = text.chars().filter(|ch| ch.is_ascii_digit()).collect();
-        self.error = None;
-    }
-
-    pub(in crate::features) fn seed_device(
-        &mut self,
-        ports: &[nyaterm_transport::SerialPortInfo],
-        in_use: &std::collections::HashSet<String>,
-    ) -> bool {
-        if !self.ask_port || self.device_edited {
-            return false;
-        }
-        let old_port = self.port_name.clone();
-        let old_custom = self.custom_port;
-        if self.port_name.trim().is_empty() {
-            self.port_name = ports
-                .iter()
-                .find(|port| !in_use.contains(&port.port_name))
-                .map(|port| port.port_name.clone())
-                .unwrap_or_default();
-        }
-        self.custom_port = !ports.iter().any(|port| port.port_name == self.port_name);
-        self.port_name != old_port || self.custom_port != old_custom
-    }
 }
 
 /// What the connect prompt was standing in for.
@@ -522,12 +465,6 @@ impl SessionDialogState {
         self.serial_connect_prompt.as_ref()
     }
 
-    pub(in crate::features) fn serial_connect_prompt_mut(
-        &mut self,
-    ) -> Option<&mut SerialConnectPromptState> {
-        self.serial_connect_prompt.as_mut()
-    }
-
     /// Remove the pending prompt together with everything it captured.
     pub(in crate::features) fn take_serial_connect_prompt(
         &mut self,
@@ -546,10 +483,6 @@ impl SessionDialogState {
 }
 
 impl SessionFeatureState {
-    pub(in crate::features) fn serial_connect_prompt(&self) -> Option<&SerialConnectPromptState> {
-        self.dialogs.serial_connect_prompt()
-    }
-
     pub(in crate::features) fn dialog_tab_actions_session_id(&self) -> Option<&str> {
         self.dialogs.tab_actions_session_id()
     }

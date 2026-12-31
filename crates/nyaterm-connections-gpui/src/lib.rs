@@ -11,4 +11,5 @@ pub mod models;
 pub mod network;
 pub mod panel;
 pub mod rows;
+pub mod serial_prompt;
 pub mod session_export;

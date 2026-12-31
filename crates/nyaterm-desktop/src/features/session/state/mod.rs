@@ -35,8 +35,8 @@ pub(in crate::features) use dialogs::{
 pub(in crate::features) use prompts::PromptResolution;
 pub(in crate::features) use start::{
     PendingReconnectCompletion, PendingSessionStart, SavedConnectionStartOptions,
-    SerialConnectSelection, SessionStartEndReason, SessionStartEventRequest,
-    SessionStartTabPlacement, StartTabActionSnapshot,
+    SessionStartEndReason, SessionStartEventRequest, SessionStartTabPlacement,
+    StartTabActionSnapshot,
 };
 
 pub(in crate::features) struct SessionFeatureState {

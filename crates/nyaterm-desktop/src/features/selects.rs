@@ -625,9 +625,6 @@ impl NyaTermApp {
                 self.forget_text_inputs("temporary-ssh.link");
                 self.apply_temporary_ssh_link(value.to_string(), cx);
             }
-            "serial-prompt.port" => {
-                self.select_serial_prompt_port(value.to_string(), cx);
-            }
             "cloud-provider-select" => self.update_cloud_sync_provider(value, cx),
             "cloud-conflict-branch" => {
                 self.cloud_sync.select_conflict_branch(value);

@@ -292,7 +292,7 @@ def sync_classification_errors() -> list[str]:
 # IDs can legitimately share these prefixes.
 LOCAL_CONTROL = (
     r'(?:networktools\.|network\.(?:group|tunnel|proxy)-editor\.|network-(?:tunnel|proxy)-editor-|asset-batch\.|import-wizard\.|quick-command\.(?:(?:editor|variable)\.|category-(?:create|rename))|'
-    r'macro\.variable\.|trigger\.|script\.|quick-command-editor-|quick-command\.search|command-history\.search|sync\.groups\.search|sync\.group-name\.)'
+    r'macro\.variable\.|trigger\.|script\.|serial-prompt\.|quick-command-editor-|quick-command\.search|command-history\.search|sync\.groups\.search|sync\.group-name\.)'
 )
 GLOBAL_ROUTE = re.compile(
     r'(?:\.\s*(?:strip_prefix|starts_with)\s*\(\s*|==\s*|!=\s*)"'
@@ -309,6 +309,7 @@ PANEL_FILES = (
     "assets/batch_edit/", "panels/import_wizard/",
     "panels/quick_command_editor_overlay.rs", "panels/quick_command_editor_overlay/",
     "commands/terminal_macros/variables.rs", "commands/terminal_macros/view/editor.rs", "commands/terminal_triggers/panel.rs", "commands/terminal_scripts/editor/panel.rs", "commands/terminal_scripts/bindings/panel.rs",
+    "session/serial_connect_prompt/panel.rs",
     "commands/quick_command_runtime/window.rs", "commands/variable_panel.rs", "commands/category_panel.rs", "commands/history_panel.rs",
     "sync_input/panel.rs", "sync_input/view.rs", "sync_input/window.rs",
 )
