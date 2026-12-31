@@ -1,5 +1,7 @@
 use super::group_panel::NetworkGroupPanel;
+use super::profile_panel::NetworkProfilePanel;
 use gpui::WeakEntity;
+use nyaterm_tunnels_gpui::{NetworkTab, editor::NetworkPageState};
 use std::sync::Arc;
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -23,6 +25,8 @@ pub(in crate::features) struct TunnelFeatureState {
     rx: Option<UnboundedReceiver<TunnelEvent>>,
     pending: Vec<String>,
     batches: TunnelBatchCoordinator,
+    pub(in crate::features) page: NetworkPageState,
+    pub(super) profile_panel: Option<WeakEntity<NetworkProfilePanel>>,
     pub(super) group_panel: Option<WeakEntity<NetworkGroupPanel>>,
 }
 
@@ -91,19 +95,50 @@ impl TunnelFeatureState {
             rx: Some(rx),
             pending: Vec::new(),
             batches: TunnelBatchCoordinator::default(),
+            page: NetworkPageState::default(),
+            profile_panel: None,
             group_panel: None,
         }
     }
 
-    pub(in crate::features) fn sync_group_appearance(
+    pub(in crate::features) fn sync_editor_appearance(
         &self,
         palette: crate::theme::ThemePalette,
         metrics: nyaterm_ui::sizing::UiMetrics,
         cx: &mut gpui::App,
     ) {
+        if let Some(panel) = &self.profile_panel {
+            let _ = panel.update(cx, |panel, cx| panel.sync_appearance(palette, metrics, cx));
+        }
         if let Some(panel) = &self.group_panel {
             let _ = panel.update(cx, |panel, cx| panel.sync_appearance(palette, metrics, cx));
         }
+    }
+
+    pub(in crate::features) fn hide_profile_secrets(&self, cx: &mut gpui::App) {
+        if let Some(panel) = &self.profile_panel {
+            let _ = panel.update(cx, |panel, cx| panel.controls.hide_secrets(cx));
+        }
+    }
+
+    pub(super) fn invalidate_profiles(&self, tab: NetworkTab, ids: &[String], cx: &mut gpui::App) {
+        if let Some(panel) = &self.profile_panel {
+            let _ = panel.update(cx, |panel, cx| panel.invalidate(tab, ids, cx));
+        }
+    }
+
+    pub(super) fn remove_group_references(
+        &mut self,
+        tab: NetworkTab,
+        id: &str,
+        ids: &[String],
+        cx: &mut gpui::App,
+    ) {
+        self.page.remove_group(tab, id);
+        if let Some(panel) = &self.group_panel {
+            let _ = panel.update(cx, |panel, cx| panel.invalidate(tab, id, cx));
+        }
+        self.invalidate_profiles(tab, ids, cx);
     }
 
     pub(in crate::features) fn job_sender(&self) -> UnboundedSender<TunnelEvent> {

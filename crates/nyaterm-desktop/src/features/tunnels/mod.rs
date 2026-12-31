@@ -1,6 +1,5 @@
 mod group_panel;
-#[cfg(test)]
-pub(in crate::features) use group_panel::invalidate_group;
+mod profile_panel;
 mod state;
 mod tunnel_runtime;
 

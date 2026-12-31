@@ -10,11 +10,6 @@ where
         .unwrap_or_else(|| "Ungrouped".to_string())
 }
 
-pub(super) fn parse_port(value: &str) -> Option<u16> {
-    let port = value.trim().parse::<u16>().ok()?;
-    (port > 0).then_some(port)
-}
-
 pub(super) trait NetworkGroupLike {
     fn network_group_id(&self) -> &str;
     fn network_group_name(&self) -> &str;

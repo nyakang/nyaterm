@@ -3,12 +3,19 @@ use std::{
     rc::Rc,
 };
 
-use gpui::{AppContext as _, Context, IntoElement as _, Render, TestAppContext, Window, div};
+use gpui::{AppContext as _, Context, Render, TestAppContext, Window, div};
 use nyaterm_ui::{NyaDialogWindowExt as _, NyaInput, NyaInputState, nya_root};
 
-use super::FormSaveCompletion;
 use crate::features::test_support::app_with_visible_local_session;
 use crate::test_support::{TestAppCleanup, TestConfigDir};
+use nyaterm_ui::dialog::async_form::{AsyncForm, FormSaveCompletion};
+
+struct InputBody(gpui::Entity<NyaInputState>);
+impl Render for InputBody {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+        NyaInput::new(&self.0)
+    }
+}
 
 struct Host;
 impl Render for Host {
@@ -31,30 +38,29 @@ fn async_form_waits_for_save_rejects_duplicates_and_closes_on_success() {
     let calls = Rc::new(Cell::new(0));
     let valid = Rc::new(Cell::new(false));
     cx.update(|window, cx| {
-        app.update(cx, |app, cx| {
-            let completion = completion.clone();
-            let calls = calls.clone();
-            let valid = valid.clone();
-            app.open_async_form_dialog(
-                (
-                    "Save".into(),
-                    320.,
-                    "Save".into(),
-                    move |_, _, _| NyaInput::new(&input).into_any_element(),
-                    move |_, done, _| {
-                        calls.set(calls.get() + 1);
-                        if !valid.get() {
-                            return false;
-                        }
-                        *completion.borrow_mut() = Some(done);
-                        true
-                    },
-                    |_, _| {},
-                ),
-                window,
-                cx,
-            );
-        });
+        let completion = completion.clone();
+        let calls = calls.clone();
+        let valid = valid.clone();
+        AsyncForm {
+            title: "Save".into(),
+            width: 320.,
+            action: "Save".into(),
+            cancel: "Cancel".into(),
+            content: cx.new(|_| InputBody(input)).into(),
+        }
+        .open(
+            window,
+            cx,
+            move |done, _| {
+                calls.set(calls.get() + 1);
+                if !valid.get() {
+                    return false;
+                }
+                *completion.borrow_mut() = Some(done);
+                true
+            },
+            |_| {},
+        );
     });
     cx.run_until_parked_with_frame();
     let _observation = cx.update(|_, cx| {

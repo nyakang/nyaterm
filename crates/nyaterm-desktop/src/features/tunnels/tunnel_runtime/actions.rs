@@ -185,8 +185,11 @@ impl NyaTermApp {
                     Ok(()) => {
                         this.tunnel_state.commit_tunnels(next_tunnels);
                         this.tunnel_state.finish_job(&tunnel_id);
-                        this.connection_state
-                            .remove_network_item_references(NetworkTab::Tunnels, &tunnel_id);
+                        this.tunnel_state.invalidate_profiles(
+                            NetworkTab::Tunnels,
+                            std::slice::from_ref(&tunnel_id),
+                            cx,
+                        );
                         this.shell.set_status(if deleted {
                             format!("tunnel '{label}' deleted")
                         } else {
@@ -225,8 +228,11 @@ impl NyaTermApp {
                 match event.outcome {
                     Ok(()) => {
                         this.tunnel_state.commit_proxies(next_proxies);
-                        this.connection_state
-                            .remove_network_item_references(NetworkTab::Proxies, &proxy_id);
+                        this.tunnel_state.invalidate_profiles(
+                            NetworkTab::Proxies,
+                            std::slice::from_ref(&proxy_id),
+                            cx,
+                        );
                         this.shell.set_status(if deleted {
                             format!("proxy '{label}' deleted")
                         } else {

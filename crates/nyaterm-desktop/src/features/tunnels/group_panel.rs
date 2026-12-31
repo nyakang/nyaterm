@@ -1,6 +1,9 @@
 //! One draft and one input subscription per mounted group dialog.
 use gpui::{Context, Entity, IntoElement as _, Render, Window};
 use nyaterm_tunnels_gpui::common::render_network_group_editor;
+use nyaterm_tunnels_gpui::editor::{
+    invalidate_group, set_network_group_editor_error, set_network_group_editor_name,
+};
 use nyaterm_ui::{NyaInputShell, NyaInputState, sizing::UiMetrics};
 
 use crate::features::{local_form::LocalForm, text_inputs::TextInputSetup};
@@ -127,82 +130,5 @@ impl Render for NetworkGroupPanel {
                 .into_any_element(),
             draft.error.clone(),
         )
-    }
-}
-
-pub(in crate::features) fn invalidate_group(
-    draft: &mut Option<NetworkGroupEditorState>,
-    tab: NetworkTab,
-    id: &str,
-) -> bool {
-    draft
-        .take_if(|draft| draft.tab == tab && draft.id.as_deref() == Some(id))
-        .is_some()
-}
-/// Write the group draft's name.
-pub(super) fn set_network_group_editor_name(
-    group_editor: &mut Option<NetworkGroupEditorState>,
-    text: String,
-) -> bool {
-    let Some(editor) = group_editor.as_mut() else {
-        return false;
-    };
-    editor.name = text;
-    editor.error = None;
-    true
-}
-
-pub(super) fn set_network_group_editor_error(
-    group_editor: &mut Option<NetworkGroupEditorState>,
-    error: String,
-) -> bool {
-    let Some(editor) = group_editor.as_mut() else {
-        return false;
-    };
-    editor.error = Some(error);
-    true
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{set_network_group_editor_error, set_network_group_editor_name};
-    use crate::models::{NetworkGroupEditorState, NetworkTab};
-    #[test]
-    fn network_group_editor_name_updates_name_and_clears_error() {
-        let mut group_editor = Some(NetworkGroupEditorState {
-            tab: NetworkTab::Tunnels,
-            id: Some("group-a".to_string()),
-            name: "prod".to_string(),
-            error: Some("stale validation".to_string()),
-        });
-
-        assert!(set_network_group_editor_name(
-            &mut group_editor,
-            "staging".to_string()
-        ));
-
-        let editor = group_editor.expect("network group editor remains open");
-        assert_eq!(editor.name, "staging");
-        assert_eq!(editor.error, None);
-    }
-
-    #[test]
-    fn set_network_group_editor_error_updates_active_draft() {
-        let mut group_editor = Some(NetworkGroupEditorState {
-            tab: NetworkTab::Proxies,
-            id: None,
-            name: String::new(),
-            error: None,
-        });
-
-        assert!(set_network_group_editor_error(
-            &mut group_editor,
-            "Group name is required".to_string()
-        ));
-
-        assert_eq!(
-            group_editor.and_then(|editor| editor.error),
-            Some("Group name is required".to_string())
-        );
     }
 }

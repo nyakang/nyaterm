@@ -1,3 +1,6 @@
+use crate::{editor::controls::Controls, models::NetworkTunnelEditorField as Field};
+use gpui::Entity;
+use nyaterm_ui::{NyaInputState, NyaNumberInputState, NyaSelectState, sizing::UiMetrics};
 use std::borrow::Cow;
 use std::collections::HashSet;
 
@@ -250,14 +253,15 @@ pub fn render_tunnel_section_frame(props: TunnelSectionFrameProps) -> AnyElement
 }
 
 pub struct TunnelEditorInputs {
-    pub name_input: AnyElement,
-    pub type_selector: AnyElement,
-    pub group_selector: AnyElement,
-    pub connection_selector: AnyElement,
-    pub bind_address_input: AnyElement,
-    pub listen_port_input: AnyElement,
-    pub target_port_input: Option<AnyElement>,
-    pub target_host_input: Option<AnyElement>,
+    pub metrics: UiMetrics,
+    pub name_input: Entity<NyaInputState>,
+    pub type_selector: Entity<NyaSelectState>,
+    pub group_selector: Entity<NyaSelectState>,
+    pub connection_selector: Entity<NyaSelectState>,
+    pub bind_address_input: Entity<NyaInputState>,
+    pub listen_port_input: Entity<NyaNumberInputState>,
+    pub target_port_input: Entity<NyaNumberInputState>,
+    pub target_host_input: Entity<NyaInputState>,
 }
 
 pub struct TunnelEditorProps<'a> {
@@ -275,6 +279,7 @@ pub fn render_tunnel_editor(props: TunnelEditorProps<'_>) -> AnyElement {
     let preview = tunnel_editor_preview(editor);
     let on_toggle_auto = props.on_toggle_auto_open;
 
+    let controls = Controls(palette, inputs.metrics);
     div()
         .flex()
         .flex_col()
@@ -284,20 +289,56 @@ pub fn render_tunnel_editor(props: TunnelEditorProps<'_>) -> AnyElement {
                 .flex()
                 .flex_wrap()
                 .gap_3()
-                .child(div().min_w(px(220.)).flex_1().child(inputs.name_input))
-                .child(div().w(px(132.)).flex_none().child(inputs.type_selector))
-                .child(div().w(px(132.)).flex_none().child(inputs.group_selector)),
+                .child(div().min_w(px(220.)).flex_1().child(controls.input(
+                    Field::Name.id(),
+                    t!("network.tunnelName"),
+                    &inputs.name_input,
+                )))
+                .child(div().w(px(132.)).flex_none().child(controls.select(
+                    "network-tunnel-editor-type",
+                    t!("network.tunnelType"),
+                    &inputs.type_selector,
+                )))
+                .child(div().w(px(132.)).flex_none().child(controls.select(
+                    "network-tunnel-editor-group",
+                    t!("network.group"),
+                    &inputs.group_selector,
+                ))),
         )
-        .child(inputs.connection_selector)
-        .child(inputs.bind_address_input)
+        .child(controls.select(
+            "network-tunnel-editor-connection",
+            t!("network.selectedConnection"),
+            &inputs.connection_selector,
+        ))
+        .child(controls.input(
+            Field::BindAddress.id(),
+            t!("network.bindAddress"),
+            &inputs.bind_address_input,
+        ))
         .child(
             div()
                 .grid()
                 .grid_cols(2)
                 .gap_2()
-                .child(inputs.listen_port_input)
+                .child(controls.port(
+                    Field::ListenPort.id(),
+                    match editor.tunnel_type.as_str() {
+                        "remote" => t!("network.listenPortRemote"),
+                        "dynamic" => t!("network.listenPortDynamic"),
+                        _ => t!("network.listenPortLocal"),
+                    },
+                    &inputs.listen_port_input,
+                ))
                 .when(!editor.is_dynamic(), |this| {
-                    this.children(inputs.target_port_input)
+                    this.child(controls.port(
+                        Field::TargetPort.id(),
+                        if editor.tunnel_type == "remote" {
+                            t!("network.targetPortRemote")
+                        } else {
+                            t!("network.targetPortLocal")
+                        },
+                        &inputs.target_port_input,
+                    ))
                 }),
         )
         .when(editor.is_copy, |this| {
@@ -309,7 +350,15 @@ pub fn render_tunnel_editor(props: TunnelEditorProps<'_>) -> AnyElement {
             )
         })
         .when(!editor.is_dynamic(), |this| {
-            this.children(inputs.target_host_input)
+            this.child(controls.input(
+                Field::TargetHost.id(),
+                if editor.tunnel_type == "remote" {
+                    t!("network.targetHostRemote")
+                } else {
+                    t!("network.targetHostLocal")
+                },
+                &inputs.target_host_input,
+            ))
         })
         .child(tunnel_editor_option(
             palette,

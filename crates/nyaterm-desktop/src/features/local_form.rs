@@ -2,9 +2,10 @@
 mod window;
 use super::{NyaTermApp, selects::SelectRegistry, text_inputs::TextInputSetup};
 use crate::theme::ThemePalette;
-use gpui::{App, Context, Entity, Font, SharedString, Subscription};
+use gpui::{App, AppContext as _, Context, Entity, Font, SharedString, Subscription};
 use nyaterm_ui::{
-    NyaInputEvent, NyaInputState, NyaSelectOption, NyaSelectState, sizing::UiMetrics,
+    NyaInputEvent, NyaInputState, NyaNumberInputEvent, NyaNumberInputOptions, NyaNumberInputState,
+    NyaSelectOption, NyaSelectState, sizing::UiMetrics,
 };
 use std::collections::HashMap;
 pub(super) use window::{FormPanel, FormWindow};
@@ -35,6 +36,7 @@ impl FormAppearance {
 #[derive(Default)]
 pub(super) struct LocalForm {
     inputs: HashMap<SharedString, (Entity<NyaInputState>, Subscription)>,
+    numbers: HashMap<SharedString, (Entity<NyaNumberInputState>, Subscription)>,
     pub(super) selects: SelectRegistry,
 }
 
@@ -77,6 +79,30 @@ impl LocalForm {
         self.inputs.get(id).map(|(field, _)| field.clone())
     }
 
+    pub(super) fn number<T: 'static>(
+        &mut self,
+        id: SharedString,
+        seed: &str,
+        options: NyaNumberInputOptions,
+        changed: impl Fn(&mut T, &str, &mut Context<T>) + 'static,
+        cx: &mut Context<T>,
+    ) -> Entity<NyaNumberInputState> {
+        let (field, _) = self.numbers.entry(id).or_insert_with(|| {
+            let field = cx.new(|cx| NyaNumberInputState::new(cx, seed.to_owned(), options));
+            let subscription = cx.subscribe(&field, move |owner, _, event, cx| {
+                if let NyaNumberInputEvent::Changed(text) | NyaNumberInputEvent::Submitted(text) =
+                    event
+                {
+                    changed(owner, text, cx);
+                }
+            });
+            (field, subscription)
+        });
+        field.clone()
+    }
+    pub(super) fn number_field(&self, id: &str) -> Option<Entity<NyaNumberInputState>> {
+        self.numbers.get(id).map(|(field, _)| field.clone())
+    }
     pub(super) fn select<T: 'static>(
         &mut self,
         id: SharedString,
@@ -117,6 +143,7 @@ impl LocalForm {
         for (_, (field, _)) in self.inputs.drain() {
             field.update(cx, |state, cx| state.discard_content(cx));
         }
+        self.numbers.clear();
         self.selects = SelectRegistry::default();
     }
 }
