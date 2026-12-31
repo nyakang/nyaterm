@@ -44,7 +44,10 @@ def workspace_graph(packages: list[dict]) -> dict:
 # Use rustfmt item indentation so braces inside literals don't end an impl.
 TEST_ITEM = re.compile(
     r"^(?P<indent> *)#\[cfg\(test\)\]\n"
-    r"(?:(?P=indent)#[^\n]*\n)*(?P=indent)[^\n]*?(?:[,;}] *$|\n.*?^(?P=indent)\}$)\n?",
+    r"(?:(?P=indent)#[^\n]*\n)*(?P=indent)"
+    # Multi-line imports close with `};`. Stop at the import's own semicolon
+    # before the general block rule can consume a subsequent production item.
+    r"(?:(?:pub(?:\([^)]*\))? )?use\s+[^;]+;|[^\n]*?(?:[,;}] *$|\n.*?^(?P=indent)\}$))\n?",
     re.MULTILINE | re.DOTALL,
 )
 APP_IMPL = re.compile(r"^impl NyaTermApp \{(.*?)^\}", re.MULTILINE | re.DOTALL)
