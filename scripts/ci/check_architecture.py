@@ -312,6 +312,7 @@ APP_OBSERVER = re.compile(
 PANEL_FILES = (
     "tunnels/group_panel.rs", "tunnels/profile_panel.rs", "local_form.rs", "local_form/", "networktools/common/form.rs",
     "networktools/config.rs", "networktools/window.rs",
+    "networktools/ping/view.rs", "networktools/host_scan/view.rs", "networktools/port_scan/view.rs",
     "assets/batch_edit/", "panels/import_wizard/",
     "panels/quick_command_editor_overlay.rs", "panels/quick_command_editor_overlay/",
     "commands/terminal_macros/variables.rs", "commands/terminal_macros/view/editor.rs", "commands/terminal_triggers/panel.rs", "commands/terminal_scripts/editor/panel.rs", "commands/terminal_scripts/bindings/panel.rs",

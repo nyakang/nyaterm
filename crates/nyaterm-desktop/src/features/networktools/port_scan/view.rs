@@ -27,6 +27,7 @@ use nyaterm_ui::{
 
 use crate::features::NyaTermApp;
 use crate::features::networktools::common::worst_case_ms;
+use crate::features::networktools::host_scan::open_target::EndpointLabels;
 use crate::features::networktools::port_scan::groups::{
     add_ports, configured_port_count, group_from_value, group_options, groups_fingerprint,
     port_label, remove_port, restore_defaults,
@@ -34,6 +35,7 @@ use crate::features::networktools::port_scan::groups::{
 use crate::features::networktools::port_scan::table::{
     PortScanRowActions, header_row, port_scan_row,
 };
+use crate::features::networktools::state::DiagnosticChange;
 use crate::features::view_widgets::{
     ChildWindowChrome, ChildWindowCloseHandler, child_window_header, child_window_options,
     child_window_root, focus_child_window_shell_if_idle,
@@ -103,9 +105,8 @@ pub struct PortScanWindow {
     /// Locale the input placeholders were built for.
     locale: String,
     rows_scroll: UniformListScrollHandle,
-    /// The scan runs on the app entity, so this window has to repaint on its
-    /// notifications; without it the table would stay frozen at its first frame.
-    _app_subscription: Subscription,
+    labels: EndpointLabels,
+    _updates: Subscription,
     _group_subscription: Subscription,
     /// Enter inside the add-port field commits what was typed.
     _editor_subscription: Subscription,
@@ -192,9 +193,13 @@ impl PortScanWindow {
                 this.confirm_all = false;
                 cx.notify();
             });
-        let app_subscription = cx.observe(&app, |this, app, cx| {
-            this.sync_locale(cx);
-            this.apply_host_request(&app, cx);
+        let events = app.update(cx, |app, cx| app.networktools.port_scan.updates.attach(cx));
+        let updates = cx.subscribe(&events, |this, _, change: &DiagnosticChange, cx| {
+            match change {
+                DiagnosticChange::Appearance => this.sync_locale(cx),
+                DiagnosticChange::Controls => this.apply_host_request(cx),
+                DiagnosticChange::Connections => {}
+            }
             cx.notify();
         });
         // A single-line field reports Enter through `Submitted`; the port editor
@@ -224,7 +229,8 @@ impl PortScanWindow {
             applied_host_request,
             locale,
             rows_scroll: UniformListScrollHandle::new(),
-            _app_subscription: app_subscription,
+            labels: EndpointLabels::default(),
+            _updates: updates,
             _group_subscription: group_subscription,
             _editor_subscription: editor_subscription,
         }
@@ -262,17 +268,18 @@ impl PortScanWindow {
     }
 
     /// Put a host chosen in another tool (the ping sweep) into the host field.
-    /// The generation keeps later app notifications from overwriting what the
+    /// The generation keeps later control notifications from overwriting what the
     /// user typed afterwards.
-    fn apply_host_request(&mut self, app: &Entity<NyaTermApp>, cx: &mut Context<Self>) {
-        let request = app.read(cx).networktools.port_scan.host_request.clone();
+    fn apply_host_request(&mut self, cx: &mut Context<Self>) {
+        let request = &self.app.read(cx).networktools.port_scan.host_request;
         let Some((id, host)) = request else {
             return;
         };
-        if id == self.applied_host_request {
+        if *id == self.applied_host_request {
             return;
         }
-        self.applied_host_request = id;
+        self.applied_host_request = *id;
+        let host = host.clone();
         self.host_input
             .update(cx, |state, cx| state.set_content(&host, cx));
     }
@@ -651,7 +658,7 @@ impl Render for PortScanWindow {
                 let current = ae_show_closed.read(cx).networktools.port_scan.show_closed();
                 ae_show_closed.update(cx, |app, cx| {
                     app.networktools.port_scan.set_show_closed(!current);
-                    cx.notify();
+                    app.networktools.port_scan.updates.controls(cx);
                 });
             });
 
@@ -832,11 +839,7 @@ impl Render for PortScanWindow {
                     },
                 )
             },
-            existing: Rc::new(
-                crate::features::networktools::host_scan::open_target::existing_endpoints(
-                    self.app.read(cx).connection_state.connections(),
-                ),
-            ),
+            existing: self.labels.read(&self.app.read(cx).connection_state),
         };
 
         let table = if rows.is_empty() {
@@ -1268,4 +1271,64 @@ pub fn open_port_scan_window_now(app: Entity<NyaTermApp>, cx: &mut App) {
             app.networktools.port_scan.cancel_open();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PortScanWindow;
+    use crate::features::test_support::app_with_visible_local_session;
+    use gpui::{AppContext as _, TestAppContext};
+    use nyaterm_core::test_support::TestTempDir;
+    use nyaterm_ui::child_window::shell::ChildWindowChrome;
+
+    #[gpui::test]
+    fn controls_keep_user_text_and_only_new_requests_replace_it(cx: &mut TestAppContext) {
+        let dir = TestTempDir::new("nyaterm-diagnostic-draft");
+        let app = app_with_visible_local_session(cx, dir.path(), "local");
+        app.update(cx, |app, cx| app.sync_component_theme(cx));
+        let view = cx.new(|cx| PortScanWindow::new(app.clone(), ChildWindowChrome::Window, cx));
+        let input = cx.read(|cx| view.read(cx).host_input.clone());
+        let request = |cx: &mut TestAppContext, value: &str| {
+            app.update(cx, |app, cx| {
+                app.networktools.port_scan.request_host(value);
+                app.networktools.port_scan.updates.controls(cx);
+            });
+            cx.run_until_parked();
+        };
+        request(cx, "first.example");
+        assert_eq!(
+            cx.read(|cx| input.read(cx).value(cx).to_string()),
+            "first.example"
+        );
+        input.update(cx, |input, cx| input.set_content("editing", cx));
+        app.update(cx, |app, cx| {
+            app.networktools.port_scan.updates.controls(cx);
+            app.sync_networktool_appearance(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            cx.read(|cx| input.read(cx).value(cx).to_string()),
+            "editing"
+        );
+        request(cx, "second.example");
+        assert_eq!(
+            cx.read(|cx| input.read(cx).value(cx).to_string()),
+            "second.example"
+        );
+        let labels = view.update(cx, |view, cx| {
+            view.labels.read(&app.read(cx).connection_state)
+        });
+        let again = view.update(cx, |view, cx| {
+            view.labels.read(&app.read(cx).connection_state)
+        });
+        assert!(std::rc::Rc::ptr_eq(&labels, &again));
+        app.update(cx, |app, cx| {
+            app.connection_state.replace_loaded(vec![], vec![]);
+            app.networktools.sync_connection_labels(cx);
+        });
+        let replaced = view.update(cx, |view, cx| {
+            view.labels.read(&app.read(cx).connection_state)
+        });
+        assert!(!std::rc::Rc::ptr_eq(&labels, &replaced));
+    }
 }

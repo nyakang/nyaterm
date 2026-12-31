@@ -55,6 +55,7 @@ class LocalPanelTests(unittest.TestCase):
     def test_panel_observation_is_scoped_to_migrated_surfaces(self):
         for path in (
             "tunnels/group_panel.rs", "tunnels/profile_panel.rs", "networktools/config.rs", "panels/import_wizard/window.rs",
+            "networktools/ping/view.rs", "networktools/host_scan/view.rs", "networktools/port_scan/view.rs",
             "assets/batch_edit/panel.rs", "panels/quick_command_editor_overlay.rs",
             "commands/terminal_macros/variables.rs", "commands/terminal_macros/view/editor.rs", "commands/terminal_triggers/panel.rs", "commands/terminal_scripts/editor/panel.rs", "commands/terminal_scripts/bindings/panel.rs",
             "session/serial_connect_prompt/panel.rs", "session/temporary_ssh_link/panel.rs",
@@ -189,7 +190,8 @@ class LocalPanelTests(unittest.TestCase):
             ("selects.rs", 't!("networktools.common.title"); // id == "sync.groups.search"'),
             ("panels/import_wizard/tests.rs", "cx.observe(&app, f)"),
             ("networktools/config.rs", "#[cfg(test)]\nmod tests {\n cx.observe(&app, f);\n}"),
-            ("networktools/port_scan/view.rs", "cx.observe(&app, f)"),
+            ("networktools/port_scan/view.rs", "cx.observe(&app.settings_panel, f)"),
+            ("networktools/port_scan/run.rs", "cx.observe(&app, f)"),
             ("sync_input/window.rs", "impl NyaTermApp { fn open(&self) {} }"),
             ("local_form/window.rs", "cx.observe(&app.settings_panel, changed)"),
             ("sync_input/view.rs", 'form.input("sync.groups.search", seed, setup, changed, cx)'),
