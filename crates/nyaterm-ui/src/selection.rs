@@ -6,10 +6,12 @@ use std::sync::Arc;
 
 use crate::sizing::{UiMetrics, form_control_size};
 use crate::theme_bridge::input_surface_color;
+use crate::tooltip::NyaTooltip;
 use gpui::{
-    AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    AnyElement, App, AppContext, Context, ElementId, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, RenderOnce,
-    SharedString, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_kit::component::{
     Disableable, IndexPath, Sizable,
@@ -432,6 +434,40 @@ impl RenderOnce for NyaRadioGroup {
     }
 }
 
+// MARK: Option tooltips
+
+/// Roughly how many `UI_BODY` characters a dropdown can show before clipping.
+/// The menu follows the labelled column, and the narrowest form columns are
+/// about 180px wide, which fits around 24 half-width characters once padding is
+/// taken out. Wide rows keep their tooltip as a harmless repeat of visible text,
+/// so the threshold is tuned for the narrow case that actually clips.
+const OPTION_TOOLTIP_WIDTH: usize = 24;
+
+/// Display width of one character in half-width units: CJK and other wide
+/// scripts take two cells, everything else one.
+fn char_width_units(character: char) -> usize {
+    if character.is_ascii() { 1 } else { 2 }
+}
+
+/// [`OPTION_TOOLTIP_WIDTH`] of a single run of text.
+fn text_width_units(text: &str) -> usize {
+    text.chars().map(char_width_units).sum()
+}
+
+/// Hover text for an option, derived from what the row shows left to right:
+/// the label, then the subtitle the row appends after a separator. `None` when
+/// the whole thing still fits, so short options stay tooltip-free.
+fn auto_option_tooltip(label: &str, subtitle: Option<&str>) -> Option<SharedString> {
+    let mut full = label.to_string();
+    let mut width = text_width_units(label);
+    if let Some(subtitle) = subtitle.filter(|subtitle| !subtitle.is_empty()) {
+        full.push_str(" · ");
+        width += 3 + text_width_units(subtitle);
+        full.push_str(subtitle);
+    }
+    (width > OPTION_TOOLTIP_WIDTH).then(|| SharedString::from(full))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NyaSelectOption {
     group_id: Option<String>,
@@ -442,6 +478,7 @@ pub struct NyaSelectOption {
     normalized_search: String,
     subtitle: Option<SharedString>,
     font_family: Option<SharedString>,
+    tooltip: Option<SharedString>,
     disabled: bool,
 }
 
@@ -457,6 +494,7 @@ impl NyaSelectOption {
             search_text: None,
             subtitle: None,
             font_family: None,
+            tooltip: None,
             disabled: false,
         }
     }
@@ -514,6 +552,14 @@ impl NyaSelectOption {
         self
     }
 
+    /// Hover text that replaces the automatic one derived from the option's own
+    /// text. Only options whose name cannot be read in full need this; options
+    /// that already fit stay silent.
+    pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(tooltip.into());
+        self
+    }
+
     pub fn value(&self) -> &str {
         &self.value
     }
@@ -530,38 +576,90 @@ struct NyaSelectItem {
     search_text: Option<SharedString>,
     subtitle: Option<SharedString>,
     font_family: Option<SharedString>,
+    tooltip: Option<SharedString>,
     disabled: bool,
 }
 
 impl NyaSelectItem {
+    /// Stable id for the hitbox that carries the item's tooltip: the value
+    /// distinguishes rows, and the text keeps a row whose tooltip changed from
+    /// reusing stale hover state.
+    fn tooltip_id(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.value.hash(&mut hasher);
+        self.tooltip.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// Wraps already laid-out content in a hover target that reports the full
+    /// text whenever the row or the closed trigger had to clip it.
+    fn tooltip_hitbox(&self, content: AnyElement) -> AnyElement {
+        match self.tooltip.clone() {
+            Some(tooltip) => div()
+                .id(ElementId::NamedInteger(
+                    SharedString::from("nya-select-item-tooltip"),
+                    self.tooltip_id(),
+                ))
+                .w_full()
+                .min_w_0()
+                .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
+                .child(content)
+                .into_any_element(),
+            None => content,
+        }
+    }
+
     fn subtitle_title(&self) -> Option<AnyElement> {
         let subtitle = self.subtitle.clone()?;
         Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .min_w_0()
-                .overflow_hidden()
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .debug_selector(|| "nya-select-current-label".into())
-                        .child(self.label.clone()),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .opacity(0.65)
-                        .child(subtitle),
-                )
-                .into_any_element(),
+            self.tooltip_hitbox(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .debug_selector(|| "nya-select-current-label".into())
+                            .child(self.label.clone()),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .opacity(0.65)
+                            .child(subtitle),
+                    )
+                    .into_any_element(),
+            ),
+        )
+    }
+
+    /// Closed-selector content for an option that has no subtitle to show. Only
+    /// rendered when there is a tooltip to add, so plain short options keep the
+    /// default title untouched.
+    fn plain_title(&self) -> Option<AnyElement> {
+        self.tooltip.as_ref()?;
+        Some(
+            self.tooltip_hitbox(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .debug_selector(|| "nya-select-current-label".into())
+                    .child(self.label.clone())
+                    .into_any_element(),
+            ),
         )
     }
 }
@@ -579,11 +677,11 @@ impl gpui_kit::component::select::SelectItem for NyaSelectItem {
 
     fn display_title(&self) -> Option<AnyElement> {
         // Font options keep the closed selector on the ordinary UI font.
-        self.subtitle_title()
+        self.subtitle_title().or_else(|| self.plain_title())
     }
 
     fn render(&self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div()
+        let row = div()
             .flex()
             .items_center()
             .gap_3()
@@ -610,6 +708,10 @@ impl gpui_kit::component::select::SelectItem for NyaSelectItem {
                         .child(subtitle),
                 )
             })
+            .into_any_element();
+        // The menu follows the labelled column, so a long name or subtitle clips
+        // at the row's ellipsis; the row's own hitbox reports the full text.
+        self.tooltip_hitbox(row)
     }
 
     fn value(&self) -> &Self::Value {
@@ -841,6 +943,12 @@ impl NyaSelectState {
                 search_text: option.search_text.clone(),
                 subtitle: option.subtitle.clone(),
                 font_family: option.font_family.clone(),
+                // An explicit tooltip wins; otherwise the option's own text is
+                // reported whenever the menu would clip it.
+                tooltip: option
+                    .tooltip
+                    .clone()
+                    .or_else(|| auto_option_tooltip(&option.label, option.subtitle.as_deref())),
                 disabled: option.disabled,
             })
             .collect()
@@ -1090,7 +1198,7 @@ mod tests {
 
     use gpui::{AppContext as _, TestAppContext};
 
-    use super::{NyaSelectOption, NyaSelectState};
+    use super::{NyaSelectOption, NyaSelectState, auto_option_tooltip, text_width_units};
     use crate::sizing::{NYA_FORM_CONTROL_HEIGHT_PX, form_control_size};
     use gpui_kit::component::select::SelectItem as _;
 
@@ -1337,5 +1445,86 @@ mod tests {
             );
             assert_eq!(item.font_family.as_deref(), Some(item.value().as_str()));
         }
+    }
+
+    #[test]
+    fn only_options_wider_than_the_menu_gain_a_tooltip() {
+        assert_eq!(auto_option_tooltip("Light", None), None);
+        assert_eq!(auto_option_tooltip("COM3", None), None);
+        assert_eq!(
+            auto_option_tooltip("abcdefghijklmnopqrstuvwx", None),
+            None,
+            "exactly at the threshold still fits"
+        );
+        assert_eq!(
+            auto_option_tooltip("abcdefghijklmnopqrstuvwxy", None).as_deref(),
+            Some("abcdefghijklmnopqrstuvwxy")
+        );
+        assert_eq!(
+            auto_option_tooltip("COM12", Some("USB-SERIAL CH340 · USB 1a86:7523")).as_deref(),
+            Some("COM12 · USB-SERIAL CH340 · USB 1a86:7523")
+        );
+    }
+
+    #[test]
+    fn wide_script_labels_count_two_cells() {
+        // Six CJK characters are as wide as twelve half-width ones.
+        assert_eq!(text_width_units("生产环境分组"), 12);
+        assert_eq!(
+            auto_option_tooltip("生产环境分组", None),
+            None,
+            "half-width capacity still fits the wide label"
+        );
+        assert_eq!(
+            auto_option_tooltip("生产环境分组", Some("东京机房 生产环境")).as_deref(),
+            Some("生产环境分组 · 东京机房 生产环境")
+        );
+        assert_eq!(
+            auto_option_tooltip("Production / Tokyo / Datacenter A", None).as_deref(),
+            Some("Production / Tokyo / Datacenter A")
+        );
+    }
+
+    #[test]
+    fn option_text_reaches_the_menu_row_and_the_closed_selector() {
+        use gpui_kit::component::select::SelectItem as _;
+
+        let mut cx = TestAppContext::single();
+        let select = cx.new(|cx| {
+            NyaSelectState::new(
+                cx,
+                vec![
+                    NyaSelectOption::new("light", "Light"),
+                    NyaSelectOption::new("dark", "Dark")
+                        .subtitle("C:\\Users\\dyq\\.config\\nyaterm\\themes"),
+                    NyaSelectOption::new("font", "JetBrainsMono Nerd Font Mono")
+                        .font_family("JetBrainsMono Nerd Font Mono"),
+                    NyaSelectOption::new("custom", "Production / Tokyo")
+                        .tooltip("Hand written hint"),
+                ],
+                None,
+            )
+        });
+        let items = cx.read_entity(&select, |select, _| select.items());
+
+        assert_eq!(items[0].tooltip, None, "short labels stay silent");
+        assert!(items[0].display_title().is_none());
+        assert_eq!(
+            items[1].tooltip.as_deref(),
+            Some("Dark · C:\\Users\\dyq\\.config\\nyaterm\\themes")
+        );
+        assert!(items[1].display_title().is_some(), "clipped subtitle row");
+        assert_eq!(
+            items[2].tooltip.as_deref(),
+            Some("JetBrainsMono Nerd Font Mono"),
+            "a long plain label reports itself in the closed selector too"
+        );
+        assert!(items[2].display_title().is_some());
+        assert_eq!(
+            items[3].tooltip.as_deref(),
+            Some("Hand written hint"),
+            "an explicit tooltip wins over the derived one"
+        );
+        assert_eq!(items[3].title().as_ref(), "Production / Tokyo");
     }
 }
