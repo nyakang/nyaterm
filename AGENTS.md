@@ -56,8 +56,9 @@ must include explicit conversion logic and tests.
   * `nyaterm-commands-gpui`: quick command list, tile, compact, sidebar and
     command bar presentation, menus, drag previews, script editor and binding
     layouts, dialogs, variable prompt models and rows, run rows and macro controls.
-    The presentation crate virtualizes history and macro step rows. Core owns
-    filtering, ordering, session command history reconciliation, staged macro
+    The presentation crate virtualizes history, macro step and trigger scope rows.
+    Core owns trigger validation and submission, filtering, ordering, session
+    command history reconciliation, staged macro
     edits, step transitions and the saved baseline. Desktop owns drafts, inputs, focus, drag
     validation, execution authorization, terminal writes and persistence.
   * `nyaterm-remote-desktop-gpui`: framebuffer and cursor painting, display
@@ -300,6 +301,11 @@ The GPUI Entity stores each own state that `NyaTermApp` does not own:
 
 * `StartupRestoreStore`: startup-restore queue.
 * `OverlayStore`: authoritative quick-switch overlay state.
+
+`TriggerEditorPanel` owns the rule draft, query, local fields and select
+subscriptions. It receives terminal IDs and labels when the connection catalog
+changes. The automation window retains the draft across closes and drops its
+controls. Desktop checks the originating panel before applying save replies.
 
 The desktop `ImportWizardPanel` owns the only connection import draft, its
 inputs, table entities and local interactions. The application subscribes to

@@ -1,5 +1,7 @@
 //! Version 3 terminal automation documents for passive output triggers.
 
+pub mod editor;
+
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -291,6 +293,11 @@ impl TriggerDocument {
     }
 
     pub fn validate(&self) -> Result<(), TriggerValidationError> {
+        self.validate_pattern()?;
+        self.validate_options()
+    }
+
+    fn validate_pattern(&self) -> Result<(), TriggerValidationError> {
         if self.pattern.is_empty() {
             return Err(TriggerValidationError::EmptyPattern);
         }
@@ -309,6 +316,10 @@ impl TriggerDocument {
         ) {
             return Err(TriggerValidationError::EmptyMatchRegex);
         }
+        Ok(())
+    }
+
+    fn validate_options(&self) -> Result<(), TriggerValidationError> {
         match &self.action {
             TriggerAction::SendText {
                 text, append_enter, ..

@@ -214,9 +214,7 @@ impl NyaTermApp {
                     "{} · {} · {}",
                     t!("automation.triggers"),
                     scope_text,
-                    crate::features::commands::terminal_triggers::view_action_summary(
-                        &trigger.action
-                    ),
+                    nyaterm_commands_gpui::trigger_editor::trigger_action_summary(&trigger.action),
                 )
             } else if is_script {
                 "NyaScript".to_string()
@@ -435,8 +433,9 @@ impl NyaTermApp {
                 )
                 .into_any_element()
         };
-        let status = if !self.commands.triggers.status.is_empty() {
-            self.commands.triggers.status.clone()
+        let feedback = self.commands.triggers.feedback(cx);
+        let status = if !feedback.is_empty() {
+            feedback.to_owned()
         } else if !self.commands.scripts.ui.status.is_empty() {
             self.commands.scripts.ui.status.clone()
         } else {

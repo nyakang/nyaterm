@@ -28,6 +28,7 @@ class LocalPanelTests(unittest.TestCase):
             '"quick-command-editor-execution-mode" => {}',
             '"quick-command-editor-segmented-mode" => {}',
             'id.strip_prefix("macro.variable.")',
+            'id.strip_prefix("trigger.")',
             'id.as_ref() == "quick-command.search"',
             'id.as_ref() == "command-history.search"',
             'id == "sync.groups.search"',
@@ -41,7 +42,7 @@ class LocalPanelTests(unittest.TestCase):
         for path in (
             "tunnels/group_panel.rs", "tunnels/profile_panel.rs", "networktools/config.rs", "panels/import_wizard/window.rs",
             "assets/batch_edit/panel.rs", "panels/quick_command_editor_overlay.rs",
-            "commands/terminal_macros/variables.rs", "commands/terminal_macros/view/editor.rs",
+            "commands/terminal_macros/variables.rs", "commands/terminal_macros/view/editor.rs", "commands/terminal_triggers/panel.rs",
             "commands/quick_command_runtime/window.rs", "commands/variable_panel.rs", "commands/category_panel.rs",
             "commands/history_panel.rs", "sync_input/window.rs",
             "sync_input/view.rs", "local_form/window.rs",

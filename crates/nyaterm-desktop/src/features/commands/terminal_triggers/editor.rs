@@ -1,14 +1,76 @@
-use gpui::Context;
-use nyaterm_core::terminal_macro::TerminalMacro;
-use nyaterm_core::terminal_macro::trigger::{
-    TriggerAction, TriggerDocument, TriggerKey, TriggerMatchMode, TriggerScope,
+use super::{
+    TriggerMount,
+    panel::{Request, TriggerEditorPanel},
+};
+use crate::features::commands::automation::AutomationPage;
+use crate::features::{NyaTermApp, local_form::FormAppearance};
+use gpui::{AppContext as _, Context};
+use nyaterm_commands_gpui::trigger_editor::ConnectionChoice;
+use nyaterm_core::{
+    ConnectionType,
+    terminal_macro::{
+        TerminalMacro,
+        trigger::{
+            TriggerAction, TriggerDocument, TriggerKey,
+            editor::{SaveError, TriggerEditor},
+        },
+    },
 };
 use nyaterm_i18n::t;
 use nyaterm_store::{StoreDomain, store_mutation};
+use std::{rc::Rc, sync::Arc};
 
-use crate::features::NyaTermApp;
-use crate::features::commands::automation::AutomationPage;
-use crate::features::commands::terminal_triggers::TriggerEditorState;
+fn terminal_choices(app: &NyaTermApp) -> Rc<[ConnectionChoice]> {
+    app.connection_state
+        .connections()
+        .iter()
+        .filter(|conn| {
+            matches!(
+                conn.config,
+                ConnectionType::Ssh { .. }
+                    | ConnectionType::Et { .. }
+                    | ConnectionType::Mosh { .. }
+                    | ConnectionType::Telnet { .. }
+                    | ConnectionType::Serial { .. }
+                    | ConnectionType::LocalTerminal { .. }
+                    | ConnectionType::Adb { .. }
+            )
+        })
+        .map(|conn| ConnectionChoice {
+            id: conn.id.clone().into(),
+            name: conn.name.clone().into(),
+        })
+        .collect()
+}
+
+impl TriggerMount {
+    pub(in crate::features) fn sync(&self, app: &NyaTermApp, cx: &mut gpui::App) {
+        let appearance = FormAppearance::from_app(app);
+        let revision = app.connection_state.catalog_revisions().0;
+        let categories = app.commands.quick_command_categories();
+        let saving = app.commands.macros.busy;
+        let panel = self.panel.read(cx);
+        if panel.appearance == appearance
+            && panel.revision == revision
+            && panel.saving == saving
+            && panel.categories == categories
+        {
+            return;
+        }
+        self.panel.update(cx, |panel, cx| {
+            panel.appearance = appearance;
+            panel.saving = saving;
+            if panel.revision != revision {
+                panel.choices = terminal_choices(app);
+                panel.revision = revision;
+            }
+            if panel.categories != categories {
+                panel.categories = categories.to_vec();
+            }
+            cx.notify();
+        });
+    }
+}
 
 impl NyaTermApp {
     pub(in crate::features) fn new_terminal_trigger(&mut self, cx: &mut Context<Self>) {
@@ -41,77 +103,113 @@ impl NyaTermApp {
         expected: Option<TerminalMacro>,
         cx: &mut Context<Self>,
     ) {
-        let Some(state) = TriggerEditorState::from_document(document, expected) else {
+        let Some(editor) = TriggerEditor::new(document, expected) else {
             return;
         };
-        self.forget_text_inputs("trigger.");
-        self.forget_send_command_selects("trigger.");
+        let panel = cx.new(|cx| {
+            TriggerEditorPanel::new(
+                editor,
+                FormAppearance::from_app(self),
+                self.commands.quick_command_categories().to_vec(),
+                self.connection_state.catalog_revisions().0,
+                terminal_choices(self),
+                cx,
+            )
+        });
+        let events = cx.subscribe(&panel, |app, origin, request, cx| {
+            if app.security.screen_locked()
+                || app.commands.automation.page != AutomationPage::TriggerEditor
+                || !app.commands.automation.window.is_open()
+                || app
+                    .commands
+                    .triggers
+                    .editor
+                    .as_ref()
+                    .is_none_or(|mount| mount.panel != origin)
+            {
+                return;
+            }
+            match request {
+                Request::Library => app.show_automation_library(cx),
+                Request::Save => app.save_terminal_trigger(cx),
+            }
+        });
         self.commands.triggers.status.clear();
         self.commands.macros.status.clear();
         self.commands.scripts.ui.status.clear();
         self.activate_terminal_macro_sync(cx);
-        self.commands.triggers.editor = Some(state);
+        self.commands.triggers.editor = Some(TriggerMount {
+            panel,
+            _events: events,
+        });
         self.open_automation_page(AutomationPage::TriggerEditor, cx);
     }
 
-    pub(in crate::features) fn trigger_editor_is_dirty(&self) -> bool {
-        self.commands
-            .triggers
-            .editor
-            .as_ref()
-            .is_some_and(TriggerEditorState::is_dirty)
-    }
-
     pub(in crate::features) fn save_terminal_trigger(&mut self, cx: &mut Context<Self>) {
+        if self.commands.macros.busy || self.security.screen_locked() {
+            return;
+        }
+        let Some(mount) = self.commands.triggers.editor.as_ref() else {
+            return;
+        };
+        let panel = &mount.panel;
+        let editor = &panel.read(cx).editor;
+        let submitted = match editor.submission() {
+            Ok(value) => Arc::new(value),
+            Err(error) => {
+                panel.update(cx, |panel, cx| {
+                    panel.status = t!(match error {
+                        SaveError::NameRequired => "trigger.nameRequired",
+                        SaveError::InvalidCooldown => "trigger.cooldownInvalid",
+                        SaveError::InvalidRule => "trigger.invalid",
+                    })
+                    .into_owned()
+                    .into();
+                    cx.notify();
+                });
+                return;
+            }
+        };
+        let expected = editor.expected().cloned();
+        let origin = panel.entity_id();
         self.commands.triggers.status.clear();
-        if self.commands.macros.busy {
-            return;
-        }
-        let Some(editor) = self.commands.triggers.editor.as_mut() else {
-            return;
-        };
-        if editor.document.name.trim().is_empty() {
-            self.commands.triggers.status = t!("trigger.nameRequired").into_owned();
-            cx.notify();
-            return;
-        }
-        let Ok(cooldown_ms) = editor.cooldown_input.trim().parse::<u64>() else {
-            self.commands.triggers.status = t!("trigger.cooldownInvalid").into_owned();
-            cx.notify();
-            return;
-        };
-        editor.draft.cooldown_ms = cooldown_ms;
-        editor.sync_document_from_draft();
-        if editor.validation_error.is_some() {
-            self.commands.triggers.status = t!("trigger.invalid").into_owned();
-            cx.notify();
-            return;
-        }
-        let document = editor.document.clone();
-        let expected = editor.expected.clone();
-        let submitted = document.clone();
         self.commands.macros.busy = true;
+        let document = submitted.clone();
         self.submit_store_request(
             0,
             store_mutation(StoreDomain::Commands, move |store| {
-                store.upsert_terminal_macro(document, expected.as_ref())
+                store.upsert_terminal_macro((*document).clone(), expected.as_deref())
             }),
             move |this, event, cx| {
                 this.commands.macros.busy = false;
+                let current = this
+                    .commands
+                    .triggers
+                    .editor
+                    .as_ref()
+                    .filter(|mount| mount.panel.entity_id() == origin)
+                    .map(|mount| mount.panel.clone());
                 match event.outcome {
                     Ok(catalog) => {
                         this.replace_terminal_macro_catalog(catalog);
-                        if let Some(editor) = &mut this.commands.triggers.editor
-                            && editor.document.id == submitted.id
-                        {
-                            editor.expected = Some(submitted.clone());
-                            editor.baseline = submitted.clone();
+                        if let Some(panel) = current {
+                            panel.update(cx, |panel, cx| {
+                                panel.editor.saved(submitted.clone());
+                                panel.status = t!("macro.saved").into_owned().into();
+                                cx.notify();
+                            });
+                            this.automation_save_completed(&submitted, cx);
+                        } else {
+                            this.automation_save_failed();
                         }
-                        this.commands.triggers.status = t!("macro.saved").into_owned();
-                        this.automation_save_completed(&submitted, cx);
                     }
                     Err(_) => {
-                        this.commands.triggers.status = t!("macro.saveFailed").into_owned();
+                        if let Some(panel) = current {
+                            panel.update(cx, |panel, cx| {
+                                panel.status = t!("macro.saveFailed").into_owned().into();
+                                cx.notify();
+                            });
+                        }
                         this.automation_save_failed();
                     }
                 }
@@ -119,165 +217,5 @@ impl NyaTermApp {
             },
             cx,
         );
-    }
-
-    pub(in crate::features) fn apply_trigger_input(
-        &mut self,
-        field: &str,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(editor) = self.commands.triggers.editor.as_mut() else {
-            return;
-        };
-        self.commands.triggers.status.clear();
-        match field {
-            "name" => editor.document.name = text,
-            "description" => editor.document.description = text,
-            "pattern" => {
-                editor.draft.pattern = text;
-                editor.sync_document_from_draft();
-            }
-            "action.text" => {
-                if let TriggerAction::SendText { text: value, .. } = &mut editor.draft.action {
-                    *value = text;
-                    editor.sync_document_from_draft();
-                }
-            }
-            "cooldown" => {
-                editor.cooldown_input = text.clone();
-                if let Ok(ms) = text.trim().parse::<u64>() {
-                    editor.draft.cooldown_ms = ms;
-                    editor.sync_document_from_draft();
-                }
-            }
-            "connection_query" => {
-                editor.connection_query = text;
-            }
-            _ => {}
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn apply_trigger_select(
-        &mut self,
-        field: &str,
-        value: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(editor) = self.commands.triggers.editor.as_mut() else {
-            return;
-        };
-        self.commands.triggers.status.clear();
-        match field {
-            "category" => {
-                editor.document.category_id = (value != "uncategorized").then(|| value.to_owned());
-            }
-            "match_mode" => {
-                editor.draft.match_mode = match value {
-                    "regex" => TriggerMatchMode::Regex,
-                    _ => TriggerMatchMode::Text,
-                };
-                editor.sync_document_from_draft();
-            }
-            "action_kind" => {
-                let next = match value {
-                    "send_key" => TriggerAction::SendKey {
-                        key: TriggerKey::Space,
-                    },
-                    _ => TriggerAction::SendText {
-                        text: String::new(),
-                        append_enter: true,
-                        interpret_escapes: false,
-                    },
-                };
-                if std::mem::discriminant(&editor.draft.action) != std::mem::discriminant(&next) {
-                    editor.draft.action = next;
-                    editor.sync_document_from_draft();
-                    self.forget_text_inputs("trigger.action.");
-                    self.forget_send_command_selects("trigger.action.");
-                }
-            }
-            "action.key" => {
-                if let Some(key) = TriggerKey::from_id(value)
-                    && let TriggerAction::SendKey { key: current } = &mut editor.draft.action
-                {
-                    *current = key;
-                    editor.sync_document_from_draft();
-                }
-            }
-            "scope" => {
-                let next = match value {
-                    "connections" => match &editor.draft.scope {
-                        TriggerScope::Connections { connection_ids } => TriggerScope::Connections {
-                            connection_ids: connection_ids.clone(),
-                        },
-                        TriggerScope::Global => TriggerScope::Connections {
-                            connection_ids: Vec::new(),
-                        },
-                    },
-                    _ => TriggerScope::Global,
-                };
-                editor.draft.scope = next;
-                editor.sync_document_from_draft();
-            }
-            _ => {}
-        }
-        cx.notify();
-    }
-
-    pub(super) fn set_trigger_bool_field(
-        &mut self,
-        field: &str,
-        value: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(editor) = self.commands.triggers.editor.as_mut() else {
-            return;
-        };
-        self.commands.triggers.status.clear();
-        match field {
-            "enabled" => editor.draft.enabled = value,
-            "case_sensitive" => editor.draft.case_sensitive = value,
-            "one_shot" => editor.draft.one_shot = value,
-            "ignore_alternate_screen" => editor.draft.ignore_alternate_screen = value,
-            "append_enter" => {
-                if let TriggerAction::SendText { append_enter, .. } = &mut editor.draft.action {
-                    *append_enter = value;
-                }
-            }
-            "interpret_escapes" => {
-                if let TriggerAction::SendText {
-                    interpret_escapes, ..
-                } = &mut editor.draft.action
-                {
-                    *interpret_escapes = value;
-                }
-            }
-            _ => {}
-        }
-        editor.sync_document_from_draft();
-        cx.notify();
-    }
-
-    pub(super) fn toggle_trigger_scope_connection(
-        &mut self,
-        connection_id: String,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(editor) = self.commands.triggers.editor.as_mut() else {
-            return;
-        };
-        self.commands.triggers.status.clear();
-        let TriggerScope::Connections { connection_ids } = &mut editor.draft.scope else {
-            return;
-        };
-        if let Some(pos) = connection_ids.iter().position(|id| id == &connection_id) {
-            connection_ids.remove(pos);
-        } else {
-            connection_ids.push(connection_id);
-        }
-        editor.sync_document_from_draft();
-        cx.notify();
     }
 }

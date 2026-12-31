@@ -21,6 +21,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P2 quick command search | 358481 / 196091 | 1347 | 574 / 483 / 501 / 3795 | 71 / 76 | 21 | 8 | 85 / 42 / 45 |
 | P2 macro parameters | 358572 / 196175 | 1348 | 574 / 483 / 501 / 3794 | 71 / 76 | 21 | 9 | 85 / 42 / 45 |
 | P2 macro step editor | 357921 / 196093 | 1347 | 574 / 483 / 501 / 3788 | 71 / 76 | 21 | 9 | 85 / 42 / 45 |
+| P2 trigger editor | 357592 / 196154 | 1347 | 573 / 482 / 500 / 3782 | 70 / 75 | 21 | 10 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -225,3 +226,19 @@ The viewport regression test uses 1000 steps and visits both ends and the
 middle. Desktop keeps input entities, scroll position, focus, authorization
 and persistence. CI rejects a workspace observer in the editor adapter.
 Localizing the remaining macro metadata and step inputs is follow-up work.
+
+## P2 trigger editor
+
+TriggerEditorPanel owns the local form, rule draft, connection search and
+scroll position. The originating panel and automation page gate actions.
+Closing discards window controls and preserves the draft. Save replies
+still update the catalog, and only the originating panel receives its receipt.
+Desktop supplies eligible connection IDs and labels at catalog revisions.
+Commands GPUI filters known and missing connections and renders visible rows.
+
+Core validates the pattern on pattern, mode or case changes. Option changes
+reuse that result. The submission path validates the complete rule and checks
+the existing version 3 envelope before persistence. Invalid cooldown text is
+dirty even if the last parsed number still equals the saved value. The editor
+no longer re-encodes the document on each field edit. CI guards both former
+registry routes and the panel observer boundary.
