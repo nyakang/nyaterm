@@ -367,6 +367,14 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
     return []
 
 
+def plugin_catalog_errors(path: str, source: str) -> list[str]:
+    if path in {"plugins/process.rs", "plugins/view.rs", "panels/quick_switch_overlay.rs"} and re.search(
+        r"\bsnapshot\s*:\s*(?:[\w:]+::)?CatalogSnapshot\s*,|\bfn\s+catalog\s*\([^)]*\)\s*->\s*(?:[\w:]+::)?CatalogSnapshot\b", source
+    ):
+        return ["plugin catalog: share the host publication across windows"]
+    return []
+
+
 def recording_index_errors(path: str, source: str) -> list[str]:
     if path in {"panels/recording_panel.rs", "panels/recording_panel/row.rs"} and re.search(
         r"\b(?:recording_file_session_info|RowRenderer)\b|rows\[index\]\.clone\(", source
@@ -414,6 +422,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         feature_path = relative(path).removeprefix("crates/nyaterm-desktop/src/features/")
         errors.extend(local_panel_errors(feature_path, source))
         errors.extend(transfer_state_errors(feature_path, source))
+        errors.extend(plugin_catalog_errors(feature_path, source))
         errors.extend(recording_index_errors(feature_path, source))
         if scans_saved_connections_by_id(source):
             errors.append(f"connection catalog: use connection_by_id in {feature_path}")

@@ -86,6 +86,22 @@ fn count(service: &Arc<PluginService>, id: &str) -> String {
 }
 
 #[test]
+fn readers_share_a_publication_and_retain_their_view_across_shutdown() {
+    let root = TestTempDir::new("nyaterm-plugin-shared-publication");
+    let (service, _events) = PluginService::start(runtime(&root)).unwrap();
+    install(&service, &root, "shared");
+    let installed = service.snapshot();
+    assert!(Arc::ptr_eq(&installed, &service.snapshot()));
+    assert_eq!(installed.contributions.len(), 2);
+    service.shutdown();
+    let stopped = service.snapshot();
+    assert!(!Arc::ptr_eq(&installed, &stopped));
+    assert!(stopped.stopped && stopped.contributions.is_empty());
+    assert!(!installed.stopped);
+    assert_eq!(installed.contributions.len(), 2);
+}
+
+#[test]
 fn explicit_grant_preserves_guest_state_and_stale_revision_cannot_grant() {
     let root = TestTempDir::new("nyaterm-plugin-live-approval");
     let source = fixture(&root, "approval");
@@ -456,7 +472,7 @@ fn failed_startup_closes_event_stream_and_preserves_error_and_preferences() {
     service.shutdown();
     assert!(service.snapshot().stopped);
     assert_eq!(
-        service.snapshot().startup_error.unwrap().code,
+        service.snapshot().startup_error.as_ref().unwrap().code,
         ErrorCode::Storage
     );
     assert!(!block_on(events.collect::<Vec<_>>()).is_empty());

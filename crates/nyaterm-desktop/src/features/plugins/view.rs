@@ -75,10 +75,7 @@ pub(in crate::features) struct PluginPanel {
 }
 
 impl PluginPanel {
-    pub(in crate::features) fn catalog(
-        &self,
-        cx: &gpui::App,
-    ) -> nyaterm_plugin_host::manager::CatalogSnapshot {
+    pub(in crate::features) fn catalog(&self, cx: &gpui::App) -> std::sync::Arc<CatalogSnapshot> {
         self.process.read(cx).snapshot.clone()
     }
     pub(in crate::features) fn run_contribution(
@@ -137,13 +134,12 @@ impl PluginPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         let subscription = cx.observe(&process, |this, _, cx| {
-            let snapshot = &this.process.read(cx).snapshot;
+            let snapshot = this.catalog(cx);
             this.tool_panels.retain(|(owner, _), panel| {
                 snapshot.plugins.iter().any(|plugin| {
                     &plugin.id == owner && plugin.enabled && plugin.revision == panel.revision
                 })
             });
-            let snapshot = snapshot.clone();
             this.prompt_if_foreground(&snapshot, cx);
             if this
                 .selected_permission
@@ -1460,7 +1456,8 @@ mod tests {
         .unwrap();
         let id = manifest.id.clone();
         cx.update_entity(&process, |p, cx| {
-            p.snapshot.plugins.push(PluginSnapshot {
+            let snapshot = std::sync::Arc::make_mut(&mut p.snapshot);
+            snapshot.plugins.push(PluginSnapshot {
                 id: id.clone(),
                 manifest: Some(manifest),
                 revision: 1,
@@ -1471,7 +1468,7 @@ mod tests {
                 session_events_authorized: false,
                 error: None,
             });
-            p.snapshot.permission_requests.insert(
+            snapshot.permission_requests.insert(
                 id.clone(),
                 [Capability::TerminalRead, Capability::TerminalWrite]
                     .into_iter()

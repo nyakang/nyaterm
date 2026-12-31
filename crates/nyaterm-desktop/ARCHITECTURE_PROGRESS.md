@@ -48,6 +48,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 About dialog | 355348 / 196484 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 85 / 42 / 45 |
 | P5 plugin inventory | 355367 / 196480 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 84 / 42 / 45 |
 | P6 locale access | 355367 / 196455 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
+| P5 shared plugin snapshots | 355369 / 196468 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -657,3 +658,17 @@ the requested language even if the runtime would fall back to English.
 CI rejects direct or aliased backend dependencies in desktop and presentation
 manifests, including target-specific tests. Next work covers plugin snapshots
 and the quick-switch refresh path.
+
+## P5 shared plugin snapshots
+
+The host publishes each changed catalog once as an immutable Arc. The
+process, detail and list panels, file menus and quick switch share this
+allocation. The host lock now covers a reference count increment per read.
+Manager publication still builds a candidate and checks it for changes.
+Plugin-only changes invalidate quick switch matches when contributions
+change and leave the session and saved connection index intact.
+
+Host tests retain a reader across shutdown. Desktop checks shared identity
+between two windows and the host after installation. Execution still checks
+the current revision and lease. CI guards against returning to owned window
+catalogs. Next work covers quick switch search and per-session refresh.
