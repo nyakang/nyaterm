@@ -55,6 +55,7 @@ impl NyaTermApp {
             prompt.label,
             command_text,
             super::run::QuickCommandSendOptions {
+                text_mode: nyaterm_core::quick_command_script::QuickCommandTextMode::Script,
                 execute: prompt.execute,
                 send_to_all: prompt.send_to_all,
                 segmented_send: prompt.segmented_send.clone(),

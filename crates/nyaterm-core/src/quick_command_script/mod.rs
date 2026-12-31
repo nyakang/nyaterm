@@ -6,6 +6,36 @@ use crate::send_command::{
     SendCommandLineEnding, SendCommandMode, SendCommandPlan, TextInterpretation,
 };
 
+/// How a quick command interprets its editor text, independent of delivery timing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickCommandTextMode {
+    Script,
+    Plain,
+    Literal,
+}
+
+impl crate::QuickCommand {
+    pub fn text_mode(&self) -> QuickCommandTextMode {
+        if !self.raw_send.unwrap_or_default() {
+            QuickCommandTextMode::Script
+        } else if self.normalize_newlines.unwrap_or_default() {
+            QuickCommandTextMode::Plain
+        } else {
+            QuickCommandTextMode::Literal
+        }
+    }
+}
+
+impl QuickCommandTextMode {
+    pub fn interpretation(self) -> TextInterpretation {
+        match self {
+            Self::Script => TextInterpretation::Script,
+            Self::Plain => TextInterpretation::Plain,
+            Self::Literal => TextInterpretation::Literal,
+        }
+    }
+}
+
 /// One write of a quick command script.
 ///
 /// Scripts are split only where a `\p` pause separates them; everything else
@@ -66,7 +96,17 @@ pub fn plan_post_login(config: &crate::ConnectionPostLogin) -> Vec<QuickCommandC
 ///
 /// Execution adds a final CR only when the script has no trailing CR or LF.
 pub fn plan_quick_command(text: &str, execute: bool) -> Vec<QuickCommandChunk> {
-    if text.is_empty() {
+    plan_quick_command_text(text, execute, QuickCommandTextMode::Script)
+}
+
+/// Plain text keeps backslashes and placeholders, but sends one Enter per editor
+/// newline. A bare LF can mean Ctrl+Enter (insert line above) in PSReadLine.
+pub fn plan_quick_command_text(
+    text: &str,
+    execute: bool,
+    mode: QuickCommandTextMode,
+) -> Vec<QuickCommandChunk> {
+    if mode == QuickCommandTextMode::Literal || text.is_empty() {
         return plan_literal_quick_command(text, execute);
     }
     // Packet mode shares the segmented script parser but splits only at pauses.
@@ -74,7 +114,7 @@ pub fn plan_quick_command(text: &str, execute: bool) -> Vec<QuickCommandChunk> {
         text,
         SendCommandMode::Packet,
         SendCommandLineEnding::Cr,
-        TextInterpretation::Script,
+        mode.interpretation(),
         Duration::ZERO,
     )
     .collect();
@@ -125,6 +165,30 @@ mod tests {
     use std::time::Duration;
 
     use super::{plan_literal_quick_command, plan_quick_command, quick_command_needs_staging};
+
+    #[test]
+    fn plain_text_normalizes_real_newlines_without_expanding_paths_or_adding_extra_enters() {
+        use super::{QuickCommandTextMode, plan_quick_command_text};
+
+        for ending in ["\n", "\r\n", "\r"] {
+            let body = ["if ($true) {", r"  '{{name}} D:\project\target\n'", "", "}"];
+            let normalized = body.join("\r");
+            for trailing in [false, true] {
+                let mut text = body.join(ending);
+                if trailing {
+                    text.push_str(ending);
+                }
+                for execute in [false, true] {
+                    let chunks =
+                        plan_quick_command_text(&text, execute, QuickCommandTextMode::Plain);
+                    let suffix = if execute || trailing { "\r" } else { "" };
+                    assert_eq!(chunks.len(), 1);
+                    assert_eq!(chunks[0].bytes, format!("{normalized}{suffix}").as_bytes());
+                    assert!(!quick_command_needs_staging(&chunks));
+                }
+            }
+        }
+    }
 
     #[test]
     fn literal_commands_preserve_variables_escapes_whitespace_and_unicode_without_pausing() {

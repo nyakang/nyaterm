@@ -449,6 +449,7 @@ pub fn project_record(kind: &str, source: &Value) -> Result<Value, String> {
             "execution_mode",
             "segmented_send",
             "raw_send",
+            "normalize_newlines",
         ],
         "note" => &["title", "markdown", "parent_id", "sort_order"],
         "note_folder" => &["name", "parent_id", "sort_order"],

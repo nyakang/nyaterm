@@ -744,6 +744,16 @@ impl NyaTermApp {
                 }
                 _ => {}
             },
+            "quick-command-editor-text-mode" => {
+                use nyaterm_core::quick_command_script::QuickCommandTextMode;
+                let mode = match value {
+                    "script" => QuickCommandTextMode::Script,
+                    "plain" => QuickCommandTextMode::Plain,
+                    "literal" => QuickCommandTextMode::Literal,
+                    _ => return,
+                };
+                self.set_quick_command_editor_text_mode(mode, cx);
+            }
             "quick-command-editor-execution-mode" => {
                 let mode = match value {
                     "append" => "append",

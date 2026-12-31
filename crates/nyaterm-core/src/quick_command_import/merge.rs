@@ -120,6 +120,7 @@ pub fn merge_import(
             execution_mode: Some(execution_mode),
             segmented_send: command.segmented_send,
             raw_send: command.raw_send,
+            normalize_newlines: command.normalize_newlines,
             source: trim_optional(command.source),
             risk_level: command.risk_level,
             updated_at: Some(now),

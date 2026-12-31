@@ -928,6 +928,7 @@ fn quick_command(id: &str, category: Option<&str>, pinned: bool, order: i32) -> 
         execution_mode: None,
         segmented_send: None,
         raw_send: None,
+        normalize_newlines: None,
         source: None,
         risk_level: None,
         updated_at: None,

@@ -3,6 +3,7 @@ use gpui::{
     MouseDownEvent, MouseUpEvent, Render, TestAppContext, VisualTestContext, Window, div, point,
     prelude::*, px,
 };
+use nyaterm_core::quick_command_script::QuickCommandTextMode;
 use nyaterm_core::quick_command_script::variables::QuickCommandVariableDef;
 use nyaterm_core::{
     AppRuntime, QuickCommand, QuickCommandCategory, RuntimeMode, test_support::TestTempDir,
@@ -68,7 +69,7 @@ impl Render for QuickCommandEditorFixture {
 }
 
 #[test]
-fn quick_command_editor_literal_toggle_preserves_the_editor_selection_and_undo_in_both_surfaces() {
+fn quick_command_editor_text_mode_preserves_the_editor_selection_and_undo_in_both_surfaces() {
     for native in [false, true] {
         let root = TestTempDir::new("nyaterm-quick-command-editor-literal");
         let mut cx = TestAppContext::single();
@@ -101,19 +102,29 @@ fn quick_command_editor_literal_toggle_preserves_the_editor_selection_and_undo_i
         draw(cx);
         assert_eq!(input.read_with(cx, |input, cx| input.value(cx)), "abc");
         let control = cx
-            .debug_bounds("quick-command-editor-raw-send-control")
+            .debug_bounds("quick-command-editor-text-mode-control")
             .unwrap();
         let script = cx.debug_bounds("quick-command.editor.command").unwrap();
         assert!(control.bottom() <= script.top());
         assert!(control.right() <= script.right());
-        // Exercise the switch callback while retaining the editor's active selection.
-        app.update(cx, |app, cx| app.toggle_quick_command_editor_raw_send(cx));
-        draw(cx);
+        let select = app.read_with(cx, |app, _| {
+            app.selects
+                .field(&"quick-command-editor-text-mode".into())
+                .unwrap()
+        });
+        for (value, mode) in [
+            ("literal", QuickCommandTextMode::Literal),
+            ("plain", QuickCommandTextMode::Plain),
+        ] {
+            select.update(cx, |_, cx| {
+                cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some(value.into())));
+            });
+            draw(cx);
+            app.read_with(cx, |app, _| {
+                assert_eq!(app.commands.quick_editor().unwrap().text_mode, mode);
+            });
+        }
         app.read_with(cx, |app, _| {
-            assert!(
-                app.commands.quick_editor().unwrap().raw_send,
-                "native={native} control={control:?} script={script:?}"
-            );
             assert_eq!(
                 app.existing_text_input("quick-command.editor.command")
                     .unwrap(),
@@ -163,6 +174,27 @@ fn quick_command_editor_segmented_select_shows_options_and_saves_profile() {
             .is_none()
     );
 
+    app.update(cx, |app, cx| {
+        app.commands.apply_quick_editor_input(
+            crate::models::QuickCommandEditorField::Command,
+            "one\ntwo".into(),
+        );
+        app.set_quick_command_editor_text_mode(QuickCommandTextMode::Literal, cx);
+    });
+    draw(cx);
+    assert!(
+        cx.debug_bounds("quick-command-literal-newline-hint")
+            .is_some()
+    );
+    app.update(cx, |app, cx| {
+        app.set_quick_command_editor_text_mode(QuickCommandTextMode::Plain, cx);
+    });
+    draw(cx);
+    assert!(
+        cx.debug_bounds("quick-command-literal-newline-hint")
+            .is_none()
+    );
+
     let select = app.read_with(cx, |app, _| {
         app.selects
             .field(&"quick-command-editor-execution-mode".into())
@@ -197,10 +229,6 @@ fn quick_command_editor_segmented_select_shows_options_and_saves_profile() {
         app.commands.apply_quick_editor_input(
             crate::models::QuickCommandEditorField::Label,
             "Segmented".into(),
-        );
-        app.commands.apply_quick_editor_input(
-            crate::models::QuickCommandEditorField::Command,
-            "one\ntwo".into(),
         );
         app.set_quick_command_editor_segmented_mode(
             nyaterm_core::QuickCommandSegmentedSendMode::Character,
@@ -257,6 +285,7 @@ fn quick_command_editor_segmented_select_shows_options_and_saves_profile() {
             .iter()
             .find(|command| command.label == "Segmented")
             .unwrap();
+        assert_eq!(command.text_mode(), QuickCommandTextMode::Plain);
         assert_eq!(command.execution_mode.as_deref(), Some("append"));
         let send = command.segmented_send.as_ref().unwrap();
         assert_eq!(

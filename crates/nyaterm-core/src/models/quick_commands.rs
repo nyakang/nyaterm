@@ -149,8 +149,11 @@ pub struct QuickCommand {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub segmented_send: Option<QuickCommandSegmentedSend>,
     /// Missing, null and false retain the legacy script interpretation.
-    #[serde(default, skip_serializing_if = "raw_send_disabled")]
+    #[serde(default, skip_serializing_if = "disabled_flag")]
     pub raw_send: Option<bool>,
+    /// Only applies to raw text. Older readers still skip variable and escape expansion.
+    #[serde(default, skip_serializing_if = "disabled_flag")]
+    pub normalize_newlines: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -175,7 +178,7 @@ pub struct QuickCommandsConfig {
     pub categories: Vec<QuickCommandCategory>,
 }
 
-fn raw_send_disabled(value: &Option<bool>) -> bool {
+fn disabled_flag(value: &Option<bool>) -> bool {
     !value.unwrap_or_default()
 }
 
@@ -541,8 +544,11 @@ pub struct QuickCommandExport {
     pub execution_mode: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub segmented_send: Option<QuickCommandSegmentedSend>,
-    #[serde(skip_serializing_if = "raw_send_disabled")]
+    #[serde(skip_serializing_if = "disabled_flag")]
     pub raw_send: Option<bool>,
+    /// Only applies to raw text. Older readers still skip variable and escape expansion.
+    #[serde(default, skip_serializing_if = "disabled_flag")]
+    pub normalize_newlines: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -588,6 +594,7 @@ impl From<QuickCommandsConfig> for QuickCommandsExportConfig {
                     },
                     segmented_send: command.segmented_send,
                     raw_send: command.raw_send,
+                    normalize_newlines: command.normalize_newlines,
                     source: command.source,
                     risk_level: command
                         .risk_level

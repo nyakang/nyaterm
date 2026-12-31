@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{FocusHandle, ScrollHandle, UniformListScrollHandle};
+use nyaterm_core::quick_command_script::QuickCommandTextMode;
 use nyaterm_core::{
     CommandHistoryEntry, QuickCommand, QuickCommandCategory, QuickCommandCategoryPosition,
     QuickCommandRelativePosition, QuickCommandsConfig, quick_command_category_move_neighbor,
@@ -1150,11 +1151,14 @@ impl CommandFeatureState {
         true
     }
 
-    pub(in crate::features) fn toggle_quick_editor_raw_send(&mut self) -> bool {
+    pub(in crate::features) fn set_quick_editor_text_mode(
+        &mut self,
+        mode: QuickCommandTextMode,
+    ) -> bool {
         let Some(editor) = self.quick.editor.draft.as_mut() else {
             return false;
         };
-        editor.raw_send = !editor.raw_send;
+        editor.text_mode = mode;
         true
     }
 
@@ -1690,6 +1694,7 @@ mod tests {
             execution_mode: None,
             segmented_send: None,
             raw_send: None,
+            normalize_newlines: None,
             source: None,
             risk_level: None,
             updated_at: None,
@@ -1862,24 +1867,34 @@ mod tests {
     }
 
     #[test]
-    fn quick_editor_literal_mode_defaults_off_and_restores_the_saved_setting() {
+    fn quick_editor_restores_text_mode_without_changing_the_script() {
+        use nyaterm_core::quick_command_script::QuickCommandTextMode;
+
         let test_dir = TestConfigDir::new("nyaterm-command-state-test");
         let mut state = command_state(test_dir.path());
-        assert!(!state.toggle_quick_editor_raw_send());
+        assert!(!state.set_quick_editor_text_mode(QuickCommandTextMode::Plain));
         state.open_quick_editor(QuickCommandEditorState::blank());
-        assert!(!state.quick_editor().unwrap().raw_send);
-        assert!(state.toggle_quick_editor_raw_send());
-        assert!(state.quick_editor().unwrap().raw_send);
-        assert!(state.toggle_quick_editor_raw_send());
-        assert!(!state.quick_editor().unwrap().raw_send);
+        assert_eq!(
+            state.quick_editor().unwrap().text_mode,
+            QuickCommandTextMode::Script
+        );
 
         let mut saved = command("literal");
         saved.raw_send = Some(true);
         saved.command = "  {{变量}}\\p  ".into();
         state.open_quick_editor(QuickCommandEditorState::from_command(saved.clone()));
-        assert!(state.quick_editor().unwrap().raw_send);
-        state.toggle_quick_editor_raw_send();
+        assert_eq!(
+            state.quick_editor().unwrap().text_mode,
+            QuickCommandTextMode::Literal
+        );
+        assert!(state.set_quick_editor_text_mode(QuickCommandTextMode::Plain));
         assert_eq!(state.quick_editor().unwrap().command, saved.command);
+        saved.normalize_newlines = Some(true);
+        state.open_quick_editor(QuickCommandEditorState::from_command(saved));
+        assert_eq!(
+            state.quick_editor().unwrap().text_mode,
+            QuickCommandTextMode::Plain
+        );
     }
 
     #[test]

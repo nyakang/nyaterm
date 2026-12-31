@@ -206,6 +206,7 @@ mod tests {
             execution_mode: None,
             segmented_send: None,
             raw_send: None,
+            normalize_newlines: None,
             source: None,
             risk_level: None,
             updated_at: None,

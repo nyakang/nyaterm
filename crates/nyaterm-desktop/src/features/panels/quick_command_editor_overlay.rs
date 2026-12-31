@@ -4,6 +4,7 @@ use nyaterm_ui::icons::QUICK_COMMAND_ICON_OPTIONS;
 use gpui::{
     AnyElement, App, Context, IntoElement, KeyDownEvent, Window, div, prelude::*, px, rgb, svg,
 };
+use nyaterm_core::quick_command_script::QuickCommandTextMode;
 use nyaterm_core::truncate_preview;
 use nyaterm_ui::{NyaButton, NyaPopover, NyaScrollable};
 
@@ -53,13 +54,19 @@ impl NyaTermApp {
         let execute_label = t!("quickCommands.executeImmediately");
         let append_label = t!("quickCommands.appendOnly");
         let command_script_label = t!("quickCommands.commandScript");
-        let command_placeholder = if editor.raw_send {
-            t!("quickCommands.rawCommandPlaceholder")
-        } else if editor.execution_mode == "segmented" {
-            t!("quickCommands.segmentedCommandPlaceholder")
-        } else {
-            t!("quickCommands.commandPlaceholder")
+        let command_placeholder = editor.command_placeholder();
+        let mut syntax_help = match editor.text_mode {
+            QuickCommandTextMode::Script => t!("quickCommands.syntaxHelp"),
+            QuickCommandTextMode::Plain | QuickCommandTextMode::Literal => {
+                command_placeholder.clone()
+            }
         };
+        if editor.execution_mode == "segmented" {
+            syntax_help.to_mut().push_str("\n\n");
+            syntax_help
+                .to_mut()
+                .push_str(&t!("quickCommands.segmentedLegacyHint"));
+        }
         let wide_fields = viewport_width >= 768.;
         // A field-scoped error shows beside its caption, as Tauri's does; only a
         // general error gets the box at the top of the dialog.
@@ -202,22 +209,8 @@ impl NyaTermApp {
                 value: editor.command.clone(),
                 error: command_error,
             },
-            editor.raw_send,
-            if editor.raw_send {
-                (editor.execution_mode == "segmented")
-                    .then(|| t!("quickCommands.segmentedLegacyHint").into())
-            } else if editor.execution_mode == "segmented" {
-                Some(
-                    format!(
-                        "{}\n\n{}",
-                        t!("quickCommands.syntaxHelp"),
-                        t!("quickCommands.segmentedLegacyHint")
-                    )
-                    .into(),
-                )
-            } else {
-                Some(t!("quickCommands.syntaxHelp").into())
-            },
+            editor.text_mode,
+            syntax_help.into(),
             cx,
         );
         let category_search_draft = self
