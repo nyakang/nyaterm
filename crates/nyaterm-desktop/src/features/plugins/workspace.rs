@@ -12,11 +12,19 @@ use crate::models::{NavItem, WorkspaceTabId};
 impl NyaTermApp {
     pub(in crate::features) fn plugin_title(&self, key: &PluginKey, cx: &gpui::App) -> String {
         let process = self.plugins.panel.read(cx).process.read(cx);
-        super::projection::entries(process)
-            .into_iter()
-            .find(|entry| &entry.key == key)
-            .map(|entry| entry.name)
-            .unwrap_or_else(|| key.id())
+        match key {
+            PluginKey::Native(id) if process.native.iter().any(|n| n.id == *id) => {
+                super::native::native_display_name(*id)
+            }
+            PluginKey::Native(_) => key.id(),
+            PluginKey::Wasm(id) => nyaterm_plugin_host::catalog::inventory::find(
+                &process.snapshot.plugins,
+                process.store.as_ref(),
+                id,
+            )
+            .map(|item| item.name().to_owned())
+            .unwrap_or_else(|| id.clone()),
+        }
     }
 
     pub(in crate::features) fn open_plugin_details(

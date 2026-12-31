@@ -134,7 +134,9 @@ def dependency_errors() -> list[str]:
     )
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
     workspace_dependencies = workspace["workspace"]["dependencies"]
-    desktop_packages = dependency_packages(tomllib.loads(desktop_manifest), workspace_dependencies)
+    desktop_packages = set(dependency_packages(tomllib.loads(desktop_manifest), workspace_dependencies))
+    if "semver" in desktop_packages:
+        errors.append("crate_boundary: keep plugin version selection outside nyaterm-desktop")
     if {"gpui-kit", "gpui-component"}.intersection(desktop_packages):
         errors.append("crate_boundary: nyaterm-desktop must use nyaterm-ui wrappers")
     for crate, forbidden in (

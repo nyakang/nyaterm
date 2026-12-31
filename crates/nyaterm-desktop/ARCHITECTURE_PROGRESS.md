@@ -46,6 +46,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P3 saved connection lookup | 354922 / 197114 | 1348 | 572 / 479 / 499 / 3721 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 | P5 recording rows | 354996 / 197161 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 | P5 About dialog | 354706 / 197126 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 85 / 42 / 45 |
+| P5 plugin inventory | 354725 / 197122 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 84 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -620,3 +621,18 @@ Desktop tests cover dialog opening, notification isolation, closing and
 reopening. CI guards the removed workspace listener. Native Windows status
 and appearance remain platform checks. Next work covers the other broad
 observers and settings controls.
+
+## P5 plugin inventory
+
+The plugin host merges borrowed installed records and store listings by
+ID in one ordered map. For N installed records and M listings, the join
+uses O((N + M) log(N + M)) work. The old code searched both slices again
+for every unique ID. Titles skip release selection, and plugin details
+and per-install checks resolve only the requested entry. Each update
+still reloads live eligibility, progress, compatibility and pending removal.
+
+The strict version comparison and its tests now live with the host.
+Desktop drops its direct semver dependency. Tests check ordering, missing
+listings, duplicate IDs, borrowed identity and agreement between list and
+single-item results. CI covers dependency aliases. Next work covers shared
+locale access and avoiding whole plugin snapshot copies.

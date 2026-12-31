@@ -5,7 +5,7 @@ use nyaterm_core::plugins::management::PluginKey;
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable, NyaTabItem, NyaTabs, NyaTabsVariant};
 
-use crate::features::plugins::projection::entries;
+use crate::features::plugins::projection::entry;
 use crate::features::plugins::view::{PluginPanel, list};
 use crate::theme::ThemePalette;
 
@@ -16,9 +16,7 @@ impl PluginPanel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let key = self.detail_key.as_ref().expect("detail identity");
-        let entry = entries(self.process.read(cx))
-            .into_iter()
-            .find(|entry| &entry.key == key);
+        let entry = entry(self.process.read(cx), key);
         let Some(entry) = entry else {
             return div()
                 .size_full()
@@ -26,8 +24,6 @@ impl PluginPanel {
                 .child(t!("plugins.nativeMissing"))
                 .into_any_element();
         };
-        let snapshot = self.process.read(cx).snapshot.clone();
-        let plugin = snapshot.plugins.iter().find(|plugin| plugin.id == key.id());
         let has_tools = matches!(key, PluginKey::Wasm(_)) && entry.installed;
         let detail_tab = self.detail_tab.min(if has_tools { 3 } else { 1 });
         let mut tabs = NyaTabs::new("plugin-detail-tabs")
@@ -164,7 +160,16 @@ impl PluginPanel {
                     body = body.child(detail_field(label, value, palette));
                 }
             }
-            if let Some(manifest) = plugin.and_then(|plugin| plugin.manifest.as_ref()) {
+            if let PluginKey::Wasm(id) = key
+                && let Some(manifest) = self
+                    .process
+                    .read(cx)
+                    .snapshot
+                    .plugins
+                    .iter()
+                    .find(|plugin| &plugin.id == id)
+                    .and_then(|plugin| plugin.manifest.as_ref())
+            {
                 body = body
                     .child(detail_field(
                         "API".into(),
@@ -177,13 +182,16 @@ impl PluginPanel {
                         palette,
                     ));
             }
-        } else if let Some(plugin) = plugin {
-            body = body.child(self.render_plugin_card(plugin, &snapshot, palette, cx));
-            if detail_tab == 3 {
-                if self.selected.is_some() || self.preview.is_some() {
-                    body = body.child(self.render_workbench(palette, cx));
+        } else if let PluginKey::Wasm(id) = key {
+            let snapshot = self.process.read(cx).snapshot.clone();
+            if let Some(plugin) = snapshot.plugins.iter().find(|plugin| &plugin.id == id) {
+                body = body.child(self.render_plugin_card(plugin, &snapshot, palette, cx));
+                if detail_tab == 3 {
+                    if self.selected.is_some() || self.preview.is_some() {
+                        body = body.child(self.render_workbench(palette, cx));
+                    }
+                    body = body.child(self.render_tool_panels(&snapshot, palette, cx));
                 }
-                body = body.child(self.render_tool_panels(&snapshot, palette, cx));
             }
         }
         if let Some(error) = &entry.error {
