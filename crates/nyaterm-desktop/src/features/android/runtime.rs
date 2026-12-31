@@ -798,7 +798,7 @@ impl NyaTermApp {
                 .any(|(_, pending)| android_session(pending.kind) && !pending.source_connection_id.as_ref().and_then(|id| self.connection_state.connections().iter().find(|c| &c.id == id)).is_some_and(|c| matches!(&c.config, ConnectionType::Adb { device, .. } if device.is_mtp())))
             || self
                 .connection_state
-                .active_editor_draft()
+                .editor_draft_ref()
                 .is_some_and(|editor| editor.kind == crate::models::ConnectionKindTab::Adb && !editor.android_mtp && self.android.holds_discovery())
             || self.android.views.keys().filter(|id| self.android_config_for_session(id).is_some_and(|c| !c.is_mtp())).any(|id| {
                 self.session
@@ -844,7 +844,7 @@ impl NyaTermApp {
     pub(in crate::features) fn prepare_android_tracker(&mut self, cx: &mut Context<Self>) {
         if self
             .connection_state
-            .active_editor_draft()
+            .editor_draft_ref()
             .is_some_and(|editor| editor.android_mtp)
         {
             self.discover_mtp_devices(cx);

@@ -239,8 +239,8 @@ fn serial_baud_picker(
                                         |this, _, _, cx| {
                                             let value = this
                                                 .connection_state
-                                                .active_editor_draft()
-                                                .map(|editor| editor.baud_rate)
+                                                .editor_draft_ref()
+                                                .map(|editor| editor.baud_rate.clone())
                                                 .unwrap_or_default();
                                             this.set_connection_editor_baud_rate(value, cx);
                                         },

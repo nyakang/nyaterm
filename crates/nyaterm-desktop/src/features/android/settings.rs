@@ -112,7 +112,7 @@ impl NyaTermApp {
             .into_iter()
             .find(|orientation| orientation.server_value() == value);
         if editor {
-            if let Some(draft) = self.connection_state.active_editor_draft() {
+            if let Some(draft) = self.connection_state.editor_draft_ref() {
                 let mut settings = draft.android_screen;
                 match field {
                     "quality" => {

@@ -68,6 +68,12 @@ class LocalPanelTests(unittest.TestCase):
                 self.assertEqual(check_architecture.local_panel_errors(
                     path, "cx.observe_release_in(owner, window, handler); cx.observe(&input, f);"), [])
 
+    def test_android_discovery_borrows_drafts(self):
+        check = check_architecture.local_panel_errors
+        for source in ("state.active_editor_draft()", "state.editor_draft_ref()\n.cloned()"):
+            self.assertTrue(check("android/runtime.rs", source))
+        self.assertFalse(check("android/runtime.rs", "state.editor_draft_ref().is_some()"))
+
     def test_legitimate_adapters_tests_and_unrelated_ids_are_allowed(self):
         for path, source in (
             ("text_inputs.rs", 'id.strip_prefix("quick-command.ai-prompt")'),

@@ -268,7 +268,7 @@ impl NyaTermApp {
                             // second, unrelated reference behind.
                             let select = if this
                                 .connection_state
-                                .active_editor_draft()
+                                .editor_draft_ref()
                                 .is_some_and(|draft| draft.kind.uses_account_identity())
                             {
                                 crate::models::ConnectionEditorSelect::Account
@@ -297,7 +297,7 @@ impl NyaTermApp {
                         if origin.is_some() && this.connection_state.editor_token() == origin {
                             let select = if this
                                 .connection_state
-                                .active_editor_draft()
+                                .editor_draft_ref()
                                 .is_some_and(|draft| draft.kind.uses_account_identity())
                             {
                                 crate::models::ConnectionEditorSelect::Account

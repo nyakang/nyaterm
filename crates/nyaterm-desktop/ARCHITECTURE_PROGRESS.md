@@ -29,6 +29,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P3 temporary connections | 357389 / 196448 | 1348 | 571 / 480 / 498 / 3760 | 64 / 70 | 21 | 13 | 85 / 42 / 45 |
 | P3 interactive login steps | 356740 / 196498 | 1349 | 572 / 480 / 498 / 3747 | 64 / 69 | 21 | 13 | 85 / 42 / 45 |
 | P3 agent endpoint fields | 356399 / 196579 | 1349 | 572 / 480 / 498 / 3742 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
+| P3 protocol drafts | 356398 / 196606 | 1349 | 572 / 480 / 498 / 3742 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -357,3 +358,17 @@ Connections GPUI maps picker values for authentication and forwarding.
 The existing validation, allowlist and consent checks are unchanged. Tests
 cover independent inputs, a delayed callback after reorder and picker values.
 Next, narrow read-only access to connection drafts and review window observers.
+
+## P3 protocol drafts
+
+The editor moves the previous protocol draft into the inactive cache after
+inheriting identity fields. A round-trip test checks that switching back
+retains the same string allocation. Changing protocols also invalidates the
+previous row controls. Serial defaults collect occupied ports once per search.
+
+Title, password, connection test, and Android tracker reads borrow the draft.
+The native editor keeps one render snapshot, down from three on first render.
+The 200 ms tracker check no longer copies the draft. CI guards this read.
+The save path takes its owned copy after checking for an in-flight operation.
+The native window still observes the application for authentication, shared
+catalog and appearance changes. Next work covers session and tab policy.

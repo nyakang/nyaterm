@@ -303,6 +303,9 @@ The GPUI Entity stores each own state that `NyaTermApp` does not own:
 * `StartupRestoreStore`: startup-restore queue.
 * `OverlayStore`: authoritative quick-switch overlay state.
 
+Borrow active connection drafts for read-only decisions. Keep the active
+draft out of the inactive protocol cache and transfer ownership on a switch.
+
 Each SSH Agent forwarding endpoint has one indexed editor. Core checks row
 bounds and endpoint types. Never bind a second pair of generic fields to a
 selected endpoint. Keep agent identity policy and explicit consent separate.

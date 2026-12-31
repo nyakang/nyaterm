@@ -1171,6 +1171,7 @@ impl ConnectionFeatureState {
         self.editor.begin_edit(draft);
     }
 
+    #[cfg(test)]
     pub fn active_editor_draft(&self) -> Option<ConnectionEditorState> {
         self.editor.active_draft()
     }
@@ -1791,9 +1792,14 @@ impl ConnectionFeatureState {
         .collect()
     }
 
-    pub fn remember_editor_kind(&mut self) {
-        if let Some(draft) = self.editor.draft.clone() {
-            self.editor.kind_drafts.insert(draft.kind, draft);
+    /// Only inactive protocol drafts belong in the cache. Move the old draft
+    /// after the new one has inherited any shared identity fields.
+    pub fn switch_editor_kind(&mut self, next: ConnectionEditorState) {
+        self.cancel_editor_test();
+        self.invalidate_editor_password_request();
+        self.clear_editor_rows();
+        if let Some(previous) = self.editor.draft.replace(next) {
+            self.editor.kind_drafts.insert(previous.kind, previous);
         }
     }
 
@@ -1801,6 +1807,7 @@ impl ConnectionFeatureState {
         self.editor.kind_drafts.remove(&kind)
     }
 
+    #[cfg(test)]
     pub fn replace_editor_kind(&mut self, draft: ConnectionEditorState) {
         self.cancel_editor_test();
         self.invalidate_editor_password_request();
@@ -1976,15 +1983,19 @@ impl ConnectionFeatureState {
         self.group_editor.bump_revision();
     }
 
-    pub fn clear_editor_fields(&mut self) {
+    fn clear_editor_rows(&mut self) {
         self.editor.post_login_field_subscriptions.clear();
         self.editor.post_login_fields.clear();
+        self.editor.forwarding_endpoint_field_subscriptions.clear();
+        self.editor.forwarding_endpoint_fields.clear();
+    }
+
+    fn clear_editor_fields(&mut self) {
+        self.clear_editor_rows();
         self.editor.number_field_subscriptions.clear();
         self.editor.number_fields.clear();
         self.editor.fields.clear();
         self.editor.field_subscriptions.clear();
-        self.editor.forwarding_endpoint_fields.clear();
-        self.editor.forwarding_endpoint_field_subscriptions.clear();
     }
 
     /// Claim the editor's single test slot; `None` while a test is already running.
@@ -2375,6 +2386,7 @@ impl ConnectionEditorFeatureState {
         self.cancel_test();
     }
 
+    #[cfg(test)]
     pub fn active_draft(&self) -> Option<ConnectionEditorState> {
         self.draft.clone()
     }
