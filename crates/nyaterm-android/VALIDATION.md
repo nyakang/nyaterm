@@ -65,8 +65,7 @@ The mostly static display verifies negotiation and lifecycle, not sustained
 
 Windows x64 MSVC release, FFmpeg 8.0.1 helper, FFmpeg 7.0.2 synthetic H.264
 producer. Each condition ran for 10 seconds, three times, alternating order.
-There are 48 samples in
-[`android_screen_yuv_results.json`](../../scripts/bench/android_screen_yuv_results.json).
+The comparison covered 48 samples.
 The table reports medians across the three runs, BGRA baseline → I420 candidate.
 
 | Size / FPS | Helper p95 (ms) | CPU (% of one core) | Peak RSS (MiB) | Delivered FPS |
@@ -91,9 +90,8 @@ The application and helper use IPC **3**, including capture dimensions and
 `RefreshPresentation`. Mixed IPC versions are rejected. No stored data format,
 credential, dependency revision, database, backup or sync format changed.
 
-Environment: Windows x64, MSVC dev/test profile, pinned FFmpeg 8.0.1 from
-`prepare_android.py`. `FFMPEG_DIR` points to the prepared dependency directory;
-`LIBCLANG_PATH` points to the local LLVM installation. No release was published.
+The Windows x64 MSVC dev/test build used FFmpeg 8.0.1 via `FFMPEG_DIR`
+and local LLVM via `LIBCLANG_PATH`. No release was published.
 
 Regression coverage includes:
 
@@ -148,7 +146,6 @@ rate, timestamp-to-pipe latency and five static-frame resume samples. CPU is a
 percentage of one logical core; hidden-screen memory and CPU are summed across
 three helpers. It stores counters and times only.
 
-Raw results: [`android_screen_results.json`](../../scripts/bench/android_screen_results.json).
 Baseline: `2157c2c9f68277ec5f58f0fc8fa66630423959a1`; candidate: this working tree.
 The final run took place after Cargo and workspace tests exited. Columns show
 baseline → candidate; latency is milliseconds and memory is MiB.
@@ -262,8 +259,7 @@ for Windows/macOS execution.
 
 ### Automated checks
 
-The final builds and device probes use the dependencies reported by
-`scripts/release/prepare_android.py` through `FFMPEG_DIR`.
+The final builds and device probes used the FFmpeg installation selected by `FFMPEG_DIR`.
 
 - `cargo check --workspace`: passed.
 - Workspace unit, integration and documentation tests: 6315 passed / 40 ignored.

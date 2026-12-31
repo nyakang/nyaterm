@@ -69,8 +69,8 @@ query and the maximum increase in live heap bytes, excluding preloaded data.
 These synthetic strings contain no user history. Numbers depend on hardware,
 concurrent load and the instrumentation; they are not production guarantees.
 
-The Linux baseline and raw CSV are in [benchmark-baseline.csv](benchmark-baseline.csv).
-Warm contextual p95 ranges from 0.05 to 4.53 ms in that run, below the 8 ms target.
+In the Linux baseline run, warm contextual p95 ranged from 0.05 to 4.53 ms,
+below the 8 ms target.
 Raw Unicode scans are slower than the old matcher for several queries; Nucleo
 does eliminate warm per-item scoring allocations. Full history scans still scale
 with history size and run on the worker. The contextual engine enumerates only
