@@ -737,20 +737,18 @@ async fn precompute_keyword_rows(
             let mut group_keys: smallvec::SmallVec<[_; 1]> =
                 smallvec::smallvec![None; group_range.len()];
             fill_group_reuse_keys(snapshot, group, row, &mut group_keys);
-            let reused = previous.filter(|previous| {
+            // An absent entry is a miss, while a present None is a cached
+            // empty row. Look up each key once and reuse the whole group or
+            // none of it. Keep the common one-row result inline.
+            let reused = previous.and_then(|previous| {
                 group_keys
                     .iter()
-                    .all(|key| key.is_some_and(|key| previous.rows_by_reuse_key.contains_key(&key)))
+                    .map(|key| previous.rows_by_reuse_key.get(&(*key)?).cloned())
+                    .collect::<Option<smallvec::SmallVec<[_; 1]>>>()
             });
-            let group_rows = if let Some(previous) = reused {
-                stats.reused_rows += group_range.len();
-                group_keys
-                    .iter()
-                    .map(|key| {
-                        key.and_then(|key| previous.rows_by_reuse_key.get(&key).cloned())
-                            .flatten()
-                    })
-                    .collect::<Vec<_>>()
+            let group_rows = if let Some(reused) = reused {
+                stats.reused_rows += reused.len();
+                reused
             } else {
                 let group_is_input = group_range.contains(&snapshot.cursor.row)
                     && terminal_keyword_group_is_input(&snapshot.rows()[group_range.clone()]);
@@ -866,12 +864,7 @@ fn terminal_keyword_wrapped_group_bounds(
     // The backward scan already counts the requested row. Extend this same
     // half-open range so the end always advances past a valid request.
     let mut end = row.saturating_add(1).min(snapshot.row_count());
-    let row_bytes = |idx| {
-        snapshot
-            .row(idx)
-            .map(terminal_keyword_row_bytes)
-            .unwrap_or(0)
-    };
+    let row_bytes = |idx| snapshot.row(idx).map_or(0, |row| row.untrimmed_bytes);
     // Isolated rows never consume a wrap budget. This is the common path on
     // log output and must not walk every cell just to check a cached revision.
     if (start == 0 || !snapshot.row(start).is_some_and(|r| r.wrapped) || hidden(start - 1))
@@ -925,14 +918,6 @@ fn terminal_keyword_wrapped_group_bounds(
         end,
         oversized: truncated_before || truncated_after,
     }
-}
-
-fn terminal_keyword_row_bytes(row: &nyaterm_terminal::TerminalSnapshotRow) -> usize {
-    row.cells
-        .iter()
-        .filter(|cell| cell.width != 0)
-        .map(|cell| cell.text.len().max(1))
-        .sum()
 }
 
 pub(super) fn terminal_keyword_row_reuse_key(
@@ -1066,13 +1051,18 @@ fn terminal_keyword_ranges_for_wrapped_group(
         .map(|row| row.cells.len())
         .sum();
     let mut line = String::with_capacity(cell_count);
-    // A single byte in a single-width cell maps directly to its column.
-    // Validate cells, not trimmed row.text (which can omit trailing spacers).
-    let direct = row_count == 1
-        && snapshot.rows()[rows.start]
-            .cells
+    // Uniform single-byte groups need no per-cell mapping, even across wraps.
+    let cols = snapshot.rows()[rows.start].cells.len();
+    let direct = cols != 0
+        && snapshot.rows()[rows.clone()]
             .iter()
-            .all(|cell| cell.width == 1 && cell.text.len() <= 1);
+            .all(|row| {
+                // A full ASCII span contains neither multi-byte glyphs nor
+                // combining marks. Missing spacers shorten the byte count.
+                row.cells.len() == cols && row.untrimmed_bytes == cols
+                    && (matches!(row.styled_spans.as_ref(), [span] if span.text.len() == cols && span.text.is_ascii())
+                        || row.cells.iter().all(|c| c.width == 1 && c.text.len() <= 1))
+            });
     let mut byte_cells = Vec::with_capacity(if direct { 0 } else { cell_count });
     let mut context = SemanticContext {
         suppress_line_roles,
@@ -1084,6 +1074,17 @@ fn terminal_keyword_ranges_for_wrapped_group(
             continue;
         };
         context.integrated |= snapshot_row.shell_integration;
+        // Unlike row.text, a full span retains tabs and trailing spaces. A
+        // shorter span may have lost default blanks, so walk the cells then.
+        if direct
+            && snapshot_row.shell_input_columns.is_none()
+            && snapshot_row.command_mark != Some(nyaterm_terminal::ShellCommandMark::Prompt)
+            && let [span] = snapshot_row.styled_spans.as_ref()
+            && span.text.len() == cols
+        {
+            line.push_str(&span.text);
+            continue;
+        }
         for (col, cell) in snapshot_row.cells.iter().enumerate() {
             if cell.width == 0 {
                 continue;
@@ -1156,7 +1157,14 @@ fn terminal_keyword_ranges_for_wrapped_group(
             continue;
         }
         if direct {
-            push_keyword_range(&mut row_ranges[0], found.start, found.end, &found);
+            let mut start = found.start;
+            while start < found.end {
+                let index = start / cols;
+                let offset = index * cols;
+                let end = found.end.min(offset + cols);
+                push_keyword_range(&mut row_ranges[index], start - offset, end - offset, &found);
+                start = end;
+            }
             continue;
         }
         let start_idx = byte_cells.partition_point(|cell| cell.end_byte <= found.start);
@@ -2334,6 +2342,12 @@ mod tests {
         }]
         .into_boxed_slice();
         row.cells = cells.into_boxed_slice();
+        row.untrimmed_bytes = row
+            .cells
+            .iter()
+            .filter(|c| c.width != 0)
+            .map(|c| c.text.len().max(1))
+            .sum();
         row.signature = signature;
         row.revision = signature;
     }
@@ -3560,9 +3574,11 @@ mod tests {
         let mut snapshot = screen.snapshot();
         for extra in [0, 1] {
             let rows = Arc::make_mut(&mut snapshot.row_data);
-            Arc::make_mut(&mut rows[0]).cells[0].text = "a"
+            let first = Arc::make_mut(&mut rows[0]);
+            first.cells[0].text = "a"
                 .repeat(MAX_KEYWORD_WRAPPED_GROUP_BYTES - 15 + extra)
                 .into();
+            first.untrimmed_bytes = first.cells[0].text.len() + 3;
             let full = terminal_keyword_row_reuse_keys(&snapshot);
             for row in 0..4 {
                 let group = terminal_keyword_wrapped_group_bounds(&snapshot, row);

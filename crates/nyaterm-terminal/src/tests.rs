@@ -313,6 +313,161 @@ fn search_query(pattern: &str) -> TerminalSearchQuery {
 }
 
 #[test]
+fn synthesized_default_padding_preserves_styles_and_untrimmed_length() {
+    for input in [
+        "",
+        "abc",
+        "中A🙂",
+        "e\u{301}",
+        "abcde1234567",
+        "\x1b[31mabc\x1b[0m",
+        "abc\x1b[41m  \x1b[0m",
+        "\x1b[31mabc\x1b[0m   d",
+        "\x1b[4m   \x1b[0m",
+        "\x1b]8;;https://example.org\x07link  \x1b]8;;\x07",
+    ] {
+        let mut screen = TerminalScreen::new(12, 2);
+        screen.advance(input.as_bytes());
+        let snapshot = screen.snapshot();
+        let row = &snapshot.rows()[0];
+        let (text, spans, bytes) = super::compress_render_row(&row.cells, row.cells.len());
+        assert_eq!(row.text, text);
+        assert_eq!(row.styled_spans.as_ref(), spans.as_slice());
+        assert_eq!(row.untrimmed_bytes, bytes);
+        assert_eq!(row.signature, render_row_signature(&row.cells));
+    }
+}
+
+#[test]
+fn snapshot_byte_metadata_counts_untrimmed_text_and_skips_wide_spacers() {
+    use alacritty_terminal::index::{Column, Line};
+
+    let mut screen = TerminalScreen::new(12, 6);
+    screen.advance("abc  \r\nA中🙂\r\ne\u{301}\r\n\x1b[41m  \x1b[0m\r\n12345678901中".as_bytes());
+    let snapshot = screen.snapshot();
+    for (index, row) in snapshot.rows().iter().enumerate() {
+        let source = &screen.term.grid()[Line(index as i32)];
+        for (col, rendered) in row.cells.iter().enumerate() {
+            let cell = &source[Column(col)];
+            assert_eq!(rendered.text, super::cell_text(cell));
+            assert_eq!(rendered.width, super::render_cell_width(cell));
+            assert_eq!(rendered.style, super::cell_style(cell));
+        }
+        let expected: usize = row
+            .cells
+            .iter()
+            .filter(|c| c.width != 0)
+            .map(|c| c.text.len().max(1))
+            .sum();
+        assert_eq!(row.untrimmed_bytes, expected);
+    }
+    assert_eq!(snapshot.rows()[0].untrimmed_bytes, 12);
+    assert!(snapshot.rows()[1].untrimmed_bytes > 12);
+    assert!(snapshot.rows()[2].untrimmed_bytes > 12);
+}
+
+#[test]
+fn token_regex_grid_coordinates_match_the_original_grid_walker() {
+    let mut screen = TerminalScreen::new(20, 6);
+    screen.advance(
+        concat!(
+            "a12 STATUS=200 ٣٤\r\n",
+            "x中 status=403 x🙂99\r\n",
+            "12345678901234567890123 a1a2\r\n",
+            "a 23 Kk ſS abc123\r\n",
+            "中文123\r\n",
+            "x=22a status=0"
+        )
+        .as_bytes(),
+    );
+    for pattern in [
+        r"\d+",
+        "status=[0-9]+",
+        "[a-z]+",
+        "a[0-9]{1,2}",
+        "中.+",
+        "x.+",
+        "a+",
+        " +",
+    ] {
+        // A capture around the whole pattern forces the original matcher.
+        for (case_sensitive, whole_word) in [(true, false), (false, false), (false, true)] {
+            for (direction, limit) in [
+                (TerminalSearchDirection::Forward, 100),
+                (TerminalSearchDirection::Backward, 3),
+            ] {
+                let query = TerminalSearchQuery {
+                    regex: true,
+                    case_sensitive,
+                    whole_word,
+                    direction,
+                    limit,
+                    ..search_query(pattern)
+                };
+                let reference = TerminalSearchQuery {
+                    pattern: format!("({pattern})"),
+                    ..query.clone()
+                };
+                for rows in [
+                    0..screen.total_rows(),
+                    0..2,
+                    1..3,
+                    3..5,
+                    5..screen.total_rows(),
+                ] {
+                    assert_eq!(
+                        screen.search_grid_in_absolute_range(&query, rows.clone()),
+                        screen.search_grid_in_absolute_range(&reference, rows.clone()),
+                        "{query:?} {rows:?}"
+                    );
+                    for mode in [
+                        TerminalSearchRangeMode::StartsWithin,
+                        TerminalSearchRangeMode::Intersects,
+                    ] {
+                        assert_eq!(
+                            screen.search_grid_occurrences_in_absolute_range(
+                                &query,
+                                rows.clone(),
+                                mode
+                            ),
+                            screen.search_grid_occurrences_in_absolute_range(
+                                &reference,
+                                rows.clone(),
+                                mode
+                            ),
+                            "{query:?} {rows:?} {mode:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn projected_regex_respects_hard_breaks_next_to_full_width_cells() {
+    let mut screen = TerminalScreen::new(6, 5);
+    screen.advance("1234中\r\nxabcde\r\n0123文\r\n中7890".as_bytes());
+    for pattern in [".+", "中.+", r"\w+", "[a-z]+", "文.+"] {
+        let query = TerminalSearchQuery {
+            regex: true,
+            ..search_query(pattern)
+        };
+        let grid = TerminalSearchQuery {
+            pattern: format!("({pattern})"),
+            ..query.clone()
+        };
+        for rows in [0..2, 0..3, 0..4, 1..4] {
+            assert_eq!(
+                screen.search_grid_in_absolute_range(&query, rows.clone()),
+                screen.search_grid_in_absolute_range(&grid, rows.clone()),
+                "{rows:?} {pattern}"
+            );
+        }
+    }
+}
+
+#[test]
 fn literal_grid_search_matches_escaped_grid_regex_across_fallback_boundaries() {
     let mut screen = TerminalScreen::new(12, 4);
     screen.advance(

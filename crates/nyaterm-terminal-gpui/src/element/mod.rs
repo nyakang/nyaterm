@@ -223,6 +223,16 @@ const TERMINAL_ELEMENT_PAINT_SLOW_MS: u128 = 12;
 const TERMINAL_ELEMENT_PREFETCH_BUDGET_MS: u128 = 2;
 
 impl NyaTerminalLayoutCache {
+    /// Read only after the benchmark. Counts glyphs across all retained rows.
+    #[cfg(feature = "renderer-bench")]
+    pub fn cached_glyph_count(&self) -> usize {
+        self.rows
+            .values()
+            .flat_map(|row| &row.line.runs)
+            .map(|run| run.glyphs.len())
+            .sum()
+    }
+
     pub fn stats(&self) -> NyaTerminalLayoutCacheStats {
         NyaTerminalLayoutCacheStats {
             hits: self.hits,

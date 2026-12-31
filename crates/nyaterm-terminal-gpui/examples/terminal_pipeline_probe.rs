@@ -66,6 +66,18 @@ fn main() {
     for (screen, case, pattern, regex, case_sensitive, rows, expected) in [
         (&screen, "find-miss", "missing", false, false, 10000, 0),
         (&screen, "find-dense", "user", false, false, 10000, 1000),
+        (&screen, "regex-miss", "error=[0-9]+", true, false, 10000, 0),
+        (&screen, "regex-digits", r"\d+", true, false, 10000, 1000),
+        (&screen, "regex-alt", "status|user", true, true, 10000, 1000),
+        (
+            &mixed,
+            "regex-mixed",
+            "user@[a-z]+",
+            true,
+            false,
+            10000,
+            1000,
+        ),
         (
             &screen,
             "find-regex",

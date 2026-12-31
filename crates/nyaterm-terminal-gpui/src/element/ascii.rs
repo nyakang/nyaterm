@@ -4,8 +4,8 @@ use std::hash::{DefaultHasher, Hasher};
 use std::sync::{Arc, Weak};
 
 use gpui::{
-    FontId, GlyphId, Hsla, LineLayout, Pixels, ShapedLine, ShapedRun, SharedString, TextRun,
-    WindowTextSystem, px,
+    FontId, GlyphId, Hsla, LineLayout, Pixels, ShapedGlyphs, ShapedLine, ShapedRun, SharedString,
+    TextRun, WindowTextSystem, px,
 };
 
 use smallvec::SmallVec;
@@ -24,6 +24,7 @@ type RunKey = SmallVec<[(usize, FontId, Hsla); 4]>;
 pub(super) struct AsciiLayoutCache {
     style: u64,
     fonts: HashMap<FontId, Option<GlyphTable>>,
+    blank_spaces: SmallVec<[(FontId, GlyphId); MAX_FONTS]>,
     // A template never extends the lifetime of a row evicted by the layout cache.
     // Keep changing CJK output from evicting the ASCII templates.
     templates: HashMap<(RunKey, u64), Weak<ShapedLine>>,
@@ -58,6 +59,7 @@ impl AsciiLayoutCache {
             *cache = Some(Box::new(Self {
                 style,
                 fonts: HashMap::new(),
+                blank_spaces: SmallVec::new(),
                 templates: HashMap::new(),
                 numeric: HashMap::new(),
             }));
@@ -76,10 +78,38 @@ impl AsciiLayoutCache {
                 sample_run.len = sample.len();
                 // Probe without forced width so proportional fonts cannot pass as monospaced.
                 let probe = system.shape_line(sample.into(), size, &[sample_run], None);
+                // A fallback elsewhere in the sample may disqualify the
+                // template. The leading space can still be verified on its own.
+                if let Some(first) = probe.runs.first()
+                    && first.font_id == font
+                    && let Some(space) = first.glyphs.first()
+                    && space.index == 0
+                    && !space.is_emoji
+                    && space.id != GlyphId(0)
+                    && system
+                        .typographic_bounds(font, size, ' ')
+                        .is_ok_and(|bounds| {
+                            bounds.size.width == px(0.) && bounds.size.height == px(0.)
+                        })
+                {
+                    cache.blank_spaces.push((font, space.id));
+                }
                 ascii_glyphs(&probe, font)
             });
             if table.is_none() {
-                return shape(text);
+                let line = system.shape_line(text, size, runs, Some(cell_width));
+                if numeric.is_none()
+                    && !cache.blank_spaces.is_empty()
+                    && line.text.as_bytes().contains(&b' ')
+                {
+                    return Arc::new(replace_glyphs(
+                        &line,
+                        line.text.clone(),
+                        &HashMap::new(),
+                        &cache.blank_spaces,
+                    ));
+                }
+                return Arc::new(line);
             }
         }
         let templates = if numeric.is_some() {
@@ -92,8 +122,17 @@ impl AsciiLayoutCache {
             && let Some(template) = slot.upgrade()
             && (numeric.is_none() || same_numeric_pattern(&template.text, &text))
         {
-            let line = Arc::new(replace_glyphs(&template, text, &cache.fonts));
-            *slot = Arc::downgrade(&line);
+            // Sparse paint layouts must never become templates: a following
+            // row may put a visible character where this one has a space.
+            let skip = if numeric.is_none() {
+                cache.blank_spaces.as_slice()
+            } else {
+                &[]
+            };
+            let line = Arc::new(replace_glyphs(&template, text, &cache.fonts, skip));
+            if skip.is_empty() {
+                *slot = Arc::downgrade(&line);
+            }
             return line;
         }
         let line = shape(text);
@@ -232,26 +271,39 @@ fn replace_glyphs(
     template: &ShapedLine,
     text: SharedString,
     fonts: &HashMap<FontId, Option<GlyphTable>>,
+    blank_spaces: &[(FontId, GlyphId)],
 ) -> ShapedLine {
     let runs = template
         .runs
         .iter()
         .map(|run| {
-            let Some(Some(ids)) = fonts.get(&run.font_id) else {
-                return run.clone();
-            };
-            let glyphs = run
-                .glyphs
+            let ids = fonts.get(&run.font_id).and_then(Option::as_ref);
+            let space = blank_spaces
                 .iter()
-                .map(|g| {
-                    let mut glyph = g.clone();
-                    let byte = text.as_bytes()[g.index];
-                    if byte != template.text.as_bytes()[g.index] {
-                        glyph.id = ids[(byte - FIRST) as usize];
-                    }
-                    glyph
-                })
-                .collect();
+                .find(|(font, _)| *font == run.font_id)
+                .map(|(_, glyph)| *glyph);
+            if ids.is_none() && space.is_none() {
+                return run.clone();
+            }
+            // Keep the GPUI layout immutable, including when multiple widgets
+            // share it. Absolute positions and decoration byte offsets survive
+            // the omission of verified empty glyphs.
+            let mut glyphs = ShapedGlyphs::with_capacity(run.glyphs.len());
+            for g in &run.glyphs {
+                let mut glyph = g.clone();
+                if let Some(ids) = ids
+                    && text.as_bytes()[g.index] != template.text.as_bytes()[g.index]
+                {
+                    glyph.id = ids[(text.as_bytes()[g.index] - FIRST) as usize];
+                }
+                if Some(glyph.id) == space
+                    && !g.is_emoji
+                    && text.as_bytes().get(g.index) == Some(&b' ')
+                {
+                    continue;
+                }
+                glyphs.push(glyph);
+            }
             ShapedRun {
                 font_id: run.font_id,
                 glyphs,
@@ -340,7 +392,7 @@ mod tests {
         let fonts = [(FontId(1), Some(ids))].into();
         let mut key = super::RunKey::from_slice(&[(5, FontId(1), rgb(0xffffff).into())]);
         assert!(matches_template(&template, &key, &fonts));
-        let replaced = replace_glyphs(&template, "中 8".into(), &fonts);
+        let replaced = replace_glyphs(&template, "中 8".into(), &fonts, &[]);
         assert_eq!(replaced.runs[0].font_id, FontId(9));
         assert_eq!(replaced.runs[0].glyphs[0].id, GlyphId(400));
         assert_eq!(replaced.runs[1].glyphs[1].id, GlyphId(56));
@@ -411,10 +463,32 @@ mod tests {
             (4, FontId(2), rgb(0xff0000).into()),
         ]);
         assert!(matches_template(&line, &key, &fonts));
-        let replaced = replace_glyphs(&line, "    ".into(), &fonts);
+        let replaced = replace_glyphs(&line, "    ".into(), &fonts, &[]);
         assert_eq!(replaced.runs[0].glyphs[0].id, GlyphId(10));
         assert_eq!(replaced.runs[1].glyphs[0].id, GlyphId(11));
         assert_eq!(replaced.runs[1].glyphs[0].index, 2);
+        let filtered = replace_glyphs(
+            &replaced,
+            replaced.text.clone(),
+            &Default::default(),
+            &[(FontId(0), GlyphId(10)), (FontId(2), GlyphId(12))],
+        );
+        assert!(filtered.runs[0].glyphs.is_empty());
+        assert_eq!(filtered.runs[1].glyphs.len(), 2);
+        assert_eq!(replaced.runs[0].glyphs.len(), 2);
+        // Only the first font has a verified zero-ink space. The second
+        // retains its space and a following row may fill the skipped column.
+        let sparse = replace_glyphs(&line, " a  ".into(), &fonts, &[(FontId(0), GlyphId(10))]);
+        assert_eq!(sparse.runs[0].glyphs.len(), 1);
+        assert_eq!(sparse.runs[0].glyphs[0].index, 1);
+        assert_eq!(
+            sparse.runs[0].glyphs[0].position,
+            line.runs[0].glyphs[1].position
+        );
+        assert_eq!(sparse.runs[1].glyphs.len(), 2);
+        assert_eq!(sparse.width(), line.width());
+        let filled = replace_glyphs(&line, "ab  ".into(), &fonts, &[(FontId(0), GlyphId(10))]);
+        assert_eq!(filled.runs[0].glyphs.len(), 2);
         key[0].0 = 3;
         assert!(!matches_template(&line, &key, &fonts));
     }
@@ -477,6 +551,7 @@ mod tests {
             &template,
             text.clone().into(),
             &[(FontId(1), Some(ids))].into(),
+            &[],
         );
         assert_eq!(line.text.as_str(), text);
         assert_eq!(line.width(), template.width());
