@@ -16,16 +16,20 @@ impl QuickSwitchSearchIndex {
             .map(|item| QuickSwitchSearchRecord {
                 title: item.title(),
                 subtitle: item.subtitle(),
-                endpoint: item_endpoint(item),
+                endpoint: match item {
+                    QuickSwitchItem::Session { endpoint, .. }
+                    | QuickSwitchItem::Connection { endpoint, .. } => {
+                        endpoint.as_ref().map(|(host, port)| (host.as_str(), *port))
+                    }
+                    _ => None,
+                },
                 active: matches!(
                     item,
                     QuickSwitchItem::Session { active: true, .. }
                         | QuickSwitchItem::Pending { active: true, .. }
                 ),
                 detail: match item {
-                    QuickSwitchItem::Connection { connection, .. } => {
-                        connection.description.as_deref()
-                    }
+                    QuickSwitchItem::Connection { description, .. } => description.as_deref(),
                     QuickSwitchItem::Pending { search_detail, .. } => search_detail.as_deref(),
                     _ => None,
                 },
@@ -37,11 +41,29 @@ impl QuickSwitchSearchIndex {
     pub(in crate::features) fn is_empty(&self) -> bool {
         self.index.is_empty()
     }
-    pub(in crate::features) fn search(&self, query: &str) -> Vec<QuickSwitchItem> {
+    pub(in crate::features) fn replace_if_changed(&mut self, items: Vec<QuickSwitchItem>) -> bool {
+        if self.items == items {
+            return false;
+        }
+        *self = Self::new(items);
+        true
+    }
+
+    pub(in crate::features) fn search_with_saved(
+        &self,
+        saved: &Self,
+        query: &str,
+    ) -> Vec<QuickSwitchItem> {
         self.index
-            .search(query)
+            .search_with_saved(&saved.index, query)
             .into_iter()
-            .map(|i| self.items[i].clone())
+            .map(|i| {
+                if i < self.items.len() {
+                    self.items[i].clone()
+                } else {
+                    saved.items[i - self.items.len()].clone()
+                }
+            })
             .collect()
     }
 }
@@ -50,50 +72,45 @@ pub(super) fn filter_quick_switch_items(
     items: Vec<QuickSwitchItem>,
     query: &str,
 ) -> Vec<QuickSwitchItem> {
-    QuickSwitchSearchIndex::new(items).search(query)
+    QuickSwitchSearchIndex::new(items).search_with_saved(&QuickSwitchSearchIndex::default(), query)
 }
 
-fn item_endpoint(item: &QuickSwitchItem) -> Option<(&str, u16)> {
-    match item {
-        QuickSwitchItem::Session { endpoint, .. } => {
-            endpoint.as_ref().map(|(host, port)| (host.as_str(), *port))
+pub(super) fn connection_endpoint(config: &ConnectionType) -> Option<(String, u16)> {
+    let (host, port) = match config {
+        ConnectionType::Et { host, port, .. }
+        | ConnectionType::Mosh { host, port, .. }
+        | ConnectionType::Ssh { host, port, .. }
+        | ConnectionType::Sftp { host, port, .. }
+        | ConnectionType::Telnet { host, port, .. }
+        | ConnectionType::Rdp { host, port, .. }
+        | ConnectionType::Vnc { host, port, .. }
+        | ConnectionType::Ftp { host, port, .. } => Some((host.as_str(), *port)),
+        // A browser target is not a host:port pair this search indexes.
+        ConnectionType::Browser { .. } => None,
+        ConnectionType::Adb {
+            device: nyaterm_core::models::android::AdbDeviceSelector::Tcp { host, port },
+            ..
+        } => Some((host.as_str(), *port)),
+        ConnectionType::Spice {
+            endpoint, settings, ..
+        } => {
+            let port = if settings.security.require_tls {
+                endpoint.tls_port
+            } else {
+                endpoint.port.or(endpoint.tls_port)
+            };
+            port.map(|port| (endpoint.host.expose_secret(), port))
         }
-        QuickSwitchItem::Connection { connection, .. } => match &connection.config {
-            ConnectionType::Et { host, port, .. }
-            | ConnectionType::Mosh { host, port, .. }
-            | ConnectionType::Ssh { host, port, .. }
-            | ConnectionType::Sftp { host, port, .. }
-            | ConnectionType::Telnet { host, port, .. }
-            | ConnectionType::Rdp { host, port, .. }
-            | ConnectionType::Vnc { host, port, .. }
-            | ConnectionType::Ftp { host, port, .. } => Some((host, *port)),
-            // A browser target is not a host:port pair this search indexes.
-            ConnectionType::Browser { .. } => None,
-            ConnectionType::Adb {
-                device: nyaterm_core::models::android::AdbDeviceSelector::Tcp { host, port },
-                ..
-            } => Some((host, *port)),
-            ConnectionType::Spice {
-                endpoint, settings, ..
-            } => {
-                let port = if settings.security.require_tls {
-                    endpoint.tls_port
-                } else {
-                    endpoint.port.or(endpoint.tls_port)
-                };
-                port.map(|port| (endpoint.host.expose_secret(), port))
-            }
-            ConnectionType::Adb { .. }
-            | ConnectionType::LocalTerminal { .. }
-            | ConnectionType::Serial { .. } => None,
-        },
-        QuickSwitchItem::Pending { .. } | QuickSwitchItem::Extension { .. } => None,
-    }
+        ConnectionType::Adb { .. }
+        | ConnectionType::LocalTerminal { .. }
+        | ConnectionType::Serial { .. } => None,
+    }?;
+    Some((host.to_owned(), port))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::filter_quick_switch_items;
+    use super::{QuickSwitchSearchIndex, filter_quick_switch_items};
     use crate::models::QuickSwitchItem;
 
     fn session(title: &str, host: Option<&str>, port: u16) -> QuickSwitchItem {
@@ -111,6 +128,45 @@ mod tests {
             .iter()
             .map(|item| item.title().to_owned())
             .collect()
+    }
+
+    #[test]
+    fn independent_indexes_track_endpoint_and_pending_changes_and_resolve_saved_ids() {
+        let saved = QuickSwitchSearchIndex::new(vec![QuickSwitchItem::Connection {
+            id: "saved-id".into(),
+            title: "server".into(),
+            subtitle: "SSH".into(),
+            endpoint: Some(("203.0.113.17".into(), 2222)),
+            description: Some("production".into()),
+        }]);
+        let mut live = QuickSwitchSearchIndex::default();
+        let row = session("server", Some("203.0.113.17"), 22);
+        assert!(live.replace_if_changed(vec![row.clone()]));
+        assert!(!live.replace_if_changed(vec![row]));
+        assert!(live.replace_if_changed(vec![session("server", Some("203.0.113.17"), 2222)]));
+        let both = live.search_with_saved(&saved, ":2222");
+        assert_eq!(
+            both.iter().map(QuickSwitchItem::id).collect::<Vec<_>>(),
+            ["session:server", "connection:saved-id"]
+        );
+        let pending = |failed| QuickSwitchItem::Pending {
+            request_id: "server".into(),
+            title: "server".into(),
+            subtitle: "SSH".into(),
+            active: false,
+            failed,
+            search_detail: failed.then(|| "expired".into()),
+        };
+        assert!(live.replace_if_changed(vec![pending(false)]));
+        assert!(live.replace_if_changed(vec![pending(true)]));
+        assert_eq!(
+            live.search_with_saved(&saved, "expired")[0].id(),
+            "session:server"
+        );
+        assert_eq!(
+            live.search_with_saved(&saved, "production")[0].id(),
+            "connection:saved-id"
+        );
     }
 
     #[test]

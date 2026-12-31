@@ -13,10 +13,9 @@ struct QuickSwitchView {
     _observations: Vec<gpui::Subscription>,
     dirty: bool,
     connection_revision: Option<u64>,
-    connections: Vec<QuickSwitchItem>,
-    search_index: QuickSwitchSearchIndex,
+    connections: QuickSwitchSearchIndex,
+    sessions: QuickSwitchSearchIndex,
     plugins: Arc<nyaterm_plugin_host::manager::CatalogSnapshot>,
-    session_key: Vec<String>,
     query: Option<String>,
     matches: Arc<[QuickSwitchItem]>,
     #[cfg(test)]
@@ -48,10 +47,9 @@ impl NyaTermApp {
             ],
             dirty: true,
             connection_revision: None,
-            connections: Vec::new(),
-            search_index: QuickSwitchSearchIndex::default(),
+            connections: QuickSwitchSearchIndex::default(),
+            sessions: QuickSwitchSearchIndex::default(),
             plugins: Arc::default(),
-            session_key: Vec::new(),
             query: None,
             matches: Arc::from([]),
             #[cfg(test)]
@@ -86,35 +84,16 @@ impl Render for QuickSwitchView {
             let revision = app.connection_state.catalog_revisions().0;
             let connections_changed = self.connection_revision != Some(revision);
             if connections_changed {
-                self.connections = app.quick_switch_connection_items();
+                self.connections = QuickSwitchSearchIndex::new(app.quick_switch_connection_items());
                 self.connection_revision = Some(revision);
                 #[cfg(test)]
                 {
                     self.catalog_builds += 1;
                 }
             }
-            let mut sessions = app.quick_switch_session_items();
-            let session_key = sessions
-                .iter()
-                .flat_map(|item| {
-                    let state = match item {
-                        QuickSwitchItem::Session {
-                            active, endpoint, ..
-                        } => format!("{active}:{endpoint:?}"),
-                        QuickSwitchItem::Pending { active, failed, .. } => {
-                            format!("{active}:{failed}")
-                        }
-                        _ => String::new(),
-                    };
-                    [
-                        item.id(),
-                        item.title().to_string(),
-                        item.subtitle().to_string(),
-                        item.search_text(),
-                        state,
-                    ]
-                })
-                .collect::<Vec<_>>();
+            let sessions_changed = self
+                .sessions
+                .replace_if_changed(app.quick_switch_session_items());
             let plugins = app.plugins.panel.read(cx).catalog(cx);
             if !Arc::ptr_eq(&plugins, &self.plugins) {
                 if plugins.contributions != self.plugins.contributions {
@@ -122,10 +101,7 @@ impl Render for QuickSwitchView {
                 }
                 self.plugins = plugins;
             }
-            if connections_changed || session_key != self.session_key {
-                self.session_key = session_key;
-                sessions.extend(self.connections.iter().cloned());
-                self.search_index = QuickSwitchSearchIndex::new(sessions);
+            if connections_changed || sessions_changed {
                 self.query = None;
             }
             self.dirty = false;
@@ -133,7 +109,7 @@ impl Render for QuickSwitchView {
         let command_state = self.command.clone();
         let query = command_state.read(cx).query(cx).trim().to_lowercase();
         if self.query.as_deref() != Some(&query) {
-            let mut items = self.search_index.search(&query);
+            let mut items = self.sessions.search_with_saved(&self.connections, &query);
             for contribution in &self.plugins.contributions {
                 if query.is_empty()
                     || format!(
@@ -157,12 +133,13 @@ impl Render for QuickSwitchView {
                 self.searches += 1;
             }
         }
-        let catalog_empty = self.search_index.is_empty() && self.plugins.contributions.is_empty();
+        let catalog_empty = self.sessions.is_empty()
+            && self.connections.is_empty()
+            && self.plugins.contributions.is_empty();
         let items = self.matches.clone();
         let rows = items.iter().map(|item| {
             let title = item.title().to_string();
             let subtitle = item.subtitle().to_string();
-            let search_text = item.search_text();
             let badge = match item {
                 QuickSwitchItem::Session { active: true, .. }
                 | QuickSwitchItem::Pending { active: true, .. } => QuickSwitchBadge::Active,
@@ -175,7 +152,6 @@ impl Render for QuickSwitchView {
                 title,
                 subtitle,
                 badge,
-                search_text,
             }
         });
         let owner = cx.weak_entity();
@@ -242,8 +218,15 @@ mod tests {
         });
         let view = host.read_with(vcx, |host, _| host.0.clone());
         vcx.run_until_parked();
+        let initial = view.read_with(vcx, |view, _| view.matches.clone());
+        app.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        view.read_with(vcx, |view, _| {
+            assert!(std::sync::Arc::ptr_eq(&initial, &view.matches))
+        });
         view.update(vcx, |view, cx| {
-            view.search_index = super::QuickSwitchSearchIndex::new(
+            view.sessions = super::QuickSwitchSearchIndex::new(
                 (0..10_000)
                     .map(|index| QuickSwitchItem::Session {
                         id: index.to_string(),

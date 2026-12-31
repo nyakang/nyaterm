@@ -367,6 +367,18 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
     return []
 
 
+def quick_switch_errors(path: str, source: str) -> list[str]:
+    if path == "panels/quick_switch_overlay.rs" and re.search(
+        r"\bsession_key\s*:\s*Vec\s*<\s*String\s*>|\.extend\(self\.connections\.iter\(\)\.cloned\(", source
+    ):
+        return ["quick switch: compare indexed sessions and reuse the saved index"]
+    if path == "shell/quick_switch_runtime.rs" and re.search(
+        r"QuickSwitchItem::Connection\s*\{[^}]*\bconnection\s*:", source
+    ):
+        return ["quick switch: keep only search fields and resolve the saved record on selection"]
+    return []
+
+
 def plugin_catalog_errors(path: str, source: str) -> list[str]:
     if path in {"plugins/process.rs", "plugins/view.rs", "panels/quick_switch_overlay.rs"} and re.search(
         r"\bsnapshot\s*:\s*(?:[\w:]+::)?CatalogSnapshot\s*,|\bfn\s+catalog\s*\([^)]*\)\s*->\s*(?:[\w:]+::)?CatalogSnapshot\b", source
@@ -422,6 +434,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         feature_path = relative(path).removeprefix("crates/nyaterm-desktop/src/features/")
         errors.extend(local_panel_errors(feature_path, source))
         errors.extend(transfer_state_errors(feature_path, source))
+        errors.extend(quick_switch_errors(feature_path, source))
         errors.extend(plugin_catalog_errors(feature_path, source))
         errors.extend(recording_index_errors(feature_path, source))
         if scans_saved_connections_by_id(source):

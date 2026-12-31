@@ -415,7 +415,9 @@ impl NyaTermApp {
             .map(|connection| QuickSwitchItem::Connection {
                 title: connection.name.clone(),
                 subtitle: format!("{} - {}", connection.kind_label(), connection.endpoint()),
-                connection: std::sync::Arc::new(connection.clone()),
+                id: connection.id.clone(),
+                description: connection.description.clone(),
+                endpoint: quick_switch_search::connection_endpoint(&connection.config),
             })
             .collect()
     }
@@ -461,12 +463,8 @@ impl NyaTermApp {
             QuickSwitchItem::Session { id, .. } => {
                 self.select_session(id, cx);
             }
-            QuickSwitchItem::Connection { connection, .. } => {
-                if let Some(current) = self
-                    .connection_state
-                    .connection_by_id(&connection.id)
-                    .cloned()
-                {
+            QuickSwitchItem::Connection { id, .. } => {
+                if let Some(current) = self.connection_state.connection_by_id(&id).cloned() {
                     self.start_saved_connection(current, window, cx);
                 }
             }

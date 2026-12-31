@@ -15,7 +15,6 @@ pub enum QuickSwitchBadge {
 pub struct QuickSwitchRow {
     pub title: String,
     pub subtitle: String,
-    pub search_text: String,
     pub badge: QuickSwitchBadge,
 }
 pub enum QuickSwitchAction {
@@ -61,71 +60,67 @@ impl Overlay {
                         title,
                         subtitle,
                         badge,
-                        search_text,
                     },
                 )| {
                     let selected = highlight == Some(row);
                     let row_title = title.clone();
-                    NyaCommandItem::new()
-                        .label(title)
-                        .keywords([search_text])
-                        .child(move |window, _| {
-                            let badge = match badge {
-                                QuickSwitchBadge::None => div().into_any_element(),
-                                QuickSwitchBadge::Active => status_pill(
-                                    t!("sessionQuickSwitcher.active"),
-                                    rgb(palette.primary),
-                                    rgba((palette.primary << 8) | 0x1a),
-                                )
-                                .into_any_element(),
-                                QuickSwitchBadge::Saved => status_pill(
-                                    t!("sessionQuickSwitcher.saved"),
-                                    rgb(palette.text_muted),
-                                    saved_badge_bg,
-                                )
-                                .into_any_element(),
-                            };
-                            div()
-                                .relative()
-                                .w_full()
-                                .min_w_0()
-                                .when(selected, |this| {
-                                    this.child(command_row_selection_wash(palette.primary, window))
-                                })
-                                .child(
-                                    div()
-                                        .min_h(px(36.))
-                                        .w_full()
-                                        .min_w_0()
-                                        .flex()
-                                        .items_center()
-                                        .gap_3()
-                                        .child(
-                                            div()
-                                                .min_w_0()
-                                                .flex_1()
-                                                .flex()
-                                                .flex_col()
-                                                .gap_1()
-                                                .child(
-                                                    div()
-                                                        .text_sm()
-                                                        .font_weight(FontWeight(500.))
-                                                        .text_color(rgb(palette.text))
-                                                        .overflow_hidden()
-                                                        .child(truncate_preview(&row_title, 54)),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(rgb(palette.text_muted))
-                                                        .overflow_hidden()
-                                                        .child(truncate_preview(&subtitle, 78)),
-                                                ),
-                                        )
-                                        .child(badge),
-                                )
-                        })
+                    NyaCommandItem::new().label(title).child(move |window, _| {
+                        let badge = match badge {
+                            QuickSwitchBadge::None => div().into_any_element(),
+                            QuickSwitchBadge::Active => status_pill(
+                                t!("sessionQuickSwitcher.active"),
+                                rgb(palette.primary),
+                                rgba((palette.primary << 8) | 0x1a),
+                            )
+                            .into_any_element(),
+                            QuickSwitchBadge::Saved => status_pill(
+                                t!("sessionQuickSwitcher.saved"),
+                                rgb(palette.text_muted),
+                                saved_badge_bg,
+                            )
+                            .into_any_element(),
+                        };
+                        div()
+                            .relative()
+                            .w_full()
+                            .min_w_0()
+                            .when(selected, |this| {
+                                this.child(command_row_selection_wash(palette.primary, window))
+                            })
+                            .child(
+                                div()
+                                    .min_h(px(36.))
+                                    .w_full()
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_weight(FontWeight(500.))
+                                                    .text_color(rgb(palette.text))
+                                                    .overflow_hidden()
+                                                    .child(truncate_preview(&row_title, 54)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgb(palette.text_muted))
+                                                    .overflow_hidden()
+                                                    .child(truncate_preview(&subtitle, 78)),
+                                            ),
+                                    )
+                                    .child(badge),
+                            )
+                    })
                 },
             )
             .collect::<Vec<_>>();
