@@ -10,7 +10,7 @@
 //! selectable/copyable surface), kept as an entity across frames and reconciled
 //! to the active tab in render, because GPUI entities must not be constructed in
 //! a render path on every frame. Markdown keeps a separate `NyaTextState`, updated
-//! by app notifications so parsing never starts from render. Delimited previews use a virtualized
+//! by preview events so parsing never starts from render. Delimited previews use a virtualized
 //! `uniform_list` so a large grid is never materialized into thousands of
 //! elements per frame.
 
@@ -31,6 +31,7 @@ use nyaterm_ui::text::{NyaTextFormat, NyaTextState};
 use nyaterm_ui::{NyaScrollable, NyaWindowHandle, nya_root};
 
 use crate::features::transfers::RemoteTextEditor;
+use crate::features::transfers::preview::PreviewChanged;
 use crate::features::{
     NyaTermApp,
     view_widgets::{
@@ -55,7 +56,7 @@ pub(super) struct RemoteFilePreviewWindow {
     markdown_preview: Option<MarkdownPreview>,
     /// Scroll handle for the virtualized delimited grid.
     delimited_scroll: UniformListScrollHandle,
-    _app_subscription: Subscription,
+    _preview_subscription: Subscription,
 }
 
 struct MarkdownPreview {
@@ -66,7 +67,7 @@ struct MarkdownPreview {
 
 impl RemoteFilePreviewWindow {
     fn new(app: Entity<NyaTermApp>, chrome: ChildWindowChrome, cx: &mut Context<Self>) -> Self {
-        let app_subscription = cx.observe(&app, |this, _, cx| {
+        let preview_subscription = cx.subscribe(&app, |this, _, _: &PreviewChanged, cx| {
             this.sync_markdown_preview(cx);
             cx.notify();
         });
@@ -77,15 +78,14 @@ impl RemoteFilePreviewWindow {
             text_surface: None,
             markdown_preview: None,
             delimited_scroll: UniformListScrollHandle::new(),
-            _app_subscription: app_subscription,
+            _preview_subscription: preview_subscription,
         };
         view.sync_markdown_preview(cx);
         view
     }
 
     fn sync_markdown_preview(&mut self, cx: &mut Context<Self>) {
-        // Clone a source only when it changed. App notifications include unrelated
-        // transfer progress; they must not enqueue another Markdown parse.
+        // A tab switch must invalidate the old selection even if the text is identical.
         let update = self
             .app
             .read_with(cx, |app, _| match app.transfer.active_preview_tab() {
@@ -185,7 +185,7 @@ impl Render for RemoteFilePreviewWindow {
                     .preview_workspace()
                     .expect("preview checked above");
                 let active = workspace
-                    .active_tab()
+                    .active_snapshot()
                     .expect("open preview workspace has an active tab")
                     .clone();
                 // Same-name parent-directory disambiguation lives on the model.
@@ -308,7 +308,7 @@ impl RemoteFilePreviewWindow {
                     }
                 };
                 if changed {
-                    cx.notify();
+                    cx.emit(PreviewChanged);
                 }
             });
         }))
@@ -449,7 +449,7 @@ impl RemoteFilePreviewWindow {
                         cx.listener(move |_this, _, _, cx| {
                             app.update(cx, |app, cx| {
                                 if app.transfer.preview_cycle_delimited_sort(col) {
-                                    cx.notify();
+                                    cx.emit(PreviewChanged);
                                 }
                             });
                         }),
@@ -472,14 +472,14 @@ impl RemoteFilePreviewWindow {
                     .transfer
                     .active_preview_tab()
                     .and_then(|tab| match &tab.content {
-                        PreviewContent::Delimited(data) => Some(data.clone()),
+                        PreviewContent::Delimited(data) => Some(data),
                         _ => None,
                     })
                 else {
                     return Vec::new();
                 };
                 range
-                    .map(|position| delimited_row(&palette_for_rows, &data, position, column_count))
+                    .map(|position| delimited_row(&palette_for_rows, data, position, column_count))
                     .collect()
             }),
         )

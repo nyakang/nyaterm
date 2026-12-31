@@ -139,7 +139,10 @@ must include explicit conversion logic and tests.
   Runtime/task ownership and AI feature orchestration remain in desktop.
 * `crates/nyaterm-preview`: UI-independent image/PDF decoding, text preview
   parsing, delimited table ordering, pixel transformations and decoded-content contracts. Desktop owns
-  fetching, job lifecycle, GPUI image conversion and preview caches. Its `icons`,
+  fetching, job lifecycle, GPUI image conversion and preview caches.
+  The preview window subscribes to PreviewChanged and shares the active
+  document during rendering. Keep changes to tabs, content, session teardown
+  and connection labels covered by preview events. Its `icons`,
   `wallpaper` and `qr` modules own decoding; OTP URI interpretation stays in desktop.
 * `crates/nyaterm-translation-client`: UI-independent native translation HTTP
   clients and provider request/response adapters. Desktop owns translation

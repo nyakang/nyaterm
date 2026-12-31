@@ -450,7 +450,9 @@ impl NyaTermApp {
             );
             self.transfer.remove_browser_session_cache(alias);
         }
-        self.transfer.invalidate_file_readers(&aliases);
+        if self.transfer.invalidate_file_readers(&aliases) {
+            cx.emit(super::preview::PreviewChanged);
+        }
         self.flush_transfer_panel_snapshot(cx);
         let workspaces: Vec<_> = self.file_manager.all_workspaces().collect();
         for workspace in workspaces {

@@ -37,6 +37,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P4 move destinations | 355467 / 196784 | 1349 | 572 / 480 / 499 / 3724 | 59 / 68 | 20 | 13 | 85 / 42 / 45 |
 | P4 transfer admission | 355380 / 196809 | 1349 | 572 / 480 / 499 / 3724 | 59 / 68 | 20 | 13 | 85 / 42 / 45 |
 | P4 property forms | 355031 / 196827 | 1349 | 571 / 479 / 498 / 3723 | 58 / 68 | 20 | 13 | 85 / 42 / 45 |
+| P4 preview events | 355089 / 196873 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -487,3 +488,17 @@ old projection cloned both complete catalogs and filtered each on every
 render. Tests cover 10000 identities, numeric lookup, control retention,
 filtering, layout, stale manager requests and numeric fallback. CI guards
 the retired global input branch and full dialog clones.
+
+## P4 preview events
+
+The preview window subscribes to PreviewChanged. Tab operations, active
+document results, privilege changes, session removal and connection labels invalidate the
+window. Appearance changes refresh the existing window. An unrelated app
+notification triggers zero view notifications in the GPUI test. Failed PDF
+pages still clear pending work without scheduling an immediate retry.
+
+The frame now shares the active tab. The snapshot test verifies pointer
+identity of a 1 MB document and that later edits preserve a held frame.
+Tab lookup and delimited row projection borrow the data. CI rejects a new
+workspace observer in the preview window. Next work covers delayed property
+results when a dialog is reopened for the same path.

@@ -310,7 +310,7 @@ PANEL_FILES = (
     "assets/batch_edit/", "panels/import_wizard/",
     "panels/quick_command_editor_overlay.rs", "panels/quick_command_editor_overlay/",
     "commands/terminal_macros/variables.rs", "commands/terminal_macros/view/editor.rs", "commands/terminal_triggers/panel.rs", "commands/terminal_scripts/editor/panel.rs", "commands/terminal_scripts/bindings/panel.rs",
-    "pages/transfers/forms/move_prompt.rs", "pages/transfers/forms/create.rs", "transfers/external_sync_window.rs", "session/serial_connect_prompt/panel.rs", "session/temporary_ssh_link/panel.rs",
+    "pages/transfers/forms/move_prompt.rs", "pages/transfers/forms/create.rs", "pages/transfers/preview/window.rs", "transfers/external_sync_window.rs", "session/serial_connect_prompt/panel.rs", "session/temporary_ssh_link/panel.rs",
     "commands/quick_command_runtime/window.rs", "commands/variable_panel.rs", "commands/category_panel.rs", "commands/history_panel.rs",
     "sync_input/panel.rs", "sync_input/view.rs", "sync_input/window.rs",
 )

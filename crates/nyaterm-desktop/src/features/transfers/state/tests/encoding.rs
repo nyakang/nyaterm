@@ -127,11 +127,7 @@ fn preview_ignores_stale_encoding_results() {
         Some(format)
     ));
     assert_eq!(
-        transfer
-            .preview_tab_snapshot(&id)
-            .unwrap()
-            .text_encoding
-            .format,
+        transfer.preview_tab(&id).unwrap().text_encoding.format,
         Some(format)
     );
     assert!(!transfer.complete_encoded_preview_tab(

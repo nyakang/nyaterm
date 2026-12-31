@@ -705,6 +705,9 @@ impl NyaTermApp {
             self.continue_workspace_tabs_close(cx);
             self.release_unreferenced_editor_sessions(cx);
         }
+        if effects.notify_preview {
+            cx.emit(super::preview::PreviewChanged);
+        }
         if effects.notify_app {
             cx.notify();
         }

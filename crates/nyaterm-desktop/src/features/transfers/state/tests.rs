@@ -2742,3 +2742,26 @@ fn file_probes_are_replaced_per_identity_and_revoked_per_session() {
     state.cancel_session_jobs("b", false);
     assert!(other.is_cancelled());
 }
+
+#[test]
+fn privilege_change_invalidates_only_the_affected_preview_and_rejects_late_reads() {
+    use crate::models::PreviewContent;
+    let cx = TestAppContext::single();
+    let mut state = transfer_state(&cx);
+    let first = preview_tab("a", "/file");
+    let id = first.id.clone();
+    let generation = first.generation;
+    state.open_preview_tab(first);
+    state.open_preview_tab(preview_tab("b", "/file"));
+    assert!(!state.invalidate_file_readers(&["a".into()]));
+    assert!(matches!(
+        state.preview_tab(&id).unwrap().content,
+        PreviewContent::Error(_)
+    ));
+    assert!(!state.complete_preview_tab(&id, generation, PreviewContent::Text("late".into())));
+    assert!(state.invalidate_file_readers(&["b".into()]));
+    assert!(matches!(
+        state.active_preview_tab().unwrap().content,
+        PreviewContent::Error(_)
+    ));
+}

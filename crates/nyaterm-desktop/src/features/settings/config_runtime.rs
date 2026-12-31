@@ -794,6 +794,9 @@ impl NyaTermApp {
         self.update_custom_icons(snapshot.custom_icons, cx);
         self.connection_state
             .replace_loaded(snapshot.connections, snapshot.connection_groups);
+        if self.transfer.preview_has_workspace() {
+            cx.emit(crate::features::transfers::preview::PreviewChanged);
+        }
         self.security.replace_catalog(
             snapshot.ssh_keys,
             snapshot.otp_entries,
@@ -892,6 +895,9 @@ impl NyaTermApp {
                 snapshot.connections.clone(),
                 snapshot.connection_groups.clone(),
             );
+            if self.transfer.preview_has_workspace() {
+                cx.emit(crate::features::transfers::preview::PreviewChanged);
+            }
             self.start_workspace
                 .sync_group_options(&snapshot.connection_groups, cx);
         }
