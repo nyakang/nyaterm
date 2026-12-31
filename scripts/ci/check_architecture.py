@@ -364,6 +364,8 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
 
 
 def recording_index_errors(path: str, source: str) -> list[str]:
+    if path.startswith("recording/") and re.search(r"\b(?:PlaybackTextFilter|next_playback_event)\b", source):
+        return ["recording playback: keep the reader and output filter in nyaterm-recording"]
     if path == "recording/playback.rs" and re.search(
         r"for\s+path\s+in\s+paths[^{}]*\{[^{}]*files\s*\.\s*iter\(\)\s*\.\s*find\(", source
     ):

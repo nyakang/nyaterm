@@ -4,21 +4,20 @@
 use super::RecordingFeatureState;
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job};
 use crate::models::{SessionLaunchConfig, SessionRuntimeMetadata, WorkspacePaneNode};
-use futures::{StreamExt, channel::mpsc};
+use futures::StreamExt;
 use gpui::AppContext as _;
-use nyaterm_ui::{NyaSliderEvent, NyaSliderState, NyaSliderValue};
-use std::sync::Arc;
-mod worker;
 use gpui::Context;
 use nyaterm_core::AiExecutionProfile;
 use nyaterm_i18n::t;
 use nyaterm_recording::asciicast::{AsciicastMetadata, AsciicastReader};
+use nyaterm_recording::playback::{Control, Frame, Options, Playback};
 use nyaterm_transport::LocalSessionConfig;
+use nyaterm_ui::{NyaSliderEvent, NyaSliderState, NyaSliderValue};
 use std::path::PathBuf;
-use std::sync::mpsc::{Sender, channel};
+use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-use worker::{Control, Frame, Options, play};
 
 pub(super) struct PlaybackState {
     pub(super) paths: Arc<[PathBuf]>,
@@ -259,24 +258,22 @@ impl NyaTermApp {
                 .playback_metadata(&paths)
                 .map(Arc::new)
         });
-        let source_paths = Arc::clone(&paths);
-        let (control, commands) = channel();
-        let (tx, mut frames) = mpsc::channel(0);
-        if crate::thread_owner::spawn_joinable("nyaterm-cast-reader", move || {
-            play(
-                reader,
-                source_paths,
-                commands,
-                tx,
-                Options {
-                    speed,
-                    start: position,
-                    paused,
-                },
-            )
-        })
-        .is_err()
-        {
+        let (
+            Playback {
+                control,
+                mut frames,
+            },
+            run,
+        ) = Playback::prepare(
+            reader,
+            Arc::clone(&paths),
+            Options {
+                speed,
+                start: position,
+                paused,
+            },
+        );
+        if crate::thread_owner::spawn_joinable("nyaterm-cast-reader", run).is_err() {
             self.shell
                 .set_status(t!("recording.playbackOpenFailed").to_string());
             cx.notify();

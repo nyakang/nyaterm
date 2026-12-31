@@ -1,7 +1,7 @@
 //! The reader owns the source timeline. Seek by replaying the complete VT
 //! prefix without painting intermediate screens. Never skip terminal bytes.
+use crate::asciicast::{AsciicastReader, parse_resize};
 use futures::{SinkExt, channel::mpsc};
-use nyaterm_recording::asciicast::{AsciicastReader, parse_resize};
 use nyaterm_terminal::playback::PlaybackTextFilter;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,12 +12,12 @@ const FRAME: Duration = Duration::from_millis(16);
 const TICK: Duration = Duration::from_millis(250);
 const MAX_BATCH: usize = 64 * 1024;
 
-pub(super) enum Control {
+pub enum Control {
     Pause(bool),
     Speed(f64),
     Skip,
 }
-pub(super) enum Frame {
+pub enum Frame {
     Batch {
         text: String,
         resize: Option<(u16, u16)>,
@@ -32,7 +32,7 @@ pub(super) enum Frame {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Options {
+pub struct Options {
     pub speed: f64,
     pub start: Duration,
     pub paused: bool,
@@ -131,7 +131,11 @@ impl Player {
             self.advance();
             match command {
                 Control::Pause(paused) => self.clock.paused = paused,
-                Control::Speed(speed) => self.clock.speed = speed,
+                Control::Speed(speed) => {
+                    if (0.1..=8.0).contains(&speed) {
+                        self.clock.speed = speed;
+                    }
+                }
                 Control::Skip => {
                     self.clock.start = self.clock.start.max(target);
                     if self.clock.paused {
@@ -208,13 +212,44 @@ impl Player {
     }
 }
 
-pub(super) fn play(
+/// Desktop owns the worker thread. The receiver provides backpressure until
+/// the terminal consumes a frame. Dropping the handle releases either wait.
+pub struct Playback {
+    pub control: std::sync::mpsc::Sender<Control>,
+    pub frames: mpsc::Receiver<Frame>,
+}
+
+impl Playback {
+    /// The caller has already opened the first source to obtain the grid size.
+    /// Keep its reader and open subsequent segments on the worker only.
+    pub fn prepare(
+        reader: AsciicastReader,
+        paths: Arc<[PathBuf]>,
+        clock: Options,
+    ) -> (Self, impl FnOnce() + Send + 'static) {
+        let (control, commands) = std::sync::mpsc::channel();
+        let (tx, frames) = mpsc::channel(0);
+        (Self { control, frames }, move || {
+            play(reader, paths, commands, tx, clock)
+        })
+    }
+}
+
+fn play(
     reader: AsciicastReader,
     paths: Arc<[PathBuf]>,
     commands: Receiver<Control>,
     frames: mpsc::Sender<Frame>,
     clock: Options,
 ) {
+    let clock = Options {
+        speed: if (0.1..=8.0).contains(&clock.speed) {
+            clock.speed
+        } else {
+            1.0
+        },
+        ..clock
+    };
     let now = Instant::now();
     let mut player = Player {
         frames,
@@ -233,9 +268,9 @@ pub(super) fn play(
 
 #[cfg(test)]
 mod tests {
-    use super::{Frame, Options, play};
+    use super::{Control, Frame, MAX_BATCH, Options, Playback, play};
+    use crate::asciicast::AsciicastReader;
     use futures::{StreamExt, channel::mpsc};
-    use nyaterm_recording::asciicast::AsciicastReader;
     use std::{io::Cursor, sync::mpsc::channel, time::Duration};
 
     #[test]
@@ -269,5 +304,78 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    fn prepare(events: &str, start: Duration) -> (Playback, impl FnOnce() + Send + 'static) {
+        let header = "{\"version\":3,\"term\":{\"cols\":80,\"rows\":24}}\n";
+        let reader =
+            AsciicastReader::from_reader(Cursor::new(format!("{header}{events}"))).unwrap();
+        Playback::prepare(
+            reader,
+            Default::default(),
+            Options {
+                start,
+                speed: 1.,
+                paused: true,
+            },
+        )
+    }
+
+    #[test]
+    fn paused_worker_wakes_on_skip_and_terminates_when_the_controller_closes() {
+        let (mut playback, run) = prepare(
+            "[60,\"o\",\"first\"]\n[60,\"o\",\"later\"]\n",
+            Duration::ZERO,
+        );
+        let worker = std::thread::spawn(run);
+        futures::executor::block_on(async {
+            assert!(
+                matches!(playback.frames.next().await, Some(Frame::Progress(at)) if at.is_zero())
+            );
+            playback.control.send(Control::Skip).unwrap();
+            assert!(
+                matches!(playback.frames.next().await, Some(Frame::Batch { text, paint: true, .. }) if text == "first")
+            );
+            assert!(
+                matches!(playback.frames.next().await, Some(Frame::Progress(at)) if at == Duration::from_secs(60))
+            );
+            drop(playback.control);
+            assert!(playback.frames.next().await.is_none());
+        });
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn seeking_batches_preserve_utf8_and_paint_only_the_completed_prefix() {
+        let text = "界".repeat(MAX_BATCH / 3 + 1);
+        let (mut playback, run) =
+            prepare(&format!("[0,\"o\",\"{text}\"]\n"), Duration::from_secs(1));
+        let worker = std::thread::spawn(run);
+        let mut result = String::new();
+        let mut paints = Vec::new();
+        futures::executor::block_on(async {
+            while let Some(frame) = playback.frames.next().await {
+                if let Frame::Batch { text, paint, .. } = frame {
+                    assert!(text.len() <= MAX_BATCH);
+                    result.push_str(&text);
+                    paints.push(paint);
+                }
+            }
+        });
+        worker.join().unwrap();
+        assert_eq!(result, text);
+        assert_eq!(paints, [false, true]);
+    }
+
+    #[test]
+    fn dropped_frame_receiver_releases_a_backpressured_worker() {
+        let (playback, run) = prepare(
+            "[0,\"o\",\"one\"]\n[0,\"r\",\"81x24\"]\n",
+            Duration::from_secs(1),
+        );
+        let worker = std::thread::spawn(run);
+        drop(playback.frames);
+        worker.join().unwrap();
+        assert!(playback.control.send(Control::Skip).is_err());
     }
 }

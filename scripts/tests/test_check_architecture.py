@@ -109,6 +109,12 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check_architecture.local_panel_errors(
             "text_inputs.rs", 'id.as_ref() == "recording.search"'))
 
+    def test_playback_worker_stays_outside_desktop(self):
+        check = check_architecture.recording_index_errors
+        for source in ("reader.next_playback_event()", "filter: PlaybackTextFilter"):
+            self.assertTrue(check("recording/playback/worker.rs", source))
+        self.assertFalse(check("recording/playback.rs", "Playback::prepare(reader, paths, options)"))
+
     def test_playback_does_not_scan_the_library_for_each_segment(self):
         check = check_architecture.recording_index_errors
         path = "recording/playback.rs"
