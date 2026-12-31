@@ -7,7 +7,7 @@ use crate::features::{NyaTermApp, session::SavedConnectionStartOptions};
 use crate::models::{SessionLaunchConfig, StartupCommandRequest};
 
 use super::session_runtime::{MultiplexSshStartRequest, SessionStartFocusTarget};
-use super::state::SerialConnectSelection;
+use nyaterm_core::models::connection::serial_prompt::SerialConnectSelection;
 
 const RECONNECTING_BANNER: &str = "\r\n\x1b[36m[Reconnecting…]\x1b[0m\r\n";
 

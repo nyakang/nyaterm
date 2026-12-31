@@ -25,6 +25,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P2 script editor | 357680 / 196190 | 1348 | 573 / 482 / 500 / 3774 | 70 / 75 | 21 | 11 | 85 / 42 / 45 |
 | P2 script batches | 357649 / 196244 | 1348 | 573 / 482 / 500 / 3774 | 70 / 75 | 21 | 11 | 85 / 42 / 45 |
 | P2 script bindings | 357743 / 196321 | 1349 | 573 / 482 / 500 / 3771 | 69 / 74 | 21 | 12 | 85 / 42 / 45 |
+| P3 serial prompt | 357609 / 196380 | 1349 | 572 / 481 / 499 / 3767 | 67 / 73 | 21 | 12 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -286,3 +287,18 @@ Cancel and submit must match the current panel, page and open window.
 Validation uses the same bounds for enabling and accepting a run. The two
 remaining script registry routes are removed. CI protects the prefix and
 panel observer boundary. Local ownership adds 94 desktop production lines.
+
+## P3 serial start and reconnect prompt
+
+Core resolves a one-time selection and protects manual edits from delayed
+discovery. Transport exposes searchable device identifiers. Connections GPUI
+renders controls, load status and errors without importing transport.
+SerialPromptPanel owns the fields. Desktop retains the continuation, updates
+discovery and appearance, checks the originating entity on deferred open,
+cancel and submit, and rechecks live occupancy before starting.
+
+The dialog no longer constructs an AppDialogContent observer. Its confirm
+and cancel callbacks are outside the EventEmitter metric. The delayed
+discovery test types into the control and checks that editing stays local.
+CI guards the two text routes, the port select and the observer boundary.
+Native USB discovery and physical reconnect remain platform checks.

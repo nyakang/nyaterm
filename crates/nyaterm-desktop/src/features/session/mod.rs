@@ -86,6 +86,6 @@ pub(in crate::features) use prompt_runtime::{
 };
 pub(in crate::features) use state::{
     PendingSessionStart, SavedConnectionStartOptions, SerialConnectPromptState,
-    SerialConnectSelection, SessionCatalogTransferBundle, SessionFeatureFocus, SessionFeatureState,
+    SessionCatalogTransferBundle, SessionFeatureFocus, SessionFeatureState,
     SessionStartEventRequest, SessionStartTabPlacement,
 };

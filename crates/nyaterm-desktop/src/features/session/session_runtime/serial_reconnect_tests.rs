@@ -8,7 +8,9 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use nyaterm_ui::NyaDialogWindowExt as _;
 
-use super::serial_prompt_tests::{fail_serial_reconnect, hosted, prepare_serial_reconnect};
+use super::serial_prompt_tests::{
+    fail_serial_reconnect, hosted, prepare_serial_reconnect, prompt_panel,
+};
 use crate::features::runtime_jobs::{SessionStartResult, SessionStartSuccess};
 use crate::features::session::SavedConnectionStartOptions;
 use crate::features::test_support::{app_with_visible_local_session, loopback_serial_backend};
@@ -83,8 +85,10 @@ fn temporary_serial_reconnect_keeps_a_new_selection_and_framing_after_failure() 
             config.data_bits = 7;
             config.parity = "even".into();
             app.open_serial_reconnect_prompt("existing".into(), cx);
-            app.apply_serial_prompt_port("/nyaterm-missing-selected-device".into(), cx);
-            app.apply_serial_prompt_baud_rate("38400".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| {
+                panel.edit_port("/nyaterm-missing-selected-device", cx)
+            });
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_baud("38400", cx));
             assert!(app.submit_serial_connect_prompt(window, cx));
             fail_serial_reconnect(app, cx);
             app.reconnect_session("existing".into(), window, cx);
@@ -368,10 +372,12 @@ fn serial_reconnect_wakes_only_after_an_accepted_history_handoff() {
                 app.session.remove_session_catalog(&id);
                 app.reconnect_session_with_serial_selection(
                     "existing".into(),
-                    Some(crate::features::session::SerialConnectSelection {
-                        port_name: "/nyaterm-missing-new-serial-device".into(),
-                        baud_rate: 38400,
-                    }),
+                    Some(
+                        nyaterm_core::models::connection::serial_prompt::SerialConnectSelection {
+                            port_name: "/nyaterm-missing-new-serial-device".into(),
+                            baud_rate: 38400,
+                        },
+                    ),
                     window,
                     cx,
                 );

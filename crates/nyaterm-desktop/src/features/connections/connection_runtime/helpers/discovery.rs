@@ -80,12 +80,10 @@ impl NyaTermApp {
             let result = await_blocking_job(task).await.and_then(|result| result);
             let _ = this.update(cx, |this, cx| {
                 match result {
-                    Ok(ports) => {
-                        this.connection_state.replace_serial_ports(ports);
-                        this.seed_serial_connect_prompt_device(cx);
-                    }
+                    Ok(ports) => this.connection_state.replace_serial_ports(ports),
                     Err(error) => this.connection_state.fail_serial_ports_refresh(error),
                 }
+                this.sync_serial_connect_prompt(cx);
                 cx.notify();
             });
         })

@@ -303,6 +303,11 @@ The GPUI Entity stores each own state that `NyaTermApp` does not own:
 * `StartupRestoreStore`: startup-restore queue.
 * `OverlayStore`: authoritative quick-switch overlay state.
 
+`SerialPromptPanel` owns the deferred port and baud draft and its local controls.
+Core validates the one-time selection. Desktop holds the saved start or reconnect
+continuation, delivers discovery results and rechecks device occupancy on submit.
+The connections presentation crate renders the fields without transport types.
+
 `ScriptEditorPanel` owns metadata, the mounted source or dormant text, and
 automatic checks. Keep at most one compile in flight and one latest pending
 snapshot per mounted editor. Validate the originating panel and run generation
