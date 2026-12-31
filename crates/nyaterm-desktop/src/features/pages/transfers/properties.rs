@@ -10,7 +10,7 @@ use crate::models::{
     TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobState,
     TransferJobStatus, TransferPropertiesField,
 };
-use gpui::{Context, Window};
+use gpui::{Context, IntoElement as _, Window};
 use nyaterm_core::truncate_preview;
 use nyaterm_files::sftp::{RemoteFilePath, SftpAttributeUpdate, SftpFileEntry, SftpFileType};
 use nyaterm_i18n::t;
@@ -187,23 +187,37 @@ impl NyaTermApp {
                 cx,
             );
         }
-        self.transfer.set_properties_form(form);
+        // Older dialogs can remain in the window stack after a replacement.
+        let key = TransferPropertiesField::Mode.input_id();
+        let id = form.field(key).expect("mode is always mounted").entity_id();
+        let current = move |app: &NyaTermApp| {
+            app.transfer
+                .properties_input(key)
+                .is_some_and(|field| field.entity_id() == id)
+        };
         let dialog = self.open_tracked_form_dialog(
             (
                 title,
                 460.,
                 primary_label,
-                |app, _, cx| app.transfer_properties_dialog_content(cx),
-                |app, window, cx| app.submit_transfer_properties(window, cx),
-                |app, cx| app.close_transfer_properties(cx),
+                move |app, _, cx| {
+                    if current(app) {
+                        app.transfer_properties_dialog_content(cx)
+                    } else {
+                        gpui::div().into_any_element()
+                    }
+                },
+                move |app, window, cx| !current(app) || app.submit_transfer_properties(window, cx),
+                move |app, cx| {
+                    if current(app) {
+                        app.close_transfer_properties(cx)
+                    }
+                },
             ),
             window,
             cx,
         );
-        if let Some(mut target) = self.transfer.properties_target().cloned() {
-            target.dialog = Some(dialog);
-            self.transfer.set_properties_target(target);
-        }
+        self.transfer.mount_properties_form(form, dialog);
     }
 
     fn apply_transfer_properties_input(
@@ -214,7 +228,7 @@ impl NyaTermApp {
     ) {
         let filtered = normalize_transfer_properties_input(field, text);
         if filtered != text
-            && let Some(input) = self.transfer.properties_form().field(field.input_id())
+            && let Some(input) = self.transfer.properties_input(field.input_id())
         {
             input.update(cx, |input, cx| input.set_content(&filtered, cx));
         }
@@ -239,7 +253,7 @@ impl NyaTermApp {
         };
         self.transfer.set_properties_picker_open(field, open);
         if open {
-            if let Some(input) = self.transfer.properties_form().field(field.input_id()) {
+            if let Some(input) = self.transfer.properties_input(field.input_id()) {
                 window.focus(&input.read(cx).focus_handle(), cx);
             }
         } else {
@@ -254,7 +268,11 @@ impl NyaTermApp {
             self.file_browser_service_for_endpoint(&target.endpoint)
                 .ok()
         } else {
-            self.active_file_browser_service().ok()
+            let session_id = self
+                .transfer
+                .properties_dialog()
+                .and_then(|state| state.session_id.clone());
+            session_id.and_then(|id| self.file_browser_service_for_session(&id).ok())
         };
         let database = match field {
             TransferPropertiesField::Owner => "passwd",
@@ -310,7 +328,7 @@ impl NyaTermApp {
             return;
         };
         for field in FIELDS {
-            if let Some(input) = self.transfer.properties_form().field(field.input_id()) {
+            if let Some(input) = self.transfer.properties_input(field.input_id()) {
                 input.update(cx, |input, cx| input.set_content(field.value(state), cx));
             }
         }
@@ -325,6 +343,7 @@ impl NyaTermApp {
         let service = match self.active_file_browser_service() {
             Ok(service) => service,
             Err(error) => {
+                self.transfer.set_properties_error(error.to_string());
                 self.shell.set_status(error.to_string());
                 cx.notify();
                 return;
@@ -332,6 +351,7 @@ impl NyaTermApp {
         };
         let remote_display_path = remote_path.display_path.clone();
         let id = self.transfer.next_transfer_job_id("sftp-properties");
+        self.transfer.track_properties_job(&id);
         self.transfer.enqueue_transfer_job(TransferJobState {
             source_type: None,
             id: id.clone(),
@@ -400,6 +420,13 @@ impl NyaTermApp {
                 self.close_transfer_properties(cx);
                 return true;
             }
+        } else if state.session_id.is_none()
+            || state.session_id.as_deref() != self.session.active_id()
+        {
+            self.transfer
+                .set_properties_error(t!("fileManager.sourceUnavailable").to_string());
+            cx.notify();
+            return false;
         }
         if state
             .session_id
@@ -507,6 +534,7 @@ impl NyaTermApp {
         let service = match self.active_file_browser_service() {
             Ok(service) => service,
             Err(error) => {
+                self.transfer.set_properties_error(error.to_string());
                 self.shell.set_status(error.to_string());
                 cx.notify();
                 return;
@@ -514,6 +542,7 @@ impl NyaTermApp {
         };
         let remote_display_path = remote_path.display_path.clone();
         let id = self.transfer.next_transfer_job_id("sftp-update-properties");
+        self.transfer.track_properties_job(&id);
         self.transfer.enqueue_transfer_job(TransferJobState {
             source_type: None,
             id: id.clone(),

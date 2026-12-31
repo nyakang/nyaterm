@@ -20,8 +20,7 @@ impl NyaTermApp {
             let id = field.input_id();
             let control = self
                 .transfer
-                .properties_form()
-                .field(id)
+                .properties_input(id)
                 .expect("property form was mounted before rendering");
             NyaInputShell::new(id, &control).metrics(self.effective_ui_metrics())
         };
@@ -331,6 +330,83 @@ mod tests {
     }
 
     #[test]
+    fn reopening_the_same_path_rejects_the_original_load_save_and_failure() {
+        use nyaterm_ui::NyaDialogWindowExt as _;
+
+        let root = TestConfigDir::new("nyaterm-properties-reopen");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        cx.update(init_components);
+        let app = app_with_visible_ssh_session(&mut cx, root.path(), "ssh-props");
+        app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+        let host = cx.new(|cx| Host {
+            focus: cx.focus_handle(),
+        });
+        let (_, mut cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
+        open_populated_properties_dialog(&app, Vec::new(), &mut cx);
+        let previous = cx.update(|window, cx| {
+            let previous = app.update(cx, |app, _| {
+                app.transfer.track_properties_job("original");
+                app.transfer
+                    .properties_input("transfer.properties.mode")
+                    .unwrap()
+            });
+            window.close_nya_dialog(cx);
+            previous
+        });
+        draw(&mut cx);
+        open_populated_properties_dialog(&app, Vec::new(), &mut cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let transfer = &mut app.transfer;
+                let session = Some("ssh-props");
+                let mut loaded = sample_properties_state("ssh-props", Vec::new())
+                    .properties
+                    .unwrap();
+                let path = loaded.path.clone();
+                loaded.owner = "fresh".into();
+                assert_ne!(
+                    previous,
+                    transfer
+                        .properties_input("transfer.properties.mode")
+                        .unwrap()
+                );
+                transfer.track_properties_job("replacement");
+                assert!(!transfer.complete_properties_load(
+                    "original",
+                    session,
+                    &path,
+                    loaded.clone()
+                ));
+                assert!(!transfer.fail_properties_operation(
+                    "original",
+                    session,
+                    &path,
+                    "late".into()
+                ));
+                assert!(!transfer.complete_properties_update("original", session, &path));
+                assert!(
+                    transfer
+                        .sidebar_properties_handle()
+                        .unwrap()
+                        .is_top(window, cx)
+                );
+                let current = transfer.properties_dialog().unwrap();
+                assert!(current.error.is_none());
+                assert_eq!(current.owner_value, "root");
+                assert!(transfer.complete_properties_load(
+                    "replacement",
+                    session,
+                    &path,
+                    loaded.clone()
+                ));
+                assert_eq!(transfer.properties_dialog().unwrap().owner_value, "fresh");
+                assert!(!transfer.complete_properties_load("replacement", session, &path, loaded));
+            })
+        });
+    }
+
+    #[test]
     fn properties_combobox_integrates_trigger_toggles_cleanly_and_filters_on_edit() {
         let root = TestConfigDir::new("nyaterm-properties-combobox");
         let mut cx = TestAppContext::single();
@@ -421,8 +497,7 @@ mod tests {
             let input = app
                 .read(cx)
                 .transfer
-                .properties_form()
-                .field("transfer.properties.owner")
+                .properties_input("transfer.properties.owner")
                 .unwrap();
             input.update(cx, |_, cx| {
                 cx.emit(nyaterm_ui::NyaInputEvent::Changed("ubu".into()))
@@ -481,8 +556,7 @@ mod tests {
         let original = cx.read(|cx| {
             app.read(cx)
                 .transfer
-                .properties_form()
-                .field("transfer.properties.mode")
+                .properties_input("transfer.properties.mode")
                 .unwrap()
         });
         draw(&mut cx);
@@ -491,8 +565,7 @@ mod tests {
                 original,
                 app.read(cx)
                     .transfer
-                    .properties_form()
-                    .field("transfer.properties.mode")
+                    .properties_input("transfer.properties.mode")
                     .unwrap()
             )
         });

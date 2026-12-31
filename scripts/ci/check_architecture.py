@@ -350,6 +350,10 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
         r"\.\s*properties_dialog\s*\(\s*\)\s*\.\s*cloned\s*\(", source
     ):
         return ["transfer properties: borrow the dialog and its identity catalogs"]
+    if path == "transfers/transfer_events/documents.rs" and re.search(
+        r"\.\s*complete_properties_(?:load|update)\s*\(\s*job_session_id\b", source
+    ):
+        return ["transfer properties: match the submitting job before applying sidebar results"]
     if path == "transfers/state/admission.rs" and re.search(
         r"\bjobs\s*\.\s*iter(?:_mut)?\s*\(\s*\)\s*\.\s*enumerate\s*\(\s*\)"
         r"\s*\.\s*map\s*\([^;]*?\.\s*id\s*\.\s*clone\s*\(", source,

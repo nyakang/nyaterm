@@ -82,6 +82,14 @@ class LocalPanelTests(unittest.TestCase):
         self.assertFalse(check(path, "self.session.session_info(id)"))
         self.assertFalse(check(path, "self.session.ordered_session_ids()"))
 
+    def test_property_replies_cannot_match_by_session_and_path_alone(self):
+        check = check_architecture.transfer_state_errors
+        path = "transfers/transfer_events/documents.rs"
+        for operation in ("load", "update"):
+            call = f"transfer.complete_properties_{operation}(\n"
+            self.assertTrue(check(path, call + "job_session_id.as_deref(), path)"))
+            self.assertFalse(check(path, call + "context.event_id, job_session_id.as_deref(), path)"))
+
     def test_transfer_admission_does_not_clone_historical_job_ids(self):
         check = check_architecture.transfer_state_errors
         path = "transfers/state/admission.rs"
