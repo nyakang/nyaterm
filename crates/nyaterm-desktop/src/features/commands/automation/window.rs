@@ -64,12 +64,23 @@ impl Render for AutomationWindow {
             .as_ref()
             .filter(|_| page == AutomationPage::TriggerEditor)
             .map(|mount| mount.panel.clone());
+        let script = self
+            .app
+            .read(cx)
+            .commands
+            .scripts
+            .ui
+            .editor
+            .as_ref()
+            .filter(|_| page == AutomationPage::ScriptEditor)
+            .map(|mount| mount.panel.clone());
         let surface = (
             page,
             parameters
                 .as_ref()
                 .map(|panel| panel.entity_id())
-                .or_else(|| trigger.as_ref().map(|panel| panel.entity_id())),
+                .or_else(|| trigger.as_ref().map(|panel| panel.entity_id()))
+                .or_else(|| script.as_ref().map(|panel| panel.entity_id())),
         );
         let changed_page = self.rendered_page != Some(surface);
         if changed_page {
@@ -82,8 +93,9 @@ impl Render for AutomationWindow {
                 app.macro_editor_view(cx)
             }
             AutomationPage::ScriptEditor if app.commands.scripts.ui.editor.is_some() => {
-                app.mount_script_editor(window, cx);
-                app.script_editor_view(window, cx)
+                let mount = app.commands.scripts.ui.editor.as_ref().unwrap();
+                mount.sync(app, window, cx);
+                mount.panel.clone().into_any_element()
             }
             AutomationPage::TriggerEditor if app.commands.triggers.editor.is_some() => {
                 let mount = app.commands.triggers.editor.as_ref().unwrap();
@@ -116,8 +128,8 @@ impl Render for AutomationWindow {
         });
         if changed_page {
             self.app.update(cx, |app, cx| {
-                if page == AutomationPage::ScriptEditor {
-                    app.focus_script_editor(window, cx);
+                if let Some(panel) = &script {
+                    panel.update(cx, |panel, cx| panel.focus(window, cx));
                 } else if let Some(panel) = &trigger {
                     let field = panel.update(cx, |panel, cx| panel.mount_name(cx));
                     window.focus(&field.read(cx).focus_handle(), cx);

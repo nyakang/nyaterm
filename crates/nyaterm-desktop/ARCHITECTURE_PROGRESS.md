@@ -22,6 +22,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P2 macro parameters | 358572 / 196175 | 1348 | 574 / 483 / 501 / 3794 | 71 / 76 | 21 | 9 | 85 / 42 / 45 |
 | P2 macro step editor | 357921 / 196093 | 1347 | 574 / 483 / 501 / 3788 | 71 / 76 | 21 | 9 | 85 / 42 / 45 |
 | P2 trigger editor | 357592 / 196154 | 1347 | 573 / 482 / 500 / 3782 | 70 / 75 | 21 | 10 | 85 / 42 / 45 |
+| P2 script editor | 357680 / 196190 | 1348 | 573 / 482 / 500 / 3774 | 70 / 75 | 21 | 11 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -242,3 +243,16 @@ the existing version 3 envelope before persistence. Invalid cooldown text is
 dirty even if the last parsed number still equals the saved value. The editor
 no longer re-encodes the document on each field edit. CI guards both former
 registry routes and the panel observer boundary.
+
+## P2 script editor
+
+ScriptEditorPanel owns the metadata form, source editor and diagnostics.
+Edits and cursor movement refresh the panel locally. A 500 ms debounce
+and one pending snapshot bound the queue behind an active syntax check.
+Unmounting retains the source text and invalidates outstanding checks before
+releasing window controls. Run requests also require the current application
+generation. Desktop retains execution policy, library requests and store writes.
+
+CI checks the local metadata routes and observer boundary. Tests cover the
+debounce deadline, superseded results, warnings, closing and local edits.
+Run parameters and target choices still use the application registry.

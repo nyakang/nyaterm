@@ -136,15 +136,7 @@ impl NyaTermApp {
         value: &str,
         cx: &mut Context<Self>,
     ) {
-        if field == "category" {
-            let category = (value != "uncategorized").then(|| value.to_owned());
-            if let Some(editor) = &mut self.commands.scripts.ui.editor
-                && editor.document.category_id != category
-            {
-                editor.document.category_id = category;
-                editor.dirty = true;
-            }
-        } else if field == "batch_alias"
+        if field == "batch_alias"
             && let Some(prompt) = &mut self.commands.scripts.ui.pending
             && prompt.rows.iter().any(|row| {
                 row.requirement.alias == value && row.requirement.kind != BindingKind::Secret
