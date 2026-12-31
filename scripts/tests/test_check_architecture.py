@@ -114,6 +114,15 @@ class LocalPanelTests(unittest.TestCase):
         self.assertFalse(scan(records + ".any(|c| c.id == id && c.recording.is_some())"))
         self.assertFalse(scan("state.connection_by_id(id)"))
 
+    def test_quick_switch_keeps_independent_search_projections(self):
+        check = check_architecture.quick_switch_errors
+        path = "panels/quick_switch_overlay.rs"
+        self.assertTrue(check(path, "session_key: Vec<String>"))
+        self.assertTrue(check(path, "sessions.extend(self.connections.iter().cloned());"))
+        self.assertFalse(check(path, "sessions.search_with_saved(&self.connections, &query)"))
+        self.assertTrue(check("shell/quick_switch_runtime.rs",
+                             "QuickSwitchItem::Connection { connection: Arc::new(connection.clone()) }"))
+
     def test_plugin_windows_share_catalog_publications(self):
         check = check_architecture.plugin_catalog_errors
         self.assertTrue(check("plugins/process.rs", "snapshot: CatalogSnapshot,"))

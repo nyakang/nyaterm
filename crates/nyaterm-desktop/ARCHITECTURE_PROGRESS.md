@@ -49,6 +49,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 plugin inventory | 355367 / 196480 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 84 / 42 / 45 |
 | P6 locale access | 355367 / 196455 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 | P5 shared plugin snapshots | 355369 / 196468 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
+| P3 quick switch indexes | 355327 / 196514 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -672,3 +673,25 @@ Host tests retain a reader across shutdown. Desktop checks shared identity
 between two windows and the host after installation. Execution still checks
 the current revision and lease. CI guards against returning to owned window
 catalogs. Next work covers quick switch search and per-session refresh.
+
+## P3 quick switch indexes
+
+Session and saved indexes now rank together with one global cutoff. Session
+changes preserve the saved index and comparisons use the indexed rows,
+removing a second vector of five formatted strings per session. The saved
+projection keeps only its ID, presentation and searchable fields. Selection
+continues to resolve the current record. GPUI filtering was already disabled,
+so command rows no longer build unused keyword strings.
+
+Core reuses one matcher across terms, drops nonmatches before the next
+term and partitions the best 50 before sorting. The original title still
+drives fuzzy scores. Tests cover independent catalog boundaries, ties,
+Unicode, mixed digits, pending failures, endpoint changes and GPUI cache
+reuse. CI guards the removed connection copies and session keys.
+
+A Linux release harness compared the previous and current core source with
+10,000 synthetic rows and 24 queries. All returned positions matched. Median
+microseconds across seven runs during concurrent builds were 62796 to 12247
+for `s t`, 1792 to 683 for `:22`, and 9369 to 9560 for `no-match`. These
+samples exclude UI work and do not establish a general latency bound.
+Next work covers remaining workspace observers and window lifetimes.
