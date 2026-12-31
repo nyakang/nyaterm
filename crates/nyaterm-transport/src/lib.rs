@@ -144,8 +144,8 @@ pub use environment::{
 };
 pub use local_shell_integration::wsl_distro_from_launcher;
 pub use session_config::{
-    DockerShellEndpoint, LocalSessionConfig, SerialPortInfo, SerialPortTransport,
-    SerialSessionConfig, SftpCwdFollowMode, SftpSettings, SshAgentEndpoint,
+    DockerRelayBinding, DockerShellEndpoint, LocalSessionConfig, SerialPortInfo,
+    SerialPortTransport, SerialSessionConfig, SftpCwdFollowMode, SftpSettings, SshAgentEndpoint,
     SshAgentForwardingConfig, SshAgentForwardingPolicy, SshAgentForwardingSources, SshAgentPrompt,
     SshAgentPromptAction, SshAgentPromptPhase, SshAgentPromptProvider, SshAgentPromptRequest,
     SshAgentStoredKey, SshAgentStoredKeyProvider, SshAgentStoredKeySnapshot, SshAlgorithmMode,

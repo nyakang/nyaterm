@@ -19,7 +19,6 @@ use nyaterm_core::network_cli_prompt::{
 use nyaterm_core::raw_cli_capture::{RawCliCapture, RawCliEnd};
 use nyaterm_core::sql_cli_prompt::looks_like_sql_prompt;
 use nyaterm_mcp_protocol::{RpcError, TerminalBackend, TerminalExecuteArgs, TerminalExecuteResult};
-use nyaterm_remote_ops::remote_process::SshProcessService;
 use nyaterm_terminal::agent_capture::{
     AgentCaptureProcessResult, AgentOutputCaptureProcessor, RetiredCaptureFilter,
 };
@@ -1281,9 +1280,29 @@ impl NyaTermApp {
         }
         // Caller-provided RPC IDs must never become shell syntax or predictable markers.
         let capture_marker_id = nyaterm_core::uuid();
-        let wrapped = (!request.policy.background)
-            .then(|| build_agent_capture_command(profile, &capture_marker_id, &request.command))
-            .flatten();
+        let wrapped = if request.policy.background {
+            None
+        } else {
+            let config =
+                self.session
+                    .metadata(&request.session_id)
+                    .and_then(|m| match &m.launch_config {
+                        SessionLaunchConfig::Ssh(config) => Some(config.as_ref()),
+                        _ => None,
+                    });
+            let input = match docker::foreground(
+                &request.command,
+                config,
+                profile == AiExecutionProfile::Posix,
+            ) {
+                Ok(input) => input,
+                Err(message) => {
+                    self.reject_terminal_execution(request, "permission_denied", message);
+                    return;
+                }
+            };
+            build_agent_capture_command(profile, &capture_marker_id, &input)
+        };
         if request.timeout.is_none() {
             if wrapped.is_none() {
                 // Raw CLI output cannot independently prove process completion.
@@ -1420,6 +1439,7 @@ impl NyaTermApp {
                     display,
                 },
             );
+            let ssh = self.session.ssh_multiplex_handle_for_session(&session_id);
             let task = self
                 .blocking_jobs
                 .submit_task("terminal-background-execute", move |_| {
@@ -1428,7 +1448,7 @@ impl NyaTermApp {
                     }
                     let output = match target {
                         BackgroundTerminalTarget::Ssh(config) => {
-                            SshProcessService::new(*config).run_command(&command, timeout)
+                            docker::run(*config, ssh, &command, timeout, cancellation)
                         }
                         BackgroundTerminalTarget::Local {
                             program,
@@ -1910,3 +1930,4 @@ mod jobs;
 
 mod background_jobs;
 mod connection_inline;
+mod docker;

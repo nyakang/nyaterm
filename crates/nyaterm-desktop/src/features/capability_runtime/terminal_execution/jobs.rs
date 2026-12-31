@@ -20,7 +20,7 @@ use nyaterm_mcp_protocol::{
     TerminalStartArgs, TerminalStartResult, TerminalStopArgs, TerminalStopResult,
 };
 use nyaterm_terminal::recording_sanitizer::RecordingSanitizer;
-use nyaterm_transport::ssh_execution::streaming::{SshExecEvent, stream_ssh_command};
+use nyaterm_transport::ssh_execution::streaming::SshExecEvent;
 use serde_json::Value;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, oneshot};
@@ -669,10 +669,10 @@ impl NyaTermApp {
             let interrupt = job.interrupt.clone();
             job.controller = Some(runtime.spawn(
                 CancellationToken::new(),
-                stream_ssh_command(
+                super::docker::stream(
                     config,
                     multiplex,
-                    args.command.into_bytes(),
+                    args.command,
                     execution.timeout.unwrap_or(Duration::from_secs(300)),
                     interrupt,
                     tx,

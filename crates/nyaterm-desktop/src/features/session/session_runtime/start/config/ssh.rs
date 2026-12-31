@@ -112,9 +112,12 @@ pub(in crate::features::session::session_runtime::start) fn build_ssh_session_co
             let policy = context.relay_policy.clone();
             let id = connection.id.clone();
             let opted_in = connection.extensions.docker_relay_enabled();
-            Some(Arc::new(move |config, ssh| {
-                policy.attach(&id, opted_in, config, ssh)
-            }))
+            let reader = policy.clone();
+            let key = id.clone();
+            Some(nyaterm_transport::DockerRelayBinding {
+                enabled: Arc::new(move || reader.enabled_for(&key, opted_in)),
+                attach: Arc::new(move |config, ssh| policy.attach(&id, opted_in, config, ssh)),
+            })
         } else {
             None
         },

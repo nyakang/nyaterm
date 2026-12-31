@@ -53,6 +53,15 @@ impl RelayPolicy {
         self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    pub(in crate::features) fn enabled_for(&self, id: &str, initial: bool) -> bool {
+        let state = self.state();
+        state.settings.enabled
+            && state
+                .allowed
+                .as_ref()
+                .map_or(initial, |ids| ids.contains(id))
+    }
+
     pub(in crate::features) fn publish(&self, settings: Settings) {
         let mut state = self.state();
         state.settings = settings;
@@ -83,9 +92,8 @@ impl RelayPolicy {
         config: nyaterm_transport::SshSessionConfig,
         ssh: Option<nyaterm_transport::SshMultiplexHandle>,
     ) -> anyhow::Result<Option<nyaterm_transport::DockerShellEndpoint>> {
-        if !config.terminal_shell_integration
-            || config.profile != nyaterm_transport::SshSessionProfile::Standard
-        {
+        // The PTY caller already checks shell integration. An exec channel has no shell hooks.
+        if config.profile != nyaterm_transport::SshSessionProfile::Standard {
             return Ok(None);
         }
         let tx = self.state().subscribe(id, opted_in);
