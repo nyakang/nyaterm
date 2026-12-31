@@ -1,3 +1,6 @@
+mod changes;
+pub use changes::RuleChanges;
+
 use crate::KeywordHighlightRule;
 use std::collections::HashMap;
 #[derive(Debug, PartialEq, Eq)]

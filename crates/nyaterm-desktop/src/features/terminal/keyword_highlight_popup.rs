@@ -1,11 +1,9 @@
 //! Session-scoped editor. Drafts and input widgets belong to the child entity;
 //! the application only owns its lifetime and applies validated changes.
-mod draft;
 mod list;
 
 use nyaterm_terminal_gpui::keywords::draft::{MatchInput, SessionValidation, changed_match_inputs};
 
-use self::draft::RuleDraftIndex;
 use self::list::{DropPosition, KeywordListDelegate};
 use crate::features::NyaTermApp;
 use crate::features::view_widgets::{
@@ -22,6 +20,7 @@ use gpui::{
     px, rgb, rgba,
 };
 use nyaterm_core::KeywordHighlightRule;
+use nyaterm_core::keyword_editor::RuleChanges;
 use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_i18n::t;
 use nyaterm_terminal_gpui::keywords::validation::KeywordPatternDiagnostic;
@@ -154,7 +153,7 @@ struct KeywordHighlightWindow {
     list_synced: Option<ListSnapshotIdentity>,
     list: Option<Entity<ListState<KeywordListDelegate>>>,
     selected: Option<String>,
-    indexes: [RuleDraftIndex; 2],
+    global_changes: RuleChanges,
     inputs: Vec<Entity<NyaInputState>>,
     color_pickers: PopupColorPickerControls,
     detail_scroll: ScrollHandle,
@@ -277,7 +276,7 @@ impl KeywordHighlightWindow {
             list_synced: None,
             list,
             selected: None,
-            indexes: Default::default(),
+            global_changes: RuleChanges::default(),
             inputs,
             color_pickers: PopupColorPickerControls::default(),
             detail_scroll: ScrollHandle::new(),
@@ -315,13 +314,12 @@ impl KeywordHighlightWindow {
             }
         }
         if this.selected.is_none()
-            && let Some(first) = this.session.first().cloned()
+            && let Some(first) = this.session.first()
         {
-            this.selected = Some(first.id);
+            this.selected = Some(first.id.clone());
             this.detail = true;
         }
-        this.indexes[0].rebuild(&[], &this.session);
-        this.indexes[1].rebuild(&this.base_global, &this.global);
+        this.global_changes.rebuild(&this.base_global, &this.global);
         this.commit_session(cx);
         this.seed_inputs(cx);
         this
@@ -400,11 +398,11 @@ impl KeywordHighlightWindow {
     /// Global edits and session inputs still awaiting acceptance need a close guard.
     /// Valid session edits have already been applied and are not rolled back.
     fn dirty(&self) -> bool {
-        self.indexes[1].dirty() || self.session_validation.has_unapplied()
+        self.global_changes.dirty() || self.session_validation.has_unapplied()
     }
 
     fn dirty_ids(&self) -> HashSet<String> {
-        self.indexes[1]
+        self.global_changes
             .changed_ids()
             .iter()
             .cloned()
@@ -419,12 +417,11 @@ impl KeywordHighlightWindow {
 
     fn seed_inputs(&mut self, cx: &mut Context<Self>) {
         self.refresh_engine_badge(cx);
-        let rule = self
-            .selected_rule()
-            .cloned()
-            .unwrap_or_else(empty_popup_rule);
-        let values = [rule.name, rule.patterns.join("\n")];
-        let disabled = self.selected_rule().is_none() || self.saving;
+        let selected = self.selected_rule();
+        let values = selected
+            .map(|rule| [rule.name.clone(), rule.patterns.join("\n")])
+            .unwrap_or_default();
+        let disabled = selected.is_none() || self.saving;
         for (input, value) in self.inputs.iter().zip(values) {
             input.update(cx, |state, cx| {
                 state.set_content_silent(&value, cx);
@@ -448,23 +445,21 @@ impl KeywordHighlightWindow {
         if self.list_synced.as_ref() == Some(&identity) {
             return;
         }
-        self.list_synced = Some(identity);
-        let session = self.session.clone();
-        let global = self.global.clone();
-        let dirty = self.dirty_ids();
-        let selected = self.selected.clone();
-        let palette = self.palette;
-        let controls_enabled = !self.saving && self.session_alive;
+        let revision_changed = self
+            .list_synced
+            .as_ref()
+            .is_none_or(|old| old.revision != identity.revision);
+        let selected = identity.selected.clone();
         list.update(cx, |list, cx| {
             let index = {
                 let delegate = list.delegate_mut();
-                delegate.set_snapshot(
-                    session,
-                    global,
-                    dirty,
+                if revision_changed {
+                    delegate.set_rules(&self.session, &self.global, self.dirty_ids());
+                }
+                delegate.set_presentation(
                     selected.clone(),
-                    palette,
-                    controls_enabled,
+                    self.palette,
+                    !self.saving && self.session_alive,
                 );
                 selected.as_ref().and_then(|id| delegate.index_of(id))
             };
@@ -477,6 +472,7 @@ impl KeywordHighlightWindow {
                 }
             }
         });
+        self.list_synced = Some(identity);
     }
 
     fn select_rule(&mut self, id: String, cx: &mut Context<Self>) {
@@ -497,41 +493,36 @@ impl KeywordHighlightWindow {
         cx.notify();
     }
 
-    /// The rules in the order the list shows them: session group first.
-    fn flattened_rules(&self) -> Vec<String> {
-        self.session
-            .iter()
-            .chain(self.global.iter())
-            .map(|rule| rule.id.clone())
-            .collect()
-    }
-
+    /// Keyboard navigation follows session rules, then global rules.
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let order = self.flattened_rules();
-        if order.is_empty() {
+        let count = self.session.len() + self.global.len();
+        if count == 0 {
             return;
         }
+        let mut order = self.session.iter().chain(&self.global);
         let current = self
             .selected
-            .as_ref()
-            .and_then(|id| order.iter().position(|rule| rule == id))
+            .as_deref()
+            .and_then(|id| order.clone().position(|rule| rule.id == id))
             .unwrap_or(0);
-        let next = (current as isize + delta).clamp(0, order.len() as isize - 1) as usize;
-        if next == current {
-            return;
+        let next = current.saturating_add_signed(delta).min(count - 1);
+        if next != current
+            && let Some(rule) = order.nth(next)
+        {
+            self.select_rule(rule.id.clone(), cx);
         }
-        let id = order[next].clone();
-        self.select_rule(id, cx);
     }
 
     fn move_selection_to_edge(&mut self, last: bool, cx: &mut Context<Self>) {
-        let order = self.flattened_rules();
-        let target = if last { order.last() } else { order.first() };
-        let Some(id) = target else {
-            return;
+        let mut order = self.session.iter().chain(&self.global);
+        let target = if last {
+            order.next_back()
+        } else {
+            order.next()
         };
-        let id = id.clone();
-        self.select_rule(id, cx);
+        if let Some(rule) = target {
+            self.select_rule(rule.id.clone(), cx);
+        }
     }
 
     /// Move the selected rule one slot up or down inside its own group.
@@ -565,7 +556,7 @@ impl KeywordHighlightWindow {
             RuleScope::Global => {
                 // Rebuild instead of a single-id update: adding or removing a
                 // rule changes the id set, and the draft marker has to follow.
-                self.indexes[1].rebuild(&self.base_global, &self.global);
+                self.global_changes.rebuild(&self.base_global, &self.global);
                 self.error = None;
             }
         }
@@ -856,8 +847,7 @@ impl KeywordHighlightWindow {
         self.list_revision = self.list_revision.wrapping_add(1);
         self.base_global = self.global.clone();
         self.error = None;
-        self.indexes[0].rebuild(&[], &self.session);
-        self.indexes[1].rebuild(&self.base_global, &self.global);
+        self.global_changes.rebuild(&self.base_global, &self.global);
         self.seed_inputs(cx);
         cx.notify();
     }
@@ -874,7 +864,7 @@ impl KeywordHighlightWindow {
                 && let Some(id) = self
                     .global
                     .iter()
-                    .find(|rule| self.indexes[1].changed_ids().contains(&rule.id))
+                    .find(|rule| self.global_changes.changed_ids().contains(&rule.id))
                     .map(|rule| rule.id.clone())
             {
                 self.selected = Some(id);
@@ -1028,7 +1018,7 @@ impl KeywordHighlightWindow {
                 return;
             }
         };
-        if self.indexes[1].order_changed() {
+        if self.global_changes.order_changed() {
             global = reorder_merged(global, &self.global);
         }
         let mut config = root.settings.keyword_config().clone();
@@ -1111,7 +1101,7 @@ impl KeywordHighlightWindow {
     fn adopt_applied_rules(&mut self, applied: Vec<KeywordHighlightRule>, cx: &mut Context<Self>) {
         self.global = applied.clone();
         self.base_global = applied;
-        self.indexes[1].rebuild(&self.base_global, &self.global);
+        self.global_changes.rebuild(&self.base_global, &self.global);
         self.error = None;
         self.confirm_close = false;
         self.saving = false;
@@ -1684,22 +1674,6 @@ fn new_popup_rule() -> KeywordHighlightRule {
     }
 }
 
-fn empty_popup_rule() -> KeywordHighlightRule {
-    KeywordHighlightRule {
-        id: String::new(),
-        name: String::new(),
-        patterns: Vec::new(),
-        color_dark: "#79c0ff".into(),
-        color_light: "#0969da".into(),
-        bg_color_dark: String::new(),
-        bg_color_light: String::new(),
-        enabled: true,
-        case_sensitive: false,
-        whole_word: false,
-        use_regex: true,
-    }
-}
-
 /// Shared buttons retain keyboard focus and activation in the child window.
 fn popup_footer_button(
     id: &'static str,
@@ -1936,7 +1910,7 @@ mod tests {
 
     /// Build an editor without a child window. The list needs a window for its
     /// search field, so the tests drive the model directly.
-    fn editor_for(
+    pub(super) fn editor_for(
         cx: &mut TestAppContext,
         app: gpui::Entity<NyaTermApp>,
         session_id: &str,
@@ -2548,14 +2522,8 @@ mod tests {
         let editor = editor_for(&mut cx, app.clone(), "local", "");
         let palette = app.read_with(&cx, |app, _| app.theme_palette());
         let mut delegate = super::list::KeywordListDelegate::new(editor.downgrade(), palette);
-        delegate.set_snapshot(
-            Vec::new(),
-            Vec::new(),
-            std::collections::HashSet::new(),
-            None,
-            palette,
-            true,
-        );
+        delegate.set_rules(&[], &[], std::collections::HashSet::new());
+        delegate.set_presentation(None, palette, true);
 
         let ix = nyaterm_ui::NyaIndexPath::new(0).section(super::list::SESSION_SECTION);
         // Nothing is being dragged, so there is no pending drop.
@@ -2623,7 +2591,7 @@ mod tests {
 
     #[test]
     fn order_changes_are_detected_only_for_shared_rules() {
-        use super::draft::RuleDraftIndex;
+        use nyaterm_core::keyword_editor::RuleChanges;
         preload_catalog();
         let mut a = new_popup_rule();
         a.id = "a".into();
@@ -2632,7 +2600,7 @@ mod tests {
         let order_changed =
             |base: &[nyaterm_core::KeywordHighlightRule],
              draft: &[nyaterm_core::KeywordHighlightRule]| {
-                let mut index = RuleDraftIndex::default();
+                let mut index = RuleChanges::default();
                 index.rebuild(base, draft);
                 index.order_changed()
             };

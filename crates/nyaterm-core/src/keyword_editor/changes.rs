@@ -1,36 +1,25 @@
-use nyaterm_core::models::KeywordHighlightRule;
+use crate::models::KeywordHighlightRule;
 use std::collections::{HashMap, HashSet};
 
-/// Derived indexes and changed IDs. The editor's vectors own the draft data.
+/// Content and relative order changes against a global keyword rule baseline.
 #[derive(Default)]
-pub(super) struct RuleDraftIndex {
-    positions: HashMap<String, usize>,
-    base_positions: HashMap<String, usize>,
+pub struct RuleChanges {
     changed: HashSet<String>,
     order_changed: bool,
 }
 
-impl RuleDraftIndex {
-    pub(super) fn rebuild(
-        &mut self,
-        base: &[KeywordHighlightRule],
-        rules: &[KeywordHighlightRule],
-    ) {
-        self.positions = rules
+impl RuleChanges {
+    pub fn rebuild(&mut self, base: &[KeywordHighlightRule], rules: &[KeywordHighlightRule]) {
+        let before: HashMap<_, _> = base
             .iter()
             .enumerate()
-            .map(|(i, r)| (r.id.clone(), i))
+            .map(|(i, rule)| (rule.id.as_str(), (i, rule)))
             .collect();
-        self.base_positions = base
-            .iter()
-            .enumerate()
-            .map(|(i, r)| (r.id.clone(), i))
-            .collect();
-        // Only shared IDs participate in ordering; additions and removals
-        // have their own dirty markers. Compute once per edit, never in render.
+        let after: HashMap<_, _> = rules.iter().map(|rule| (rule.id.as_str(), rule)).collect();
+        // Only IDs shared with the baseline participate in ordering.
         let mut previous = None;
         self.order_changed = rules.iter().any(|rule| {
-            let Some(&position) = self.base_positions.get(&rule.id) else {
+            let Some(&(position, _)) = before.get(rule.id.as_str()) else {
                 return false;
             };
             previous
@@ -38,38 +27,35 @@ impl RuleDraftIndex {
                 .is_some_and(|last| last > position)
         });
         self.changed.clear();
-        for id in self.positions.keys().chain(self.base_positions.keys()) {
-            if self.get(rules, id) != self.base_positions.get(id).map(|&i| &base[i]) {
-                self.changed.insert(id.clone());
+        for (&id, &(_, old)) in &before {
+            if after.get(id).copied() != Some(old) {
+                self.changed.insert(id.to_owned());
+            }
+        }
+        for &id in after.keys() {
+            if !before.contains_key(id) {
+                self.changed.insert(id.to_owned());
             }
         }
     }
 
-    pub(super) fn get<'a>(
-        &self,
-        rules: &'a [KeywordHighlightRule],
-        id: &str,
-    ) -> Option<&'a KeywordHighlightRule> {
-        self.positions.get(id).map(|&i| &rules[i])
-    }
-
     /// The ids whose content differs from the baseline.
-    pub(super) fn changed_ids(&self) -> &HashSet<String> {
+    pub fn changed_ids(&self) -> &HashSet<String> {
         &self.changed
     }
-    pub(super) fn dirty(&self) -> bool {
+    pub fn dirty(&self) -> bool {
         !self.changed.is_empty() || self.order_changed
     }
 
-    pub(super) fn order_changed(&self) -> bool {
+    pub fn order_changed(&self) -> bool {
         self.order_changed
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::RuleDraftIndex;
-    use nyaterm_core::models::KeywordHighlightRule;
+    use super::RuleChanges;
+    use crate::models::KeywordHighlightRule;
 
     #[test]
     fn changed_ids_clear_after_reverting_edits_and_restoring_deleted_rules() {
@@ -79,7 +65,7 @@ mod tests {
             ..Default::default()
         }];
         let mut rules = base.clone();
-        let mut index = RuleDraftIndex::default();
+        let mut index = RuleChanges::default();
         index.rebuild(&base, &rules);
         assert!(!index.dirty());
         rules[0].name = "edited".into();
@@ -110,7 +96,7 @@ mod tests {
             name: "new".into(),
             ..Default::default()
         });
-        let mut index = RuleDraftIndex::default();
+        let mut index = RuleChanges::default();
         index.rebuild(&base, &rules);
         assert!(index.dirty());
         assert!(index.changed_ids().contains("b"));
@@ -126,7 +112,7 @@ mod tests {
             })
             .into();
         let base = &rules[..3];
-        let mut index = RuleDraftIndex::default();
+        let mut index = RuleChanges::default();
         index.rebuild(
             base,
             &[rules[3].clone(), rules[0].clone(), rules[2].clone()],
