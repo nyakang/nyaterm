@@ -1,7 +1,6 @@
 use super::effects::{TransferEventContext, TransferEventEffects};
 use super::transfer_event_remote_parent_path;
 use crate::features::NyaTermApp;
-use crate::features::formatting::format_permissions_octal;
 use crate::features::transfers::state::TransferEditorSaveOutcome;
 use crate::models::{
     AiPreparedRequest, NavItem, TransferJobEvent, TransferJobOutput, TransferJobState,
@@ -34,33 +33,10 @@ impl NyaTermApp {
                 job.summary = None;
                 job.progress = None;
                 job.control = None;
-                let mode_value = properties
-                    .permissions
-                    .map(format_permissions_octal)
-                    .unwrap_or_else(|| "0644".to_string());
-                let owner_value = if properties.owner.is_empty() {
-                    properties
-                        .uid
-                        .map(|uid| uid.to_string())
-                        .unwrap_or_default()
-                } else {
-                    properties.owner.clone()
-                };
-                let group_value = if properties.group.is_empty() {
-                    properties
-                        .gid
-                        .map(|gid| gid.to_string())
-                        .unwrap_or_default()
-                } else {
-                    properties.group.clone()
-                };
                 effects.sync_properties_inputs = self.transfer.complete_properties_load(
                     job_session_id.as_deref(),
                     &remote_path,
                     properties,
-                    mode_value,
-                    owner_value,
-                    group_value,
                 );
                 self.transfer.browser.status = format!("properties loaded for {remote_path}");
                 self.shell
@@ -69,7 +45,6 @@ impl NyaTermApp {
             TransferJobEvent::Finished(Ok(TransferJobOutput::PropertiesUpdated {
                 remote_path,
                 parent_path,
-                properties,
                 entries,
             })) => {
                 job.status = TransferJobStatus::Completed;
@@ -88,12 +63,10 @@ impl NyaTermApp {
                     .selected_remote_paths
                     .insert(remote_path.clone());
                 self.transfer.set_remote_path(remote_path.clone());
-                if self.transfer.complete_properties_update(
-                    job_session_id.as_deref(),
-                    &remote_path,
-                    properties,
-                ) {
-                    effects.forget_properties_inputs = true;
+                if self
+                    .transfer
+                    .complete_properties_update(job_session_id.as_deref(), &remote_path)
+                {
                     window.close_nya_dialog(cx);
                 }
                 self.shell.set_status(format!(

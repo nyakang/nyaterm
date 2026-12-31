@@ -292,7 +292,7 @@ def sync_classification_errors() -> list[str]:
 # IDs can legitimately share these prefixes.
 LOCAL_CONTROL = (
     r'(?:networktools\.|network\.(?:group|tunnel|proxy)-editor\.|network-(?:tunnel|proxy)-editor-|asset-batch\.|import-wizard\.|quick-command\.(?:(?:editor|variable)\.|category-(?:create|rename))|'
-    r'transfer\.(?:new-(?:file|folder|symlink)|move)\.|'
+    r'transfer\.(?:new-(?:file|folder|symlink)|move|properties)\.|'
     r'macro\.variable\.|trigger\.|script\.|serial-prompt\.|temporary-ssh\.|temporary-link-|connection-editor-(?:post-login-step|ssh-agent-forwarding-endpoint)-|quick-command-editor-|quick-command\.search|command-history\.search|sync\.groups\.search|sync\.group-name\.)'
 )
 GLOBAL_ROUTE = re.compile(
@@ -345,7 +345,11 @@ def local_panel_errors(feature_path: str, source: str) -> list[str]:
     return errors
 
 
-def transfer_admission_errors(path: str, source: str) -> list[str]:
+def transfer_state_errors(path: str, source: str) -> list[str]:
+    if path in {"pages/transfers/properties_dialog.rs", "pages/transfers/properties.rs", "file_manager/properties.rs"} and re.search(
+        r"\.\s*properties_dialog\s*\(\s*\)\s*\.\s*cloned\s*\(", source
+    ):
+        return ["transfer properties: borrow the dialog and its identity catalogs"]
     if path == "transfers/state/admission.rs" and re.search(
         r"\bjobs\s*\.\s*iter(?:_mut)?\s*\(\s*\)\s*\.\s*enumerate\s*\(\s*\)"
         r"\s*\.\s*map\s*\([^;]*?\.\s*id\s*\.\s*clone\s*\(", source,
@@ -372,7 +376,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         observer_files += int(bool(APP_OBSERVER.search(source)))
         feature_path = relative(path).removeprefix("crates/nyaterm-desktop/src/features/")
         errors.extend(local_panel_errors(feature_path, source))
-        errors.extend(transfer_admission_errors(feature_path, source))
+        errors.extend(transfer_state_errors(feature_path, source))
         if projects_sessions_for_count(source):
             errors.append(f"session catalog: use catalog_len for counts in {feature_path}")
     print(f"Desktop trend (including tests): {impl_files} files with impl NyaTermApp, "

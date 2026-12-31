@@ -24,6 +24,7 @@ pub(in crate::features) use self::preview::{PdfPageRequest, TransferPreviewClose
 
 use super::external_sync_runtime::ExternalEditorWatcher;
 use crate::features::file_manager::properties::FileManagerPropertiesTarget;
+use crate::features::local_form::LocalForm;
 use crate::features::pages::transfers::forms::{create::CreatePanel, move_prompt::MovePrompt};
 use crate::models::{
     TransferBrowserColumnResizeState, TransferBrowserColumnWidths, TransferBrowserContextTarget,
@@ -241,10 +242,31 @@ struct TransferFileOpsState {
     move_to: Option<gpui::WeakEntity<MovePrompt>>,
     creation: Option<gpui::WeakEntity<CreatePanel>>,
     properties: Option<TransferPropertiesState>,
+    properties_form: LocalForm,
     properties_target: Option<FileManagerPropertiesTarget>,
     identity_request: u64,
     unknown_file: Option<TransferUnknownFileState>,
     file_probes: HashMap<(String, String), SftpTransferControl>,
+}
+
+impl TransferPropertiesState {
+    fn loaded(&mut self, properties: SftpFileProperties) {
+        let identity = |name: &str, id: Option<u32>| {
+            if name.is_empty() {
+                id.map(|value| value.to_string()).unwrap_or_default()
+            } else {
+                name.to_owned()
+            }
+        };
+        self.symlink_target_value = properties.symlink_target.clone().unwrap_or_default();
+        self.mode_value = crate::features::formatting::format_permissions_octal(
+            properties.permissions.unwrap_or(0o644),
+        );
+        self.owner_value = identity(&properties.owner, properties.uid);
+        self.group_value = identity(&properties.group, properties.gid);
+        self.properties = Some(properties);
+        self.error = None;
+    }
 }
 
 /// Built-in remote file editor workspace.
@@ -1039,6 +1061,7 @@ impl TransferFeatureState {
 
     pub(in crate::features) fn open_properties_dialog(&mut self, state: TransferPropertiesState) {
         self.file_ops.properties_target = None;
+        self.file_ops.properties_form = LocalForm::default();
         self.file_ops.properties = Some(state);
     }
 
@@ -1055,6 +1078,7 @@ impl TransferFeatureState {
 
     pub(in crate::features) fn close_properties_dialog(&mut self) {
         self.file_ops.properties = None;
+        self.file_ops.properties_form = LocalForm::default();
         self.file_ops.properties_target = None;
     }
 
@@ -1276,14 +1300,12 @@ impl TransferFeatureState {
         true
     }
 
-    pub(in crate::features) fn properties_input_values(&self) -> Option<(String, String, String)> {
-        self.file_ops.properties.as_ref().map(|state| {
-            (
-                state.mode_value.clone(),
-                state.owner_value.clone(),
-                state.group_value.clone(),
-            )
-        })
+    pub(in crate::features) fn properties_form(&self) -> &LocalForm {
+        &self.file_ops.properties_form
+    }
+
+    pub(in crate::features) fn set_properties_form(&mut self, form: LocalForm) {
+        self.file_ops.properties_form = form;
     }
 
     pub(in crate::features) fn set_properties_mode_value(&mut self, value: String) -> bool {
@@ -1325,9 +1347,6 @@ impl TransferFeatureState {
         session_id: Option<&str>,
         remote_path: &str,
         properties: SftpFileProperties,
-        mode_value: String,
-        owner_value: String,
-        group_value: String,
     ) -> bool {
         let Some(state) = self
             .file_ops
@@ -1335,12 +1354,25 @@ impl TransferFeatureState {
         else {
             return false;
         };
-        state.symlink_target_value = properties.symlink_target.clone().unwrap_or_default();
-        state.mode_value = mode_value;
-        state.owner_value = owner_value;
-        state.group_value = group_value;
-        state.properties = Some(properties);
-        state.error = None;
+        state.loaded(properties);
+        true
+    }
+
+    pub(in crate::features) fn complete_manager_properties_load(
+        &mut self,
+        request_id: &str,
+        properties: SftpFileProperties,
+    ) -> bool {
+        if self
+            .properties_target()
+            .is_none_or(|target| target.request_id != request_id)
+        {
+            return false;
+        }
+        let Some(state) = self.file_ops.properties.as_mut() else {
+            return false;
+        };
+        state.loaded(properties);
         true
     }
 
@@ -1348,18 +1380,15 @@ impl TransferFeatureState {
         &mut self,
         session_id: Option<&str>,
         remote_path: &str,
-        properties: SftpFileProperties,
     ) -> bool {
-        let Some(state) = self
+        if self
             .file_ops
             .matching_properties_mut(session_id, remote_path)
-        else {
+            .is_none()
+        {
             return false;
-        };
-        state.properties = Some(properties);
-        state.saving = false;
-        state.error = None;
-        self.file_ops.properties = None;
+        }
+        self.close_properties_dialog();
         true
     }
 
@@ -1825,6 +1854,7 @@ impl TransferFileOpsState {
             move_to: None,
             creation: None,
             properties: None,
+            properties_form: LocalForm::default(),
             properties_target: None,
             identity_request: 0,
             unknown_file: None,

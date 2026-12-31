@@ -36,6 +36,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P4 creation forms | 355590 / 196711 | 1349 | 572 / 480 / 499 / 3726 | 60 / 68 | 20 | 13 | 85 / 42 / 45 |
 | P4 move destinations | 355467 / 196784 | 1349 | 572 / 480 / 499 / 3724 | 59 / 68 | 20 | 13 | 85 / 42 / 45 |
 | P4 transfer admission | 355380 / 196809 | 1349 | 572 / 480 / 499 / 3724 | 59 / 68 | 20 | 13 | 85 / 42 / 45 |
+| P4 property forms | 355031 / 196827 | 1349 | 571 / 479 / 498 / 3723 | 58 / 68 | 20 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -470,3 +471,19 @@ The previous row index alone took 10002 allocations per pass. The new
 reconciliation took zero after warm-up. Median times over nine samples of
 100 passes were 1715 and 546 microseconds respectively. Concurrent builds
 and the narrower baseline make this an allocation comparison only.
+
+## P4 property forms
+
+The transfer feature owns a LocalForm for the four fields. Closing or replacing
+the dialog releases its subscriptions. Both manager and sidebar property loads
+populate the existing draft in place, after checking their respective targets.
+The update path keeps the post-write check but drops its unused event payload.
+The property dialog still uses the application-backed dialog host.
+
+File browser GPUI borrows the entry and attributes and renders the permission
+grid and identity pickers. A closed menu builds no identity rows. An open
+menu stops after the first 200 matches, retaining the original order. The
+old projection cloned both complete catalogs and filtered each on every
+render. Tests cover 10000 identities, numeric lookup, control retention,
+filtering, layout, stale manager requests and numeric fallback. CI guards
+the retired global input branch and full dialog clones.

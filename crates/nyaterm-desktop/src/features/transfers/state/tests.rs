@@ -1600,9 +1600,6 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         Some("session-b"),
         "/srv/file.txt",
         file_properties("/srv/file.txt"),
-        "0600".to_string(),
-        "updated-owner".to_string(),
-        "updated-group".to_string(),
     ));
     assert!(
         transfer
@@ -1614,9 +1611,6 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         Some("session-a"),
         "/srv/file.txt",
         file_properties("/srv/file.txt"),
-        "0600".to_string(),
-        "updated-owner".to_string(),
-        "updated-group".to_string(),
     ));
     assert_eq!(
         transfer
@@ -1675,16 +1669,8 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         saving: true,
         error: None,
     });
-    assert!(!transfer.complete_properties_update(
-        Some("session-a"),
-        "/srv/other.txt",
-        file_properties("/srv/other.txt"),
-    ));
-    assert!(transfer.complete_properties_update(
-        Some("session-a"),
-        "/srv/file.txt",
-        file_properties("/srv/file.txt"),
-    ));
+    assert!(!transfer.complete_properties_update(Some("session-a"), "/srv/other.txt"));
+    assert!(transfer.complete_properties_update(Some("session-a"), "/srv/file.txt"));
     assert!(transfer.properties_dialog().is_none());
 }
 
@@ -1847,15 +1833,8 @@ fn sidebar_property_results_cannot_overwrite_a_manager_dialog_for_the_same_sessi
         Some("session"),
         "/srv/file.txt",
         file_properties("/srv/file.txt"),
-        "0600".into(),
-        "owner".into(),
-        "group".into()
     ));
-    assert!(!transfer.complete_properties_update(
-        Some("session"),
-        "/srv/file.txt",
-        file_properties("/srv/file.txt")
-    ));
+    assert!(!transfer.complete_properties_update(Some("session"), "/srv/file.txt"));
     assert!(!transfer.fail_properties_operation(
         Some("session"),
         "/srv/file.txt",
@@ -1863,6 +1842,22 @@ fn sidebar_property_results_cannot_overwrite_a_manager_dialog_for_the_same_sessi
     ));
     assert!(transfer.properties_dialog().unwrap().properties.is_none());
     assert!(transfer.properties_dialog().unwrap().error.is_none());
+    assert_eq!(
+        transfer.properties_target().unwrap().request_id,
+        "manager-request"
+    );
+    let mut loaded = file_properties("/srv/file.txt");
+    loaded.owner.clear();
+    loaded.group.clear();
+    loaded.gid = None;
+    loaded.permissions = None;
+    assert!(!transfer.complete_manager_properties_load("previous-request", loaded.clone()));
+    assert!(transfer.properties_dialog().unwrap().properties.is_none());
+    assert!(transfer.complete_manager_properties_load("manager-request", loaded));
+    let dialog = transfer.properties_dialog().unwrap();
+    assert_eq!(dialog.mode_value, "0644");
+    assert_eq!(dialog.owner_value, "1000");
+    assert_eq!(dialog.group_value, "");
     assert_eq!(
         transfer.properties_target().unwrap().request_id,
         "manager-request"
