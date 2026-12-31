@@ -27,6 +27,7 @@ class LocalPanelTests(unittest.TestCase):
             '"quick-command-editor-text-mode" => {}',
             '"quick-command-editor-execution-mode" => {}',
             '"quick-command-editor-segmented-mode" => {}',
+            'id.as_ref() == "quick-command.search"',
             'id.as_ref() == "command-history.search"',
             'id == "sync.groups.search"',
             'id.strip_prefix("sync.group-name.")',
@@ -51,7 +52,7 @@ class LocalPanelTests(unittest.TestCase):
 
     def test_legitimate_adapters_tests_and_unrelated_ids_are_allowed(self):
         for path, source in (
-            ("text_inputs.rs", 'id.strip_prefix("quick-command.search")'),
+            ("text_inputs.rs", 'id.strip_prefix("quick-command.ai-prompt")'),
             ("selects.rs", 't!("networktools.common.title"); // id == "sync.groups.search"'),
             ("panels/import_wizard/tests.rs", "cx.observe(&app, f)"),
             ("networktools/config.rs", "#[cfg(test)]\nmod tests {\n cx.observe(&app, f);\n}"),

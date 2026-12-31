@@ -11,14 +11,14 @@ use nyaterm_core::QuickCommand;
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaContextMenu, NyaDropdownMenu, NyaMenuItem, NyaSearchInput, NyaTooltip};
 
-use super::super::super::{filtered_quick_commands, quick_command_category_options};
+use super::super::super::quick_command_category_options;
 
 use super::rows::QUICK_COMMAND_MENU_WIDTH;
 use super::{
     quick_command_toolbar_divider, quick_command_toolbar_icon_button,
     quick_command_view_menu_button_with_id,
 };
-use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
+use crate::features::NyaTermApp;
 
 use nyaterm_commands_gpui::layout::{
     COMMAND_BAR_CHIP_GAP_PX, COMMAND_BAR_HEIGHT_PX, plan_command_bar_layout,
@@ -34,13 +34,8 @@ impl NyaTermApp {
 
         // Bar chips follow the selected category and sort mode (pinned first) without
         // applying an invisible search query; the popup search filters interactively.
-        let bar_commands = filtered_quick_commands(
-            self.commands.quick_commands(),
-            self.commands.quick_command_categories(),
-            "",
-            self.commands.quick_selected_category(),
-            self.commands.quick_sort_mode(),
-        );
+        let commands = self.commands.quick_commands_snapshot();
+        let bar_commands = self.commands.bar_matches(&commands, "");
         let categories = quick_command_category_options(
             self.commands.quick_commands(),
             self.commands.quick_command_categories(),
@@ -191,8 +186,8 @@ impl NyaTermApp {
         let trigger_bounds_for_probe = trigger_bounds.clone();
         let popup_element = popup_open.then(|| {
             self.quick_command_bar_overflow_popup(
-                &bar_commands[visible_count..],
-                overflow_count,
+                &bar_commands,
+                visible_count,
                 trigger_bounds,
                 palette,
                 card_surface,
@@ -398,63 +393,52 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    fn quick_command_bar_popup_commands(
-        &self,
-        overflow_slice: &[QuickCommand],
-        overflow_count: usize,
-    ) -> (String, Vec<QuickCommand>) {
-        let search_draft = self.commands.quick_search_draft().trim();
-        if search_draft.is_empty() && overflow_count > 0 {
-            (
-                t!("quickCommands.moreCommands", count = overflow_count).to_string(),
-                overflow_slice.to_vec(),
-            )
-        } else {
-            let matched = filtered_quick_commands(
-                self.commands.quick_commands(),
-                self.commands.quick_command_categories(),
-                search_draft,
-                self.commands.quick_selected_category(),
-                self.commands.quick_sort_mode(),
-            );
-            let title = if search_draft.is_empty() {
-                format!("{} · {}", t!("quickCommands.title"), matched.len())
-            } else {
-                format!(
-                    "{} · {}/{}",
-                    t!("quickCommands.title"),
-                    matched.len(),
-                    self.commands.quick_commands().len()
-                )
-            };
-            (title, matched)
-        }
-    }
-
     fn quick_command_bar_overflow_popup(
         &mut self,
-        overflow_slice: &[QuickCommand],
-        overflow_count: usize,
+        bar_commands: &[&QuickCommand],
+        visible_count: usize,
         trigger_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
         palette: crate::theme::ThemePalette,
         popover_bg: gpui::Rgba,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (section_title, popup_commands) =
-            self.quick_command_bar_popup_commands(overflow_slice, overflow_count);
+        let query = self.commands.quick_search_draft().trim();
+        let commands;
+        let matches;
+        let (section_title, popup_commands) = if query.is_empty() {
+            let overflow = &bar_commands[visible_count..];
+            if overflow.is_empty() {
+                (
+                    format!("{} · {}", t!("quickCommands.title"), bar_commands.len()),
+                    bar_commands,
+                )
+            } else {
+                (
+                    t!("quickCommands.moreCommands", count = overflow.len()).to_string(),
+                    overflow,
+                )
+            }
+        } else {
+            commands = self.commands.quick_commands_snapshot();
+            matches = self.commands.bar_matches(&commands, query);
+            (
+                format!(
+                    "{} · {}/{}",
+                    t!("quickCommands.title"),
+                    matches.len(),
+                    commands.len()
+                ),
+                matches.as_slice(),
+            )
+        };
         let popup_len = popup_commands.len();
         let highlight = self.commands.quick_command_bar_popup_highlight(popup_len);
         let highlighted_id = popup_commands.get(highlight).map(|cmd| cmd.id.clone());
         let popup_scroll = self.commands.quick_command_bar_popup_scroll().clone();
 
-        let search_draft = self.commands.quick_search_draft().to_string();
-        let search_field = self.text_input(
-            "quick-command.search",
-            &search_draft,
-            TextInputSetup::placeholder(t!("quickCommands.search")),
-            cx,
-        );
-        let clear_search = (!search_draft.trim().is_empty()).then(|| {
+        let search_field = self.quick_command_search_input(cx);
+        let is_searching = !self.commands.quick_search_draft().trim().is_empty();
+        let clear_search = is_searching.then(|| {
             div()
                 .id("quick-command-bar-search-clear")
                 .size(px(16.))
@@ -473,8 +457,7 @@ impl NyaTermApp {
                         .text_color(rgb(palette.text_dimmed)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.commands.set_quick_search_draft(String::new());
-                    this.reset_text_input("quick-command.search", "", cx);
+                    this.commands.clear_quick_search(cx);
                     cx.notify();
                 }))
                 .into_any_element()
@@ -565,8 +548,7 @@ impl NyaTermApp {
             "escape" => {
                 cx.stop_propagation();
                 if !self.commands.quick_search_draft().trim().is_empty() {
-                    self.commands.set_quick_search_draft(String::new());
-                    self.reset_text_input("quick-command.search", "", cx);
+                    self.commands.clear_quick_search(cx);
                 } else {
                     self.commands.close_quick_command_bar_popup();
                     self.focus_active_workspace_surface(window, cx);

@@ -583,8 +583,6 @@ impl NyaTermApp {
             self.apply_ai_model_search(text, cx);
         } else if id.as_ref() == "ai.history-search" {
             self.apply_ai_history_search(text, cx);
-        } else if id.as_ref() == "quick-command.search" {
-            self.apply_quick_command_search(text, cx);
         } else if id.as_ref() == "quick-command.ai-prompt" {
             self.apply_quick_command_ai_prompt(text, cx);
         } else if id.as_ref() == "recording.search" {

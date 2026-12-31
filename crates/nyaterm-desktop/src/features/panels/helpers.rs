@@ -1,7 +1,6 @@
 pub(in crate::features::panels) use nyaterm_commands_gpui::components::{
     QuickCommandCategoryOption, quick_command_category_options,
 };
-pub(in crate::features::panels) use nyaterm_core::quick_command_list::filtered_quick_commands;
 
 pub(in crate::features::panels) fn terminal_action_prompt_text(
     text: &str,

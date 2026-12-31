@@ -134,7 +134,7 @@ impl NyaTermApp {
     }
     pub(super) fn quick_command_items(
         &mut self,
-        commands: &[QuickCommand],
+        commands: &[&QuickCommand],
         palette: crate::theme::ThemePalette,
         context_target: &Rc<RefCell<Option<String>>>,
         cx: &mut Context<Self>,

@@ -29,11 +29,19 @@ pub fn quick_command_category_options(
         depth: 0,
     }];
 
+    let mut counts = std::collections::HashMap::new();
+    let mut uncategorized = 0;
+    for command in commands {
+        match command.category_id.as_deref() {
+            None | Some("") => uncategorized += 1,
+            Some(id) => *counts.entry(id).or_insert(0usize) += 1,
+        }
+    }
     for (category, depth) in ordered_quick_command_categories(categories) {
-        let count = commands
-            .iter()
-            .filter(|command| command.category_id.as_deref() == Some(category.id.as_str()))
-            .count();
+        let count = counts
+            .get(category.id.as_str())
+            .copied()
+            .unwrap_or_default();
         options.push(QuickCommandCategoryOption {
             id: category.id.clone(),
             label: category.name.clone(),
@@ -43,16 +51,6 @@ pub fn quick_command_category_options(
         });
     }
 
-    let uncategorized = commands
-        .iter()
-        .filter(|command| {
-            command
-                .category_id
-                .as_deref()
-                .unwrap_or_default()
-                .is_empty()
-        })
-        .count();
     options.push(QuickCommandCategoryOption {
         id: "uncategorized".to_string(),
         label: uncategorized_label.to_string(),

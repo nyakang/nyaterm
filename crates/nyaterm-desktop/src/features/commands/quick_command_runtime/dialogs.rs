@@ -184,8 +184,7 @@ impl NyaTermApp {
             |this, event, cx| {
                 let (message, success) = match event.outcome {
                     Ok(()) => {
-                        this.commands.reset_cleared_quick_command_state();
-                        this.reset_text_input("quick-command.search", "", cx);
+                        this.commands.reset_cleared_quick_command_state(cx);
                         this.replace_quick_command_catalog(Vec::new(), Vec::new(), cx);
                         (t!("quickCommands.clearAllSuccess").to_string(), true)
                     }
