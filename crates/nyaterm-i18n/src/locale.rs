@@ -2,11 +2,10 @@
 
 use std::borrow::Cow;
 
-use crate::catalog::CANONICAL_LOCALES;
+use crate::registry::CANONICAL_LOCALES;
 
-/// The catalog id every unrecognised language falls back to. Matches the
-/// `fallback` passed to `rust_i18n::i18n!` in the crate root.
-const FALLBACK_LOCALE: &str = "en";
+/// The default catalog for unrecognised languages and missing translations.
+pub(crate) const FALLBACK_LOCALE: &str = "en";
 
 /// The single simplified-Chinese catalog. Several legacy ids map onto it.
 const SIMPLIFIED_CHINESE_LOCALE: &str = "zh-CN";
@@ -138,10 +137,6 @@ pub fn current_locale() -> String {
 }
 
 /// The locales NyaTerm ships a catalog for, in a stable, authoritative order.
-///
-/// Order is fixed by the shared catalog registry rather than by
-/// The order is fixed by the shared catalog registry and every listed id has a
-/// corresponding generated catalog blob.
 pub fn available_locales() -> Vec<Cow<'static, str>> {
     CANONICAL_LOCALES
         .iter()

@@ -1,5 +1,6 @@
 [package]
 name = "nyaterm-i18n"
+build = "src/build.rs"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -9,6 +10,9 @@ repository.workspace = true
 [dependencies]
 flate2.workspace = true
 rust-i18n.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
 sys-locale.workspace = true
 
 [build-dependencies]
@@ -19,4 +23,3 @@ serde_json.workspace = true
 [dev-dependencies]
 regex.workspace = true
 serde.workspace = true
-serde_json.workspace = true
