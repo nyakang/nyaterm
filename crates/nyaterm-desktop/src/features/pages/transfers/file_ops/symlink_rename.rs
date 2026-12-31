@@ -1,8 +1,7 @@
-use super::super::helpers::{remote_child_path, valid_remote_child_name};
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use crate::models::{
     TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobState,
-    TransferJobStatus, TransferNewSymlinkState, TransferRenameState, TransferSymlinkField,
+    TransferJobStatus, TransferRenameState,
 };
 use gpui::{Context, KeyDownEvent, Window};
 use nyaterm_files::file_browser::{
@@ -10,7 +9,6 @@ use nyaterm_files::file_browser::{
     file_browser_path_is_root,
 };
 use nyaterm_files::sftp::RemoteFilePath;
-use nyaterm_i18n::t;
 
 fn rename_selection_end(name: &str, is_directory: bool) -> usize {
     if !is_directory
@@ -24,107 +22,6 @@ fn rename_selection_end(name: &str, is_directory: bool) -> usize {
 }
 
 impl NyaTermApp {
-    pub(in crate::features) fn open_transfer_new_symlink_dialog(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let parent_path = self.transfer_browser_operation_target_directory();
-        self.open_transfer_new_symlink_dialog_at(parent_path, window, cx);
-    }
-
-    pub(in crate::features::pages::transfers) fn open_transfer_new_symlink_dialog_at(
-        &mut self,
-        parent_path: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.transfer
-            .open_new_symlink_dialog(TransferNewSymlinkState {
-                parent_path,
-                name: "new-link".to_string(),
-                target: String::new(),
-                focused_field: TransferSymlinkField::Name,
-            });
-        self.forget_text_inputs("transfer.new-symlink.");
-        self.shell
-            .set_status("remote symlink creation opened".to_string());
-        self.open_form_dialog(
-            (
-                t!("fileExplorer.newSymlink").to_string(),
-                480.,
-                t!("common.confirm").to_string(),
-                |app, _, cx| app.transfer_new_symlink_dialog_content(cx),
-                |app, window, cx| app.submit_transfer_new_symlink(window, cx),
-                |app, cx| app.close_transfer_new_symlink_dialog(cx),
-            ),
-            window,
-            cx,
-        );
-        cx.notify();
-    }
-
-    pub(in crate::features) fn close_transfer_new_symlink_dialog(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) {
-        self.transfer.close_new_symlink_dialog();
-        self.forget_text_inputs("transfer.new-symlink.");
-        self.shell
-            .set_status("remote symlink creation cancelled".to_string());
-        cx.notify();
-    }
-
-    pub(in crate::features) fn submit_transfer_new_symlink(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(state) = self.transfer.new_symlink_dialog().cloned() else {
-            self.shell
-                .set_status("no remote symlink creation is active".to_string());
-            cx.notify();
-            return true;
-        };
-        let name = state.name.trim().to_string();
-        let target_path = state.target.trim().to_string();
-        if !valid_remote_child_name(&name) {
-            self.shell
-                .set_status("symlink name must be a single non-empty name".to_string());
-            cx.notify();
-            return false;
-        }
-        if target_path.is_empty() {
-            self.shell
-                .set_status("symlink target cannot be empty".to_string());
-            cx.notify();
-            return false;
-        }
-        self.transfer.close_new_symlink_dialog();
-        let link_path = remote_child_path(&state.parent_path, &name);
-        self.start_sftp_symlink_job(link_path, target_path, state.parent_path, window, cx);
-        true
-    }
-
-    /// Apply an edit from one of the symlink dialog's boxes.
-    ///
-    /// A remote name and a link target have different length limits, and both
-    /// are enforced here rather than by the box.
-    pub(in crate::features) fn apply_transfer_new_symlink_input(
-        &mut self,
-        field: TransferSymlinkField,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        let value = match field {
-            TransferSymlinkField::Name => text.chars().take(255).collect(),
-            TransferSymlinkField::Target => text.chars().take(1024).collect(),
-        };
-        if self.transfer.set_new_symlink_input(field, value) {
-            cx.notify();
-        }
-    }
-
     pub(in crate::features) fn start_sftp_symlink_job(
         &mut self,
         link_path: String,

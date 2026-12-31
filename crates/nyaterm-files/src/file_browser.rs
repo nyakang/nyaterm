@@ -1,5 +1,6 @@
 pub mod browse;
 pub mod completion;
+pub mod creation;
 pub mod external_edit;
 pub mod lightweight;
 pub mod listing;

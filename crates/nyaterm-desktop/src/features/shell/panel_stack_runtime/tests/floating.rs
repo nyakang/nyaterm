@@ -1019,7 +1019,15 @@ fn file_menu_keyboard_action_opens_a_dialog_without_dismissing_the_panels() {
     cx.simulate_keystrokes("down down down enter");
     draw(&app, cx);
     cx.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
-    cx.read(|cx| assert!(app.read(cx).transfer.new_folder_dialog().is_some()));
+    cx.read(|cx| {
+        assert!(
+            app.read(cx)
+                .transfer
+                .creation_panel()
+                .is_some_and(|panel| panel.read(cx).draft.kind
+                    == nyaterm_files::file_browser::creation::Kind::Folder)
+        )
+    });
     assert_eq!(
         panels(&app, cx),
         [Some(NavItem::Transfers), Some(NavItem::AiAssistant)]

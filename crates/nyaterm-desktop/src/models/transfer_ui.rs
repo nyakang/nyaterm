@@ -148,43 +148,6 @@ pub(crate) struct TransferJobMenuState {
     pub(crate) y: Pixels,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TransferNewFolderState {
-    pub(crate) parent_path: String,
-    pub(crate) value: String,
-    pub(crate) mode: u32,
-    pub(crate) open_after_create: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TransferNewFileState {
-    pub(crate) parent_path: String,
-    pub(crate) value: String,
-    pub(crate) mode: u32,
-    pub(crate) open_after_create: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TransferPermissionTarget {
-    NewFolder,
-    NewFile,
-    Properties,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TransferSymlinkField {
-    Name,
-    Target,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TransferNewSymlinkState {
-    pub(crate) parent_path: String,
-    pub(crate) name: String,
-    pub(crate) target: String,
-    pub(crate) focused_field: TransferSymlinkField,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TransferPropertiesField {
     SymlinkTarget,

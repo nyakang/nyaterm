@@ -24,6 +24,7 @@ pub(in crate::features) use self::preview::{PdfPageRequest, TransferPreviewClose
 
 use super::external_sync_runtime::ExternalEditorWatcher;
 use crate::features::file_manager::properties::FileManagerPropertiesTarget;
+use crate::features::pages::transfers::forms::create::CreatePanel;
 use crate::models::{
     TransferBrowserColumnResizeState, TransferBrowserColumnWidths, TransferBrowserContextTarget,
     TransferBrowserDragSelectionState, TransferBrowserFavoritesMenuState,
@@ -31,8 +32,7 @@ use crate::models::{
     TransferBrowserPendingRenameState, TransferBrowserSessionCacheState,
     TransferBrowserUploadMenuState, TransferEditorWorkspaceState, TransferExternalSyncPromptState,
     TransferHeightResizeState, TransferJobMenuState, TransferJobResult, TransferJobState,
-    TransferJobStatus, TransferMoveState, TransferNewFileState, TransferNewFolderState,
-    TransferNewSymlinkState, TransferPathPromptKind, TransferPreviewWorkspaceState,
+    TransferJobStatus, TransferMoveState, TransferPathPromptKind, TransferPreviewWorkspaceState,
     TransferPropertiesState, TransferRenameState, TransferUnknownFileState,
 };
 use crate::thread_owner::BackgroundCleanup;
@@ -239,9 +239,7 @@ struct TransferFileOpsState {
     rename: Option<TransferRenameState>,
     rename_focus_pending: bool,
     move_to: Option<TransferMoveState>,
-    new_folder: Option<TransferNewFolderState>,
-    new_file: Option<TransferNewFileState>,
-    new_symlink: Option<TransferNewSymlinkState>,
+    creation: Option<gpui::WeakEntity<CreatePanel>>,
     properties: Option<TransferPropertiesState>,
     properties_target: Option<FileManagerPropertiesTarget>,
     identity_request: u64,
@@ -1033,104 +1031,15 @@ impl TransferFeatureState {
         true
     }
 
-    pub(in crate::features) fn new_folder_dialog(&self) -> Option<&TransferNewFolderState> {
-        self.file_ops.new_folder.as_ref()
+    pub(in crate::features) fn creation_panel(&self) -> Option<gpui::Entity<CreatePanel>> {
+        self.file_ops.creation.as_ref()?.upgrade()
     }
 
-    pub(in crate::features) fn open_new_folder_dialog(&mut self, state: TransferNewFolderState) {
-        self.file_ops.new_folder = Some(state);
-    }
-
-    pub(in crate::features) fn close_new_folder_dialog(&mut self) {
-        self.file_ops.new_folder = None;
-    }
-
-    pub(in crate::features) fn set_new_folder_name(&mut self, value: String) -> bool {
-        let Some(state) = self.file_ops.new_folder.as_mut() else {
-            return false;
-        };
-        state.value = value;
-        true
-    }
-
-    pub(in crate::features) fn toggle_new_folder_open_after_create(&mut self) -> bool {
-        let Some(state) = self.file_ops.new_folder.as_mut() else {
-            return false;
-        };
-        state.open_after_create = !state.open_after_create;
-        true
-    }
-
-    pub(in crate::features) fn toggle_new_folder_mode_bit(&mut self, bit: u32) -> bool {
-        let Some(state) = self.file_ops.new_folder.as_mut() else {
-            return false;
-        };
-        state.mode ^= bit;
-        true
-    }
-
-    pub(in crate::features) fn new_file_dialog(&self) -> Option<&TransferNewFileState> {
-        self.file_ops.new_file.as_ref()
-    }
-
-    pub(in crate::features) fn open_new_file_dialog(&mut self, state: TransferNewFileState) {
-        self.file_ops.new_file = Some(state);
-    }
-
-    pub(in crate::features) fn close_new_file_dialog(&mut self) {
-        self.file_ops.new_file = None;
-    }
-
-    pub(in crate::features) fn set_new_file_name(&mut self, value: String) -> bool {
-        let Some(state) = self.file_ops.new_file.as_mut() else {
-            return false;
-        };
-        state.value = value;
-        true
-    }
-
-    pub(in crate::features) fn toggle_new_file_open_after_create(&mut self) -> bool {
-        let Some(state) = self.file_ops.new_file.as_mut() else {
-            return false;
-        };
-        state.open_after_create = !state.open_after_create;
-        true
-    }
-
-    pub(in crate::features) fn toggle_new_file_mode_bit(&mut self, bit: u32) -> bool {
-        let Some(state) = self.file_ops.new_file.as_mut() else {
-            return false;
-        };
-        state.mode ^= bit;
-        true
-    }
-
-    pub(in crate::features) fn new_symlink_dialog(&self) -> Option<&TransferNewSymlinkState> {
-        self.file_ops.new_symlink.as_ref()
-    }
-
-    pub(in crate::features) fn open_new_symlink_dialog(&mut self, state: TransferNewSymlinkState) {
-        self.file_ops.new_symlink = Some(state);
-    }
-
-    pub(in crate::features) fn close_new_symlink_dialog(&mut self) {
-        self.file_ops.new_symlink = None;
-    }
-
-    pub(in crate::features) fn set_new_symlink_input(
+    pub(in crate::features) fn set_creation_panel(
         &mut self,
-        field: crate::models::TransferSymlinkField,
-        value: String,
-    ) -> bool {
-        let Some(state) = self.file_ops.new_symlink.as_mut() else {
-            return false;
-        };
-        state.focused_field = field;
-        match field {
-            crate::models::TransferSymlinkField::Name => state.name = value,
-            crate::models::TransferSymlinkField::Target => state.target = value,
-        }
-        true
+        panel: Option<gpui::WeakEntity<CreatePanel>>,
+    ) {
+        self.file_ops.creation = panel;
     }
 
     pub(in crate::features) fn properties_dialog(&self) -> Option<&TransferPropertiesState> {
@@ -1923,9 +1832,7 @@ impl TransferFileOpsState {
             rename: None,
             rename_focus_pending: false,
             move_to: None,
-            new_folder: None,
-            new_file: None,
-            new_symlink: None,
+            creation: None,
             properties: None,
             properties_target: None,
             identity_request: 0,

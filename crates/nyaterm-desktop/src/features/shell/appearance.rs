@@ -169,6 +169,14 @@ impl NyaTermApp {
         self.sync_serial_connect_prompt(cx);
         self.sync_temporary_link(cx);
         self.refresh_external_sync_windows(cx);
+        if let Some(panel) = self.transfer.creation_panel() {
+            panel.update(cx, |panel, cx| {
+                panel.sync_appearance(
+                    crate::features::local_form::FormAppearance::from_app(self),
+                    cx,
+                )
+            });
+        }
         if let Some(panel) = self.commands.category_panel() {
             panel.update(cx, |panel, cx| {
                 panel.sync_appearance(self.theme_palette(), self.effective_ui_metrics(), cx)

@@ -59,7 +59,7 @@ class LocalPanelTests(unittest.TestCase):
             "commands/terminal_macros/variables.rs", "commands/terminal_macros/view/editor.rs", "commands/terminal_triggers/panel.rs", "commands/terminal_scripts/editor/panel.rs", "commands/terminal_scripts/bindings/panel.rs",
             "session/serial_connect_prompt/panel.rs", "session/temporary_ssh_link/panel.rs",
             "commands/quick_command_runtime/window.rs", "commands/variable_panel.rs", "commands/category_panel.rs",
-            "transfers/external_sync_window.rs", "commands/history_panel.rs", "sync_input/window.rs",
+            "pages/transfers/forms/create.rs", "transfers/external_sync_window.rs", "commands/history_panel.rs", "sync_input/window.rs",
             "sync_input/view.rs", "local_form/window.rs",
         ):
             with self.subTest(path=path):
@@ -67,6 +67,11 @@ class LocalPanelTests(unittest.TestCase):
                     path, "cx.observe_in(\n &self.app, window, |_, _, _, cx| cx.notify())"))
                 self.assertEqual(check_architecture.local_panel_errors(
                     path, "cx.observe_release_in(owner, window, handler); cx.observe(&input, f);"), [])
+
+    def test_transfer_creation_controls_are_local(self):
+        for kind in ("folder", "file", "symlink"):
+            self.assertTrue(check_architecture.local_panel_errors(
+                "text_inputs.rs", f'id.as_ref() == "transfer.new-{kind}.name"'))
 
     def test_restore_uses_ids_and_direct_leaf_lookups(self):
         check = check_architecture.local_panel_errors

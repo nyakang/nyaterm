@@ -7,8 +7,8 @@ use crate::models::{
     TransferBrowserContextTarget, TransferBrowserNavigationSnapshot,
     TransferBrowserSessionCacheState, TransferEditorField, TransferEditorState,
     TransferExternalSyncPromptState, TransferJobEvent, TransferJobKind, TransferJobResult,
-    TransferJobState, TransferJobStatus, TransferNewFolderState, TransferPathPromptKind,
-    TransferPropertiesField, TransferPropertiesState, TransferRenameState,
+    TransferJobState, TransferJobStatus, TransferPathPromptKind, TransferPropertiesField,
+    TransferPropertiesState, TransferRenameState,
 };
 use futures::channel::mpsc::unbounded;
 use gpui::TestForegroundExecutorExt as _;
@@ -1247,21 +1247,9 @@ fn transfer_file_ops_track_real_rename_input_focus_and_creation_options() {
     assert!(!transfer.rename_dialog_is_open());
     assert!(!transfer.rename_focus_is_pending());
 
-    transfer.open_new_folder_dialog(TransferNewFolderState {
-        parent_path: "/srv".to_string(),
-        value: String::new(),
-        mode: 0o755,
-        open_after_create: false,
-    });
-    assert!(transfer.set_new_folder_name("logs".to_string()));
-    assert!(transfer.toggle_new_folder_open_after_create());
-    assert!(transfer.toggle_new_folder_mode_bit(0o020));
-    let folder = transfer
-        .new_folder_dialog()
-        .expect("new folder dialog should remain open");
-    assert_eq!(folder.value, "logs");
-    assert!(folder.open_after_create);
-    assert_eq!(folder.mode, 0o775);
+    // Creation controls now live in the mounted panel. Draft transitions
+    // are exercised in nyaterm_files::file_browser::creation.
+    assert!(transfer.creation_panel().is_none());
 }
 
 #[test]
