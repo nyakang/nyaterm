@@ -111,6 +111,9 @@ impl NyaTermApp {
         if current.session.credential_lifetime
             == nyaterm_remote_desktop::spice::protocol::SpiceCredentialLifetime::Temporary
         {
+            // A .vv file can carry a single-use ticket. Ask for a fresh file
+            // without disturbing the current session if the picker is cancelled.
+            self.prompt_spice_connection_file(cx);
             return;
         }
         let saved = metadata
