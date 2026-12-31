@@ -11,7 +11,6 @@ pub(in crate::features) use nyaterm_terminal_gpui::geometry::{
 };
 use nyaterm_terminal_gpui::gutter::{
     TerminalTimestampFormatter, terminal_gutter_labels, terminal_gutter_row_count,
-    terminal_timestamp_format_width_chars,
 };
 use nyaterm_terminal_gpui::keywords::precompute_terminal_keyword_highlights_cooperatively;
 use nyaterm_terminal_gpui::keywords::window::{
@@ -2908,17 +2907,24 @@ impl Render for TerminalSurface {
 
         let mut gutter_width = 0.0;
         let gutter = if gutter_enabled {
-            let snapshot_line_number_digits = terminal_line_number_digits(snapshot.as_ref());
+            let timestamp_formatter = TerminalTimestampFormatter::for_gutter(
+                self.show_timestamps,
+                &self.timestamp_format,
+            );
+            let snapshot_line_number_digits = if self.show_line_numbers {
+                terminal_line_number_digits(snapshot.as_ref())
+            } else {
+                1
+            };
             let line_number_digits = self.max_line_number_digits.max(snapshot_line_number_digits);
             let gutter_metrics = terminal_gutter_metrics(
                 cell_w,
                 self.show_timestamps,
-                terminal_timestamp_format_width_chars(&self.timestamp_format),
+                timestamp_formatter.width_chars(),
                 self.show_line_numbers,
                 line_number_digits,
                 self.show_command_blocks,
             );
-            let timestamp_formatter = TerminalTimestampFormatter::new(&self.timestamp_format);
             let ts_w = gutter_metrics.timestamp_width;
             let ln_w = gutter_metrics.line_number_width;
             let gutter_viewport_width = gutter_metrics.total_width();
@@ -2999,21 +3005,16 @@ impl Render for TerminalSurface {
                         })
                     })
                     .flatten();
+                let labeled = line_index < labeled_row_count
+                    && self
+                        .painted_unwrapped
+                        .as_ref()
+                        .is_none_or(|layout| layout.summary(display_row).is_none());
                 let labels = terminal_gutter_labels(
                     snapshot_row,
                     abs_start + line_index + 1,
-                    self.show_timestamps
-                        && line_index < labeled_row_count
-                        && self
-                            .painted_unwrapped
-                            .as_ref()
-                            .is_none_or(|layout| layout.summary(display_row).is_none()),
-                    self.show_line_numbers
-                        && line_index < labeled_row_count
-                        && self
-                            .painted_unwrapped
-                            .as_ref()
-                            .is_none_or(|layout| layout.summary(display_row).is_none()),
+                    self.show_timestamps && labeled,
+                    self.show_line_numbers && labeled,
                     line_number_digits,
                     &timestamp_formatter,
                 );

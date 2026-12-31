@@ -232,6 +232,16 @@ impl NyaTermApp {
 }
 
 impl TerminalSurface {
+    // Avoid cloning annotation text, previews and fold maps on unchanged frames.
+    pub(in crate::features) fn command_block_update(
+        &self,
+        state: Option<&TerminalCommandBlockState>,
+    ) -> Option<TerminalCommandBlockState> {
+        let empty = TerminalCommandBlockState::default();
+        let state = state.unwrap_or(&empty);
+        (self.command_blocks != *state).then(|| state.clone())
+    }
+
     pub(in crate::features) fn set_command_blocks(
         &mut self,
         state: TerminalCommandBlockState,
@@ -336,7 +346,11 @@ impl TerminalSurface {
                 .left_0()
                 .when(!head || enabled, |element| element.cursor_pointer())
                 .when_some(
-                    self.command_blocks.note(id).filter(|_| head),
+                    if head {
+                        self.command_blocks.note(id)
+                    } else {
+                        None
+                    },
                     |element, note| {
                         let note = note.to_owned();
                         element.tooltip(move |window, cx| {

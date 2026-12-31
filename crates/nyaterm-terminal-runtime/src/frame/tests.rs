@@ -2335,6 +2335,31 @@ fn selected_occurrence_search_deduplicates_soft_wrap_matches_across_chunks() {
 }
 
 #[test]
+fn selected_occurrence_merges_repeated_hits_and_wraps_at_multiple_chunk_edges() {
+    let mut session = selected_occurrence_test_session(8, 254, "abab");
+    session.screen.advance(b"abab\r\nabxxxxabbaba\r\n");
+    session.screen.advance(&b"abab\r\n".repeat(520));
+    for pattern in ["abba", "ab"] {
+        let mut job = SelectedOccurrenceSearchJob::new(
+            "s1".to_string(),
+            selected_occurrence_test_key(pattern, 2000, 1),
+            &session,
+        );
+        let expected = session.screen.search_grid(&job.query).unwrap();
+        assert!(!expected.is_empty());
+        while !job.process_chunk(&session).unwrap() {}
+        assert!(
+            job.matches
+                .iter()
+                .map(|m| (m.line_index, m.start_col, m.end_col))
+                .eq(expected
+                    .iter()
+                    .map(|m| (m.line_index, m.start_col, m.end_col)))
+        );
+    }
+}
+
+#[test]
 fn selected_occurrence_search_stops_at_match_limit() {
     let session = selected_occurrence_test_session(80, 2500, "needle");
     let mut jobs = VecDeque::from([SelectedOccurrenceSearchJob::new(

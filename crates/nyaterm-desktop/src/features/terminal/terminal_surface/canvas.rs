@@ -1,7 +1,6 @@
 use nyaterm_i18n::t;
 use nyaterm_terminal_gpui::gutter::{
     TerminalTimestampFormatter, terminal_gutter_labels, terminal_gutter_row_count,
-    terminal_timestamp_format_width_chars,
 };
 
 use std::collections::HashMap;
@@ -383,9 +382,6 @@ impl NyaTermApp {
         let viewport_snapshot_duration = snapshot_stage_started_at.elapsed();
         let show_line_numbers = self.settings.summary().terminal_show_line_numbers;
         let show_timestamps = self.settings.summary().terminal_show_timestamps;
-        let timestamp_format = self.settings.summary().terminal_timestamp_format.clone();
-        let timestamp_width_chars = terminal_timestamp_format_width_chars(&timestamp_format);
-        let timestamp_formatter = TerminalTimestampFormatter::new(&timestamp_format);
         let show_command_blocks = self.settings.summary().terminal_show_command_blocks;
         let gutter_enabled = show_command_blocks || show_line_numbers || show_timestamps;
         // Prefer remote cursor visibility/shape from the terminal model; settings
@@ -561,12 +557,16 @@ impl NyaTermApp {
         let terminal_font_fallbacks = terminal_font.fallbacks.clone();
         let terminal_gpui_font = terminal_font.font();
         let gutter = if session_id.is_empty() && gutter_enabled {
+            let timestamp_formatter = TerminalTimestampFormatter::for_gutter(
+                show_timestamps,
+                &self.settings.summary().terminal_timestamp_format,
+            );
             let line_number_digits =
                 self.terminal_line_number_digits_for_session(None, snapshot.as_ref());
             let gutter_metrics = terminal_gutter_metrics(
                 cell_w,
                 show_timestamps,
-                timestamp_width_chars,
+                timestamp_formatter.width_chars(),
                 show_line_numbers,
                 line_number_digits,
                 show_command_blocks,

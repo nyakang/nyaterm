@@ -110,12 +110,12 @@ impl CommandBlocks {
     }
 
     pub fn snapshot(&self, first: i64, cursor: i64, last: i64) -> Vec<CommandBlock> {
-        self.entries
+        // Starts are monotonic. Slice first so collect knows the exact capacity.
+        let begin = self.entries.partition_point(|block| block.start < first);
+        let limit = self.entries.partition_point(|block| block.start <= last);
+        self.entries[begin..limit.max(begin)]
             .iter()
-            .filter_map(|block| {
-                if block.start < first || block.start > last {
-                    return None;
-                }
+            .map(|block| {
                 let end = block
                     .end
                     .unwrap_or(cursor + 1)
@@ -127,7 +127,7 @@ impl CommandBlocks {
                     .output
                     .map_or(end, |line| (line - first).max(0) as usize)
                     .min(end);
-                Some(CommandBlock {
+                CommandBlock {
                     id: block.id,
                     rows: start..end,
                     output: output..end,
@@ -138,7 +138,7 @@ impl CommandBlocks {
                         .max(block.output_source.unwrap_or(block.start_source))
                         .max(block.end_source.unwrap_or(block.start_source)),
                     collapse_revision: block.collapse_revision,
-                })
+                }
             })
             .collect()
     }
@@ -239,9 +239,11 @@ mod tests {
     #[test]
     fn folded_window_retains_source_text_and_maps_summary_without_inserting_text() {
         let mut screen = completed();
-        let id = screen.snapshot().command_blocks[0].id;
+        let expanded = screen.snapshot();
+        let id = expanded.command_blocks[0].id;
         screen.set_collapsed_commands([id].into());
         let snapshot = screen.snapshot();
+        assert_eq!(snapshot.command_blocks, expanded.command_blocks);
         let index = snapshot.display_rows.as_ref().unwrap();
         assert_eq!(index.rows(), 7);
         assert_eq!(index.summary(1), Some(id));

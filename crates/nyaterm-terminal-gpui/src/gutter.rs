@@ -39,6 +39,19 @@ impl TerminalTimestampFormatter {
         }
     }
 
+    /// Avoid tokenization and a platform time-zone lookup for numbers-only gutters.
+    pub fn for_gutter(show_timestamps: bool, format: &str) -> Self {
+        if show_timestamps {
+            Self::new(format)
+        } else {
+            Self {
+                tokens: Vec::new(),
+                width_chars: 0,
+                offset: time::UtcOffset::UTC,
+            }
+        }
+    }
+
     pub fn width_chars(&self) -> usize {
         self.width_chars
     }
@@ -53,7 +66,7 @@ impl TerminalTimestampFormatter {
             return " ".repeat(self.width_chars);
         };
 
-        render_terminal_timestamp_tokens(&self.tokens, datetime, millis)
+        render_terminal_timestamp_tokens(&self.tokens, self.width_chars, datetime, millis as u16)
     }
 }
 
@@ -137,32 +150,50 @@ fn terminal_timestamp_tokens_width(tokens: &[TerminalTimestampToken]) -> usize {
 
 fn render_terminal_timestamp_tokens(
     tokens: &[TerminalTimestampToken],
+    width: usize,
     datetime: time::OffsetDateTime,
-    millis: u64,
+    millis: u16,
 ) -> String {
-    let mut out = String::with_capacity(terminal_timestamp_tokens_width(tokens));
+    use std::fmt::Write;
+
+    // The day, month and clock fields are all at most two decimal digits.
+    fn decimal(out: &mut String, value: u8, padded: bool) {
+        if padded || value >= 10 {
+            out.push(char::from(b'0' + value / 10));
+        }
+        out.push(char::from(b'0' + value % 10));
+    }
+
+    use TerminalTimestampToken as Token;
+    let mut out = String::with_capacity(width);
     for token in tokens {
         match token {
-            TerminalTimestampToken::Year4 => out.push_str(&format!("{:04}", datetime.year())),
-            TerminalTimestampToken::Year2 => {
-                out.push_str(&format!("{:02}", datetime.year().rem_euclid(100)))
+            Token::Year4 => write!(out, "{:04}", datetime.year()).unwrap(),
+            Token::Year2 => decimal(&mut out, datetime.year().rem_euclid(100) as u8, true),
+            Token::Month2 | Token::Month => decimal(
+                &mut out,
+                datetime.month() as u8,
+                matches!(token, Token::Month2),
+            ),
+            Token::Day2 | Token::Day => {
+                decimal(&mut out, datetime.day(), matches!(token, Token::Day2))
             }
-            TerminalTimestampToken::Month2 => {
-                out.push_str(&format!("{:02}", datetime.month() as u8))
+            Token::Hour2 | Token::Hour => {
+                decimal(&mut out, datetime.hour(), matches!(token, Token::Hour2))
             }
-            TerminalTimestampToken::Month => out.push_str(&(datetime.month() as u8).to_string()),
-            TerminalTimestampToken::Day2 => out.push_str(&format!("{:02}", datetime.day())),
-            TerminalTimestampToken::Day => out.push_str(&datetime.day().to_string()),
-            TerminalTimestampToken::Hour2 => out.push_str(&format!("{:02}", datetime.hour())),
-            TerminalTimestampToken::Hour => out.push_str(&datetime.hour().to_string()),
-            TerminalTimestampToken::Minute2 => out.push_str(&format!("{:02}", datetime.minute())),
-            TerminalTimestampToken::Minute => out.push_str(&datetime.minute().to_string()),
-            TerminalTimestampToken::Second2 => out.push_str(&format!("{:02}", datetime.second())),
-            TerminalTimestampToken::Second => out.push_str(&datetime.second().to_string()),
-            TerminalTimestampToken::Millis3 => out.push_str(&format!("{millis:03}")),
-            TerminalTimestampToken::Millis2 => out.push_str(&format!("{:02}", millis / 10)),
-            TerminalTimestampToken::Millis1 => out.push_str(&(millis / 100).to_string()),
-            TerminalTimestampToken::Literal(ch) => out.push(*ch),
+            Token::Minute2 | Token::Minute => {
+                decimal(&mut out, datetime.minute(), matches!(token, Token::Minute2))
+            }
+            Token::Second2 | Token::Second => {
+                decimal(&mut out, datetime.second(), matches!(token, Token::Second2))
+            }
+            Token::Millis3 => {
+                decimal(&mut out, (millis / 100) as u8, false);
+                decimal(&mut out, (millis % 100) as u8, true);
+            }
+            Token::Millis2 => decimal(&mut out, (millis / 10) as u8, true),
+            Token::Millis1 => decimal(&mut out, (millis / 100) as u8, false),
+            Token::Literal(ch) => out.push(*ch),
         }
     }
     out
@@ -266,10 +297,19 @@ pub fn terminal_gutter_labels(
         String::new()
     };
     let line_number = if show_line_numbers {
-        match gutter_line_number(row, absolute_line_number) {
-            GutterLineNumber::Hidden => String::new(),
-            GutterLineNumber::Continuation => format!("{:>line_number_digits$}", "-"),
-            GutterLineNumber::Number(number) => format!("{number:>line_number_digits$}"),
+        let mut buffer = itoa::Buffer::new();
+        let label = match gutter_line_number(row, absolute_line_number) {
+            GutterLineNumber::Continuation => "-",
+            GutterLineNumber::Number(number) => buffer.format(number),
+            GutterLineNumber::Hidden => "",
+        };
+        if label.is_empty() || label.len() >= line_number_digits {
+            label.to_owned()
+        } else {
+            let mut out = String::with_capacity(line_number_digits);
+            out.extend(std::iter::repeat_n(' ', line_number_digits - label.len()));
+            out.push_str(label);
+            out
         }
     } else {
         String::new()
@@ -413,6 +453,24 @@ mod tests {
             terminal_timestamp_format_width_chars(nyaterm_core::DEFAULT_TERMINAL_TIMESTAMP_FORMAT)
         );
         assert_eq!(terminal_timestamp_format_width_chars(&"x".repeat(80)), 64);
+    }
+
+    #[test]
+    fn gutter_handles_variable_digits_fractional_seconds_and_literal_text() {
+        let mut formatter = TerminalTimestampFormatter::new("YY年M月D日 H:m:s S SS SSS");
+        formatter.offset = time::UtcOffset::UTC;
+        assert_eq!(formatter.format(3_723_005), "70年1月1日 1:2:3 0 00 005");
+        assert_eq!(formatter.format(86_399_987), "70年1月1日 23:59:59 9 98 987");
+        assert_eq!(
+            formatter.format(u64::MAX),
+            " ".repeat(formatter.width_chars())
+        );
+        let disabled = TerminalTimestampFormatter::for_gutter(false, "HH:mm");
+        for (number, expected) in [(0, "  0"), (99, " 99"), (100, "100"), (1000, "1000")] {
+            let labels = terminal_gutter_labels(None, number, false, true, 3, &disabled);
+            assert_eq!(labels.line_number, expected);
+            assert!(labels.timestamp.is_empty());
+        }
     }
 
     #[test]

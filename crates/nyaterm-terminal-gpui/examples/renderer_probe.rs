@@ -94,6 +94,8 @@ impl Element for MeasuredTerminal {
 
 struct Probe {
     snapshot: Arc<TerminalSnapshot>,
+    warmup_pages: Vec<Arc<TerminalSnapshot>>,
+    decorations: Arc<[TerminalLineDecorations]>,
     cache: Arc<Mutex<NyaTerminalLayoutCache>>,
     measurements: Rc<RefCell<Measurements>>,
     running: Rc<Cell<bool>>,
@@ -115,11 +117,14 @@ impl Render for Probe {
         if self.cold {
             self.cache.lock().unwrap().clear();
         }
+        if let Some(page) = self.warmup_pages.pop() {
+            self.snapshot = page;
+        }
         let palette = nyaterm_ui::theme_palette("github-dark");
         let mut inner = NyaTerminalElement::new(
             Arc::clone(&self.snapshot),
             Arc::new(Vec::new()),
-            Vec::<TerminalLineDecorations>::new(),
+            Arc::clone(&self.decorations),
             false,
             "block",
             CELL_W,
@@ -321,7 +326,34 @@ fn main() {
         .get(5)
         .map_or(1.0, |ratio| ratio.parse().expect("numeric contrast"));
     assert!(minimum_contrast_ratio.is_finite() && (1.0..=21.0).contains(&minimum_contrast_ratio));
-    let snapshot = fixture(&kind, cell_graphics);
+    // Populate the LRU with distinct revisions before measuring a stationary viewport.
+    let mut warmup_pages = Vec::new();
+    let mut decorations = Vec::new();
+    let snapshot = if kind == "history" || kind == "occurrences" {
+        let mut screen = TerminalScreen::new(COLS, ROWS);
+        for page in 0..120 {
+            for row in 0..ROWS {
+                screen.advance(format!("\x1b[{};1Hpage {page:03} row {row:02}  user@nyaterm  CPU 25%  user@nyaterm", row + 1).as_bytes());
+            }
+            warmup_pages.push(Arc::new(screen.snapshot()));
+        }
+        if kind == "occurrences" {
+            decorations.resize(
+                usize::from(ROWS),
+                TerminalLineDecorations {
+                    selected_occurrence_ranges: vec![(17, 29), (40, 52)],
+                    search_ranges: vec![(31, 34)],
+                    ..Default::default()
+                },
+            );
+        }
+        warmup_pages.reverse();
+        warmup_pages.pop().unwrap()
+    } else {
+        fixture(&kind, cell_graphics)
+    };
+    let warmup = WARMUP + warmup_pages.len();
+    let decorations = Arc::from(decorations);
     let cache = Arc::new(Mutex::new(NyaTerminalLayoutCache::default()));
     let measurements = Rc::new(RefCell::new(Measurements::default()));
     let running = Rc::new(Cell::new(true));
@@ -337,7 +369,7 @@ fn main() {
                 let ratio = scale / window.scale_factor();
                 window.resize(size(px(f32::from(COLS) * CELL_W * ratio), px(f32::from(ROWS) * CELL_H * ratio)));
             }
-            cx.new(|_| Probe { snapshot, cache: Arc::clone(&cache), measurements: Rc::clone(&measurements), running: Rc::clone(&running), cell_graphics, minimum_contrast_ratio, cold, scale, ime_wallpaper })
+            cx.new(|_| Probe { snapshot, warmup_pages, decorations, cache: Arc::clone(&cache), measurements: Rc::clone(&measurements), running: Rc::clone(&running), cell_graphics, minimum_contrast_ratio, cold, scale, ime_wallpaper })
         }).expect("native GPU window");
         cx.spawn(async move |cx| {
             let mut collector = FrameTimingCollector::new();
@@ -347,10 +379,13 @@ fn main() {
             let mut dirty_to_present = Vec::new();
             let mut last_dirty = None;
             let deadline = Instant::now() + Duration::from_secs(30);
-            while warmup_draws < WARMUP {
+            while warmup_draws < warmup {
                 cx.background_executor().timer(Duration::from_millis(10)).await;
                 assert!(Instant::now() < deadline, "native warmup timed out");
                 warmup_draws += collector.collect_unseen().iter().filter(|event| matches!(event, FrameEvent::Draw(_))).count();
+            }
+            if !cold && warmup > WARMUP {
+                assert!(cache.lock().unwrap().stats().shape_calls >= 4096);
             }
             measurements.borrow_mut().recording = true;
             while draws.len() < SAMPLES || measurements.borrow().element.len() < SAMPLES {

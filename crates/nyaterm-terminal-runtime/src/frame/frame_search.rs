@@ -442,10 +442,6 @@ impl SelectedOccurrenceSearchJob {
     }
 
     pub(super) fn completion_event(mut self) -> TerminalFrameSearchEvent {
-        self.matches
-            .sort_unstable_by_key(|m| (m.line_index, m.start_col, m.end_col));
-        self.matches
-            .dedup_by_key(|m| (m.line_index, m.start_col, m.end_col));
         self.matches.truncate(self.key.limit);
         let result = TerminalFrameSearchResult::new(self.key, self.revision, Ok(self.matches));
         TerminalFrameSearchEvent {
@@ -471,19 +467,27 @@ impl SelectedOccurrenceSearchJob {
         let chunk_matches = session
             .screen
             .search_grid_in_absolute_range(&self.query, search_start..chunk_end)?;
-        self.matches.extend(
-            chunk_matches
-                .into_iter()
-                .map(|search_match| TerminalBufferMatch {
-                    line_index: search_match.line_index,
-                    start_col: search_match.start_col,
-                    end_col: search_match.end_col,
-                }),
-        );
-        self.matches
-            .sort_unstable_by_key(|m| (m.line_index, m.start_col, m.end_col));
-        self.matches
-            .dedup_by_key(|m| (m.line_index, m.start_col, m.end_col));
+        // Each chunk is sorted and unique. Only its overlap can change prior
+        // results, including a new segment starting on the previous page.
+        let overlap = self
+            .matches
+            .partition_point(|hit| hit.line_index < search_start);
+        for hit in chunk_matches {
+            let segment = TerminalBufferMatch {
+                line_index: hit.line_index,
+                start_col: hit.start_col,
+                end_col: hit.end_col,
+            };
+            if hit.line_index >= chunk_start {
+                self.matches.push(segment);
+            } else if let Err(index) = self.matches[overlap..]
+                .binary_search_by_key(&(hit.line_index, hit.start_col, hit.end_col), |m| {
+                    (m.line_index, m.start_col, m.end_col)
+                })
+            {
+                self.matches.insert(overlap + index, segment);
+            }
+        }
         self.next_absolute_row = chunk_end;
         Ok(self.next_absolute_row >= self.total_rows || self.matches.len() >= self.key.limit)
     }

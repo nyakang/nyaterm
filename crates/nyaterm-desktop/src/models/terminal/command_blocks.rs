@@ -155,6 +155,7 @@ impl TerminalCommandBlockState {
         })
     }
 
+    #[cfg(test)]
     pub fn observe_snapshot(&mut self, snapshot: &TerminalSnapshot) {
         for block in snapshot.command_blocks.iter() {
             self.known_starts.insert(block.id, block.rows.start);

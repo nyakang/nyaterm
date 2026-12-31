@@ -713,8 +713,7 @@ impl TerminalViewState {
         if let Some(snapshot) = snapshot {
             self.observe_line_number_digits(&snapshot);
             if !snapshot.history.alternate_screen {
-                self.command_blocks.observe_snapshot(&snapshot);
-                self.command_blocks.retain(&snapshot.command_blocks);
+                self.command_blocks.sync_snapshot(&snapshot);
             }
             self.detached_history = None;
             self.frame_snapshot = Some(snapshot);

@@ -320,21 +320,18 @@ impl TerminalKeywordHighlightSnapshot {
         }
         let start = rows.start.min(snapshot.row_count());
         let end = rows.end.min(snapshot.row_count()).max(start);
-        if snapshot.logical_lines.is_some() && self.cursor_row == snapshot.cursor.row {
-            // Logical snapshots can contain a very long source group. Reuse
-            // its immutable frame directly without rebuilding all group keys
-            // on the UI thread.
-            return Arc::ptr_eq(&self.source_buffer, &snapshot.row_data)
-                && match (&self.projection, &snapshot.display_rows) {
-                    (Some(old), Some(new)) => Arc::ptr_eq(old, new),
-                    (None, None) => true,
-                    _ => false,
-                }
+        if self.cursor_row == snapshot.cursor.row {
+            // A fully covered immutable frame needs no row hashing on the UI thread.
+            // Partial ordinary frames still need the skip/revision checks below.
+            let covered = self.same_frame(snapshot)
                 && (start == end
                     || self
                         .covered_ranges
                         .iter()
                         .any(|range| range.start <= start && range.end >= end));
+            if covered || snapshot.logical_lines.is_some() {
+                return covered;
+            }
         }
         let reuse_keys = terminal_keyword_row_reuse_keys_for_rows(snapshot, start..end);
         (start..end).all(|row| {
@@ -385,21 +382,29 @@ impl TerminalKeywordHighlightSnapshot {
             .map(|ranges| TerminalKeywordHighlightLookup::Reused(ranges.as_ref()))
     }
 
+    fn same_frame(&self, snapshot: &TerminalSnapshot) -> bool {
+        self.cursor_row == snapshot.cursor.row
+            && self.alternate_screen == snapshot.history.alternate_screen
+            && Arc::ptr_eq(&self.source_buffer, &snapshot.row_data)
+            && match (&self.projection, &snapshot.display_rows) {
+                (Some(old), Some(new)) => {
+                    Arc::ptr_eq(old, new)
+                        && self.scrollback_len == snapshot.scrollback_len
+                        && self.display_offset == snapshot.display_offset
+                }
+                (None, None) => true,
+                _ => false,
+            }
+    }
+
     pub(super) fn frame_row_reuse_key(
         &self,
         row: usize,
         snapshot: &TerminalSnapshot,
     ) -> Option<TerminalKeywordRowReuseKey> {
-        (self.cursor_row == snapshot.cursor.row
-            && self.alternate_screen == snapshot.history.alternate_screen
-            && Arc::ptr_eq(&self.source_buffer, &snapshot.row_data)
-            && match (&self.projection, &snapshot.display_rows) {
-                (Some(old), Some(new)) => Arc::ptr_eq(old, new),
-                (None, None) => true,
-                _ => false,
-            })
-        .then(|| self.records.get(&row).and_then(|record| record.reuse_key))
-        .flatten()
+        self.same_frame(snapshot)
+            .then(|| self.records.get(&row).and_then(|record| record.reuse_key))
+            .flatten()
     }
 
     #[cfg(test)]
@@ -729,8 +734,9 @@ async fn precompute_keyword_rows(
             }
             let group = terminal_keyword_wrapped_group_bounds(snapshot, row);
             let group_range = row..group.end.min(requested.end);
-            let group_keys =
-                terminal_keyword_row_reuse_keys_for_rows(snapshot, group_range.clone());
+            let mut group_keys: smallvec::SmallVec<[_; 1]> =
+                smallvec::smallvec![None; group_range.len()];
+            fill_group_reuse_keys(snapshot, group, row, &mut group_keys);
             let reused = previous.filter(|previous| {
                 group_keys
                     .iter()
@@ -866,6 +872,17 @@ fn terminal_keyword_wrapped_group_bounds(
             .map(terminal_keyword_row_bytes)
             .unwrap_or(0)
     };
+    // Isolated rows never consume a wrap budget. This is the common path on
+    // log output and must not walk every cell just to check a cached revision.
+    if (start == 0 || !snapshot.row(start).is_some_and(|r| r.wrapped) || hidden(start - 1))
+        && (!snapshot.row(end).is_some_and(|r| r.wrapped) || hidden(end))
+    {
+        return TerminalKeywordWrappedGroup {
+            start,
+            end,
+            oversized: false,
+        };
+    }
     let initial_bytes = row_bytes(row);
     let mut bytes = initial_bytes;
     while start > 0
@@ -922,40 +939,11 @@ pub(super) fn terminal_keyword_row_reuse_key(
     snapshot: &TerminalSnapshot,
     row: usize,
 ) -> Option<TerminalKeywordRowReuseKey> {
+    snapshot.row(row)?;
     let group = terminal_keyword_wrapped_group_bounds(snapshot, row);
-    if group.oversized || group.end == group.start.saturating_add(1) {
-        return snapshot
-            .row(row)
-            .map(|source| TerminalKeywordRowReuseKey::Single {
-                revision: source.revision,
-                semantic_key: keyword_row_context_key(
-                    source,
-                    row == snapshot.cursor.row,
-                    snapshot.history.alternate_screen,
-                    group.oversized,
-                ),
-            });
-    }
-
-    let mut hasher = DefaultHasher::new();
-    snapshot.history.alternate_screen.hash(&mut hasher);
-    ((group.start..group.end).contains(&snapshot.cursor.row)
-        && snapshot.rows()[group.start..group.end]
-            .iter()
-            .any(|row| keyword_row_needs_input_fallback(row)))
-    .hash(&mut hasher);
-    (group.start..group.end).for_each(|idx| {
-        if let Some(row) = snapshot.row(idx) {
-            row.signature.hash(&mut hasher);
-            row.revision.hash(&mut hasher);
-            row.wrapped.hash(&mut hasher);
-            row_semantic_key(row).hash(&mut hasher);
-        }
-    });
-    Some(TerminalKeywordRowReuseKey::Wrapped {
-        group_key: hasher.finish(),
-        row_offset: row.saturating_sub(group.start),
-    })
+    let mut key = None;
+    fill_group_reuse_keys(snapshot, group, row, std::slice::from_mut(&mut key));
+    key
 }
 
 #[cfg(test)]
@@ -976,46 +964,60 @@ pub(super) fn terminal_keyword_row_reuse_keys_for_rows(
     while row < end {
         let group = terminal_keyword_wrapped_group_bounds(snapshot, row);
         let group_end = group.end.min(end);
-        if group.oversized || group.end == group.start.saturating_add(1) {
-            for idx in row..group_end {
-                keys[idx - start] =
-                    snapshot
-                        .row(idx)
-                        .map(|source| TerminalKeywordRowReuseKey::Single {
-                            revision: source.revision,
-                            semantic_key: keyword_row_context_key(
-                                source,
-                                idx == snapshot.cursor.row,
-                                snapshot.history.alternate_screen,
-                                group.oversized,
-                            ),
-                        });
-            }
-        } else {
-            let mut hasher = DefaultHasher::new();
-            snapshot.history.alternate_screen.hash(&mut hasher);
-            ((group.start..group.end).contains(&snapshot.cursor.row)
-                && snapshot.rows()[group.start..group.end]
-                    .iter()
-                    .any(|row| keyword_row_needs_input_fallback(row)))
-            .hash(&mut hasher);
-            for source in &snapshot.rows()[group.start..group.end] {
-                source.signature.hash(&mut hasher);
-                source.revision.hash(&mut hasher);
-                source.wrapped.hash(&mut hasher);
-                row_semantic_key(source).hash(&mut hasher);
-            }
-            let group_key = hasher.finish();
-            for idx in row..group_end {
-                keys[idx - start] = Some(TerminalKeywordRowReuseKey::Wrapped {
-                    group_key,
-                    row_offset: idx - group.start,
-                });
-            }
-        }
+        fill_group_reuse_keys(
+            snapshot,
+            group,
+            row,
+            &mut keys[row - start..group_end - start],
+        );
         row = group_end;
     }
     keys
+}
+
+fn fill_group_reuse_keys(
+    snapshot: &TerminalSnapshot,
+    group: TerminalKeywordWrappedGroup,
+    row: usize,
+    keys: &mut [Option<TerminalKeywordRowReuseKey>],
+) {
+    let group_end = row + keys.len();
+    if group.oversized || group.end == group.start.saturating_add(1) {
+        for idx in row..group_end {
+            keys[idx - row] = snapshot
+                .row(idx)
+                .map(|source| TerminalKeywordRowReuseKey::Single {
+                    revision: source.revision,
+                    semantic_key: keyword_row_context_key(
+                        source,
+                        idx == snapshot.cursor.row,
+                        snapshot.history.alternate_screen,
+                        group.oversized,
+                    ),
+                });
+        }
+    } else {
+        let mut hasher = DefaultHasher::new();
+        snapshot.history.alternate_screen.hash(&mut hasher);
+        ((group.start..group.end).contains(&snapshot.cursor.row)
+            && snapshot.rows()[group.start..group.end]
+                .iter()
+                .any(|row| keyword_row_needs_input_fallback(row)))
+        .hash(&mut hasher);
+        for source in &snapshot.rows()[group.start..group.end] {
+            source.signature.hash(&mut hasher);
+            source.revision.hash(&mut hasher);
+            source.wrapped.hash(&mut hasher);
+            row_semantic_key(source).hash(&mut hasher);
+        }
+        let group_key = hasher.finish();
+        for idx in row..group_end {
+            keys[idx - row] = Some(TerminalKeywordRowReuseKey::Wrapped {
+                group_key,
+                row_offset: idx - group.start,
+            });
+        }
+    }
 }
 
 fn keyword_row_context_key(
@@ -1064,7 +1066,14 @@ fn terminal_keyword_ranges_for_wrapped_group(
         .map(|row| row.cells.len())
         .sum();
     let mut line = String::with_capacity(cell_count);
-    let mut byte_cells = Vec::with_capacity(cell_count);
+    // A single byte in a single-width cell maps directly to its column.
+    // Validate cells, not trimmed row.text (which can omit trailing spacers).
+    let direct = row_count == 1
+        && snapshot.rows()[rows.start]
+            .cells
+            .iter()
+            .all(|cell| cell.width == 1 && cell.text.len() <= 1);
+    let mut byte_cells = Vec::with_capacity(if direct { 0 } else { cell_count });
     let mut context = SemanticContext {
         suppress_line_roles,
         continuation: snapshot.row(rows.start).is_some_and(|row| row.wrapped),
@@ -1103,13 +1112,15 @@ fn terminal_keyword_ranges_for_wrapped_group(
                     extend_region(&mut context.prompt, start_byte, end_byte);
                 }
             }
-            byte_cells.push(TerminalKeywordByteCell {
-                row,
-                start_col,
-                end_col,
-                start_byte,
-                end_byte,
-            });
+            if !direct {
+                byte_cells.push(TerminalKeywordByteCell {
+                    row,
+                    start_col,
+                    end_col,
+                    start_byte,
+                    end_byte,
+                });
+            }
         }
     }
     // A group known to be the live input line, but with no input columns from
@@ -1127,7 +1138,7 @@ fn terminal_keyword_ranges_for_wrapped_group(
     if let Some(stats) = stats.as_mut() {
         stats.processed_bytes = stats.processed_bytes.saturating_add(line.len());
     }
-    if line.is_empty() || byte_cells.is_empty() {
+    if line.is_empty() {
         if let Some(stats) = stats.as_mut() {
             stats.range_build_duration_us = stats
                 .range_build_duration_us
@@ -1144,6 +1155,10 @@ fn terminal_keyword_ranges_for_wrapped_group(
         if found.start >= found.end || found.end > line.len() {
             continue;
         }
+        if direct {
+            push_keyword_range(&mut row_ranges[0], found.start, found.end, &found);
+            continue;
+        }
         let start_idx = byte_cells.partition_point(|cell| cell.end_byte <= found.start);
         for cell in byte_cells[start_idx..]
             .iter()
@@ -1151,22 +1166,7 @@ fn terminal_keyword_ranges_for_wrapped_group(
         {
             let row_idx = cell.row.saturating_sub(rows.start);
             if let Some(ranges) = row_ranges.get_mut(row_idx) {
-                if let Some(previous) = ranges.last_mut()
-                    && previous.color == found.color
-                    && previous.background == found.background
-                    && previous.user == found.user
-                    && previous.end_col >= cell.start_col
-                {
-                    previous.end_col = previous.end_col.max(cell.end_col);
-                    continue;
-                }
-                ranges.push(TerminalKeywordRange {
-                    start_col: cell.start_col,
-                    end_col: cell.end_col,
-                    color: found.color,
-                    background: found.background,
-                    user: found.user,
-                });
+                push_keyword_range(ranges, cell.start_col, cell.end_col, &found);
             }
         }
     }
@@ -1181,6 +1181,30 @@ fn terminal_keyword_ranges_for_wrapped_group(
     }
 
     Some(row_ranges)
+}
+
+fn push_keyword_range(
+    ranges: &mut Vec<TerminalKeywordRange>,
+    start_col: usize,
+    end_col: usize,
+    found: &KeywordPaintRange,
+) {
+    if let Some(previous) = ranges.last_mut()
+        && previous.color == found.color
+        && previous.background == found.background
+        && previous.user == found.user
+        && previous.end_col >= start_col
+    {
+        previous.end_col = previous.end_col.max(end_col);
+        return;
+    }
+    ranges.push(TerminalKeywordRange {
+        start_col,
+        end_col,
+        color: found.color,
+        background: found.background,
+        user: found.user,
+    });
 }
 
 fn duration_micros_u64(duration: Duration) -> u64 {
@@ -3312,7 +3336,11 @@ mod tests {
                 .stale_lookup(0, &shifted_display_offset(&snapshot, 1))
                 .is_none()
         );
-        assert!(highlights.matches_snapshot(&snapshot, palette));
+        let (matches, scans) =
+            super::count_keyword_group_scans(|| highlights.matches_snapshot(&snapshot, palette));
+        assert!(matches);
+        assert_eq!(scans, 0);
+        assert!(!highlights.matches_snapshot(&changed_revision, palette));
         let mut shifted_snapshot = snapshot.clone();
         shifted_snapshot.display_offset = shifted_snapshot.display_offset.saturating_add(1);
         assert!(!highlights.matches_snapshot(&shifted_snapshot, palette));
