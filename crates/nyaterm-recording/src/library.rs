@@ -1,4 +1,5 @@
 //! Background-friendly recording library operations.
+pub mod index;
 
 use crate::asciicast::{AsciicastError, AsciicastHeader, AsciicastMetadata, AsciicastReader};
 use std::collections::{HashMap, HashSet};

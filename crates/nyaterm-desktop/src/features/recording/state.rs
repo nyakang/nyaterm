@@ -1,7 +1,10 @@
 use super::playback::PlaybackState;
 use crate::models::{RecordingEventReceiver, RecordingWriteHandle, RecordingWritePipeline};
 use gpui::{ListAlignment, ListState, px};
-use nyaterm_recording::{library::IndexedRecording, recording::RecordingStatus};
+use nyaterm_recording::{
+    library::{IndexedRecording, index::RecordingIndex},
+    recording::RecordingStatus,
+};
 use nyaterm_terminal::recording_sanitizer::RecordingSanitizer;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -20,7 +23,7 @@ pub(in crate::features) struct RecordingFeatureState {
     prompts: HashMap<String, RecordingPrompt>,
     pub(super) playbacks: HashMap<String, PlaybackState>,
     library_root: Option<PathBuf>,
-    library_files: Arc<Vec<Arc<IndexedRecording>>>,
+    index: RecordingIndex,
     library_scan_pending: bool,
     scan_cancel: Option<nyaterm_executor::blocking::JobCancellationHandle>,
     history_projection: Option<(String, Arc<Vec<Arc<IndexedRecording>>>)>,
@@ -61,7 +64,7 @@ impl RecordingFeatureState {
             prompts: HashMap::new(),
             playbacks: HashMap::new(),
             library_root: None,
-            library_files: Arc::new(Vec::new()),
+            index: RecordingIndex::default(),
             library_scan_pending: false,
             scan_cancel: None,
             history_projection: None,
@@ -196,29 +199,35 @@ impl RecordingFeatureState {
     }
 
     pub(in crate::features) fn apply_status(&mut self, status: RecordingStatus) {
-        if self
-            .statuses
-            .get(&status.session_id)
-            .and_then(|s| s.file_path.as_ref())
-            != status.file_path.as_ref()
-        {
-            self.history_projection = None;
-        }
         if matches!(
             status.state,
             nyaterm_recording::recording::RecordingStatusState::Recording
                 | nyaterm_recording::recording::RecordingStatusState::Degraded
                 | nyaterm_recording::recording::RecordingStatusState::Failed
         ) {
+            if self
+                .statuses
+                .get(&status.session_id)
+                .and_then(|s| s.file_path.as_ref())
+                != status.file_path.as_ref()
+            {
+                self.history_projection = None;
+            }
             self.statuses.insert(status.session_id.clone(), status);
         } else {
-            self.statuses.remove(&status.session_id);
+            self.remove_status(&status.session_id);
         }
     }
 
     pub(in crate::features) fn remove_status(&mut self, session_id: &str) {
-        self.history_projection = None;
-        self.statuses.remove(session_id);
+        // Stopping can carry the same path as the last writer progress event.
+        if self
+            .statuses
+            .remove(session_id)
+            .is_some_and(|status| status.file_path.is_some())
+        {
+            self.history_projection = None;
+        }
     }
 
     pub(in crate::features) fn busy_action(&self, session_id: &str) -> Option<&str> {
@@ -259,8 +268,8 @@ impl RecordingFeatureState {
         self.search_draft.clear();
     }
 
-    pub(in crate::features) fn library_files(&self) -> Arc<Vec<Arc<IndexedRecording>>> {
-        Arc::clone(&self.library_files)
+    pub(in crate::features) fn index(&self) -> &RecordingIndex {
+        &self.index
     }
 
     pub(in crate::features) fn is_playback_path(&self, path: &std::path::Path) -> bool {
@@ -278,19 +287,11 @@ impl RecordingFeatureState {
         {
             return Arc::clone(rows);
         }
-        let paths: HashSet<_> = self
-            .statuses
-            .values()
-            .filter_map(|s| s.file_path.as_ref())
-            .collect();
-        let rows = Arc::new(
-            self.library_files
-                .iter()
-                .filter(|f| {
-                    !paths.contains(&f.path) && (query.is_empty() || f.search.contains(query))
-                })
-                .cloned()
-                .collect(),
+        let rows = self.index.visible(
+            query,
+            self.statuses
+                .values()
+                .filter_map(|s| s.file_path.as_deref()),
         );
         self.history_projection = Some((query.into(), Arc::clone(&rows)));
         self.history_changed = true;
@@ -318,7 +319,7 @@ impl RecordingFeatureState {
             return false;
         }
         self.resolved_root = Some(root);
-        self.library_files = Arc::new(files);
+        self.index = RecordingIndex::new(files);
         self.history_projection = None;
         true
     }
@@ -330,7 +331,7 @@ impl RecordingFeatureState {
             }
         } else {
             self.history_projection = None;
-            self.library_files = Arc::default();
+            self.index = RecordingIndex::default();
             self.resolved_root = None;
         }
         if let Some(handle) = self.scan_cancel.take() {
@@ -357,7 +358,7 @@ impl RecordingFeatureState {
         self.scan_failed = files.is_err();
         let (root, files) = files?;
         self.resolved_root = Some(root);
-        self.library_files = Arc::new(files);
+        self.index = RecordingIndex::new(files);
         self.history_projection = None;
         Ok(())
     }
@@ -441,8 +442,7 @@ impl RecordingFeatureState {
         self.stop_playback(session_id);
         self.prompts.remove(session_id);
         self.busy_actions.remove(session_id);
-        self.history_projection = None;
-        self.statuses.remove(session_id);
+        self.remove_status(session_id);
         self.pipeline.cleanup_session(session_id.to_string());
     }
 
@@ -500,6 +500,51 @@ mod tests {
         assert!(recording.input_is_sensitive("second"));
         recording.cleanup_session("second");
         assert!(!recording.input_is_sensitive("second"));
+    }
+
+    #[test]
+    fn stopping_with_the_same_path_restores_history_without_another_scan() {
+        use nyaterm_recording::library::RecordingLibrary;
+        use nyaterm_recording::recording::{RecordingMode, RecordingStatus, RecordingStatusState};
+        use std::sync::Arc;
+
+        let dir = nyaterm_core::test_support::TestTempDir::new("nyaterm-recording-history");
+        std::fs::create_dir_all(dir.path()).unwrap();
+        let path = dir.join("session.cast");
+        std::fs::write(&path, r#"{"version":2,"width":80,"height":24}"#).unwrap();
+        let files = RecordingLibrary::new(dir.path())
+            .scan_incremental(&[], &Default::default(), || false, |_| {})
+            .unwrap();
+        let mut state = RecordingFeatureState::new(1024);
+        let generation = state.begin_library_scan(dir.path().into()).unwrap();
+        state
+            .finish_library_scan(generation, Ok((dir.path().into(), files)))
+            .unwrap();
+        let original = state.visible_history("");
+        assert_eq!(original.len(), 1);
+        assert!(Arc::ptr_eq(&original, state.index().files()));
+        let mut status = RecordingStatus {
+            session_id: "recording".into(),
+            file_path: Some(path),
+            input_file_path: None,
+            started_at: None,
+            last_error: None,
+            mode: RecordingMode::Asciicast,
+            state: RecordingStatusState::Recording,
+            include_input: false,
+            written_bytes: 0,
+            queued_bytes: 0,
+            dropped_bytes: 0,
+        };
+        state.apply_status(status.clone());
+        let hidden = state.visible_history("");
+        assert!(hidden.is_empty());
+        status.written_bytes = 42;
+        state.apply_status(status.clone());
+        assert!(Arc::ptr_eq(&hidden, &state.visible_history("")));
+        status.state = RecordingStatusState::Stopping;
+        state.apply_status(status);
+        assert!(Arc::ptr_eq(&original, &state.visible_history("")));
     }
 
     #[test]

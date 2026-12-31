@@ -65,21 +65,21 @@ impl NyaTermApp {
         }
         let started_at = Instant::now();
         let sessions = self.sorted_active_sessions();
-        let total_count = sessions.len() + self.recording.library_files().len();
+        let total_count = sessions.len() + self.recording.index().files().len();
         let query = self.recording_session_filter_query();
         let query_active = !query.is_empty();
         let rows = sessions
             .into_iter()
             .filter_map(|session| {
                 let display_name = self.session.display_name_by_info(&session);
-                recording_session_matches_query(&session, &display_name, &query).then_some(
+                recording_session_matches_query(&session, &display_name, &query).then(|| {
                     RecordingSessionPanelRow {
                         status: self.recording.status(&session.id),
                         session,
                         display_name,
                         recording_file: None,
-                    },
-                )
+                    }
+                })
             })
             .collect::<Vec<_>>();
         let history = self.recording.visible_history(&query);
@@ -109,7 +109,7 @@ impl NyaTermApp {
             return;
         };
         let config_dir = self.runtime.config_dir().to_path_buf();
-        let old = self.recording.library_files();
+        let old = Arc::clone(self.recording.index().files());
         let active = self.recording.writing_paths();
         let (preview, rx) = futures::channel::oneshot::channel();
         let task = self
@@ -807,34 +807,17 @@ impl NyaTermApp {
                         this.open_recording_playback(open_path.clone(), cx);
                     })),
             );
-            if let Some((group, _)) = &file.segment {
-                let mut parts = self
-                    .recording
-                    .library_files()
-                    .iter()
-                    .filter_map(|f| {
-                        let (key, index) = f.segment.as_ref()?;
-                        (key == group && f.state == IndexState::Ready)
-                            .then(|| (*index, f.path.clone()))
-                    })
-                    .collect::<Vec<_>>();
-                parts.sort_by_key(|p| p.0);
-                if parts.len() > 1
-                    && parts
-                        .iter()
-                        .enumerate()
-                        .all(|(n, (index, _))| n as u64 == *index)
-                {
-                    let paths = parts.into_iter().map(|(_, p)| p).collect::<Vec<_>>();
-                    items.push(
-                        NyaMenuItem::action(t!("recording.playParts"))
-                            .icon("icons/play.svg")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.open_recording_parts(paths.clone(), cx);
-                            })),
-                    );
-                }
+            if let Some((group, _)) = &file.segment
+                && let Some(paths) = self.recording.index().segment_paths(group)
+            {
+                items.push(
+                    NyaMenuItem::action(t!("recording.playParts"))
+                        .icon("icons/play.svg")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.open_recording_parts(paths.clone(), cx);
+                        })),
+                );
             }
             let reveal_path = path.clone();
             items.push(

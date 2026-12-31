@@ -199,7 +199,9 @@ must include explicit conversion logic and tests.
   the desktop SSH connection lease, not owned by transport. Its `query` module
   owns process/Docker/accelerator matching and ordering; desktop owns query caches.
 * `crates/nyaterm-recording`: recording, transcripts, rotation, and terminal
-  history search over the core and terminal contracts. Its `pipeline` module
+  history search over the core and terminal contracts. Its `library::index` owns
+  history filtering, segment order and playback timeline projection. Desktop
+  owns scan generations and writer status. The recording `pipeline` module
   owns the recording writer, bounded queues, and coalesced events; desktop owns
   lifecycle coordination. Its default-off `test-support` feature exposes only
   cross-crate test helpers.

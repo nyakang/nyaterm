@@ -39,6 +39,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P4 property forms | 355031 / 196827 | 1349 | 571 / 479 / 498 / 3723 | 58 / 68 | 20 | 13 | 85 / 42 / 45 |
 | P4 preview events | 355089 / 196873 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
 | P4 property requests | 355172 / 196958 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
+| P5 recording index | 355140 / 197003 | 1349 | 572 / 479 / 498 / 3723 | 58 / 68 | 19 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -517,3 +518,16 @@ stale load, save and failure callbacks and checks duplicate delivery.
 CI guards the result routing. Sidebar saves reject session changes and
 failed service resolution clears the busy flag. Next work covers the
 remaining broad observers and repeated transfer queue row projections.
+
+## P5 recording index
+
+RecordingIndex owns history filtering, segment order and playback metadata.
+An empty query without active paths shares the scan vector. The 10000-row
+test checks pointer identity. Multi-part metadata now scans the library once
+with a lookup table bounded by the requested paths. Playback still follows
+caller order and caps markers at 4096. Invalid segment groups stay disabled.
+
+Desktop owns scans and invalidates the visible rows when a writer stops
+even if its final status still names its previous path. Unchanged byte
+progress reuses the same rows. CI guards against nested library scans.
+Next work covers search controls, rename and recording session projection.
