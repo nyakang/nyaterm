@@ -5,6 +5,7 @@ use futures::StreamExt;
 use gpui::{AppContext, Context, Entity, WeakEntity};
 
 pub(in crate::features) struct PluginFeatureState {
+    pub(super) observers: std::collections::BTreeMap<String, super::observation::Observer>,
     _process_subscription: gpui::Subscription,
     pub(in crate::features) details: std::collections::BTreeMap<
         nyaterm_core::plugins::management::PluginKey,
@@ -40,6 +41,7 @@ impl PluginFeatureState {
         let subscription = cx.observe(&process, |_, _, cx| cx.notify());
         let panel = cx.new(|cx| PluginPanel::new(app, process, cx));
         Self {
+            observers: Default::default(),
             host_task,
             details: Default::default(),
             _process_subscription: subscription,
@@ -50,6 +52,7 @@ impl PluginFeatureState {
     }
 
     pub fn shutdown(&mut self, cx: &mut Context<NyaTermApp>) {
+        self.observers.clear();
         self.host_task.take();
         for detail in self.details.values() {
             detail.update(cx, |detail, cx| detail.cancel(cx));

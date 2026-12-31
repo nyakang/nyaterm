@@ -15,6 +15,16 @@ use std::thread::{self, JoinHandle};
 
 #[derive(Clone)]
 pub enum PluginOperation {
+    SetActionsCollapsed {
+        id: String,
+        collapsed: bool,
+    },
+    AuthorizeBatch {
+        id: String,
+        expected_revision: u64,
+        grants: Vec<nyaterm_core::plugins::extension::Grant>,
+        reviewed: Vec<nyaterm_core::plugins::extension::Grant>,
+    },
     Authorize {
         id: String,
         expected_revision: u64,
@@ -61,6 +71,7 @@ pub enum PluginEvent {
 }
 pub type OperationTask = oneshot::Receiver<PluginResult<OperationReply>>;
 struct Request {
+    origin: Option<u64>,
     operation: PluginOperation,
     reply: oneshot::Sender<PluginResult<OperationReply>>,
 }
@@ -331,6 +342,17 @@ impl PluginService {
                             }
                         } else {
                             let result = match request.operation {
+                                PluginOperation::SetActionsCollapsed { id, collapsed } => manager
+                                    .set_actions_collapsed(&id, collapsed)
+                                    .map(|_| OperationReply::Changed),
+                                PluginOperation::AuthorizeBatch {
+                                    id,
+                                    expected_revision,
+                                    grants,
+                                    reviewed,
+                                } => manager
+                                    .authorize_batch(&id, expected_revision, grants, Some(reviewed))
+                                    .map(|_| OperationReply::Changed),
                                 PluginOperation::Authorize {
                                     id,
                                     expected_revision,
@@ -353,7 +375,12 @@ impl PluginService {
                                     expected_revision,
                                     input,
                                 } => manager
-                                    .invoke_at_revision(&contribution_id, expected_revision, input)
+                                    .invoke_checked(
+                                        &contribution_id,
+                                        Some(expected_revision),
+                                        input,
+                                        request.origin,
+                                    )
                                     .map(OperationReply::Invocation),
                                 _ => unreachable!(),
                             };
@@ -457,6 +484,13 @@ impl PluginService {
     }
 
     pub fn submit(self: &Arc<Self>, operation: PluginOperation) -> PluginResult<OperationTask> {
+        self.submit_from(operation, None)
+    }
+    pub fn submit_from(
+        self: &Arc<Self>,
+        operation: PluginOperation,
+        origin: Option<u64>,
+    ) -> PluginResult<OperationTask> {
         let _dispatch = self.dispatch.lock().unwrap();
         if self.stop.load(Ordering::Acquire) {
             return Err(shutdown_error());
@@ -477,7 +511,11 @@ impl PluginService {
         let (reply, task) = oneshot::channel();
         if self
             .requests
-            .send(Message::Request(Request { operation, reply }))
+            .send(Message::Request(Request {
+                operation,
+                reply,
+                origin,
+            }))
             .is_err()
         {
             self.queued.fetch_sub(1, Ordering::AcqRel);
@@ -642,6 +680,8 @@ fn operation_id(operation: &PluginOperation) -> Option<&str> {
         PluginOperation::Install { .. } | PluginOperation::RefreshStore => None,
         PluginOperation::InstallFromStore { id } => Some(id),
         PluginOperation::Update { id, .. }
+        | PluginOperation::SetActionsCollapsed { id, .. }
+        | PluginOperation::AuthorizeBatch { id, .. }
         | PluginOperation::Authorize { id, .. }
         | PluginOperation::RevokeAuthorizations { id }
         | PluginOperation::Enable { id, .. }

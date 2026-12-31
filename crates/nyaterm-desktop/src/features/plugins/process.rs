@@ -8,6 +8,7 @@ use std::sync::Arc;
 /// Only DesktopController constructs a live process service. Window entities
 /// observe this immutable presentation, rather than creating their own runtimes.
 pub(crate) struct PluginProcess {
+    pub(super) approvals: std::collections::BTreeMap<String, nyaterm_ui::NyaDialogHandle>,
     #[cfg(test)]
     pub(super) batch_fixture: Option<Vec<super::management::ManagementAction>>,
     pub(super) native: Vec<nyaterm_core::plugins::native::NativeSnapshot>,
@@ -42,6 +43,7 @@ impl PluginProcess {
                     native: service.native.snapshot(),
                     store: None,
                     progress: Default::default(),
+                    approvals: Default::default(),
                     jobs: Default::default(),
                     batch_summary: None,
                     #[cfg(test)]
@@ -54,6 +56,7 @@ impl PluginProcess {
                 native: Vec::new(),
                 store: None,
                 progress: Default::default(),
+                approvals: Default::default(),
                 jobs: Default::default(),
                 batch_summary: None,
                 #[cfg(test)]
@@ -73,6 +76,7 @@ impl PluginProcess {
             native: Vec::new(),
             store: None,
             progress: Default::default(),
+            approvals: Default::default(),
             jobs: Default::default(),
             batch_summary: None,
             #[cfg(test)]

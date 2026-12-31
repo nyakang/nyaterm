@@ -627,3 +627,40 @@ fn windows_junction_directory_cannot_escape_snapshot_validation() {
     // Remove only the junction, never recurse into its target.
     fs::remove_dir(source.join("linked-directory")).unwrap();
 }
+
+#[test]
+fn hidden_callbacks_remain_invokable_and_collapsed_state_survives_reload() {
+    let root = root();
+    let source = fixture(root.path(), "callbacks");
+    let path = source.join("plugin.toml");
+    let manifest = fs::read_to_string(&path)
+        .unwrap()
+        .replace("[[actions]]", "[[actions]]\nhidden = true")
+        .replace(
+            "component = \"plugin.wasm\"",
+            "component = \"plugin.wasm\"\n[contributions]\nterminal_menu = [\"count\"]",
+        );
+    fs::write(path, manifest).unwrap();
+    let mut host = manager(root.path());
+    host.install(&source, true).unwrap();
+    host.set_actions_collapsed("callbacks", true).unwrap();
+    host.reload("callbacks").unwrap();
+    let snapshot = host.snapshot();
+    assert!(snapshot.collapsed_actions.contains("callbacks"));
+    assert!(snapshot.contributions.iter().all(|c| c.action.hidden));
+    assert_eq!(
+        snapshot.plugins[0]
+            .manifest
+            .as_ref()
+            .unwrap()
+            .contributions
+            .terminal_menu,
+        ["count"]
+    );
+    let invocation = host
+        .invoke("callbacks:count", ActionInput::default())
+        .unwrap();
+    assert!(matches!(block_on(invocation.result()),Ok(ActionResult::Text(s)) if s=="1"));
+    host.uninstall("callbacks").unwrap();
+    assert!(host.snapshot().collapsed_actions.is_empty());
+}

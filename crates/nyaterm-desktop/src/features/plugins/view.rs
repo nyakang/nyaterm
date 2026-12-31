@@ -1,3 +1,4 @@
+mod approvals;
 mod details;
 mod list;
 
@@ -56,6 +57,7 @@ pub(in crate::features) struct PluginPanel {
         std::collections::BTreeMap<(String, String), super::tool_panel::ToolPanel>,
     developer_tools: bool,
     permission_scope: Entity<NyaInputState>,
+    last_prompt: Option<(String, u64, u64)>,
     selected_permission: Option<(String, String, u64)>,
     text: Entity<NyaInputState>,
     output: Entity<NyaInputState>,
@@ -142,6 +144,7 @@ impl PluginPanel {
                 })
             });
             let snapshot = snapshot.clone();
+            this.prompt_if_foreground(&snapshot, cx);
             if this
                 .selected_permission
                 .as_ref()
@@ -182,6 +185,7 @@ impl PluginPanel {
             discover: true,
             tool_panels: std::collections::BTreeMap::new(),
             developer_tools: false,
+            last_prompt: None,
             selected_permission: None,
             permission_scope: cx
                 .new(|cx| NyaInputState::new(cx, "").placeholder(t!("plugins.permissionScope"))),
@@ -307,7 +311,7 @@ impl PluginPanel {
             cx.notify();
             return;
         };
-        let task = match service.submit(operation) {
+        let task = match service.submit_from(operation, Some(cx.entity_id().as_u64())) {
             Ok(task) => task,
             Err(error) => {
                 self.notify_error(error.message, cx);
@@ -643,13 +647,32 @@ impl PluginPanel {
             .flex()
             .flex_col()
             .gap_3();
+        let pending_requests = snapshot.permission_requests.get(&plugin.id);
+        if let Some(requests) = pending_requests.filter(|r| !r.is_empty()) {
+            let id = plugin.id.clone();
+            let revision = plugin.revision;
+            card = card.child(
+                NyaButton::new(
+                    "review-plugin-permissions",
+                    format!("{} ({})", t!("plugins.reviewPermissions"), requests.len()),
+                )
+                .small()
+                .full_width()
+                .disabled(self.busy(cx))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.review_permissions(id.clone(), revision, window, cx)
+                })),
+            );
+        }
         let plugin_contributions: Vec<_> = snapshot
             .contributions
             .iter()
-            .filter(|c| c.plugin_id == plugin.id)
+            .filter(|c| c.plugin_id == plugin.id && !c.action.hidden)
             .cloned()
             .collect();
         if self.detail_tab == 3 && !plugin_contributions.is_empty() {
+            let collapsed = snapshot.collapsed_actions.contains(&plugin.id);
+            let id = plugin.id.clone();
             let mut actions_group = div()
                 .flex()
                 .flex_col()
@@ -658,13 +681,34 @@ impl PluginPanel {
                 .border_t_1()
                 .border_color(rgb(palette.border))
                 .child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("plugins.actionsSection")),
+                    NyaButton::new(
+                        "plugin-actions-toggle",
+                        format!(
+                            "{} ({})",
+                            t!("plugins.actionsSection"),
+                            plugin_contributions.len()
+                        ),
+                    )
+                    .icon(if collapsed {
+                        "icons/chevron-right.svg"
+                    } else {
+                        "icons/chevron-down.svg"
+                    })
+                    .variant(NyaButtonVariant::Ghost)
+                    .small()
+                    .label_left()
+                    .full_width()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.operation(
+                            PluginOperation::SetActionsCollapsed {
+                                id: id.clone(),
+                                collapsed: !collapsed,
+                            },
+                            cx,
+                        )
+                    })),
                 );
-            for contribution in plugin_contributions {
+            for contribution in plugin_contributions.into_iter().filter(|_| !collapsed) {
                 let selected = contribution.clone();
                 actions_group = actions_group.child(
                     NyaButton::new(
@@ -683,7 +727,6 @@ impl PluginPanel {
             card = card.child(actions_group);
         }
 
-        let pending_requests = snapshot.permission_requests.get(&plugin.id);
         let grantable_capabilities: Vec<_> = plugin
             .manifest
             .as_ref()
@@ -738,57 +781,6 @@ impl PluginPanel {
                                 }))
                         }),
                 );
-
-            if let Some(requests) = pending_requests {
-                for (index, grant) in requests.iter().enumerate() {
-                    use nyaterm_core::plugins::extension::Scope;
-                    let scope = match &grant.scope {
-                        Scope::Plugin => String::new(),
-                        Scope::Origin { origin } => origin.clone(),
-                        Scope::Directory { path } | Scope::Executable { path } => path.clone(),
-                        Scope::Connection { id } => id.clone(),
-                    };
-                    let capability = serde_json::to_value(grant.capability)
-                        .unwrap()
-                        .as_str()
-                        .unwrap()
-                        .to_owned();
-                    let id = plugin.id.clone();
-                    let expected_revision = plugin.revision;
-                    let label = if scope.is_empty() {
-                        format!(
-                            "{} · {}",
-                            t!("plugins.grant"),
-                            capability_label(&capability)
-                        )
-                    } else {
-                        format!(
-                            "{} · {} ({scope})",
-                            t!("plugins.grant"),
-                            capability_label(&capability)
-                        )
-                    };
-                    perm_group = perm_group.child(
-                        NyaButton::new(format!("request-{id}-{index}"), label)
-                            .small()
-                            .full_width()
-                            .label_left()
-                            .variant(NyaButtonVariant::Primary)
-                            .disabled(self.busy(cx))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.operation(
-                                    PluginOperation::Authorize {
-                                        id: id.clone(),
-                                        expected_revision,
-                                        capability: capability.clone(),
-                                        scope: scope.clone(),
-                                    },
-                                    cx,
-                                );
-                            })),
-                    );
-                }
-            }
 
             if !grantable_capabilities.is_empty() {
                 let mut chips = div().flex().flex_wrap().gap_1();
@@ -1441,6 +1433,78 @@ mod tests {
     use nyaterm_plugin_host::service::PluginOperation;
     use std::path::Path;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn background_scopes_wait_for_review_and_cannot_be_granted_by_default() {
+        use nyaterm_core::plugins::{
+            PluginStatus,
+            extension::{Capability, Grant, Scope},
+            manifest::PluginManifest,
+        };
+        use nyaterm_plugin_host::manager::{PluginSnapshot, PluginSource};
+        let root = TestTempDir::new("nyaterm-plugin-review-dialog");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "device");
+        cx.update_entity(&app, |app, cx| app.sync_component_theme(cx));
+        let process = cx.new(|_| PluginProcess::empty());
+        let panel = cx.new(|cx| PluginPanel::new(app.downgrade(), process.clone(), cx));
+        let view = panel.clone();
+        let (_, ref mut cx) =
+            cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(view, window, cx));
+        cx.simulate_resize(gpui::size(gpui::px(800.), gpui::px(650.)));
+        let manifest = PluginManifest::parse(
+            include_str!("../../../../../examples/plugins/network-inspector/plugin.toml"),
+            env!("CARGO_PKG_VERSION"),
+        )
+        .unwrap();
+        let id = manifest.id.clone();
+        cx.update_entity(&process, |p, cx| {
+            p.snapshot.plugins.push(PluginSnapshot {
+                id: id.clone(),
+                manifest: Some(manifest),
+                revision: 1,
+                enabled: true,
+                source: PluginSource::Managed,
+                status: PluginStatus::Running,
+                install_path: root.path().into(),
+                session_events_authorized: false,
+                error: None,
+            });
+            p.snapshot.permission_requests.insert(
+                id.clone(),
+                [Capability::TerminalRead, Capability::TerminalWrite]
+                    .into_iter()
+                    .map(|capability| Grant {
+                        capability,
+                        scope: Scope::Connection {
+                            id: "device".into(),
+                        },
+                    })
+                    .collect(),
+            );
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("dialog-0").is_none());
+        cx.update(|window, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.review_permissions(id.clone(), 1, window, cx)
+            });
+        });
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        let confirm = cx.debug_bounds("nya-dialog-action-button").unwrap();
+        cx.simulate_click(confirm.center(), gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.read(|cx| process.read(cx).approvals[&id].is_active()));
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(!cx.read(|cx| process.read(cx).approvals[&id].is_active()));
+    }
 
     #[test]
     fn native_install_releases_panel_update_before_acquiring_service() {

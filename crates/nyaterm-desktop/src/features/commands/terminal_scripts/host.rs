@@ -273,7 +273,7 @@ impl NyaTermApp {
                 };
                 if self.session.input_instance(&handle.id) != Some(instance)
                     || !self.script_target_available(&handle.id)
-                    || self.script_owns_terminal(&handle.id)
+                    || self.automation_owns_terminal(&handle.id)
                     || self.commands.staged.has_owner(&handle.id)
                     || self.mcp.capabilities.terminal_executions.busy(&handle.id)
                 {

@@ -95,7 +95,8 @@ impl Patterns {
                 .collect(),
         ))
     }
-    fn find(&self, text: &str) -> Result<Option<(usize, MatchResult)>, AutomationError> {
+    /// Return the byte position just after the first match without consuming later data.
+    pub fn find(&self, text: &str) -> Result<Option<(usize, MatchResult)>, AutomationError> {
         let mut best: Option<(usize, usize, MatchResult)> = None;
         for (index, pattern) in self.0.iter().enumerate() {
             let found = match pattern {

@@ -280,13 +280,15 @@ impl NyaTermApp {
                             self.complete_terminal_encoding_change(&session_id, &token, cx);
                             continue;
                         }
-                        if self.is_script_output_boundary(&token)
+                        if (self.is_script_output_boundary(&token)
+                            || self.is_plugin_boundary(&session_id, &token))
                             && !self.session_sideband_detectors_idle(&session_id)
                         {
                             if self.xymodem_transfer_active(&session_id)
                                 || self.trzsz_transfer_active(&session_id)
                                 || self.zmodem_owns_terminal_input(&session_id)
                             {
+                                self.stop_plugin_observer(&session_id, "SessionBusy");
                                 self.stop_scripts_for_session(&session_id, cx);
                             } else {
                                 // Held protocol prefixes precede this source fence.
@@ -308,6 +310,7 @@ impl NyaTermApp {
                         );
                         self.macro_output_boundary(&session_id, &token);
                         self.script_output_boundary(&session_id, &token, cx);
+                        self.plugin_output_boundary(&session_id, &token, cx);
                         if let Some(event) = self
                             .mcp
                             .capabilities
@@ -722,6 +725,7 @@ impl NyaTermApp {
             return false;
         }
         self.stop_macros_for_session(&session_id, cx);
+        self.stop_plugin_observer(&session_id, "OutputLost");
         self.fail_scripts_for_session(
             &session_id,
             nyaterm_automation_runtime::host::ErrorKind::OutputLost,
@@ -757,6 +761,7 @@ impl NyaTermApp {
         reason: String,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.stop_plugin_observer(&session_id, "Disconnected");
         self.fail_scripts_for_session(
             &session_id,
             nyaterm_automation_runtime::host::ErrorKind::Disconnected,

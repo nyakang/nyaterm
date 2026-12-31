@@ -213,6 +213,9 @@ pub struct RuntimeToken {
 }
 
 impl RuntimeToken {
+    pub(crate) fn authority(&self) -> Option<&crate::authority::Authority> {
+        self.session_events.as_ref().filter(|_| self.active())
+    }
     pub fn allows_session_events(&self) -> bool {
         self.active()
             && self
@@ -229,6 +232,7 @@ impl RuntimeToken {
 }
 
 struct Request {
+    origin: Option<u64>,
     input: ActionInput,
     action: String,
     kind: ResultKind,
@@ -287,6 +291,7 @@ pub struct RuntimeInstance {
 }
 
 struct GuestState {
+    origin: Option<u64>,
     tasks: Option<crate::tasks::TaskBroker>,
     limits: GuestLimits,
     stop: Arc<RuntimeToken>,
@@ -306,7 +311,7 @@ impl bindings::nyaterm::plugin::host::Host for GuestState {
         self.tasks
             .as_mut()
             .ok_or("Host capabilities are not configured")?
-            .submit(request)
+            .submit_from(request, self.origin)
             .map_err(|e| e.message)
     }
     fn poll(&mut self, task: u64) -> Result<Vec<u8>, String> {
@@ -485,12 +490,22 @@ impl RuntimeInstance {
         });
         let (sender, receiver) = mpsc::sync_channel::<RuntimeRequest>(limits.queue_capacity);
         let sender = Arc::new(sender);
+        // Completion can run on the UI thread or under the grant lock. A full
+        // mailbox must never block it. Coalesce overflow per task. Polling an
+        // intermediate chunk re-arms the wake when data remains.
+        let overflow = Arc::new(Mutex::new(std::collections::BTreeSet::new()));
         if let Some(tasks) = &tasks {
+            let pending = overflow.clone();
             // A host callback must not keep its own runtime mailbox alive after stop.
             let sender = Arc::downgrade(&sender);
             tasks.set_wake(Arc::new(move |id| {
                 if let Some(sender) = sender.upgrade() {
-                    let _ = sender.send(RuntimeRequest::TaskReady(id));
+                    let mut pending = pending.lock().unwrap();
+                    if let Err(TrySendError::Full(_)) =
+                        sender.try_send(RuntimeRequest::TaskReady(id))
+                    {
+                        pending.insert(id);
+                    }
                 }
             }));
         }
@@ -529,6 +544,7 @@ impl RuntimeInstance {
                     };
                     let limits = limits_for_worker;
                     let state = GuestState {
+                        origin: None,
                         tasks,
                         limits: GuestLimits {
                             exceeded: false,
@@ -613,6 +629,13 @@ impl RuntimeInstance {
                         let incoming = first
                             .take()
                             .map(RuntimeRequest::Invoke)
+                            .or_else(|| {
+                                overflow
+                                    .lock()
+                                    .unwrap()
+                                    .pop_first()
+                                    .map(RuntimeRequest::TaskReady)
+                            })
                             .map(Ok)
                             .unwrap_or_else(|| receiver.recv());
                         let request = match incoming {
@@ -665,7 +688,10 @@ impl RuntimeInstance {
                                 .clone()
                                 .map(|hook| (input.action.clone(), hook));
                         }
-                        let result = match plugin.call_invoke(&mut store, &input) {
+                        store.data_mut().origin = request.origin;
+                        let invoked = plugin.call_invoke(&mut store, &input);
+                        store.data_mut().origin = None;
+                        let result = match invoked {
                             Ok(Ok(wit::ActionResult::Command(v))) => Ok(ActionResult::Command {
                                 title: v.title,
                                 command: v.command,
@@ -765,12 +791,22 @@ impl RuntimeInstance {
         kind: ResultKind,
         input: ActionInput,
     ) -> PluginResult<CallTicket> {
+        self.invoke_from(action, kind, input, None)
+    }
+    pub(crate) fn invoke_from(
+        &self,
+        action: &str,
+        kind: ResultKind,
+        input: ActionInput,
+        origin: Option<u64>,
+    ) -> PluginResult<CallTicket> {
         if !self.token.active() {
             return Err(self.token.fault().unwrap_or_else(cancelled));
         }
         let (reply, response) = oneshot::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let request = Request {
+            origin,
             input,
             action: action.into(),
             kind,

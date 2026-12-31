@@ -19,27 +19,30 @@ pub struct ExtensionEnvironment {
     root: PathBuf,
     store: AuthorizationStore,
     active: Mutex<BTreeMap<String, Vec<Authority>>>,
-    requests: Arc<Mutex<BTreeMap<String, Vec<Grant>>>>,
     changed: ChangeHandler,
 }
 
 impl ExtensionEnvironment {
-    pub fn requests(&self) -> BTreeMap<String, Vec<Grant>> {
-        self.requests.lock().unwrap().clone()
-    }
     pub fn set_change_handler(&self, handler: Arc<dyn Fn() + Send + Sync>) {
         *self.changed.lock().unwrap() = Some(handler);
     }
     pub fn set_desktop(&self, adapter: Arc<dyn HostAdapter>) {
         *self.desktop.write().unwrap() = Some(adapter);
     }
-    pub fn grant(
+    pub(crate) fn grant(
         &self,
         manifest: &PluginManifest,
         component: &[u8],
-        grant: Grant,
+        additions: Vec<Grant>,
+        authority: Option<&Authority>,
     ) -> PluginResult<()> {
         let identity = self.authorization_identity(manifest, component)?;
+        if authority.is_some_and(|a| !a.matches_source(&identity)) {
+            return Err(PluginError::new(
+                ErrorCode::Cancelled,
+                "Extension source changed",
+            ));
+        }
         let mut grants = self
             .store
             .load(&identity)?
@@ -47,8 +50,10 @@ impl ExtensionEnvironment {
             .unwrap_or_default();
         let capabilities = declared(manifest)?;
         grants.retain(|grant| capabilities.contains(&grant.capability));
-        if !grants.contains(&grant) {
-            grants.push(grant);
+        for grant in additions {
+            if !grants.contains(&grant) {
+                grants.push(grant);
+            }
         }
         self.authorize(manifest, component, grants)
     }
@@ -64,7 +69,6 @@ impl ExtensionEnvironment {
             store: AuthorizationStore::open(&path)?,
             root,
             active: Mutex::new(BTreeMap::new()),
-            requests: Arc::new(Mutex::new(BTreeMap::new())),
             changed: Arc::new(Mutex::new(None)),
         }))
     }
@@ -119,13 +123,12 @@ impl ExtensionEnvironment {
                 authority.update_authorization(&authorization);
             }
         }
-        self.requests.lock().unwrap().remove(&manifest.id);
+
         Ok(())
     }
 
     pub fn revoke(&self, manifest: &PluginManifest, _component: &[u8]) -> PluginResult<()> {
         self.revoke_active(&manifest.id);
-        self.requests.lock().unwrap().remove(&manifest.id);
         self.store.revoke_plugin(&manifest.id)
     }
 
@@ -157,24 +160,15 @@ impl HostFactory for ExtensionEnvironment {
             source: identity,
             grants: vec![],
         });
-        let requests = self.requests.clone();
         let changed = self.changed.clone();
-        let id = manifest.id.clone();
-        let authority = Authority::new(declared(manifest)?, authorization).with_requests(Arc::new(
-            move |grant| {
-                let mut requests = requests.lock().unwrap();
-                let pending = requests.entry(id.clone()).or_default();
-                if pending.len() >= 16 || pending.contains(&grant) {
-                    return;
-                }
-                pending.push(grant);
-                drop(requests);
+        let authority = Authority::new(declared(manifest)?, authorization).with_change_handler(
+            Arc::new(move || {
                 let handler = changed.lock().unwrap().clone();
                 if let Some(handler) = handler {
                     handler();
                 }
-            },
-        ));
+            }),
+        );
         {
             let mut active = self.active.lock().unwrap();
             let authorities = active.entry(manifest.id.clone()).or_default();

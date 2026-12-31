@@ -1,4 +1,10 @@
 //! Plugin ABI constants and optional guest SDK, derived from the host's WIT.
+/// JSON host operations and replies. For interactive terminals, await
+/// `TerminalObserve` before writing, then pass its cursor to `TerminalWait`
+/// or `TerminalReadSince`. Decode completed bytes as `TerminalReadResult`.
+/// Do not chain further commands after a timeout, truncation or lost stream.
+/// `RequestPermissions` returns a `PermissionResult` for the exact scopes
+/// reviewed by the user. Handle partial grants and cancellation explicitly.
 pub mod protocol;
 
 #[cfg(feature = "guest")]

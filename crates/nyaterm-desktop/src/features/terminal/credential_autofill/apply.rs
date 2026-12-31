@@ -107,7 +107,7 @@ impl NyaTermApp {
         if self
             .session
             .active_id()
-            .is_some_and(|id| self.script_owns_terminal(id))
+            .is_some_and(|id| self.automation_owns_terminal(id))
         {
             return false;
         }

@@ -49,6 +49,7 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
+        self.stop_plugin_observers();
         self.networktools_suspend_for_lock(cx);
         self.stop_mcp_background_operations(cx);
         self.dismiss_mcp_approval_notifications(cx);

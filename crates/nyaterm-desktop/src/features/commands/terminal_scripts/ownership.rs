@@ -11,7 +11,11 @@ impl NyaTermApp {
         self.commands.scripts.owners.contains_key(session)
     }
 
-    pub(super) fn script_target_available(&self, session: &str) -> bool {
+    pub(in crate::features) fn automation_owns_terminal(&self, session: &str) -> bool {
+        self.script_owns_terminal(session) || self.plugin_observes_terminal(session)
+    }
+
+    pub(in crate::features) fn script_target_available(&self, session: &str) -> bool {
         use crate::models::SessionLaunchConfig;
         self.session.input_instance(session).is_some()
             && !self.security.screen_locked()
@@ -91,6 +95,7 @@ impl NyaTermApp {
 
     /// Manual input cancels the entire script root before any byte is admitted.
     pub(in crate::features) fn cancel_script_for_manual_input(&mut self, session: &str) {
+        self.stop_plugin_observer(session, "ManualTakeover");
         // A user typing into the newly opened terminal adopts that terminal even
         // if the interpreter has not received its connection response yet.
         if let Some(delivery) = self

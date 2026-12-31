@@ -365,6 +365,7 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
+        self.stop_plugin_observer(&session_id, "Disconnected");
         self.stop_scripts_for_session(&session_id, cx);
         if self.session.session_is_busy(&session_id) {
             self.shell

@@ -723,7 +723,7 @@ impl NyaTermApp {
             && !self.security.screen_locked()
             && !self.session.is_disconnected(session_id)
             && !self.session.session_is_busy(session_id)
-            && !self.script_owns_terminal(session_id)
+            && !self.automation_owns_terminal(session_id)
             && !self.mcp.capabilities.terminal_executions.busy(session_id)
             && self
                 .session
@@ -1072,7 +1072,7 @@ impl NyaTermApp {
             );
             return;
         }
-        if self.script_owns_terminal(&request.session_id) {
+        if self.automation_owns_terminal(&request.session_id) {
             Self::reject_terminal_execution(
                 self,
                 request,

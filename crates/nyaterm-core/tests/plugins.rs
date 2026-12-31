@@ -107,3 +107,24 @@ fn templates_have_explicit_quoting_and_no_implicit_evaluation() {
     assert!(expand(action, "ping ${host}", &input).is_err());
     assert!(validate_result(action.result, &ActionResult::Text("wrong kind".into())).is_err());
 }
+
+#[test]
+fn action_visibility_is_opt_in_and_does_not_change_legacy_serialization() {
+    let legacy = PluginManifest::parse(V2, HOST).unwrap();
+    assert!(!legacy.actions[0].hidden);
+    let bytes = serde_json::to_string(&legacy).unwrap();
+    assert!(!bytes.contains("\"hidden\""));
+    let manifest = PluginManifest::parse(
+        &V2.replace("[[actions]]", "[[actions]]\nhidden = true"),
+        HOST,
+    )
+    .unwrap();
+    assert!(manifest.actions[0].hidden);
+    assert_eq!(
+        manifest.contribution_id(&manifest.actions[0]),
+        "diagnostics:inspect"
+    );
+    let mut restored = manifest;
+    restored.actions[0].hidden = false;
+    assert_eq!(serde_json::to_string(&restored).unwrap(), bytes);
+}

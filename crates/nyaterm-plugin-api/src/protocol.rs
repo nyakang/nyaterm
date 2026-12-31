@@ -64,6 +64,29 @@ pub struct Authorization {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HostRequest {
+    RequestPermissions {
+        grants: Vec<Grant>,
+    },
+    TerminalObserve {
+        session: SessionHandle,
+    },
+    TerminalReadSince {
+        session: SessionHandle,
+        cursor: TerminalCursor,
+        max_bytes: u32,
+    },
+    TerminalWait {
+        session: SessionHandle,
+        cursor: TerminalCursor,
+        pattern: TerminalPattern,
+        #[serde(default = "default_wait_ms")]
+        timeout_ms: u32,
+        max_bytes: u32,
+    },
+    TerminalCloseObserver {
+        session: SessionHandle,
+        observer_id: String,
+    },
     Http {
         url: String,
         method: String,
@@ -131,6 +154,50 @@ pub enum HostRequest {
     },
 }
 
+fn default_wait_ms() -> u32 {
+    30_000
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TerminalCursor {
+    pub observer_id: String,
+    /// Absolute byte position in this observer's normalized UTF-8 stream.
+    pub offset: u64,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalPattern {
+    Text(String),
+    Regex(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalReadStatus {
+    Read,
+    Matched,
+    TimedOut,
+    OutputLost,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalReadResult {
+    pub text: String,
+    pub cursor: TerminalCursor,
+    pub matched: Option<String>,
+    pub groups: Vec<String>,
+    pub truncated: bool,
+    pub status: TerminalReadStatus,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionResult {
+    pub granted: Vec<Grant>,
+    pub denied: Vec<Grant>,
+}
+
 impl HostRequest {
     pub fn capability(&self) -> Capability {
         match self {
@@ -140,7 +207,14 @@ impl HostRequest {
             Self::RemoteRead { .. } => Capability::RemoteFilesRead,
             Self::RemoteWrite { .. } => Capability::RemoteFilesWrite,
             Self::Sessions => Capability::SessionsRead,
-            Self::TerminalSnapshot { .. } => Capability::TerminalRead,
+            // Approval is a host UI operation. Admission validates every requested
+            // capability separately, including for guests with no UI declaration.
+            Self::RequestPermissions { .. } => Capability::Ui,
+            Self::TerminalObserve { .. }
+            | Self::TerminalWait { .. }
+            | Self::TerminalReadSince { .. }
+            | Self::TerminalCloseObserver { .. }
+            | Self::TerminalSnapshot { .. } => Capability::TerminalRead,
             Self::TerminalWrite { .. } => Capability::TerminalWrite,
             Self::RemoteExecute { .. } => Capability::RemoteExecute,
             Self::ProcessExecute { .. } => Capability::ProcessExecute,
@@ -153,6 +227,10 @@ impl HostRequest {
         match self {
             Self::RemoteRead { session, .. }
             | Self::RemoteWrite { session, .. }
+            | Self::TerminalObserve { session }
+            | Self::TerminalWait { session, .. }
+            | Self::TerminalReadSince { session, .. }
+            | Self::TerminalCloseObserver { session, .. }
             | Self::TerminalSnapshot { session, .. }
             | Self::TerminalWrite { session, .. }
             | Self::RemoteExecute { session, .. } => Some(session),

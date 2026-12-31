@@ -195,7 +195,7 @@ impl NyaTermApp {
     }
     fn macro_session_available(&self, session: &str) -> bool {
         use crate::models::SessionLaunchConfig;
-        !self.script_owns_terminal(session)
+        !self.automation_owns_terminal(session)
             && self.session.metadata(session).is_some_and(|metadata| {
                 matches!(
                     metadata.launch_config,

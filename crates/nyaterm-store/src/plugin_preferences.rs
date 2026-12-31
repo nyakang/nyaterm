@@ -1,9 +1,10 @@
 //! Deliberately separate from ConnectionStore and its sync/backup document catalog.
 use nyaterm_core::plugins::preferences::PluginPreferences;
 use nyaterm_core::plugins::{ErrorCode, PluginError, PluginResult};
-use redb::{Database, ReadableDatabase, TableDefinition};
+use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use std::path::Path;
 
+const COLLAPSED: TableDefinition<&str, ()> = TableDefinition::new("plugin_actions_collapsed_v1");
 const PREFERENCES: TableDefinition<&str, &str> = TableDefinition::new("plugin_preferences_v1");
 const MAX_PREFERENCES_BYTES: usize = 2 * 1024 * 1024;
 
@@ -47,6 +48,45 @@ impl PluginPreferenceStore {
     }
 
     pub fn save(&self, preferences: &PluginPreferences) -> PluginResult<()> {
+        self.save_with_uninstall(preferences, None)
+    }
+
+    pub fn collapsed_actions(&self) -> PluginResult<std::collections::BTreeSet<String>> {
+        let tx = self.database.begin_read().map_err(|_| storage_error())?;
+        let table = match tx.open_table(COLLAPSED) {
+            Ok(table) => table,
+            Err(redb::TableError::TableDoesNotExist(_)) => return Ok(Default::default()),
+            Err(_) => return Err(storage_error()),
+        };
+        table
+            .iter()
+            .map_err(|_| storage_error())?
+            .map(|item| {
+                let (id, _) = item.map_err(|_| storage_error())?;
+                Ok(id.value().to_owned())
+            })
+            .collect()
+    }
+
+    pub fn set_actions_collapsed(&self, id: &str, collapsed: bool) -> PluginResult<()> {
+        nyaterm_core::plugins::validate_id(id)?;
+        let tx = self.database.begin_write().map_err(|_| storage_error())?;
+        {
+            let mut table = tx.open_table(COLLAPSED).map_err(|_| storage_error())?;
+            if collapsed {
+                table.insert(id, ()).map_err(|_| storage_error())?;
+            } else {
+                table.remove(id).map_err(|_| storage_error())?;
+            }
+        }
+        tx.commit().map_err(|_| storage_error())
+    }
+
+    pub fn save_with_uninstall(
+        &self,
+        preferences: &PluginPreferences,
+        removed: Option<&str>,
+    ) -> PluginResult<()> {
         preferences.validate()?;
         let document = serde_json::to_string(preferences).map_err(|_| storage_error())?;
         if document.len() > MAX_PREFERENCES_BYTES {
@@ -58,6 +98,13 @@ impl PluginPreferenceStore {
             .map_err(|_| storage_error())?
             .insert("preferences", document.as_str())
             .map_err(|_| storage_error())?;
+        if let Some(id) = removed {
+            transaction
+                .open_table(COLLAPSED)
+                .map_err(|_| storage_error())?
+                .remove(id)
+                .map_err(|_| storage_error())?;
+        }
         transaction.commit().map_err(|_| storage_error())
     }
 }
@@ -73,6 +120,25 @@ mod tests {
     use nyaterm_core::test_support::TestTempDir;
     use redb::{Database, ReadableDatabase};
     use std::fs;
+
+    #[test]
+    fn collapsed_actions_survive_reopen_without_modifying_preferences() {
+        let dir = TestTempDir::new("nyaterm-plugin-actions");
+        fs::create_dir_all(dir.path()).unwrap();
+        let path = dir.join("preferences.redb");
+        let store = PluginPreferenceStore::open(&path).unwrap();
+        store.save(&PluginPreferences::default()).unwrap();
+        assert!(store.collapsed_actions().unwrap().is_empty());
+        store.set_actions_collapsed("tool", true).unwrap();
+        drop(store);
+        let store = PluginPreferenceStore::open(&path).unwrap();
+        assert!(store.collapsed_actions().unwrap().contains("tool"));
+        assert_eq!(store.load().unwrap(), PluginPreferences::default());
+        store
+            .save_with_uninstall(&PluginPreferences::default(), Some("tool"))
+            .unwrap();
+        assert!(store.collapsed_actions().unwrap().is_empty());
+    }
 
     #[test]
     fn plugin_preferences_and_packages_stay_out_of_backup_and_cloud_sync() {
