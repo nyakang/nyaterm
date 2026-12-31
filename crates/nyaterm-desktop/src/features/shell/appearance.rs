@@ -167,6 +167,11 @@ impl NyaTermApp {
         self.sync_batch_appearance(cx);
         self.sync_quick_editor_appearance(cx);
         self.sync_groups_appearance(cx);
+        self.tunnel_state.sync_group_appearance(
+            self.theme_palette(),
+            self.effective_ui_metrics(),
+            cx,
+        );
         if let Some(owner) = self.shell.main_window() {
             nyaterm_ui::sizing::publish_window_metrics_for_handle(
                 owner.into(),

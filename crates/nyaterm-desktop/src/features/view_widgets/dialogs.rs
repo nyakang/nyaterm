@@ -1,9 +1,9 @@
 use nyaterm_i18n::t;
 
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
+use std::rc::Rc;
+
+use nyaterm_ui::dialog::async_form::AsyncForm;
+pub(in crate::features) use nyaterm_ui::dialog::async_form::FormSaveCompletion;
 
 use gpui::{
     AnyElement, AnyView, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
@@ -14,8 +14,6 @@ use nyaterm_ui::{
 };
 
 use crate::features::NyaTermApp;
-
-pub(in crate::features) type FormSaveCompletion = Box<dyn FnOnce(bool, &mut Context<NyaTermApp>)>;
 
 type FormRenderer =
     dyn Fn(&mut NyaTermApp, &mut Window, &mut Context<NyaTermApp>) -> AnyElement + 'static;
@@ -250,47 +248,27 @@ impl NyaTermApp {
         C: Fn(&mut NyaTermApp, &mut Context<NyaTermApp>) + 'static,
     {
         let (title, width, action_label, render, save, cancel) = spec;
-        let pending = Rc::new(Cell::new(false));
-        let busy = pending.clone();
-        let identity = Rc::new(RefCell::new(None::<NyaDialogHandle>));
-        let submit_identity = identity.clone();
-        let handle = self.open_guarded_form_dialog_impl(
-            (
-                title,
-                width,
-                action_label,
-                render,
-                move |app, window, cx| {
-                    let pending_completion = pending.clone();
-                    let identity = submit_identity.borrow().clone();
-                    let origin = window.window_handle();
-                    let completion: FormSaveCompletion = Box::new(move |saved, cx| {
-                        pending_completion.set(false);
-                        cx.notify();
-                        if saved {
-                            // Store completions run without a window; defer closing until
-                            // the app update has released its borrow.
-                            cx.defer(move |cx| {
-                                let _ = origin.update(cx, |_, window, cx| {
-                                    if identity.as_ref().is_some_and(|id| id.is_top(window, cx)) {
-                                        window.close_nya_dialog(cx);
-                                    }
-                                });
-                            });
-                        }
-                    });
-                    pending.set(save(app, completion, cx));
-                    cx.notify();
-                    false
-                },
-                cancel,
-                move |_| busy.get(),
-            ),
-            false,
+        let submit_app = cx.weak_entity();
+        let cancel_app = submit_app.clone();
+        AsyncForm {
+            title,
+            width,
+            action: action_label,
+            cancel: t!("common.cancel").to_string(),
+            content: self.reactive_dialog_content(render, cx),
+        }
+        .open(
             window,
             cx,
+            move |completion, cx| {
+                submit_app
+                    .update(cx, |app, cx| save(app, completion, cx))
+                    .unwrap_or(false)
+            },
+            move |cx| {
+                let _ = cancel_app.update(cx, |app, cx| cancel(app, cx));
+            },
         );
-        *identity.borrow_mut() = Some(handle);
     }
 
     pub(in crate::features) fn open_guarded_form_dialog<T, R, S, C, B>(

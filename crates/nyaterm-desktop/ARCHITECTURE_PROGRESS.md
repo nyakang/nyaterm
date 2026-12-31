@@ -12,6 +12,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | 243f47886b | 362064 / 197791 | 1354 | 579 / 485 / 504 / 3830 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
 | P1 tunnel batches | 361769 / 197506 | 1353 | 578 / 485 / 504 / 3829 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
 | P1 visible sections | 361751 / 197548 | 1353 | 578 / 485 / 504 / 3829 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
+| P1 async group form | 361758 / 197571 | 1354 | 578 / 485 / 504 / 3824 | 78 / 81 | 21 | 6 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -41,7 +42,7 @@ and job lifetimes in desktop. Keep the stricter GPUI-free domain boundary here.
 | Phase | Baseline findings and work queue |
 | --- | --- |
 | P0 | Metrics and graph implemented. Track warm builds separately from cold builds and lock waits. |
-| P1 | Localize group, tunnel and proxy drafts, controls and async save replies. Audit three possible networktools observers and window suspension. |
+| P1 | Localize tunnel and proxy drafts, controls and async save replies. Audit three possible networktools observers and window suspension. |
 | P2 | Commands (242 app methods), variables and category prompts, history/search, automation editors, execution planning and shortcuts. Keep authorization at dispatch. |
 | P3 | Session (296 methods), connections (163), terminal (546). Separate prompts, dynamic fields, directory and tab policies from session and window lifetimes. |
 | P4 | Transfers (17399 production lines, three observer files), file manager and pages. Localize operation forms, properties and external edit, isolate queue policy from frozen targets and I/O. |
@@ -75,3 +76,20 @@ with rustc -O, 1000 synthetic profiles evenly split among 20 groups and
 projection before, 63 collapsed and 80 expanded afterwards. Builds ran
 concurrently, so use the allocation and identity tests for stable regression
 checks. These timings exclude widgets, layout and painting.
+
+## P1 async group form
+
+The shared UI async dialog footer owns busy state and a per-attempt generation.
+It rejects duplicate submissions, blocks cancellation during save and checks
+the originating window and top dialog before closing. A network group dialog
+owns its draft, validation, name control and subscription in NetworkGroupPanel.
+It communicates through submit and cancel callbacks, so the event-emitter
+metric excludes this additional autonomous panel. Desktop keeps a weak identity
+for appearance, deletion and stale reply checks. The store request returns the
+saved group vector for commit, avoiding a second full catalog clone.
+
+CI guards the local control and workspace observer boundaries. GPUI tests
+cover focus on create and rename, validation, stable field identity, local
+edits and busy transitions without workspace notifications, retry and late
+completion after replacement. Tunnel and proxy profile forms still use the
+workspace-backed content adapter until their drafts become local.

@@ -1,3 +1,5 @@
+use super::group_panel::NetworkGroupPanel;
+use gpui::WeakEntity;
 use std::sync::Arc;
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -21,6 +23,7 @@ pub(in crate::features) struct TunnelFeatureState {
     rx: Option<UnboundedReceiver<TunnelEvent>>,
     pending: Vec<String>,
     batches: TunnelBatchCoordinator,
+    pub(super) group_panel: Option<WeakEntity<NetworkGroupPanel>>,
 }
 
 pub(in crate::features) struct TunnelCatalogState {
@@ -88,6 +91,18 @@ impl TunnelFeatureState {
             rx: Some(rx),
             pending: Vec::new(),
             batches: TunnelBatchCoordinator::default(),
+            group_panel: None,
+        }
+    }
+
+    pub(in crate::features) fn sync_group_appearance(
+        &self,
+        palette: crate::theme::ThemePalette,
+        metrics: nyaterm_ui::sizing::UiMetrics,
+        cx: &mut gpui::App,
+    ) {
+        if let Some(panel) = &self.group_panel {
+            let _ = panel.update(cx, |panel, cx| panel.sync_appearance(palette, metrics, cx));
         }
     }
 

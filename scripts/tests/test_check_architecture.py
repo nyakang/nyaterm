@@ -11,6 +11,7 @@ class LocalPanelTests(unittest.TestCase):
     def test_global_dispatch_rejects_migrated_control_ids(self):
         for route in (
             'id.strip_prefix("networktools.")',
+            'id.as_ref() == "network.group-editor.name"',
             'id.starts_with("asset-batch.select.")',
             'id.starts_with(ASSET_BATCH_TEXT_PREFIX)',
             'id.as_ref() == "import-wizard.search"',
@@ -27,7 +28,7 @@ class LocalPanelTests(unittest.TestCase):
 
     def test_panel_observation_is_scoped_to_migrated_surfaces(self):
         for path in (
-            "networktools/config.rs", "panels/import_wizard/window.rs",
+            "tunnels/group_panel.rs", "networktools/config.rs", "panels/import_wizard/window.rs",
             "assets/batch_edit/panel.rs", "panels/quick_command_editor_overlay.rs",
             "commands/quick_command_runtime/window.rs", "sync_input/window.rs",
             "sync_input/view.rs", "local_form/window.rs",

@@ -92,7 +92,23 @@ pub fn network_move_menu_items(
     items
 }
 
-pub fn render_network_group_editor(name_input: AnyElement, error: Option<String>) -> AnyElement {
+pub fn render_network_group_editor(
+    palette: ThemePalette,
+    input: AnyElement,
+    error: Option<String>,
+) -> AnyElement {
+    let name_input = div()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(palette.text_muted))
+                .child(t!("network.groupName")),
+        )
+        .child(input);
     div()
         .flex()
         .flex_col()

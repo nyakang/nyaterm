@@ -17,7 +17,6 @@ mod common;
 mod proxy;
 mod tunnel;
 
-use common::network_group_editor_content;
 use proxy::{network_proxy_editor_content, proxy_section};
 use tunnel::{network_tunnel_editor_content, tunnel_section};
 
@@ -130,16 +129,6 @@ impl NyaTermApp {
             list_content,
             on_action,
         })
-    }
-
-    pub(in crate::features) fn network_group_editor_dialog_content(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some(editor) = self.connection_state.active_network_group_editor() else {
-            return div().into_any_element();
-        };
-        network_group_editor_content(self, editor, cx)
     }
 
     pub(in crate::features) fn network_tunnel_editor_dialog_content(

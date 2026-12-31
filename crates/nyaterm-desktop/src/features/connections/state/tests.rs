@@ -18,9 +18,8 @@ use super::{
     set_connection_editor_password_source, set_connection_editor_select_value,
     set_connection_editor_serial_prompt_baud_rate, set_connection_editor_ssh_algorithm_enabled,
     set_connection_editor_ssh_algorithm_tab, set_connection_group_editor_error,
-    set_connection_group_hover, set_network_group_editor_error, set_network_group_editor_name,
-    set_network_proxy_editor_error, set_network_proxy_editor_field, set_network_proxy_protocol,
-    set_network_tunnel_connection, set_network_tunnel_editor_error,
+    set_connection_group_hover, set_network_proxy_editor_error, set_network_proxy_editor_field,
+    set_network_proxy_protocol, set_network_tunnel_connection, set_network_tunnel_editor_error,
     set_network_tunnel_editor_field, set_network_tunnel_group, set_network_tunnel_type,
     sync_connection_search_expansion, toggle_connection_editor_flag,
     toggle_network_tunnel_auto_open,
@@ -2085,45 +2084,6 @@ fn set_connection_group_editor_error_updates_active_draft() {
 }
 
 #[test]
-fn network_group_editor_name_updates_name_and_clears_error() {
-    let mut group_editor = Some(NetworkGroupEditorState {
-        tab: NetworkTab::Tunnels,
-        id: Some("group-a".to_string()),
-        name: "prod".to_string(),
-        error: Some("stale validation".to_string()),
-    });
-
-    assert!(set_network_group_editor_name(
-        &mut group_editor,
-        "staging".to_string()
-    ));
-
-    let editor = group_editor.expect("network group editor remains open");
-    assert_eq!(editor.name, "staging");
-    assert_eq!(editor.error, None);
-}
-
-#[test]
-fn set_network_group_editor_error_updates_active_draft() {
-    let mut group_editor = Some(NetworkGroupEditorState {
-        tab: NetworkTab::Proxies,
-        id: None,
-        name: String::new(),
-        error: None,
-    });
-
-    assert!(set_network_group_editor_error(
-        &mut group_editor,
-        "Group name is required".to_string()
-    ));
-
-    assert_eq!(
-        group_editor.and_then(|editor| editor.error),
-        Some("Group name is required".to_string())
-    );
-}
-
-#[test]
 fn network_tunnel_editor_field_filters_ports_and_clears_error() {
     let mut tunnel_editor = Some(NetworkTunnelEditorState {
         focused_field: NetworkTunnelEditorField::Name,
@@ -2277,12 +2237,12 @@ fn remove_network_group_references_clears_matching_group_state() {
         "tunnel:group-b".to_string(),
     ]);
 
-    remove_network_group_references(
+    assert!(crate::features::tunnels::invalidate_group(
         &mut group_editor,
-        &mut expanded_sections,
         NetworkTab::Tunnels,
-        "group-a",
-    );
+        "group-a"
+    ));
+    remove_network_group_references(&mut expanded_sections, NetworkTab::Tunnels, "group-a");
 
     assert_eq!(group_editor, None);
     assert_eq!(
@@ -2303,12 +2263,12 @@ fn remove_network_group_and_item_references_clears_deleted_child_state() {
     let mut tunnel_editor = Some(network_tunnel_editor("proxy-a"));
     let mut proxy_editor = Some(network_proxy_editor("proxy-a"));
 
-    remove_network_group_references(
+    assert!(crate::features::tunnels::invalidate_group(
         &mut group_editor,
-        &mut expanded_sections,
         NetworkTab::Proxies,
-        "group-a",
-    );
+        "group-a"
+    ));
+    remove_network_group_references(&mut expanded_sections, NetworkTab::Proxies, "group-a");
     remove_network_item_references(
         &mut tunnel_editor,
         &mut proxy_editor,
