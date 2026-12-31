@@ -20,6 +20,8 @@ class LocalPanelTests(unittest.TestCase):
             'id.starts_with(ASSET_BATCH_TEXT_PREFIX)',
             'id.as_ref() == "import-wizard.search"',
             'id.strip_prefix("quick-command.editor.")',
+            'id.strip_prefix("quick-command.variable.")',
+            'id if id.starts_with("quick-command.variable.") => {}',
             '"quick-command-editor-text-mode" => {}',
             '"quick-command-editor-execution-mode" => {}',
             '"quick-command-editor-segmented-mode" => {}',
@@ -34,7 +36,7 @@ class LocalPanelTests(unittest.TestCase):
         for path in (
             "tunnels/group_panel.rs", "tunnels/profile_panel.rs", "networktools/config.rs", "panels/import_wizard/window.rs",
             "assets/batch_edit/panel.rs", "panels/quick_command_editor_overlay.rs",
-            "commands/quick_command_runtime/window.rs", "sync_input/window.rs",
+            "commands/quick_command_runtime/window.rs", "commands/variable_panel.rs", "sync_input/window.rs",
             "sync_input/view.rs", "local_form/window.rs",
         ):
             with self.subTest(path=path):
@@ -45,7 +47,7 @@ class LocalPanelTests(unittest.TestCase):
 
     def test_legitimate_adapters_tests_and_unrelated_ids_are_allowed(self):
         for path, source in (
-            ("text_inputs.rs", 'id.strip_prefix("quick-command.variable.")'),
+            ("text_inputs.rs", 'id.strip_prefix("quick-command.search")'),
             ("selects.rs", 't!("networktools.common.title"); // id == "sync.groups.search"'),
             ("panels/import_wizard/tests.rs", "cx.observe(&app, f)"),
             ("networktools/config.rs", "#[cfg(test)]\nmod tests {\n cx.observe(&app, f);\n}"),

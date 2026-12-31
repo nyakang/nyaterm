@@ -12,4 +12,5 @@ pub mod panel;
 pub mod projection;
 pub mod row_actions;
 pub mod scripts;
+pub mod variables;
 pub mod view;

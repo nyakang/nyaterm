@@ -15,6 +15,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P1 async group form | 361758 / 197571 | 1354 | 578 / 485 / 504 / 3824 | 78 / 81 | 21 | 6 | 85 / 42 / 45 |
 | Workspace shortcuts | 359844 / 196346 | 1349 | 578 / 485 / 504 / 3824 | 78 / 81 | 21 | 6 | 85 / 42 / 45 |
 | P1 network profile panels | 358986 / 196165 | 1345 | 575 / 484 / 503 / 3808 | 76 / 76 | 21 | 7 | 85 / 42 / 45 |
+| P2 variable prompt | 358944 / 196204 | 1345 | 574 / 483 / 502 / 3804 | 75 / 76 | 21 | 8 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -126,3 +127,18 @@ SSH options are built once on open. Edits redraw the endpoint preview or clear
 local validation without notifying the workspace. Selecting a target still
 publishes the existing status. CI guards both text prefixes and all five
 selector routes. The assembly uses the existing UI, core and tunnel crates.
+
+## P2 variable prompt
+
+QuickVariablePanel retains position-keyed text controls and their undo history.
+The active draft, preview and first-field focus request belong to the panel.
+Selectors are prepared when the prompt opens. The command presentation crate
+synchronizes names and renders rows. A value change updates the preview
+locally, and unrelated renders reuse its shared string. Submission still uses
+core literal escaping and the desktop command dispatch path. Both panel
+identity and prompt generation are checked before taking a draft once.
+
+The global variable text and select routes are gone. The select metric
+counts literal arms only, so removing a guarded prefix does not change it.
+CI now rejects both prefix routes. Tests cover reused values, stale submission,
+terminal bytes, initial focus after a select and keyboard return to the terminal.

@@ -55,7 +55,7 @@ must include explicit conversion logic and tests.
     and store persistence.
   * `nyaterm-commands-gpui`: quick command list, tile, compact, sidebar and
     command bar presentation, menus, drag previews, script editor and binding
-    layouts, dialogs, run rows and macro controls.
+    layouts, dialogs, variable prompt models and rows, run rows and macro controls.
     Core owns filtering and ordering. Desktop owns drafts, inputs, focus, drag
     validation, execution authorization, terminal writes and persistence.
   * `nyaterm-remote-desktop-gpui`: framebuffer and cursor painting, display
@@ -315,6 +315,11 @@ controls and pending save generation. Native and inline surfaces share the
 same entity. Reopening preserves the draft. Desktop validates shortcuts against
 the live catalogs and applies store results to the originating panel only.
 Successful writes still refresh the catalog after the editor closes.
+
+`QuickVariablePanel` owns the active variable draft, preview, focus and local
+subscriptions. Retain text controls by position across prompts until clearing
+the command catalog. Rebuild choices on open and validate the originating
+panel and generation before dispatch. Desktop owns execution authorization.
 
 `SyncGroupsPanel` owns local search, filters and input controls. It receives
 coalesced session and group snapshots only while open. `SyncInputFeatureState`

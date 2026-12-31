@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
+use super::variable_panel::QuickVariablePanel;
 use futures::channel::mpsc::UnboundedReceiver;
-use gpui::{FocusHandle, ScrollHandle, UniformListScrollHandle};
+use gpui::{Entity, FocusHandle, ScrollHandle, UniformListScrollHandle};
 use nyaterm_core::{
     CommandHistoryEntry, QuickCommand, QuickCommandCategory, QuickCommandCategoryPosition,
     QuickCommandRelativePosition, QuickCommandsConfig, quick_command_category_move_neighbor,
@@ -18,7 +19,7 @@ use crate::features::{
 use crate::models::{
     QuickCommandCategoryCreateState, QuickCommandCategoryDeleteState,
     QuickCommandCategoryRenameState, QuickCommandDetailsState, QuickCommandImportPathPromptKind,
-    QuickCommandSortMode, QuickCommandVariablePromptState, QuickCommandViewMode,
+    QuickCommandSortMode, QuickCommandViewMode,
 };
 
 use super::completion_runtime::CompletionRuntime;
@@ -62,7 +63,7 @@ pub(in crate::features) struct CommandFeatureInit {
     pub view_mode: QuickCommandViewMode,
     pub selected_category: String,
     pub sidebar_expanded_category_ids: Vec<String>,
-    pub focus: QuickCommandFeatureFocus,
+    pub details_focus: FocusHandle,
     pub store: StoreBlockingClient,
     pub scheduler: BlockingJobScheduler,
     /// `<config dir>/completions`, holding user completion specs.
@@ -104,14 +105,6 @@ struct QuickCommandFeatureState {
     ai: QuickCommandAiState,
 }
 
-/// Registry id of the text field for the variable at `index`.
-///
-/// The dialog's text inputs outlive one prompt, so this id is the contract
-/// between a retained field and the prompt state that adopts its text.
-pub(in crate::features) fn quick_command_variable_input_id(index: usize) -> String {
-    format!("quick-command.variable.{index}")
-}
-
 impl CommandFeatureState {
     pub(in crate::features) fn staged_send_progress(&self) -> Option<u64> {
         self.staged.progress()
@@ -148,7 +141,7 @@ impl CommandFeatureState {
                 init.view_mode,
                 selected_category,
                 sidebar_expanded_categories,
-                init.focus,
+                init.details_focus,
             ),
             history: Arc::from(init.history),
             runtime,
@@ -221,7 +214,7 @@ impl CommandFeatureState {
     pub(in crate::features) fn reset_cleared_quick_command_state(&mut self) {
         self.clear_quick_filters();
         self.clear_quick_details();
-        self.clear_quick_variable_prompt();
+        self.quick.dialogs.variable_panel = None;
         self.clear_quick_drop_target();
         self.close_quick_command_bar_popup();
     }
@@ -1014,60 +1007,17 @@ impl CommandFeatureState {
         }
     }
 
-    pub(in crate::features) fn quick_variable_prompt(
-        &self,
-    ) -> Option<&QuickCommandVariablePromptState> {
-        self.quick.dialogs.variable_prompt.as_ref()
+    pub(in crate::features) fn quick_variable_panel(&self) -> Option<&Entity<QuickVariablePanel>> {
+        self.quick.dialogs.variable_panel.as_ref()
     }
 
-    pub(in crate::features) fn quick_variable_focus(&self) -> &FocusHandle {
-        &self.quick.dialogs.variable_focus
+    pub(super) fn install_variable_panel(&mut self, panel: Entity<QuickVariablePanel>) {
+        self.quick.dialogs.variable_panel = Some(panel);
     }
 
-    pub(in crate::features) fn request_quick_variable_prompt(
-        &mut self,
-        prompt: QuickCommandVariablePromptState,
-    ) {
-        self.quick.dialogs.variable_prompt = Some(prompt);
-        self.quick.dialogs.variable_autofocus_pending = true;
-    }
-
-    pub(in crate::features) fn take_quick_variable_prompt(
-        &mut self,
-    ) -> Option<QuickCommandVariablePromptState> {
-        self.quick.dialogs.variable_autofocus_pending = false;
-        self.quick.dialogs.variable_prompt.take()
-    }
-
-    pub(in crate::features) fn clear_quick_variable_prompt(&mut self) {
-        self.quick.dialogs.variable_autofocus_pending = false;
-        self.quick.dialogs.variable_prompt = None;
-    }
-
-    /// Consume the request to focus the first variable field. Only a fresh
-    /// prompt request sets it, so focus is grabbed exactly once per open.
-    pub(in crate::features) fn take_quick_variable_prompt_autofocus(&mut self) -> bool {
-        std::mem::take(&mut self.quick.dialogs.variable_autofocus_pending)
-    }
-
-    pub(in crate::features) fn set_quick_variable_value(
-        &mut self,
-        index: usize,
-        value: String,
-    ) -> bool {
-        let Some(prompt) = self.quick.dialogs.variable_prompt.as_mut() else {
-            return false;
-        };
-        let Some(variable) = prompt.variables.get(index) else {
-            return false;
-        };
-        let name = variable.name.clone();
-        for variable in &mut prompt.variables {
-            if variable.name == name {
-                variable.value = value.clone();
-            }
-        }
-        true
+    pub(in crate::features) fn quick_variables_open(&self, cx: &gpui::App) -> bool {
+        self.quick_variable_panel()
+            .is_some_and(|panel| panel.read(cx).is_open())
     }
 
     pub(in crate::features) fn quick_import_path_prompt(
@@ -1160,12 +1110,6 @@ impl CommandCatalogState {
     }
 }
 
-/// Focus handles the quick command state needs at construction time.
-pub(in crate::features) struct QuickCommandFeatureFocus {
-    pub details: FocusHandle,
-    pub variable: FocusHandle,
-}
-
 /// Panel list state: search, category filter, sort/view mode and their menus.
 struct QuickCommandListState {
     search_draft: String,
@@ -1206,10 +1150,7 @@ struct QuickCommandDialogState {
     category_delete: Option<QuickCommandCategoryDeleteState>,
     category_create: Option<QuickCommandCategoryCreateState>,
     category_rename: Option<QuickCommandCategoryRenameState>,
-    variable_prompt: Option<QuickCommandVariablePromptState>,
-    /// Set when a prompt opens, cleared by the first autofocus or on close.
-    variable_autofocus_pending: bool,
-    variable_focus: FocusHandle,
+    variable_panel: Option<Entity<QuickVariablePanel>>,
 }
 
 /// Import source picker and its path prompt.
@@ -1229,7 +1170,7 @@ impl QuickCommandFeatureState {
         view_mode: QuickCommandViewMode,
         selected_category: String,
         sidebar_expanded_categories: std::collections::HashSet<String>,
-        focus: QuickCommandFeatureFocus,
+        details_focus: FocusHandle,
     ) -> Self {
         Self {
             list: QuickCommandListState {
@@ -1254,13 +1195,11 @@ impl QuickCommandFeatureState {
             editor: QuickCommandEditorFeatureState::default(),
             dialogs: QuickCommandDialogState {
                 details: None,
-                details_focus: focus.details,
+                details_focus,
                 category_delete: None,
                 category_create: None,
                 category_rename: None,
-                variable_prompt: None,
-                variable_autofocus_pending: false,
-                variable_focus: focus.variable,
+                variable_panel: None,
             },
             import: QuickCommandImportState { path_prompt: None },
             ai: QuickCommandAiState {
@@ -1282,7 +1221,7 @@ impl QuickCommandFeatureState {
 
 #[cfg(test)]
 mod tests {
-    use nyaterm_core::quick_command_script::variables::QuickCommandVariableDef;
+
     use std::{path::Path, sync::Arc};
 
     use gpui::TestAppContext;
@@ -1290,14 +1229,11 @@ mod tests {
 
     use crate::blocking_jobs::BlockingJobScheduler;
     use crate::models::{
-        QuickCommandImportPathPromptKind, QuickCommandSortMode, QuickCommandVariablePromptState,
-        QuickCommandViewMode,
+        QuickCommandImportPathPromptKind, QuickCommandSortMode, QuickCommandViewMode,
     };
     use crate::test_support::{TestConfigDir, blocking_test_store};
 
-    use super::{
-        CommandCatalogState, CommandFeatureInit, CommandFeatureState, QuickCommandFeatureFocus,
-    };
+    use super::{CommandCatalogState, CommandFeatureInit, CommandFeatureState};
 
     fn command(id: &str) -> QuickCommand {
         QuickCommand {
@@ -1346,10 +1282,7 @@ mod tests {
             view_mode: QuickCommandViewMode::List,
             selected_category: selected_category.to_string(),
             sidebar_expanded_category_ids: Vec::new(),
-            focus: QuickCommandFeatureFocus {
-                details: focus(),
-                variable: focus(),
-            },
+            details_focus: focus(),
             store,
             scheduler: BlockingJobScheduler::new(),
             completion_specs_dir: None,
@@ -1506,41 +1439,6 @@ mod tests {
 
         assert_eq!(state.quick_selected_category(), "all");
         assert!(state.quick_category_delete().is_none());
-    }
-
-    #[test]
-    fn variable_values_are_synchronized_by_name_at_the_owner_boundary() {
-        let test_dir = TestConfigDir::new("nyaterm-command-state-test");
-        let mut state = command_state(test_dir.path());
-        state.request_quick_variable_prompt(QuickCommandVariablePromptState {
-            command_id: "command-1".to_string(),
-            label: "Command".to_string(),
-            command: "{{host}} {{host}}".to_string(),
-            execute: true,
-            send_to_all: false,
-            segmented_send: None,
-            variables: vec![
-                QuickCommandVariableDef {
-                    raw: "{{host}}".to_string(),
-                    name: "host".to_string(),
-                    options: Vec::new(),
-                    value: String::new(),
-                },
-                QuickCommandVariableDef {
-                    raw: "{{host}}".to_string(),
-                    name: "host".to_string(),
-                    options: Vec::new(),
-                    value: String::new(),
-                },
-            ],
-        });
-
-        assert!(state.set_quick_variable_value(1, "prod".to_string()));
-        let prompt = state
-            .quick_variable_prompt()
-            .expect("prompt should remain open");
-        assert_eq!(prompt.variables[0].value, "prod");
-        assert_eq!(prompt.variables[1].value, "prod");
     }
 
     #[test]

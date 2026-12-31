@@ -429,7 +429,7 @@ fn literal_quick_command_sends_exact_text_without_variables_or_pauses_in_both_ex
                 app.commands
                     .replace_quick_command_catalog(vec![command], Vec::new());
                 app.apply_quick_command_by_id("command-1", false, cx);
-                assert!(app.commands.quick_variable_prompt().is_none());
+                assert!(!app.commands.quick_variables_open(cx));
             });
             fixture.cx.run_until_parked();
             let mut expected = text.into_bytes();
@@ -458,7 +458,7 @@ fn plain_quick_commands_preserve_paths_and_submit_in_editor_order() {
             app.commands
                 .replace_quick_command_catalog(vec![command], Vec::new());
             app.apply_quick_command_by_id("command-1", all, cx);
-            assert!(app.commands.quick_variable_prompt().is_none());
+            assert!(!app.commands.quick_variables_open(cx));
         });
         fixture.cx.run_until_parked();
         let expected = format!("'A'+'1'\r'B'+'2'\r'{{{{name}}}} D:\\project\\target'{suffix}");
@@ -504,7 +504,7 @@ fn literal_quick_command_broadcast_preserves_text_for_each_session() {
         app.commands
             .replace_quick_command_catalog(vec![command], Vec::new());
         app.apply_quick_command_by_id("command-1", true, cx);
-        assert!(app.commands.quick_variable_prompt().is_none());
+        assert!(!app.commands.quick_variables_open(cx));
     });
     fixture.cx.run_until_parked();
     for index in 0..2 {
@@ -522,9 +522,22 @@ fn disabling_literal_mode_restores_variable_prompts_and_escape_processing() {
         app.commands
             .replace_quick_command_catalog(vec![command], Vec::new());
         app.apply_quick_command_by_id("command-1", false, cx);
-        assert!(app.commands.quick_variable_prompt().is_some());
-        app.commands.set_quick_variable_value(0, "prod".into());
-        app.submit_quick_command_variable_prompt(cx);
+        assert!(app.commands.quick_variables_open(cx));
+        let input = app
+            .commands
+            .quick_variable_panel()
+            .unwrap()
+            .read(cx)
+            .field("quick-command.variable.0")
+            .unwrap();
+        input.update(cx, |input, cx| {
+            input.set_content_silent("prod", cx);
+            cx.emit(nyaterm_ui::NyaInputEvent::Changed("prod".into()));
+        });
+        app.commands
+            .quick_variable_panel()
+            .unwrap()
+            .update(cx, |panel, cx| panel.submit_for_test(cx));
     });
     fixture.cx.run_until_parked();
     fixture.assert_wire(0, b"prod\t");
@@ -541,29 +554,22 @@ fn reused_variable_inputs_reach_preview_and_the_sent_command() {
         app.commands
             .replace_quick_command_catalog(vec![command], Vec::new());
 
-        // A previous run leaves this field in the registry. Reopening the
-        // dialog shows it even though the freshly parsed prompt starts empty.
-        app.text_input(
-            "quick-command.variable.0",
-            "reused",
-            crate::features::text_inputs::TextInputSetup::default(),
-            cx,
-        );
-
         app.apply_quick_command_by_id("command-1", false, cx);
-        let prompt = app
-            .commands
-            .quick_variable_prompt()
-            .expect("variables should open the prompt");
+        let previous = app.commands.quick_variable_panel().unwrap();
+        let input = previous.read(cx).field("quick-command.variable.0").unwrap();
+        input.update(cx, |input, cx| input.set_content_silent("reused", cx));
+        // This queued event must not submit a later prompt on the retained panel.
+        previous.update(cx, |panel, cx| panel.submit_for_test(cx));
+        app.apply_quick_command_by_id("command-1", false, cx);
+        let panel = app.commands.quick_variable_panel().unwrap().read(cx);
+        assert_eq!(panel.field("quick-command.variable.0").unwrap(), input);
+        let (prompt, preview) = panel.contents();
         assert_eq!(prompt.variables[0].value, "reused");
-        let preview = prompt
-            .variables
-            .iter()
-            .fold(prompt.command.clone(), |text, variable| {
-                text.replace(&variable.raw, &variable.value)
-            });
         assert_eq!(preview, "echo reused");
-        app.submit_quick_command_variable_prompt(cx);
+        app.commands
+            .quick_variable_panel()
+            .unwrap()
+            .update(cx, |panel, cx| panel.submit_for_test(cx));
     });
     fixture.cx.run_until_parked();
     fixture.assert_wire(0, b"echo reused\r");
@@ -583,9 +589,22 @@ fn segmented_lines_preserve_variable_paths_and_reach_all_targets_with_intervals(
         app.commands
             .replace_quick_command_catalog(vec![command], Vec::new());
         app.apply_quick_command_by_id("command-1", true, cx);
-        assert!(app.commands.quick_variable_prompt().is_some());
-        app.commands.set_quick_variable_value(0, "C:\\temp".into());
-        app.submit_quick_command_variable_prompt(cx);
+        assert!(app.commands.quick_variables_open(cx));
+        let input = app
+            .commands
+            .quick_variable_panel()
+            .unwrap()
+            .read(cx)
+            .field("quick-command.variable.0")
+            .unwrap();
+        input.update(cx, |input, cx| {
+            input.set_content_silent("C:\\temp", cx);
+            cx.emit(nyaterm_ui::NyaInputEvent::Changed("C:\\temp".into()));
+        });
+        app.commands
+            .quick_variable_panel()
+            .unwrap()
+            .update(cx, |panel, cx| panel.submit_for_test(cx));
     });
     fixture.wait_for_staged_progress(Some(2));
     for index in 0..2 {
@@ -613,7 +632,7 @@ fn segmented_raw_characters_preserve_unicode_and_pause_escape_literally() {
         app.commands
             .replace_quick_command_catalog(vec![command], Vec::new());
         app.apply_quick_command_by_id("command-1", false, cx);
-        assert!(app.commands.quick_variable_prompt().is_none());
+        assert!(!app.commands.quick_variables_open(cx));
     });
     fixture.cx.run_until_parked();
     fixture.assert_wire(0, "中".as_bytes());
