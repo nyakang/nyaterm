@@ -5240,6 +5240,8 @@
       "nextTerminalGroup": "Next Terminal Group",
       "previousTerminalGroup": "Previous Terminal Group",
       "openChat": "Show/Hide AI Assistant",
+      "openAssets": "Open Assets",
+      "openMonitoring": "Open Monitoring",
       "openSettings": "Open Settings",
       "prevTab": "Previous Tab",
       "quickSwitch": "Open Command Palette",

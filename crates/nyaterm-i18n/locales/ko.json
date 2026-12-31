@@ -5240,6 +5240,8 @@
       "nextTerminalGroup": "다음 터미널 그룹",
       "previousTerminalGroup": "이전 터미널 그룹",
       "openChat": "AI 도우미 표시/숨기기",
+      "openAssets": "자산 열기",
+      "openMonitoring": "모니터링 열기",
       "openSettings": "설정 열기",
       "prevTab": "이전 탭",
       "quickSwitch": "명령 팔레트 열기",

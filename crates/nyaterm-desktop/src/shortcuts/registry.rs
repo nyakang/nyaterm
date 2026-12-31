@@ -51,6 +51,8 @@ pub(crate) enum ShortcutId {
     ZoomIn,
     ZoomOut,
     ResetZoom,
+    OpenAssets,
+    OpenMonitoring,
     OpenSettings,
     OpenChat,
     ShowAllCommands,
@@ -108,6 +110,8 @@ impl ShortcutId {
             Self::ZoomIn => "view.zoomIn",
             Self::ZoomOut => "view.zoomOut",
             Self::ResetZoom => "view.resetZoom",
+            Self::OpenAssets => "view.openAssets",
+            Self::OpenMonitoring => "view.openMonitoring",
             Self::OpenSettings => "view.openSettings",
             Self::OpenChat => "view.openChat",
             Self::ShowAllCommands => "view.showAllCommands",
@@ -298,7 +302,7 @@ macro_rules! shortcut {
     };
 }
 
-pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 52] = [
+pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 54] = [
     shortcut!(
         TerminalCopy,
         Terminal,
@@ -771,6 +775,28 @@ pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 52] = [
         "meta+0",
         Supported,
         "Resets terminal font size."
+    ),
+    shortcut!(
+        OpenAssets,
+        View,
+        "settings.shortcutLabels.openAssets",
+        Workspace,
+        ShortcutKind::Direct,
+        "",
+        "",
+        Supported,
+        "Opens or activates the Assets tab."
+    ),
+    shortcut!(
+        OpenMonitoring,
+        View,
+        "settings.shortcutLabels.openMonitoring",
+        Workspace,
+        ShortcutKind::Direct,
+        "",
+        "",
+        Supported,
+        "Opens or activates the Monitoring tab."
     ),
     shortcut!(
         OpenSettings,

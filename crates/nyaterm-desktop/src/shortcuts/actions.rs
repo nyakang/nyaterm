@@ -48,6 +48,8 @@ actions!(
         ZoomIn,
         ZoomOut,
         ResetZoom,
+        OpenAssets,
+        OpenMonitoring,
         OpenSettings,
         OpenChat,
         ShowAllCommands,

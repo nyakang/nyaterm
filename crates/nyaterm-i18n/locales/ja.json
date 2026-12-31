@@ -5240,6 +5240,8 @@
       "nextTerminalGroup": "次のターミナルグループ",
       "previousTerminalGroup": "前のターミナルグループ",
       "openChat": "AI アシスタントを表示／非表示",
+      "openAssets": "資産を開く",
+      "openMonitoring": "モニタリングを開く",
       "openSettings": "設定を開く",
       "prevTab": "前のタブ",
       "quickSwitch": "コマンドパレットを開く",

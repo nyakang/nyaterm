@@ -6,15 +6,15 @@ use crate::shortcuts::{
     BrowserFillCredentials, CloseTab, CommandShortcutTarget, CopySelectedConnections,
     DownloadFiles, DuplicateSession, DuplicateSessionWithCommand, FocusTerminalCommandNotes,
     LockScreen, ManageSyncGroups, MultiplexSsh, MultiplexSshWithCommand, NewLocalTerminal,
-    NewSession, NextTab, NextTerminalGroup, OpenChat, OpenLayoutMenu, OpenNewSessionMenu,
-    OpenSettings, PreviousTab, PreviousTerminalGroup, QuickSwitch, RenameFile, ResetZoom,
-    SetCompactLayout, SetStandardLayout, ShortcutId, ShortcutInvocation, ShowAllCommands,
-    ShowCommandSuggestions, SwitchToTab, TemporarySshLink, TerminalClear, TerminalClearAll,
-    TerminalCommandNext, TerminalCommandPrevious, TerminalCommandSelect, TerminalCopy,
-    TerminalCopyOrInterrupt, TerminalFind, TerminalLocalMode, TerminalPaste, TerminalPasteSelected,
-    TerminalSelectAll, ToggleLeftSidebar, ToggleNativeFullscreen, TogglePaneFocus,
-    ToggleRdpFullscreen, ToggleRecording, ToggleRightSidebar, ToggleWorkspaceFocus, UploadFile,
-    ZoomIn, ZoomOut,
+    NewSession, NextTab, NextTerminalGroup, OpenAssets, OpenChat, OpenLayoutMenu, OpenMonitoring,
+    OpenNewSessionMenu, OpenSettings, PreviousTab, PreviousTerminalGroup, QuickSwitch, RenameFile,
+    ResetZoom, SetCompactLayout, SetStandardLayout, ShortcutId, ShortcutInvocation,
+    ShowAllCommands, ShowCommandSuggestions, SwitchToTab, TemporarySshLink, TerminalClear,
+    TerminalClearAll, TerminalCommandNext, TerminalCommandPrevious, TerminalCommandSelect,
+    TerminalCopy, TerminalCopyOrInterrupt, TerminalFind, TerminalLocalMode, TerminalPaste,
+    TerminalPasteSelected, TerminalSelectAll, ToggleLeftSidebar, ToggleNativeFullscreen,
+    TogglePaneFocus, ToggleRdpFullscreen, ToggleRecording, ToggleRightSidebar,
+    ToggleWorkspaceFocus, UploadFile, ZoomIn, ZoomOut,
 };
 use nyaterm_core::models::workspace_layout::BaseLayoutMode;
 
@@ -354,6 +354,12 @@ impl NyaTermApp {
             ShortcutId::ResetZoom => {
                 self.execute_title_menu_command(&TitleMenuCommand::ResetZoom, window, cx)
             }
+            ShortcutId::OpenAssets => {
+                self.execute_title_menu_command(&TitleMenuCommand::OpenAssets, window, cx)
+            }
+            ShortcutId::OpenMonitoring => {
+                self.execute_title_menu_command(&TitleMenuCommand::OpenMonitoring, window, cx)
+            }
             ShortcutId::OpenSettings => {
                 self.execute_title_menu_command(&TitleMenuCommand::OpenSettings, window, cx)
             }
@@ -515,6 +521,8 @@ impl NyaTermApp {
             .on_action(direct_handler!(ZoomIn, ZoomIn))
             .on_action(direct_handler!(ZoomOut, ZoomOut))
             .on_action(direct_handler!(ResetZoom, ResetZoom))
+            .on_action(direct_handler!(OpenAssets, OpenAssets))
+            .on_action(direct_handler!(OpenMonitoring, OpenMonitoring))
             .on_action(direct_handler!(OpenSettings, OpenSettings))
             .on_action(direct_handler!(OpenChat, OpenChat))
             .on_action(direct_handler!(ShowAllCommands, ShowAllCommands))

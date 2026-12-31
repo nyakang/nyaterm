@@ -329,6 +329,12 @@ pub(crate) fn init(cx: &mut App) {
         cx.on_action(|_: &crate::shortcuts::NewSession, cx| {
             route(TitleMenuCommand::NewSession, cx)
         });
+        cx.on_action(|_: &crate::shortcuts::OpenAssets, cx| {
+            route(TitleMenuCommand::OpenAssets, cx)
+        });
+        cx.on_action(|_: &crate::shortcuts::OpenMonitoring, cx| {
+            route(TitleMenuCommand::OpenMonitoring, cx)
+        });
         cx.on_action(|_: &crate::shortcuts::OpenSettings, cx| {
             route(TitleMenuCommand::OpenSettings, cx)
         });
