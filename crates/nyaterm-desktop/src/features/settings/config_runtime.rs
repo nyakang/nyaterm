@@ -895,6 +895,7 @@ impl NyaTermApp {
                 snapshot.connections.clone(),
                 snapshot.connection_groups.clone(),
             );
+            self.networktools.sync_connection_labels(cx);
             if self.transfer.preview_has_workspace() {
                 cx.emit(crate::features::transfers::preview::PreviewChanged);
             }

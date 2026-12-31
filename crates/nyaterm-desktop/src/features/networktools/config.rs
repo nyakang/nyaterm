@@ -448,6 +448,13 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn sync_networktool_appearance(&self, cx: &mut App) {
+        for updates in [
+            &self.networktools.ping.updates,
+            &self.networktools.host_scan.updates,
+            &self.networktools.port_scan.updates,
+        ] {
+            updates.send(super::state::DiagnosticChange::Appearance, cx);
+        }
         for kind in NetworkToolKind::ALL {
             if let Some(panel) = self.networktools.editor(kind) {
                 let appearance = FormAppearance::from_app(self);

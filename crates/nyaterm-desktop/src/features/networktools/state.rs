@@ -153,6 +153,39 @@ struct ConfigWindowEntry {
     reopen_on_unlock: bool,
 }
 
+/// Each diagnostic window subscribes only to its own controls and appearance.
+/// The high-frequency result pump already refreshes the native handle directly.
+#[derive(Default)]
+pub(super) struct DiagnosticUpdates(Option<Entity<DiagnosticEvents>>);
+
+pub(super) struct DiagnosticEvents;
+impl gpui::EventEmitter<DiagnosticChange> for DiagnosticEvents {}
+
+pub(super) enum DiagnosticChange {
+    Controls,
+    Appearance,
+    Connections,
+}
+
+impl DiagnosticUpdates {
+    pub(super) fn attach(&mut self, cx: &mut gpui::App) -> Entity<DiagnosticEvents> {
+        use gpui::AppContext as _;
+        let events = cx.new(|_| DiagnosticEvents);
+        self.0 = Some(events.clone());
+        events
+    }
+
+    pub(super) fn send(&self, change: DiagnosticChange, cx: &mut gpui::App) {
+        if let Some(events) = &self.0 {
+            events.update(cx, |_, cx| cx.emit(change));
+        }
+    }
+
+    pub(super) fn controls(&self, cx: &mut gpui::App) {
+        self.send(DiagnosticChange::Controls, cx);
+    }
+}
+
 /// Ping sweep state.
 ///
 /// Single child window + single concurrent runner, enough for a diagnostic tool.
@@ -163,6 +196,7 @@ struct ConfigWindowEntry {
 /// nothing proportional to the size of the sweep.
 #[derive(Default)]
 pub struct PingState {
+    pub(super) updates: DiagnosticUpdates,
     pub window: ChildWindowSlot,
     runner: Option<(PingSweepRunner, BackgroundCleanup)>,
     pub targets: Arc<[String]>,
@@ -306,6 +340,7 @@ impl PingState {
         );
     }
     pub fn close(&mut self) {
+        self.updates = DiagnosticUpdates::default();
         self.window.cancel_open();
         self.window = ChildWindowSlot::default();
         self.stop_runner();
@@ -320,6 +355,7 @@ pub type HostScanRow = nyaterm_networktools_gpui::results::HostScanRow<PortState
 /// deep-copies the table per frame.
 #[derive(Default)]
 pub struct HostScanState {
+    pub(super) updates: DiagnosticUpdates,
     pub window: ChildWindowSlot,
     runner: Option<(HostScanRunner, BackgroundCleanup)>,
     /// Every probed host, keyed for a stable IP order. Rows are the alive subset.
@@ -565,6 +601,7 @@ impl HostScanState {
 
     /// Close the window and stop the run.
     pub fn close(&mut self) {
+        self.updates = DiagnosticUpdates::default();
         self.window.cancel_open();
         self.window = ChildWindowSlot::default();
         self.stop();
@@ -605,6 +642,7 @@ fn resolved_settings(settings: PortScanSettings) -> PortScanSettings {
 /// Rows are republished as one `Arc<[PortScanRow]>` snapshot so a full-range
 /// scan never deep-copies the table per frame.
 pub struct PortScanState {
+    pub(super) updates: DiagnosticUpdates,
     pub window: ChildWindowSlot,
     runner: Option<(PortScanRunner, BackgroundCleanup)>,
     settings: PortScanSettings,
@@ -641,6 +679,7 @@ impl Default for PortScanState {
     fn default() -> Self {
         Self {
             window: ChildWindowSlot::default(),
+            updates: DiagnosticUpdates::default(),
             runner: None,
             settings: resolved_settings(PortScanSettings::default()),
             draft: None,
@@ -1000,6 +1039,7 @@ impl PortScanState {
 
     /// Close the window, stop the run and drop an unsaved draft.
     pub fn close(&mut self) {
+        self.updates = DiagnosticUpdates::default();
         self.window.cancel_open();
         self.window = ChildWindowSlot::default();
         self.stop();
@@ -1032,6 +1072,15 @@ pub(in crate::features) struct NetworkToolsFeatureState {
 }
 
 impl NetworkToolsFeatureState {
+    pub(in crate::features) fn sync_connection_labels(&self, cx: &mut gpui::App) {
+        self.host_scan
+            .updates
+            .send(DiagnosticChange::Connections, cx);
+        self.port_scan
+            .updates
+            .send(DiagnosticChange::Connections, cx);
+    }
+
     pub(in crate::features) fn new(settings: NetworkToolsSettings) -> Self {
         let (sender, receiver) = sync_channel(EVENT_CHANNEL_CAPACITY);
         let mut status_messages = HashMap::new();

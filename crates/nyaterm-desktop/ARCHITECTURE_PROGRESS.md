@@ -51,6 +51,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 shared plugin snapshots | 355369 / 196468 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 | P3 quick switch indexes | 355327 / 196514 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 | P5 Docker details | 354910 / 196497 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
+| P1 diagnostic windows | 354999 / 196615 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 15 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -712,3 +713,18 @@ unrelated deliveries. Tests cover sharing, unrelated notifications, target
 changes, focus restoration and wrapping at seven widths and three scales.
 CI guards the dedicated snapshot and rendering boundary. Next work covers
 independent window updates and eliminating remaining broad subscriptions.
+
+## P1 diagnostic windows
+
+Ping, host and port result windows each own a scoped subscription for
+control and appearance changes. Closing clears the event source. A new
+window seeds its controls from current state and subscribes afresh.
+The event pump still refreshes only the native windows with new results.
+The transport, runner and target parsing are unchanged.
+
+Host and port views reuse endpoint labels by catalog revision. Shared
+connection changes update both views and actions resolve live records.
+The tests exercise isolation, closure, repeated target requests, draft
+preservation and cache invalidation without starting a network job.
+CI guards all three removed workspace observers. The windows still borrow
+workspace state during rendering. Next work covers editor and dialog updates.
