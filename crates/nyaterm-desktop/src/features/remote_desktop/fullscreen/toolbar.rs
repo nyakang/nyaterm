@@ -1,87 +1,15 @@
-use std::collections::HashSet;
-use std::time::Duration;
-
-use gpui::{
-    Bounds, Context, CursorStyle, DispatchPhase, IntoElement, MouseButton, MouseDownEvent,
-    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, canvas, div, point,
-    prelude::*, px, rgb, size,
-};
-use nyaterm_i18n::t;
-use nyaterm_ui::NyaButton;
-
 use super::RemoteDesktopFullscreenWindow;
 use crate::shortcuts::{ShortcutId, format_label_with_shortcut};
+use gpui::{
+    Bounds, Context, DispatchPhase, IntoElement, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, Window, canvas, prelude::*,
+};
+use nyaterm_i18n::t;
+use std::time::Duration;
 
 pub(super) const INITIAL_DISPLAY: Duration = Duration::from_secs(3);
 pub(super) const HIDE_DELAY: Duration = Duration::from_millis(800);
-const TOOLBAR_WIDTH: f32 = 280.;
-const TOOLBAR_HEIGHT: f32 = 64.;
-const REVEAL_HEIGHT: f32 = 8.;
-
-pub(super) struct FullscreenToolbarState {
-    pub(super) visible: bool,
-    pub(super) hovered: bool,
-    generation: u64,
-    local_buttons: HashSet<MouseButton>,
-}
-
-impl Default for FullscreenToolbarState {
-    fn default() -> Self {
-        Self {
-            visible: true,
-            hovered: false,
-            generation: 0,
-            local_buttons: HashSet::new(),
-        }
-    }
-}
-
-impl FullscreenToolbarState {
-    /// Returns a hover transition. A drag must not reveal the hidden toolbar.
-    pub(super) fn pointer(&mut self, inside: bool, dragging: bool) -> Option<bool> {
-        let hovered = inside && (self.visible || !dragging);
-        if self.hovered == hovered {
-            return None;
-        }
-        self.hovered = hovered;
-        self.generation += 1;
-        if hovered {
-            self.visible = true;
-        }
-        Some(hovered)
-    }
-
-    pub(super) fn hide_generation(&mut self) -> u64 {
-        self.generation += 1;
-        self.generation
-    }
-
-    pub(super) fn hide(&mut self, generation: u64) -> bool {
-        if generation != self.generation || self.hovered || !self.local_buttons.is_empty() {
-            return false;
-        }
-        std::mem::replace(&mut self.visible, false)
-    }
-
-    fn bounds(&self, viewport: Bounds<Pixels>) -> Bounds<Pixels> {
-        let width = viewport.size.width.min(px(TOOLBAR_WIDTH));
-        Bounds::new(
-            point(
-                viewport.origin.x + (viewport.size.width - width) / 2.,
-                viewport.origin.y,
-            ),
-            size(
-                width,
-                px(if self.visible {
-                    TOOLBAR_HEIGHT
-                } else {
-                    REVEAL_HEIGHT
-                }),
-            ),
-        )
-    }
-}
-
+pub(super) use nyaterm_remote_desktop_gpui::toolbar::FullscreenToolbarState;
 impl RemoteDesktopFullscreenWindow {
     pub(super) fn fullscreen_toolbar_input_bounds(
         &self,
@@ -227,83 +155,30 @@ impl RemoteDesktopFullscreenWindow {
         let bounds = self
             .toolbar
             .bounds(Bounds::new(Point::default(), window.viewport_size()));
-        let shell = div()
-            .absolute()
-            .left(bounds.origin.x)
-            .top_0()
-            .w(bounds.size.width)
-            .h(bounds.size.height)
-            .overflow_hidden();
-        if !self.toolbar.visible {
-            // No occluding hitbox here: remote drags can cross the reveal area.
-            return shell
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .w(px(40.))
-                        .h(px(3.))
-                        .rounded_b_md()
-                        .bg(rgb(palette.text_muted)),
-                )
-                .into_any_element();
-        }
         let exit_shortcut = self
             .app
             .read_with(cx, |app, _| {
                 app.display_shortcut_for(ShortcutId::ToggleRdpFullscreen.as_str(), "")
             })
             .unwrap_or_default();
-        let mut toolbar = shell
-            .id("rdp-fullscreen-toolbar")
-            .debug_selector(|| "rdp-fullscreen-toolbar".into())
-            .occlude()
-            .cursor(CursorStyle::Arrow)
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_1()
-            .px_2()
-            .rounded_b_md()
-            .bg(rgb(palette.surface))
-            .border_1()
-            .border_color(rgb(palette.border))
-            .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-            .on_mouse_move(|_, _, cx| cx.stop_propagation())
-            .on_scroll(|_, _, cx| cx.stop_propagation())
-            .child(
-                NyaButton::new("rdp-fullscreen-exit", t!("remoteDesktop.exitFullscreen"))
-                    .icon("icons/session/exit-fullscreen.svg")
-                    .small()
-                    .full_width()
-                    .tooltip(format_label_with_shortcut(
-                        &t!("remoteDesktop.exitFullscreen"),
-                        &exit_shortcut,
-                    ))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toolbar_hide_task = None;
-                        let _ = this.app.update(cx, |app, cx| {
-                            app.exit_remote_desktop_fullscreen_from_window(
-                                &this.session_id,
-                                window.window_handle(),
-                                cx,
-                            );
-                        });
-                        cx.stop_propagation();
-                    })),
-            )
-            .when(!exit_shortcut.is_empty(), |toolbar| {
-                toolbar.child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(exit_shortcut),
-                )
-            });
-        toolbar
-            .interactivity()
-            .on_any_mouse_up(|_, _, cx| cx.stop_propagation());
-        toolbar.into_any_element()
+        let tooltip =
+            format_label_with_shortcut(&t!("remoteDesktop.exitFullscreen"), &exit_shortcut);
+        self.toolbar.render(
+            palette,
+            bounds,
+            exit_shortcut,
+            tooltip,
+            cx.listener(|this, _, window, cx| {
+                this.toolbar_hide_task = None;
+                let _ = this.app.update(cx, |app, cx| {
+                    app.exit_remote_desktop_fullscreen_from_window(
+                        &this.session_id,
+                        window.window_handle(),
+                        cx,
+                    );
+                });
+                cx.stop_propagation();
+            }),
+        )
     }
 }

@@ -268,40 +268,13 @@ fn project_queue_row(
     }
 }
 
-// Completion is authoritative: its final summary must win over stale progress.
 fn queue_progress(job: &crate::models::TransferJobRowSnapshot) -> (String, Option<f32>) {
-    if job.status == TransferJobStatus::Completed {
-        let bytes = job
-            .summary
-            .as_ref()
-            .map(|summary| summary.bytes)
-            .or_else(|| {
-                job.progress
-                    .as_ref()
-                    .map(|progress| progress.bytes_transferred)
-            });
-        return (
-            bytes
-                .map(|bytes| format_browser_file_size(Some(bytes)))
-                .unwrap_or_default(),
-            None,
-        );
-    }
-    let Some(progress) = job.progress.as_ref() else {
-        return (String::new(), None);
-    };
-    let transferred = format_browser_file_size(Some(progress.bytes_transferred));
-    let fraction = progress
-        .total_bytes
-        .filter(|total| *total > 0)
-        .map(|total| (progress.bytes_transferred.min(total) as f64 / total as f64) as f32);
-    let label = match progress.total_bytes.filter(|total| *total > 0) {
-        Some(total) => format!("{transferred} / {}", format_browser_file_size(Some(total))),
-        None => transferred,
-    };
-    (label, fraction)
+    nyaterm_file_browser_gpui::transfer_view::manager::queue_progress(
+        job.status == TransferJobStatus::Completed,
+        job.summary.as_ref().map(|s| s.bytes),
+        job.progress.as_ref(),
+    )
 }
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;

@@ -149,24 +149,14 @@ impl FileManagerWorkspace {
         list.style().restrict_scroll_to_axis = Some(true);
         let drop_endpoint = endpoint.clone();
         let list = list.h_full().min_h_0().w(px(width)).track_scroll(&scroll);
-        let table = div()
-            .id(SharedString::from(format!(
-                "fm-table-scroll-{}",
-                pane.as_str()
-            )))
-            .size_full()
-            .min_h_0()
-            .overflow_x_scroll()
-            .track_scroll(&horizontal)
-            .child(
-                div()
-                    .w(px(width))
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .child(self.table_header(palette, pane, &columns, cx))
-                    .child(list),
-            );
+        let table = nyaterm_file_browser_gpui::transfer_view::manager::table(
+            pane.as_str(),
+            width,
+            &horizontal,
+            self.table_header(palette, pane, &columns, cx)
+                .into_any_element(),
+            list.into_any_element(),
+        );
         div()
             .size_full()
             .min_h_0()

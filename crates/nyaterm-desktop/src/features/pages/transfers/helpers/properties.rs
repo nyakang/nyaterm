@@ -2,7 +2,7 @@ use super::format_permissions_octal;
 use crate::models::TransferPropertiesState;
 use nyaterm_files::sftp::SftpFileEntry;
 
-pub(in crate::features::pages::transfers) use nyaterm_file_browser_gpui::transfer_view::properties::{symlink_input_row,property_row,property_section_heading,format_permissions_symbolic};
+pub(in crate::features::pages::transfers) use nyaterm_file_browser_gpui::transfer_view::properties::{symlink_input_row,format_permissions_symbolic};
 pub(in crate::features::pages::transfers) fn transfer_properties_state_from_entry(
     entry: SftpFileEntry,
     session_id: Option<String>,

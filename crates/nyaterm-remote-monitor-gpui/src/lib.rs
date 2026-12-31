@@ -1,5 +1,6 @@
 //! Remote monitor views. The caller owns data, host identity, jobs and authorization.
 pub mod actions;
+pub mod dashboard;
 pub mod docker;
 mod docker_view;
 pub mod formatting;

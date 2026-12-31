@@ -1,13 +1,13 @@
 use nyaterm_i18n::t;
 
-use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, relative, rgb};
+use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
 use nyaterm_ui::NyaButton;
 
 use super::super::super::NyaTermApp;
 use crate::features::formatting::short_id;
 use crate::features::view_widgets::connection_failure::FailedConnectionTarget;
 use crate::features::view_widgets::connection_spinner;
-use crate::models::{WorkspacePaneNode, WorkspaceSplitDirection};
+use crate::models::WorkspacePaneNode;
 
 impl NyaTermApp {
     fn workspace_reconnect_pending_state(&self, session_id: &str) -> impl IntoElement {
@@ -277,61 +277,14 @@ impl NyaTermApp {
                 let first_el = self.render_workspace_pane_node(*first, cx);
                 let second_el = self.render_workspace_pane_node(*second, cx);
                 let divider = self.workspace_split_resize_handle(id.clone(), direction, cx);
-                let primary_basis =
-                    relative(WorkspacePaneNode::primary_weight(ratio_percent) / 100.);
-                let secondary_basis =
-                    relative(WorkspacePaneNode::secondary_weight(ratio_percent) / 100.);
-
-                match direction {
-                    WorkspaceSplitDirection::Horizontal => div()
-                        .id(SharedString::from(format!("workspace-split-{id}")))
-                        .size_full()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .flex_none()
-                                .flex_basis(primary_basis)
-                                .min_h(px(80.))
-                                .overflow_hidden()
-                                .child(first_el),
-                        )
-                        .child(divider)
-                        .child(
-                            div()
-                                .flex_none()
-                                .flex_basis(secondary_basis)
-                                .min_h(px(80.))
-                                .overflow_hidden()
-                                .child(second_el),
-                        )
-                        .into_any_element(),
-                    WorkspaceSplitDirection::Vertical => div()
-                        .id(SharedString::from(format!("workspace-split-{id}")))
-                        .size_full()
-                        .min_h_0()
-                        .min_w_0()
-                        .flex()
-                        .child(
-                            div()
-                                .flex_none()
-                                .flex_basis(primary_basis)
-                                .min_w(px(120.))
-                                .overflow_hidden()
-                                .child(first_el),
-                        )
-                        .child(divider)
-                        .child(
-                            div()
-                                .flex_none()
-                                .flex_basis(secondary_basis)
-                                .min_w(px(120.))
-                                .overflow_hidden()
-                                .child(second_el),
-                        )
-                        .into_any_element(),
-                }
+                nyaterm_workspace_gpui::split::split(
+                    id,
+                    direction,
+                    ratio_percent,
+                    first_el,
+                    divider,
+                    second_el,
+                )
             }
         }
     }

@@ -325,7 +325,21 @@ impl SettingsPanel {
                 }
                 panel.sync_theme_picker_controls(window, cx);
                 let rules = panel.settings.keyword_config().rules.clone();
-                panel.keyword_color_pickers.sync(&rules, window, cx);
+                panel.keyword_color_pickers.sync(
+                    &rules,
+                    |panel, rule_id, field, value, cx| {
+                        panel.with_app(cx, |app, cx| {
+                            app.set_keyword_highlight_rule_color_field(
+                                rule_id.to_owned(),
+                                field,
+                                &value,
+                                cx,
+                            )
+                        });
+                    },
+                    window,
+                    cx,
+                );
             });
         })
         .detach();

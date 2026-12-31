@@ -25,7 +25,7 @@ impl Motion {
 }
 
 #[derive(Default)]
-pub(in crate::features) struct TabReorderMotion {
+pub struct TabReorderMotion {
     order: Vec<String>,
     sessions: Vec<String>,
     geometry: HashMap<String, (f32, f32)>,

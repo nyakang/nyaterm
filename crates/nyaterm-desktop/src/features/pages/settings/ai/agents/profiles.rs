@@ -7,7 +7,7 @@ use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::{
     settings_form_row, settings_preference_row, settings_preference_section,
 };
-use gpui::{Context, FontWeight, div, prelude::*, px, rgb};
+use gpui::{Context, div, prelude::*, rgb};
 use nyaterm_core::AiSettings;
 use nyaterm_core::ai::external_agents::{
     AGENT_PRESETS, ExternalAgentProfile, profile_id, profiles,
@@ -202,46 +202,14 @@ impl SettingsPanel {
                         });
                     }),
             ]);
-        let mut summary = div()
-            .min_w(px(160.))
-            .flex_1()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .text_size(nyaterm_ui::typography::UI_BODY_REMS)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .child(profile.name.clone()),
-            )
-            .when(profile.name != strategy, |this| {
-                this.child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(strategy.to_owned()),
-                )
-            })
-            .child(
-                div()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(if presentation.warning {
-                        palette.warning
-                    } else {
-                        palette.text_muted
-                    }))
-                    .child(t!(presentation.message_key)),
-            );
-        if editor.dirty.contains(&id) {
-            summary = summary.child(
-                div()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("settings.unappliedChanges")),
-            );
-        }
+        let summary = nyaterm_settings_gpui::ai::profile_summary(
+            palette,
+            &profile.name,
+            strategy,
+            presentation.warning,
+            presentation.message_key,
+            editor.dirty.contains(&id),
+        );
         let mut card = div()
             .min_w_0()
             .flex()

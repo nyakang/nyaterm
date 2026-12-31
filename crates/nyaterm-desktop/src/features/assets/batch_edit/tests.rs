@@ -738,3 +738,5 @@ fn regression_inactive_batch_scopes_prepare_once_without_losing_common_edits() {
     assert_eq!(draft.value(BatchFieldKey::Port), "3390");
     assert_eq!(draft.summary(), (2, 2));
 }
+
+use nyaterm_connections_gpui::batch_editor::fields::BatchFieldSection as _;

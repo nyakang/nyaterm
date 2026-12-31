@@ -1,5 +1,3 @@
-mod font_row_motion;
-
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use crate::features::pages::settings::settings_preference_toggle_row;
@@ -30,9 +28,9 @@ use crate::features::{
 };
 use crate::theme::ThemePalette;
 
-use super::super::{settings_preference_row, settings_preference_section, settings_switch};
+use super::super::{settings_preference_section, settings_switch};
 use super::window_background::AppearanceOpacity;
-use font_row_motion::{FontRowMotion, FontStackLayout};
+use nyaterm_settings_gpui::font_row_motion::{FontRowMotion, FontStackLayout};
 
 struct AppearanceFontStackPresentation {
     terminal: bool,
@@ -1066,57 +1064,6 @@ impl SettingsPanel {
 
 type AppearanceClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
-fn appearance_form_section_with_action(
-    palette: ThemePalette,
-    title: impl Into<SharedString>,
-    desc: Option<SharedString>,
-    action: impl IntoElement,
-    content: impl IntoElement,
-) -> impl IntoElement {
-    nyaterm_ui::presentation::forms::settings_section_body(
-        palette,
-        Some(div().child(title.into()).into_any_element()),
-        desc,
-        Some(action.into_any_element()),
-        content.into_any_element(),
-        nyaterm_ui::presentation::forms::SettingsSectionStyle::Grouped,
-    )
-}
-
-fn appearance_settings_field(
-    palette: ThemePalette,
-    content_width: f32,
-    label: impl Into<SharedString>,
-    desc: Option<SharedString>,
-    control: impl IntoElement,
-) -> impl IntoElement {
-    settings_preference_row(
-        palette,
-        content_width,
-        label.into(),
-        desc,
-        control.into_any_element(),
-    )
-}
-
-fn appearance_icon_text_button(
-    palette: ThemePalette,
-    id: &'static str,
-    icon_path: &'static str,
-    label: impl Into<SharedString>,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    nyaterm_ui::NyaButton::new(id, label)
-        .form_control()
-        .icon(icon_path)
-        .text_color(rgb(if icon_path == "icons/fe/delete.svg" {
-            palette.danger
-        } else {
-            palette.text
-        }))
-        .on_click(on_click)
-}
-
 fn appearance_font_drag_handle(
     presentation: &AppearanceFontStackPresentation,
     index: usize,
@@ -1210,17 +1157,7 @@ fn appearance_font_drag_handle(
         ))
 }
 
-fn appearance_icon_button(
-    palette: ThemePalette,
-    id: String,
-    icon_path: &'static str,
-    tooltip: impl Into<SharedString>,
-    on_click: AppearanceClickHandler,
-) -> impl IntoElement {
-    nyaterm_ui::NyaButton::new(id, "")
-        .form_control()
-        .icon(icon_path)
-        .text_color(rgb(palette.danger))
-        .tooltip(tooltip)
-        .on_click(on_click)
-}
+use nyaterm_settings_gpui::sections::appearance::{
+    appearance_form_section_with_action, appearance_icon_button, appearance_icon_text_button,
+    appearance_settings_field,
+};

@@ -38,6 +38,8 @@ class PathSelectionTests(unittest.TestCase):
             ("crates/nyaterm-i18n/locales/ja.json", {"run_rust"}),
             ("crates/nyaterm-completion-runtime/src/runtime.rs", {"run_rust"}),
             ("crates/nyaterm-i18n/src/lib.rs", {"run_rust"}),
+            ("crates/nyaterm-remote-desktop-gpui/src/frame.rs", {"run_rust"}),
+            ("crates/nyaterm-workspace-gpui/src/tabs.rs", {"run_rust"}),
             ("crates/nyaterm-desktop/src/features/settings.rs", {"run_rust"}),
             ("crates/nyaterm-desktop/src/features/tmux.rs", {"run_rust"}),
             ("crates/nyaterm-files/src/sftp/mod.rs", {"run_rust"}),

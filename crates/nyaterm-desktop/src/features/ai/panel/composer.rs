@@ -8,7 +8,7 @@ use nyaterm_core::{AgentCommandExecutionMode, AiAgentKind, AiMode};
 use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaInputShell, NyaMenuAnchor, NyaMenuItem,
-    NyaScrollable, NyaSearchInput,
+    NyaSearchInput,
 };
 
 use super::components::{ai_send_button, execution_mode_label};
@@ -424,29 +424,11 @@ impl AiPanel {
                         .child(t!("ai.fileActionReady")),
                 )
             });
-        let editable_viewport = div()
-            .min_h_0()
-            .min_w_0()
-            .w_full()
-            .when_some(limits, |this, limits| this.max_h(limits.editable))
-            .child(editable);
-        let editable_viewport = if scroll_context {
-            editable_viewport.overflow_y_scrollbar().into_any_element()
-        } else {
-            editable_viewport.into_any_element()
-        };
-        // Keep the viewport's layout outside the wrapper's scroll-translated
-        // content node; the footer and menus remain siblings of this shell.
-        let editable_viewport = div()
-            .debug_selector(|| "ai-composer-editable-viewport".to_string())
-            .w_full()
-            .min_w_0()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .when_some(limits, |this, limits| this.max_h(limits.editable))
-            .child(editable_viewport);
-
+        let editable_viewport = nyaterm_ai_gpui::composer::editable_viewport(
+            editable.into_any_element(),
+            limits.map(|l| l.editable),
+            scroll_context,
+        );
         div()
             .debug_selector(|| "ai-composer".to_string())
             .can_drop(|drag, _, _| drag.is::<gpui::ExternalPaths>())
@@ -488,7 +470,7 @@ impl AiPanel {
                     .read(cx)
                     .component_focus_handle(cx)
                     .contains_focused(window, cx),
-                editable_viewport.into_any_element(),
+                editable_viewport,
                 footer.into_any_element(),
             ))
             .when(snapshot.mention_open && scroll_context, |this| {

@@ -29,6 +29,8 @@ members = [
     "crates/nyaterm-networktools-gpui",
     "crates/nyaterm-commands-gpui",
     "crates/nyaterm-tunnels-gpui",
+    "crates/nyaterm-workspace-gpui",
+    "crates/nyaterm-remote-desktop-gpui",
     "crates/nyaterm-i18n",
     "crates/nyaterm-mcp",
     "crates/nyaterm-mcp-host",
@@ -83,6 +85,8 @@ nyaterm-settings-gpui = { path = "crates/nyaterm-settings-gpui" }
 nyaterm-networktools-gpui = { path = "crates/nyaterm-networktools-gpui" }
 nyaterm-commands-gpui = { path = "crates/nyaterm-commands-gpui" }
 nyaterm-tunnels-gpui = { path = "crates/nyaterm-tunnels-gpui" }
+nyaterm-workspace-gpui = { path = "crates/nyaterm-workspace-gpui" }
+nyaterm-remote-desktop-gpui = { path = "crates/nyaterm-remote-desktop-gpui" }
 nyaterm-host-tools-gpui = { path = "crates/nyaterm-host-tools-gpui" }
 nyaterm-executor = { path = "crates/nyaterm-executor" }
 nyaterm-completion-runtime = { path = "crates/nyaterm-completion-runtime" }

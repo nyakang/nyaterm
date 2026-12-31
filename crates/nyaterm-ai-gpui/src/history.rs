@@ -1,6 +1,6 @@
 /// Tauri AI history date buckets (`groupSessionsByDate`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::features) enum AiHistoryDateGroup {
+pub(crate) enum AiHistoryDateGroup {
     Today,
     Yesterday,
     Last7Days,
@@ -8,7 +8,7 @@ pub(in crate::features) enum AiHistoryDateGroup {
 }
 
 impl AiHistoryDateGroup {
-    pub(in crate::features) fn label_key(self) -> &'static str {
+    pub(crate) fn label_key(self) -> &'static str {
         match self {
             Self::Today => "ai.historyToday",
             Self::Yesterday => "ai.historyYesterday",
@@ -48,7 +48,7 @@ fn parse_rfc3339_day_number(value: &str) -> Option<i64> {
     Some(civil_day_number(year, month, day))
 }
 
-pub(in crate::features) fn ai_history_date_group(updated_at: &str) -> AiHistoryDateGroup {
+pub(crate) fn ai_history_date_group(updated_at: &str) -> AiHistoryDateGroup {
     let today = utc_today_day_number();
     let Some(day) = parse_rfc3339_day_number(updated_at) else {
         return AiHistoryDateGroup::Earlier;
@@ -64,7 +64,7 @@ pub(in crate::features) fn ai_history_date_group(updated_at: &str) -> AiHistoryD
     }
 }
 
-pub(in crate::features) fn group_ai_sessions_by_date(
+pub(crate) fn group_ai_sessions_by_date(
     sessions: &[nyaterm_core::AiSession],
 ) -> [(AiHistoryDateGroup, Vec<nyaterm_core::AiSession>); 4] {
     let mut groups: [(AiHistoryDateGroup, Vec<nyaterm_core::AiSession>); 4] = [

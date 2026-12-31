@@ -2,9 +2,9 @@ use super::helpers::transfer_browser_search_status;
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use gpui::{Context, KeyDownEvent, Window};
 use nyaterm_files::file_browser::listing::FileBrowserSortColumn;
-use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
+use nyaterm_files::sftp::SftpFileEntry;
 use nyaterm_i18n::t;
-use std::collections::HashSet;
+
 use std::sync::Arc;
 
 impl NyaTermApp {
@@ -118,56 +118,9 @@ pub(super) fn transfer_browser_search_text_for_key(event: &KeyDownEvent) -> Opti
         .or_else(|| (keystroke.key == "space").then(|| " ".to_string()))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct TransferBrowserFooterStats {
-    pub selected_file_size: u64,
-    pub selected_item_count: usize,
-    pub total_file_size: u64,
-    pub total_item_count: usize,
-}
-
-pub(super) fn transfer_browser_footer_stats(
-    all_entries: &[SftpFileEntry],
-    visible_entries: &[SftpFileEntry],
-    selected_path: Option<&str>,
-    selected_paths: &HashSet<String>,
-    show_hidden_files: bool,
-) -> TransferBrowserFooterStats {
-    let totals = all_entries
-        .iter()
-        .filter(|entry| show_hidden_files || !entry.name.starts_with('.'));
-    let mut total_item_count = 0;
-    let mut total_file_size = 0u64;
-    for entry in totals {
-        total_item_count += 1;
-        if entry.file_type != SftpFileType::Directory {
-            total_file_size = total_file_size.saturating_add(entry.size.unwrap_or(0));
-        }
-    }
-
-    let is_selected = |entry: &SftpFileEntry| {
-        if selected_paths.is_empty() {
-            selected_path == Some(entry.identity_key().as_str())
-        } else {
-            selected_paths.contains(&entry.identity_key())
-        }
-    };
-    let mut selected_item_count = 0;
-    let mut selected_file_size = 0u64;
-    for entry in visible_entries.iter().filter(|entry| is_selected(entry)) {
-        selected_item_count += 1;
-        if entry.file_type != SftpFileType::Directory {
-            selected_file_size = selected_file_size.saturating_add(entry.size.unwrap_or(0));
-        }
-    }
-
-    TransferBrowserFooterStats {
-        selected_file_size,
-        selected_item_count,
-        total_file_size,
-        total_item_count,
-    }
-}
+pub(super) use nyaterm_file_browser_gpui::transfer_view::browser::{
+    TransferBrowserFooterStats, transfer_browser_footer_stats,
+};
 
 #[cfg(test)]
 mod tests {

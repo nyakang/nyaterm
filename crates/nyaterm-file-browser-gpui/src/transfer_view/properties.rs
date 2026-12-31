@@ -1,4 +1,5 @@
 use crate::formatting::format_sftp_modified;
+use gpui::InteractiveElement as _;
 use gpui::{
     AnyElement, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div,
     prelude::FluentBuilder as _, px, rgb,
@@ -188,6 +189,173 @@ pub fn property_input(
                 .child(label),
         )
         .child(div().flex_1().min_w_0().child(input))
+}
+
+use gpui::Hsla;
+use nyaterm_ui::NyaCheckbox;
+pub struct PropertiesPresentation {
+    pub entry: SftpFileEntry,
+    pub symlink_target_value: String,
+    pub recursive: bool,
+    pub saving: bool,
+    pub error: Option<String>,
+    pub properties: Option<SftpFileProperties>,
+    pub location: String,
+    pub editable: bool,
+    pub manager_properties: bool,
+    pub symlink: bool,
+}
+pub struct PropertyControls {
+    pub link_input: AnyElement,
+    pub owner_input: AnyElement,
+    pub group_input: AnyElement,
+    pub mode_input: AnyElement,
+    pub permissions: AnyElement,
+}
+pub fn dialog_content(
+    palette: ThemePalette,
+    state: PropertiesPresentation,
+    controls: PropertyControls,
+    on_recursive: impl Fn(&bool, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    let PropertyControls {
+        link_input,
+        owner_input,
+        group_input,
+        mode_input,
+        permissions,
+    } = controls;
+    let properties = state.properties;
+    let loading = properties.is_none();
+    let location = state.location;
+    let symlink = state.symlink;
+    let editable = state.editable;
+    let manager_properties = state.manager_properties;
+    // Let `NyaDialog`'s own padded scroll body manage overflow so the
+    // dialog scrollbar stays inside the outer 16px gutter instead of
+    // painting over trailing controls and values.
+    div()
+        .id("transfer-properties-dialog-content")
+        .debug_selector(|| "transfer-properties-dialog-content".into())
+        .w_full()
+        .min_w_0()
+        .when_some(properties, |this, properties| {
+            this.child(properties_summary(
+                palette,
+                &state.entry,
+                &properties,
+                location,
+            ))
+            .when(symlink && (!manager_properties || editable), |this| {
+                this.child(property_input(
+                    palette,
+                    t!("fileExplorer.symlinkTarget"),
+                    link_input,
+                ))
+            })
+            .when(symlink && manager_properties && !editable, |this| {
+                this.child(property_row(
+                    palette,
+                    t!("fileExplorer.symlinkTarget"),
+                    state.symlink_target_value.clone(),
+                ))
+            })
+            .when(editable, |this| {
+                this.child(
+                    div()
+                        .mt_5()
+                        .pt_5()
+                        .border_t_1()
+                        .border_color(rgb(palette.border))
+                        .child(property_section_heading(
+                            palette,
+                            t!("fileExplorer.ownership"),
+                        )),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .when(symlink, |this| this.hidden())
+                    .when(manager_properties && !editable, |this| this.hidden())
+                    .flex_col()
+                    .gap_3()
+                    .child(property_input(
+                        palette,
+                        t!("fileExplorer.owner"),
+                        owner_input,
+                    ))
+                    .child(property_input(
+                        palette,
+                        t!("fileExplorer.group"),
+                        group_input,
+                    ))
+                    .child(
+                        div()
+                            .mt_1()
+                            .pt_4()
+                            .border_t_1()
+                            .border_color(rgb(palette.border))
+                            .child(property_section_heading(
+                                palette,
+                                t!("fileExplorer.permissions"),
+                            )),
+                    )
+                    .child(permissions)
+                    .child(property_input(
+                        palette,
+                        t!("fileExplorer.octal"),
+                        mode_input,
+                    ))
+                    .when(state.entry.is_directory(), |this| {
+                        this.child(
+                            NyaCheckbox::new("transfer-properties-recursive")
+                                .checked(state.recursive)
+                                .label(t!("fileExplorer.applyRecursively"))
+                                .disabled(state.saving)
+                                .on_click(on_recursive),
+                        )
+                    }),
+            )
+        })
+        .when(loading, |this| {
+            this.child(
+                div()
+                    .min_h(px(220.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("fileExplorer.loading")),
+            )
+        })
+        .when_some(state.error, |this, error| {
+            let danger = Hsla::from(rgb(palette.danger));
+            this.child(
+                div()
+                    .mt_3()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(danger.opacity(0.35))
+                    .bg(danger.opacity(0.12))
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .text_color(rgb(palette.danger))
+                    .child(error),
+            )
+        })
+        .when(state.saving, |this| {
+            this.child(
+                div()
+                    .mt_3()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("common.saving")),
+            )
+        })
+        .into_any_element()
 }
 
 #[cfg(test)]

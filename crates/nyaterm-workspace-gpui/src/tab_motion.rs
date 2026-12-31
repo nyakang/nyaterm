@@ -5,11 +5,11 @@ use gpui::{
     Pixels, ScrollHandle, Window, point, px,
 };
 
-use crate::features::shell::tab_reorder::TabReorderMotion;
+use crate::tab_reorder::TabReorderMotion;
 
 /// Layout stays in business order; both painting and hitboxes follow the
 /// preview offsets. This also measures tabs clipped by horizontal scrolling.
-pub(super) struct TabMotionElement {
+pub struct TabMotionElement {
     pub child: AnyElement,
     pub id: String,
     pub motion: Rc<RefCell<TabReorderMotion>>,
@@ -81,7 +81,7 @@ impl Element for TabMotionElement {
     }
 }
 
-pub(super) struct TabStripViewportElement {
+pub struct TabStripViewportElement {
     pub child: AnyElement,
     pub motion: Rc<RefCell<TabReorderMotion>>,
     pub scroll: ScrollHandle,

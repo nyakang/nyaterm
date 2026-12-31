@@ -1,5 +1,6 @@
 pub mod basis;
 pub mod et;
+pub mod fields;
 pub mod mosh;
 pub mod spice;
 

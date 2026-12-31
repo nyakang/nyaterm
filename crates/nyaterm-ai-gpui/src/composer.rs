@@ -230,3 +230,35 @@ pub fn reasoning_content(
         .overflow_y_scrollbar()
         .into_any_element()
 }
+
+pub fn editable_viewport(
+    editable: AnyElement,
+    limit: Option<gpui::Pixels>,
+    scroll_context: bool,
+) -> AnyElement {
+    use nyaterm_ui::NyaScrollable;
+    let editable_viewport = div()
+        .min_h_0()
+        .min_w_0()
+        .w_full()
+        .when_some(limit, |this, limit| this.max_h(limit))
+        .child(editable);
+    let editable_viewport = if scroll_context {
+        editable_viewport.overflow_y_scrollbar().into_any_element()
+    } else {
+        editable_viewport.into_any_element()
+    };
+    // Keep the viewport's layout outside the wrapper's scroll-translated
+    // content node; the footer and menus remain siblings of this shell.
+    let editable_viewport = div()
+        .debug_selector(|| "ai-composer-editable-viewport".to_string())
+        .w_full()
+        .min_w_0()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .when_some(limit, |this, limit| this.max_h(limit))
+        .child(editable_viewport);
+
+    editable_viewport.into_any_element()
+}
