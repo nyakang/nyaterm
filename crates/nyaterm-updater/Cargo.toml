@@ -11,15 +11,21 @@ base64.workspace = true
 nyaterm-core.workspace = true
 minisign-verify = "=0.2.5"
 zed_reqwest.workspace = true
+
+[dev-dependencies]
+# Cross-platform validation uses both release formats in tests.
 flate2 = "1"
 tar = "0.4"
 zip.workspace = true
-
-[dev-dependencies]
 nyaterm-core = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+zip.workspace = true
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_Threading",
 ] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+flate2 = "1"
+tar = "0.4"

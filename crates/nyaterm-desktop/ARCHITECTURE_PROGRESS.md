@@ -187,3 +187,12 @@ and the keymap. Category choices count direct assignments in one pass.
 The sidebar counts descendants in a reverse traversal and sorts visible
 groups only. The 1000-command test checks counts across three depths,
 zero row capacity for collapsed groups and references into the input catalog.
+
+## Platform dependencies
+
+The updater links ZIP on Windows and tar and flate2 on macOS. Tests still
+exercise both formats on Linux. The Windows RDP system host uses zeroize
+and remote-desktop only on Windows. This removes five unconditional direct
+production edges across those two manifests on Linux. Other crates may
+still use the same dependencies. The all-platform graph and desktop source
+metrics are unchanged. CI rejects unconditional aliases of these dependencies.

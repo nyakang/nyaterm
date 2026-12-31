@@ -88,6 +88,13 @@ PRESENTATION_DEPENDENCIES = {
 PRESENTATION_BASE = {"nyaterm-core", "nyaterm-ui", "nyaterm-i18n"}
 
 
+# Release archive readers are also exercised by cross-platform tests.
+PLATFORM_DEPENDENCIES = {
+    "nyaterm-updater": {"tar", "flate2", "zip"},
+    "nyaterm-windows-rdp": {"nyaterm-remote-desktop", "zeroize"},
+}
+
+
 def dependency_errors() -> list[str]:
     errors: list[str] = []
     dependency = re.compile(r"(?m)^\s*(gpui|gpui_platform|gpui-kit)\s*=")
@@ -229,6 +236,11 @@ def dependency_errors() -> list[str]:
         if crate.endswith("-helper"):
             continue
         document = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        if crate in PLATFORM_DEPENDENCIES:
+            common = {key: document.get(key, {}) for key in ("dependencies", "build-dependencies")}
+            for package in dependency_packages(common, workspace_dependencies):
+                if package in PLATFORM_DEPENDENCIES[crate]:
+                    errors.append(f"platform_dependency: {crate} must scope {package} to its target")
         for package in dependency_packages(document, workspace_dependencies):
             if package in {"ffmpeg-next", "ffmpeg-sys-next", "openh264", "openh264-sys2"}:
                 errors.append(f"decoder_isolation: {crate} must not link {package}")
