@@ -93,6 +93,119 @@ impl Render for HistoryHost {
     }
 }
 
+#[gpui::test]
+fn header_more_menu_dismisses_history_and_supports_keyboard_copy(cx: &mut TestAppContext) {
+    let root = TestConfigDir::new("nyaterm-ai-header-more");
+    let _cleanup = crate::test_support::TestAppCleanup::new(cx);
+    cx.update(nyaterm_ui::init_components);
+    let app = super::compact_app(cx, root.path());
+    app.update(cx, |app, cx| {
+        app.ensure_panel_open(crate::models::NavItem::AiAssistant, cx);
+        let session = app.ai.chat_session_id().to_string();
+        let job = app.ai.begin_history_operation("fixture").unwrap();
+        let mut message = (*transcript_message(0)).clone();
+        message.session_id = session.clone();
+        message.content = "visible prompt".into();
+        assert!(app.ai.finish_history_message_load(
+            job,
+            &session,
+            session.clone(),
+            Ok(vec![message]),
+            "fixture".into(),
+        ));
+        app.ai.toggle_history();
+        app.flush_ai_panel_snapshot(cx);
+    });
+    let host_app = app.clone();
+    let (_, ref mut vcx) = cx.add_window_view(move |window, cx| {
+        let host = cx.new(|_| HistoryHost { app: host_app });
+        nyaterm_ui::nya_root(host, window, cx)
+    });
+    compact_draw(&app, vcx);
+    let more = vcx.debug_bounds("ai-header-more").unwrap();
+    vcx.simulate_click(more.center(), Default::default());
+    compact_draw(&app, vcx);
+    vcx.update(|window, cx| {
+        assert!(!app.read(cx).ai.history_is_open());
+        assert!(nyaterm_ui::nya_popup_is_active(window, cx));
+    });
+    vcx.simulate_keystrokes("end up enter");
+    compact_draw(&app, vcx);
+    vcx.update(|window, cx| {
+        assert!(!nyaterm_ui::nya_popup_is_active(window, cx));
+        let text = cx
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .unwrap()
+            .text()
+            .unwrap();
+        assert!(text.ends_with("visible prompt"));
+    });
+}
+
+#[gpui::test]
+fn outline_lists_user_turns_and_jumps_to_an_offscreen_prompt(cx: &mut TestAppContext) {
+    let root = TestConfigDir::new("nyaterm-ai-outline");
+    let _cleanup = crate::test_support::TestAppCleanup::new(cx);
+    cx.update(nyaterm_ui::init_components);
+    let app = super::compact_app(cx, root.path());
+    app.update(cx, |app, cx| {
+        app.ensure_panel_open(crate::models::NavItem::AiAssistant, cx);
+        assert!(app.ai_outline_items(cx)[0].test_presentation().3);
+        let session = app.ai.chat_session_id().to_string();
+        let job = app.ai.begin_history_operation("fixture").unwrap();
+        let messages = (0..60)
+            .map(|index| {
+                let mut message = (*transcript_message(index)).clone();
+                message.session_id = session.clone();
+                if index % 2 == 0 {
+                    message.content = format!("Question\n  {index}");
+                } else {
+                    message.role = nyaterm_core::AiMessageRole::Assistant;
+                }
+                message
+            })
+            .collect();
+        assert!(app.ai.finish_history_message_load(
+            job,
+            &session,
+            session.clone(),
+            Ok(messages),
+            "fixture".into(),
+        ));
+        app.flush_ai_panel_snapshot(cx);
+        let items = app.ai_outline_items(cx);
+        assert_eq!(items.len(), 30);
+        assert_eq!(items[1].test_label(), "2. Question 2");
+        assert_eq!(items[29].test_label(), "30. Question 58");
+    });
+    let host_app = app.clone();
+    let (_, ref mut vcx) = cx.add_window_view(move |window, cx| {
+        let host = cx.new(|_| HistoryHost { app: host_app });
+        nyaterm_ui::nya_root(host, window, cx)
+    });
+    compact_draw(&app, vcx);
+    assert!(vcx.debug_bounds("ai-message-message-2").is_none());
+    let outline = vcx.debug_bounds("ai-header-outline").unwrap();
+    vcx.simulate_click(outline.center(), Default::default());
+    compact_draw(&app, vcx);
+    vcx.update(|window, cx| assert!(nyaterm_ui::nya_popup_is_active(window, cx)));
+    vcx.simulate_keystrokes("home down enter");
+    compact_draw(&app, vcx);
+    vcx.update(|window, cx| {
+        assert!(!nyaterm_ui::nya_popup_is_active(window, cx));
+        let panel = app.read(cx).ai_panel.read(cx);
+        assert_eq!(
+            panel
+                .transcript_scroll
+                .read(cx)
+                .logical_scroll_top()
+                .item_ix,
+            2
+        );
+    });
+    assert!(vcx.debug_bounds("ai-message-message-2").is_some());
+}
+
 #[test]
 fn successful_history_load_restores_focus_from_the_inner_search_field() {
     let root = TestConfigDir::new("nyaterm-ai-history-load-focus");

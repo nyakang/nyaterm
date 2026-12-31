@@ -34,6 +34,7 @@ mod content;
 mod context_bar;
 mod execution;
 pub(super) mod harness;
+mod header;
 pub(super) mod layout;
 mod messages;
 mod permissions;

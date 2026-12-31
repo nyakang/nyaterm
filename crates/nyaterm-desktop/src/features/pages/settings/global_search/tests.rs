@@ -153,6 +153,31 @@ fn choose(panel: &Entity<SettingsPanel>, id: SettingsItemId, cx: &mut VisualTest
     draw(cx);
 }
 
+#[gpui::test]
+fn skill_search_reveals_management_and_auto_match_in_ai_rules(cx: &mut TestAppContext) {
+    let dir = TestConfigDir::new("nyaterm-skill-settings-search");
+    let _cleanup = TestAppCleanup::new(cx);
+    let (app, host, ref mut cx) = setup(cx, &dir);
+    let panel = host.read_with(cx, |host, _| host.panel.clone());
+    enter_query(&panel, "管理技能", cx);
+    let id = SettingsItemId::new(SettingsTab::AiRules, "skills.local");
+    choose(&panel, id, cx);
+    panel.read_with(cx, |panel, _| {
+        assert_eq!(panel.search.highlighted, Some(id))
+    });
+    let toggle = cx
+        .debug_bounds("settings-anchor-AiRules-skills.autoMatch")
+        .unwrap();
+    let manager = cx
+        .debug_bounds("settings-anchor-AiRules-skills.local")
+        .unwrap();
+    assert!(toggle.bottom() <= manager.top());
+    assert_eq!(
+        app.read_with(cx, |app, _| app.shell.settings_active_tab()),
+        SettingsTab::AiRules
+    );
+}
+
 #[test]
 fn global_search_reveals_deep_font_setting_without_modifying_the_draft() {
     let dir = TestConfigDir::new("nyaterm-settings-global-search-jump");

@@ -17,7 +17,6 @@ use crate::features::NyaTermApp;
 use crate::features::pages::remote::HostToolKind;
 use crate::models::{
     ActivityBarZone, NavItem, NetworkTab, PanelOpenMode, PanelSide, RightFocus, SecurityAuthTab,
-    SettingsTab,
 };
 use crate::theme::ThemePalette;
 use nyaterm_ui::presentation::{
@@ -1308,6 +1307,7 @@ impl NyaTermApp {
                         // their mouse-down away from the root outside-click
                         // handler so a second click can toggle the menu closed.
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(self.ai_header_menus(cx))
                         .child(
                             header_svg_icon_button(
                                 self.effective_ui_metrics(),
@@ -1318,35 +1318,6 @@ impl NyaTermApp {
                                 true,
                                 cx.listener(|this, _, window, cx| {
                                     this.toggle_ai_history(window, cx);
-                                }),
-                            )
-                            .w(px(22.)),
-                        )
-                        .child(
-                            header_svg_icon_button(
-                                self.effective_ui_metrics(),
-                                palette,
-                                "ai-header-skills",
-                                "icons/menu/book.svg",
-                                t!("skills.library"),
-                                true,
-                                cx.listener(|this, _, window, cx| {
-                                    this.open_skills(None, window, cx)
-                                }),
-                            )
-                            .w(px(22.)),
-                        )
-                        .child(
-                            header_svg_icon_button(
-                                self.effective_ui_metrics(),
-                                palette,
-                                "ai-header-open-settings",
-                                "icons/ai/settings.svg",
-                                t!("ai.settings"),
-                                true,
-                                cx.listener(|this, _, _, cx| {
-                                    this.ai.close_transient_menus();
-                                    this.open_settings_page(Some(SettingsTab::AiGeneral), cx);
                                 }),
                             )
                             .w(px(22.)),
@@ -1802,7 +1773,7 @@ mod tests {
 
     use crate::features::NyaTermApp;
     use crate::features::test_support::app_with_visible_local_session;
-    use crate::models::{NavItem, PanelOpenMode, PanelSide, SettingsTab};
+    use crate::models::{NavItem, PanelOpenMode, PanelSide};
     use crate::test_support::{TestAppCleanup, TestConfigDir};
 
     use super::{SidePanelStackRenderMode, side_panel_stack_render_mode};
@@ -1940,9 +1911,9 @@ mod tests {
                 assert!(title.left() >= panel.left());
                 let mut previous_right = None;
                 for id in [
+                    "ai-header-more",
+                    "ai-header-outline",
                     "ai-header-history-toggle",
-                    "ai-header-skills",
-                    "ai-header-open-settings",
                     "ai-header-new-chat",
                 ] {
                     let action = cx.debug_bounds(id).unwrap();
@@ -1964,17 +1935,6 @@ mod tests {
                 cx.update(|window, cx| _ = window.draw(cx));
                 cx.simulate_click(history.center(), Modifiers::default());
                 cx.update(|_, cx| assert!(!app.read(cx).ai.history_is_open()));
-                cx.run_until_parked();
-                cx.update(|window, cx| _ = window.draw(cx));
-
-                let settings = cx.debug_bounds("ai-header-open-settings").unwrap();
-                cx.simulate_click(settings.center(), Modifiers::default());
-                cx.update(|_, cx| {
-                    assert_eq!(
-                        app.read(cx).shell.navigation.settings.active_tab,
-                        SettingsTab::AiGeneral
-                    );
-                });
                 cx.run_until_parked();
                 cx.update(|window, cx| _ = window.draw(cx));
 
@@ -2166,9 +2126,9 @@ mod tests {
                     "execution mode lives in the composer, not the header"
                 );
                 for id in [
+                    "ai-header-more",
+                    "ai-header-outline",
                     "ai-header-history-toggle",
-                    "ai-header-skills",
-                    "ai-header-open-settings",
                     "ai-header-new-chat",
                 ] {
                     let action = cx.debug_bounds(id).unwrap();

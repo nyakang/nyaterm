@@ -293,7 +293,7 @@ impl NyaTermApp {
                         {
                             m.saved_note = Some(doc.id);
                             m.editing = None;
-                            m.status = t!("skills.saved").to_string();
+                            m.status.clear();
                             app.forget_text_inputs("skill.edit.");
                         }
                     }

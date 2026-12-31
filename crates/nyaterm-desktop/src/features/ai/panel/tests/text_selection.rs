@@ -474,3 +474,59 @@ fn tab_navigation_can_activate_code_and_message_copy_buttons(cx: &mut TestAppCon
         );
     });
 }
+
+#[gpui::test]
+fn more_menu_copies_only_conversation_bubbles_and_rejects_stale_actions(cx: &mut TestAppContext) {
+    let root = TestConfigDir::new("nyaterm-ai-more");
+    let _cleanup = crate::test_support::TestAppCleanup::new(cx);
+    let (app, ref mut vcx) = hosted(cx, root.path());
+    let menu = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| app.update(cx, |app, cx| app.ai_more_items(cx)))
+    };
+    let empty = menu(vcx);
+    assert_eq!(empty.len(), 3);
+    assert!(empty[..2].iter().all(|item| item.test_presentation().3));
+    assert_eq!(empty[2].test_label(), nyaterm_i18n::t!("settings.title"));
+    assert!(!empty[2].test_presentation().3);
+
+    let mut messages: Vec<_> = (0..6).map(|i| (*transcript_message(i)).clone()).collect();
+    messages[0].role = AiMessageRole::System;
+    messages[0].content = "system instructions".into();
+    messages[1].content = "first question".into();
+    messages[2].role = AiMessageRole::Assistant;
+    messages[2].content = "<think>private</think>**first answer**".into();
+    messages[3].content = "second question".into();
+    messages[4].role = AiMessageRole::Assistant;
+    messages[4].content = "tool narration".into();
+    messages[4].command_cards.push(chat_card("agent-test"));
+    messages[5].role = AiMessageRole::Assistant;
+    messages[5].reasoning_content = Some("private reasoning".into());
+    messages[5].content = "final answer".into();
+    load_messages(&app, vcx, messages);
+    let items = menu(vcx);
+    assert_eq!(items[0].test_label(), nyaterm_i18n::t!("skills.library"));
+    let choices = items[0].children().unwrap();
+    assert_eq!(choices.len(), 2);
+    assert_eq!(
+        choices[0].test_label(),
+        nyaterm_i18n::t!("skills.summarize")
+    );
+    assert_eq!(choices[1].test_label(), nyaterm_i18n::t!("skills.generate"));
+    assert_eq!(items[1].test_label(), nyaterm_i18n::t!("ai.copyContent"));
+    assert!(!items[1].test_presentation().3);
+    vcx.update(|window, cx| {
+        use nyaterm_ui::NyaDialogWindowExt as _;
+        let click = gpui::ClickEvent::default();
+        items[1].test_on_click().unwrap()(&click, window, cx);
+        let you = nyaterm_i18n::t!("ai.you");
+        assert_eq!(
+            cx.read_clipboard(gpui::ClipboardKind::Standard).unwrap().text().unwrap(),
+            format!("**{you}**\n\nfirst question\n\n**AI**\n\n**first answer**\n\n**{you}**\n\nsecond question\n\n**AI**\n\nfinal answer")
+        );
+        app.update(cx, |app, cx| app.start_new_ai_chat(cx));
+        choices[0].test_on_click().unwrap()(&click, window, cx);
+        assert!(!window.has_active_nya_dialog(cx));
+        items[2].test_on_click().unwrap()(&click, window, cx);
+        assert_eq!(app.read(cx).shell.settings_active_tab(), crate::models::SettingsTab::AiGeneral);
+    });
+}

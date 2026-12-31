@@ -1,35 +1,51 @@
-use super::{Manager, Operation, Review};
+use super::{Extraction, Manager, Operation, Review, generate::Source};
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use gpui::{AnyElement, Context, IntoElement, Window, div, prelude::*, px, rgb};
-use nyaterm_core::ai::{AiAgentKind, AiMessageRole, skills::Skill};
+use nyaterm_core::ai::{AiAgentKind, skills::Skill};
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaDialogWindowExt as _};
 
 impl NyaTermApp {
-    pub(in crate::features) fn open_skills(
+    pub(in crate::features) fn open_skill_manager(
         &mut self,
-        answer: Option<&str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_extraction(answer, false, window, cx);
+        self.open_skills(None, window, cx);
     }
-    pub(in crate::features::ai) fn open_extraction(
+
+    pub(in crate::features::ai) fn open_skills(
         &mut self,
-        answer: Option<&str>,
-        note: bool,
+        extraction: Option<(&str, Extraction)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if window.has_active_nya_dialog(cx) {
             return;
         }
+        let extraction = match extraction {
+            Some((answer, kind)) if self.can_generate_skill() => {
+                let Some(source) =
+                    Source::for_answer(self.ai.chat_session_id(), self.ai.chat_messages(), answer)
+                else {
+                    return;
+                };
+                Some((source, kind))
+            }
+            Some(_) => return,
+            None => None,
+        };
         self.ai.close_transient_menus();
+        self.defer_ai_panel_snapshot_flush(cx);
         self.ai.skills.revision += 1;
-        self.ai.skills.dialog = Some(Manager::default());
-        if answer.is_some() && self.can_generate_skill() {
-            self.prepare_skill(answer, cx);
-            if note {
+        let from_chat = extraction.is_some();
+        self.ai.skills.dialog = Some(Manager {
+            from_chat,
+            ..Manager::default()
+        });
+        if let Some((source, kind)) = extraction {
+            self.prepare_skill(source, cx);
+            if matches!(kind, Extraction::Note) {
                 self.select_note_target(super::Destination::New(None), cx);
             }
         }
@@ -40,7 +56,11 @@ impl NyaTermApp {
         window.open_nya_dialog(cx, move |dialog, _, _| {
             let app = app.clone();
             dialog
-                .title(t!("skills.library"))
+                .title(t!(if from_chat {
+                    "skills.library"
+                } else {
+                    "skills.manage"
+                }))
                 .width(580.)
                 .overlay_closable(false)
                 .close_button(false)
@@ -51,16 +71,11 @@ impl NyaTermApp {
         });
     }
 
-    pub(super) fn can_generate_skill(&self) -> bool {
+    pub(in crate::features::ai) fn can_generate_skill(&self) -> bool {
         self.ai.settings_enabled()
             && !self.ai.chat_or_agent_is_running()
             && !self.ai.history_is_pending()
             && self.ai.chat_agent_kind() == AiAgentKind::Nyaterm
-            && self
-                .ai
-                .chat_messages()
-                .iter()
-                .any(|m| m.role == AiMessageRole::Assistant && !m.content.trim().is_empty())
     }
 
     fn leave_skills(&mut self, cx: &mut Context<Self>) -> bool {
@@ -77,13 +92,15 @@ impl NyaTermApp {
                 cx.notify();
                 return false;
             }
-            self.ai.skills.revision += 1;
-            m.generation = None;
-            m.editing = None;
-            m.status.clear();
-            self.forget_text_inputs("skill.edit.");
-            cx.notify();
-            return false;
+            if !m.from_chat {
+                self.ai.skills.revision += 1;
+                m.generation = None;
+                m.editing = None;
+                m.status.clear();
+                self.forget_text_inputs("skill.edit.");
+                cx.notify();
+                return false;
+            }
         }
         self.ai.skills.revision += 1;
         self.ai.skills.dialog = None;
@@ -212,6 +229,27 @@ impl NyaTermApp {
         if m.editing.is_some() {
             return self.skill_editor(cx);
         }
+        if m.from_chat {
+            return div()
+                .child(t!(if m.saved_note.is_some() {
+                    "skills.saved"
+                } else {
+                    "skills.skillSaved"
+                }))
+                .when_some(m.saved_note.clone(), |body, id| {
+                    body.flex().items_center().justify_between().child(
+                        NyaButton::new("open-summary", t!("skills.openNote")).on_click(
+                            cx.listener(move |app, _, window, cx| {
+                                if app.leave_skills(cx) {
+                                    window.close_nya_dialog(cx);
+                                    app.open_note_editor(id.clone(), cx);
+                                }
+                            }),
+                        ),
+                    )
+                })
+                .into_any_element();
+        }
         let query = m.query.clone();
         let delete = m.delete.clone();
         let busy = self.ai.skills.busy;
@@ -230,24 +268,9 @@ impl NyaTermApp {
                     .flex_wrap()
                     .gap_2()
                     .child(
-                        NyaButton::new("skill-generate", t!("skills.fromChat"))
-                            .small()
-                            .variant(NyaButtonVariant::Primary)
-                            .disabled(busy || !self.can_generate_skill())
-                            .on_click(cx.listener(|app, _, _, cx| app.prepare_skill(None, cx))),
-                    )
-                    .child(
-                        NyaButton::new("note-generate", t!("skills.summarize"))
-                            .small()
-                            .disabled(busy || !self.can_generate_skill())
-                            .on_click(cx.listener(|app, _, _, cx| {
-                                app.prepare_skill(None, cx);
-                                app.select_note_target(super::Destination::New(None), cx);
-                            })),
-                    )
-                    .child(
                         NyaButton::new("skill-new", t!("skills.new"))
                             .small()
+                            .variant(NyaButtonVariant::Primary)
                             .disabled(busy)
                             .on_click(cx.listener(|app, _, _, cx| {
                                 app.edit_skill(Skill::new(), false, None, cx)
@@ -289,24 +312,6 @@ impl NyaTermApp {
                         .child(t!("skills.switch")),
                 )
             });
-        if let Some(id) = self
-            .ai
-            .skills
-            .dialog
-            .as_ref()
-            .and_then(|m| m.saved_note.clone())
-        {
-            body = body.child(
-                NyaButton::new("open-summary", t!("skills.openNote")).on_click(cx.listener(
-                    move |app, _, window, cx| {
-                        if app.leave_skills(cx) {
-                            window.close_nya_dialog(cx);
-                            app.open_note_editor(id.clone(), cx);
-                        }
-                    },
-                )),
-            );
-        }
         let mut count = 0;
         for doc in self
             .ai

@@ -130,6 +130,22 @@ mod tests {
     };
 
     #[test]
+    fn skill_settings_resolve_to_the_rules_and_skills_page() {
+        nyaterm_i18n::preload().unwrap();
+        let entries = build_index("zh-CN", &[]);
+        for (query, key) in [
+            ("管理技能", "skills.local"),
+            ("Automatically match Skills", "skills.autoMatch"),
+            ("规则技能", "ai.rules"),
+        ] {
+            let entry = &entries[find(&entries, query)[0]];
+            assert_eq!(entry.target.tab, crate::models::SettingsTab::AiRules);
+            assert_eq!(entry.target.key, key);
+            assert!(entry.path.ends_with("规则技能"));
+        }
+    }
+
+    #[test]
     fn global_search_catalog_builds_and_ranks_matches() {
         nyaterm_i18n::preload().unwrap();
         let shortcuts = [ShortcutSearchDescriptor {
