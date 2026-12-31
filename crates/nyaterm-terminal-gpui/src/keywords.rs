@@ -4664,6 +4664,7 @@ mod configuration_tests {
         assert!(second.lookup(20, &snapshot).unwrap().is_known_empty());
     }
 }
+pub mod draft;
 mod matching;
 pub mod validation;
 

@@ -1,15 +1,14 @@
 //! Validation identities belong to the editor, not the applied terminal rules.
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use super::validation::{KeywordPatternDiagnostic, validate_keyword_highlight_patterns};
 use nyaterm_core::KeywordHighlightRule;
 use nyaterm_core::regex_engine::RegexEnginePolicy;
-use nyaterm_terminal_gpui::keywords::validation::{
-    KeywordPatternDiagnostic, validate_keyword_highlight_patterns,
-};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct MatchInput {
-    patterns: Vec<String>,
+pub struct MatchInput {
+    patterns: Arc<[String]>,
     case_sensitive: bool,
     whole_word: bool,
     use_regex: bool,
@@ -18,7 +17,7 @@ pub(super) struct MatchInput {
 impl From<&KeywordHighlightRule> for MatchInput {
     fn from(rule: &KeywordHighlightRule) -> Self {
         Self {
-            patterns: rule.patterns.clone(),
+            patterns: Arc::from(rule.patterns.as_slice()),
             case_sensitive: rule.case_sensitive,
             whole_word: rule.whole_word,
             use_regex: rule.use_regex,
@@ -27,8 +26,8 @@ impl From<&KeywordHighlightRule> for MatchInput {
 }
 
 impl MatchInput {
-    pub(super) fn uses_enhanced_engine(&self, policy: RegexEnginePolicy) -> bool {
-        nyaterm_terminal_gpui::keywords::validation::keyword_pattern_engines(
+    pub fn uses_enhanced_engine(&self, policy: RegexEnginePolicy) -> bool {
+        super::validation::keyword_pattern_engines(
             &self.patterns,
             self.case_sensitive,
             self.whole_word,
@@ -40,13 +39,13 @@ impl MatchInput {
     }
 
     fn matches(&self, rule: &KeywordHighlightRule) -> bool {
-        self.patterns == rule.patterns
+        self.patterns.as_ref() == rule.patterns
             && self.case_sensitive == rule.case_sensitive
             && self.whole_word == rule.whole_word
             && self.use_regex == rule.use_regex
     }
 
-    pub(super) fn validate(&self, policy: RegexEnginePolicy) -> Option<KeywordPatternDiagnostic> {
+    pub fn validate(&self, policy: RegexEnginePolicy) -> Option<KeywordPatternDiagnostic> {
         validate_keyword_highlight_patterns(
             &self.patterns,
             self.case_sensitive,
@@ -59,6 +58,27 @@ impl MatchInput {
     }
 }
 
+/// Global saves validate changes to matching behavior in draft order.
+/// Names, colors and other cosmetic edits reuse the previous validation.
+pub fn changed_match_inputs(
+    base: &[KeywordHighlightRule],
+    draft: &[KeywordHighlightRule],
+) -> Vec<(String, String, MatchInput)> {
+    let before: HashMap<_, _> = base.iter().map(|rule| (rule.id.as_str(), rule)).collect();
+    draft
+        .iter()
+        .filter(|rule| {
+            before.get(rule.id.as_str()).is_none_or(|old| {
+                old.patterns != rule.patterns
+                    || old.case_sensitive != rule.case_sensitive
+                    || old.whole_word != rule.whole_word
+                    || old.use_regex != rule.use_regex
+            })
+        })
+        .map(|rule| (rule.id.clone(), rule.name.clone(), MatchInput::from(rule)))
+        .collect()
+}
+
 struct Entry {
     input: MatchInput,
     generation: u64,
@@ -66,17 +86,25 @@ struct Entry {
 }
 
 #[derive(Default)]
-pub(super) struct SessionValidation {
+pub struct SessionValidation {
     entries: HashMap<String, Entry>,
     generation: u64,
 }
 
 impl SessionValidation {
     /// Existing applied rules are a baseline, not new input to compile on open.
-    pub(super) fn from_applied(rules: &[KeywordHighlightRule]) -> Self {
+    pub fn from_applied(rules: &[KeywordHighlightRule]) -> Self {
         let mut state = Self::default();
+        state.reset(rules);
+        state
+    }
+
+    /// Keep the generation counter so an in-flight reply cannot match an
+    /// edit made after reloading the same rule ID.
+    pub fn reset(&mut self, rules: &[KeywordHighlightRule]) {
+        self.entries.clear();
         for rule in rules {
-            state.entries.insert(
+            self.entries.insert(
                 rule.id.clone(),
                 Entry {
                     input: MatchInput::from(rule),
@@ -85,20 +113,66 @@ impl SessionValidation {
                 },
             );
         }
-        state
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.entries.contains_key(id)
+    }
+
+    /// Keep the last applied version of a pending or rejected rule. A new
+    /// invalid rule is omitted. Clone only when the visible rules change.
+    pub fn publication(
+        &self,
+        draft: &[KeywordHighlightRule],
+        applied: &[KeywordHighlightRule],
+    ) -> Option<Vec<KeywordHighlightRule>> {
+        let mut previous = None;
+        let mut next = draft.iter().filter_map(|rule| {
+            if self.valid(&rule.id) {
+                return Some(rule);
+            }
+            previous
+                .get_or_insert_with(|| {
+                    applied
+                        .iter()
+                        .map(|r| (r.id.as_str(), r))
+                        .collect::<HashMap<_, _>>()
+                })
+                .get(rule.id.as_str())
+                .copied()
+        });
+        for (index, current) in applied.iter().enumerate() {
+            let candidate = next.next();
+            if candidate != Some(current) {
+                return Some(
+                    applied[..index]
+                        .iter()
+                        .chain(candidate)
+                        .chain(next)
+                        .cloned()
+                        .collect(),
+                );
+            }
+        }
+        let extra = next.next()?;
+        Some(
+            applied
+                .iter()
+                .chain(std::iter::once(extra))
+                .chain(next)
+                .cloned()
+                .collect(),
+        )
     }
 
     /// Retain applied baselines. Pending and previously rejected edits need
     /// fresh generations so late results cannot apply under a different policy.
-    pub(super) fn invalidate_unapplied(&mut self) {
+    pub fn invalidate_unapplied(&mut self) {
         self.entries.retain(|_, entry| entry.result == Some(None));
     }
 
     /// Return only changed matching inputs. Cosmetic changes reuse validation.
-    pub(super) fn reconcile(
-        &mut self,
-        rules: &[KeywordHighlightRule],
-    ) -> Vec<(String, u64, MatchInput)> {
+    pub fn reconcile(&mut self, rules: &[KeywordHighlightRule]) -> Vec<(String, u64, MatchInput)> {
         let ids: HashSet<_> = rules.iter().map(|rule| rule.id.as_str()).collect();
         self.entries.retain(|id, _| ids.contains(id.as_str()));
         let mut jobs = Vec::new();
@@ -131,7 +205,7 @@ impl SessionValidation {
         jobs
     }
 
-    pub(super) fn pending(&self) -> Vec<(String, u64, MatchInput)> {
+    pub fn pending(&self) -> Vec<(String, u64, MatchInput)> {
         self.entries
             .iter()
             .filter(|(_, entry)| entry.result.is_none())
@@ -139,7 +213,7 @@ impl SessionValidation {
             .collect()
     }
 
-    pub(super) fn finish(
+    pub fn finish(
         &mut self,
         id: &str,
         generation: u64,
@@ -156,23 +230,23 @@ impl SessionValidation {
         true
     }
 
-    pub(super) fn valid(&self, id: &str) -> bool {
+    pub fn valid(&self, id: &str) -> bool {
         self.entries
             .get(id)
             .is_some_and(|entry| entry.result == Some(None))
     }
 
-    pub(super) fn has_pending(&self) -> bool {
+    pub fn has_pending(&self) -> bool {
         self.entries.values().any(|entry| entry.result.is_none())
     }
 
-    pub(super) fn has_unapplied(&self) -> bool {
+    pub fn has_unapplied(&self) -> bool {
         self.entries
             .values()
             .any(|entry| entry.result != Some(None))
     }
 
-    pub(super) fn error<'a>(
+    pub fn error<'a>(
         &'a self,
         rules: &'a [KeywordHighlightRule],
     ) -> Option<(&'a KeywordHighlightRule, &'a KeywordPatternDiagnostic)> {
@@ -189,7 +263,7 @@ impl SessionValidation {
 
 #[cfg(test)]
 mod tests {
-    use super::SessionValidation;
+    use super::{SessionValidation, changed_match_inputs};
     use nyaterm_core::KeywordHighlightRule;
     use nyaterm_core::regex_engine::RegexEnginePolicy;
 
@@ -198,6 +272,72 @@ mod tests {
             id: "rule".into(),
             patterns: vec!["ERROR".into()],
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn publication_keeps_rejected_predecessors_and_skips_unvalidated_additions() {
+        let applied = [rule()];
+        let mut state = SessionValidation::from_applied(&applied);
+        let mut draft = applied.to_vec();
+        draft[0].patterns = vec!["[".into()];
+        draft[0].use_regex = true;
+        draft.push(KeywordHighlightRule {
+            id: "new".into(),
+            ..rule()
+        });
+        let jobs = state.reconcile(&draft);
+        assert!(state.publication(&draft, &applied).is_none());
+        for (id, generation, input) in jobs {
+            assert!(state.finish(&id, generation, input.validate(RegexEnginePolicy::Auto)));
+        }
+        let published = state.publication(&draft, &applied).unwrap();
+        assert_eq!(published, [applied[0].clone(), draft[1].clone()]);
+        draft.reverse();
+        assert_eq!(
+            state.publication(&draft, &published).unwrap(),
+            [draft[0].clone(), applied[0].clone()]
+        );
+        assert_eq!(state.publication(&[], &published).unwrap(), Vec::new());
+    }
+
+    #[test]
+    fn reload_does_not_reuse_validation_generations() {
+        let mut state = SessionValidation::default();
+        let (id, stale, _) = state.reconcile(&[rule()]).pop().unwrap();
+        state.reset(&[]);
+        let (_, current, _) = state.reconcile(&[rule()]).pop().unwrap();
+        assert!(!state.finish(&id, stale, None));
+        assert!(state.finish(&id, current, None));
+    }
+
+    #[test]
+    fn global_inputs_skip_metadata_and_track_all_matching_options() {
+        let base = [rule()];
+        let mut edited = rule();
+        edited.name = "renamed".into();
+        assert!(changed_match_inputs(&base, &[edited.clone()]).is_empty());
+        for changed in [
+            KeywordHighlightRule {
+                case_sensitive: !edited.case_sensitive,
+                ..edited.clone()
+            },
+            KeywordHighlightRule {
+                whole_word: !edited.whole_word,
+                ..edited.clone()
+            },
+            KeywordHighlightRule {
+                use_regex: !edited.use_regex,
+                ..edited.clone()
+            },
+            KeywordHighlightRule {
+                patterns: vec!["warning".into()],
+                ..edited.clone()
+            },
+        ] {
+            let pending = changed_match_inputs(&base, std::slice::from_ref(&changed));
+            assert_eq!(pending.len(), 1);
+            assert!(pending[0].2.matches(&changed));
         }
     }
 

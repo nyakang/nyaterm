@@ -54,6 +54,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P1 diagnostic windows | 354999 / 196615 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 15 | 14 | 83 / 42 / 45 |
 | P4 editor reads | 354946 / 196628 | 1349 | 572 / 479 / 499 / 3719 | 57 / 68 | 15 | 14 | 83 / 42 / 45 |
 | P4 editor events | 355040 / 196737 | 1349 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
+| P5 keyword validation | 354797 / 196658 | 1348 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -759,3 +760,19 @@ view ID even when the same path reopens. GPUI tests cover window activation
 and closure, two consecutive edits, reopening and delivery from an obsolete
 editor. CI guards both observer boundaries. Next work covers terminal keyword
 editor projections and list selection.
+
+## P5 keyword validation
+
+The terminal presentation crate shares its matching policy with the editor
+through `keywords::draft`. It selects the global inputs requiring validation,
+tracks session generations and computes accepted rules in draft order.
+Desktop still schedules work, delivers results to the owning window and
+checks global conflicts before saving. Resetting the draft preserves the
+generation counter, including across a reload of identical IDs.
+
+Validation jobs share pattern arrays. A pending rule keeps its previous
+applied value and a rejected addition remains local. The publisher avoids
+copying the output vector for unchanged rules and builds a fallback index
+only when needed. Tests cover metadata edits, engine policy, reload, rejected
+inputs and ordering. CI guards the validation boundary. Next work covers
+rule lists and the global draft index.

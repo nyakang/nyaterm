@@ -2,9 +2,8 @@
 //! the application only owns its lifetime and applies validated changes.
 mod draft;
 mod list;
-mod session_draft;
 
-use self::session_draft::{MatchInput, SessionValidation};
+use nyaterm_terminal_gpui::keywords::draft::{MatchInput, SessionValidation, changed_match_inputs};
 
 use self::draft::RuleDraftIndex;
 use self::list::{DropPosition, KeywordListDelegate};
@@ -638,8 +637,8 @@ impl KeywordHighlightWindow {
             return;
         }
         let jobs = self.session_validation.reconcile(&self.session);
-        let ids: HashSet<_> = self.session.iter().map(|rule| rule.id.as_str()).collect();
-        self.session_tasks.retain(|id, _| ids.contains(id.as_str()));
+        self.session_tasks
+            .retain(|id, _| self.session_validation.contains(id));
         for (id, generation, input) in jobs {
             self.start_session_validation(id, generation, input, Duration::from_millis(200), cx);
         }
@@ -648,24 +647,7 @@ impl KeywordHighlightWindow {
             .read(cx)
             .session_keyword_rules(&self.session_id)
             .unwrap_or_default();
-        let applied_by_id: HashMap<_, _> = applied
-            .iter()
-            .map(|rule| (rule.id.as_str(), rule))
-            .collect();
-        let rules: Vec<_> = self
-            .session
-            .iter()
-            .filter_map(|rule| {
-                if self.session_validation.valid(&rule.id) {
-                    Some(rule.clone())
-                } else {
-                    applied_by_id
-                        .get(rule.id.as_str())
-                        .map(|rule| (*rule).clone())
-                }
-            })
-            .collect();
-        if rules != applied {
+        if let Some(rules) = self.session_validation.publication(&self.session, applied) {
             let owner = self.session_id.clone();
             self.app.update(cx, |app, cx| {
                 app.set_session_keyword_rules(&owner, rules, cx);
@@ -870,7 +852,7 @@ impl KeywordHighlightWindow {
             .map(|view| view.keyword_highlights.rules().to_vec())
             .unwrap_or_default();
         self.session_tasks.clear();
-        self.session_validation = SessionValidation::from_applied(&self.session);
+        self.session_validation.reset(&self.session);
         self.list_revision = self.list_revision.wrapping_add(1);
         self.base_global = self.global.clone();
         self.error = None;
@@ -954,32 +936,7 @@ impl KeywordHighlightWindow {
             cx.notify();
             return;
         }
-        let before: HashMap<_, _> = self
-            .base_global
-            .iter()
-            .map(|rule| (rule.id.as_str(), rule))
-            .collect();
-        let mut pending = Vec::new();
-        for rule in &self.global {
-            // The match options decide how a pattern is compiled, so a rule
-            // that only switched them still has to be validated: a literal
-            // pattern becomes an invalid regex the moment "use regex" is on.
-            if before.get(rule.id.as_str()).is_none_or(|old| {
-                old.patterns != rule.patterns
-                    || old.case_sensitive != rule.case_sensitive
-                    || old.whole_word != rule.whole_word
-                    || old.use_regex != rule.use_regex
-            }) {
-                pending.push((
-                    rule.id.clone(),
-                    rule.name.clone(),
-                    rule.patterns.clone(),
-                    rule.case_sensitive,
-                    rule.whole_word,
-                    rule.use_regex,
-                ));
-            }
-        }
+        let pending = changed_match_inputs(&self.base_global, &self.global);
         self.saving = true;
         self.validation_generation = self.validation_generation.wrapping_add(1);
         let generation = self.validation_generation;
@@ -991,20 +948,9 @@ impl KeywordHighlightWindow {
         cx.spawn(async move |this, cx| {
             let error = cx
                 .background_spawn(async move {
-                    pending.into_iter().find_map(
-                        |(id, name, patterns, case_sensitive, whole_word, use_regex)| {
-                            nyaterm_terminal_gpui::keywords::validation::validate_keyword_highlight_patterns(
-                                &patterns,
-                                case_sensitive,
-                                whole_word,
-                                use_regex,
-                                engine_policy,
-                            )
-                            .into_iter()
-                            .next()
-                            .map(|error| (id, name, error))
-                        },
-                    )
+                    pending.into_iter().find_map(|(id, name, input)| {
+                        input.validate(engine_policy).map(|error| (id, name, error))
+                    })
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -2115,6 +2061,32 @@ mod tests {
         editor.read_with(&cx, |editor, _| {
             // Once validation accepts a session edit, there is no pending draft.
             assert!(!editor.dirty());
+        });
+    }
+
+    #[test]
+    fn reloading_the_popup_rejects_validation_from_before_the_reload() {
+        preload_catalog();
+        let dir = TestConfigDir::new("nyaterm-highlight-session-reload");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
+        let editor = editor_for(&mut cx, app.clone(), "local", "ERROR");
+        settle_session(&mut cx);
+        editor.update(&mut cx, |editor, cx| {
+            editor.edit_field(1, "first".into(), cx);
+            let (id, stale, _) = editor.session_validation.pending().pop().unwrap();
+            editor.reload(cx);
+            editor.edit_field(1, "second".into(), cx);
+            assert!(!editor.session_validation.finish(&id, stale, None));
+            assert!(editor.session_validation.has_pending());
+        });
+        settle_session(&mut cx);
+        app.read_with(&cx, |app, _| {
+            assert_eq!(
+                app.session_keyword_rules("local").unwrap()[0].patterns,
+                ["second"]
+            );
         });
     }
 
