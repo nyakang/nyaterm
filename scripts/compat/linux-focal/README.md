@@ -60,25 +60,8 @@ The application and MCP must pass the following **before** archive creation:
 - reviewed focal SONAMEs, no RPATH/RUNPATH into a build machine;
 - `ldd -r` on focal, checking transitive dependencies and unversioned GLib APIs.
 
-FFmpeg is built inside focal using a separate dependency cache. Its shared libraries
-are audited against the same ABI limits; only the Android helper and FFmpeg may use
-their explicitly allowed `$ORIGIN` library paths. Android resource hashes are written
-after relocation, and the extracted tarball and deb run ADB and helper IPC smoke probes.
-
-SPICE is built inside focal with Python 3.8 and the pinned source revision.
-Because focal's GLib is too old and its SASL/GStreamer packages omit SCRAM and
-OpenH264, the recipe builds pinned private GLib and Cyrus SASL plus OpenH264 and
-the matching GStreamer 1.16 plugin from unmodified sources. These files live
-only inside the helper runtime, with their source hashes and license notices;
-no system library is replaced.
-Its private `spice/` closure includes the decoder, video and SASL modules, CA
-snapshot, hashes and license notices. Every DSO must satisfy the same ABI limits;
-only sibling `$ORIGIN` paths are accepted, every non-libc dependency must be
-bundled, and system libc/loader copies are rejected. The application/helper
-SONAME allowlist is not widened to accept decoder dependencies. CPAL playback
-uses focal's system `libasound2`. The compatibility DEB registers `.vv` as an
-alternate handler. Component ZIP smoke checks load video elements and exercise the packaged SPICE
-helper handshake/disconnect without a guest; application archives remain slim.
+The compatibility DEB registers an alternate handler for `.vv` files.
+The application uses the separately installed SPICE component to open them.
 
 The slim archive includes `abi-report.json`, the application, MCP, a portable-mode
 marker, license, read-only diagnosis and Chinese offline instructions. Protocol
@@ -123,10 +106,8 @@ existing single-instance lock. Restore only backups supported by the destination
 version, and keep the original backup before testing an older compatibility build.
 
 Debian `Depends` is generated with focal's `dpkg-shlibdeps` over the application
-and MCP, plus `bash` for the launcher. Protocol components are installed separately. The SPICE decoder
-closure is private and audited separately; its only external dependencies are
-glibc/loader components. Missing package ownership or
-dependency metadata fails packaging. The SONAME audit remains a separate ABI gate.
+and MCP, plus `bash` for the launcher. Missing package ownership or dependency
+metadata fails packaging. The SONAME audit remains a separate ABI gate.
 Review the resulting dependencies against the target's package database before
 choosing the deb; continue using the tarball on customized systems that reject them.
 

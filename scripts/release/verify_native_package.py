@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import plistlib
@@ -296,48 +295,6 @@ def verify_native_resources(read, target: str, *, names=None) -> None:
         except (KeyError, FileNotFoundError):
             continue
         raise RuntimeError("Base package contains optional native component: " + name)
-
-
-def verify_android_resources(read, target: str) -> None:
-    """Validate resource inventory and each component's real architecture."""
-    import prepare_android
-    try:
-        manifest = json.loads(read("android-resources.json"))
-    except (KeyError, FileNotFoundError, ValueError) as error:
-        raise RuntimeError("Android resource manifest is missing or invalid") from error
-    if manifest.get("schema") != 1 or manifest.get("target") != target or manifest.get("dependencies") != prepare_android.METADATA:
-        raise RuntimeError("Android resource provenance does not match pinned dependencies")
-    files = manifest.get("files", {})
-    required = {"adb/SOURCE.json", "adb/NOTICE.txt", "android-libs/SOURCE.json", "android-libs/LICENSE.txt"}
-    if "windows" in target:
-        required.update(["adb/adb.exe", "adb/AdbWinApi.dll", "adb/AdbWinUsbApi.dll", "avcodec-62.dll", "avformat-62.dll", "avutil-60.dll", "swscale-9.dll"])
-    elif "apple" in target:
-        required.update(["adb/adb", *[f"android-libs/lib{name}.{version}.dylib" for name, version in [("avcodec", 62), ("avformat", 62), ("avutil", 60), ("swscale", 9)]]])
-    else:
-        required.update(["adb/adb", *[f"android-libs/lib{name}.so.{version}" for name, version in [("avcodec", 62), ("avformat", 62), ("avutil", 60), ("swscale", 9)]]])
-    if not required <= files.keys():
-        raise RuntimeError(f"Android resource inventory is incomplete: {required - files.keys()}")
-    for name, expected in files.items():
-        require_safe_archive_path(name)
-        if not (name.startswith(("adb/", "android-libs/")) or name in required):
-            raise RuntimeError("Unexpected Android resource path")
-        data = read(name)
-        if hashlib.sha256(data).hexdigest() != expected:
-            raise RuntimeError(f"Android resource checksum mismatch: {name}")
-        if name.endswith((".exe", ".dll")):
-            actual = pe_machine(data)
-            machine = 0x14C if name.startswith("adb/") else 0xAA64 if target.startswith("aarch64") else 0x8664
-            if actual != machine: raise RuntimeError(f"Android resource PE architecture mismatch: {name}")
-        elif data.startswith(b"\x7fELF"):
-            if elf_machine(data) != (183 if target.startswith("aarch64") else 62): raise RuntimeError(f"Android resource ELF architecture mismatch: {name}")
-        elif name == "adb/adb" and "apple" in target:
-            if data[:4] != b"\xca\xfe\xba\xbe": raise RuntimeError("Bundled macOS ADB must be universal")
-            count = int.from_bytes(data[4:8], "big")
-            if count > 16 or len(data) < 8 + count * 20: raise RuntimeError("Invalid universal ADB header")
-            cpus = {int.from_bytes(data[8+i*20:12+i*20], "big") for i in range(count)}
-            if not {0x01000007, 0x0100000C} <= cpus: raise RuntimeError("Bundled macOS ADB is missing an architecture")
-        elif name.endswith(".dylib"):
-            if macho_cpu_type(data) != (0x0100000C if target.startswith("aarch64") else 0x01000007): raise RuntimeError(f"Android resource Mach-O architecture mismatch: {name}")
 
 
 def verify_windows_portable(path: Path, target: str, version: str) -> None:

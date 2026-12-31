@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import plistlib
-import hashlib
-import json
 import os
-import io
+import os
+import platform
 import shutil
 import subprocess
 import struct
@@ -28,8 +27,6 @@ import verify_native_package  # noqa: E402
 
 @contextmanager
 def staged_package(target: str):
-    import spice_release
-    from scripts.tests.test_verify_native_package import stage_spice_fixture, fixture_spice_locked_files
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         binary = root / "build" / "nyaterm"
@@ -62,9 +59,6 @@ def staged_package(target: str):
             mock.patch.object(package_native, "run", side_effect=run),
             mock.patch.object(package_native, "linux_deb_dependencies", return_value="libc6"),
             mock.patch.object(package_native.linux_appimage, "bundle_openssl"),
-            mock.patch.object(package_native, "spice_glibc_requirement", return_value="2.35"),
-            mock.patch.object(package_native, "copy_spice_resources", side_effect=stage_spice_fixture),
-            mock.patch.object(spice_release, "locked_files", side_effect=fixture_spice_locked_files),
         ):
             package_native.WORK_DIR.mkdir()
             package_native.DIST_DIR.mkdir()
@@ -72,12 +66,56 @@ def staged_package(target: str):
 
 
 class PackageNativeTests(unittest.TestCase):
-    def setUp(self):
-        from scripts.tests.test_verify_native_package import stage_android_fixture, stage_spice_fixture
-        patcher = mock.patch.object(package_native, "copy_android_resources", side_effect=stage_android_fixture)
-        patcher.start(); self.addCleanup(patcher.stop)
-        spice_patcher = mock.patch.object(package_native, "copy_spice_resources", side_effect=stage_spice_fixture)
-        spice_patcher.start(); self.addCleanup(spice_patcher.stop)
+    def test_mime_registration_requires_the_connection_type_and_extension(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package_native.spice_associations.write_linux_mime(root, "nyaterm")
+            data = (root / "usr/share/mime/packages/nyaterm-spice.xml").read_bytes()
+            package_native.spice_associations.verify_linux_mime(data)
+            for broken in (data.replace(b"*.vv", b"*.txt"),
+                           data.replace(b"application/x-virt-viewer", b"text/plain")):
+                with self.assertRaises(RuntimeError):
+                    package_native.spice_associations.verify_linux_mime(broken)
+
+    @unittest.skipUnless(os.name == "posix" and platform.machine() == "x86_64" and all(shutil.which(tool) for tool in
+                         ("rpmbuild", "rpm2cpio", "cc")), "native RPM and C tools required")
+    def test_real_rpm_preserves_application_bytes_and_excludes_native_components(self):
+        target = "x86_64-unknown-linux-gnu"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "probe.c"
+            source.write_text("int main(void) { return 0; }\n")
+            binary = root / "nyaterm"
+            subprocess.run(["cc", "-g", str(source), "-o", str(binary)], check=True)
+            original = binary.read_bytes()
+            helpers = []
+            for name in package_native.helper_bins(target):
+                helper = root / name
+                shutil.copy2(binary, helper)
+                helpers.append(helper)
+            dist = root / "dist"
+            dist.mkdir()
+            with mock.patch.object(package_native, "WORK_DIR", root / "work"), \
+                    mock.patch.object(package_native, "DIST_DIR", dist), \
+                    mock.patch.object(package_native, "helper_binary_paths", return_value=helpers):
+                package_native.create_linux_rpm(binary, package_native.target_info(target), "2.0.0", "2.0.0")
+            artifact = next(dist.glob("*.rpm"))
+            payload = verify_native_package.read_rpm_payload(artifact)
+            self.assertEqual(payload["opt/nyaterm/nyaterm"], original)
+            self.assertEqual(payload["opt/nyaterm/nyaterm-mcp"], original)
+            for component in ("rdp", "vnc", "spice", "android"):
+                self.assertNotIn(f"opt/nyaterm/nyaterm-{component}-helper", payload)
+            self.assertFalse(any(name.startswith(("opt/nyaterm/adb/", "opt/nyaterm/android-libs/",
+                                                  "opt/nyaterm/spice/")) for name in payload))
+
+    def test_rpm_keeps_hashed_binaries_and_other_postprocessing(self):
+        target = "x86_64-unknown-linux-gnu"
+        with staged_package(target) as (_, binary, info):
+            package_native.create_linux_rpm(binary, info, "2.0.0", "2.0.0")
+            commands = [call.args[0] for call in package_native.run.call_args_list]
+            rpm = next(command for command in commands if command[0] == "rpmbuild")
+            self.assertIn("__strip /bin/true", rpm)
+            self.assertNotIn("__os_install_post %{nil}", rpm)
 
     @unittest.skipUnless(shutil.which("dpkg-deb"), "dpkg-deb is not installed")
     def test_real_deb_icons_are_readable_root_owned_and_repaired_on_configure(self) -> None:

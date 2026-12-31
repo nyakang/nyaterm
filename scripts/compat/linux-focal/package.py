@@ -21,14 +21,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "scripts/release"))
 import focal_arch
 import linux_icons
-import prepare_android
-import prepare_spice
 import spice_associations
-import spice_release
-import spice_unix
 
 BINARIES = ("nyaterm", "nyaterm-mcp")
-ANDROID_LIBRARIES = {"libavcodec.so.62", "libavformat.so.62", "libavutil.so.60", "libswscale.so.9"}
 LIMITS = {"GLIBC": (2, 31), "GLIBCXX": (3, 4, 28), "CXXABI": (1, 3, 12)}
 # These SONAMEs are supplied by the documented focal desktop. No newer SSL/FFI,
 # private libc, or bundled replacement loader is accepted silently.
@@ -78,21 +73,19 @@ def check_elf_architecture(binary, arch):
         raise ValueError(str(binary) + ": expected little-endian ELF64 " + arch.machine)
 
 
-def audit(binary, *, android=False, shared=False, machine=None):
+def audit(binary, *, machine=None):
     arch = focal_arch.architecture(machine)
     check_elf_architecture(binary, arch)
     version_output = command("readelf", "--version-info", "--wide", str(binary))
-    versions = check_versions(version_output.partition("Version needs section")[2] if shared else version_output)
+    versions = check_versions(version_output)
     program_headers = command("readelf", "--program-headers", "--wide", str(binary))
-    if not shared and "[Requesting program interpreter: {}]".format(arch.interpreter) not in program_headers:
+    if "[Requesting program interpreter: {}]".format(arch.interpreter) not in program_headers:
         raise ValueError(str(binary) + ": expected the system " + arch.machine + " loader")
     dynamic = command("readelf", "--dynamic", "--wide", str(binary))
-    allowed_paths = {"$ORIGIN"} if shared else {"$ORIGIN/android-libs", "$ORIGIN/../android-libs"}
-    for search_path in re.findall(r"\((?:RUNPATH|RPATH)\).*\[([^]]*)\]", dynamic):
-        if not android or not set(search_path.split(":")) <= allowed_paths:
-            raise ValueError(str(binary) + ": unexpected library search path")
+    if re.search(r"\((?:RUNPATH|RPATH)\)", dynamic):
+        raise ValueError(str(binary) + ": unexpected library search path")
     needed = re.findall(r"\(NEEDED\).*Shared library: \[([^]]+)\]", dynamic)
-    unknown = set(needed) - SYSTEM_LIBRARIES - {Path(arch.interpreter).name} - (ANDROID_LIBRARIES if android else set())
+    unknown = set(needed) - SYSTEM_LIBRARIES - {Path(arch.interpreter).name}
     if unknown:
         raise ValueError("unreviewed runtime libraries: " + ", ".join(sorted(unknown)))
     # Checks transitive dependencies and unversioned GTK/GLib symbols too.
@@ -101,35 +94,6 @@ def audit(binary, *, android=False, shared=False, machine=None):
         raise ValueError(str(binary) + ": unresolved runtime dependencies:\n" + linkage)
     return {"name": binary.name, "sha256": sha256(binary),
             "versions": versions, "needed": needed, "ldd": linkage}
-
-
-def stage_android(binary_dir, stage):
-    for name in ("adb", "android-libs"):
-        shutil.copytree(binary_dir / name, stage / name)
-    expected = {"adb/adb", "adb/NOTICE.txt", "adb/SOURCE.json", "android-libs/LICENSE.txt",
-                "android-libs/SOURCE.json", *["android-libs/" + name for name in ANDROID_LIBRARIES]}
-    actual = {path.relative_to(stage).as_posix() for directory in (stage / "adb", stage / "android-libs")
-              for path in directory.rglob("*") if path.is_file()}
-    if actual != expected:
-        raise ValueError("unexpected or missing Android runtime files")
-    (stage / "adb/adb").chmod(0o755)
-    for name in expected - {"adb/adb"}:
-        (stage / name).chmod(0o644)
-    # Official x64 platform-tools carries Android build-tree lib64 search
-    # paths. This ADB uses only system libraries; remove those paths from the
-    # package copy before auditing and hashing, without relaxing the ABI gate.
-    subprocess.run(["patchelf", "--remove-rpath", str(stage / "adb/adb")], check=True)
-    # Resolve sibling FFmpeg dependencies without a global LD_LIBRARY_PATH.
-    for name in sorted(ANDROID_LIBRARIES):
-        subprocess.run(["patchelf", "--set-rpath", "$ORIGIN", str(stage / "android-libs" / name)], check=True)
-    reports = [audit(stage / "adb/adb")]
-    reports.extend(audit(stage / "android-libs" / name, android=True, shared=True)
-                   for name in sorted(ANDROID_LIBRARIES))
-    for name in ("adb/SOURCE.json", "adb/NOTICE.txt", "android-libs/SOURCE.json", "android-libs/LICENSE.txt"):
-        if not (stage / name).is_file() or not (stage / name).stat().st_size:
-            raise ValueError("missing Android provenance/license: " + name)
-    prepare_android.write_resource_manifest(stage, "x86_64-unknown-linux-gnu")
-    return reports
 
 
 def audit_opengl(runtime, machine=None):
@@ -163,45 +127,6 @@ def audit_opengl(runtime, machine=None):
             raise ValueError("unresolved OpenGL dependency: " + linkage)
         reports.append({"name": str(library.relative_to(runtime)), "sha256": sha256(library),
                         "glibc_requirements": versions})
-    return reports
-
-
-def stage_spice(binary_dir, stage):
-    """Audit the private decoder closure without widening application ABI rules."""
-    target = "x86_64-unknown-linux-gnu"
-    source = binary_dir / "spice"
-    manifest = prepare_spice.verify_runtime(source, target)
-    runtime = stage / "spice"
-    shutil.copytree(source, runtime)
-    names = {"spice/" + name for name in [*manifest["files"], "SOURCE.json"]}
-    spice_release.verify_resources(lambda name: (stage / name).read_bytes(), target, names=names)
-    libraries = {name for name in manifest["files"]
-                 if not name.startswith("licenses/") and (name.endswith(".so") or ".so." in name)}
-    root_libraries = {name for name in libraries if "/" not in name}
-    if root_libraries & spice_unix.SYSTEM_ELF:
-        raise ValueError("SPICE must not bundle system libc/loader")
-    reports = []
-    for name in sorted(libraries):
-        library = runtime / name
-        spice_unix.check_architecture(library, target)
-        version_info = command("readelf", "--version-info", "--wide", str(library))
-        needs = version_info.partition("Version needs section")[2]
-        # Some leaf modules have no versioned symbols; their dependency closure
-        # is still checked. Exported GLIBCXX versions are not requirements.
-        versions = check_versions(needs) if re.search(r"Name: (?:GLIBC|GLIBCXX|CXXABI)_", needs) else []
-        dynamic = command("readelf", "--dynamic", "--wide", str(library))
-        paths = re.findall(r"\((?:RUNPATH|RPATH)\).*\[([^]]*)\]", dynamic)
-        expected = "$ORIGIN/.." if "/" in name else "$ORIGIN"
-        if paths != [expected]:
-            raise ValueError("non-relocatable SPICE library: " + name)
-        needed = re.findall(r"\(NEEDED\).*Shared library: \[([^]]+)\]", dynamic)
-        if set(needed) - root_libraries - spice_unix.SYSTEM_ELF:
-            raise ValueError("incomplete SPICE dependency closure: " + name)
-        linkage = command("ldd", "-r", str(library.resolve()), extra_env={"LD_LIBRARY_PATH": ""})
-        if "not found" in linkage or "undefined symbol" in linkage:
-            raise ValueError("unresolved SPICE dependency: " + name)
-        reports.append({"name": name, "versions": versions, "needed": needed,
-                        "sha256": sha256(library)})
     return reports
 
 
@@ -286,16 +211,6 @@ def deb_dependencies(binaries):
             "Source: nyaterm-compat\nPackage: nyaterm-compat\nArchitecture: any\n"
             "Description: NyaTerm compatibility build\n", encoding="utf-8")
         args = ["dpkg-shlibdeps", "-O"]
-        private_libraries = binaries[0].parent / "android-libs"
-        if private_libraries.is_dir():
-            # Give private FFmpeg SONAMEs local ownership, then exclude only our
-            # own package. System dependencies of those DSOs are still scanned.
-            shlibs = scratch / "android.shlibs"
-            shlibs.write_text("".join(name.split(".so.")[0] + " " + name.split(".so.")[1]
-                                      + " nyaterm-compat\n" for name in sorted(ANDROID_LIBRARIES)))
-            args.extend(["-L" + str(shlibs), "-xnyaterm-compat", "-l" + str(private_libraries.resolve())])
-            binaries = [*binaries, binaries[0].parent / "adb/adb",
-                        *[private_libraries / name for name in sorted(ANDROID_LIBRARIES)]]
         for binary in binaries:
             args.extend(["-e", str(binary.resolve())])
         environment = dict(os.environ, LC_ALL="C")
@@ -323,9 +238,7 @@ def create_package(binary_dir, output, version, opengl, deb=False):
         for name in BINARIES:
             shutil.copy2(binary_dir / name, stage / name)
             (stage / name).chmod(0o755)
-        android_reports = []
-        spice_reports = []
-        reports = [audit(stage / name, android=name == "nyaterm-android-helper") for name in BINARIES]
+        reports = [audit(stage / name) for name in BINARIES]
         # Portable mode keeps all data beside the application, without touching
         # installed NyaTerm data or depending on a fixed installation prefix.
         (stage / "nyaterm-portable").touch()
@@ -346,7 +259,7 @@ def create_package(binary_dir, output, version, opengl, deb=False):
             {"baseline": "Ubuntu 20.04 {} / glibc 2.31".format(arch.machine), "version": version,
              "target": arch.target,
              "binaries": reports, "opengl_libraries": graphics,
-             "android_runtime": android_reports, "spice_runtime": spice_reports}, indent=2) + "\n", encoding="utf-8")
+             "android_runtime": [], "spice_runtime": []}, indent=2) + "\n", encoding="utf-8")
         linux_icons.normalize_permissions(stage)
         if deb:
             create_deb(stage, output, version)

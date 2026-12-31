@@ -105,30 +105,12 @@ path; those detached servers are left running because NyaTerm cannot establish
 process ownership. NyaTerm does not delete ADB keys. Device authorization and
 operating-system USB drivers/permissions remain necessary.
 
-Pinned sources and SHA-256 values are in
-[`android-package.json`](../../scripts/release/android-package.json):
-Platform-Tools 37.0.1, Linux ARM64 android-tools 37.0.0p1, scrcpy Server 5.0.1 and
-FFmpeg 8.0.1 commit `894da5ca7d742e4429ffb2af534fcda0103ef593`.
-Official Windows ADB is x86 and uses Windows ARM64 compatibility support;
-official macOS ADB is universal.
-
-Run `python3 scripts/release/prepare_android.py` from the repository root and
-export its reported `FFMPEG_DIR` before Cargo commands. Build
-`nyaterm-android-helper` beside `nyaterm`. `NYATERM_ANDROID_HELPER` overrides the
-helper path. The independent repository native/scripts/release/components.py prepares and packages these dependencies.
-FFmpeg builds require a C compiler, make, pkg-config and libclang; Windows uses
-MSVC and MSYS2 sh/make. Linux ARM64 additionally uses cmake, Ninja and the libraries
-listed in the release workflow.
-On Windows the preparation script supplies all four MSVC import libraries in
-`FFMPEG_DIR/lib`, reuses FFmpeg's installed libraries or generates missing ones
-with the selected MSVC librarian, and repairs incomplete cached installations.
-
-FFmpeg disables GPL, nonfree, autodetection, network and programs, and enables
-H.264 decoding/parsing and BGRA scaling. The pinned ffmpeg-next 8.1.0 needs its
-format feature because of unconditional imports; avformat contains no demuxers
-or protocols. Packages include dependency notices, licenses, source URLs,
-checksums and configure parameters. Dynamic libraries can be replaced/relinked.
-scrcpy notices and license are maintained alongside the helper assets in nyaterm-plugins/native/crates/nyaterm-android-helper/assets.
+Install the Android component from the Plugins panel. For local development,
+follow the native component build instructions in
+[nyaterm-plugins](https://github.com/nyakang/nyaterm-plugins). That repository
+maintains the pinned ADB, FFmpeg and scrcpy sources, checksums and licenses.
+Set `NYATERM_ANDROID_HELPER` to the local helper executable and keep its
+runtime resources alongside it.
 
 ## Input and compatibility
 

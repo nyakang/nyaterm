@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release"))
 import package_native
 import verify_native_package
 import windows_msi
-from scripts.tests.test_verify_native_package import fake_pe, stage_android_fixture, stage_spice_fixture, patch_spice_lock
+from scripts.tests.test_verify_native_package import fake_pe
 
 
 def stage_payload(root: Path, target: str) -> None:
@@ -36,15 +36,6 @@ def stage_payload(root: Path, target: str) -> None:
 
 
 class WindowsMsiTests(unittest.TestCase):
-    def test_staged_payload_contains_valid_android_resources_for_both_architectures(self):
-        with tempfile.TemporaryDirectory() as directory:
-            for target in ("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"):
-                root = Path(directory) / target
-                stage_payload(root, target)
-                stage_android_fixture(root, target)
-                verify_native_package.verify_android_resources(
-                    lambda name: (root / name).read_bytes(), target)
-
     def test_only_stable_releases_include_msi(self) -> None:
         for version, expected in (("2.0.0", True), ("2.0.0+build-with-hyphen", True),
                                   ("2.0.0-preview.1", False), ("2.0.0-rc.1", False),
@@ -148,9 +139,6 @@ class WindowsMsiCleanupTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32" and shutil.which("wix"), "requires Windows and WiX 6.0.2")
 class CompiledWindowsMsiTests(unittest.TestCase):
-    def setUp(self) -> None:
-        patch_spice_lock(self)
-
     @classmethod
     def setUpClass(cls) -> None:
         cls.temporary = tempfile.TemporaryDirectory(prefix="nyaterm-msi-test-")

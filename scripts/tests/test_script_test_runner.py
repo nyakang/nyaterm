@@ -25,15 +25,6 @@ class NativeTestRunnerTests(unittest.TestCase):
         suite = unittest.TestSuite([skipped])
         with patch.object(sys, "argv", ["test_scripts"]), patch.object(test_scripts.unittest.defaultTestLoader, "discover", return_value=suite), patch.object(test_scripts, "completion_tests", return_value=unittest.TestSuite()), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(test_scripts.main(), 1)
-    def test_android_ffmpeg_suite_requires_real_windows_build_tools(self):
-        with patch.object(sys, "argv", ["test_scripts", "--suite", "android-ffmpeg"]), \
-                patch.object(sys, "platform", "win32"), \
-                patch.object(test_scripts.shutil, "which", return_value=None), \
-                contextlib.redirect_stderr(io.StringIO()) as output, self.assertRaises(SystemExit) as error:
-            test_scripts.main()
-        self.assertNotEqual(error.exception.code, 0)
-        self.assertIn("cl.exe", output.getvalue())
-        self.assertIn("lib.exe", output.getvalue())
 
     def test_missing_native_tool_fails_and_reports_zero_coverage(self):
         with tempfile.TemporaryDirectory() as folder:
