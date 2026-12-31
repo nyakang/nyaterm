@@ -633,11 +633,7 @@ impl NyaTermApp {
                 return;
             }
         }
-        self.handle_window_close_request_with_count(
-            self.session.ordered_sessions().len(),
-            window,
-            cx,
-        );
+        self.handle_window_close_request_with_count(self.session.catalog_len(), window, cx);
     }
 
     pub(crate) fn handle_window_close_request_with_count(
@@ -714,7 +710,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.session.ordered_sessions().is_empty() {
+        if self.session.catalog_len() == 0 {
             // Attempt-only state (#1622 R3): failed/pending connection tabs
             // hold no session data, so Close All clears them right away
             // without a confirmation dialog instead of doing nothing.
