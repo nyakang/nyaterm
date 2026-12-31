@@ -32,7 +32,7 @@ fn login_select(
             let Some(value) = value else {
                 return;
             };
-            if app.selects.field(&id.to_owned().into()).as_ref() != Some(field) {
+            if !app.selects.owns(id, field) {
                 return;
             }
             match target {

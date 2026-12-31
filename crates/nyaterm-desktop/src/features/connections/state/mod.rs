@@ -1,3 +1,4 @@
+use nyaterm_core::models::connection::agent_endpoints::Edit as EndpointEdit;
 use nyaterm_core::models::sessions::post_login_editor::{Edit as LoginEdit, Field as LoginField};
 use nyaterm_i18n::t;
 use std::borrow::Cow;
@@ -52,16 +53,13 @@ mod rename;
 use self::password::EditorPasswordState;
 
 use self::editor_logic::{
-    ConnectionEditorPlaceholder, add_connection_editor_agent_endpoint,
-    apply_connection_editor_custom_drive_path, apply_connection_editor_shell_path,
-    apply_connection_editor_working_dir, clear_connection_editor_runtime_state,
-    commit_connection_editor_new_group, connection_editor_inline_panel_draft, editor_field_seeds,
-    forwarding_endpoint_field_seeds, insert_connection_editor_description_newline,
-    move_connection_editor_agent_endpoint, move_connection_editor_ssh_algorithm,
-    remove_connection_editor_agent_endpoint, select_connection_editor_agent_endpoint,
-    select_saved_connection_after_editor_save, set_connection_editor_agent_endpoint_type,
-    set_connection_editor_error, set_connection_editor_field_text,
-    set_connection_editor_forwarding_endpoint_field, set_connection_editor_icon,
+    ConnectionEditorPlaceholder, apply_connection_editor_custom_drive_path,
+    apply_connection_editor_shell_path, apply_connection_editor_working_dir,
+    clear_connection_editor_runtime_state, commit_connection_editor_new_group,
+    connection_editor_inline_panel_draft, editor_field_seeds,
+    insert_connection_editor_description_newline, move_connection_editor_ssh_algorithm,
+    select_saved_connection_after_editor_save, set_connection_editor_error,
+    set_connection_editor_field_text, set_connection_editor_icon,
     set_connection_editor_icon_auto_detect, set_connection_editor_kind,
     set_connection_editor_password_source, set_connection_editor_select_value,
     set_connection_editor_serial_prompt_baud_rate, set_connection_editor_ssh_algorithm_enabled,
@@ -913,60 +911,72 @@ impl ConnectionFeatureState {
         }
     }
 
-    /// Keep one independent input entity for every endpoint value.
-    ///
-    /// The endpoint list is editable at runtime, so these entities are created
-    /// lazily and refreshed from the draft whenever the editor renders.
+    /// A row owns its input until a type change or reorder invalidates its address.
     pub fn ensure_editor_forwarding_endpoint_fields(&mut self, cx: &mut Context<NyaTermApp>) {
-        let seeds = self
-            .editor
-            .draft
-            .as_ref()
-            .map(forwarding_endpoint_field_seeds)
-            .unwrap_or_default();
-        for (index, field, value, placeholder) in seeds {
+        let Some(draft) = self.editor.draft.as_ref() else {
+            return;
+        };
+        for (index, endpoint) in draft
+            .agent_forwarding_config
+            .sources
+            .external_agent_endpoints
+            .iter()
+            .enumerate()
+        {
+            use nyaterm_core::SshAgentEndpoint;
+            let (field, value, placeholder) = match endpoint {
+                SshAgentEndpoint::Environment { variable } => (
+                    ConnectionEditorField::AgentForwardingEnvironmentVariable,
+                    variable,
+                    "SSH_AUTH_SOCK",
+                ),
+                SshAgentEndpoint::UnixSocket { path } => (
+                    ConnectionEditorField::AgentForwardingSocketPath,
+                    path,
+                    "/path/to/agent.sock",
+                ),
+                _ => continue,
+            };
             let key = (index, field);
             if let Some(entity) = self.editor.forwarding_endpoint_fields.get(&key) {
-                // The field owns its text while focused, including an IME
-                // preedit the draft has not seen yet. Value changes that come
-                // from the editor rebuild these entities instead.
-                let needs_sync = {
-                    let current = entity.read(cx);
-                    !current.has_focus() && current.value(cx) != value
-                };
-                if needs_sync {
-                    entity.update(cx, |entity, cx| entity.set_content(&value, cx));
+                let current = entity.read(cx);
+                if !current.has_focus() && current.value(cx) != *value {
+                    entity.update(cx, |input, cx| input.set_content(value, cx));
                 }
                 continue;
             }
-            let seed = value.clone();
-            let entity = cx.new(|cx| NyaInputState::new(cx, seed).placeholder(placeholder));
+            let entity =
+                cx.new(|cx| NyaInputState::new(cx, value.clone()).placeholder(placeholder));
             let subscription =
-                cx.subscribe(
-                    &entity,
-                    move |app: &mut NyaTermApp, _, event, cx| match event {
-                        NyaInputEvent::Changed(text) | NyaInputEvent::Submitted(text) => {
-                            app.set_connection_editor_agent_endpoint_field(
-                                index,
-                                field,
-                                text.clone(),
-                                cx,
-                            );
+                cx.subscribe(&entity, move |app: &mut NyaTermApp, input, event, cx| {
+                    let (NyaInputEvent::Changed(text) | NyaInputEvent::Submitted(text)) = event
+                    else {
+                        return;
+                    };
+                    if app
+                        .connection_state
+                        .editor_forwarding_endpoint_fields()
+                        .get(&key)
+                        != Some(&input)
+                    {
+                        return;
+                    }
+                    let edit = match field {
+                        ConnectionEditorField::AgentForwardingEnvironmentVariable => {
+                            EndpointEdit::Environment(index, text.clone())
                         }
-                        NyaInputEvent::Blurred(_) => {}
-                    },
-                );
+                        ConnectionEditorField::AgentForwardingSocketPath => {
+                            EndpointEdit::Socket(index, text.clone())
+                        }
+                        _ => return,
+                    };
+                    app.edit_forwarding_endpoint(edit, cx);
+                });
             self.editor.forwarding_endpoint_fields.insert(key, entity);
             self.editor
                 .forwarding_endpoint_field_subscriptions
                 .push(subscription);
         }
-    }
-
-    pub fn rebuild_editor_forwarding_endpoint_fields(&mut self, cx: &mut Context<NyaTermApp>) {
-        self.editor.forwarding_endpoint_fields.clear();
-        self.editor.forwarding_endpoint_field_subscriptions.clear();
-        self.ensure_editor_forwarding_endpoint_fields(cx);
     }
 
     /// Push a value the runtime changed back down into its field.
@@ -1125,16 +1135,32 @@ impl ConnectionFeatureState {
         self.editor.draft.as_ref()
     }
 
-    pub fn set_editor_agent_endpoint_field(
+    pub(in crate::features) fn edit_forwarding_endpoint(
         &mut self,
-        index: usize,
-        field: ConnectionEditorField,
-        text: String,
+        edit: EndpointEdit,
+        cx: &mut Context<NyaTermApp>,
     ) -> bool {
         if self.editor_save_in_flight() {
             return false;
         }
-        set_connection_editor_forwarding_endpoint_field(&mut self.editor.draft, index, field, text)
+        let Some(draft) = self.editor.draft.as_mut() else {
+            return false;
+        };
+        let rebuild = matches!(
+            edit,
+            EndpointEdit::Remove(_) | EndpointEdit::Move(..) | EndpointEdit::Replace(..)
+        );
+        if !edit.apply(&mut draft.agent_forwarding_config.sources) {
+            return false;
+        }
+        draft.error = None;
+        draft.field_errors.clear();
+        if rebuild {
+            self.editor.forwarding_endpoint_field_subscriptions.clear();
+            self.editor.forwarding_endpoint_fields.clear();
+            self.ensure_editor_forwarding_endpoint_fields(cx);
+        }
+        true
     }
 
     pub fn begin_editor(&mut self, mut draft: ConnectionEditorState) {
@@ -1704,38 +1730,6 @@ impl ConnectionFeatureState {
             return false;
         }
         self.editor.move_ssh_algorithm(tab, id, direction)
-    }
-
-    pub fn add_editor_agent_endpoint(&mut self) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        self.editor.add_editor_agent_endpoint()
-    }
-
-    pub fn remove_editor_agent_endpoint(&mut self, index: usize) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        self.editor.remove_editor_agent_endpoint(index)
-    }
-
-    pub fn select_editor_agent_endpoint(&mut self, index: usize) -> bool {
-        self.editor.select_editor_agent_endpoint(index)
-    }
-
-    pub fn set_editor_agent_endpoint_type(&mut self, index: usize, value: &str) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        self.editor.set_editor_agent_endpoint_type(index, value)
-    }
-
-    pub fn move_editor_agent_endpoint(&mut self, index: usize, direction: i8) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        self.editor.move_editor_agent_endpoint(index, direction)
     }
 
     pub fn toggle_editor_agent_allowlist_fingerprint(&mut self, fingerprint: &str) -> bool {
@@ -2582,26 +2576,6 @@ impl ConnectionEditorFeatureState {
         direction: i8,
     ) -> bool {
         move_connection_editor_ssh_algorithm(&mut self.draft, tab, id, direction)
-    }
-
-    pub fn add_editor_agent_endpoint(&mut self) -> bool {
-        add_connection_editor_agent_endpoint(&mut self.draft)
-    }
-
-    pub fn remove_editor_agent_endpoint(&mut self, index: usize) -> bool {
-        remove_connection_editor_agent_endpoint(&mut self.draft, index)
-    }
-
-    pub fn select_editor_agent_endpoint(&mut self, index: usize) -> bool {
-        select_connection_editor_agent_endpoint(&mut self.draft, index)
-    }
-
-    pub fn set_editor_agent_endpoint_type(&mut self, index: usize, value: &str) -> bool {
-        set_connection_editor_agent_endpoint_type(&mut self.draft, index, value)
-    }
-
-    pub fn move_editor_agent_endpoint(&mut self, index: usize, direction: i8) -> bool {
-        move_connection_editor_agent_endpoint(&mut self.draft, index, direction)
     }
 
     pub fn toggle_editor_agent_allowlist_fingerprint(&mut self, fingerprint: &str) -> bool {

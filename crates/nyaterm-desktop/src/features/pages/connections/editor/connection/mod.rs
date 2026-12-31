@@ -1,3 +1,4 @@
+use nyaterm_core::models::connection::agent_endpoints::Edit as EndpointEdit;
 use nyaterm_ui::icons::{CONNECTION_ICON_OPTIONS, resolve_connection_icon};
 mod credentials;
 mod groups;
@@ -202,8 +203,12 @@ impl NyaTermApp {
         if show_steps {
             self.connection_state.ensure_editor_post_login_fields(cx);
         }
-        self.connection_state
-            .ensure_editor_forwarding_endpoint_fields(cx);
+        let show_endpoints = editor.section == ConnectionEditorSection::Forwarding
+            && editor.forwarding_tab == crate::models::ConnectionEditorForwardingTab::Agent;
+        if show_endpoints {
+            self.connection_state
+                .ensure_editor_forwarding_endpoint_fields(cx);
+        }
         self.connection_state
             .sync_editor_password_input_for_render(cx);
         let password_disabled =
@@ -705,7 +710,8 @@ impl NyaTermApp {
             });
             selects.insert(select_key, select);
         }
-        let forwarding_endpoint_selects = editor
+        let forwarding_endpoint_selects = if show_endpoints {
+            editor
             .agent_forwarding_config
             .sources
             .external_agent_endpoints
@@ -715,16 +721,19 @@ impl NyaTermApp {
                 let choices = options::ssh_agent_endpoint_choices(endpoint);
                 let options = Self::connection_editor_select_options(&choices);
                 let selected_value = Some(options::ssh_agent_endpoint_value(endpoint).to_string());
-                let select = self.select_entity(
-                    format!("connection-editor-ssh-agent-forwarding-endpoint-{index}"),
-                    options,
-                    selected_value,
-                    false,
-                    cx,
-                );
-                (index, select)
-            })
-            .collect();
+                let select=self.selects.get_or_create(
+                    format!("connection-editor-ssh-agent-forwarding-endpoint-{index}").into(),
+                    crate::features::selects::SelectOptions::Owned(options),
+                    selected_value,false,move |app:&mut NyaTermApp,id,field,value,cx|{
+                        if app.selects.owns(id,field) && let Some(endpoint)=value.and_then(nyaterm_connections_gpui::editor_options::protocol::ssh_agent_endpoint){
+                            app.edit_forwarding_endpoint(EndpointEdit::Replace(index,endpoint),cx);
+                        }
+                    },cx);
+                (index,select)
+            }).collect()
+        } else {
+            HashMap::new()
+        };
         let post_login = if show_steps {
             login_controls(self, &editor, cx)
         } else {
@@ -733,10 +742,13 @@ impl NyaTermApp {
                 selects: HashMap::new(),
             }
         };
-        let forwarding_endpoint_fields = self
-            .connection_state
-            .editor_forwarding_endpoint_fields()
-            .clone();
+        let forwarding_endpoint_fields = if show_endpoints {
+            self.connection_state
+                .editor_forwarding_endpoint_fields()
+                .clone()
+        } else {
+            HashMap::new()
+        };
         let mut fields = ConnectionEditorFields::new(
             self.effective_ui_metrics(),
             self.connection_state.editor_fields().clone(),

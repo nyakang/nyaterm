@@ -547,6 +547,22 @@ pub fn ssh_agent_forwarding_policy_choices(
     ]
 }
 
+/// Initial value for a newly selected endpoint type.
+pub fn ssh_agent_endpoint(value: &str) -> Option<SshAgentEndpoint> {
+    Some(match value {
+        "auto" => SshAgentEndpoint::Auto,
+        "environment" => SshAgentEndpoint::Environment {
+            variable: "SSH_AUTH_SOCK".to_string(),
+        },
+        "pageant" => SshAgentEndpoint::Pageant,
+        "windows_openssh" => SshAgentEndpoint::WindowsOpenSsh,
+        "unix_socket" => SshAgentEndpoint::UnixSocket {
+            path: String::new(),
+        },
+        _ => return None,
+    })
+}
+
 pub fn ssh_agent_endpoint_value(endpoint: &SshAgentEndpoint) -> &'static str {
     match endpoint {
         SshAgentEndpoint::Auto => "auto",
@@ -705,5 +721,27 @@ mod tests {
         let unnamed = password_auth_choices_with_none_label("password", false, None);
         assert_eq!(unnamed[0].value.as_deref(), Some("password"));
         assert_eq!(unnamed[1].value.as_deref(), Some("none"));
+    }
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::{ssh_agent_endpoint, ssh_agent_endpoint_value};
+
+    #[test]
+    fn supported_endpoint_choices_round_trip() {
+        for id in [
+            "auto",
+            "environment",
+            "unix_socket",
+            "pageant",
+            "windows_openssh",
+        ] {
+            assert_eq!(
+                ssh_agent_endpoint_value(&ssh_agent_endpoint(id).unwrap()),
+                id
+            );
+        }
+        assert!(ssh_agent_endpoint("unknown").is_none());
     }
 }

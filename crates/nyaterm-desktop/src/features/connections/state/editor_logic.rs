@@ -130,17 +130,10 @@ pub(super) fn set_connection_editor_select_value(
             editor.auth_mode = value.unwrap_or_else(|| "password".to_string());
         }
         ConnectionEditorSelect::SshAgentEndpoint => {
-            editor.agent_endpoint = match value.as_deref() {
-                Some("environment") => nyaterm_core::SshAgentEndpoint::Environment {
-                    variable: "SSH_AUTH_SOCK".to_string(),
-                },
-                Some("pageant") => nyaterm_core::SshAgentEndpoint::Pageant,
-                Some("windows_openssh") => nyaterm_core::SshAgentEndpoint::WindowsOpenSsh,
-                Some("unix_socket") => nyaterm_core::SshAgentEndpoint::UnixSocket {
-                    path: String::new(),
-                },
-                _ => nyaterm_core::SshAgentEndpoint::Auto,
-            };
+            editor.agent_endpoint = value
+                .as_deref()
+                .and_then(nyaterm_connections_gpui::editor_options::protocol::ssh_agent_endpoint)
+                .unwrap_or_default();
         }
         ConnectionEditorSelect::SshAgentForwardingPolicy => {
             editor.agent_forwarding_config.policy = match value.as_deref() {
@@ -509,139 +502,6 @@ pub(super) fn move_connection_editor_ssh_algorithm(
     true
 }
 
-pub(super) fn add_connection_editor_agent_endpoint(
-    draft: &mut Option<ConnectionEditorState>,
-) -> bool {
-    let Some(editor) = draft.as_mut() else {
-        return false;
-    };
-    if editor
-        .agent_forwarding_config
-        .sources
-        .external_agent_endpoints
-        .len()
-        >= nyaterm_core::MAX_SSH_AGENT_FORWARDING_ENDPOINTS
-    {
-        return false;
-    }
-    editor
-        .agent_forwarding_config
-        .sources
-        .external_agent_endpoints
-        .push(nyaterm_core::SshAgentEndpoint::Auto);
-    editor.agent_forwarding_config.sources.external_agent = true;
-    editor.error = None;
-    editor.field_errors.clear();
-    true
-}
-
-pub(super) fn select_connection_editor_agent_endpoint(
-    draft: &mut Option<ConnectionEditorState>,
-    index: usize,
-) -> bool {
-    let Some(editor) = draft.as_mut() else {
-        return false;
-    };
-    if index
-        >= editor
-            .agent_forwarding_config
-            .sources
-            .external_agent_endpoints
-            .len()
-    {
-        return false;
-    }
-    editor.agent_forwarding_endpoint_index = index;
-    editor.error = None;
-    editor.field_errors.clear();
-    true
-}
-
-pub(super) fn set_connection_editor_agent_endpoint_type(
-    draft: &mut Option<ConnectionEditorState>,
-    index: usize,
-    value: &str,
-) -> bool {
-    let Some(editor) = draft.as_mut() else {
-        return false;
-    };
-    let Some(endpoint) = editor
-        .agent_forwarding_config
-        .sources
-        .external_agent_endpoints
-        .get_mut(index)
-    else {
-        return false;
-    };
-    *endpoint = match value {
-        "environment" => nyaterm_core::SshAgentEndpoint::Environment {
-            variable: "SSH_AUTH_SOCK".to_string(),
-        },
-        "unix_socket" => nyaterm_core::SshAgentEndpoint::UnixSocket {
-            path: String::new(),
-        },
-        "pageant" => nyaterm_core::SshAgentEndpoint::Pageant,
-        "windows_openssh" => nyaterm_core::SshAgentEndpoint::WindowsOpenSsh,
-        _ => nyaterm_core::SshAgentEndpoint::Auto,
-    };
-    editor.agent_forwarding_endpoint_index = index;
-    editor.error = None;
-    editor.field_errors.clear();
-    true
-}
-
-pub(super) fn remove_connection_editor_agent_endpoint(
-    draft: &mut Option<ConnectionEditorState>,
-    index: usize,
-) -> bool {
-    let Some(editor) = draft.as_mut() else {
-        return false;
-    };
-    let endpoints = &mut editor
-        .agent_forwarding_config
-        .sources
-        .external_agent_endpoints;
-    if index >= endpoints.len() {
-        return false;
-    }
-    endpoints.remove(index);
-    editor.agent_forwarding_endpoint_index = editor
-        .agent_forwarding_endpoint_index
-        .min(endpoints.len().saturating_sub(1));
-    editor.error = None;
-    editor.field_errors.clear();
-    true
-}
-
-pub(super) fn move_connection_editor_agent_endpoint(
-    draft: &mut Option<ConnectionEditorState>,
-    index: usize,
-    direction: i8,
-) -> bool {
-    let Some(editor) = draft.as_mut() else {
-        return false;
-    };
-    let endpoints = &mut editor
-        .agent_forwarding_config
-        .sources
-        .external_agent_endpoints;
-    let target = if direction < 0 {
-        index.checked_sub(1)
-    } else if direction > 0 && index + 1 < endpoints.len() {
-        Some(index + 1)
-    } else {
-        None
-    };
-    let Some(target) = target else {
-        return false;
-    };
-    endpoints.swap(index, target);
-    editor.agent_forwarding_endpoint_index = target;
-    editor.error = None;
-    editor.field_errors.clear();
-    true
-}
-
 pub(super) fn toggle_connection_editor_agent_allowlist_fingerprint(
     draft: &mut Option<ConnectionEditorState>,
     fingerprint: &str,
@@ -863,7 +723,6 @@ pub(super) fn toggle_connection_editor_flag(
                     .sources
                     .external_agent_endpoints
                     .push(default_ssh_agent_forwarding_endpoint());
-                editor.agent_forwarding_endpoint_index = 0;
             }
         }
         ConnectionEditorToggle::AgentStoredKeys => {
@@ -1362,18 +1221,6 @@ pub(super) fn editor_field_seeds(
             Literal("/path/to/agent.sock"),
         ),
         (
-            ConnectionEditorField::AgentForwardingEnvironmentVariable,
-            forwarding_environment_variable(draft),
-            false,
-            Literal("SSH_AUTH_SOCK"),
-        ),
-        (
-            ConnectionEditorField::AgentForwardingSocketPath,
-            forwarding_socket_path(draft),
-            false,
-            Literal("/path/to/agent.sock"),
-        ),
-        (
             ConnectionEditorField::Domain,
             draft.domain.clone(),
             false,
@@ -1563,88 +1410,6 @@ pub(super) fn editor_field_seeds(
     ]
 }
 
-pub(super) fn forwarding_endpoint_field_seeds(
-    draft: &ConnectionEditorState,
-) -> Vec<(usize, ConnectionEditorField, String, &'static str)> {
-    draft
-        .agent_forwarding_config
-        .sources
-        .external_agent_endpoints
-        .iter()
-        .enumerate()
-        .filter_map(|(index, endpoint)| match endpoint {
-            nyaterm_core::SshAgentEndpoint::Environment { variable } => Some((
-                index,
-                ConnectionEditorField::AgentForwardingEnvironmentVariable,
-                variable.clone(),
-                "SSH_AUTH_SOCK",
-            )),
-            nyaterm_core::SshAgentEndpoint::UnixSocket { path } => Some((
-                index,
-                ConnectionEditorField::AgentForwardingSocketPath,
-                path.clone(),
-                "/path/to/agent.sock",
-            )),
-            _ => None,
-        })
-        .collect()
-}
-
-pub(super) fn set_connection_editor_forwarding_endpoint_field(
-    draft: &mut Option<ConnectionEditorState>,
-    index: usize,
-    field: ConnectionEditorField,
-    text: String,
-) -> bool {
-    let Some(editor) = draft.as_mut() else {
-        return false;
-    };
-    let Some(endpoint) = editor
-        .agent_forwarding_config
-        .sources
-        .external_agent_endpoints
-        .get_mut(index)
-    else {
-        return false;
-    };
-    *endpoint = match field {
-        ConnectionEditorField::AgentForwardingEnvironmentVariable => {
-            nyaterm_core::SshAgentEndpoint::Environment { variable: text }
-        }
-        ConnectionEditorField::AgentForwardingSocketPath => {
-            nyaterm_core::SshAgentEndpoint::UnixSocket { path: text }
-        }
-        _ => return false,
-    };
-    editor.error = None;
-    editor.field_errors.clear();
-    true
-}
-
-fn selected_forwarding_endpoint(
-    draft: &ConnectionEditorState,
-) -> Option<&nyaterm_core::SshAgentEndpoint> {
-    draft
-        .agent_forwarding_config
-        .sources
-        .external_agent_endpoints
-        .get(draft.agent_forwarding_endpoint_index)
-}
-
-fn forwarding_environment_variable(draft: &ConnectionEditorState) -> String {
-    match selected_forwarding_endpoint(draft) {
-        Some(nyaterm_core::SshAgentEndpoint::Environment { variable }) => variable.clone(),
-        _ => "SSH_AUTH_SOCK".to_string(),
-    }
-}
-
-fn forwarding_socket_path(draft: &ConnectionEditorState) -> String {
-    match selected_forwarding_endpoint(draft) {
-        Some(nyaterm_core::SshAgentEndpoint::UnixSocket { path }) => path.clone(),
-        _ => String::new(),
-    }
-}
-
 /// Write an edited field back into the draft, clearing any stale validation.
 ///
 /// Previously the error was cleared when a field took focus; a field now takes
@@ -1695,26 +1460,9 @@ pub(super) fn set_connection_editor_field_text(
         ConnectionEditorField::AgentUnixSocket => {
             draft.agent_endpoint = nyaterm_core::SshAgentEndpoint::UnixSocket { path: text };
         }
-        ConnectionEditorField::AgentForwardingEnvironmentVariable => {
-            if let Some(endpoint) = draft
-                .agent_forwarding_config
-                .sources
-                .external_agent_endpoints
-                .get_mut(draft.agent_forwarding_endpoint_index)
-            {
-                *endpoint = nyaterm_core::SshAgentEndpoint::Environment { variable: text };
-            }
-        }
-        ConnectionEditorField::AgentForwardingSocketPath => {
-            if let Some(endpoint) = draft
-                .agent_forwarding_config
-                .sources
-                .external_agent_endpoints
-                .get_mut(draft.agent_forwarding_endpoint_index)
-            {
-                *endpoint = nyaterm_core::SshAgentEndpoint::UnixSocket { path: text };
-            }
-        }
+        // Dynamic endpoint fields are addressed exclusively by row.
+        ConnectionEditorField::AgentForwardingEnvironmentVariable
+        | ConnectionEditorField::AgentForwardingSocketPath => (),
         ConnectionEditorField::Domain => draft.domain = text,
         ConnectionEditorField::Password => {
             if draft.password_account_id().is_some() || draft.password.expose_secret() == text {
