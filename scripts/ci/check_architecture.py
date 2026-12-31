@@ -364,6 +364,12 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
 
 
 def recording_index_errors(path: str, source: str) -> list[str]:
+    if path in {"panels/recording_panel.rs", "panels/recording_panel/row.rs"} and re.search(
+        r"\b(?:recording_file_session_info|RowRenderer)\b|rows\[index\]\.clone\(", source
+    ):
+        return ["recording: borrow session rows and render history from indexed files"]
+    if path == "panels/recording_panel/row.rs" and re.search(r"\bNyaTermApp\b", source):
+        return ["recording: row rendering may only consume panel snapshots and actions"]
     if path == "panels/recording_panel.rs" and re.search(
         r"\b(?:safe_recording_name|text_input_box|forget_text_inputs|open_form_dialog)\s*\(", source
     ):

@@ -114,6 +114,14 @@ class LocalPanelTests(unittest.TestCase):
         self.assertFalse(scan(records + ".any(|c| c.id == id && c.recording.is_some())"))
         self.assertFalse(scan("state.connection_by_id(id)"))
 
+    def test_recording_rows_render_from_local_snapshots(self):
+        check = check_architecture.recording_index_errors
+        path = "panels/recording_panel/row.rs"
+        self.assertTrue(check(path, "owner: WeakEntity<NyaTermApp>"))
+        self.assertTrue(check(path, "recording_file_session_info(file)"))
+        self.assertTrue(check("panels/recording_panel.rs", "rows[index].clone()"))
+        self.assertFalse(check(path, "RecordingRow::Session(&rows[index])"))
+
     def test_recording_search_is_local(self):
         self.assertTrue(check_architecture.local_panel_errors(
             "text_inputs.rs", 'id.as_ref() == "recording.search"'))

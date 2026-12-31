@@ -330,3 +330,50 @@ fn recording_rename_typing_and_cancellation_stay_local(cx: &mut TestAppContext) 
         cx.update(|window, cx| assert!(!window.has_active_nya_dialog(cx)));
     }
 }
+
+#[gpui::test]
+fn recording_rows_render_without_an_app_callback_and_emit_scoped_actions(cx: &mut TestAppContext) {
+    use super::{RecordingPanel, RecordingRequest};
+    use nyaterm_ui::{init_components, nya_root};
+
+    cx.update(init_components);
+    let root = TestTempDir::new("nyaterm-recording-local-actions");
+    let app = app_with_visible_local_session(cx, root.path(), "fixture");
+    let model = app.update(cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.recording_sessions_panel_model("")
+    });
+    let panel = cx.new(|cx| {
+        RecordingPanel::new(
+            model,
+            Box::new(|_, _, _| panic!("building the row must not open a menu")),
+            Box::new(|_, _| panic!("building the row must not resolve start settings")),
+            cx,
+        )
+    });
+    let events = cx.new(|cx: &mut Context<Vec<String>>| {
+        cx.subscribe(
+            &panel,
+            |events, _, request: &RecordingRequest, _| match request {
+                RecordingRequest::Select(id) => events.push(format!("select-{id}")),
+                RecordingRequest::Toggle(id) => events.push(format!("toggle-{id}")),
+                _ => panic!("unexpected row request"),
+            },
+        )
+        .detach();
+        Vec::new()
+    });
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(panel, window, cx));
+    cx.run_until_parked_with_frame();
+    for selector in [
+        "recording-session-name-fixture",
+        "recording-session-toggle-fixture",
+    ] {
+        let bounds = cx.debug_bounds(selector).unwrap();
+        cx.simulate_click(bounds.center(), Default::default());
+        cx.run_until_parked_with_frame();
+    }
+    events.read_with(cx, |events, _| {
+        assert_eq!(events, &["select-fixture", "toggle-fixture"]);
+    });
+}
