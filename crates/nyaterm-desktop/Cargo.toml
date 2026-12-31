@@ -75,6 +75,7 @@ raw-window-handle = "0.6"
 tray-icon = { version = "=0.24.2", default-features = false, features = ["gtk"] }
 uuid.workspace = true
 url.workspace = true
+rust_xlsxwriter.workspace = true
 zip.workspace = true
 zeroize.workspace = true
 

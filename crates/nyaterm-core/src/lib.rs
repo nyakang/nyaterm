@@ -50,6 +50,7 @@ pub mod remote_preview;
 pub mod runtime;
 pub mod secret;
 pub mod send_command;
+pub mod session_export;
 pub mod session_import;
 pub mod spice;
 pub mod sql_cli_prompt;

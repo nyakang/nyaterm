@@ -48,6 +48,7 @@ mod notes_editor;
 mod portable;
 pub use portable::PreparedPortableImport;
 mod remote_file_backend;
+pub mod session_export;
 mod session_import;
 pub use session_import::{
     ImportCommitReport, ImportCommitSummary, ImportOutcome, ImportOutcomeResult,

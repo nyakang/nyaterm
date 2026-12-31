@@ -157,6 +157,11 @@ impl NyaTermApp {
                 window.close_nya_dialog(cx);
                 self.open_session_import_wizard(window, cx);
             }
+            TitleMenuCommand::ExportExcel => self.open_session_export(
+                nyaterm_core::session_export::SessionExportScope::All,
+                window,
+                cx,
+            ),
             TitleMenuCommand::ExportConfig => {
                 window.close_nya_dialog(cx);
                 self.prompt_encrypted_portable_snapshot_export(window, cx);
@@ -362,7 +367,10 @@ impl NyaTermApp {
             TitleMenuDefinition::action(t!("settings.importConfig"))
                 .icon("icons/import.svg")
                 .command(TitleMenuCommand::ImportConfig),
-            TitleMenuDefinition::action(t!("settings.exportConfig"))
+            TitleMenuDefinition::action(t!("excel.title"))
+                .icon("icons/menu/export.svg")
+                .command(TitleMenuCommand::ExportExcel),
+            TitleMenuDefinition::action(t!("excel.backup"))
                 .icon("icons/menu/export.svg")
                 .command(TitleMenuCommand::ExportConfig),
         ]
