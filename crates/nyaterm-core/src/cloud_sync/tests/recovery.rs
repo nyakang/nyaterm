@@ -1,7 +1,9 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{MemoryRemote, OptionsTestLocalStore, options, unique_temp_dir};
+use super::{
+    ConcurrentUpdateRemote, MemoryRemote, OptionsTestLocalStore, options, unique_temp_dir,
+};
 use crate::CloudLocalStore;
 use crate::cloud_sync::{
     CloudSyncError, CloudSyncRemote, CloudSyncState, RemoteSyncPointer, SYNC_LATEST_FILE, heads,
@@ -290,4 +292,145 @@ fn damaged_pointer_reports_multiple_maximal_snapshot_branches_for_repair() {
             .revision_id,
         "right"
     );
+}
+
+#[test]
+fn damaged_pointer_guard_detects_changed_bytes_and_device_heads() {
+    let dir = unique_temp_dir("damaged-pointer-guard");
+    let options = options(&dir, &dir, "local");
+    let store = OptionsTestLocalStore(&options);
+    let root = &options.remote_root;
+    let remote = MemoryRemote::default();
+    let path = remote_path(root, SYNC_LATEST_FILE);
+    let head = pointer("a", "old", &[("a", 1)]);
+    heads::publish(&remote, root, &head).unwrap();
+    remote.write(&path, b"broken").unwrap();
+    let observed = heads::read(&store, &remote, root).unwrap();
+    heads::stage(&remote, root, "local", "staged").unwrap();
+    observed.ensure_unchanged(&store, &remote, root).unwrap();
+    for changed in [
+        b"broken2".to_vec(),
+        store.encode_sync_pointer(&head).unwrap(),
+    ] {
+        remote.write(&path, &changed).unwrap();
+        assert!(matches!(
+            observed.ensure_unchanged(&store, &remote, root),
+            Err(CloudSyncError::StaleRemoteRevision)
+        ));
+    }
+    remote.delete(&path).unwrap();
+    assert!(observed.ensure_unchanged(&store, &remote, root).is_err());
+    remote.write(&path, b"broken").unwrap();
+    heads::publish(&remote, root, &pointer("a", "new", &[("a", 2)])).unwrap();
+    assert!(matches!(
+        observed.ensure_unchanged(&store, &remote, root),
+        Err(CloudSyncError::StaleRemoteRevision)
+    ));
+}
+
+#[test]
+fn repair_ignores_uncommitted_successors_and_preserves_concurrent_repairs() {
+    let dir = unique_temp_dir("repair-committed");
+    let options = options(&dir, &dir, "local");
+    let store = OptionsTestLocalStore(&options);
+    let root = &options.remote_root;
+    let remote = MemoryRemote::default();
+    let path = remote_path(root, SYNC_LATEST_FILE);
+    remote.write(&path, b"broken").unwrap();
+    let upload = |revision, counter| {
+        let bytes = snapshot_bytes(&store, revision, "a", &[("a", counter)]);
+        remote
+            .write(
+                &remote_path(
+                    root,
+                    &crate::cloud_sync::legacy_sync_snapshot_file(revision),
+                ),
+                &bytes,
+            )
+            .unwrap();
+        super::super::protocol::pointer_from_snapshot(
+            &store.decode_sync_snapshot(&bytes, "secret").unwrap(),
+        )
+    };
+    let first = upload("first", 1);
+    heads::stage(&remote, root, "a", "pending").unwrap();
+    upload("pending", 2);
+    let scan =
+        || heads::scan_compatibility_pointer_candidates(&store, &remote, root, "secret").unwrap();
+    let candidates = scan();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].pointer, first);
+    heads::publish(&remote, root, &first).unwrap();
+    // A later attempt can replace the pending marker of the abandoned upload.
+    heads::stage(&remote, root, "a", "retry").unwrap();
+    upload("retry", 3);
+    let candidates = scan();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].pointer, first);
+    let repair =
+        |revision| heads::repair_compatibility_pointer(&store, &remote, root, "secret", revision);
+    assert!(repair("pending").is_err());
+    assert_eq!(repair("first").unwrap(), first);
+    assert!(scan().is_empty());
+    let other = pointer("b", "other", &[("b", 1)]);
+    write_sync_pointer(&store, &remote, root, &other).unwrap();
+    assert!(matches!(
+        repair("first"),
+        Err(CloudSyncError::StaleRemoteRevision)
+    ));
+    assert_eq!(
+        remote.read_if_exists(&path).unwrap().unwrap(),
+        store.encode_sync_pointer(&other).unwrap()
+    );
+}
+
+#[test]
+fn automatic_repair_never_promotes_a_pending_only_upload() {
+    let dir = unique_temp_dir("repair-pending-only");
+    let options = options(&dir, &dir, "local");
+    let store = OptionsTestLocalStore(&options);
+    let remote = MemoryRemote::default();
+    let root = &options.remote_root;
+    remote
+        .write(&remote_path(root, SYNC_LATEST_FILE), b"broken")
+        .unwrap();
+    heads::stage(&remote, root, "a", "pending").unwrap();
+    remote
+        .write(
+            &remote_path(root, "sync/snapshots/pending.redb.enc"),
+            &snapshot_bytes(&store, "pending", "a", &[("a", 1)]),
+        )
+        .unwrap();
+    let before = remote.files.lock().unwrap().clone();
+    assert!(matches!(
+        heads::read_with_password(&store, &remote, root, "secret"),
+        Err(CloudSyncError::CompatibilityPointerNeedsRepair { candidates: 0, .. })
+    ));
+    assert_eq!(*remote.files.lock().unwrap(), before);
+}
+
+#[test]
+fn pointer_repair_rechecks_the_remote_after_scanning() {
+    let dir = unique_temp_dir("repair-concurrent");
+    let options = options(&dir, &dir, "local");
+    let store = OptionsTestLocalStore(&options);
+    let root = &options.remote_root;
+    let path = remote_path(root, SYNC_LATEST_FILE);
+    let remote = ConcurrentUpdateRemote::default();
+    remote.write(&path, b"broken").unwrap();
+    remote
+        .write(
+            &remote_path(root, "sync/snapshots/first.redb.enc"),
+            &snapshot_bytes(&store, "first", "a", &[("a", 1)]),
+        )
+        .unwrap();
+    let other = store
+        .encode_sync_pointer(&pointer("b", "other", &[("b", 1)]))
+        .unwrap();
+    remote.replace_latest_on_second_read(other.clone());
+    assert!(matches!(
+        heads::repair_compatibility_pointer(&store, &remote, root, "secret", "first"),
+        Err(CloudSyncError::StaleRemoteRevision)
+    ));
+    assert_eq!(remote.read_if_exists(&path).unwrap(), Some(other));
 }

@@ -15,12 +15,48 @@ const MAX_DEVICES: usize = 256;
 
 pub(super) struct RemoteHeads {
     pub compatibility: Option<RemoteSyncPointer>,
+    // A damaged pointer can be superseded only while its exact bytes and the
+    // committed device records that made it safe to ignore remain unchanged.
+    damaged_pointer_digest: Option<String>,
     pub selected: Option<RemoteSyncPointer>,
     pub concurrent: bool,
     heads: Vec<RemoteSyncPointer>,
 }
 
 impl RemoteHeads {
+    pub(super) fn ensure_unchanged(
+        &self,
+        store: &dyn CloudLocalStore,
+        remote: &dyn CloudSyncRemote,
+        root: &str,
+    ) -> Result<(), CloudSyncError> {
+        if let Some(digest) = &self.damaged_pointer_digest {
+            let mut current = read_device_heads(remote, root)?;
+            current.sort_by(|a, b| a.revision_id.cmp(&b.revision_id));
+            if current != self.heads
+                || remote
+                    .read_if_exists(&remote_path(root, SYNC_LATEST_FILE))?
+                    .as_deref()
+                    .map(super::protocol::sha256_hex)
+                    .as_ref()
+                    != Some(digest)
+            {
+                return Err(CloudSyncError::StaleRemoteRevision);
+            }
+            return Ok(());
+        }
+        let actual = load_sync_pointer_from_remote(store, remote, root)?;
+        let expected_revision = self.compatibility.as_ref().map(|p| p.revision_id.clone());
+        let actual_revision = actual.map(|p| p.revision_id);
+        if expected_revision != actual_revision {
+            return Err(CloudSyncError::ConcurrentUpdate {
+                expected_revision,
+                actual_revision,
+            });
+        }
+        Ok(())
+    }
+
     pub(super) fn maximal(&self) -> Vec<RemoteSyncPointer> {
         self.heads
             .iter()
@@ -95,7 +131,7 @@ pub(super) fn device_head_path(root: &str, device: &str) -> String {
     )
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
 struct DeviceHead {
     device_id: String,
     committed: Option<RemoteSyncPointer>,
@@ -134,6 +170,11 @@ fn read_records(
         }
         records.push(record);
     }
+    records.sort_by(|a, b| {
+        a.device_id
+            .cmp(&b.device_id)
+            .then_with(|| a.pending_revision.cmp(&b.pending_revision))
+    });
     Ok(records)
 }
 
@@ -215,6 +256,29 @@ pub(super) fn read_with_password(
     read_inner(local_store, remote, root, Some(password))
 }
 
+enum PointerRead {
+    Missing,
+    Valid(RemoteSyncPointer),
+    Damaged(Vec<u8>, CloudSyncError),
+}
+
+fn read_pointer(
+    store: &dyn CloudLocalStore,
+    remote: &dyn CloudSyncRemote,
+    root: &str,
+) -> Result<PointerRead, CloudSyncError> {
+    let Some(bytes) = remote.read_if_exists(&remote_path(root, SYNC_LATEST_FILE))? else {
+        return Ok(PointerRead::Missing);
+    };
+    match store.decode_sync_pointer(&bytes) {
+        Ok(pointer) => Ok(PointerRead::Valid(pointer)),
+        Err(error @ (CloudSyncError::PortableSnapshot(_) | CloudSyncError::Json(_))) => {
+            Ok(PointerRead::Damaged(bytes, error))
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn read_inner(
     local_store: &dyn CloudLocalStore,
     remote: &dyn CloudSyncRemote,
@@ -222,25 +286,25 @@ fn read_inner(
     password: Option<&str>,
 ) -> Result<RemoteHeads, CloudSyncError> {
     let mut heads = read_device_heads(remote, root)?;
-    // The shared pointer is a compatibility cache, while device heads are
-    // authoritative. An interrupted or truncated `latest.redb` upload must not
-    // block every later sync, so a decode failure is treated as a missing
-    // pointer once another head identifies the remote revision. Without any
-    // device head there is no safe baseline, so the corruption stays fatal.
-    let compatibility = match load_sync_pointer_from_remote(local_store, remote, root) {
-        Ok(pointer) => pointer,
-        Err(CloudSyncError::PortableSnapshot(_) | CloudSyncError::Json(_)) if !heads.is_empty() => {
+    let mut damaged_pointer_digest = None;
+    let compatibility = match read_pointer(local_store, remote, root)? {
+        PointerRead::Missing => None,
+        PointerRead::Valid(pointer) => Some(pointer),
+        PointerRead::Damaged(bytes, _) if !heads.is_empty() => {
+            damaged_pointer_digest = Some(super::protocol::sha256_hex(&bytes));
             None
         }
-        Err(error @ (CloudSyncError::PortableSnapshot(_) | CloudSyncError::Json(_))) => {
-            match password {
-                Some(password) => {
-                    recover_compatibility_pointer(local_store, remote, root, password)?
-                }
-                None => return Err(error),
-            }
+        PointerRead::Damaged(bytes, error) => {
+            let password = password.ok_or(error)?;
+            Some(rebuild_pointer(
+                local_store,
+                remote,
+                root,
+                password,
+                None,
+                Some(&bytes),
+            )?)
         }
-        Err(error) => return Err(error),
     };
     if let Some(latest) = &compatibility {
         heads.push(latest.clone());
@@ -273,65 +337,102 @@ fn read_inner(
     remote.observe(super::io::CloudSyncIoEvent::HeadsChecked);
     Ok(RemoteHeads {
         compatibility,
+        damaged_pointer_digest,
         selected,
         concurrent: maximal.len() > 1,
         heads,
     })
 }
 
-fn recover_compatibility_pointer(
-    local_store: &dyn CloudLocalStore,
-    remote: &dyn CloudSyncRemote,
-    root: &str,
-    password: &str,
-) -> Result<Option<RemoteSyncPointer>, CloudSyncError> {
-    let mut maximal = scan_compatibility_pointer_candidates(local_store, remote, root, password)?;
-    if maximal.len() != 1 {
-        return Err(CloudSyncError::CompatibilityPointerNeedsRepair {
-            path: remote_path(root, SYNC_LATEST_FILE),
-            candidates: maximal.len(),
-        });
-    }
-    let pointer = maximal.remove(0).pointer;
-    let bytes = local_store.encode_sync_pointer(&pointer)?;
-    remote.replace_file(&remote_path(root, SYNC_LATEST_FILE), &bytes)?;
-    if load_sync_pointer_from_remote(local_store, remote, root)?.as_ref() != Some(&pointer) {
-        return Err(CloudSyncError::CompatibilityPointerNeedsRepair {
-            path: remote_path(root, SYNC_LATEST_FILE),
-            candidates: 1,
-        });
-    }
-    Ok(Some(pointer))
-}
-
-/// Scan encrypted snapshots and return the causally maximal branches that can
-/// safely replace a damaged compatibility pointer. Invalid or mismatched
-/// snapshot objects are ignored, while a valid snapshot is always checked
-/// against its filename revision before it becomes a candidate.
 pub(super) fn scan_compatibility_pointer_candidates(
     local_store: &dyn CloudLocalStore,
     remote: &dyn CloudSyncRemote,
     root: &str,
     password: &str,
 ) -> Result<Vec<CompatibilityPointerCandidate>, CloudSyncError> {
+    if matches!(
+        read_pointer(local_store, remote, root)?,
+        PointerRead::Valid(_)
+    ) {
+        return Ok(Vec::new());
+    }
+    let records = read_records(remote, root)?;
+    scan_candidates(local_store, remote, root, password, &records)
+}
+
+fn scan_candidates(
+    local_store: &dyn CloudLocalStore,
+    remote: &dyn CloudSyncRemote,
+    root: &str,
+    password: &str,
+    records: &[DeviceHead],
+) -> Result<Vec<CompatibilityPointerCandidate>, CloudSyncError> {
+    // Uploads precede commit. Even a valid snapshot with a newer clock may
+    // belong to an abandoned upload whose pending marker was later reused.
+    let committed: Vec<_> = records
+        .iter()
+        .filter_map(|r| r.committed.as_ref())
+        .collect();
+    if !committed.is_empty() {
+        let mut candidates = Vec::new();
+        for head in &committed {
+            if committed.iter().any(|other| dominates(other, head)) {
+                continue;
+            }
+            if head.revision_id.is_empty() || head.revision_id.contains(['/', '\\']) {
+                return Err(CloudSyncError::StaleRemoteRevision);
+            }
+            let path = remote_path(root, &super::legacy_sync_snapshot_file(&head.revision_id));
+            let bytes =
+                remote
+                    .read_if_exists(&path)?
+                    .ok_or_else(|| CloudSyncError::SnapshotMissing {
+                        revision: head.revision_id.clone(),
+                    })?;
+            let snapshot = super::protocol::decode_and_validate_remote_snapshot(
+                local_store,
+                &bytes,
+                password,
+                &path,
+                head,
+            )?;
+            if snapshot.meta.device_id != head.device_id {
+                return Err(CloudSyncError::StaleRemoteRevision);
+            }
+            candidates.push(CompatibilityPointerCandidate {
+                pointer: (*head).clone(),
+                bytes: bytes.len(),
+            });
+        }
+        return Ok(candidates);
+    }
+
+    // Older stores may only have snapshots. Exclude staged revisions before
+    // comparing clocks so an interrupted upload cannot hide a valid branch.
+    let pending: HashSet<_> = records
+        .iter()
+        .filter_map(|r| r.pending_revision.as_deref())
+        .collect();
     let prefix = remote_path(root, SYNC_SNAPSHOTS_DIR);
     let mut candidates = Vec::new();
     for path in remote.list_files(&prefix)? {
-        let Some(name) = path.strip_prefix(&prefix) else {
+        let Some(revision) = path
+            .strip_prefix(&prefix)
+            .and_then(|name| name.strip_suffix(".redb.enc"))
+        else {
             continue;
         };
-        let Some(revision) = name.strip_suffix(".redb.enc") else {
+        if pending.contains(revision) {
             continue;
-        };
+        }
         let Some(bytes) = remote.read_if_exists(&path)? else {
             continue;
         };
-        let Ok(snapshot) = local_store.decode_sync_snapshot(&bytes, password) else {
-            continue;
+        let snapshot = match local_store.decode_sync_snapshot(&bytes, password) {
+            Ok(snapshot) if snapshot.meta.revision_id == revision => snapshot,
+            Ok(_) | Err(CloudSyncError::PortableSnapshot(_) | CloudSyncError::Json(_)) => continue,
+            Err(error) => return Err(error),
         };
-        if snapshot.meta.revision_id != revision {
-            continue;
-        }
         candidates.push(CompatibilityPointerCandidate {
             pointer: super::protocol::pointer_from_snapshot(&snapshot),
             bytes: bytes.len(),
@@ -356,26 +457,52 @@ pub(super) fn repair_compatibility_pointer(
     password: &str,
     revision: &str,
 ) -> Result<RemoteSyncPointer, CloudSyncError> {
-    let candidate = scan_compatibility_pointer_candidates(local_store, remote, root, password)?
-        .into_iter()
-        .find(|candidate| candidate.pointer.revision_id == revision)
-        .ok_or_else(|| {
-            CloudSyncError::Remote(format!(
-                "cloud sync repair candidate '{revision}' is no longer available"
-            ))
-        })?;
-    let bytes = local_store.encode_sync_pointer(&candidate.pointer)?;
+    let bytes = match read_pointer(local_store, remote, root)? {
+        PointerRead::Valid(_) => return Err(CloudSyncError::StaleRemoteRevision),
+        PointerRead::Damaged(bytes, _) => Some(bytes),
+        PointerRead::Missing => None,
+    };
+    rebuild_pointer(
+        local_store,
+        remote,
+        root,
+        password,
+        Some(revision),
+        bytes.as_deref(),
+    )
+}
+
+fn rebuild_pointer(
+    local_store: &dyn CloudLocalStore,
+    remote: &dyn CloudSyncRemote,
+    root: &str,
+    password: &str,
+    revision: Option<&str>,
+    original: Option<&[u8]>,
+) -> Result<RemoteSyncPointer, CloudSyncError> {
+    let records = read_records(remote, root)?;
+    let candidates = scan_candidates(local_store, remote, root, password, &records)?;
     let path = remote_path(root, SYNC_LATEST_FILE);
-    remote.replace_file(&path, &bytes)?;
-    if load_sync_pointer_from_remote(local_store, remote, root)?.as_ref()
-        != Some(&candidate.pointer)
+    if revision.is_none()
+        && (candidates.len() != 1 || records.iter().any(|r| r.committed.is_some()))
     {
         return Err(CloudSyncError::CompatibilityPointerNeedsRepair {
             path,
-            candidates: 1,
+            candidates: candidates.len(),
         });
     }
-    Ok(candidate.pointer)
+    let pointer = candidates
+        .into_iter()
+        .find(|c| revision.is_none_or(|id| c.pointer.revision_id == id))
+        .ok_or(CloudSyncError::StaleRemoteRevision)?
+        .pointer;
+    if read_records(remote, root)? != records
+        || remote.read_if_exists(&path)?.as_deref() != original
+    {
+        return Err(CloudSyncError::StaleRemoteRevision);
+    }
+    super::write_sync_pointer(local_store, remote, root, &pointer)?;
+    Ok(pointer)
 }
 
 fn dominates(new: &RemoteSyncPointer, old: &RemoteSyncPointer) -> bool {

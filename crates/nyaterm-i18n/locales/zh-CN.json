@@ -5622,6 +5622,7 @@
     "syncCandidateRemote": "远端候选 %{index}",
     "syncRepairScan": "扫描并修复云端指针",
     "syncRepairScanning": "正在扫描云端可修复快照…",
+    "syncRepairNoCandidates": "没有可用于修复云端指针的快照。",
     "syncRepairOneCandidate": "找到 1 个可修复候选，选择后即可重建指针。",
     "syncRepairMultipleCandidates": "找到 %{count} 个可修复分支，请选择一个以重建指针。",
     "syncRepairApplying": "正在重建云端指针…",

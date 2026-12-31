@@ -5,7 +5,7 @@ use crate::{CloudLocalStore, PortableSnapshotError, RawPortableSnapshot};
 use super::{
     CloudSyncError, CloudSyncRemote, LocalCloudSyncOptions, REMOTE_SYNC_POINTER_SCHEMA_VERSION,
     RemoteSyncPointer, SYNC_CURRENT_FILE, SnapshotUnreadableCause, legacy_sync_snapshot_file,
-    load_sync_pointer_from_remote, remote_path, write_sync_pointer,
+    remote_path, write_sync_pointer,
 };
 
 const MIN_ENCRYPTED_SNAPSHOT_BYTES: usize = 13;
@@ -208,8 +208,14 @@ fn verify_written_snapshot(
         });
     }
     remote.observe(super::io::CloudSyncIoEvent::FullValidation);
-    decode_and_validate_remote_snapshot(local_store, &read_back, options, &path, pointer)
-        .map(|_| ())
+    decode_and_validate_remote_snapshot(
+        local_store,
+        &read_back,
+        options.master_password.expose_secret(),
+        &path,
+        pointer,
+    )
+    .map(|_| ())
 }
 
 pub(super) fn read_snapshot_for_pointer(
@@ -228,24 +234,25 @@ pub(super) fn read_snapshot_for_pointer(
         });
     };
     remote.observe(super::io::CloudSyncIoEvent::FullValidation);
-    decode_and_validate_remote_snapshot(local_store, &bytes, options, &path, pointer)
+    decode_and_validate_remote_snapshot(
+        local_store,
+        &bytes,
+        options.master_password.expose_secret(),
+        &path,
+        pointer,
+    )
 }
 
-fn decode_and_validate_remote_snapshot(
+pub(super) fn decode_and_validate_remote_snapshot(
     local_store: &dyn CloudLocalStore,
     bytes: &[u8],
-    options: &LocalCloudSyncOptions,
+    password: &str,
     path: &str,
     pointer: &RemoteSyncPointer,
 ) -> Result<RawPortableSnapshot, CloudSyncError> {
     validate_remote_snapshot_size(bytes, path, &pointer.revision_id)?;
-    let snapshot = decode_remote_snapshot(
-        local_store,
-        bytes,
-        options.master_password.expose_secret(),
-        path,
-        &pointer.revision_id,
-    )?;
+    let snapshot =
+        decode_remote_snapshot(local_store, bytes, password, path, &pointer.revision_id)?;
     validate_snapshot_against_pointer(pointer, &snapshot)?;
     Ok(snapshot)
 }
@@ -269,24 +276,6 @@ fn read_current_sync_snapshot_compat(
         "current",
     )
     .map(Some)
-}
-
-pub(super) fn ensure_remote_head_unchanged(
-    local_store: &dyn CloudLocalStore,
-    remote: &dyn CloudSyncRemote,
-    remote_root: &str,
-    expected: Option<&RemoteSyncPointer>,
-) -> Result<(), CloudSyncError> {
-    let actual = load_sync_pointer_from_remote(local_store, remote, remote_root)?;
-    let expected_revision = expected.map(|pointer| pointer.revision_id.clone());
-    let actual_revision = actual.as_ref().map(|pointer| pointer.revision_id.clone());
-    if expected_revision != actual_revision {
-        return Err(CloudSyncError::ConcurrentUpdate {
-            expected_revision,
-            actual_revision,
-        });
-    }
-    Ok(())
 }
 
 pub(super) fn resolve_remote_snapshot(
@@ -419,12 +408,7 @@ pub(super) fn recover_current_remote_snapshot(
         heads.compatibility.as_ref(),
     )?;
     let pointer = pointer_from_snapshot(&snapshot);
-    ensure_remote_head_unchanged(
-        local_store,
-        remote,
-        &options.remote_root,
-        heads.compatibility.as_ref(),
-    )?;
+    heads.ensure_unchanged(local_store, remote, &options.remote_root)?;
     control.begin_commit()?;
     super::heads::publish(remote, &options.remote_root, &pointer)?;
     let _ = write_sync_pointer(local_store, remote, &options.remote_root, &pointer);

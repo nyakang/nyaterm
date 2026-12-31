@@ -5622,6 +5622,7 @@
     "syncCandidateRemote": "リモート候補 %{index}",
     "syncRepairScan": "クラウドポインタをスキャンして修復",
     "syncRepairScanning": "修復可能なクラウドスナップショットをスキャン中…",
+    "syncRepairNoCandidates": "クラウドポインターの修復に使用できるスナップショットはありません。",
     "syncRepairOneCandidate": "修復候補が 1 件見つかりました。選択してポインタを再構築してください。",
     "syncRepairMultipleCandidates": "%{count} 件の修復候補が見つかりました。再構築する分岐を選択してください。",
     "syncRepairApplying": "クラウドポインタを再構築中…",

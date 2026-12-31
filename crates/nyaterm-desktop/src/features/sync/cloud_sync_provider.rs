@@ -134,6 +134,11 @@ macro_rules! with_provider_remote {
     }};
 }
 
+// Selected sync also publishes a compatibility snapshot on V4. Keep these
+// operations separate from legacy check/resolve, which can perform other writes.
+pub(super) const POINTER_SCAN: &str = "pointer_scan";
+pub(super) const POINTER_REPAIR: &str = "pointer_repair";
+
 pub(super) fn with_remote<T>(
     local_store: &StoreBlockingClient,
     settings: &CloudSyncSettings,
@@ -144,7 +149,9 @@ pub(super) fn with_remote<T>(
         &super::io_runtime::IoCaches,
     ) -> Result<T, CloudSyncError>,
 ) -> Result<T, CloudSyncError> {
-    if super::effective_protocol_version(settings) != 3
+    let protocol = super::effective_protocol_version(settings);
+    if protocol != 3
+        && !(protocol == 4 && matches!(label, POINTER_SCAN | POINTER_REPAIR))
         && !label.starts_with("v4_")
         && !label.starts_with("selected_")
         && label != "connection_test"

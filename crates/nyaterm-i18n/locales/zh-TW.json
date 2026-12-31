@@ -5622,6 +5622,7 @@
     "syncCandidateRemote": "遠端候選 %{index}",
     "syncRepairScan": "掃描並修復雲端指標",
     "syncRepairScanning": "正在掃描雲端可修復快照…",
+    "syncRepairNoCandidates": "沒有可用於修復雲端指標的快照。",
     "syncRepairOneCandidate": "找到 1 個可修復候選，選擇後即可重建指標。",
     "syncRepairMultipleCandidates": "找到 %{count} 個可修復分支，請選擇一個以重建指標。",
     "syncRepairApplying": "正在重建雲端指標…",

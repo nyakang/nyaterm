@@ -12,6 +12,21 @@ use super::helpers::{
     path_and_query, trim_remote_path, webdav_cnonce,
 };
 
+// Some gateways return 206 even for an unbounded GET. Only accept a range
+// that proves the response covers the entire object, including its last byte.
+pub(super) fn complete_object(status: StatusCode, headers: &http::HeaderMap, len: usize) -> bool {
+    let mut ranges = headers.get_all(http::header::CONTENT_RANGE).iter();
+    let Some(range) = ranges.next() else {
+        return status != StatusCode::PARTIAL_CONTENT;
+    };
+    if ranges.next().is_some() || len == 0 {
+        return false;
+    }
+    range
+        .to_str()
+        .is_ok_and(|value| value.eq_ignore_ascii_case(&format!("bytes 0-{}/{}", len - 1, len)))
+}
+
 /// Redirect hops a single WebDAV request may take.
 const MAX_REDIRECTS: usize = 4;
 
@@ -234,7 +249,12 @@ impl CloudSyncRemote for NativeWebdavRemote {
             return Ok(None);
         }
         if status.is_success() {
-            return response.bytes_counted().map(Some);
+            let headers = response.headers().clone();
+            let body = response.bytes_counted()?;
+            if !complete_object(status, &headers, body.len()) {
+                return Err(CloudSyncError::Remote("incomplete WebDAV object".into()));
+            }
+            return Ok(Some(body));
         }
         let _body = response.text_counted().unwrap_or_default();
         Err(super::helpers::http_failure(

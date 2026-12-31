@@ -345,6 +345,9 @@ impl CloudSyncRemote for ResolutionRemote<'_> {
     fn read_if_exists(&self, path: &str) -> Result<Option<Vec<u8>>, CloudSyncError> {
         self.inner.read_if_exists(path)
     }
+    fn replace_file(&self, path: &str, bytes: &[u8]) -> Result<(), CloudSyncError> {
+        self.inner.replace_file(path, bytes)
+    }
     fn write(&self, path: &str, bytes: &[u8]) -> Result<(), CloudSyncError> {
         if path == heads::device_head_path(&self.options.remote_root, &self.options.device_id) {
             let heads = self.validate()?;

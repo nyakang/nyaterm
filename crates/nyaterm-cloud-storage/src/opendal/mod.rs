@@ -344,7 +344,14 @@ impl CloudSyncRemote for OpenDalRemote {
             name.rsplit_once('/').map_or("", |(parent, _)| parent),
             uuid::Uuid::new_v4()
         );
-        self.create_dir(stage.rsplit_once('/').map_or("", |(parent, _)| parent))?;
+        // A successful PUT can still leave a truncated staging object. Keep
+        // the previous pointer intact until the replacement has been verified.
+        self.write(&stage, bytes)?;
+        if self.read_if_exists(&stage)?.as_deref() != Some(bytes) {
+            return Err(CloudSyncError::Remote(
+                "WebDAV pointer staging verification failed".into(),
+            ));
+        }
         let (source, destination) = self.directory({
             let source = stage.clone();
             let destination = name.clone();
@@ -356,13 +363,8 @@ impl CloudSyncRemote for OpenDalRemote {
             }
         })?;
         let transport = self.transport.clone();
-        let op = self.operator.clone();
-        let payload = bytes.to_vec();
         let provider = self.provider;
         self.run("replace", async move {
-            op.write(&stage, payload)
-                .await
-                .map_err(|error| map_error(provider, "stage replacement", error))?;
             let request = http::Request::builder()
                 .method("MOVE")
                 .uri(source)

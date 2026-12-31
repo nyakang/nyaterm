@@ -5622,6 +5622,7 @@
     "syncCandidateRemote": "Remote candidate %{index}",
     "syncRepairScan": "Scan and repair cloud pointer",
     "syncRepairScanning": "Scanning cloud snapshots for repair candidates…",
+    "syncRepairNoCandidates": "No snapshots are available for cloud pointer repair.",
     "syncRepairOneCandidate": "1 repair candidate found. Select it to rebuild the pointer.",
     "syncRepairMultipleCandidates": "%{count} repair candidates found. Pick one to rebuild the pointer.",
     "syncRepairApplying": "Rebuilding cloud pointer…",

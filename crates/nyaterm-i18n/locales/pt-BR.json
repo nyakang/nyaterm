@@ -5622,6 +5622,7 @@
     "syncCandidateRemote": "Candidato remoto %{index}",
     "syncRepairScan": "Verificar e reparar ponteiro na nuvem",
     "syncRepairScanning": "Verificando snapshots na nuvem para reparo…",
+    "syncRepairNoCandidates": "Não há snapshots disponíveis para reparar o ponteiro da nuvem.",
     "syncRepairOneCandidate": "1 candidato encontrado. Selecione para reconstruir o ponteiro.",
     "syncRepairMultipleCandidates": "%{count} candidatos encontrados. Escolha um para reconstruir o ponteiro.",
     "syncRepairApplying": "Reconstruindo ponteiro na nuvem…",

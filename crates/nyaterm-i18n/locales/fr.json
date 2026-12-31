@@ -5622,6 +5622,7 @@
     "syncCandidateRemote": "Candidat distant %{index}",
     "syncRepairScan": "Analyser et réparer le pointeur cloud",
     "syncRepairScanning": "Recherche d’instantanés cloud réparables…",
+    "syncRepairNoCandidates": "Aucun instantané disponible pour réparer le pointeur cloud.",
     "syncRepairOneCandidate": "1 candidat trouvé. Sélectionnez-le pour reconstruire le pointeur.",
     "syncRepairMultipleCandidates": "%{count} candidats trouvés. Choisissez-en un pour reconstruire le pointeur.",
     "syncRepairApplying": "Reconstruction du pointeur cloud…",
