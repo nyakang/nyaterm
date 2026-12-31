@@ -238,7 +238,20 @@ fn script_source_becomes_a_snapshot_and_reopens_in_a_new_editor_entity(cx: &mut 
         app.edit_terminal_script(document.clone(), Some(document), cx)
     });
     let mut visual = child_window(cx, &app);
-    let first = app.read_with(cx, |app, _| app.script_editor_entity_for_test().unwrap());
+    let first = app.read_with(cx, |app, cx| {
+        app.commands
+            .scripts
+            .ui
+            .editor
+            .as_ref()
+            .unwrap()
+            .panel
+            .read(cx)
+            .source_entity()
+            .unwrap()
+    });
+    let observation =
+        visual.update(|_, cx| cx.observe(&app, |_, _| panic!("script typing notified workspace")));
     visual.update(|window, cx| {
         first.update(cx, |editor, cx| {
             editor.move_cursor_to_end(cx);
@@ -246,10 +259,21 @@ fn script_source_becomes_a_snapshot_and_reopens_in_a_new_editor_entity(cx: &mut 
         });
     });
     draw(&mut visual);
+    cx.advance_clock(std::time::Duration::from_millis(500));
+    draw(&mut visual);
+    drop(observation);
     app.update(cx, |app, cx| {
-        assert!(app.script_editor_is_dirty(cx));
+        assert!(app.commands.scripts.ui.editor_is_dirty(cx));
         assert_eq!(
-            app.script_editor_snapshot(cx)
+            app.commands
+                .scripts
+                .ui
+                .editor
+                .as_ref()
+                .unwrap()
+                .panel
+                .read(cx)
+                .snapshot(cx)
                 .unwrap()
                 .script_source()
                 .unwrap()
@@ -260,20 +284,50 @@ fn script_source_becomes_a_snapshot_and_reopens_in_a_new_editor_entity(cx: &mut 
     visual.simulate_keystrokes("ctrl-w");
     cx.run_until_parked();
     app.update(cx, |app, cx| {
-        assert!(app.script_editor_entity_for_test().is_none());
+        assert!(
+            app.commands
+                .scripts
+                .ui
+                .editor
+                .as_ref()
+                .unwrap()
+                .panel
+                .read(cx)
+                .source_entity()
+                .is_none()
+        );
         assert_eq!(
-            app.script_editor_snapshot(cx)
+            app.commands
+                .scripts
+                .ui
+                .editor
+                .as_ref()
+                .unwrap()
+                .panel
+                .read(cx)
+                .snapshot(cx)
                 .unwrap()
                 .script_source()
                 .unwrap()
                 .source,
             expected
         );
-        assert!(app.script_editor_is_dirty(cx));
+        assert!(app.commands.scripts.ui.editor_is_dirty(cx));
         app.open_automation_window(cx);
     });
     visual = child_window(cx, &app);
-    let reopened = app.read_with(cx, |app, _| app.script_editor_entity_for_test().unwrap());
+    let reopened = app.read_with(cx, |app, cx| {
+        app.commands
+            .scripts
+            .ui
+            .editor
+            .as_ref()
+            .unwrap()
+            .panel
+            .read(cx)
+            .source_entity()
+            .unwrap()
+    });
     assert_ne!(first.entity_id(), reopened.entity_id());
     visual.update(|window, cx| {
         assert_eq!(reopened.read(cx).value(cx), expected);

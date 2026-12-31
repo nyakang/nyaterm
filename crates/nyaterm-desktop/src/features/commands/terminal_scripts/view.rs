@@ -1,109 +1,12 @@
-use gpui::{AnyElement, Context, IntoElement, SharedString, Window, div, prelude::*, px, rgb};
-use nyaterm_automation_runtime::syntax::{BindingKind, DiagnosticSeverity};
+use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px, rgb};
+use nyaterm_automation_runtime::syntax::BindingKind;
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaCheckbox, NyaScrollable, NyaSelectOption};
 
-use super::ui_state::{ScriptRunPrompt, ScriptSource};
+use super::ui_state::ScriptRunPrompt;
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};
 
 impl NyaTermApp {
-    pub(in crate::features) fn script_editor_view(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.mount_script_editor(window, cx);
-        let palette = self.theme_palette();
-        let Some(editor) = &self.commands.scripts.ui.editor else {
-            return div().into_any_element();
-        };
-        let name = editor.document.name.clone();
-        let description = editor.document.description.clone();
-        let category = editor
-            .document
-            .category_id
-            .clone()
-            .filter(|id| {
-                self.commands
-                    .quick_command_categories()
-                    .iter()
-                    .any(|category| &category.id == id)
-            })
-            .unwrap_or_else(|| "uncategorized".into());
-        let ScriptSource::Mounted { entity: source, .. } = &editor.source else {
-            return div().into_any_element();
-        };
-        let source = source.clone();
-        let source_font = self.gpui_configured_terminal_font().font();
-        let source_font_size = self.settings.summary().ui_font_size.clamp(12, 24) as f32;
-        source.update(cx, |source, cx| {
-            source.set_font(source_font, cx);
-            source.set_font_size(source_font_size, cx);
-        });
-        let (line, column) = source.read(cx).cursor_position(cx);
-        let dirty = editor.dirty || editor.expected.is_none();
-        let diagnostics = editor.diagnostics.clone();
-        let saving = self.commands.macros.busy;
-        let status = [
-            editor.checks.status.as_str(),
-            self.commands.scripts.ui.status.as_str(),
-        ]
-        .into_iter()
-        .filter(|status| !status.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
-        let categories = std::iter::once(NyaSelectOption::new(
-            "uncategorized",
-            t!("quickCommands.uncategorized"),
-        ))
-        .chain(
-            self.commands
-                .quick_command_categories()
-                .iter()
-                .map(|c| NyaSelectOption::new(c.id.clone(), c.name.clone())),
-        )
-        .collect();
-        let name_input = self.text_input_box(
-            "script.name",
-            &name,
-            TextInputSetup::placeholder(t!("macro.name")),
-            cx,
-        );
-        let description_input = self.text_input_box(
-            "script.description",
-            &description,
-            TextInputSetup::placeholder(t!("script.description")),
-            cx,
-        );
-        let category_select =
-            self.form_select_control("script.category", categories, Some(category), false, cx);
-        scripts::editor(
-            palette,
-            scripts::EditorPresentation {
-                name_input: name_input.into_any_element(),
-                category_select: category_select.into_any_element(),
-                description_input: description_input.into_any_element(),
-                name_empty: name.trim().is_empty(),
-                source,
-                line,
-                column,
-                dirty,
-                saving,
-                status,
-                diagnostics: diagnostics
-                    .into_iter()
-                    .map(|d| scripts::Diagnostic {
-                        line: d.line,
-                        column: d.column,
-                        message: d.message,
-                        warning: d.severity == DiagnosticSeverity::Warning,
-                    })
-                    .collect(),
-            },
-            script_handler(cx),
-        )
-    }
-
     pub(in crate::features) fn script_bindings_view(
         &mut self,
         cx: &mut Context<Self>,
@@ -802,9 +705,7 @@ fn script_handler(cx: &Context<NyaTermApp>) -> scripts::Handler {
     std::rc::Rc::new(move |action, cx| {
         let _ = weak.update(cx, |app, cx| match action {
             ScriptAction::Library => app.show_automation_library(cx),
-            ScriptAction::Check => app.check_script_editor(false, cx),
-            ScriptAction::Run => app.check_script_editor(true, cx),
-            ScriptAction::Save => app.save_terminal_script(cx),
+            ScriptAction::Check | ScriptAction::Run | ScriptAction::Save => {}
             ScriptAction::Cancel => app.cancel_automation_prompt(cx),
             ScriptAction::Submit => app.submit_script_bindings(cx),
             ScriptAction::Select(id) => {

@@ -91,7 +91,7 @@ impl NyaTermApp {
             .handle()
             .filter(|_| remove_native);
         self.commands.automation.window.clear();
-        self.unmount_script_editor(cx);
+        self.commands.scripts.ui.unmount_editor(cx);
         self.commands.automation.pending_action = None;
         self.commands.automation.saving_for_action = false;
         if let Some(input) = self.commands.automation.input.take() {
