@@ -248,9 +248,9 @@ impl NyaTermApp {
             .selected_run
             .filter(|id| self.commands.scripts.runs.iter().any(|run| run.id == *id))
             .or_else(|| self.commands.scripts.runs.last().map(|run| run.id));
-        let has_active = self.commands.scripts.runs.iter().any(|run| !run.finished)
-            || self.commands.scripts.ui.batch.is_some();
-        let summary = &self.commands.scripts.ui.batch_summary;
+        let has_active =
+            !self.commands.scripts.active.is_empty() || self.commands.scripts.ui.batch.is_some();
+        let summary = self.commands.scripts.ui.batch_summary();
         let mut header = div()
             .flex()
             .flex_wrap()
@@ -290,7 +290,7 @@ impl NyaTermApp {
             header = header.child(div().text_xs().child(format!(
                 "{} {}",
                 t!("script.queued"),
-                batch.queued.len()
+                batch.schedule.queued().len()
             )));
         }
         header = header.child(
@@ -678,17 +678,16 @@ fn script_bindings_are_complete(prompt: &ScriptRunPrompt) -> bool {
     });
     (!prompt.batch
         || (has_batch_target
-            && prompt
-                .concurrency
-                .parse::<usize>()
-                .is_ok_and(|n| (1..=16).contains(&n))))
+            && prompt.concurrency.parse::<usize>().is_ok_and(|n| {
+                (1..=nyaterm_automation_runtime::runtime::MAX_WORKERS).contains(&n)
+            })))
         && prompt.rows.iter().all(|row| {
             if prompt.batch
                 && prompt.batch_alias.as_deref() == Some(row.requirement.alias.as_str())
                 && row.requirement.kind != BindingKind::Secret
             {
                 !row.batch_selected.is_empty()
-                    && row.batch_selected.len() <= 256
+                    && row.batch_selected.len() <= nyaterm_automation_runtime::batch::MAX_TARGETS
                     && row
                         .batch_selected
                         .iter()

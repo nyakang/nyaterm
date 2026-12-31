@@ -173,7 +173,7 @@ impl NyaTermApp {
             .concurrency
             .parse::<usize>()
             .ok()
-            .filter(|n| (1..=16).contains(n));
+            .filter(|n| (1..=nyaterm_automation_runtime::runtime::MAX_WORKERS).contains(n));
         let batch_alias = prompt.batch_alias.clone();
         let mut bindings = ScriptBindings {
             frozen_program: prompt.program.clone(),

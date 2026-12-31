@@ -143,7 +143,7 @@ class PluginDependencyTests(unittest.TestCase):
     def test_catalog_and_runtime_dependencies_include_aliased_dev_and_target_entries(self):
         runtimes = {"nyaterm-completion-runtime", "nyaterm-automation-runtime"}
         for source in ["nyaterm-i18n", "nyaterm-mosh", "nyaterm-et", *sorted(runtimes)]:
-            for target in ["nyaterm-core", "nyaterm-desktop", "nyaterm-store", "nyaterm-ui", "nyaterm-i18n", *sorted(runtimes), "gpui_platform"]:
+            for target in ["nyaterm-core", "nyaterm-desktop", "nyaterm-store", "nyaterm-ui", "nyaterm-commands-gpui", "nyaterm-i18n", *sorted(runtimes), "gpui_platform"]:
                 for section in ["dependencies", "dev-dependencies", "build-dependencies", "target.'cfg(windows)'.dev-dependencies"]:
                     with self.subTest(source=source, target=target, section=section):
                         errors = self.check_dependencies("", "", {source:

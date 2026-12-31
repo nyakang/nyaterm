@@ -5,7 +5,7 @@ use futures::{
 use gpui::Context;
 use nyaterm_automation_runtime::{
     host::{AutomationError, ErrorKind, RunEvent, RunStatus},
-    runtime::{RunControl, RunOptions},
+    runtime::{MAX_WORKERS, RunControl, RunOptions},
     syntax,
 };
 use nyaterm_core::terminal_macro::TerminalMacro;
@@ -27,7 +27,9 @@ impl NyaTermApp {
     {
         let mut connections = std::collections::BTreeMap::new();
         for target in targets {
-            if let super::ScriptTarget::Saved { connection_id } = target {
+            if let super::ScriptTarget::Saved { connection_id } = target
+                && !connections.contains_key(connection_id)
+            {
                 let connection = self
                     .connection_state
                     .connection_by_id(connection_id)
@@ -45,22 +47,33 @@ impl NyaTermApp {
         bindings: ScriptBindings,
         cx: &mut Context<Self>,
     ) -> Result<u64, String> {
-        if self.security.screen_locked() || self.commands.scripts.active.len() >= 16 {
+        if self.security.screen_locked() || self.commands.scripts.active.len() >= MAX_WORKERS {
             return Err("Script execution is unavailable".into());
         }
-        let source = match &bindings.frozen_source {
-            Some(source) => source.clone(),
-            None => Arc::<str>::from(
-                document
-                    .script_source()
-                    .map_err(|_| "Invalid NyaScript document")?
-                    .source,
-            ),
-        };
-        let connections = match &bindings.frozen_connections {
-            Some(connections) => connections.clone(),
-            None => self.snapshot_script_connections(bindings.targets.values())?,
-        };
+        let source = document
+            .script_source()
+            .map_err(|_| "Invalid NyaScript document")?;
+        let connections = self.snapshot_script_connections(bindings.targets.values())?;
+        self.start_script_run(
+            document.name,
+            source.source.into(),
+            bindings,
+            connections,
+            cx,
+        )
+    }
+
+    pub(super) fn start_script_run(
+        &mut self,
+        name: String,
+        source: Arc<str>,
+        bindings: ScriptBindings,
+        connections: Arc<std::collections::BTreeMap<String, nyaterm_core::SavedConnection>>,
+        cx: &mut Context<Self>,
+    ) -> Result<u64, String> {
+        if self.security.screen_locked() || self.commands.scripts.active.len() >= MAX_WORKERS {
+            return Err("Script execution is unavailable".into());
+        }
         let target_label = bindings
             .targets
             .iter()
@@ -116,7 +129,7 @@ impl NyaTermApp {
         );
         self.commands.scripts.runs.push(ScriptRunView::new(
             id,
-            document.name,
+            name,
             target_label,
             source.clone(),
             started,
@@ -330,16 +343,7 @@ impl NyaTermApp {
         if !self.commands.scripts.active.contains_key(&id) {
             return;
         }
-        self.cancel_script_run_inner(id);
-        if let Some(view) = self
-            .commands
-            .scripts
-            .runs
-            .iter_mut()
-            .find(|view| view.id == id)
-        {
-            view.finish(status);
-        }
+        self.end_script_run_inner(id, status);
         self.close_cancelled_script_starts(cx);
         self.pump_script_batch(cx);
         self.commands.scripts.trim_run_history();
@@ -367,7 +371,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn stop_terminal_script(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.cancel_script_run_inner(id);
+        self.end_script_run_inner(id, "cancelled");
         self.close_cancelled_script_starts(cx);
         self.pump_script_batch(cx);
         self.commands.scripts.trim_run_history();
@@ -375,10 +379,10 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn stop_all_terminal_scripts(&mut self, cx: &mut Context<Self>) {
-        self.cancel_script_batch();
+        self.commands.scripts.ui.cancel_batch();
         let runs: Vec<_> = self.commands.scripts.active.keys().copied().collect();
         for id in runs {
-            self.cancel_script_run_inner(id);
+            self.end_script_run_inner(id, "cancelled");
         }
         self.close_cancelled_script_starts(cx);
         self.commands.scripts.trim_run_history();
