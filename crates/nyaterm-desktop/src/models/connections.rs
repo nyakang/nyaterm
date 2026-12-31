@@ -88,6 +88,7 @@ pub(crate) enum ConnectionEditorSelect {
     RdpAudio,
     VncSecurityMode,
     VncScaleMode,
+    RecordingAutoStart,
     RecordingMode,
     TelnetEnterMode,
     Shell,

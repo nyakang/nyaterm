@@ -41,15 +41,29 @@ impl NyaTermApp {
                         ),
                 )
             })
-            .when(
+            .when_some(
                 self.session
                     .active_id()
-                    .is_some_and(|id| self.recording.is_recording(id)),
-                |this| {
+                    .and_then(|id| self.recording.status(id)),
+                |this, status| {
+                    use nyaterm_recording::recording::RecordingStatusState;
+                    let palette = self.theme_palette();
+                    let (label, color) = match status.state {
+                        RecordingStatusState::Failed => (t!("recording.failed"), palette.warning),
+                        RecordingStatusState::Degraded => {
+                            (t!("recording.degraded"), palette.warning)
+                        }
+                        _ => (t!("recording.recording"), palette.danger),
+                    };
+                    let mut label = label.into_owned();
+                    if status.include_input {
+                        label.push_str(&format!(" · {}", t!("recording.inputPresent")));
+                    }
                     this.child(
                         NyaButton::new("workspace-recording-status", "")
                             .icon("icons/record.svg")
-                            .tooltip(t!("recording.panelTitle"))
+                            .text_color(gpui::rgb(color))
+                            .tooltip(label)
                             .metrics(metrics)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.activate_activity_entry(

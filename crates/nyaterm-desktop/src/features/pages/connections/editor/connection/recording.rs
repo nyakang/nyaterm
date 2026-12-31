@@ -26,13 +26,7 @@ pub(super) fn connection_editor_recording_section(
         ..
     } = section;
     let use_global = editor.recording.is_none();
-    let auto_start = editor
-        .recording
-        .as_ref()
-        .and_then(|settings| settings.auto_start)
-        .unwrap_or(false);
-
-    let mut rows = editor_row_list(palette).child(editor_toggle_row(
+    let rows = editor_row_list(palette).child(editor_toggle_row(
         palette,
         "connection-recording-use-global",
         t!("dialog.recordingUseGlobal"),
@@ -44,21 +38,6 @@ pub(super) fn connection_editor_recording_section(
             this.toggle_connection_editor_flag(ConnectionEditorToggle::RecordingUseGlobal, cx);
         }),
     ));
-    if !use_global {
-        rows = rows.child(editor_toggle_row(
-            palette,
-            "connection-recording-auto-start",
-            t!("dialog.recordingAutoStart"),
-            None,
-            None,
-            auto_start,
-            true,
-            cx.listener(|this, _, _, cx| {
-                this.toggle_connection_editor_flag(ConnectionEditorToggle::RecordingAutoStart, cx);
-            }),
-        ));
-    }
-
     editor_section_group(
         palette,
         Some(t!("dialog.connectionRecording").into()),
@@ -70,7 +49,17 @@ pub(super) fn connection_editor_recording_section(
             .gap_3()
             .child(rows)
             .when(!use_global, |this| {
-                this.child(
+                this.child(connection_editor_select(
+                    ConnectionEditorRenderContext {
+                        palette,
+                        fields,
+                        cx,
+                    },
+                    "connection-editor-recording-auto-start",
+                    t!("dialog.recordingAutoStart"),
+                    ConnectionEditorSelect::RecordingAutoStart,
+                ))
+                .child(
                     div()
                         .pt_2()
                         .border_t_1()

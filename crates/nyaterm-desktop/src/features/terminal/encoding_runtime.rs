@@ -115,6 +115,9 @@ impl NyaTermApp {
             if let Some(view) = self.terminal.view.views.get_mut(id) {
                 view.set_encoding(encoding.label());
             }
+            self.recording
+                .writer()
+                .change_encoding(id, encoding.label());
             self.terminal.view.frame_pipeline.ensure_session(
                 id.to_owned(),
                 encoding.label(),

@@ -576,15 +576,7 @@ impl NyaTermApp {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.stop_recording_for_session(&stop_session_id, cx);
                     })),
-                NyaMenuItem::action(t!("recording.openLog"))
-                    .icon("icons/file/description.svg")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let Some(path) = open_path.as_ref() else {
-                            return;
-                        };
-                        cx.open_with_system(path);
-                        this.shell.set_status(t!("recording.opened").to_string());
-                    })),
+                self.active_recording_open_item(session_id, status.mode, open_path, cx),
                 NyaMenuItem::action(t!("recording.showInFolder"))
                     .icon("icons/session/folder-open.svg")
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -1575,6 +1567,7 @@ mod tests {
         let recording_path = unique_test_dir("active").join("recording.log");
         let (clicked_items, other_items) = cx.update_entity(&app, |app, cx| {
             app.recording.apply_status(RecordingStatus {
+                include_input: false,
                 session_id: "clicked-pane".to_string(),
                 state: RecordingStatusState::Recording,
                 mode: RecordingMode::Transcript,
@@ -1638,6 +1631,7 @@ mod tests {
                 "clicked-pane",
                 "Ctrl+Shift+R".to_string(),
                 Some(RecordingStatus {
+                    include_input: false,
                     session_id: "clicked-pane".to_string(),
                     state: RecordingStatusState::Starting,
                     mode: RecordingMode::Transcript,

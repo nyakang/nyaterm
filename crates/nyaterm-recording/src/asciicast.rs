@@ -65,6 +65,7 @@ pub struct AsciicastMetadata {
     pub event_count: u64,
     pub output_bytes: u64,
     pub input_bytes: u64,
+    pub markers: Vec<Duration>,
     pub has_resize: bool,
     pub has_binary_graphics: bool,
 }
@@ -74,6 +75,7 @@ pub struct AsciicastReader {
     header: AsciicastHeader,
     elapsed: Duration,
     line: Vec<u8>,
+    line_number: u64,
 }
 
 const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -226,6 +228,7 @@ impl AsciicastReader {
             },
             elapsed: Duration::ZERO,
             line: Vec::new(),
+            line_number: 1,
         })
     }
 
@@ -233,16 +236,42 @@ impl AsciicastReader {
         &self.header
     }
 
+    pub fn line_number(&self) -> u64 {
+        self.line_number
+    }
+
     pub fn next_event(&mut self) -> Result<Option<AsciicastEvent>, AsciicastError> {
-        read_line_limited(&mut self.source, &mut self.line, false)?;
+        self.read_event(true, || false)
+    }
+
+    /// Playback and indexing do not round-trip unknown payloads or trailing fields.
+    pub fn next_playback_event(&mut self) -> Result<Option<AsciicastEvent>, AsciicastError> {
+        self.read_event(false, || false)
+    }
+
+    pub(crate) fn read_event(
+        &mut self,
+        preserve: bool,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Option<AsciicastEvent>, AsciicastError> {
+        loop {
+            self.line_number += 1;
+            read_line_limited(&mut self.source, &mut self.line, false)?;
+            if self.line.first() != Some(&b'#') {
+                break;
+            }
+            if cancelled() {
+                return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+            }
+        }
         if self.line.is_empty() {
             return Ok(None);
         }
         let value: Value = serde_json::from_slice(&self.line)
             .map_err(|error| AsciicastError::Event(error.to_string()))?;
-        let values = value
-            .as_array()
-            .ok_or_else(|| AsciicastError::Event("event must be a JSON array".into()))?;
+        let Value::Array(mut values) = value else {
+            return Err(AsciicastError::Event("event must be a JSON array".into()));
+        };
         if values.len() < 3 {
             return Err(AsciicastError::Event(
                 "event must contain interval, code and data".into(),
@@ -252,17 +281,22 @@ impl AsciicastReader {
             .as_f64()
             .filter(|value| value.is_finite() && (0.0..=MAX_EVENT_SECONDS).contains(value))
             .ok_or_else(|| AsciicastError::Event("invalid event timestamp/interval".into()))?;
-        let code = values[1]
-            .as_str()
-            .ok_or_else(|| AsciicastError::Event("event code must be a string".into()))?;
-        if matches!(code, "o" | "i" | "r" | "m") && !values[2].is_string() {
-            return Err(AsciicastError::Event("expected text payload".into()));
-        }
-        let raw_data = values[2].clone();
-        let data = raw_data.as_str().map_or_else(
-            || serde_json::to_string(&raw_data).unwrap_or_default(),
-            str::to_owned,
-        );
+        let Value::String(code) = values[1].take() else {
+            return Err(AsciicastError::Event("event code must be a string".into()));
+        };
+        let raw_data = if preserve {
+            values[2].clone()
+        } else {
+            Value::Null
+        };
+        let data = match values[2].take() {
+            Value::String(text) => text,
+            _ if matches!(code.as_str(), "o" | "i" | "r" | "m") => {
+                return Err(AsciicastError::Event("expected text payload".into()));
+            }
+            other if preserve => serde_json::to_string(&other).unwrap_or_default(),
+            _ => String::new(),
+        };
         let timestamp = Duration::try_from_secs_f64(seconds)
             .map_err(|_| AsciicastError::Event("event time is out of range".into()))?;
         self.elapsed = if self.header.version == 2 {
@@ -282,17 +316,36 @@ impl AsciicastReader {
         }
         Ok(Some(AsciicastEvent {
             at: self.elapsed,
-            code: code.to_owned(),
+            code,
             data,
-            extra: values.iter().skip(3).cloned().collect(),
+            extra: if preserve {
+                values.split_off(3)
+            } else {
+                Vec::new()
+            },
             raw_data,
         }))
     }
 
     pub fn scan_metadata(mut self) -> Result<AsciicastMetadata, AsciicastError> {
         let mut metadata = AsciicastMetadata::default();
+        self.scan_into(&mut metadata, || false)?;
+        Ok(metadata)
+    }
+
+    pub fn scan_into(
+        &mut self,
+        metadata: &mut AsciicastMetadata,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<(), AsciicastError> {
         let mut filter = PlaybackTextFilter::default();
-        while let Some(event) = self.next_event()? {
+        loop {
+            if cancelled() {
+                return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+            }
+            let Some(event) = self.read_event(false, &cancelled)? else {
+                break;
+            };
             metadata.event_count = metadata.event_count.saturating_add(1);
             metadata.duration = event.at;
             match event.code.as_str() {
@@ -309,11 +362,12 @@ impl AsciicastReader {
                     metadata.input_bytes =
                         metadata.input_bytes.saturating_add(event.data.len() as u64);
                 }
+                "m" if metadata.markers.len() < 4096 => metadata.markers.push(event.at),
                 "r" => metadata.has_resize = true,
                 _ => {}
             }
         }
-        Ok(metadata)
+        Ok(())
     }
 }
 
@@ -356,6 +410,18 @@ mod tests {
     use super::AsciicastReader;
     use std::io::Cursor;
     use std::time::Duration;
+
+    #[test]
+    fn ignores_comments_without_advancing_time_or_losing_markers() {
+        let input = "{\"version\":3,\"term\":{\"cols\":80,\"rows\":24}}\n# hello\n[1,\"m\",\"step\"]\n# end\n[0.5,\"o\",\"ok\"]\n";
+        let meta = AsciicastReader::from_reader(Cursor::new(input))
+            .unwrap()
+            .scan_metadata()
+            .unwrap();
+        assert_eq!(meta.event_count, 2);
+        assert_eq!(meta.duration, Duration::from_millis(1500));
+        assert_eq!(meta.markers, [Duration::from_secs(1)]);
+    }
 
     #[test]
     fn reads_v3_events_and_preserves_unknown_codes() {

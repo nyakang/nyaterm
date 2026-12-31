@@ -949,6 +949,8 @@ impl NyaTermApp {
             .layout
             .cell_metrics
             .unwrap_or(((font_size * 0.6).max(6.0), (font_size * 1.35).max(12.0)));
+        let scale = self.playback_scale(session_id, cell_w, cell_h);
+        let (cell_w, cell_h, font_size) = (cell_w * scale, cell_h * scale, font_size * scale);
         let is_active = self.session.active_id() == Some(session_id);
         let terminal_selection = terminal_selection_for_session(
             self.terminal.selection.selection,
@@ -1364,6 +1366,8 @@ impl NyaTermApp {
             .layout
             .cell_metrics
             .unwrap_or(((font_size * 0.6).max(6.0), (font_size * 1.35).max(12.0)));
+        let scale = self.playback_scale(session_id, cell_w, cell_h);
+        let (cell_w, cell_h, font_size) = (cell_w * scale, cell_h * scale, font_size * scale);
         let Some(snapshot) = snapshot else {
             self.request_terminal_live_snapshot(session_id);
             if let Some(request_offset) = terminal_scroll_snapshot_request_offset(

@@ -706,4 +706,64 @@ fn compressed_cast_rotation_finishes_each_stream_with_current_geometry() {
         .unwrap();
     assert_eq!((last.header.term.cols, last.header.term.rows), (100, 31));
     assert_eq!(last.cast.output_bytes, 5);
+    let first = files
+        .iter()
+        .find(|f| f.path != completion.file_path)
+        .unwrap();
+    let first_group = &first.header.extra["nyaterm"]["group"];
+    assert!(first_group.as_str().is_some_and(|group| !group.is_empty()));
+    assert_eq!(last.header.extra["nyaterm"]["group"], *first_group);
+    assert_eq!(first.header.extra["nyaterm"]["segment"], 0);
+    assert_eq!(last.header.extra["nyaterm"]["segment"], 1);
+}
+
+#[test]
+fn cast_append_reserves_a_new_file_and_switches_both_decoders_at_the_boundary() {
+    let dir = TestTempDir::new("nyaterm-cast-encoding");
+    let manager = RecordingManager::new();
+    let (ctx, mut settings) = profile(dir.path(), RecordingMode::Asciicast);
+    settings.existing_file_behavior = ExistingFileBehavior::Append;
+    settings.include_input = true;
+    let first = manager
+        .start_with_profile("audit", ctx.clone(), settings.clone(), None)
+        .unwrap();
+    manager.write_raw_output("audit", b"first");
+    manager.stop("audit").unwrap();
+    let original = fs::read(&first).unwrap();
+    let second = manager
+        .start_with_profile("audit", ctx, settings, None)
+        .unwrap();
+    assert_ne!(first, second);
+    manager.write_raw_output("audit", &[0xe4]);
+    manager.change_encoding("audit", "GBK");
+    manager.write_raw_output("audit", &[0xd6]);
+    manager.write_raw_output("audit", &[0xd0]);
+    manager.write_raw_input("audit", &[0xd6, 0xd0]);
+    manager.change_encoding("audit", "UTF-8");
+    manager.write_raw_output("audit", "文".as_bytes());
+    manager.stop("audit").unwrap();
+    let mut reader = crate::asciicast::AsciicastReader::open(second).unwrap();
+    for expected in ["中", "中", "文"] {
+        assert_eq!(reader.next_event().unwrap().unwrap().data, expected);
+    }
+    assert_eq!(original, fs::read(first).unwrap());
+}
+
+#[test]
+fn overriding_cast_format_cannot_disguise_text_or_raw_logs_as_casts() {
+    let dir = TestTempDir::new("nyaterm-cast-suffix");
+    for (mode, suffix) in [
+        (RecordingMode::Raw, "audit.raw.log"),
+        (RecordingMode::Transcript, "audit.log"),
+    ] {
+        let (ctx, mut settings) = profile(dir.path(), mode);
+        for ext in [".cast", ".cast.zst"] {
+            settings.path_template = format!("audit{ext}");
+            assert!(
+                super::resolve_recording_path(&settings, &ctx, None)
+                    .unwrap()
+                    .ends_with(suffix)
+            );
+        }
+    }
 }

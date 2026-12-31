@@ -480,6 +480,7 @@ forward_app_action!(
     toggle_open_new_connection_after_save,
     toggle_paste_image_as_path,
     toggle_recording_auto_start,
+    toggle_recording_compression,
     toggle_recording_binary_transfer_payloads,
     toggle_recording_io_labels,
     toggle_recording_input,

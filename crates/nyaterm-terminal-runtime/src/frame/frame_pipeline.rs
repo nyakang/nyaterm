@@ -496,22 +496,36 @@ impl TerminalFramePipeline {
 
     pub fn submit_synthetic_output(&self, session_id: String, text: String) {
         if !text.is_empty() {
-            let _ = self.command_tx.send(TerminalFrameCommand::SyntheticOutput {
-                session_id,
-                text,
-                continuation: false,
-            });
+            let _ = self
+                .command_tx
+                .send(TerminalFrameCommand::SyntheticOutput { session_id, text });
         }
+    }
+
+    /// Callers await each acknowledgement to bound in-flight replay work.
+    /// Apply the resize after the preceding text, before producing a snapshot.
+    pub fn submit_playback_batch(
+        &self,
+        session_id: String,
+        text: String,
+        resize: Option<(u16, u16)>,
+        paint: bool,
+    ) -> futures::channel::oneshot::Receiver<()> {
+        let (applied, rx) = futures::channel::oneshot::channel();
+        self.command_tx.send(TerminalFrameCommand::Playback {
+            session_id,
+            text,
+            resize,
+            paint,
+            applied,
+        });
+        rx
     }
 
     /// Render a continuous VT stream without publishing live-session effects.
     pub fn submit_playback_output(&self, session_id: String, text: String) {
         if !text.is_empty() {
-            let _ = self.command_tx.send(TerminalFrameCommand::SyntheticOutput {
-                session_id,
-                text,
-                continuation: true,
-            });
+            drop(self.submit_playback_batch(session_id, text, None, true));
         }
     }
 

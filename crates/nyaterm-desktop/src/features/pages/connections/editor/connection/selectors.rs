@@ -49,7 +49,7 @@ impl NyaTermApp {
     }
 }
 
-pub(super) fn connection_editor_select_keys() -> [ConnectionEditorSelect; 39] {
+pub(super) fn connection_editor_select_keys() -> [ConnectionEditorSelect; 40] {
     [
         ConnectionEditorSelect::Group,
         ConnectionEditorSelect::SavedPassword,
@@ -74,6 +74,7 @@ pub(super) fn connection_editor_select_keys() -> [ConnectionEditorSelect; 39] {
         ConnectionEditorSelect::RdpAudio,
         ConnectionEditorSelect::VncSecurityMode,
         ConnectionEditorSelect::VncScaleMode,
+        ConnectionEditorSelect::RecordingAutoStart,
         ConnectionEditorSelect::RecordingMode,
         ConnectionEditorSelect::TelnetEnterMode,
         ConnectionEditorSelect::Shell,
@@ -121,6 +122,7 @@ pub(super) fn connection_editor_select_id(select: ConnectionEditorSelect) -> &'s
         ConnectionEditorSelect::RdpAudio => "connection-editor-rdp-audio",
         ConnectionEditorSelect::VncSecurityMode => "connection-editor-vnc-security-mode",
         ConnectionEditorSelect::VncScaleMode => "connection-editor-vnc-scale-mode",
+        ConnectionEditorSelect::RecordingAutoStart => "connection-editor-recording-auto-start",
         ConnectionEditorSelect::RecordingMode => "connection-editor-recording-mode",
         ConnectionEditorSelect::TelnetEnterMode => "connection-editor-telnet-enter-mode",
         ConnectionEditorSelect::Shell => "connection-editor-shell",

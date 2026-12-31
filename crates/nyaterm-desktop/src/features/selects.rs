@@ -795,6 +795,9 @@ impl NyaTermApp {
                         ConnectionEditorSelect::VncSecurityMode
                     }
                     "connection-editor-vnc-scale-mode" => ConnectionEditorSelect::VncScaleMode,
+                    "connection-editor-recording-auto-start" => {
+                        ConnectionEditorSelect::RecordingAutoStart
+                    }
                     "connection-editor-recording-mode" => ConnectionEditorSelect::RecordingMode,
                     "connection-editor-telnet-enter-mode" => {
                         ConnectionEditorSelect::TelnetEnterMode

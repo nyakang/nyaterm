@@ -290,7 +290,7 @@ fn cast_opens_a_read_only_tab_and_renders_at_recorded_size(cx: &mut TestAppConte
                 .all(|s| s.id != id)
         );
         assert!(app.active_terminal_input_blocked());
-        assert!(app.recording_profile_for_session(&id).is_none());
+        assert!(app.recording_profile_for_session(&id, None).is_none());
         app.flush_terminal_frames_for_test(cx);
         assert_eq!(app.terminal.session_grid_size(&id), Some((100, 31)));
         let text = futures::executor::block_on(app.terminal.request_frame_text_for_test(&id))
@@ -315,4 +315,164 @@ fn cast_opens_a_read_only_tab_and_renders_at_recorded_size(cx: &mut TestAppConte
         assert!(!app.session.has_session(&id));
         assert!(!app.recording.is_playback_path(&path));
     });
+}
+
+#[gpui::test]
+fn stop_and_play_finalizes_compression_and_reuses_the_open_tab(cx: &mut TestAppContext) {
+    let root = TestTempDir::new("nyaterm-stop-play");
+    let app = fixture(cx, &root);
+    cx.update_entity(&app, |app, cx| app.start_compressed_cast("fixture", cx));
+    wait_for(cx, &app, |app| {
+        app.recording.busy_action("fixture").is_none() && app.recording.is_recording("fixture")
+    });
+    let path = cx.update_entity(&app, |app, cx| {
+        let path = app.recording.status("fixture").unwrap().file_path.unwrap();
+        assert!(path.to_string_lossy().ends_with(".cast.zst"));
+        app.open_recording_playback(path.clone(), cx);
+        assert!(
+            app.shell
+                .status()
+                .contains(nyaterm_i18n::t!("recording.stopFirst").as_ref())
+        );
+        app.finish_recording("fixture", true, cx);
+        path
+    });
+    wait_for(cx, &app, |app| {
+        app.session
+            .active_id()
+            .is_some_and(|id| app.recording.playback_finished(id))
+    });
+    cx.update_entity(&app, |app, cx| {
+        let id = app.session.active_id_owned().unwrap();
+        assert!(!app.recording.playback_failed(&id));
+        app.select_session("fixture".into(), cx);
+        app.open_recording_playback(path, cx);
+        assert_eq!(app.session.active_id(), Some(id.as_str()));
+        app.close_session(id, cx);
+    });
+}
+
+#[gpui::test]
+fn paused_seek_reconstructs_prior_segments_then_reports_corruption(cx: &mut TestAppContext) {
+    let root = TestTempDir::new("nyaterm-seek");
+    let app = fixture(cx, &root);
+    let first = root.join("first.cast");
+    let second = root.join("second.cast");
+    let header = "{\"version\":3,\"term\":{\"cols\":80,\"rows\":24}}\n";
+    fs::write(&first, format!("{header}[0,\"o\",\"first\"]\n")).unwrap();
+    fs::write(
+        &second,
+        format!("{header}[30,\"o\",\"second\"]\n[60,\"o\",\"last\"]\nbad\n"),
+    )
+    .unwrap();
+    cx.update_entity(&app, |app, cx| {
+        app.open_recording_parts(vec![first, second], cx)
+    });
+    wait_for(cx, &app, |app| {
+        app.session
+            .active_id()
+            .is_some_and(crate::models::is_playback_session_id)
+    });
+    let id = cx.update_entity(&app, |app, cx| {
+        let id = app.session.active_id_owned().unwrap();
+        assert_eq!(app.recording.toggle_playback_pause(&id), Some(true));
+        app.recording.set_playback_speed(&id, 2.);
+        app.seek_playback(&id, Duration::from_secs(35), false, cx);
+        id
+    });
+    wait_for(cx, &app, |app| {
+        let text = futures::executor::block_on(app.terminal.request_frame_text_for_test(&id))
+            .unwrap()
+            .unwrap_or_default();
+        text.contains("firstsecond") && !text.contains("last")
+    });
+    cx.update_entity(&app, |app, _| {
+        assert!(app.recording.playback_paused(&id));
+        assert_eq!(app.recording.playback_speed(&id), 2.);
+        app.recording.skip_idle(&id);
+    });
+    wait_for(cx, &app, |app| app.recording.playback_finished(&id));
+    cx.update_entity(&app, |app, cx| {
+        assert!(app.recording.playback_failed(&id));
+        app.close_session(id, cx);
+    });
+}
+
+struct PlaybackCanvas {
+    app: Entity<NyaTermApp>,
+    id: String,
+    width: f32,
+}
+
+impl gpui::Render for PlaybackCanvas {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{IntoElement as _, ParentElement as _, Styled as _, div, px};
+        let canvas = self.app.update(cx, |app, cx| {
+            app.terminal_canvas_for(self.id.clone(), cx)
+                .into_any_element()
+        });
+        div()
+            .size_full()
+            .child(div().flex().w(px(self.width)).h(px(360.)).child(canvas))
+    }
+}
+
+#[gpui::test]
+fn playback_controls_stay_inside_the_pane_when_zooming_large_grids(cx: &mut TestAppContext) {
+    let root = TestTempDir::new("nyaterm-playback-canvas");
+    cx.update(nyaterm_ui::init_components);
+    let app = fixture(cx, &root);
+    let path = root.join("wide.cast");
+    fs::write(&path,"{\"version\":3,\"term\":{\"cols\":150,\"rows\":45}}\n[0,\"o\",\"wide\"]\n[1,\"m\",\"part\"]\n[2,\"o\",\"end\"]\n").unwrap();
+    cx.update_entity(&app, |app, cx| {
+        app.sync_component_theme(cx);
+        app.open_recording_playback(path, cx);
+    });
+    wait_for(cx, &app, |app| {
+        app.session
+            .active_id()
+            .is_some_and(crate::models::is_playback_session_id)
+    });
+    let id = cx.update_entity(&app, |app, cx| {
+        let id = app.session.active_id_owned().unwrap();
+        app.recording.toggle_playback_pause(&id);
+        app.flush_terminal_frames_for_test(cx);
+        id
+    });
+    let (host, ref mut vcx) = cx.add_window_view(|_, _| PlaybackCanvas {
+        app: app.clone(),
+        id: id.clone(),
+        width: 280.,
+    });
+    for (width, key) in [(280., "0"), (350., "fit"), (600., "+"), (840., "0")] {
+        vcx.update(|window, cx| {
+            host.update(cx, |host, cx| {
+                host.width = width;
+                cx.notify();
+            });
+            app.update(cx, |app, cx| {
+                app.playback_key(&id, key, false, window, cx);
+                assert_eq!(app.terminal.session_grid_size(&id), Some((150, 45)));
+                assert_eq!(app.playback_scroll_size(&id).is_none(), key == "0");
+            });
+            window.refresh();
+            _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+        let bounds = vcx.debug_bounds("recording-playback-controls").unwrap();
+        assert!(
+            bounds.right() <= gpui::px(width),
+            "width={width} key={key} bounds={bounds:?}"
+        );
+        assert!(
+            bounds.bottom() <= gpui::px(360.),
+            "width={width} key={key} bounds={bounds:?}"
+        );
+        assert!(bounds.size.height > gpui::px(25.));
+    }
+    vcx.update(|_, cx| app.update(cx, |app, cx| app.close_session(id, cx)));
 }

@@ -58,6 +58,5 @@ pub(in crate::features) enum ConnectionEditorToggle {
     SpiceClipboardToGuest,
     SpiceClipboardFromGuest,
     RecordingUseGlobal,
-    RecordingAutoStart,
     DisableSerialRawColors,
 }
