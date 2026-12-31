@@ -30,6 +30,7 @@ fn main() {
         .nth(2)
         .map_or(0, |arg| arg.parse().expect("round offset"));
     assert!(rounds > 0);
+    let changed = std::env::args().nth(3).as_deref() == Some("--changed");
     let rules = get_builtin_keyword_rules(true);
     let palette = nyaterm_ui::theme_palette("github-dark");
     let fixtures = [
@@ -76,6 +77,10 @@ fn main() {
                 screen.advance(b"\r\n");
             }
             let snapshot = screen.snapshot();
+            let next = changed.then(|| {
+                screen.advance(b"tail");
+                screen.snapshot()
+            });
             let highlighters = [highlighter(&rules, false), highlighter(&rules, true)];
             let previous: Vec<_> = highlighters
                 .iter()
@@ -92,12 +97,20 @@ fn main() {
                 .collect();
             for round in round_offset..round_offset + rounds {
                 for index in if round % 2 == 0 { [0, 1] } else { [1, 0] } {
-                    for path in ["cold", "reuse", "visible-check"] {
+                    for path in ["cold", "reuse", "visible-check"]
+                        .into_iter()
+                        .chain(changed.then_some("changed"))
+                    {
+                        let snapshot = if path == "changed" {
+                            next.as_ref().unwrap()
+                        } else {
+                            &snapshot
+                        };
                         let started = Instant::now();
                         let (processed, reused) = if path == "visible-check" {
                             for _ in 0..100 {
                                 black_box(previous[index].matches_snapshot_rows(
-                                    black_box(&snapshot),
+                                    black_box(snapshot),
                                     palette,
                                     0..snapshot.row_count().min(40),
                                 ));
@@ -106,10 +119,10 @@ fn main() {
                         } else {
                             let (result, stats) =
                                 precompute_terminal_keyword_highlights_for_rows_with_stats(
-                                    black_box(&snapshot),
+                                    black_box(snapshot),
                                     &highlighters[index],
                                     palette,
-                                    (path == "reuse").then_some(&previous[index]),
+                                    (path != "cold").then_some(&previous[index]),
                                     0..snapshot.row_count(),
                                 );
                             black_box(result);

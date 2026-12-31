@@ -8,7 +8,6 @@ use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Boundary, Column, Line, Point};
 use alacritty_terminal::term::cell::{Cell, Flags};
-use alacritty_terminal::term::search::RegexSearch;
 use alacritty_terminal::term::{Config, Term, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi;
 use alacritty_terminal::vte::ansi::{Color, Handler as _, NamedColor, NamedPrivateMode, Rgb};
@@ -255,6 +254,9 @@ pub struct TerminalSnapshotRow {
     pub revision: u64,
     pub cells: Box<[RenderCell]>,
     pub text: String,
+    /// UTF-8 length of the cells before trimming, including blank columns but
+    /// excluding wide spacers. Kept with immutable rows for bounded wrap scans.
+    pub untrimmed_bytes: usize,
     pub styled_spans: Box<[StyledSpan]>,
     pub signature: u64,
     pub timestamp_ms: Option<u64>,
@@ -713,14 +715,14 @@ struct TerminalSearchCacheKey {
 
 #[derive(Debug, Default)]
 struct TerminalSearchCache {
-    entries: HashMap<TerminalSearchCacheKey, RegexSearch>,
+    entries: HashMap<TerminalSearchCacheKey, search::GridMatcher>,
 }
 
 impl TerminalSearchCache {
     fn regex_for(
         &mut self,
         key: TerminalSearchCacheKey,
-    ) -> Result<&mut RegexSearch, TerminalSearchError> {
+    ) -> Result<&mut search::GridMatcher, TerminalSearchError> {
         if self.entries.len() >= TERMINAL_SEARCH_CACHE_LIMIT
             && !self.entries.contains_key(&key)
             && let Some(old_key) = self.entries.keys().next().cloned()
@@ -729,8 +731,8 @@ impl TerminalSearchCache {
         }
         if !self.entries.contains_key(&key) {
             let pattern = terminal_search_regex_pattern(&key);
-            let regex = RegexSearch::new(&pattern)
-                .map_err(|error| TerminalSearchError::InvalidRegex(error.to_string()))?;
+            let regex = search::GridMatcher::new(&pattern, key.regex)
+                .map_err(TerminalSearchError::InvalidRegex)?;
             self.entries.insert(key.clone(), regex);
         }
         Ok(self
@@ -3894,33 +3896,34 @@ fn snapshot_row_from_term(
         shell_integration,
     } = metadata;
     let mut hyperlink_intern = HashMap::new();
-    let cells = if let Some(line) = line {
-        // Index the grid once per row, not once per cell.
+    let mut cells = Vec::with_capacity(cols);
+    if let Some(line) = line {
         let grid_row = &term.grid()[line];
-        (0..cols)
-            .map(|col| {
-                let cell = &grid_row[Column(col)];
-                RenderCell {
-                    text: cell_text(cell),
-                    style: cell_style(cell),
-                    width: render_cell_width(cell),
-                    hyperlink: cell.hyperlink().map(|link| {
-                        intern_render_cell_hyperlink(&mut hyperlink_intern, link.uri())
-                    }),
-                }
-            })
-            .collect::<Vec<_>>()
-    } else {
-        (0..cols)
-            .map(|_| RenderCell {
-                text: CellText::EMPTY,
-                style: CellStyle::default(),
-                width: 1,
-                hyperlink: None,
-            })
-            .collect()
-    };
-    let (text, styled_spans) = compress_render_row(&cells);
+        // Only exact default cells can be synthesized. Styled blanks, wrap
+        // flags, links and wide spacers must go through normal conversion.
+        let blank = Cell::default();
+        let mut used = cols;
+        while used > 0 && grid_row[Column(used - 1)] == blank {
+            used -= 1;
+        }
+        cells.extend(grid_row.into_iter().take(used).map(|cell| {
+            RenderCell {
+                text: cell_text(cell),
+                style: cell_style(cell),
+                width: render_cell_width(cell),
+                hyperlink: cell
+                    .hyperlink()
+                    .map(|link| intern_render_cell_hyperlink(&mut hyperlink_intern, link.uri())),
+            }
+        }));
+    }
+    let (text, styled_spans, untrimmed_bytes) = compress_render_row(&cells, cols);
+    cells.resize_with(cols, || RenderCell {
+        text: CellText::EMPTY,
+        style: CellStyle::default(),
+        width: 1,
+        hyperlink: None,
+    });
     let hyperlinks = if hyperlink_intern.is_empty() {
         Box::default()
     } else {
@@ -3936,6 +3939,7 @@ fn snapshot_row_from_term(
         hyperlinks,
         cells: cells.into_boxed_slice(),
         text,
+        untrimmed_bytes,
         signature,
         timestamp_ms,
         wrapped,
@@ -4157,12 +4161,11 @@ fn render_cell_width(cell: &Cell) -> u8 {
 }
 
 fn push_render_cell_text(output: &mut String, cell: &RenderCell) {
-    if cell.text.is_empty() {
-        if cell.width != 0 {
-            output.push(' ');
-        }
-    } else {
-        output.push_str(cell.text());
+    match cell.text().as_bytes() {
+        [] if cell.width == 0 => {}
+        [] => output.push(' '),
+        [byte] => output.push(char::from(*byte)),
+        _ => output.push_str(cell.text()),
     }
 }
 
@@ -4250,7 +4253,7 @@ impl TerminalCore {
     }
 }
 
-fn compress_render_row(row: &[RenderCell]) -> (String, Vec<StyledSpan>) {
+fn compress_render_row(row: &[RenderCell], cols: usize) -> (String, Vec<StyledSpan>, usize) {
     let mut text = String::with_capacity(row.len());
     let mut spans = Vec::new();
     for run in row.chunk_by(|a, b| a.style == b.style) {
@@ -4264,6 +4267,8 @@ fn compress_render_row(row: &[RenderCell]) -> (String, Vec<StyledSpan>) {
             style: run[0].style,
         });
     }
+    let padding = cols - row.len();
+    let untrimmed_bytes = text.len() + padding;
     text.truncate(text.trim_end().len());
     if spans.is_empty() {
         spans.push(StyledSpan {
@@ -4276,7 +4281,14 @@ fn compress_render_row(row: &[RenderCell]) -> (String, Vec<StyledSpan>) {
     }) {
         spans.pop();
     }
-    (text, spans)
+    // A default tail extends the last default span. After a styled span
+    // such a tail would have been removed by the blank-run trimming above.
+    if padding > 0
+        && let Some(last) = spans.last_mut().filter(|s| s.style == CellStyle::default())
+    {
+        last.text.extend(std::iter::repeat_n(' ', padding));
+    }
+    (text, spans, untrimmed_bytes)
 }
 
 fn compress_render_hyperlinks(row: &[RenderCell]) -> Vec<HyperlinkSpan> {

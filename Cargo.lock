@@ -8546,6 +8546,7 @@ dependencies = [
  "memchr",
  "nyaterm-core",
  "regex",
+ "regex-syntax",
  "unicode-segmentation",
  "unicode-width",
  "zeroize",

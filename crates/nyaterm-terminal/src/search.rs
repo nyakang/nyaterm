@@ -5,6 +5,7 @@ use alacritty_terminal::index::{Column, Direction, Point};
 use alacritty_terminal::term::Term;
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
+use regex_syntax::hir::{Hir, HirKind};
 
 use crate::selection::{TerminalBufferCellPos, TerminalSelection};
 use crate::{NyaTermEventProxy, TerminalHistoryState, TerminalSearchQuery};
@@ -50,23 +51,65 @@ impl TerminalSearchSelection {
     }
 }
 
-/// The caller compiles the original regex and owns filtering and limits.
+#[derive(Debug)]
+pub(super) struct GridMatcher {
+    grid: RegexSearch,
+    projected: Option<regex::Regex>,
+}
+
+impl GridMatcher {
+    pub(super) fn new(pattern: &str, is_regex: bool) -> Result<Self, String> {
+        // Always validate against Alacritty before considering a faster path.
+        let grid = RegexSearch::new(pattern).map_err(|error| error.to_string())?;
+        let projected = if is_regex && pattern.len() <= 512 {
+            compile_token_regex(pattern)
+        } else {
+            None
+        };
+        Ok(Self { grid, projected })
+    }
+}
+
+/// A fixed sequence followed by a greedy, nonempty character run has
+/// unambiguous start/end semantics in both engines. In particular, exclude
+/// anchors, empty matches, alternation and nested or lazy repetition.
+fn compile_token_regex(pattern: &str) -> Option<regex::Regex> {
+    let hir = regex_syntax::parse(pattern).ok()?;
+    let parts = match hir.kind() {
+        HirKind::Concat(parts) => parts.as_slice(),
+        _ => std::slice::from_ref(&hir),
+    };
+    let (last, prefix) = parts.split_last()?;
+    let HirKind::Repetition(repeat) = last.kind() else {
+        return None;
+    };
+    let atom = |part: &Hir| matches!(part.kind(), HirKind::Literal(_) | HirKind::Class(_));
+    if !prefix.iter().all(atom) || !repeat.greedy || repeat.min == 0 || !atom(&repeat.sub) {
+        return None;
+    }
+    regex::RegexBuilder::new(pattern)
+        .size_limit(256 * 1024)
+        .build()
+        .ok()
+}
+
+/// The caller owns filtering and limits.
 /// On a line we cannot represent, restart Alacritty at its first physical row.
 pub(crate) fn visit_matches(
     term: &Term<NyaTermEventProxy>,
     query: &TerminalSearchQuery,
     mut start: Point,
     end: Point,
-    regex: &mut RegexSearch,
+    matcher: &mut GridMatcher,
     mut visit: impl FnMut(Match) -> bool,
 ) {
-    if !query.regex
-        && !query.pattern.is_empty()
-        && start.column == Column(0)
-        && end.column == term.last_column()
-    {
-        let fallback = if query.pattern.is_ascii() {
-            visit_literal::<true>(term, query, start, end, &mut visit)
+    if !query.pattern.is_empty() && start.column == Column(0) && end.column == term.last_column() {
+        let fallback = if let Some(regex) = matcher.projected.as_ref() {
+            visit_projected::<false>(term, query, Some(regex), start, end, &mut visit)
+        } else if query.regex {
+            Some(start)
+        } else if query.pattern.is_ascii() {
+            visit_projected::<true>(term, query, None, start, end, &mut visit)
         } else if query.case_sensitive
             || query
                 .pattern
@@ -75,14 +118,14 @@ pub(crate) fn visit_matches(
         {
             // Basic Han needs no case folding. Leave other case-insensitive
             // Unicode patterns to the original matcher.
-            visit_literal::<false>(term, query, start, end, &mut visit)
+            visit_projected::<false>(term, query, None, start, end, &mut visit)
         } else {
             Some(start)
         };
         let Some(resume) = fallback else { return };
         start = resume;
     }
-    for found in RegexIter::new(start, end, Direction::Right, term, regex) {
+    for found in RegexIter::new(start, end, Direction::Right, term, &mut matcher.grid) {
         if !visit(found) {
             break;
         }
@@ -90,21 +133,23 @@ pub(crate) fn visit_matches(
 }
 
 /// Return the first unprocessed point, or None on completion or early stop.
-fn visit_literal<const ASCII: bool>(
+fn visit_projected<const ASCII: bool>(
     term: &Term<NyaTermEventProxy>,
     query: &TerminalSearchQuery,
+    regex: Option<&regex::Regex>,
     mut start: Point,
     end: Point,
     visit: &mut impl FnMut(Match) -> bool,
 ) -> Option<Point> {
     let folded;
-    let needle = if query.case_sensitive {
+    let case_sensitive = query.case_sensitive || regex.is_some();
+    let needle = if case_sensitive {
         query.pattern.as_bytes()
     } else {
         folded = query.pattern.to_ascii_lowercase();
         folded.as_bytes()
     };
-    let finder = memchr::memmem::Finder::new(needle);
+    let finder = regex.is_none().then(|| memchr::memmem::Finder::new(needle));
     let cols = term.columns();
     let mut bytes = Vec::with_capacity(cols);
     let mut ends = Vec::new();
@@ -114,7 +159,7 @@ fn visit_literal<const ASCII: bool>(
         let mut line = start.line;
         loop {
             let row = &term.grid()[line];
-            let valid = project_row::<ASCII>(row, &mut bytes, &mut ends, query.case_sensitive);
+            let valid = project_row::<ASCII>(row, &mut bytes, &mut ends, case_sensitive);
             if !valid {
                 return Some(start);
             }
@@ -138,7 +183,7 @@ fn visit_literal<const ASCII: bool>(
         {
             break;
         }
-        if !query.case_sensitive {
+        if !case_sensitive {
             bytes.make_ascii_lowercase();
         }
         let boundary = |byte: usize| {
@@ -155,12 +200,20 @@ fn visit_literal<const ASCII: bool>(
                 Point::new(start.line + (offset / cols) as i32, Column(offset % cols))
             }
         };
-        for offset in finder.find_iter(&bytes) {
-            let first = point(boundary(offset));
-            let last = point(boundary(offset + needle.len()) - 1);
-            if !visit(first..=last) {
-                return None;
-            }
+        let mut emit = |left, right| visit(point(boundary(left))..=point(boundary(right) - 1));
+        let complete = if let Some(finder) = &finder {
+            finder
+                .find_iter(&bytes)
+                .all(|offset| emit(offset, offset + needle.len()))
+        } else {
+            let text = std::str::from_utf8(&bytes).expect("Unicode projection is UTF-8");
+            regex
+                .expect("regex or literal")
+                .find_iter(text)
+                .all(|m| emit(m.start(), m.end()))
+        };
+        if !complete {
+            return None;
         }
         if line == end.line {
             return None;
@@ -249,4 +302,21 @@ fn valid_glyph<'a>(
     }
     !cell.flags.contains(Flags::WIDE_CHAR)
         || next().is_some_and(|c| c.flags.intersection(WIDE_FLAGS) == Flags::WIDE_CHAR_SPACER)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compile_token_regex;
+
+    #[test]
+    fn only_nonempty_greedy_tokens_use_the_projected_matcher() {
+        for source in [r"(?i:status=[0-9]+)", r"(?-i:\d+)", "a{1,3}", "[a-z]+"] {
+            assert!(compile_token_regex(source).is_some(), "{source}");
+        }
+        for source in [
+            "^a+", "a+$", "a*", "a+?", "(a+)", "a+|b+", r"\ba+", "(?:a+)+", "a+b+",
+        ] {
+            assert!(compile_token_regex(source).is_none(), "{source}");
+        }
+    }
 }

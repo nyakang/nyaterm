@@ -193,6 +193,7 @@ fn fixture(kind: &str, cell_graphics: bool) -> Arc<TerminalSnapshot> {
         screen.advance(format!("\x1b[{};1H", row + 1).as_bytes());
         let text = match kind {
             "shade" => "▓".repeat(usize::from(COLS)),
+            "columns" => format!("{row:04}    {:<28}{:<28}{:>20}         OK", "worker", "running", row * 11),
             "blocks" => "█▀▄─".repeat(usize::from(COLS) / 4),
             "ime-transparent" | "ime-wallpaper" => format!("\x1b[48;2;255;0;255m█░▒▓█░▒▓{}\x1b[0m", "M".repeat(12)),
             "text" => format!(
@@ -254,8 +255,13 @@ fn distribution(values: impl Iterator<Item = u64>) -> serde_json::Value {
 
 fn verify_decoration_scene(window: &Window) {
     let scale = window.scale_factor();
-    let quads = window.painted_quads();
-    let strikes = window.painted_underlines();
+    // Equal draw orders are resolved by primitive kind. Replay GPUI's batch
+    // ordering for the two kinds checked here, including that tie-break.
+    let mut scene = gpui::Scene::default();
+    scene.quads = window.painted_quads();
+    scene.underlines = window.painted_underlines();
+    let quads = &scene.quads;
+    let strikes = &scene.underlines;
     assert_eq!(strikes.len(), usize::from(ROWS) / 4);
     for row in (0..ROWS).step_by(4) {
         // GPUI snaps half-pixel edges toward zero (all probe coordinates are positive).
@@ -276,7 +282,7 @@ fn verify_decoration_scene(window: &Window) {
         let top = f32::from(row + 1) * CELL_H * scale;
         let glyph = quads
             .iter()
-            .find(|quad| {
+            .position(|quad| {
                 quad.bounds.origin.x.0 == 0.
                     && quad.bounds.origin.y.0 == top
                     && quad.bounds.size.width.0 == CELL_W * scale
@@ -285,12 +291,18 @@ fn verify_decoration_scene(window: &Window) {
             .expect("full-block glyph quad");
         let strike = strikes
             .iter()
-            .find(|strike| {
+            .position(|strike| {
                 strike.bounds.origin.y.0 >= top && strike.bounds.origin.y.0 < top + CELL_H * scale
             })
             .expect("strikethrough above full-block glyph");
+        let glyph_batch = scene.batches()
+            .position(|batch| matches!(batch, gpui::PrimitiveBatch::Quads(range) if range.contains(&glyph)))
+            .expect("glyph batch");
+        let strike_batch = scene.batches()
+            .position(|batch| matches!(batch, gpui::PrimitiveBatch::Underlines(range) if range.contains(&strike)))
+            .expect("strike batch");
         assert!(
-            strike.order > glyph.order,
+            strike_batch > glyph_batch,
             "strike must paint after the overlapping glyph"
         );
     }
@@ -441,6 +453,7 @@ fn main() {
                 window.update(cx, |_, window, _| verify_decoration_scene(window)).unwrap();
             }
             let measurements = measurements.borrow();
+            let cached_glyphs = cache.lock().unwrap().cached_glyph_count();
             println!("{}", json!({
                 "mode": if cell_graphics { "cell" } else { "font-control" }, "fixture": kind,
                 "cache": if cold { "cold" } else { "hot" }, "cols": COLS, "rows": ROWS,
@@ -453,6 +466,7 @@ fn main() {
                 "platform_submit_cpu": distribution(presents.into_iter().take(SAMPLES)),
                 "dirty_to_present": distribution(dirty_to_present.into_iter().take(SAMPLES)),
                 "layout_cache": format!("{:?}", cache.lock().unwrap().stats()),
+                "cached_glyphs": cached_glyphs,
                 "note": "synthetic native window; submission is CPU time, not GPU execution or display latency; font-control is not a historical build"
             }));
             cx.update(|cx| cx.quit());
