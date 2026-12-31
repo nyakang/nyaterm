@@ -7,6 +7,8 @@ use nyaterm_tunnels_gpui::page::{
     TunnelsPageAction, TunnelsPageProps, network_empty_state, render_tunnels_page,
 };
 
+use nyaterm_tunnels_gpui::sections::{proxy_sections, tunnel_sections};
+
 use crate::models::NetworkTab;
 
 use super::super::NyaTermApp;
@@ -16,8 +18,8 @@ mod proxy;
 mod tunnel;
 
 use common::network_group_editor_content;
-use proxy::{network_proxy_editor_content, proxy_section, proxy_sections};
-use tunnel::{network_tunnel_editor_content, tunnel_section, tunnel_sections};
+use proxy::{network_proxy_editor_content, proxy_section};
+use tunnel::{network_tunnel_editor_content, tunnel_section};
 
 impl NyaTermApp {
     pub(in crate::features) fn tunnels_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -28,17 +30,22 @@ impl NyaTermApp {
 
         let list_content = match active_tab {
             NetworkTab::Tunnels => {
-                let tunnel_snapshots = self
-                    .tunnel_state
-                    .tunnel_snapshots()
-                    .into_iter()
-                    .map(|(info, status)| (info.id.clone(), (info, status)))
-                    .collect::<HashMap<_, _>>();
                 let sections = tunnel_sections(
                     self.tunnel_state.tunnels(),
                     self.tunnel_state.tunnel_groups(),
                     t!("network.ungrouped"),
+                    |key| self.connection_state.network_section_is_expanded(key),
                 );
+                let tunnel_snapshots = if sections.iter().any(|section| !section.visible.is_empty())
+                {
+                    self.tunnel_state
+                        .tunnel_snapshots()
+                        .into_iter()
+                        .map(|(info, status)| (info.id.clone(), (info, status)))
+                        .collect::<HashMap<_, _>>()
+                } else {
+                    HashMap::new()
+                };
                 let mut tunnel_list = div().flex().flex_col().gap_2();
                 if self.tunnel_state.tunnels().is_empty()
                     && self.tunnel_state.tunnel_groups().is_empty()
@@ -78,6 +85,7 @@ impl NyaTermApp {
                     self.tunnel_state.proxies(),
                     self.tunnel_state.proxy_groups(),
                     t!("network.ungrouped"),
+                    |key| self.connection_state.network_section_is_expanded(key),
                 );
                 let mut proxy_list = div().flex().flex_col().gap_2();
                 if self.tunnel_state.proxies().is_empty()

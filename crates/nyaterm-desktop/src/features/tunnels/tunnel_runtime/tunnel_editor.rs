@@ -6,7 +6,7 @@ use gpui::{Context, Window};
 use nyaterm_core::{TunnelConfig, uuid};
 use nyaterm_store::StoreDomain;
 
-use super::helpers::{network_section_key, parse_port};
+use super::helpers::parse_port;
 use crate::features::NyaTermApp;
 use crate::features::view_widgets::dialogs::FormSaveCompletion;
 use crate::models::{NetworkTab, NetworkTunnelEditorField, NetworkTunnelEditorState};
@@ -25,7 +25,7 @@ impl NyaTermApp {
         section_id: String,
         cx: &mut Context<Self>,
     ) {
-        let key = network_section_key(tab, &section_id);
+        let key = tab.section_key(&section_id);
         if self.connection_state.toggle_network_section(key) {
             self.shell
                 .set_status(format!("expanded {} group", tab.label()));

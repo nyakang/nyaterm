@@ -4,6 +4,7 @@ pub mod common;
 pub mod models;
 pub mod page;
 pub mod proxy;
+pub mod sections;
 pub mod tunnel;
 
 pub use models::{

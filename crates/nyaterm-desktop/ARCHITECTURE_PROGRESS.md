@@ -11,6 +11,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | --- | --- | ---: | --- | --- | ---: | ---: | --- |
 | 243f47886b | 362064 / 197791 | 1354 | 579 / 485 / 504 / 3830 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
 | P1 tunnel batches | 361769 / 197506 | 1353 | 578 / 485 / 504 / 3829 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
+| P1 visible sections | 361751 / 197548 | 1353 | 578 / 485 / 504 / 3829 | 79 / 81 | 21 | 6 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -58,3 +59,19 @@ hold their slots until completion, even though their old report is discarded.
 Tests cover the three-job limit across groups and the late-result path through
 desktop state. CI rejects transport dependencies on presentation crates even
 via target-specific development aliases. No new dependency or data change.
+
+## P1 section rendering
+
+`nyaterm-tunnels-gpui::sections` keeps header counts and borrows visible
+members. Desktop skips runtime snapshots when no tunnel row is visible.
+An initially collapsed 1000-member group now creates zero row inputs instead
+of 1000 cloned configurations. Expanded items retain catalog order. Tests
+check pointer identity, zero collapsed row capacity, orphan fallback and
+independent visibility of equally named tunnel and proxy groups.
+
+A local Linux microbenchmark compared the baseline and new projection alone
+with rustc -O, 1000 synthetic profiles evenly split among 20 groups and
+200 iterations per sample. Median of six samples was 889 microseconds per
+projection before, 63 collapsed and 80 expanded afterwards. Builds ran
+concurrently, so use the allocation and identity tests for stable regression
+checks. These timings exclude widgets, layout and painting.

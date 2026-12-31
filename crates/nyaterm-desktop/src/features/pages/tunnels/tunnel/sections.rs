@@ -7,9 +7,7 @@ use nyaterm_i18n::t;
 use nyaterm_transport::tunnel_batch::TunnelBatchAction;
 use nyaterm_transport::{SshTunnelInfo, SshTunnelStatus};
 use nyaterm_tunnels_gpui::models::TunnelBatchProgressView;
-pub(in crate::features::pages::tunnels) use nyaterm_tunnels_gpui::tunnel::{
-    TunnelSection, tunnel_sections,
-};
+use nyaterm_tunnels_gpui::sections::TunnelSection;
 use nyaterm_tunnels_gpui::tunnel::{TunnelSectionFrameProps, render_tunnel_section_frame};
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
 
@@ -20,18 +18,15 @@ use crate::models::NetworkTab;
 
 pub(in crate::features::pages::tunnels) fn tunnel_section(
     palette: crate::theme::ThemePalette,
-    section: TunnelSection,
+    section: TunnelSection<'_>,
     tunnel_snapshots: &HashMap<String, (SshTunnelInfo, SshTunnelStatus)>,
     app: &NyaTermApp,
     cx: &mut Context<NyaTermApp>,
 ) -> AnyElement {
-    let item_count = section.tunnels.len();
-    let section_key = format!("tunnel:{}", section.id);
-    let collapsed = !app
-        .connection_state
-        .network_section_is_expanded(&section_key);
+    let item_count = section.item_count;
+    let collapsed = section.collapsed;
     let rows = section
-        .tunnels
+        .visible
         .into_iter()
         .map(|tunnel| {
             let snapshot = tunnel_snapshots.get(&tunnel.id);
@@ -57,10 +52,10 @@ pub(in crate::features::pages::tunnels) fn tunnel_section(
             let tunnel_id_for_edit = tunnel.id.clone();
             let tunnel_id_for_copy = tunnel.id.clone();
             let tunnel_id_for_delete = tunnel.id.clone();
-            let tunnel_label_for_delete = tunnel_name(&tunnel);
+            let tunnel_label_for_delete = tunnel_name(tunnel);
             tunnel_network_row(
                 TunnelNetworkRow {
-                    tunnel: &tunnel,
+                    tunnel,
                     connection_label,
                     snapshot,
                     pending,
@@ -128,7 +123,7 @@ pub(in crate::features::pages::tunnels) fn tunnel_section(
     });
     let group_menu = section
         .group
-        .map(|group| tunnel_group_overflow_menu(group, cx).into_any_element());
+        .map(|group| tunnel_group_overflow_menu(group.clone(), cx).into_any_element());
     let section_id = section.id.clone();
     let toggle_app = cx.entity().downgrade();
     render_tunnel_section_frame(TunnelSectionFrameProps {

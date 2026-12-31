@@ -108,3 +108,33 @@ pub fn render_network_group_editor(name_input: AnyElement, error: Option<String>
         })
         .into_any_element()
 }
+
+pub(crate) fn section_rows(palette: ThemePalette, items: Vec<AnyElement>) -> impl IntoElement {
+    let mut rows = div().flex().flex_col();
+    if items.is_empty() {
+        rows = rows.child(
+            div()
+                .border_t_1()
+                .border_color(rgb(palette.border))
+                .px_2()
+                .py_2()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .text_color(rgb(palette.text_muted))
+                .child(t!("network.groupEmpty")),
+        );
+    } else {
+        let count = items.len();
+        for (index, row) in items.into_iter().enumerate() {
+            rows = rows.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .when(index + 1 < count, |this| {
+                        this.border_b_1().border_color(rgb(palette.border))
+                    })
+                    .child(row),
+            );
+        }
+    }
+    rows
+}

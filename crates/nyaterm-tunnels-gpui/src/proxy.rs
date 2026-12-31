@@ -1,73 +1,16 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
 
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, FontWeight, IntoElement, SharedString, Window, div, px, rgb, rgba,
     svg,
 };
-use nyaterm_core::{ProxyConfig, ProxyGroup, truncate_preview};
+use nyaterm_core::{ProxyConfig, truncate_preview};
 use nyaterm_i18n::t;
 use nyaterm_ui::ThemePalette;
 
 use crate::common::{NetworkAction, NetworkItemMenuConfig, network_item_overflow_menu};
 use crate::models::{NetworkProxyEditorState, proxy_protocol_label};
-
-#[derive(Debug, Clone)]
-pub struct ProxySection {
-    pub id: String,
-    pub label: String,
-    pub group: Option<ProxyGroup>,
-    pub proxies: Vec<ProxyConfig>,
-}
-
-pub fn proxy_sections(
-    proxies: &[ProxyConfig],
-    groups: &[ProxyGroup],
-    ungrouped_label: impl Into<SharedString>,
-) -> Vec<ProxySection> {
-    let ungrouped_label: SharedString = ungrouped_label.into();
-    let valid_group_ids = groups
-        .iter()
-        .map(|group| group.id.as_str())
-        .collect::<HashSet<_>>();
-    let mut by_group = HashMap::<String, Vec<ProxyConfig>>::new();
-    let mut ungrouped = Vec::<ProxyConfig>::new();
-
-    for proxy in proxies {
-        match proxy.group_id.as_deref() {
-            Some(group_id) if valid_group_ids.contains(group_id) => {
-                by_group
-                    .entry(group_id.to_string())
-                    .or_default()
-                    .push(proxy.clone());
-            }
-            _ => ungrouped.push(proxy.clone()),
-        }
-    }
-
-    let mut sections = groups
-        .iter()
-        .cloned()
-        .map(|group| ProxySection {
-            id: group.id.clone(),
-            label: group.name.clone(),
-            proxies: by_group.remove(&group.id).unwrap_or_default(),
-            group: Some(group),
-        })
-        .collect::<Vec<_>>();
-
-    if !ungrouped.is_empty() || sections.is_empty() {
-        sections.push(ProxySection {
-            id: "__ungrouped__".to_string(),
-            label: ungrouped_label.to_string(),
-            group: None,
-            proxies: ungrouped,
-        });
-    }
-
-    sections
-}
 
 pub fn render_proxy_row(
     proxy: &ProxyConfig,
@@ -146,32 +89,6 @@ pub struct ProxySectionFrameProps {
 
 pub fn render_proxy_section_frame(props: ProxySectionFrameProps) -> AnyElement {
     let palette = props.palette;
-    let mut rows = div().flex().flex_col();
-    if props.rows.is_empty() {
-        rows = rows.child(
-            div()
-                .border_t_1()
-                .border_color(rgb(palette.border))
-                .px_2()
-                .py_2()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(t!("network.groupEmpty")),
-        );
-    } else {
-        let count = props.rows.len();
-        for (index, row) in props.rows.into_iter().enumerate() {
-            rows = rows.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .when(index + 1 < count, |this| {
-                        this.border_b_1().border_color(rgb(palette.border))
-                    })
-                    .child(row),
-            );
-        }
-    }
     let on_toggle = props.on_toggle;
 
     div()
@@ -231,7 +148,9 @@ pub fn render_proxy_section_frame(props: ProxySectionFrameProps) -> AnyElement {
                 )
                 .when_some(props.group_menu, |this, menu| this.child(menu)),
         )
-        .when(!props.collapsed, |this| this.child(rows))
+        .when(!props.collapsed, |this| {
+            this.child(crate::common::section_rows(palette, props.rows))
+        })
         .into_any_element()
 }
 

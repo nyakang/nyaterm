@@ -112,3 +112,45 @@ fn network_group_dialog_focuses_name_and_closes_after_one_save() {
         }
     }
 }
+
+#[test]
+fn expanding_a_tunnel_group_does_not_build_rows_for_the_same_proxy_group_id() {
+    use nyaterm_core::{ProxyConfig, ProxyGroup, TunnelConfig, TunnelGroup};
+    use nyaterm_tunnels_gpui::sections::{proxy_sections, tunnel_sections};
+
+    let root = TestConfigDir::new("nyaterm-network-sections");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "network-sections");
+    app.update(&mut cx, |app, cx| {
+        let group_id = "shared";
+        let groups = [TunnelGroup {
+            id: group_id.into(),
+            name: "Tunnels".into(),
+            sort_order: 0,
+        }];
+        let proxies = [ProxyGroup {
+            id: group_id.into(),
+            name: "Proxies".into(),
+            sort_order: 0,
+        }];
+        let tunnel = [TunnelConfig {
+            group_id: Some(group_id.into()),
+            ..Default::default()
+        }];
+        let proxy = [ProxyConfig {
+            group_id: Some(group_id.into()),
+            ..Default::default()
+        }];
+        for expected in [1, 0] {
+            app.toggle_network_section(NetworkTab::Tunnels, group_id.into(), cx);
+            let expanded = |key: &str| app.connection_state.network_section_is_expanded(key);
+            let sections = tunnel_sections(&tunnel, &groups, "Other", expanded);
+            assert_eq!(sections[0].visible.len(), expected);
+            assert_eq!(sections[0].item_count, 1);
+            let sections = proxy_sections(&proxy, &proxies, "Other", expanded);
+            assert!(sections[0].visible.is_empty());
+            assert_eq!(sections[0].item_count, 1);
+        }
+    });
+}
