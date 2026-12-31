@@ -1,7 +1,7 @@
 //! Popup key ownership, dismissal and history deletion adapters.
 use super::state::command_suggestion_item_for_selection;
 use crate::features::NyaTermApp;
-use gpui::{Context, KeyDownEvent};
+use gpui::{Bounds, Context, KeyDownEvent, Keystroke, Pixels};
 impl NyaTermApp {
     pub(in crate::features) fn dismiss_command_suggestions(&mut self, cx: &mut Context<Self>) {
         // Keep the tracked input and suppression for continued typing.
@@ -23,9 +23,10 @@ impl NyaTermApp {
     }
 
     /// Handle suggestion popup keys. Returns true when the key was consumed.
-    pub(in crate::features) fn handle_command_suggestion_key(
+    pub(in crate::features) fn handle_command_suggestion_key_in_bounds(
         &mut self,
         event: &KeyDownEvent,
+        viewport: Bounds<Pixels>,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(state) = self.terminal.assist.commands.popup.as_ref() else {
@@ -34,14 +35,16 @@ impl NyaTermApp {
         if state.items.is_empty() {
             return false;
         }
+        let ctrl_direction = command_suggestion_ctrl_direction(&event.keystroke);
         if state.refreshing {
-            if !event.keystroke.modifiers.platform
-                && !event.keystroke.modifiers.alt
-                && !event.keystroke.modifiers.control
-                && matches!(
-                    event.keystroke.key.as_str(),
-                    "escape" | "up" | "down" | "tab" | "enter"
-                )
+            if ctrl_direction.is_some()
+                || (!event.keystroke.modifiers.platform
+                    && !event.keystroke.modifiers.alt
+                    && !event.keystroke.modifiers.control
+                    && matches!(
+                        event.keystroke.key.as_str(),
+                        "escape" | "up" | "down" | "tab" | "enter"
+                    ))
             {
                 self.dismiss_command_suggestions(cx);
                 return event.keystroke.key == "escape";
@@ -86,7 +89,11 @@ impl NyaTermApp {
             return false;
         }
         let keystroke = &event.keystroke;
-        if keystroke.modifiers.platform || keystroke.modifiers.alt || keystroke.modifiers.control {
+        if ctrl_direction.is_none()
+            && (keystroke.modifiers.platform
+                || keystroke.modifiers.alt
+                || keystroke.modifiers.control)
+        {
             return false;
         }
         if keystroke.key == "enter" && keystroke.modifiers.modified() {
@@ -96,9 +103,18 @@ impl NyaTermApp {
             self.dismiss_command_suggestions(cx);
             return false;
         }
-        if accepting || (selected && keystroke.key == "tab") {
-            // A consumed suggestion key has no remote press owner. Its repeats
-            // and Kitty release must not turn into a later command submission.
+        let direction = match keystroke.key.as_str() {
+            "up" => Some(-1),
+            "down" => Some(1),
+            "tab" => Some(if keystroke.modifiers.shift { -1 } else { 1 }),
+            _ => ctrl_direction,
+        };
+        if direction.is_some() && self.command_suggestion_layout(viewport, cx).is_none() {
+            self.dismiss_command_suggestions(cx);
+            return false;
+        }
+        if accepting || direction.is_some() {
+            // Repeats and Kitty releases belong only to keys sent to the terminal.
             if let Some(view) = self.terminal.view.views.get_mut(&session_id) {
                 view.pressed_keys.remove(&keystroke.key);
             }
@@ -106,22 +122,15 @@ impl NyaTermApp {
                 return true;
             }
         }
+        if let Some(direction) = direction {
+            if self.terminal.assist.commands.move_selection(direction) {
+                cx.notify();
+            }
+            return true;
+        }
         match keystroke.key.as_str() {
             "escape" => {
                 self.dismiss_command_suggestions(cx);
-                true
-            }
-            "up" | "down" | "tab" => {
-                let direction = if keystroke.key == "up"
-                    || (keystroke.key == "tab" && keystroke.modifiers.shift)
-                {
-                    -1
-                } else {
-                    1
-                };
-                if self.terminal.assist.commands.move_selection(direction) {
-                    cx.notify();
-                }
                 true
             }
             "enter" => self.apply_selected_command_suggestion(false, cx),
@@ -158,5 +167,22 @@ impl NyaTermApp {
             });
         })
         .detach();
+    }
+}
+
+fn command_suggestion_ctrl_direction(keystroke: &Keystroke) -> Option<i32> {
+    if !keystroke.modifiers.control
+        || keystroke.modifiers.platform
+        || keystroke.modifiers.alt
+        || keystroke.modifiers.shift
+    {
+        return None;
+    }
+    if keystroke.key.eq_ignore_ascii_case("n") {
+        Some(1)
+    } else if keystroke.key.eq_ignore_ascii_case("p") {
+        Some(-1)
+    } else {
+        None
     }
 }

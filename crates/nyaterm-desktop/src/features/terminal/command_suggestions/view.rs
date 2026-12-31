@@ -1,5 +1,5 @@
 //! Completion overlay layout, rendering and presentation mapping.
-use super::state::CommandSuggestionItem;
+use super::state::{CommandSuggestionItem, CommandSuggestionState};
 use crate::features::NyaTermApp;
 use crate::theme::ThemePalette;
 use gpui::{
@@ -62,55 +62,33 @@ impl NyaTermApp {
         .unwrap_or((usize::MAX, snapshot.cursor.col))
     }
 
-    pub(in crate::features) fn command_suggestions_overlay(
+    // Navigation must use the same viewport and eligibility checks as painting.
+    pub(super) fn command_suggestion_layout(
         &self,
         viewport_bounds: Bounds<Pixels>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let palette = self.theme_palette();
-        let Some(state) = self.terminal.assist.commands.popup.as_ref() else {
-            return div().into_any_element();
-        };
-        if state.items.is_empty() {
-            return div().into_any_element();
-        }
-        if self.session.active_id() != Some(state.session_id.as_str()) {
-            return div().into_any_element();
-        }
-        if !self.command_suggestions_allowed_for_session(&state.session_id)
-            || (if state.refreshing {
-                !self.command_suggestion_refresh_can_remain_visible()
+        cx: &gpui::App,
+    ) -> Option<(
+        &CommandSuggestionState,
+        SuggestionLayout,
+        SuggestionOverlayPlacement,
+    )> {
+        let state = self.terminal.assist.commands.popup.as_ref()?;
+        if state.items.is_empty()
+            || !self.command_suggestions_allowed_for_session(&state.session_id)
+            || !(if state.refreshing {
+                self.command_suggestion_refresh_can_remain_visible()
             } else {
-                !self.command_suggestion_input_is_confirmed()
+                self.command_suggestion_input_is_confirmed()
             })
         {
-            return div().into_any_element();
+            return None;
         }
-        let Some(cursor) = self.suggestion_cursor_cell_for_session(&state.session_id, cx) else {
-            return div().into_any_element();
-        };
+        let cursor = self.suggestion_cursor_cell_for_session(&state.session_id, cx)?;
         let metrics = self.effective_ui_metrics();
         let layout = SuggestionLayout::commands(metrics);
         let menu_w = metrics.menu_default_width(380.);
         let menu_h = layout.desired_height(state.items.len());
-        let title = t!("suggestions.title");
-        let match_label = t!(if state.items.len() == 1 {
-            "suggestions.match"
-        } else {
-            "suggestions.matches"
-        });
-        let footer = format!(
-            "{} {} · Enter {} · Esc {}",
-            if state.selected_index.is_some() {
-                "↑↓ / Tab / Shift+Tab"
-            } else {
-                "↑↓"
-            },
-            t!("suggestions.select"),
-            t!("suggestions.acceptSelected"),
-            t!("suggestions.dismiss")
-        );
-        let Some(placement) = self.suggestion_overlay_position_for_session_in_bounds(
+        let placement = self.suggestion_overlay_position_for_session_in_bounds(
             Some(&state.session_id),
             SuggestionOverlayTarget {
                 cursor,
@@ -120,9 +98,42 @@ impl NyaTermApp {
             SuggestionOverlayPolicy::BelowFirst {
                 minimum_height: layout.desired_height(1),
             },
-        ) else {
+        )?;
+        Some((state, layout, placement))
+    }
+
+    pub(in crate::features) fn command_suggestions_overlay(
+        &self,
+        viewport_bounds: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let Some((state, layout, placement)) = self.command_suggestion_layout(viewport_bounds, cx)
+        else {
             return div().into_any_element();
         };
+        let palette = self.theme_palette();
+        let metrics = self.effective_ui_metrics();
+        let title = t!("suggestions.title");
+        let match_label = t!(if state.items.len() == 1 {
+            "suggestions.match"
+        } else {
+            "suggestions.matches"
+        });
+        let (keys, full_keys) = if state.selected_index.is_some() {
+            (
+                "↑↓ Ctrl+N/P Tab/⇧Tab",
+                "↑↓ / Ctrl+N / Ctrl+P / Tab / Shift+Tab",
+            )
+        } else {
+            ("↑↓ Ctrl+N/P", "↑↓ / Ctrl+N / Ctrl+P")
+        };
+        let actions = format!(
+            "Enter {} · Esc {}",
+            t!("suggestions.acceptSelected"),
+            t!("suggestions.dismiss")
+        );
+        let hint = format!("{keys} · {actions}");
+        let shortcuts = format!("{full_keys} {} · {actions}", t!("suggestions.select"));
         let selected_preview = state
             .selected_index
             .and_then(|index| state.items.get(index))
@@ -408,7 +419,9 @@ impl NyaTermApp {
                     .items_center()
                     .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_dimmed))
-                    .child(div().min_w_0().truncate().child(footer)),
+                    .id("command-suggestions-shortcuts")
+                    .tooltip(move |window, cx| NyaTooltip::new(shortcuts.clone()).build(window, cx))
+                    .child(div().min_w_0().truncate().child(hint)),
             )
             .into_any_element();
         // Placement is already in window coordinates. An absolute child would
