@@ -1,7 +1,5 @@
 use super::{Fixture, key};
-use crate::features::session::state::command_history::{
-    CommandHistoryFilter, CommandHistorySource,
-};
+use nyaterm_core::completion::session_history::{CommandHistoryFilter, CommandHistorySource};
 
 fn record(fixture: &mut Fixture, command: &str) {
     fixture.update(|app, _, id| {

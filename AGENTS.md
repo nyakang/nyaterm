@@ -56,7 +56,8 @@ must include explicit conversion logic and tests.
   * `nyaterm-commands-gpui`: quick command list, tile, compact, sidebar and
     command bar presentation, menus, drag previews, script editor and binding
     layouts, dialogs, variable prompt models and rows, run rows and macro controls.
-    Core owns filtering and ordering. Desktop owns drafts, inputs, focus, drag
+    Core owns filtering, ordering and session command history reconciliation.
+    The presentation crate virtualizes history rows. Desktop owns drafts, inputs, focus, drag
     validation, execution authorization, terminal writes and persistence.
   * `nyaterm-remote-desktop-gpui`: framebuffer and cursor painting, display
     scaling, pointer event translation, certificate and status views, fullscreen
@@ -270,6 +271,10 @@ in `TerminalEditingState`; history and the runtime client stay in `CommandFeatur
 The completion feature separates input, search, interaction, fill, view and diagnostics;
 core owns candidate merging, and completion-runtime publishes caller-owned futures.
 Desktop retains path I/O, scheduling, stale-result checks and terminal fill authorization.
+
+CommandHistoryPanel owns the search field, query, visible indices and scroll
+handle. Session state owns the history and source filter. The panel receives
+a weak row snapshot and emits session and entry IDs for desktop to revalidate.
 
 Settings transaction baselines and dirty domains belong to
 `SettingsFeatureState.draft`; shell owns settings navigation only. Retained terminal

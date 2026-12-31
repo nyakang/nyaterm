@@ -4,6 +4,7 @@ pub mod detail_card;
 pub mod dialogs;
 pub mod drag;
 pub mod editor;
+pub mod history;
 pub mod layout;
 pub mod macro_controls;
 pub mod menus;

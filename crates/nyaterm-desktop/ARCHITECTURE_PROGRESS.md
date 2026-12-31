@@ -17,6 +17,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P1 network profile panels | 358986 / 196165 | 1345 | 575 / 484 / 503 / 3808 | 76 / 76 | 21 | 7 | 85 / 42 / 45 |
 | P2 variable prompt | 358944 / 196204 | 1345 | 574 / 483 / 502 / 3804 | 75 / 76 | 21 | 8 | 85 / 42 / 45 |
 | P2 command categories | 358782 / 196284 | 1346 | 574 / 483 / 502 / 3797 | 73 / 76 | 21 | 8 | 85 / 42 / 45 |
+| P2 session history | 358468 / 196079 | 1347 | 574 / 483 / 501 / 3796 | 72 / 76 | 21 | 8 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -156,3 +157,17 @@ The store holds the writer lock while loading the latest catalog, rechecking
 the edit and publishing it under the existing settings key. Rejections return
 the current catalog without writing it. The store returns the same owned
 catalog to desktop, preserving existing command fields and macro references.
+
+## P2 session history
+
+Core owns per-session retention, source filters, deletion and reconciliation
+of manual and automatic submissions with delayed shell reports. Desktop still
+validates the active session, lock state and entry ID before acting. No new
+storage or transport dependency is involved.
+
+CommandHistoryPanel keeps a stable local search field across session changes.
+The source filter stays with the session. A weak reference to the session's
+rows expires on mutation, so a hidden panel cannot keep a deleted command
+alive. Repeated workspace renders reuse the matching indices. The commands
+presentation crate builds rows on demand from the visible range and a sizing
+sample. The viewport test covers the start, middle and end of 128 entries.

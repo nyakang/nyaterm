@@ -1,7 +1,6 @@
 //! Authoritative session state and focused transition modules.
 
 use self::catalog::{ActiveSessionState, SessionTabDragState};
-use self::command_history::SessionCommandHistory;
 use self::dialogs::SessionDialogState;
 use self::events::SessionEventQueueState;
 use self::prompts::SessionPromptState;
@@ -14,12 +13,13 @@ use crate::features::session::notices::SessionNoticeState;
 use crate::models::{SessionEventBridge, SessionRuntimeMetadata, StartupCommandAction};
 use crate::temporary_ssh_link::TemporaryLinkProtocol;
 use gpui::{FocusHandle, ListAlignment, ListState, ScrollHandle, px};
+use nyaterm_core::completion::session_history::SessionCommandHistory;
 use nyaterm_transport::SessionManager;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod catalog;
-pub(in crate::features) mod command_history;
+mod command_history;
 mod dialogs;
 mod encoding;
 mod events;
@@ -29,7 +29,6 @@ mod restore;
 mod start;
 
 pub(crate) use catalog::SessionCatalogTransferBundle;
-pub(in crate::features) use command_history::CommandHistoryLearning;
 pub(in crate::features) use dialogs::{
     RenameSessionSubmission, SerialConnectContinuation, SerialConnectPromptState,
 };
@@ -53,7 +52,6 @@ pub(in crate::features) struct SessionFeatureState {
     pub(super) prompts: SessionPromptState,
     pub(super) dialogs: SessionDialogState,
     command_history: HashMap<String, SessionCommandHistory>,
-    command_history_search_draft: String,
     active_search_draft: String,
     /// Shared by the active-sessions list and its scrollbar so both read one
     /// scroll position across re-renders. Rows are variable height: a narrow
@@ -191,7 +189,6 @@ impl SessionFeatureState {
                 serial_connect_prompt: None,
             },
             command_history: HashMap::new(),
-            command_history_search_draft: String::new(),
             active_search_draft: String::new(),
             active_list_scroll: ListState::new(0, ListAlignment::Top, px(48.)).measure_all(),
             active_list_ids: Vec::new(),
