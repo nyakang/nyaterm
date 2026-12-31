@@ -91,6 +91,8 @@ must include explicit conversion logic and tests.
     and saving. Its default-off `test-support` exposes controlled drag observations
     and render counters for desktop integration tests. Core's `connection_list`
     owns pure list projections, sorting, cache-key contracts and import summaries.
+    Its IndexedConnections keeps the ordered records and ID positions together.
+    Use connection_by_id for individual lookups in desktop.
   The default-off remote-monitor `test-support` feature exposes only fixtures
   and observations needed by desktop integration tests.
 * `crates/nyaterm-executor`: UI-independent bounded blocking executor, cancellation,

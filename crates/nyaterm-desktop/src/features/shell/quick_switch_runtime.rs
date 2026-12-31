@@ -463,9 +463,7 @@ impl NyaTermApp {
             QuickSwitchItem::Connection { connection, .. } => {
                 if let Some(current) = self
                     .connection_state
-                    .connections()
-                    .iter()
-                    .find(|current| current.id == connection.id)
+                    .connection_by_id(&connection.id)
                     .cloned()
                 {
                     self.start_saved_connection(current, window, cx);

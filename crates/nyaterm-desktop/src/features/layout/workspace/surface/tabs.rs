@@ -427,12 +427,7 @@ impl NyaTermApp {
             .session
             .metadata(&session.id)
             .and_then(|metadata| metadata.source_connection_id.as_ref())
-            .and_then(|id| {
-                self.connection_state
-                    .connections()
-                    .iter()
-                    .find(|connection| &connection.id == id)
-            })
+            .and_then(|id| self.connection_state.connection_by_id(id))
             .and_then(|connection| connection.icon.as_ref())
             .and_then(|id| self.connection_state.custom_icons.images.get(id))
             .cloned();
@@ -440,12 +435,7 @@ impl NyaTermApp {
             .session
             .metadata(&session.id)
             .and_then(|metadata| metadata.source_connection_id.as_deref())
-            .and_then(|connection_id| {
-                self.connection_state
-                    .connections()
-                    .iter()
-                    .find(|connection| connection.id == connection_id)
-            })
+            .and_then(|connection_id| self.connection_state.connection_by_id(connection_id))
             .and_then(|connection| connection.icon.as_deref())
             .filter(|icon| !icon.trim().is_empty())
             .map(|icon| {

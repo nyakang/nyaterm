@@ -555,13 +555,7 @@ impl NyaTermApp {
             return;
         }
         let saved = if let Some(id) = metadata.source_connection_id.as_ref() {
-            let Some(connection) = self
-                .connection_state
-                .connections()
-                .iter()
-                .find(|connection| &connection.id == id)
-                .cloned()
-            else {
+            let Some(connection) = self.connection_state.connection_by_id(id).cloned() else {
                 self.shell
                     .set_status(nyaterm_i18n::t!("terminal.savedConnectionDeleted"));
                 cx.notify();

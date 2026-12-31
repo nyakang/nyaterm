@@ -838,12 +838,11 @@ impl NyaTermApp {
         let navigation_width = if wide { 188. } else { 136. };
         let narrow = width - navigation_width < 480.;
         let mut retained = vec![editor.kind];
-        if let Some(original) = editor.id.as_ref().and_then(|id| {
-            self.connection_state
-                .connections()
-                .iter()
-                .find(|connection| &connection.id == id)
-        }) {
+        if let Some(original) = editor
+            .id
+            .as_ref()
+            .and_then(|id| self.connection_state.connection_by_id(id))
+        {
             retained.push(ConnectionKindTab::from_connection_type(&original.config));
         }
         let protocol_kinds = ConnectionKindTab::editor_types(

@@ -79,12 +79,7 @@ impl NyaTermApp {
             .session
             .metadata(session_id)
             .and_then(|metadata| metadata.source_connection_id.as_deref())
-            .and_then(|connection_id| {
-                self.connection_state
-                    .connections()
-                    .iter()
-                    .find(|connection| connection.id == connection_id)
-            });
+            .and_then(|connection_id| self.connection_state.connection_by_id(connection_id));
         let ungrouped = t!("savedConnections.ungroupedConnections").to_string();
         let group = connection.map_or_else(
             || ungrouped.clone(),

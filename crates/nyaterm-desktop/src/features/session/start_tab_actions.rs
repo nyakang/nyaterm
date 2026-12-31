@@ -37,12 +37,10 @@ impl NyaTermApp {
         target: &TabActionTarget,
     ) -> Option<StartTabActionContext> {
         let (_, pending, ended) = self.session.start_action_request(target)?;
-        let connection = pending.source_connection_id.as_ref().and_then(|id| {
-            self.connection_state
-                .connections()
-                .iter()
-                .find(|connection| &connection.id == id)
-        });
+        let connection = pending
+            .source_connection_id
+            .as_ref()
+            .and_then(|id| self.connection_state.connection_by_id(id));
         let ssh_host = match pending.launch_config.as_ref() {
             Some(SessionLaunchConfig::Ssh(config)) => Some(config.host.clone()),
             _ => connection.and_then(|connection| match &connection.config {
@@ -184,12 +182,7 @@ impl NyaTermApp {
         let connection = source
             .source_connection_id
             .as_ref()
-            .and_then(|id| {
-                self.connection_state
-                    .connections()
-                    .iter()
-                    .find(|connection| &connection.id == id)
-            })
+            .and_then(|id| self.connection_state.connection_by_id(id))
             .cloned();
         let placement = source.tab_placement.expect("visible start has a placement");
         let group = self

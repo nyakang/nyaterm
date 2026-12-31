@@ -105,6 +105,15 @@ class LocalPanelTests(unittest.TestCase):
             self.assertTrue(check_architecture.transfer_state_errors(path, "t.properties_dialog()\n.cloned()"))
             self.assertFalse(check_architecture.transfer_state_errors(path, "t.properties_dialog()"))
 
+    def test_saved_connection_id_lookups_use_the_catalog(self):
+        scan = check_architecture.scans_saved_connections_by_id
+        records = "self.connection_state\n   .connections().iter()"
+        self.assertTrue(scan(records + ".find(|row| &row.id == id)"))
+        self.assertTrue(scan(records + ".any(|c| c.id == config.key)"))
+        self.assertFalse(scan(records + ".find(|row| row.name == name)"))
+        self.assertFalse(scan(records + ".any(|c| c.id == id && c.recording.is_some())"))
+        self.assertFalse(scan("state.connection_by_id(id)"))
+
     def test_recording_search_is_local(self):
         self.assertTrue(check_architecture.local_panel_errors(
             "text_inputs.rs", 'id.as_ref() == "recording.search"'))

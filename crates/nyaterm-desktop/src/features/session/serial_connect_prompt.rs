@@ -73,12 +73,7 @@ impl NyaTermApp {
             return false;
         };
         if let Some(id) = metadata.source_connection_id.as_ref() {
-            let Some(connection) = self
-                .connection_state
-                .connections()
-                .iter()
-                .find(|connection| &connection.id == id)
-            else {
+            let Some(connection) = self.connection_state.connection_by_id(id) else {
                 self.shell.set_status(t!("terminal.savedConnectionDeleted"));
                 cx.notify();
                 return false;
