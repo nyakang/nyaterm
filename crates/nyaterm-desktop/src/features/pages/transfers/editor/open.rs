@@ -337,13 +337,13 @@ impl NyaTermApp {
         id: &str,
         cx: &mut Context<Self>,
     ) {
-        let Some(tab) = self.transfer.editor_tab_snapshot(id) else {
+        let Some(tab) = self.transfer.editor_tab(id) else {
             return;
         };
         let entry = SftpFileEntry {
             mtp_object: None,
-            name: tab.name,
-            path: tab.remote_path,
+            name: tab.name.clone(),
+            path: tab.remote_path.clone(),
             file_type: SftpFileType::File,
             size: tab.revision.as_ref().map(|revision| revision.metadata.size),
             permissions: None,
@@ -355,10 +355,10 @@ impl NyaTermApp {
                     .modified_at
                     .and_then(|value| value.try_into().ok())
             }),
-            raw_path_token: tab.raw_path_token,
+            raw_path_token: tab.raw_path_token.clone(),
             symlink_target_is_directory: false,
         };
-        self.open_transfer_external_for_session(entry, tab.session_id, cx);
+        self.open_transfer_external_for_session(entry, tab.session_id.clone(), cx);
     }
 
     pub(in crate::features) fn open_transfer_external_for_session(

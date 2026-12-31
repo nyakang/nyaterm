@@ -19,7 +19,7 @@ impl NyaTermApp {
         active: Option<&str>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let Some(document) = self.transfer.editor_tab_snapshot(&id) else {
+        let Some(document) = self.transfer.editor_tab(&id) else {
             return div().into_any_element();
         };
         let palette = self.theme_palette();
@@ -189,7 +189,7 @@ impl NyaTermApp {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .child(document.name),
+                    .child(document.name.clone()),
             )
             .child(
                 NyaTabCloseButton::new(

@@ -405,7 +405,7 @@ impl NyaTermApp {
                 )),
                 WorkspaceTabId::Editor(id) => self
                     .transfer
-                    .editor_tab_snapshot(&id)
+                    .editor_tab(&id)
                     .map(|document| ("icons/conn/file.svg", document.name.clone())),
                 WorkspaceTabId::Note(id) => {
                     Some(("icons/notes.svg", self.note_tab_title(&id, cx).0))
