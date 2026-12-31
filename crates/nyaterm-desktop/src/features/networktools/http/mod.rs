@@ -5,63 +5,32 @@
 mod form;
 mod validation;
 
-use gpui::{App, Context, PathPromptOptions, SharedString};
+use gpui::Context;
 use nyaterm_core::models::networktools::{DEFAULT_HTTP_BIND_ADDRESS, HttpSettings};
 use nyaterm_i18n::t;
 use nyaterm_transport::networktools::NetworkToolKind;
 
-use crate::features::NyaTermApp;
 use crate::features::networktools::common::ids;
+use crate::features::networktools::config::NetworkToolConfigPanel;
 use crate::features::networktools::state::NetworkToolDraft;
 
 const KIND: NetworkToolKind = NetworkToolKind::Http;
 
-/// Input ids are namespaced by service so two configuration windows can use the
-/// shared text input registry without sharing field state.
 pub(super) fn config_input_id(field: &str) -> String {
     ids::config_input(KIND, field)
 }
 
-impl NyaTermApp {
-    fn prompt_http_root_dir(&mut self, cx: &mut Context<Self>) {
-        if !self.networktools.is_config_open(KIND) {
-            return;
-        }
-        let options = PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(SharedString::from(
-                t!("networktools.common.field.rootDir").to_string(),
-            )),
+impl NetworkToolConfigPanel {
+    fn http_draft_mut(&mut self) -> &mut HttpSettings {
+        let NetworkToolDraft::Http(draft) = &mut self.draft else {
+            unreachable!("service-specific form")
         };
-        let receiver = cx.prompt_for_paths(options);
-        cx.spawn(async move |this, cx| {
-            let selected = match receiver.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                _ => None,
-            };
-            let _ = this.update(cx, |this, cx| {
-                let Some(path) = selected else {
-                    return;
-                };
-                if !this.networktools.is_config_open(KIND) {
-                    return;
-                }
-                let path = path.display().to_string();
-                this.networktools.http_draft_mut().root_dir = path.clone();
-                this.reset_text_input(&config_input_id("root"), &path, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
+        draft
     }
 
     fn reset_http_config_draft(&mut self, cx: &mut Context<Self>) {
         let defaults = HttpSettings::default();
-        let draft = defaults.clone();
-        self.networktools.set_http_draft(draft);
+        self.reset_draft(NetworkToolDraft::Http(defaults.clone()));
         self.reset_text_input(&config_input_id("port"), &defaults.port.to_string(), cx);
         self.reset_text_input(&config_input_id("root"), &defaults.root_dir, cx);
         self.reset_text_input(
@@ -79,25 +48,23 @@ impl NyaTermApp {
             &defaults.max_connections.to_string(),
             cx,
         );
-        self.networktools.set_status_message(KIND, None);
+        self.status.message = None;
         cx.notify();
     }
 
-    pub(in crate::features) fn save_http_config(&mut self, cx: &mut Context<Self>) {
-        if self.networktools.is_busy(KIND) || !self.networktools.is_config_open(KIND) {
+    fn save_http_config(&mut self, cx: &mut Context<Self>) {
+        if self.status.busy || self.closed {
             return;
         }
-        let mut draft = self.networktools.http_draft();
-        let port_value = self.http_config_input_value("port", cx).unwrap_or_default();
-        let root_value = self.http_config_input_value("root", cx).unwrap_or_default();
-        let timeout_value = self
-            .http_config_input_value("timeout", cx)
-            .unwrap_or_default();
+        let mut draft = self.http_draft_mut().clone();
+        let port_value = self.config_input_value("port", cx).unwrap_or_default();
+        let root_value = self.config_input_value("root", cx).unwrap_or_default();
+        let timeout_value = self.config_input_value("timeout", cx).unwrap_or_default();
         let idle_value = self
-            .http_config_input_value("idle-timeout", cx)
+            .config_input_value("idle-timeout", cx)
             .unwrap_or_default();
         let connections_value = self
-            .http_config_input_value("connections", cx)
+            .config_input_value("connections", cx)
             .unwrap_or_default();
         // Render-time validation has already disabled Save for pure parse
         // errors; repeat it here because the button state can lag behind the
@@ -144,52 +111,13 @@ impl NyaTermApp {
             .to_string()
         });
         if let Err(message) = result {
-            self.networktools.set_status_message(KIND, Some(message));
+            self.validation_message = Some(message);
             cx.notify();
             return;
         }
-        if !self.networktools.begin_operation(KIND) {
-            return;
-        }
-        let revision = self.networktools.config_revision(KIND);
-        let was_running = self.networktools.is_running(KIND);
-        let probe = cx.background_executor().spawn(async move {
-            let usable = std::fs::read_dir(&draft.root_dir).is_ok();
-            (draft, usable)
-        });
-        cx.spawn(async move |this, cx| {
-            let (draft, usable) = probe.await;
-            let _ = this.update(cx, |this, cx| {
-                if !this.networktools.config_matches(KIND, revision) {
-                    this.networktools.finish_operation(KIND);
-                    cx.notify();
-                    return;
-                }
-                this.networktools
-                    .set_root_dir_probe(KIND, draft.root_dir.clone(), usable);
-                if !usable {
-                    this.networktools.finish_operation(KIND);
-                    cx.notify();
-                    return;
-                }
-                this.persist_networktools_config(
-                    NetworkToolDraft::Http(draft),
-                    revision,
-                    was_running,
-                    cx,
-                );
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn http_config_input_value(&self, field: &str, cx: &App) -> Option<String> {
-        self.existing_text_input(config_input_id(field))
-            .map(|input| input.read(cx).value(cx))
+        self.submit(NetworkToolDraft::Http(draft), None, cx);
     }
 }
-
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener;
@@ -246,10 +174,9 @@ mod tests {
             app.toggle_networktools_service(KIND, cx);
         });
         wait_for_operation(cx, &app);
-        cx.update_entity(&app, |app, _| {
+        cx.update_entity(&app, |app, cx| {
             assert!(app.networktools.is_running(KIND));
-            app.networktools.begin_window_open(KIND);
-            app.networktools.begin_config_edit(KIND);
+            app.start_networktool_editor(KIND, cx).unwrap();
         });
         app
     }
@@ -368,12 +295,18 @@ mod tests {
         let dir = TestTempDir::new("nyaterm-networktools-http-cancel");
         let app = start(cx, &dir);
         let saved = cx.update_entity(&app, |app, _| app.networktools.settings().http.clone());
-        cx.update_entity(&app, |app, _| {
-            app.networktools.http_draft_mut().port = 8088;
-            app.networktools.http_draft_mut().directory_listing = true;
-            assert_eq!(app.networktools.http_draft().port, 8088);
-            app.networktools.discard_config_edits(KIND);
-            assert_eq!(app.networktools.http_draft(), saved);
+        cx.update_entity(&app, |app, cx| {
+            app.networktools
+                .editor(KIND)
+                .unwrap()
+                .clone()
+                .update(cx, |panel, _| {
+                    panel.http_draft_mut().port = 8088;
+                    panel.http_draft_mut().directory_listing = true;
+                    assert_eq!(panel.http_draft_mut().port, 8088);
+                });
+            app.end_networktools_config_session(KIND, cx);
+            assert_eq!(app.networktools.settings().http, saved);
         });
         shutdown(cx, &app);
     }

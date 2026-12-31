@@ -555,10 +555,6 @@ impl NyaTermApp {
                 proxies,
                 proxy_groups,
             )),
-            import_session_table: None,
-            import_account_table: None,
-            import_credential_table: None,
-            import_result_table: None,
             #[cfg(test)]
             _test_config_dir: None,
         };

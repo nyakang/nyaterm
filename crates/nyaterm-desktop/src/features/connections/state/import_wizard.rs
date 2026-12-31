@@ -79,7 +79,9 @@ pub(in crate::features) enum WizardPhase {
     Parsing,
     /// Steps 2 and 3: the plans exist and the user decides.
     Deciding,
-    /// Step 4, the single write transaction is running.
+    /// Retry still belongs to the window until the write has been submitted.
+    Replanning,
+    /// The single write transaction is running.
     Committing,
     /// Step 4, the write finished.
     Done,

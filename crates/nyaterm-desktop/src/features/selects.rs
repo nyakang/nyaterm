@@ -46,6 +46,48 @@ pub(in crate::features) struct SelectRegistry {
 }
 
 impl SelectRegistry {
+    // An id owns one subscription for its entire lifetime. Bind only stable
+    // identities here and read current state when the event arrives.
+    pub(super) fn get_or_create<T: 'static>(
+        &mut self,
+        id: SharedString,
+        options: Vec<NyaSelectOption>,
+        selected_value: Option<String>,
+        disabled: bool,
+        changed: impl Fn(&mut T, &str, &Entity<NyaSelectState>, Option<&str>, &mut Context<T>) + 'static,
+        cx: &mut Context<T>,
+    ) -> Entity<NyaSelectState> {
+        let select = if let Some(select) = self.fields.get(&id) {
+            select.clone()
+        } else {
+            let select = cx.new(|cx| {
+                NyaSelectState::new(cx, options.clone(), selected_value.clone()).disabled(disabled)
+            });
+            let subscription_id = id.clone();
+            let subscription =
+                cx.subscribe(&select, move |app: &mut T, field, event, cx| match event {
+                    NyaSelectEvent::Changed(value) => {
+                        changed(app, &subscription_id, &field, value.as_deref(), cx);
+                    }
+                });
+            self.fields.insert(id.clone(), select.clone());
+            self.subscriptions.insert(id, subscription);
+            select
+        };
+
+        select.update(cx, |select, cx| {
+            select.set_options(options, cx);
+            select.set_selected_value(selected_value, cx);
+            select.set_disabled(disabled, cx);
+        });
+        select
+    }
+
+    pub(in crate::features) fn forget_prefix(&mut self, prefix: &str) {
+        self.subscriptions.retain(|id, _| !id.starts_with(prefix));
+        self.fields.retain(|id, _| !id.starts_with(prefix));
+    }
+
     pub(in crate::features) fn field(&self, id: &SharedString) -> Option<Entity<NyaSelectState>> {
         self.fields.get(id).cloned()
     }
@@ -72,10 +114,7 @@ impl NyaTermApp {
         }
     }
     pub(in crate::features) fn forget_send_command_selects(&mut self, prefix: &str) {
-        self.selects.fields.retain(|id, _| !id.starts_with(prefix));
-        self.selects
-            .subscriptions
-            .retain(|id, _| !id.starts_with(prefix));
+        self.selects.forget_prefix(prefix);
     }
 
     pub(in crate::features) fn dismiss_connection_editor_menus(&mut self, cx: &mut Context<Self>) {
@@ -105,33 +144,18 @@ impl NyaTermApp {
         I: Into<SharedString>,
     {
         let id = id.into();
-        let select = if let Some(select) = self.selects.fields.get(&id) {
-            select.clone()
-        } else {
-            let select = cx.new(|cx| {
-                NyaSelectState::new(cx, options.clone(), selected_value.clone()).disabled(disabled)
-            });
-            let subscription_id = id.clone();
-            let subscription =
-                cx.subscribe(
-                    &select,
-                    move |app: &mut NyaTermApp, _, event, cx| match event {
-                        NyaSelectEvent::Changed(value) => {
-                            app.on_select_changed(&subscription_id, value.as_deref(), cx);
-                        }
-                    },
-                );
-            self.selects.fields.insert(id.clone(), select.clone());
-            self.selects.subscriptions.insert(id, subscription);
-            select
-        };
-
-        select.update(cx, |select, cx| {
-            select.set_options(options, cx);
-            select.set_selected_value(selected_value, cx);
-            select.set_disabled(disabled, cx);
-        });
-        select
+        self.selects.get_or_create(
+            id,
+            options,
+            selected_value,
+            disabled,
+            |app, id, field, value, cx| {
+                if app.selects.fields.get(id) == Some(field) {
+                    app.on_select_changed(id, value, cx);
+                }
+            },
+            cx,
+        )
     }
 
     pub(in crate::features) fn select_is_focused(
@@ -229,6 +253,14 @@ impl NyaTermApp {
             select.set_search_placeholder(search_placeholder, cx);
         });
 
+        self.select_control(id, select)
+    }
+
+    fn select_control(
+        &self,
+        id: SharedString,
+        select: Entity<NyaSelectState>,
+    ) -> impl IntoElement + use<> {
         div()
             .id(id)
             .w_full()
@@ -256,39 +288,6 @@ impl NyaTermApp {
         }
         if let Some(field) = id.strip_prefix("macro.") {
             self.apply_macro_select(field, value, cx);
-            return;
-        }
-
-        // The bind-address selector belongs to whichever network tool window
-        // opened it, so the service is taken from the id's namespace.
-        if id.ends_with(".bind")
-            && let Some(rest) = id.strip_prefix("networktools.")
-            && let Some(kind) = nyaterm_transport::networktools::NetworkToolKind::ALL
-                .into_iter()
-                .find(|kind| rest.split('.').next() == Some(kind.log_name()))
-        {
-            self.networktools
-                .set_draft_bind_address(kind, value.to_string());
-            cx.notify();
-            return;
-        }
-
-        // The NTP window's dropdowns are routed the same way: the id names the
-        // service, so only NTP claims these suffixes.
-        if id.ends_with(".sync-mode")
-            && let Some(rest) = id.strip_prefix("networktools.")
-            && rest.split('.').next()
-                == Some(nyaterm_transport::networktools::NetworkToolKind::Ntp.log_name())
-        {
-            self.set_ntp_sync_mode(Some(value), cx);
-            return;
-        }
-        if id.ends_with(".unsynchronized")
-            && let Some(rest) = id.strip_prefix("networktools.")
-            && rest.split('.').next()
-                == Some(nyaterm_transport::networktools::NetworkToolKind::Ntp.log_name())
-        {
-            self.set_ntp_unsynchronized(Some(value), cx);
             return;
         }
 
@@ -328,11 +327,6 @@ impl NyaTermApp {
         }
 
         if self.change_android_screen_select(id, value, cx) {
-            return;
-        }
-
-        if id.starts_with("asset-batch.select.") {
-            self.apply_asset_batch_select(id, value, cx);
             return;
         }
 

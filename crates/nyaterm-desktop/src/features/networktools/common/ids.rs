@@ -1,9 +1,6 @@
 //! One generator for every runtime identifier owned by a network tool.
 //!
-//! Panel element ids, configuration input ids, the text-input registry prefix
-//! and notification keys all follow `networktools.<service>.<surface>`, so a
-//! new service never collides with an existing one and the prefix used by
-//! `forget_text_inputs` can never drift from the ids the form registers.
+//! Stable ids keep controls and notifications distinct across service windows.
 
 use nyaterm_transport::networktools::NetworkToolKind;
 
@@ -15,12 +12,6 @@ fn networktools_id(kind: NetworkToolKind, surface: &str) -> String {
 /// Configuration form input id, e.g. `networktools.tftp.config.port`.
 pub(in crate::features) fn config_input(kind: NetworkToolKind, field: &str) -> String {
     networktools_id(kind, &format!("config.{field}"))
-}
-
-/// Prefix that covers every configuration input of one service, handed to
-/// `forget_text_inputs` when the window closes.
-pub(in crate::features) fn input_prefix(kind: NetworkToolKind) -> String {
-    format!("networktools.{}.config.", kind.log_name())
 }
 
 /// Element id inside the service's panel row.

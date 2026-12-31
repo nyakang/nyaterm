@@ -10,72 +10,63 @@ use gpui::{
 use nyaterm_ui::table::{NyaDataTable as DataTable, NyaTableState as TableState};
 use nyaterm_ui::table::{NyaTableSize as Size, NyaTableSizing as _};
 
-use crate::features::NyaTermApp;
+use super::ImportWizardPanel;
 use crate::features::connections::state::import_wizard::WizardFilter;
 use crate::theme::ThemePalette;
 
 use super::batch;
 use super::session_table::{SessionTableDelegate, SessionTableRow};
 
-impl NyaTermApp {
+impl ImportWizardPanel {
     pub(super) fn import_wizard_sessions_step(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let search = batch::search_input(self, palette, cx);
+        let palette = self.appearance.palette;
+        let search = batch::search_input(self, cx);
 
-        let summary = self
-            .connection_state
-            .import_wizard()
-            .map(|wizard| {
-                t!(
-                    "savedConnections.importWizardSessionsSummary",
-                    total = wizard.session_count(),
-                    duplicates = wizard.duplicate_sessions(),
-                    incomplete = wizard.incomplete
-                )
-                .to_string()
-            })
-            .unwrap_or_default();
-
-        let (bulk, filter, editable, filtered) = match self.connection_state.import_wizard_mut() {
-            Some(wizard) => {
-                // A filter carried over from another step may not exist here;
-                // fall back to "All" rather than opening on an empty table.
-                if !wizard.session_filter_can_match(wizard.filter) {
-                    wizard.filter = WizardFilter::All;
-                }
-                (
-                    batch::read(wizard, false),
-                    wizard.filter,
-                    wizard.is_editable(),
-                    wizard.filter != WizardFilter::All || !wizard.query.trim().is_empty(),
-                )
-            }
-            None => return div().into_any_element(),
+        let summary = {
+            let wizard = &self.wizard;
+            t!(
+                "savedConnections.importWizardSessionsSummary",
+                total = wizard.session_count(),
+                duplicates = wizard.duplicate_sessions(),
+                incomplete = wizard.incomplete
+            )
+            .to_string()
         };
-        let (visible, filters) = match self.connection_state.import_wizard_mut() {
-            Some(wizard) => {
-                let indices = wizard.visible_session_rows();
-                let rows = wizard.session_rows().to_vec();
-                let filters = super::ALL_FILTERS
-                    .into_iter()
-                    .filter(|filter| wizard.session_filter_can_match(*filter))
-                    .collect::<Vec<_>>();
-                let visible = indices
-                    .into_iter()
-                    .filter_map(|index| rows.get(index).cloned())
-                    .collect::<Vec<_>>();
-                (visible, filters)
+
+        let (bulk, filter, editable, filtered) = {
+            let wizard = &mut self.wizard;
+            // A filter carried over from another step may not exist here;
+            // fall back to "All" rather than opening on an empty table.
+            if !wizard.session_filter_can_match(wizard.filter) {
+                wizard.filter = WizardFilter::All;
             }
-            None => return div().into_any_element(),
+            (
+                batch::read(wizard, false),
+                wizard.filter,
+                wizard.is_editable(),
+                wizard.filter != WizardFilter::All || !wizard.query.trim().is_empty(),
+            )
+        };
+        let (visible, filters) = {
+            let wizard = &mut self.wizard;
+            let indices = wizard.visible_session_rows();
+            let rows = wizard.session_rows().to_vec();
+            let filters = super::ALL_FILTERS
+                .into_iter()
+                .filter(|filter| wizard.session_filter_can_match(*filter))
+                .collect::<Vec<_>>();
+            let visible = indices
+                .into_iter()
+                .filter_map(|index| rows.get(index).cloned())
+                .collect::<Vec<_>>();
+            (visible, filters)
         };
         let rows = {
-            let Some(wizard) = self.connection_state.import_wizard() else {
-                return div().into_any_element();
-            };
+            let wizard = &self.wizard;
             visible
                 .into_iter()
                 .map(|row| SessionTableRow {
@@ -130,7 +121,7 @@ impl NyaTermApp {
             .into_any_element()
     }
 
-    /// The native table. It is kept on the app so its scroll offset and column
+    /// The native table. It is kept on the panel so its scroll offset and column
     /// widths survive while the user works through the decisions.
     fn import_session_table_element(
         &mut self,
@@ -139,19 +130,19 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let state = match self.import_session_table.clone() {
+        let palette = self.appearance.palette;
+        let state = match self.tables.sessions.clone() {
             Some(state) => state,
             None => {
-                let app = super::wizard_handler(cx);
+                let handler = super::wizard_handler(cx);
                 // Row and column selection stay off: the cells own their clicks,
                 // so ticking a row or re-deciding it cannot also select it.
                 let state = cx.new(|cx| {
-                    TableState::new(SessionTableDelegate::new(app, palette), window, cx)
+                    TableState::new(SessionTableDelegate::new(handler, palette), window, cx)
                         .row_selectable(false)
                         .col_selectable(false)
                 });
-                self.import_session_table = Some(state.clone());
+                self.tables.sessions = Some(state.clone());
                 state
             }
         };

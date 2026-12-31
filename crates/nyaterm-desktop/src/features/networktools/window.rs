@@ -6,97 +6,26 @@
 //! that restores or discards its draft. Locking closes every open window and
 //! remembers the set to reopen after unlocking.
 
-use std::rc::Rc;
-
-use gpui::{
-    App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window,
-    div, prelude::*, px, rgb,
+use super::config::NetworkToolConfigPanel;
+use crate::features::networktools::common::ids;
+use crate::features::{
+    NyaTermApp,
+    local_form::{FormAppearance, FormPanel, FormWindow},
+    view_widgets::ChildWindowSpec,
 };
+use gpui::{App, Context, Entity, Window};
 use nyaterm_i18n::t;
 use nyaterm_transport::networktools::NetworkToolKind;
+use nyaterm_ui::activate_child_window;
 use nyaterm_ui::notification::NyaNotificationKind;
-use nyaterm_ui::{NyaWindowHandle, activate_child_window, nya_root};
 
-use crate::features::NyaTermApp;
-use crate::features::networktools::common::ids;
-use crate::features::view_widgets::{
-    ChildWindowChrome, ChildWindowCloseHandler, ChildWindowSpec, child_window_header,
-    child_window_options, child_window_root, focus_child_window_shell_if_idle,
-};
-
-pub(in crate::features) struct NetworkToolsConfigWindow {
-    kind: NetworkToolKind,
-    app: Entity<NyaTermApp>,
-    shell_focus: FocusHandle,
-    chrome: ChildWindowChrome,
-    _app_subscription: Subscription,
-}
-
-impl NetworkToolsConfigWindow {
-    fn new(
-        kind: NetworkToolKind,
-        app: Entity<NyaTermApp>,
-        chrome: ChildWindowChrome,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let app_subscription = cx.observe(&app, |_, _, cx| cx.notify());
-        Self {
-            kind,
-            app,
-            shell_focus: cx.focus_handle(),
-            chrome,
-            _app_subscription: app_subscription,
-        }
+impl FormPanel for NetworkToolConfigPanel {
+    fn appearance(&self) -> &FormAppearance {
+        &self.appearance
     }
-}
 
-impl Render for NetworkToolsConfigWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.app.read(cx).networktools.is_config_open(self.kind) {
-            window.defer(cx, |window, _| window.remove_window());
-            return div().size_full().into_any_element();
-        }
-
-        let kind = self.kind;
-        let (palette, font, font_size, title) = self.app.read_with(cx, |app, _| {
-            (
-                app.theme_palette(),
-                app.gpui_ui_font().font(),
-                app.settings.summary().ui_font_size.clamp(12, 24) as f32,
-                t!(kind.name_key()).to_string(),
-            )
-        });
-        window.set_window_title(&title);
-        let content = self
-            .app
-            .update(cx, |app, cx| app.networktools_config_window_view(kind, cx));
-        let close_app = self.app.clone();
-        let on_close: ChildWindowCloseHandler =
-            Rc::new(move |window: &mut Window, cx: &mut App| {
-                close_app.update(cx, |app, cx| {
-                    app.end_networktools_config_session(kind, true, cx);
-                });
-                window.remove_window();
-            });
-        let header_close = on_close.clone();
-        focus_child_window_shell_if_idle(&self.shell_focus, window, cx);
-
-        child_window_root(&self.shell_focus, true, on_close)
-            .bg(rgb(palette.bg))
-            .text_color(rgb(palette.text))
-            .font(font)
-            .text_size(px(font_size))
-            .child(child_window_header(
-                palette,
-                title,
-                None,
-                self.chrome,
-                window,
-                cx,
-                move |_, window, cx| header_close(window, cx),
-            ))
-            .child(div().flex_1().min_h_0().overflow_hidden().child(content))
-            .into_any_element()
+    fn title(&self) -> String {
+        t!(self.draft.kind().name_key()).to_string()
     }
 }
 
@@ -132,60 +61,43 @@ impl NyaTermApp {
         if self.activate_networktools_config_window(kind, cx) {
             return;
         }
-        if self.networktools.config_window_is_pending(kind) {
+        let Some(panel) = self.start_networktool_editor(kind, cx) else {
             return;
-        }
-        if !self.networktools.begin_window_open(kind) {
-            return;
-        }
-        self.networktools.begin_config_edit(kind);
-        self.probe_networktools_config(kind, cx);
-        self.forget_text_inputs(&ids::input_prefix(kind));
+        };
+        self.probe_networktools_config(&panel, cx);
+        self.schedule_networktool_window(kind, cx);
         cx.notify();
+    }
+
+    fn schedule_networktool_window(&self, kind: NetworkToolKind, cx: &mut Context<Self>) {
+        let Some(panel) = self.networktools.editor(kind) else {
+            return;
+        };
+        let generation = panel.read(cx).window_generation;
+        let weak = panel.downgrade();
         let app = cx.entity();
-        cx.defer(move |cx| open_networktools_config_now(app, kind, cx));
-    }
-
-    fn probe_networktools_config(&mut self, kind: NetworkToolKind, cx: &mut Context<Self>) {
-        let revision = self.networktools.config_revision(kind);
-        let root = self.networktools.draft_root_dir(kind);
-        let probe = cx.background_executor().spawn(async move {
-            let usable = std::fs::read_dir(&root).is_ok();
-            let interfaces = nyaterm_remote_ops::local_network::local_interface_addresses();
-            (root, usable, interfaces)
+        cx.defer(move |cx| {
+            if let Some(panel) = weak.upgrade()
+                && panel.read(cx).window_generation == generation
+                && app.read(cx).networktools.editor(kind) == Some(&panel)
+            {
+                open_networktools_config_now(app, kind, panel, cx);
+            }
         });
-        cx.spawn(async move |this, cx| {
-            let (root, usable, interfaces) = probe.await;
-            let _ = this.update(cx, |this, cx| {
-                if !this.networktools.config_matches(kind, revision) {
-                    return;
-                }
-                let options = super::common::form::bind_options(
-                    &interfaces,
-                    &this.networktools.draft_bind_address(kind),
-                );
-                this.networktools.set_bind_options(kind, options);
-                this.networktools.set_root_dir_probe(kind, root, usable);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
-    /// The single teardown path for one service: restore or discard its draft,
-    /// drop its input registry entries and make its window remove itself.
-    pub(in crate::features) fn end_networktools_config_session(
+    pub(super) fn end_networktools_config_session(
         &mut self,
         kind: NetworkToolKind,
-        restore: bool,
         cx: &mut Context<Self>,
     ) {
-        if restore {
-            self.networktools.discard_config_edits(kind);
+        if let Some(panel) = self.networktools.editor(kind) {
+            panel.update(cx, |panel, cx| {
+                panel.closed = true;
+                panel.controls.discard(cx);
+            });
         }
-        self.forget_text_inputs(&ids::input_prefix(kind));
-        let handle = self.networktools.end_config_session(kind);
-        if let Some(handle) = handle {
+        if let Some(handle) = self.networktools.end_config_session(kind) {
             cx.defer(move |cx| {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
             });
@@ -196,6 +108,11 @@ impl NyaTermApp {
     /// Close every configuration window for the lock screen but keep the
     /// drafts, the input registries and the intent to reopen them.
     pub(in crate::features) fn networktools_suspend_for_lock(&mut self, cx: &mut Context<Self>) {
+        for kind in NetworkToolKind::ALL {
+            if let Some(panel) = self.networktools.editor(kind) {
+                panel.update(cx, |panel, cx| panel.suspend_window(cx));
+            }
+        }
         let handles = self.networktools.suspend_config_windows();
         if handles.is_empty() {
             return;
@@ -218,8 +135,7 @@ impl NyaTermApp {
                 continue;
             }
             reopened = true;
-            let app = cx.entity();
-            cx.defer(move |cx| open_networktools_config_now(app, kind, cx));
+            self.schedule_networktool_window(kind, cx);
         }
         if reopened {
             cx.notify();
@@ -227,7 +143,12 @@ impl NyaTermApp {
     }
 }
 
-fn open_networktools_config_now(app: Entity<NyaTermApp>, kind: NetworkToolKind, cx: &mut App) {
+fn open_networktools_config_now(
+    app: Entity<NyaTermApp>,
+    kind: NetworkToolKind,
+    panel: Entity<NetworkToolConfigPanel>,
+    cx: &mut App,
+) {
     let (pending, open) = {
         let state = &app.read(cx).networktools;
         (
@@ -239,27 +160,20 @@ fn open_networktools_config_now(app: Entity<NyaTermApp>, kind: NetworkToolKind, 
         return;
     }
 
-    let title = t!(kind.name_key()).to_string();
+    let title = panel.read(cx).title();
     let spec = ChildWindowSpec::modal_editor(title, 900., 540.).min_size(760., 440.);
-    let chrome = spec.chrome();
-    let parent = app.read(cx).shell.main_window();
-    let options = child_window_options(&spec, parent, cx);
-    let close_app = app.clone();
-    let view_app = app.clone();
-    let result: anyhow::Result<NyaWindowHandle> =
-        cx.open_window_sync(options, move |window, cx| {
-            if let Some(parent) = parent {
-                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+    let generation = panel.read(cx).window_generation;
+    let result = FormWindow::open(
+        &app,
+        panel,
+        spec,
+        move |panel, cx| {
+            if panel.window_generation == generation {
+                panel.close(cx);
             }
-            window.on_window_should_close(cx, move |_, cx| {
-                close_app.update(cx, |app, cx| {
-                    app.end_networktools_config_session(kind, true, cx);
-                });
-                true
-            });
-            let view = cx.new(|cx| NetworkToolsConfigWindow::new(kind, view_app, chrome, cx));
-            cx.new(|cx| nya_root(view, window, cx))
-        });
+        },
+        cx,
+    );
 
     app.update(cx, |app, cx| match result {
         Ok(handle) => {
@@ -267,7 +181,7 @@ fn open_networktools_config_now(app: Entity<NyaTermApp>, kind: NetworkToolKind, 
             cx.notify();
         }
         Err(error) => {
-            app.networktools.fail_config_window(kind);
+            app.end_networktools_config_session(kind, cx);
             let message = format!("{}: {error}", t!("networktools.common.status.saveFailed"));
             app.networktools
                 .set_status_message(kind, Some(message.clone()));
@@ -280,4 +194,57 @@ fn open_networktools_config_now(app: Entity<NyaTermApp>, kind: NetworkToolKind, 
             cx.notify();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NetworkToolKind, ids, open_networktools_config_now};
+    use crate::features::test_support::app_with_visible_local_session;
+    use gpui::{AppContext as _, TestAppContext};
+    use nyaterm_core::test_support::TestTempDir;
+
+    #[gpui::test]
+    fn lock_replaces_the_window_but_native_close_discards_the_session(cx: &mut TestAppContext) {
+        let dir = TestTempDir::new("nyaterm-service-lock");
+        let app = app_with_visible_local_session(cx, dir.path(), "lock");
+        let kind = NetworkToolKind::Ftp;
+        let panel = cx.update_entity(&app, |app, cx| {
+            app.sync_component_theme(cx);
+            app.start_networktool_editor(kind, cx).unwrap()
+        });
+        cx.update(|cx| open_networktools_config_now(app.clone(), kind, panel.clone(), cx));
+        let input = cx.update_entity(&panel, |panel, cx| {
+            let _ = panel.content(cx);
+            panel
+                .controls
+                .field(&ids::config_input(kind, "port"))
+                .unwrap()
+        });
+        cx.update_entity(&input, |input, cx| input.set_content_silent("2121", cx));
+        cx.update_entity(&app, |app, cx| {
+            assert!(app.networktools.config_window_handle(kind).is_some());
+            app.networktools_suspend_for_lock(cx);
+            app.networktools_resume_after_unlock(cx);
+        });
+        cx.run_until_parked();
+        let handle = cx.update_entity(&app, |app, cx| {
+            assert_eq!(app.networktools.editor(kind), Some(&panel));
+            assert!(!panel.read(cx).closed);
+            assert_eq!(
+                panel.read(cx).config_input_value("port", cx).as_deref(),
+                Some("2121")
+            );
+            app.networktools.config_window_handle(kind).unwrap()
+        });
+        handle
+            .update(cx, |_, window, _| window.remove_window())
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_entity(&app, |app, cx| {
+            assert!(!app.networktools.is_config_open(kind));
+            assert!(input.read(cx).value(cx).is_empty());
+            app.shutdown_blocking_jobs(cx).detach();
+        });
+        cx.run_until_parked();
+    }
 }

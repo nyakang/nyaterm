@@ -33,6 +33,7 @@ impl NyaTermApp {
                 kind,
                 Some(t!("networktools.common.status.saveFailed").to_string()),
             );
+            self.sync_networktool_status(cx);
             cx.notify();
         }
     }
@@ -55,7 +56,7 @@ impl NyaTermApp {
                     NetworkToolKind::Telnet => NetworkToolDraft::Telnet(settings.telnet),
                     NetworkToolKind::Ntp => NetworkToolDraft::Ntp(settings.ntp),
                 };
-                self.networktools.accept_saved_draft(draft, revision);
+                self.networktools.accept_saved_draft(draft);
                 if was_running {
                     self.networktools.close_on_restart(kind, revision);
                     let command =
@@ -71,7 +72,7 @@ impl NyaTermApp {
                     self.networktools.finish_operation(kind);
                     self.networktools.set_status_message(kind, None);
                     if self.networktools.config_matches(kind, revision) {
-                        self.end_networktools_config_session(kind, false, cx);
+                        self.end_networktools_config_session(kind, cx);
                     }
                 }
             }
@@ -88,6 +89,7 @@ impl NyaTermApp {
                 );
             }
         }
+        self.sync_networktool_status(cx);
         cx.notify();
     }
 }

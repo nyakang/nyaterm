@@ -17,9 +17,9 @@ use nyaterm_ui::NyaScrollable as _;
 use nyaterm_ui::table::{NyaDataTable as DataTable, NyaTableState as TableState};
 use nyaterm_ui::table::{NyaTableSize as Size, NyaTableSizing as _};
 
-use crate::features::NyaTermApp;
+use super::ImportWizardPanel;
 use crate::features::connections::state::import_wizard::{
-    ResultBucket, WizardOutcomeKind, WizardPhase, WizardResultRow,
+    ResultBucket, WizardPhase, WizardResultRow,
 };
 use crate::theme::ThemePalette;
 
@@ -27,53 +27,22 @@ use super::result_table::ResultTableDelegate;
 use super::rows::{progress_bar, toolbar_button};
 use super::sessions::empty_state;
 
-/// Everything step 5 needs, copied so the renderer never holds a borrow.
-struct Snapshot {
-    phase: WizardPhase,
-    ratio: f32,
-    done: usize,
-    total: usize,
-    bucket: Option<ResultBucket>,
-    outcome: Option<WizardOutcomeKind>,
-    pending: usize,
-    feedback: Option<String>,
-}
-
-impl NyaTermApp {
+impl ImportWizardPanel {
     pub(super) fn import_wizard_result_step(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let Some(snapshot) = self
-            .connection_state
-            .import_wizard_mut()
-            .map(|wizard| Snapshot {
-                phase: wizard.phase.clone(),
-                ratio: wizard.progress_ratio(),
-                done: wizard.progress.done,
-                total: wizard.progress.total,
-                bucket: wizard.result_bucket,
-                outcome: wizard.result_outcome,
-                pending: wizard.pending_decisions(),
-                feedback: wizard.report_feedback.clone(),
-            })
-        else {
-            return div().into_any_element();
-        };
-        let Snapshot {
-            phase,
-            ratio,
-            done,
-            total,
-            bucket,
-            outcome,
-            pending,
-            feedback,
-        } = snapshot;
-
-        if matches!(phase, WizardPhase::Committing) {
+        let palette = self.appearance.palette;
+        let wizard = &mut self.wizard;
+        if matches!(wizard.phase, WizardPhase::Replanning) {
+            return div()
+                .child(t!("savedConnections.importWizardRetrying"))
+                .into_any_element();
+        }
+        if matches!(wizard.phase, WizardPhase::Committing) {
+            let done = wizard.progress.done;
+            let total = wizard.progress.total;
             return div()
                 .flex()
                 .flex_col()
@@ -85,7 +54,7 @@ impl NyaTermApp {
                         .text_color(rgb(palette.text_muted))
                         .child(t!("savedConnections.importWizardCommitting")),
                 )
-                .child(progress_bar(palette, ratio))
+                .child(progress_bar(palette, wizard.progress_ratio()))
                 .child(
                     div()
                         .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
@@ -95,7 +64,7 @@ impl NyaTermApp {
                 .into_any_element();
         }
 
-        if let WizardPhase::Failed(message) = &phase {
+        if let WizardPhase::Failed(message) = &wizard.phase {
             return div()
                 .flex()
                 .flex_col()
@@ -133,7 +102,8 @@ impl NyaTermApp {
                 .into_any_element();
         }
 
-        if !matches!(phase, WizardPhase::Done) {
+        if !matches!(wizard.phase, WizardPhase::Done) {
+            let pending = wizard.pending_decisions();
             // The pre-commit summary can grow with the plan, so it scrolls
             // instead of spilling under the footer on a short window.
             return div()
@@ -175,19 +145,12 @@ impl NyaTermApp {
                 .into_any_element();
         }
 
-        let rows = self
-            .connection_state
-            .import_wizard_mut()
-            .map(|wizard| wizard.result_view_rows())
-            .unwrap_or_default();
-        let read = self
-            .connection_state
-            .import_wizard_mut()
-            .map(|wizard| wizard.result_display_rows().len())
-            .unwrap_or_default();
+        let feedback = wizard.report_feedback.clone();
+        let filtered = wizard.result_bucket.is_some() || wizard.result_outcome.is_some();
+        let rows = wizard.result_view_rows();
         let shown = rows.len();
+        let read = wizard.result_display_rows().len();
         let stats = self.import_wizard_completion_stats(palette, cx);
-        let filtered = bucket.is_some() || outcome.is_some();
 
         let mut leading = div().flex().items_center().gap_2().child(
             div()
@@ -210,8 +173,9 @@ impl NyaTermApp {
                     t!("savedConnections.importWizardResultClearFilter").to_string(),
                     false,
                 )
-                .on_click(cx.listener(|app, _, _, cx| {
-                    app.import_wizard_clear_result_filter(cx);
+                .on_click(cx.listener(|panel, _, _, cx| {
+                    panel.wizard.clear_result_filter();
+                    cx.notify();
                 })),
             );
         }
@@ -245,8 +209,8 @@ impl NyaTermApp {
                             t!("savedConnections.importWizardCopyReport").to_string(),
                             false,
                         )
-                        .on_click(cx.listener(|app, _, _, cx| {
-                            app.import_wizard_copy_report(cx);
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.emit(super::ImportWizardEvent::CopyReport);
                         })),
                     )
                     .child(
@@ -255,8 +219,8 @@ impl NyaTermApp {
                             t!("savedConnections.importWizardExportReport").to_string(),
                             false,
                         )
-                        .on_click(cx.listener(|app, _, _, cx| {
-                            app.import_wizard_export_report(cx);
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.emit(super::ImportWizardEvent::ExportReport);
                         })),
                     )
                     .into_any_element(),
@@ -296,7 +260,7 @@ impl NyaTermApp {
             .into_any_element()
     }
 
-    /// The native result table, kept on the app so its scroll offset and column
+    /// The native result table, kept on the panel so its scroll offset and column
     /// widths survive while the user clicks through the cards.
     fn import_result_table_element(
         &mut self,
@@ -304,17 +268,17 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let state = match self.import_result_table.clone() {
+        let palette = self.appearance.palette;
+        let state = match self.tables.result.clone() {
             Some(state) => state,
             None => {
-                let app = super::wizard_handler(cx);
+                let handler = super::wizard_handler(cx);
                 let state = cx.new(|cx| {
-                    TableState::new(ResultTableDelegate::new(app, palette), window, cx)
+                    TableState::new(ResultTableDelegate::new(handler, palette), window, cx)
                         .row_selectable(false)
                         .col_selectable(false)
                 });
-                self.import_result_table = Some(state.clone());
+                self.tables.result = Some(state.clone());
                 state
             }
         };
@@ -345,9 +309,7 @@ impl NyaTermApp {
     /// Three cards, one per destination, each reading the same way: what was
     /// read, how much of it already existed, and what happened to it.
     fn import_wizard_decision_summary(&mut self, palette: ThemePalette) -> AnyElement {
-        let Some(wizard) = self.connection_state.import_wizard_mut() else {
-            return div().into_any_element();
-        };
+        let wizard = &mut self.wizard;
         let (accounts, account_duplicates, account_counts) =
             wizard.credential_kind_summary(CredentialKind::Account);
         let (keys, key_duplicates, key_counts) =
@@ -412,14 +374,8 @@ impl NyaTermApp {
         palette: ThemePalette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let active = self
-            .connection_state
-            .import_wizard()
-            .map(|wizard| (wizard.result_bucket, wizard.result_outcome))
-            .unwrap_or((None, None));
-        let Some(wizard) = self.connection_state.import_wizard_mut() else {
-            return div().into_any_element();
-        };
+        let active = (self.wizard.result_bucket, self.wizard.result_outcome);
+        let wizard = &mut self.wizard;
         let (_, account_duplicates, _) = wizard.credential_kind_summary(CredentialKind::Account);
         let (keys, key_duplicates, _) = wizard.credential_kind_summary(CredentialKind::SshKey);
         let autofill = wizard.autofill_credential_count();

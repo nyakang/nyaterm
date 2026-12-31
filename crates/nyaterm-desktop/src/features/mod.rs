@@ -14,6 +14,7 @@ mod formatting;
 mod ftp;
 mod inspector;
 pub(crate) mod layout;
+mod local_form;
 mod mcp;
 mod monitoring;
 mod native_surface;

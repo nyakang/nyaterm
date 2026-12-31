@@ -10,10 +10,8 @@ use gpui::{
 };
 use nyaterm_ui::NyaInputShell;
 
-use crate::features::NyaTermApp;
+use super::ImportWizardPanel;
 use crate::features::connections::state::import_wizard::{CredentialSection, ImportWizard};
-use crate::features::text_inputs::TextInputSetup;
-use crate::theme::ThemePalette;
 
 use super::rows::toolbar_button;
 
@@ -104,37 +102,15 @@ pub(super) fn read_for(wizard: &mut ImportWizard, section: CredentialSection) ->
 
 /// Search field; its text is pushed into the wizard before the table renders.
 pub(super) fn search_input(
-    app: &mut NyaTermApp,
-    _palette: ThemePalette,
-    cx: &mut Context<NyaTermApp>,
+    panel: &ImportWizardPanel,
+    cx: &mut Context<ImportWizardPanel>,
 ) -> AnyElement {
-    if app.existing_text_input(SEARCH_ID).is_none() {
-        let setup = TextInputSetup::placeholder(
-            t!("savedConnections.importWizardSearchPlaceholder").to_string(),
-        );
-        // Seed from the wizard: `locate` narrows the table by writing a query
-        // before this field exists again, and an empty seed would erase it on
-        // the next sync.
-        let seed = app
-            .connection_state
-            .import_wizard()
-            .map(|wizard| wizard.query.clone())
-            .unwrap_or_default();
-        app.text_input(SEARCH_ID, seed.as_str(), setup, cx);
-    }
-    app.sync_import_wizard_query(cx);
-    let Some(field) = app.existing_text_input(SEARCH_ID) else {
-        return div().into_any_element();
-    };
-    let filled = app
-        .connection_state
-        .import_wizard()
-        .is_some_and(|wizard| !wizard.query.trim().is_empty());
+    let filled = !panel.wizard.query.trim().is_empty();
     let mut row = div().flex().items_center().gap_2().flex_none().child(
         div()
             .flex_none()
             .w(px(200.))
-            .child(NyaInputShell::new(SEARCH_ID, &field).height(px(28.))),
+            .child(NyaInputShell::new(SEARCH_ID, &panel.search).height(px(28.))),
     );
     if filled {
         // A filtered table hides rows; one click has to bring them back.
@@ -144,8 +120,8 @@ pub(super) fn search_input(
                 t!("savedConnections.importWizardSearchClear").to_string(),
                 false,
             )
-            .on_click(cx.listener(|app, _, _, cx| {
-                app.import_wizard_clear_query(cx);
+            .on_click(cx.listener(|panel, _, _, cx| {
+                panel.clear_query(cx);
             })),
         );
     }

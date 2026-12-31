@@ -5,63 +5,31 @@
 mod form;
 mod validation;
 
-use gpui::{App, Context, PathPromptOptions, SharedString};
+use gpui::Context;
 use nyaterm_core::models::networktools::{DEFAULT_SSH_BIND_ADDRESS, SshSettings};
-use nyaterm_i18n::t;
 use nyaterm_transport::networktools::NetworkToolKind;
 
-use crate::features::NyaTermApp;
 use crate::features::networktools::common::ids;
+use crate::features::networktools::config::NetworkToolConfigPanel;
 use crate::features::networktools::state::NetworkToolDraft;
 
 const KIND: NetworkToolKind = NetworkToolKind::Ssh;
 
-/// Input ids are namespaced by service so two configuration windows can use the
-/// shared text input registry without sharing field state.
 pub(super) fn config_input_id(field: &str) -> String {
     ids::config_input(KIND, field)
 }
 
-impl NyaTermApp {
-    fn prompt_ssh_root_dir(&mut self, cx: &mut Context<Self>) {
-        if !self.networktools.is_config_open(KIND) {
-            return;
-        }
-        let options = PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(SharedString::from(
-                t!("networktools.common.field.rootDir").to_string(),
-            )),
+impl NetworkToolConfigPanel {
+    fn ssh_draft_mut(&mut self) -> &mut SshSettings {
+        let NetworkToolDraft::Ssh(draft) = &mut self.draft else {
+            unreachable!("service-specific form")
         };
-        let receiver = cx.prompt_for_paths(options);
-        cx.spawn(async move |this, cx| {
-            let selected = match receiver.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                _ => None,
-            };
-            let _ = this.update(cx, |this, cx| {
-                let Some(path) = selected else {
-                    return;
-                };
-                if !this.networktools.is_config_open(KIND) {
-                    return;
-                }
-                let path = path.display().to_string();
-                this.networktools.ssh_draft_mut().root_dir = path.clone();
-                this.reset_text_input(&config_input_id("root"), &path, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
+        draft
     }
 
     fn reset_ssh_config_draft(&mut self, cx: &mut Context<Self>) {
         let defaults = SshSettings::default();
-        let draft = defaults.clone();
-        self.networktools.set_ssh_draft(draft);
+        self.reset_draft(NetworkToolDraft::Ssh(defaults.clone()));
         self.reset_text_input(&config_input_id("port"), &defaults.port.to_string(), cx);
         self.reset_text_input(&config_input_id("root"), &defaults.root_dir, cx);
         self.reset_text_input(&config_input_id("username"), &defaults.username, cx);
@@ -97,43 +65,34 @@ impl NyaTermApp {
             &defaults.max_auth_attempts.to_string(),
             cx,
         );
-        self.networktools.set_status_message(KIND, None);
+        self.status.message = None;
         cx.notify();
     }
 
-    pub(in crate::features) fn save_ssh_config(&mut self, cx: &mut Context<Self>) {
-        self.ensure_networktools_pump(cx);
-        if self.networktools.is_busy(KIND) || !self.networktools.is_config_open(KIND) {
+    fn save_ssh_config(&mut self, cx: &mut Context<Self>) {
+        if self.status.busy || self.closed {
             return;
         }
-        let mut draft = self.networktools.ssh_draft();
-        let port_value = self.ssh_config_input_value("port", cx).unwrap_or_default();
-        let root_value = self.ssh_config_input_value("root", cx).unwrap_or_default();
-        let username_value = self
-            .ssh_config_input_value("username", cx)
-            .unwrap_or_default();
-        let password_value = zeroize::Zeroizing::new(
-            self.ssh_config_input_value("password", cx)
-                .unwrap_or_default(),
-        );
-        let keys_value = self.ssh_config_input_value("keys", cx).unwrap_or_default();
+        let mut draft = self.ssh_draft_mut().clone();
+        let port_value = self.config_input_value("port", cx).unwrap_or_default();
+        let root_value = self.config_input_value("root", cx).unwrap_or_default();
+        let username_value = self.config_input_value("username", cx).unwrap_or_default();
+        let password_value =
+            zeroize::Zeroizing::new(self.config_input_value("password", cx).unwrap_or_default());
+        let keys_value = self.config_input_value("keys", cx).unwrap_or_default();
         let shell_value = self
-            .ssh_config_input_value("shell-program", cx)
+            .config_input_value("shell-program", cx)
             .unwrap_or_default();
-        let timeout_value = self
-            .ssh_config_input_value("timeout", cx)
-            .unwrap_or_default();
+        let timeout_value = self.config_input_value("timeout", cx).unwrap_or_default();
         let idle_value = self
-            .ssh_config_input_value("idle-timeout", cx)
+            .config_input_value("idle-timeout", cx)
             .unwrap_or_default();
         let connections_value = self
-            .ssh_config_input_value("connections", cx)
+            .config_input_value("connections", cx)
             .unwrap_or_default();
-        let keepalive_value = self
-            .ssh_config_input_value("keepalive", cx)
-            .unwrap_or_default();
+        let keepalive_value = self.config_input_value("keepalive", cx).unwrap_or_default();
         let attempts_value = self
-            .ssh_config_input_value("auth-attempts", cx)
+            .config_input_value("auth-attempts", cx)
             .unwrap_or_default();
         // A blank password field means "keep the stored digest"; only a typed
         // value replaces it, so editing the port never rewrites the credential.
@@ -198,53 +157,9 @@ impl NyaTermApp {
         draft.keepalive_interval_secs = keepalive_interval_secs;
         draft.max_auth_attempts = max_auth_attempts;
         draft.allow_overwrite &= draft.allow_upload;
-        if !self.networktools.begin_operation(KIND) {
-            return;
-        }
-        let revision = self.networktools.config_revision(KIND);
-        let was_running = self.networktools.is_running(KIND);
-        let probe = cx.background_executor().spawn(async move {
-            let usable = draft.root_dir.is_empty() || std::fs::read_dir(&draft.root_dir).is_ok();
-            if draft.username.is_empty() {
-                draft.set_password("");
-            } else if usable && !password_value.trim().is_empty() {
-                draft.set_password(&password_value);
-            }
-            (draft, usable)
-        });
-        cx.spawn(async move |this, cx| {
-            let (draft, usable) = probe.await;
-            let _ = this.update(cx, |this, cx| {
-                if !this.networktools.config_matches(KIND, revision) {
-                    this.networktools.finish_operation(KIND);
-                    cx.notify();
-                    return;
-                }
-                this.networktools
-                    .set_root_dir_probe(KIND, draft.root_dir.clone(), usable);
-                if !usable {
-                    this.networktools.finish_operation(KIND);
-                    cx.notify();
-                    return;
-                }
-                this.persist_networktools_config(
-                    NetworkToolDraft::Ssh(draft),
-                    revision,
-                    was_running,
-                    cx,
-                );
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn ssh_config_input_value(&self, field: &str, cx: &App) -> Option<String> {
-        self.existing_text_input(config_input_id(field))
-            .map(|input| input.read(cx).value(cx))
+        self.submit(NetworkToolDraft::Ssh(draft), Some(password_value), cx);
     }
 }
-
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
@@ -285,13 +200,12 @@ mod tests {
             ..SshSettings::default()
         };
         ssh.set_password("secret");
-        cx.update_entity(&app, |app, _| {
+        cx.update_entity(&app, |app, cx| {
             app.networktools.apply_saved_settings(NetworkToolsSettings {
                 ssh,
                 ..NetworkToolsSettings::default()
             });
-            app.networktools.begin_window_open(KIND);
-            app.networktools.begin_config_edit(KIND);
+            app.start_networktool_editor(KIND, cx).unwrap();
         });
         app
     }
@@ -367,12 +281,18 @@ mod tests {
         let dir = TestTempDir::new("nyaterm-networktools-ssh-cancel");
         let app = start(cx, &dir);
         let saved = cx.update_entity(&app, |app, _| app.networktools.settings().ssh.clone());
-        cx.update_entity(&app, |app, _| {
-            app.networktools.ssh_draft_mut().port = 2222;
-            app.networktools.ssh_draft_mut().allow_shell = true;
-            assert_eq!(app.networktools.ssh_draft().port, 2222);
-            app.networktools.discard_config_edits(KIND);
-            assert_eq!(app.networktools.ssh_draft(), saved);
+        cx.update_entity(&app, |app, cx| {
+            app.networktools
+                .editor(KIND)
+                .unwrap()
+                .clone()
+                .update(cx, |panel, _| {
+                    panel.ssh_draft_mut().port = 2222;
+                    panel.ssh_draft_mut().allow_shell = true;
+                    assert_eq!(panel.ssh_draft_mut().port, 2222);
+                });
+            app.end_networktools_config_session(KIND, cx);
+            assert_eq!(app.networktools.settings().ssh, saved);
         });
         shutdown(cx, &app);
     }

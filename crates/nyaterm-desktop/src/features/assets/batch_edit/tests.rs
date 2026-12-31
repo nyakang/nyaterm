@@ -147,11 +147,9 @@ fn mixed_booleans_require_choice_and_secret_drafts_are_discarded_case() {
     assert_eq!(draft.value(BatchFieldKey::Password), "");
     draft.set_mode(BatchFieldKey::Password, BatchEditMode::Keep);
     assert_eq!(draft.replacement_password(), "");
-    let generation = draft.generation();
-    draft.clear();
-    assert!(!draft.matches_generation(generation));
+    draft.set_value(BatchFieldKey::Password, "replacement".into());
     draft.start(vec![], HashMap::new(), HashMap::new(), HashMap::new(), None);
-    assert!(!draft.matches_generation(generation));
+    assert_eq!(draft.replacement_password(), "");
 }
 #[test]
 fn protocol_counts_deduplicate_nonadjacent_protocols() {
@@ -631,7 +629,6 @@ fn regression_batch_validation_and_summary_invalidate_after_edit_and_undo() {
 #[test]
 fn regression_reset_preserves_unrelated_input_entity_and_uncommitted_text() {
     use crate::features::test_support::app_with_visible_local_session;
-    use crate::features::text_inputs::TextInputSetup;
     use crate::test_support::{TestAppCleanup, TestConfigDir};
     use gpui::TestAppContext;
     let dir = TestConfigDir::new("nyaterm-batch-stable-input");
@@ -641,42 +638,22 @@ fn regression_reset_preserves_unrelated_input_entity_and_uncommitted_text() {
     app.update(&mut cx, |app, cx| {
         let connections = [connection("a", "ssh")];
         let ids = vec!["a".to_string()];
-        let (basis, values, bools) = compute_batch_basis(&connections, &ids, None);
-        app.start_workspace
-            .start_asset_batch_edit(ids, basis, values, bools, None);
-        app.start_workspace
-            .asset_batch_mut()
-            .initialize_scopes(&connections);
-        let port = app.text_input(
-            crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(
-                BatchFieldKey::Port,
-            ),
-            "2222",
-            TextInputSetup::default(),
-            cx,
-        );
-        let other = app.text_input(
-            crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(
-                BatchFieldKey::Username,
-            ),
-            "uncommitted",
-            TextInputSetup::default(),
-            cx,
-        );
-        app.reset_asset_batch_field(BatchFieldKey::Port, cx);
+        app.connection_state
+            .replace_loaded(connections.to_vec(), Vec::new());
+        app.start_batch_panel(ids, cx)
+    })
+    .update(&mut cx, |panel, cx| {
+        let field = |field| super::field_policy::batch_field_text_input_id(field);
+        let port = panel.controls.field(&field(BatchFieldKey::Port)).unwrap();
+        let username = field(BatchFieldKey::Username);
+        let other = panel.controls.field(&username).unwrap();
+        port.update(cx, |input, cx| input.set_content_silent("2222", cx));
+        other.update(cx, |input, cx| input.set_content_silent("uncommitted", cx));
+        panel.reset_asset_batch_field(BatchFieldKey::Port, cx);
         assert_eq!(port.read(cx).value(cx), "22");
-        assert_eq!(
-            app.existing_text_input(
-                crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(
-                    BatchFieldKey::Username
-                )
-            )
-            .unwrap()
-            .entity_id(),
-            other.entity_id()
-        );
+        assert_eq!(panel.controls.field(&username).unwrap(), other);
         assert_eq!(other.read(cx).value(cx), "uncommitted");
-        app.undo_asset_batch_field(BatchFieldKey::Port, cx);
+        panel.undo_asset_batch_field(BatchFieldKey::Port, cx);
         assert_eq!(other.read(cx).value(cx), "uncommitted");
     });
 }
@@ -740,3 +717,138 @@ fn regression_inactive_batch_scopes_prepare_once_without_losing_common_edits() {
 }
 
 use nyaterm_connections_gpui::batch_editor::fields::BatchFieldSection as _;
+
+#[gpui::test]
+fn switching_scope_detaches_old_controls_and_restores_only_the_local_replacement(
+    cx: &mut gpui::TestAppContext,
+) {
+    use super::field_policy::batch_field_text_input_id;
+    use crate::features::test_support::app_with_visible_local_session;
+    use gpui::AppContext as _;
+    use nyaterm_core::test_support::TestTempDir;
+    use nyaterm_ui::{NyaInputEvent, NyaSelectEvent};
+
+    let dir = TestTempDir::new("nyaterm-batch-scope");
+    let app = app_with_visible_local_session(cx, dir.path(), "scope");
+    let panel = cx.update_entity(&app, |app, cx| {
+        app.sync_component_theme(cx);
+        app.connection_state
+            .replace_loaded(vec![connection("a", "ssh")], Vec::new());
+        app.start_batch_panel(vec!["a".into()], cx)
+    });
+    let observation =
+        cx.update(|cx| cx.observe(&app, |_, _| panic!("scope edit notified workspace")));
+    let password_id = batch_field_text_input_id(BatchFieldKey::Password);
+    let (password, scope) = cx.update_entity(&panel, |panel, _| {
+        (
+            panel.controls.field(&password_id).unwrap(),
+            panel
+                .controls
+                .selects
+                .field(&"asset-batch.select.kind".into())
+                .unwrap(),
+        )
+    });
+    cx.update_entity(&password, |input, cx| {
+        assert!(input.is_masked());
+        input.set_content_silent("fixture", cx);
+        cx.emit(NyaInputEvent::Changed("fixture".into()));
+    });
+    cx.update_entity(&scope, |_, cx| {
+        cx.emit(NyaSelectEvent::Changed(Some("common".into())))
+    });
+    cx.update_entity(&password, |input, cx| {
+        assert!(input.value(cx).is_empty());
+        cx.emit(NyaInputEvent::Changed("obsolete".into()));
+    });
+    cx.update_entity(&scope, |_, cx| {
+        cx.emit(NyaSelectEvent::Changed(Some("ssh".into())))
+    });
+    cx.update_entity(&panel, |panel, cx| {
+        assert_eq!(panel.draft.display_kind(), None);
+        assert!(panel.draft.replacement_password().is_empty());
+        panel.set_asset_batch_scope(Some(ConnectionBatchKind::Ssh), cx);
+    });
+    let restored = cx.update_entity(&panel, |panel, cx| {
+        let restored = panel.controls.field(&password_id).unwrap();
+        assert_ne!(restored, password);
+        assert!(restored.read(cx).is_masked());
+        assert_eq!(restored.read(cx).value(cx), "fixture");
+        restored
+    });
+    drop(observation);
+    cx.update_entity(&panel, |panel, cx| panel.close(cx));
+    cx.update_entity(&app, |app, cx| {
+        assert!(app.start_workspace.batch_panel().is_none());
+        assert!(panel.read(cx).draft.replacement_password().is_empty());
+        assert!(restored.read(cx).value(cx).is_empty());
+        app.shutdown_blocking_jobs(cx).detach();
+    });
+    cx.run_until_parked();
+}
+
+#[test]
+fn submitted_batch_refreshes_the_catalog_after_close_without_replacing_the_next_draft() {
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+    use gpui::TestAppContext;
+    use nyaterm_store::StoreDomain;
+    use std::time::{Duration, Instant};
+
+    let dir = TestConfigDir::new("nyaterm-batch-background");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
+    let connections = vec![connection("a", "ssh"), connection("b", "ssh")];
+    let initial = connections.clone();
+    app.read_with(&cx, |app, _| app.store_blocking_client())
+        .request_mutation_fn(StoreDomain::Connections, move |store| {
+            store.save_connections_atomic(&initial)
+        })
+        .unwrap();
+    let first = app.update(&mut cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.connection_state.replace_loaded(connections, Vec::new());
+        app.start_batch_panel(vec!["a".into()], cx)
+    });
+    first.update(&mut cx, |panel, cx| {
+        panel
+            .draft
+            .set_value(BatchFieldKey::Description, "saved".into());
+        panel.save(cx);
+    });
+    // Close and reopen before letting the GPUI executor deliver the store reply.
+    let next = app.update(&mut cx, |app, cx| {
+        assert!(first.read(cx).draft.saving());
+        app.close_asset_batch_edit(cx);
+        app.start_batch_panel(vec!["b".into()], cx)
+    });
+    next.update(&mut cx, |panel, _| {
+        panel
+            .draft
+            .set_value(BatchFieldKey::Description, "pending".into());
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        cx.run_until_parked();
+        if app.read_with(&cx, |app, _| {
+            assert_eq!(app.start_workspace.batch_panel(), Some(&next));
+            app.connection_state
+                .connections()
+                .iter()
+                .any(|c| c.id == "a" && c.description.as_deref() == Some("saved"))
+        }) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "batch refresh timed out");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    next.read_with(&cx, |panel, _| {
+        assert_eq!(panel.draft.value(BatchFieldKey::Description), "pending");
+        assert!(!panel.draft.saving());
+        assert!(panel.draft.error().is_none());
+    });
+    app.update(&mut cx, |app, cx| app.shutdown_blocking_jobs(cx))
+        .detach();
+    cx.run_until_parked();
+}

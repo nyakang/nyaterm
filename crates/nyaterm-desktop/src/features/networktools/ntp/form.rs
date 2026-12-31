@@ -10,57 +10,57 @@ use nyaterm_networktools_gpui::forms::ntp::{
 };
 use nyaterm_ui::NyaSelectOption;
 
-use crate::features::NyaTermApp;
+use crate::features::networktools::config::NetworkToolConfigPanel;
 use crate::features::text_inputs::TextInputSetup;
 
-use super::{KIND, config_input_id, validation};
+use super::{config_input_id, validation};
 
-impl NyaTermApp {
-    pub(in crate::features) fn ntp_config_window_view(
+impl NetworkToolConfigPanel {
+    pub(in crate::features::networktools) fn ntp_config_window_view(
         &mut self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let draft = self.networktools.ntp_draft();
-        let status_message = self.networktools.status_message(KIND).map(str::to_string);
+        let palette = self.appearance.palette;
+        let draft = self.ntp_draft_mut().clone();
+        let status_message = self.message();
         let port_value = self
-            .ntp_config_input_value("port", cx)
+            .config_input_value("port", cx)
             .unwrap_or_else(|| draft.port.to_string());
         let upstreams_value = self
-            .ntp_config_input_value("upstreams", cx)
+            .config_input_value("upstreams", cx)
             .unwrap_or_else(|| draft.upstreams.join(" "));
         let min_poll_value = self
-            .ntp_config_input_value("min-poll", cx)
+            .config_input_value("min-poll", cx)
             .unwrap_or_else(|| draft.upstream_min_poll_secs.to_string());
         let max_poll_value = self
-            .ntp_config_input_value("max-poll", cx)
+            .config_input_value("max-poll", cx)
             .unwrap_or_else(|| draft.upstream_max_poll_secs.to_string());
         let timeout_value = self
-            .ntp_config_input_value("timeout", cx)
+            .config_input_value("timeout", cx)
             .unwrap_or_else(|| draft.upstream_timeout_ms.to_string());
         let stratum_value = self
-            .ntp_config_input_value("stratum", cx)
+            .config_input_value("stratum", cx)
             .unwrap_or_else(|| draft.stratum.to_string());
         let reference_value = self
-            .ntp_config_input_value("reference-id", cx)
+            .config_input_value("reference-id", cx)
             .unwrap_or_else(|| draft.reference_id.clone());
         let precision_value = self
-            .ntp_config_input_value("precision", cx)
+            .config_input_value("precision", cx)
             .unwrap_or_else(|| draft.precision_exponent.to_string());
         let rate_value = self
-            .ntp_config_input_value("rate", cx)
+            .config_input_value("rate", cx)
             .unwrap_or_else(|| draft.max_requests_per_second.to_string());
         let burst_value = self
-            .ntp_config_input_value("burst", cx)
+            .config_input_value("burst", cx)
             .unwrap_or_else(|| draft.burst.to_string());
         let distance_value = self
-            .ntp_config_input_value("root-distance", cx)
+            .config_input_value("root-distance", cx)
             .unwrap_or_else(|| draft.max_root_distance_ms.to_string());
         let offset_value = self
-            .ntp_config_input_value("max-offset", cx)
+            .config_input_value("max-offset", cx)
             .unwrap_or_else(|| draft.max_offset_ms.to_string());
         let dispersion_value = self
-            .ntp_config_input_value("dispersion", cx)
+            .config_input_value("dispersion", cx)
             .unwrap_or_else(|| draft.max_dispersion_ms.to_string());
 
         let errors = validation::field_errors(
@@ -81,30 +81,15 @@ impl NyaTermApp {
             &dispersion_value,
         );
 
-        let bind_options = self.networktools.bind_options(KIND).to_vec();
         let selected_bind = if draft.bind_address.trim().is_empty() {
             DEFAULT_NTP_BIND_ADDRESS.to_string()
         } else {
             draft.bind_address.trim().to_string()
         };
         let inputs = NtpFormInputs {
-            bind_select: self
-                .form_select_control(
-                    config_input_id("bind"),
-                    bind_options
-                        .iter()
-                        .map(|option| {
-                            NyaSelectOption::new(option.value.clone(), option.value.clone())
-                                .subtitle(option.subtitle.clone())
-                        })
-                        .collect(),
-                    Some(selected_bind),
-                    false,
-                    cx,
-                )
-                .into_any_element(),
+            bind_select: self.bind_address_select(selected_bind, cx),
             sync_select: self
-                .form_select_control(
+                .local_form_select(
                     config_input_id("sync-mode"),
                     vec![
                         NyaSelectOption::new(
@@ -118,19 +103,20 @@ impl NyaTermApp {
                         )
                         .subtitle(t!("networktools.ntp.hint.noNts").to_string()),
                     ],
-                    Some(
-                        match draft.sync_mode {
-                            NtpSyncMode::Local => "local",
-                            NtpSyncMode::Upstream => "upstream",
-                        }
-                        .to_string(),
-                    ),
-                    false,
+                    match draft.sync_mode {
+                        NtpSyncMode::Local => "local",
+                        NtpSyncMode::Upstream => "upstream",
+                    }
+                    .to_string(),
+                    |app, value, cx| {
+                        app.set_ntp_sync_mode(value);
+                        cx.notify();
+                    },
                     cx,
                 )
                 .into_any_element(),
             unsynchronized_select: self
-                .form_select_control(
+                .local_form_select(
                     config_input_id("unsynchronized"),
                     vec![
                         NyaSelectOption::new(
@@ -143,14 +129,15 @@ impl NyaTermApp {
                         )
                         .subtitle(t!("networktools.ntp.hint.unsynchronized").to_string()),
                     ],
-                    Some(
-                        match draft.unsynchronized {
-                            NtpUnsynchronized::Answer => "answer",
-                            NtpUnsynchronized::Drop => "drop",
-                        }
-                        .to_string(),
-                    ),
-                    false,
+                    match draft.unsynchronized {
+                        NtpUnsynchronized::Answer => "answer",
+                        NtpUnsynchronized::Drop => "drop",
+                    }
+                    .to_string(),
+                    |app, value, cx| {
+                        app.set_ntp_unsynchronized(value);
+                        cx.notify();
+                    },
                     cx,
                 )
                 .into_any_element(),
@@ -260,13 +247,18 @@ impl NyaTermApp {
                 .into_any_element(),
         };
 
-        let app = cx.entity().downgrade();
+        let panel = cx.weak_entity();
         let on_action = Rc::new(
             move |action: NtpFormAction, _: &mut gpui::Window, cx: &mut gpui::App| {
-                let _ = app.update(cx, |this, cx| match action {
-                    NtpFormAction::Reset => this.reset_ntp_config_draft(cx),
-                    NtpFormAction::Cancel => this.end_networktools_config_session(KIND, true, cx),
-                    NtpFormAction::Save => this.save_networktools_config(KIND, cx),
+                let _ = panel.update(cx, |this, cx| {
+                    if this.closed || this.status.busy {
+                        return;
+                    }
+                    match action {
+                        NtpFormAction::Reset => this.reset_ntp_config_draft(cx),
+                        NtpFormAction::Cancel => this.close(cx),
+                        NtpFormAction::Save => this.save_ntp_config(cx),
+                    }
                 });
             },
         );
@@ -274,8 +266,8 @@ impl NyaTermApp {
         render_ntp_config_form(NtpFormProps {
             palette,
             status_message,
-            running: self.networktools.is_running(KIND),
-            busy: self.networktools.is_busy(KIND),
+            running: self.status.running,
+            busy: self.status.busy,
             errors,
             inputs,
             on_action,

@@ -6,49 +6,44 @@ use nyaterm_i18n::t;
 use nyaterm_networktools_gpui::forms::telnet::{
     TelnetFormAction, TelnetFormInputs, TelnetFormProps, render_telnet_config_form,
 };
-use nyaterm_ui::NyaSelectOption;
 
-use crate::features::NyaTermApp;
+use crate::features::networktools::config::NetworkToolConfigPanel;
 use crate::features::text_inputs::TextInputSetup;
 
-use super::{KIND, config_input_id, validation};
+use super::{config_input_id, validation};
 
-impl NyaTermApp {
-    pub(in crate::features) fn telnet_config_window_view(
+impl NetworkToolConfigPanel {
+    pub(in crate::features::networktools) fn telnet_config_window_view(
         &mut self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let draft = self.networktools.telnet_draft();
-        let status_message = self.networktools.status_message(KIND).map(str::to_string);
+        let palette = self.appearance.palette;
+        let draft = self.telnet_draft_mut().clone();
+        let status_message = self.message();
         let port_value = self
-            .telnet_config_input_value("port", cx)
+            .config_input_value("port", cx)
             .unwrap_or_else(|| draft.port.to_string());
         let directory_value = self
-            .telnet_config_input_value("working-dir", cx)
+            .config_input_value("working-dir", cx)
             .unwrap_or_else(|| draft.working_dir.clone());
         let username_value = self
-            .telnet_config_input_value("username", cx)
+            .config_input_value("username", cx)
             .unwrap_or_else(|| draft.username.clone());
-        let password_value = zeroize::Zeroizing::new(
-            self.telnet_config_input_value("password", cx)
-                .unwrap_or_default(),
-        );
+        let password_value =
+            zeroize::Zeroizing::new(self.config_input_value("password", cx).unwrap_or_default());
         let idle_value = self
-            .telnet_config_input_value("idle-timeout", cx)
+            .config_input_value("idle-timeout", cx)
             .unwrap_or_else(|| draft.idle_timeout_secs.to_string());
         let connections_value = self
-            .telnet_config_input_value("connections", cx)
+            .config_input_value("connections", cx)
             .unwrap_or_else(|| draft.max_connections.to_string());
         let keepalive_value = self
-            .telnet_config_input_value("keepalive", cx)
+            .config_input_value("keepalive", cx)
             .unwrap_or_else(|| draft.keepalive_interval_secs.to_string());
         let attempts_value = self
-            .telnet_config_input_value("auth-attempts", cx)
+            .config_input_value("auth-attempts", cx)
             .unwrap_or_else(|| draft.max_auth_attempts.to_string());
-        let directory_probe = self
-            .networktools
-            .root_dir_probe(KIND, directory_value.trim());
+        let directory_probe = self.root_dir_probe(directory_value.trim());
         let password_configured =
             !draft.password_hash.trim().is_empty() || !password_value.trim().is_empty();
         let errors = validation::field_errors(
@@ -65,28 +60,13 @@ impl NyaTermApp {
             directory_probe,
         );
 
-        let bind_options = self.networktools.bind_options(KIND).to_vec();
         let selected_bind = if draft.bind_address.trim().is_empty() {
             DEFAULT_TELNET_BIND_ADDRESS.to_string()
         } else {
             draft.bind_address.trim().to_string()
         };
         let inputs = TelnetFormInputs {
-            bind_select: self
-                .form_select_control(
-                    config_input_id("bind"),
-                    bind_options
-                        .iter()
-                        .map(|option| {
-                            NyaSelectOption::new(option.value.clone(), option.value.clone())
-                                .subtitle(option.subtitle.clone())
-                        })
-                        .collect(),
-                    Some(selected_bind),
-                    false,
-                    cx,
-                )
-                .into_any_element(),
+            bind_select: self.bind_address_select(selected_bind, cx),
             port_input: self
                 .text_input_box(
                     config_input_id("port"),
@@ -184,20 +164,23 @@ impl NyaTermApp {
                 .into_any_element(),
         };
 
-        let app = cx.entity().downgrade();
+        let panel = cx.weak_entity();
         let on_action = Rc::new(
             move |action: TelnetFormAction, _: &mut gpui::Window, cx: &mut gpui::App| {
-                let _ = app.update(cx, |this, cx| match action {
-                    TelnetFormAction::BrowseWorkingDir => this.prompt_telnet_working_dir(cx),
-                    TelnetFormAction::SetAllowAnonymous(value) => {
-                        this.networktools.telnet_draft_mut().allow_anonymous = value;
-                        cx.notify();
+                let _ = panel.update(cx, |this, cx| {
+                    if this.closed || this.status.busy {
+                        return;
                     }
-                    TelnetFormAction::Reset => this.reset_telnet_config_draft(cx),
-                    TelnetFormAction::Cancel => {
-                        this.end_networktools_config_session(KIND, true, cx)
+                    match action {
+                        TelnetFormAction::BrowseWorkingDir => this.browse(cx),
+                        TelnetFormAction::SetAllowAnonymous(value) => {
+                            this.telnet_draft_mut().allow_anonymous = value;
+                            cx.notify();
+                        }
+                        TelnetFormAction::Reset => this.reset_telnet_config_draft(cx),
+                        TelnetFormAction::Cancel => this.close(cx),
+                        TelnetFormAction::Save => this.save_telnet_config(cx),
                     }
-                    TelnetFormAction::Save => this.save_networktools_config(KIND, cx),
                 });
             },
         );
@@ -206,8 +189,8 @@ impl NyaTermApp {
             palette,
             status_message,
             allow_anonymous: draft.allow_anonymous,
-            running: self.networktools.is_running(KIND),
-            busy: self.networktools.is_busy(KIND),
+            running: self.status.running,
+            busy: self.status.busy,
             errors,
             inputs,
             on_action,

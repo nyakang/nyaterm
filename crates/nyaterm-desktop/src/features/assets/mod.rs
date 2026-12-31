@@ -1,8 +1,5 @@
 use crate::features::NyaTermApp;
-use gpui::{
-    AppContext as _, Context, Entity, ScrollHandle, SharedString, Subscription,
-    UniformListScrollHandle,
-};
+use gpui::{AppContext as _, Context, Entity, ScrollHandle, Subscription, UniformListScrollHandle};
 use nyaterm_core::{
     AssetAcceleratorSnapshot, AssetAcceleratorType, AssetDiskSnapshot, AssetDisplayLabels,
     AssetFilterKey, AssetMonitoringCache, AssetRecord, AssetSortDirection, AssetSortKey,
@@ -17,9 +14,8 @@ use nyaterm_remote_ops::gpu::RemoteGpuOverview;
 use nyaterm_remote_ops::stats::RemoteStats;
 use nyaterm_ui::{
     ChildWindowSlot, NyaInputEvent, NyaInputState, NyaSelectEvent, NyaSelectOption, NyaSelectState,
-    NyaWindowHandle,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 mod batch_edit;
@@ -33,9 +29,14 @@ pub(in crate::features) use batch_edit::field_policy::{
 
 #[cfg(test)]
 pub(in crate::features) use batch_edit::AssetBatchSaveSummary;
-pub(in crate::features) use batch_edit::{
-    AssetBatchEditDraft, BatchEditMode, BatchFieldKey, FieldBasis,
-};
+use batch_edit::panel::AssetBatchEditPanel;
+#[cfg(test)]
+pub(in crate::features) use batch_edit::{BatchEditMode, BatchFieldKey};
+
+struct ActiveBatch {
+    panel: Entity<AssetBatchEditPanel>,
+    _events: Subscription,
+}
 
 pub(in crate::features) const ASSETS_TAB_ICON: &str = "icons/assets.svg";
 pub(in crate::features) const ASSET_TABLE_ROW_HEIGHT: f32 = 56.;
@@ -131,7 +132,8 @@ pub(in crate::features) struct StartWorkspaceFeatureState {
     asset_selection: HashSet<String>,
     asset_selection_anchor: Option<String>,
     asset_hovered_id: Option<String>,
-    asset_batch: Box<AssetBatchEditDraft>,
+    asset_batch: Option<ActiveBatch>,
+    batch_window: ChildWindowSlot,
     mascot: mascot::StartupMascotState,
 }
 
@@ -220,7 +222,8 @@ impl StartWorkspaceFeatureState {
             asset_selection: HashSet::new(),
             asset_selection_anchor: None,
             asset_hovered_id: None,
-            asset_batch: Box::default(),
+            asset_batch: None,
+            batch_window: ChildWindowSlot::default(),
             mascot: mascot::StartupMascotState::new(cx.background_executor().now()),
         }
     }
@@ -427,84 +430,8 @@ impl StartWorkspaceFeatureState {
         ids
     }
 
-    pub fn asset_batch(&self) -> &AssetBatchEditDraft {
-        &self.asset_batch
-    }
-
-    pub fn asset_batch_mut(&mut self) -> &mut AssetBatchEditDraft {
-        &mut self.asset_batch
-    }
-
-    pub fn asset_batch_is_open(&self) -> bool {
-        self.asset_batch.is_open()
-    }
-
-    pub fn start_asset_batch_edit(
-        &mut self,
-        ids: Vec<String>,
-        basis: HashMap<BatchFieldKey, FieldBasis>,
-        values: HashMap<BatchFieldKey, String>,
-        bool_values: HashMap<BatchFieldKey, bool>,
-        navigation_focus: Option<gpui::FocusHandle>,
-    ) {
-        self.asset_batch
-            .start(ids, basis, values, bool_values, navigation_focus);
-    }
-
-    pub fn clear_asset_batch_edit(&mut self) {
-        self.asset_batch.clear();
-    }
-
-    pub fn asset_batch_ids(&self) -> &[String] {
-        self.asset_batch.ids()
-    }
-
-    pub fn asset_batch_saving(&self) -> bool {
-        self.asset_batch.saving()
-    }
-
-    pub fn set_asset_batch_saving(&mut self, saving: bool) {
-        self.asset_batch.set_saving(saving);
-    }
-
-    pub fn set_asset_batch_error(&mut self, error: Option<SharedString>) {
-        self.asset_batch.set_error(error);
-    }
-
-    pub fn set_asset_batch_value(&mut self, field: BatchFieldKey, value: &str) {
-        self.asset_batch.set_value(field, value.to_string());
-    }
-
-    pub fn set_asset_batch_bool(&mut self, field: BatchFieldKey, value: bool) {
-        self.asset_batch.set_bool_value(field, value);
-    }
-
-    pub fn asset_batch_window_handle(&self) -> Option<NyaWindowHandle> {
-        self.asset_batch.window().handle()
-    }
-
-    pub fn asset_batch_window_slot(&mut self) -> &mut ChildWindowSlot {
-        self.asset_batch.window_mut()
-    }
-
-    pub fn asset_batch_window_open_pending(&self) -> bool {
-        self.asset_batch.window().is_pending()
-    }
-
-    pub fn begin_asset_batch_window_open(&mut self) -> bool {
-        self.asset_batch.window_mut().begin_open()
-    }
-
-    pub fn cancel_asset_batch_window_open(&mut self) {
-        self.asset_batch.window_mut().cancel_open();
-    }
-
-    pub fn finish_asset_batch_window_open(&mut self, handle: NyaWindowHandle) {
-        self.asset_batch.window_mut().finish_open(handle);
-    }
-
-    pub fn clear_asset_batch_window(&mut self) {
-        self.asset_batch.window_mut().fail_open();
+    pub(in crate::features) fn batch_panel(&self) -> Option<&Entity<AssetBatchEditPanel>> {
+        self.asset_batch.as_ref().map(|session| &session.panel)
     }
 
     /// Drops ids that no longer exist so stale selection can never reach the write path.

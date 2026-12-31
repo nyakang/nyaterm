@@ -15,7 +15,7 @@ use gpui::{
 use nyaterm_ui::table::{NyaDataTable as DataTable, NyaTableState as TableState};
 use nyaterm_ui::table::{NyaTableSize as Size, NyaTableSizing as _};
 
-use crate::features::NyaTermApp;
+use super::ImportWizardPanel;
 use crate::features::connections::state::import_wizard::{CredentialSection, WizardFilter};
 use crate::theme::ThemePalette;
 
@@ -23,65 +23,58 @@ use super::batch;
 use super::credential_table::{CredentialTableDelegate, CredentialTableMode, CredentialTableRow};
 use super::sessions::empty_state;
 
-impl NyaTermApp {
+impl ImportWizardPanel {
     pub(super) fn import_wizard_accounts_step(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let search = batch::search_input(self, palette, cx);
+        let palette = self.appearance.palette;
+        let search = batch::search_input(self, cx);
         let section = CredentialSection::Accounts;
 
-        let summary = self
-            .connection_state
-            .import_wizard()
-            .map(|wizard| {
-                t!(
-                    "savedConnections.importWizardAccountsSummary",
-                    accounts = wizard.account_count(),
-                    duplicates = wizard.duplicate_credentials_in(section)
-                )
-                .to_string()
-            })
-            .unwrap_or_default();
-
-        let (bulk, filter, editable, filtered) = match self.connection_state.import_wizard_mut() {
-            Some(wizard) => {
-                // A filter carried over from another step may not exist here;
-                // fall back to "All" rather than opening on an empty table.
-                if !wizard.credential_filter_can_match(section, wizard.filter) {
-                    wizard.filter = WizardFilter::All;
-                }
-                (
-                    batch::read_for(wizard, section),
-                    wizard.filter,
-                    wizard.is_editable(),
-                    wizard.filter != WizardFilter::All || !wizard.query.trim().is_empty(),
-                )
-            }
-            None => return div().into_any_element(),
+        let summary = {
+            let wizard = &self.wizard;
+            t!(
+                "savedConnections.importWizardAccountsSummary",
+                accounts = wizard.account_count(),
+                duplicates = wizard.duplicate_credentials_in(section)
+            )
+            .to_string()
         };
 
-        let (rows, filters) = match self.connection_state.import_wizard_mut() {
-            Some(wizard) => {
-                let filters = super::ALL_FILTERS
-                    .into_iter()
-                    .filter(|filter| wizard.credential_filter_can_match(section, *filter))
-                    .collect::<Vec<_>>();
-                let indices = wizard.visible_credential_rows_in(section);
-                let all = wizard.credential_rows().to_vec();
-                let mut rows = Vec::with_capacity(indices.len());
-                for index in indices {
-                    let Some(row) = all.get(index).cloned() else {
-                        continue;
-                    };
-                    let selected = wizard.is_credential_selected(row.entry_index);
-                    rows.push(CredentialTableRow::Account { row, selected });
-                }
-                (rows, filters)
+        let (bulk, filter, editable, filtered) = {
+            let wizard = &mut self.wizard;
+            // A filter carried over from another step may not exist here;
+            // fall back to "All" rather than opening on an empty table.
+            if !wizard.credential_filter_can_match(section, wizard.filter) {
+                wizard.filter = WizardFilter::All;
             }
-            None => return div().into_any_element(),
+            (
+                batch::read_for(wizard, section),
+                wizard.filter,
+                wizard.is_editable(),
+                wizard.filter != WizardFilter::All || !wizard.query.trim().is_empty(),
+            )
+        };
+
+        let (rows, filters) = {
+            let wizard = &mut self.wizard;
+            let filters = super::ALL_FILTERS
+                .into_iter()
+                .filter(|filter| wizard.credential_filter_can_match(section, *filter))
+                .collect::<Vec<_>>();
+            let indices = wizard.visible_credential_rows_in(section);
+            let all = wizard.credential_rows().to_vec();
+            let mut rows = Vec::with_capacity(indices.len());
+            for index in indices {
+                let Some(row) = all.get(index).cloned() else {
+                    continue;
+                };
+                let selected = wizard.is_credential_selected(row.entry_index);
+                rows.push(CredentialTableRow::Account { row, selected });
+            }
+            (rows, filters)
         };
 
         let table = if rows.is_empty() {
@@ -126,7 +119,7 @@ impl NyaTermApp {
             .into_any_element()
     }
 
-    /// The account table. Like step 2's it lives on the app, so its scroll
+    /// The account table. Like step 2's it lives on the panel, so its scroll
     /// offset and column widths survive while the user works through decisions.
     fn import_account_table_element(
         &mut self,
@@ -135,21 +128,25 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let state = match self.import_account_table.clone() {
+        let palette = self.appearance.palette;
+        let state = match self.tables.accounts.clone() {
             Some(state) => state,
             None => {
-                let app = super::wizard_handler(cx);
+                let handler = super::wizard_handler(cx);
                 let state = cx.new(|cx| {
                     TableState::new(
-                        CredentialTableDelegate::new(app, palette, CredentialTableMode::Accounts),
+                        CredentialTableDelegate::new(
+                            handler,
+                            palette,
+                            CredentialTableMode::Accounts,
+                        ),
                         window,
                         cx,
                     )
                     .row_selectable(false)
                     .col_selectable(false)
                 });
-                self.import_account_table = Some(state.clone());
+                self.tables.accounts = Some(state.clone());
                 state
             }
         };

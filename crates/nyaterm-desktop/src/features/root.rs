@@ -1965,7 +1965,7 @@ mod tests {
 
             assert!(app.networktools.begin_window_open(kind));
             assert!(app.root_overlay_visibility(cx).modal_child_open);
-            app.networktools.fail_config_window(kind);
+            app.networktools.end_config_session(kind);
             assert!(!app.root_overlay_visibility(cx).modal_child_open);
 
             // Ping Sweep is a document window: it must never dim or hold back
