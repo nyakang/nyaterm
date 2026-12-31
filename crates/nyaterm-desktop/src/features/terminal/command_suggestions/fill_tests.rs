@@ -419,6 +419,62 @@ fn ctrl_n_and_ctrl_p_navigate_suggestions_with_or_without_selection() {
 }
 
 #[test]
+fn hidden_suggestions_pass_ctrl_history_keys_to_the_shell() {
+    for (name, byte) in [("n", 0x0e), ("p", 0x10)] {
+        let mut f = Fixture::new();
+        f.suggest_in_shell("git", "git status");
+        f.update(|app, cx, id| {
+            set_popup_space(app, id, 380., 20.);
+            let mut press = key(name);
+            press.keystroke.modifiers.control = true;
+            assert!(!app.handle_command_suggestion_key(&press, cx));
+            assert!(app.terminal.assist.commands.popup.is_none());
+            assert!(app.send_terminal_key_event(&press, gpui::Capslock::default(), true, cx));
+        });
+        f.receive(&[byte]);
+        f.assert_quiet();
+    }
+}
+
+#[test]
+fn ctrl_navigation_consumes_repeats_and_kitty_releases() {
+    for name in ["n", "p"] {
+        let mut f = Fixture::new();
+        f.suggest_in_shell("git", "git status");
+        f.with_window(|app, window, cx, id| {
+            window.focus(&app.terminal.input.focus, cx);
+            let protocol = &mut app.terminal.view.views.get_mut(id).unwrap().protocol_state;
+            protocol.kitty_keyboard_disambiguate = true;
+            protocol.kitty_keyboard_report_event_types = true;
+            protocol.kitty_keyboard_report_all_keys_as_esc = true;
+            let mut press = key(name);
+            press.keystroke.modifiers.control = true;
+            for expected in [None, Some(0)] {
+                app.handle_terminal_surface_key_down(&press, window, cx);
+                assert_eq!(
+                    app.terminal
+                        .assist
+                        .commands
+                        .popup
+                        .as_ref()
+                        .unwrap()
+                        .selected_index,
+                    expected
+                );
+                press.is_held = true;
+            }
+            app.dismiss_command_suggestions(cx);
+            app.handle_terminal_surface_key_down(&press, window, cx);
+            let release = KeyUpEvent {
+                keystroke: press.keystroke,
+            };
+            assert!(!app.send_terminal_key_release_event(&release, gpui::Capslock::default(), cx));
+        });
+        f.assert_quiet();
+    }
+}
+
+#[test]
 fn extra_modifiers_with_n_or_p_do_not_change_suggestion_selection() {
     let mut f = Fixture::new();
     f.suggest("dock", "docker");

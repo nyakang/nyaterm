@@ -569,6 +569,8 @@ fn published_candidates_require_explicit_selection_even_for_a_single_match() {
         app.terminal
             .seed_session_view("s1".into(), "$ docker r".into(), "UTF-8");
         app.reconcile_shell_editing("s1", cx);
+        let view = app.terminal.view.views.get_mut("s1").unwrap();
+        view.frame_snapshot = Some(std::sync::Arc::new(view.screen.viewport_snapshot(0)));
         for mode in [
             nyaterm_core::completion::types::CompletionMode::Token,
             nyaterm_core::completion::types::CompletionMode::History,
@@ -630,6 +632,21 @@ fn escape_key_event() -> KeyDownEvent {
     }
 }
 
+impl NyaTermApp {
+    pub(super) fn handle_command_suggestion_key(
+        &mut self,
+        event: &KeyDownEvent,
+        cx: &mut gpui::Context<Self>,
+    ) -> bool {
+        let (width, height) = self.shell.viewport_size();
+        let viewport = gpui::Bounds::new(
+            gpui::point(gpui::px(0.), gpui::px(0.)),
+            gpui::size(gpui::px(width), gpui::px(height)),
+        );
+        self.handle_command_suggestion_key_in_bounds(event, viewport, cx)
+    }
+}
+
 /// A visible surface makes the popup authoritative for the session, so the
 /// key handler can only bail out for the reason under test.
 pub(super) fn show_surface_for_session(app: &mut NyaTermApp, session_id: &str) {
@@ -675,11 +692,15 @@ fn selecting_suggestions_keeps_position_when_snapshot_history_window_changes() {
 
     cx.update_entity(&app, |app, cx| {
         show_surface_for_session(app, "s1");
+        app.note_shell_editing_input(b"1", cx);
         let view = app.terminal.view.views.get_mut("s1").unwrap();
         view.screen.resize(80, 24);
         view.screen.advance_decoded_text(&"output\r\n".repeat(100));
+        view.screen.advance_decoded_text("$ 1");
         view.frame_snapshot = Some(std::sync::Arc::new(view.screen.viewport_snapshot(0)));
 
+        app.reconcile_shell_editing("s1", cx);
+        assert!(app.command_suggestion_input_is_confirmed());
         let (cursor_row, cursor_col) = app.active_terminal_cursor_cell();
         let mut state = open_suggestions_popup("s1");
         state.selected_index = None;
