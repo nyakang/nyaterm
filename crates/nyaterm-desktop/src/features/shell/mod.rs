@@ -27,7 +27,7 @@ mod status_clocks;
 pub(in crate::features) mod system_theme;
 mod tab_drag;
 pub(in crate::features) mod tab_mouse;
-pub(in crate::features) mod tab_reorder;
+pub(in crate::features) use nyaterm_workspace_gpui::tab_reorder;
 mod tab_windows_runtime;
 mod terminal_recovery;
 pub(crate) mod tray;

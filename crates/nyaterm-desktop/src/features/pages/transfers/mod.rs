@@ -52,14 +52,7 @@ use helpers::*;
 
 pub(in crate::features) const NATIVE_EDITOR_MAX_BYTES: u64 = 2 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::features) enum TransferBrowserAvailability {
-    NoSession,
-    UnsupportedSession,
-    DisconnectedSession,
-    Browsable,
-}
-
+pub(in crate::features) use nyaterm_file_browser_gpui::transfer_view::browser::TransferBrowserAvailability;
 fn transfer_browser_availability(
     has_active_session: bool,
     has_browser_backend: bool,
@@ -80,22 +73,7 @@ fn transfer_dialog_width(viewport_width: f32, preferred_width: f32) -> f32 {
     preferred_width.min((viewport_width - 32.).max(240.))
 }
 
-fn transfer_menu_position(
-    x: f32,
-    y: f32,
-    menu_width: f32,
-    preferred_height: f32,
-    viewport_width: f32,
-    viewport_height: f32,
-) -> (f32, f32, f32) {
-    let margin = 8.;
-    let max_height = (viewport_height - margin * 2.).max(80.);
-    let height = preferred_height.min(max_height);
-    let max_x = (viewport_width - menu_width - margin).max(margin);
-    let max_y = (viewport_height - height - margin).max(margin);
-    (x.clamp(margin, max_x), y.clamp(margin, max_y), max_height)
-}
-
+use nyaterm_file_browser_gpui::transfer_view::favorites::transfer_menu_position;
 /// The transfers panel body.
 ///
 /// Takes no `NyaTermApp`. GPUI records every entity read during a draw, so an app

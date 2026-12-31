@@ -2,14 +2,13 @@ use super::basis::batch_kind_value;
 use super::draft::AssetBatchEditDraft;
 use crate::features::pages::connections::editor::connection::options;
 use crate::features::pages::connections::list::ConnectionEditorChoice;
-use gpui::SharedString;
 use nyaterm_core::{
     ConnectionBatchKind, Group, OtpEntry, ProxyConfig, RecordingMode, SavedConnection,
     SavedPassword, SshAgentEndpoint, SshAgentForwardingPolicy, SshKey,
 };
 use nyaterm_i18n::t;
 use nyaterm_ui::NyaSelectOption;
-use nyaterm_ui::icons::{CONNECTION_ICON_OPTIONS, DEFAULT_CONNECTION_ICON};
+use nyaterm_ui::icons::CONNECTION_ICON_OPTIONS;
 fn choice_options(choices: Vec<ConnectionEditorChoice>) -> Vec<NyaSelectOption> {
     choices
         .into_iter()
@@ -274,23 +273,7 @@ pub(super) fn telnet_enter_select_options(selected: &str) -> Vec<NyaSelectOption
     choice_options(options::telnet_enter_choices(selected))
 }
 
-pub(super) fn batch_kind_label(kind: ConnectionBatchKind) -> SharedString {
-    match kind {
-        ConnectionBatchKind::Ssh => "SSH".into(),
-        ConnectionBatchKind::Sftp => "SFTP".into(),
-        ConnectionBatchKind::Et => "ET".into(),
-        ConnectionBatchKind::Mosh => "Mosh".into(),
-        ConnectionBatchKind::Telnet => "Telnet".into(),
-        ConnectionBatchKind::Rdp => "RDP".into(),
-        ConnectionBatchKind::Vnc => "VNC".into(),
-        ConnectionBatchKind::Spice => "SPICE".into(),
-        ConnectionBatchKind::Adb => "Android".into(),
-        ConnectionBatchKind::LocalTerminal => t!("dialog.localTerminal").into(),
-        ConnectionBatchKind::Serial => t!("dialog.serial").into(),
-        ConnectionBatchKind::Ftp => "FTP".into(),
-        ConnectionBatchKind::Browser => "Browser".into(),
-    }
-}
+pub(super) use nyaterm_connections_gpui::batch_editor::projection::batch_kind_label;
 pub(super) fn scope_select_options(draft: &AssetBatchEditDraft) -> Vec<NyaSelectOption> {
     std::iter::once(NyaSelectOption::new(
         "common",
@@ -310,8 +293,4 @@ pub(super) fn scope_select_options(draft: &AssetBatchEditDraft) -> Vec<NyaSelect
         .disabled(count == 0)
     }))
     .collect()
-}
-
-pub(super) fn default_icon_value() -> Option<String> {
-    Some(DEFAULT_CONNECTION_ICON.to_string())
 }

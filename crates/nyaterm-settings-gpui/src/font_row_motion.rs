@@ -9,13 +9,13 @@ fn font_row_pitch(height: Pixels) -> Pixels {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct FontStackLayout {
-    pub(super) bounds: Bounds<Pixels>,
+pub struct FontStackLayout {
+    pub bounds: Bounds<Pixels>,
     pitch: Pixels,
 }
 
 impl FontStackLayout {
-    pub(super) fn new(bounds: Bounds<Pixels>, rows: usize) -> Self {
+    pub fn new(bounds: Bounds<Pixels>, rows: usize) -> Self {
         let height = (bounds.size.height - px((rows - 1) as f32)) / rows as f32;
         Self {
             bounds,
@@ -23,16 +23,16 @@ impl FontStackLayout {
         }
     }
 
-    pub(super) fn center(&self, index: usize) -> Pixels {
+    pub fn center(&self, index: usize) -> Pixels {
         self.bounds.top() + (self.pitch - px(1.)) / 2. + self.pitch * index as f32
     }
 
-    pub(super) fn position(&self, y: Pixels) -> f32 {
+    pub fn position(&self, y: Pixels) -> f32 {
         f32::from(y - self.center(0)) / f32::from(self.pitch)
     }
 }
 
-pub(super) struct FontRowMotion {
+pub struct FontRowMotion {
     pub child: AnyElement,
     pub offset_in_rows: f32,
 }

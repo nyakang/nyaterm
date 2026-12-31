@@ -6,9 +6,9 @@ mod queue;
 mod table;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, CursorStyle, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement as _, Render, SharedString, Styled as _, Window, div, prelude::*,
-    px, relative, rgb,
+    AnyElement, App, Context, CursorStyle, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div, prelude::*, px, relative,
+    rgb,
 };
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
@@ -306,31 +306,6 @@ impl Render for FileManagerWorkspace {
     }
 }
 
-fn small_button(
-    id: impl Into<SharedString>,
-    label: impl Into<SharedString>,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> NyaButton {
-    NyaButton::new(id, label)
-        .small()
-        .variant(NyaButtonVariant::Ghost)
-        .on_click(on_click)
-}
-
-fn icon_button(
-    palette: ThemePalette,
-    id: impl Into<SharedString>,
-    icon: &'static str,
-    tooltip: impl Into<SharedString>,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> NyaButton {
-    small_button(id, "", on_click)
-        .icon(icon)
-        .compact()
-        .height(px(24.))
-        .text_color(rgb(palette.text_muted))
-        .tooltip(tooltip)
-}
-
+use nyaterm_file_browser_gpui::transfer_view::manager::{icon_button, small_button};
 #[cfg(test)]
 mod tests;

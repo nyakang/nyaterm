@@ -9,7 +9,7 @@ use gpui::{
     SharedString, div, point, prelude::*, px, rgb, rgba, svg,
 };
 use nyaterm_core::truncate_preview;
-use nyaterm_ui::{NyaHoverCard, NyaPopover, NyaPopoverAlign, NyaPopoverPlacement};
+use nyaterm_ui::{NyaPopover, NyaPopoverAlign, NyaPopoverPlacement};
 
 use crate::features::NyaTermApp;
 use crate::features::shell::{
@@ -24,47 +24,10 @@ use crate::window_chrome::WindowChrome;
 
 use super::super::super::view_helpers::session_kind_icon_path;
 
-const SESSION_TAB_MIN_WIDTH: f32 = 118.;
-const SESSION_TAB_MAX_WIDTH: f32 = 236.;
-const SESSION_TAB_ACTION_SIZE: f32 = 36.;
-const SESSION_TAB_END_DROP_TARGET_MIN_WIDTH: f32 = 28.;
-const TAB_STRIP_OVERFLOW_TOLERANCE: f32 = 2.;
-
-fn tab_drop_insert_after(source_index: usize, target_index: usize) -> Option<bool> {
-    match target_index.cmp(&source_index) {
-        std::cmp::Ordering::Less => Some(false),
-        std::cmp::Ordering::Equal => None,
-        std::cmp::Ordering::Greater => Some(true),
-    }
-}
-
-fn tab_scroll_x(current_x: f32, max_x: f32, delta_x: f32, delta_y: f32) -> f32 {
-    let dominant = if delta_x.abs() > delta_y.abs() {
-        delta_x
-    } else {
-        delta_y
-    };
-    (current_x + dominant).clamp(-max_x.max(0.), 0.)
-}
-
-fn tab_strip_overflows(
-    max_offset: f32,
-    overflow_control_is_rendered: bool,
-    end_drop_target_is_rendered: bool,
-) -> bool {
-    let occupied_control_width = if overflow_control_is_rendered {
-        SESSION_TAB_ACTION_SIZE
-    } else {
-        0.
-    };
-    let end_drop_target_width = if end_drop_target_is_rendered {
-        SESSION_TAB_END_DROP_TARGET_MIN_WIDTH
-    } else {
-        0.
-    };
-    max_offset > occupied_control_width + end_drop_target_width + TAB_STRIP_OVERFLOW_TOLERANCE
-}
-
+use nyaterm_workspace_gpui::tabs::{
+    SESSION_TAB_ACTION_SIZE, SESSION_TAB_END_DROP_TARGET_MIN_WIDTH, SESSION_TAB_MAX_WIDTH,
+    SESSION_TAB_MIN_WIDTH, tab_drop_insert_after, tab_scroll_x, tab_strip_overflows,
+};
 /// A view boundary keeps animation frames inside the strip. The application
 /// remains the owner of sessions; this view only adapts its presentation.
 struct SessionTabStrip {
@@ -611,7 +574,7 @@ impl NyaTermApp {
         };
         let drag_source_app = cx.entity().downgrade();
         let hover_card = self.session_tab_hover_card(&session.id, palette);
-        let hover_card_id = format!("session-tab-hover-card-{session_id}");
+
         let tab = div()
             .id(SharedString::from(format!("session-tab-{session_id}")))
             .debug_selector(|| format!("session-tab-{session_id}"))
@@ -740,175 +703,60 @@ impl NyaTermApp {
                         cx,
                     );
                 }),
-            )
-            .when(custom_color.is_some(), move |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left_0()
-                        .w(px(3.))
-                        .bg(accent),
-                )
-            })
-            // Tauri tab: top accent when active, icon + name + close.
-            .when(is_active, |this| {
-                this.child(
-                    div()
-                        .debug_selector(|| format!("session-tab-active-{session_id}"))
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .h(px(2.))
-                        .bg(accent),
-                )
-            })
-            .child(
-                div()
-                    .size(px(14.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(tab_icon()),
-            )
-            .child(
-                div()
-                    .min_w(px(12.))
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(palette.text_dimmed))
-                    .child(format!("{tab_number}")),
-            )
-            .child(
-                NyaHoverCard::new(
-                    hover_card_id,
-                    div()
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .min_w_0()
-                        .flex_1()
-                        .max_w(px(160.))
-                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                        .font_weight(FontWeight::NORMAL)
-                        .text_color(if is_disconnected {
-                            rgb(palette.text_dimmed)
-                        } else if is_active {
-                            rgb(palette.text)
-                        } else {
-                            rgb(palette.text_muted)
-                        })
-                        .overflow_hidden()
-                        // Without this the title wraps inside the tab and the
-                        // strip shows whichever line happens to land on the
-                        // one row of height it has — "ste", out of "System32".
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(tab_title.clone()),
-                    hover_card,
-                )
-                .placement(NyaPopoverPlacement::Bottom)
-                .align(NyaPopoverAlign::Start)
-                .flexible_trigger()
-                .suspended(
-                    self.session.dialog_tab_actions_target().is_some()
-                        || self.session.tab_drag_is_pending(),
-                ),
-            )
-            .when_some(sync_state, |this, state| {
-                this.child(self.sync_input_tab_button(close_session_id.clone(), state, cx))
-            })
-            .when(indicator == TabIndicator::Bell, |this| {
-                this.child(
-                    svg()
-                        .path("icons/bell.svg")
-                        .flex_none()
-                        .size(px(14.))
-                        .text_color(rgb(palette.warning)),
-                )
-            })
-            .when(indicator == TabIndicator::Activity, |this| {
-                this.child(
-                    div()
-                        .size(px(6.))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(rgb(palette.primary)),
-                )
-            })
-            .child(
-                div()
-                    .id(SharedString::from(format!(
-                        "session-tab-close-{close_session_id}"
-                    )))
-                    .tooltip(move |window, cx| {
-                        let label = if is_locked {
-                            t!("tabCtx.lockedCloseBlocked")
-                        } else {
-                            t!("common.close")
-                        };
-                        nyaterm_ui::NyaTooltip::new(label.to_string()).build(window, cx)
-                    })
-                    .size(px(18.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_sm()
-                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                    .text_color(rgb(palette.text_muted))
-                    .when(!is_active && !is_locked, |this| {
-                        this.opacity(0.)
-                            .group_hover(tab_group_name.clone(), |style| style.opacity(1.))
-                    })
-                    .hover(|this| {
-                        this.bg(rgb(palette.border)).text_color(if is_locked {
-                            rgb(palette.warning)
-                        } else {
-                            rgb(palette.danger)
-                        })
-                    })
-                    .child(
-                        svg()
-                            .size(px(13.))
-                            .path(if is_locked {
-                                "icons/lock.svg"
-                            } else {
-                                "icons/window/close.svg"
-                            })
-                            .text_color(rgb(palette.text_muted)),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        if is_locked {
-                            this.notify_locked_tab_close_blocked(cx);
-                        } else {
-                            this.close_session(close_session_id.clone(), cx);
-                        }
-                    })),
-            )
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                this.handle_session_tab_click(session_id.clone(), event, window, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener({
-                    let session_id = session.id.clone();
-                    move |this, event, window, cx| {
-                        this.handle_session_tab_mouse_down(session_id.clone(), event, window, cx);
-                    }
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener({
-                    let session_id = session.id.clone();
-                    move |this, event, window, cx| {
-                        this.handle_session_tab_mouse_down(session_id.clone(), event, window, cx);
-                    }
-                }),
             );
+        let sync = sync_state.map(|state| {
+            self.sync_input_tab_button(close_session_id.clone(), state, cx)
+                .into_any_element()
+        });
+        let tab = nyaterm_workspace_gpui::tabs::SessionTab {
+            session_id: session_id.clone(),
+            tab_number,
+            tab_title,
+            is_active,
+            is_disconnected,
+            is_locked,
+            custom: custom_color.is_some(),
+            accent,
+            indicator,
+            hover_card,
+            suspended: self.session.dialog_tab_actions_target().is_some()
+                || self.session.tab_drag_is_pending(),
+            icon: tab_icon(),
+            sync,
+        }
+        .decorate(
+            tab,
+            palette,
+            cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                if is_locked {
+                    this.notify_locked_tab_close_blocked(cx);
+                } else {
+                    this.close_session(close_session_id.clone(), cx);
+                }
+            }),
+        )
+        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+            this.handle_session_tab_click(session_id.clone(), event, window, cx);
+        }))
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener({
+                let session_id = session.id.clone();
+                move |this, event, window, cx| {
+                    this.handle_session_tab_mouse_down(session_id.clone(), event, window, cx);
+                }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener({
+                let session_id = session.id.clone();
+                move |this, event, window, cx| {
+                    this.handle_session_tab_mouse_down(session_id.clone(), event, window, cx);
+                }
+            }),
+        );
         tab.into_any_element()
     }
 
@@ -1431,7 +1279,6 @@ impl NyaTermApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{tab_drop_insert_after, tab_scroll_x, tab_strip_overflows};
 
     #[test]
     fn sync_button_keeps_focus_isolates_mouse_actions_and_preserves_geometry() {
@@ -1633,33 +1480,5 @@ mod tests {
             _ = window.draw(cx);
         });
         assert!(vcx.debug_bounds("session-tab-sync-receive").is_none());
-    }
-
-    #[test]
-    fn tab_drop_uses_source_and_target_order_for_insertion_side() {
-        assert_eq!(tab_drop_insert_after(2, 1), Some(false));
-        assert_eq!(tab_drop_insert_after(1, 1), None);
-        assert_eq!(tab_drop_insert_after(1, 2), Some(true));
-    }
-
-    #[test]
-    fn tab_wheel_uses_dominant_axis_and_clamps_range() {
-        assert_eq!(tab_scroll_x(-40., 120., 2., -30.), -70.);
-        assert_eq!(tab_scroll_x(-40., 120., -50., 2.), -90.);
-        assert_eq!(tab_scroll_x(-110., 120., 0., -40.), -120.);
-        assert_eq!(tab_scroll_x(-10., 120., 0., 40.), 0.);
-        assert_eq!(tab_scroll_x(-10., 0., 0., -40.), 0.);
-    }
-
-    #[test]
-    fn overflow_detection_ignores_tolerance_and_the_rendered_control_width() {
-        assert!(!tab_strip_overflows(2., false, false));
-        assert!(tab_strip_overflows(2.1, false, false));
-
-        assert!(!tab_strip_overflows(38., true, false));
-        assert!(tab_strip_overflows(38.1, true, false));
-
-        assert!(!tab_strip_overflows(66., true, true));
-        assert!(tab_strip_overflows(66.1, true, true));
     }
 }

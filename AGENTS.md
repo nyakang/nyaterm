@@ -19,6 +19,7 @@ must include explicit conversion logic and tests.
   settings/risk/provider logic, schema-neutral serialization and encryption
   contracts, command-completion fill planning and candidate merging, quick-command
   variable parsing/substitution, time-injected capability idempotency,
+  quick-switch matching, batch-field policy, keyword rule merging,
   and shared pure logic. Do not add GPUI
   dependencies here. Desktop authorizes and executes completion plans.
 * `crates/nyaterm-desktop`: GPUI application composition, `AppShell`,
@@ -27,34 +28,44 @@ must include explicit conversion logic and tests.
 * Presentation crates depend on core, ui and i18n, never desktop, store,
   transport, gpui-kit or another presentation crate, including tests:
   * `nyaterm-remote-monitor-gpui`: Stats/GPU/NPU/Processes/Docker panel entities,
-    immutable projections, chart geometry and polling clocks. May also depend
-    on remote-ops. Desktop owns refresh jobs, caches, host-token validation
+    dashboard projections and rendering, chart geometry and polling clocks.
+    May also depend on remote-ops. Desktop owns refresh jobs, caches, host-token validation
     against the current session and SSH lease, and deferred snapshot delivery.
   * `nyaterm-file-browser-gpui`: file cells, path projections, transfer queue
     presentation, transfer-browser row/tree/queue components and typed interactions,
-    path bar, toolbar, context menu policy, progress formatting, properties
-    and preview components. May also depend on files and preview.
+    path bar, two-pane navigation and table layout, favorites, toolbar,
+    context menu policy, progress formatting, properties and preview components. May also depend on files and preview.
     Desktop owns panes, navigation, frozen operation targets and transfer jobs.
   * `nyaterm-ai-gpui`: AI presentation contracts, layout, message/tool components,
-    approval cards, and immutable transcript indexing/grouping/diff plans. May also
-    depend on mcp-protocol for tool names. Desktop
+    approval cards, model and history menus, mentions, composer layout, and
+    immutable transcript indexing/grouping/diff plans. May also depend on mcp-protocol for tool names. Desktop
     owns execution, approval validation, transcript scheduling and input entities.
   * `nyaterm-notes-gpui`: note tree rows, visible-tree projection and editor
     presentation/formatting.
     Desktop owns document/input entities, 800ms autosave, conflicts and closing.
   * `nyaterm-settings-gpui`: settings tab/chrome models, form and navigation
     presentation, global search catalog/indexing/results, theme designer state
-    and views, and pure settings section renderers. Desktop owns `NyaTermApp`
+    and views, and settings section renderers including shortcuts, profile summaries,
+    model rows, cloud provider fields and keyword controls. Desktop owns `NyaTermApp`
     wiring, input/select/picker entities, snapshot delivery, and store persistence.
   * `nyaterm-networktools-gpui`: network-tool service config forms and pure
     validation, bind-address option projection, host/port scan result tables,
-    port-scan preset group logic, and virtualized ping grid presentation.
+    scan result reduction, port-scan preset group logic, and virtualized ping grid presentation.
     Desktop owns listeners, scan runners, child windows, text-input registries,
     and store persistence.
   * `nyaterm-commands-gpui`: quick command list, tile, compact, sidebar and
-    command bar presentation, menus, drag previews, editor and dialog layouts.
+    command bar presentation, menus, drag previews, script editor and binding
+    layouts, dialogs, run rows and macro controls.
     Core owns filtering and ordering. Desktop owns drafts, inputs, focus, drag
     validation, execution authorization, terminal writes and persistence.
+  * `nyaterm-remote-desktop-gpui`: framebuffer and cursor painting, display
+    scaling, pointer event translation, certificate and status views, fullscreen
+    and SPICE toolbars. May also depend on remote-desktop. Desktop owns session
+    and texture lifetimes, input routing, certificate decisions and native windows.
+  * `nyaterm-workspace-gpui`: quick-switch overlay, activity bar layout, title
+    status, session tab presentation, drag previews, transient reorder geometry
+    and split layout. Desktop owns the search cache, tab identities, drag
+    validation and commits, focus, window management and layout persistence.
   * `nyaterm-tunnels-gpui`: tunnel/proxy tab and editor models, section grouping,
     row/section/page presentation, overflow menus, and tunnel/proxy editor layouts.
     Desktop owns SSH tunnel jobs, batch runs, input entities, and store persistence.
@@ -178,6 +189,7 @@ must include explicit conversion logic and tests.
   wrappers, and reusable NyaTerm presentation and interaction widgets. `NyaMarkdown` owns shared Markdown
   presentation; desktop owns persistent preview text states. Notes and file previews
   use its HTTPS-only image-source policy; other callers retain their existing policy.
+  `keyword_editor` owns shared picker synchronization.
   `presentation` owns stateless menu rows and panel
   headers. `child_window::shell` and `window_chrome` own reusable child-window
   presentation and placement; desktop injects application and platform policies.
@@ -293,7 +305,8 @@ For new or substantially changed features:
 * Keep transport, files, remote operations, and recording code independent of
   GPUI and desktop presentation types.
 * Keep remote-desktop protocol and session logic in
-  `nyaterm-remote-desktop`; keep GPUI presentation in `nyaterm-desktop`.
+  `nyaterm-remote-desktop`; keep reusable GPUI presentation in
+  `nyaterm-remote-desktop-gpui` and application wiring in `nyaterm-desktop`.
 * Keep protocol decoders that parse server-controlled bytes in the helper
   crates, never in a crate the application links. Both helpers must translate a
   decoder panic into a fatal IPC error rather than dying silently. Windows Native,

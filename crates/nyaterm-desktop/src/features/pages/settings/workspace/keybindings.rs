@@ -1,7 +1,8 @@
 use nyaterm_i18n::t;
+use nyaterm_settings_gpui::shortcuts::{ShortcutAction, ShortcutRow};
 
-use gpui::{Context, FontWeight, IntoElement, KeyDownEvent, div, prelude::*, px, rgb};
-use nyaterm_ui::{NyaButtonVariant, NyaKbd, NyaSearchInput};
+use gpui::{Context, FontWeight, IntoElement, KeyDownEvent, div, prelude::*, rgb};
+use nyaterm_ui::{NyaKbd, NyaSearchInput};
 
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_button;
@@ -181,10 +182,6 @@ impl SettingsPanel {
                     ShortcutDiagnosticKind::Conflict(id) => conflict_message(*id),
                 }),
         };
-        let custom_label = t!("settings.keybindingsCustom");
-        let reset_label = t!("settings.keybindingsReset");
-        let indexed_hint = t!("settings.keybindingsIndexedHint");
-        let shortcut_label = t!(shortcut.label_key);
         let shortcut_id = shortcut.id;
         let is_switch_to = shortcut_id == crate::shortcuts::ShortcutId::SwitchToTab;
         let preview = match candidate {
@@ -268,162 +265,49 @@ impl SettingsPanel {
             Some(ShortcutDiagnosticKind::Invalid(_))
         );
 
-        let stacked = self.content_width
-            - 2. * nyaterm_ui::presentation::forms::SETTINGS_PREFERENCE_GROUP_INSET_PX
-            < 620.;
-        let row = div()
-            .id(format!("settings-shortcut-row-{}", shortcut.id.as_str()))
-            .min_w_0()
-            .min_h(px(44.))
-            .px_2()
-            .py_1p5()
-            .hover(|row| row.bg(rgb(palette.hover)))
-            .when(is_recording, |row| row.bg(rgb(palette.hover)))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .debug_selector(move || {
-                        format!("settings-shortcut-label-{}", shortcut.id.as_str())
-                    })
-                    .min_w_0()
-                    .when(stacked, |label| label.w_full().flex_none())
-                    .when(!stacked, |label| label.flex_1())
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                                    .font_weight(FontWeight::NORMAL)
-                                    .text_color(rgb(palette.text))
-                                    .overflow_hidden()
-                                    .child(shortcut_label),
-                            )
-                            .when(is_custom && !is_disabled, |this| {
-                                this.child(
-                                    div()
-                                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                                        .font_weight(FontWeight(600.))
-                                        .text_color(rgb(0xbc8cff))
-                                        .child(custom_label),
-                                )
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .max_w_full()
-                    .when(stacked, |keys| keys.flex_1())
-                    .when(!stacked, |keys| keys.flex_none())
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1()
-                    .child(key_display)
-                    .when_some(issue.clone(), |this, message| {
-                        this.child(
-                            div()
-                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                                .text_color(rgb(palette.danger))
-                                .child(message),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .max_w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1()
-                    .when(is_recording, |this| {
-                        this.child(
-                            settings_button(
-                                format!("keybinding-save-{}", shortcut_id.as_str()),
-                                t!("common.confirm"),
-                                cx.listener(|this, _, _, cx| {
-                                    this.confirm_keybinding_recording(cx);
-                                }),
-                            )
-                            .disabled(missing_addition),
-                        )
-                        .child(settings_button(
-                            format!("keybinding-cancel-{}", shortcut.id.as_str()),
-                            t!("common.cancel"),
-                            cx.listener(|this, _, _, cx| {
-                                this.cancel_keybinding_recording(cx);
-                            }),
-                        ))
-                    })
-                    .when(!is_recording, |this| {
-                        this.child(
-                            settings_button(
-                                format!("keybinding-record-{}", shortcut.id.as_str()),
-                                t!("common.edit"),
-                                cx.listener(move |this, _, window, cx| {
-                                    this.start_keybinding_recording(
-                                        shortcut_id,
-                                        KeybindingRecordingMode::Replace,
-                                        window,
-                                        cx,
-                                    );
-                                }),
-                            )
-                            .variant(NyaButtonVariant::Ghost),
-                        )
-                        .child(
-                            settings_button(
-                                format!("keybinding-add-{}", shortcut_id.as_str()),
-                                t!("settings.keybindingsAdd"),
-                                cx.listener(move |this, _, window, cx| {
-                                    this.start_keybinding_recording(
-                                        shortcut_id,
-                                        KeybindingRecordingMode::Append,
-                                        window,
-                                        cx,
-                                    );
-                                }),
-                            )
-                            .variant(NyaButtonVariant::Ghost)
-                            .disabled(invalid_override),
-                        )
-                    })
-                    .when(is_custom && !is_recording, |this| {
-                        this.child(settings_button(
-                            format!("keybinding-reset-{}", shortcut.id.as_str()),
-                            reset_label,
-                            cx.listener(move |this, _, _, cx| {
-                                this.reset_keybinding(shortcut_id, cx);
-                            }),
-                        ))
-                    }),
-            )
-            .when(missing_addition && !is_switch_to, |this| {
-                this.child(
-                    div()
-                        .w_full()
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("settings.keybindingsAddPrompt")),
-                )
-            })
-            .when(is_recording && is_switch_to, |this| {
-                this.child(
-                    div()
-                        .w_full()
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(indexed_hint),
-                )
-            });
+        let row = ShortcutRow {
+            id: shortcut_id.as_str(),
+            label_key: shortcut.label_key,
+            key_display: key_display.into_any_element(),
+            issue,
+            is_recording,
+            is_custom,
+            is_disabled,
+            missing_addition,
+            invalid_override,
+            is_switch_to,
+        }
+        .render(
+            palette,
+            self.content_width,
+            cx.listener(move |this, action, window, cx| match action {
+                ShortcutAction::Confirm => {
+                    this.confirm_keybinding_recording(cx);
+                }
+                ShortcutAction::Cancel => {
+                    this.cancel_keybinding_recording(cx);
+                }
+                ShortcutAction::Replace => {
+                    this.start_keybinding_recording(
+                        shortcut_id,
+                        KeybindingRecordingMode::Replace,
+                        window,
+                        cx,
+                    );
+                }
+                ShortcutAction::Append => {
+                    this.start_keybinding_recording(
+                        shortcut_id,
+                        KeybindingRecordingMode::Append,
+                        window,
+                        cx,
+                    );
+                }
+                ShortcutAction::Reset => {
+                    this.reset_keybinding(shortcut_id, cx);
+                }
+            }),
+        );
         super::super::global_search::item(shortcut.label_key, row, cx)
     }
 }

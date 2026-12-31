@@ -11,115 +11,28 @@ use super::super::super::{settings_form_row, settings_switch_with_enabled};
 use super::cloud_sync_action_button;
 
 impl SettingsPanel {
-    pub(super) fn cloud_sync_webdav_provider_fields(
+    pub(super) fn cloud_sync_provider_fields(
         &mut self,
-        password: String,
+        provider: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .grid()
-            .grid_cols(if self.content_width >= 620. { 2 } else { 1 })
-            .gap_x_4()
-            .gap_y_3()
-            .child(self.cloud_sync_input(
-                "cloud-webdav-endpoint",
-                t!("settings.webdavEndpoint"),
-                self.cloud_sync.settings().webdav.endpoint.clone(),
-                CloudSyncInputField::WebdavEndpoint,
-                cx,
-            ))
-            .child(self.cloud_sync_input(
-                "cloud-webdav-root",
-                t!("settings.providerRoot"),
-                self.cloud_sync.settings().webdav.root.clone(),
-                CloudSyncInputField::WebdavRoot,
-                cx,
-            ))
-            .child(self.cloud_sync_input(
-                "cloud-webdav-username",
-                t!("dialog.username"),
-                self.cloud_sync.settings().webdav.username.clone(),
-                CloudSyncInputField::WebdavUsername,
-                cx,
-            ))
-            .child(self.cloud_sync_input(
-                "cloud-webdav-password",
-                t!("dialog.password"),
-                password,
-                CloudSyncInputField::WebdavPassword,
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    pub(super) fn cloud_sync_s3_provider_fields(
-        &mut self,
-        access_key: String,
-        secret_key: String,
-        session_token: String,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+        if provider == "github_gist" {
+            return self.cloud_sync_github_provider_fields(cx);
+        }
+        let grid = nyaterm_settings_gpui::cloud_sync::provider_fields(
+            provider,
+            self.content_width,
+            |field, label| self.cloud_sync_input(label, field),
+        );
+        if provider != "s3" {
+            return grid;
+        }
         let palette = self.theme_palette();
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .grid()
-                    .grid_cols(if self.content_width >= 620. { 2 } else { 1 })
-                    .gap_x_4()
-                    .gap_y_3()
-                    .child(self.cloud_sync_input(
-                        "cloud-s3-endpoint",
-                        t!("settings.s3Endpoint"),
-                        self.cloud_sync.settings().s3.endpoint.clone(),
-                        CloudSyncInputField::S3Endpoint,
-                        cx,
-                    ))
-                    .child(self.cloud_sync_input(
-                        "cloud-s3-bucket",
-                        t!("settings.s3Bucket"),
-                        self.cloud_sync.settings().s3.bucket.clone(),
-                        CloudSyncInputField::S3Bucket,
-                        cx,
-                    ))
-                    .child(self.cloud_sync_input(
-                        "cloud-s3-region",
-                        t!("settings.s3Region"),
-                        self.cloud_sync.settings().s3.region.clone(),
-                        CloudSyncInputField::S3Region,
-                        cx,
-                    ))
-                    .child(self.cloud_sync_input(
-                        "cloud-s3-root",
-                        t!("settings.providerRoot"),
-                        self.cloud_sync.settings().s3.root.clone(),
-                        CloudSyncInputField::S3Root,
-                        cx,
-                    ))
-                    .child(self.cloud_sync_input(
-                        "cloud-s3-access-key",
-                        t!("settings.s3AccessKeyId"),
-                        access_key,
-                        CloudSyncInputField::S3AccessKeyId,
-                        cx,
-                    ))
-                    .child(self.cloud_sync_input(
-                        "cloud-s3-secret-key",
-                        t!("settings.s3SecretAccessKey"),
-                        secret_key,
-                        CloudSyncInputField::S3SecretAccessKey,
-                        cx,
-                    ))
-                    .child(self.cloud_sync_input(
-                        "cloud-s3-session-token",
-                        t!("settings.s3SessionToken"),
-                        session_token,
-                        CloudSyncInputField::S3SessionToken,
-                        cx,
-                    )),
-            )
+            .child(grid)
             .child(settings_search_item(
                 "settings.s3VirtualHostStyle",
                 settings_form_row(
@@ -142,223 +55,7 @@ impl SettingsPanel {
             .into_any_element()
     }
 
-    pub(super) fn cloud_sync_oauth_provider_fields(
-        &mut self,
-        provider: &'static str,
-        access_token: String,
-        refresh_token: String,
-        client_secret: String,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (root, client_id, root_field, access_field, refresh_field, id_field, secret_field) =
-            match provider {
-                "google_drive" => (
-                    self.cloud_sync.settings().google_drive.root.clone(),
-                    self.cloud_sync
-                        .settings()
-                        .google_drive
-                        .client_id
-                        .clone()
-                        .unwrap_or_default(),
-                    CloudSyncInputField::GoogleDriveRoot,
-                    CloudSyncInputField::GoogleDriveAccessToken,
-                    CloudSyncInputField::GoogleDriveRefreshToken,
-                    CloudSyncInputField::GoogleDriveClientId,
-                    CloudSyncInputField::GoogleDriveClientSecret,
-                ),
-                _ => (
-                    self.cloud_sync.settings().onedrive.root.clone(),
-                    self.cloud_sync
-                        .settings()
-                        .onedrive
-                        .client_id
-                        .clone()
-                        .unwrap_or_default(),
-                    CloudSyncInputField::OneDriveRoot,
-                    CloudSyncInputField::OneDriveAccessToken,
-                    CloudSyncInputField::OneDriveRefreshToken,
-                    CloudSyncInputField::OneDriveClientId,
-                    CloudSyncInputField::OneDriveClientSecret,
-                ),
-            };
-        let prefix = if provider == "google_drive" {
-            "cloud-google-drive"
-        } else {
-            "cloud-onedrive"
-        };
-
-        div()
-            .grid()
-            .grid_cols(if self.content_width >= 620. { 2 } else { 1 })
-            .gap_x_4()
-            .gap_y_3()
-            .child(self.cloud_sync_input(
-                if provider == "google_drive" {
-                    "cloud-google-drive-root"
-                } else {
-                    "cloud-onedrive-root"
-                },
-                t!("settings.providerRoot"),
-                root,
-                root_field,
-                cx,
-            ))
-            .child(self.cloud_sync_input(
-                if provider == "google_drive" {
-                    "cloud-google-drive-access-token"
-                } else {
-                    "cloud-onedrive-access-token"
-                },
-                t!("settings.driveAccessToken"),
-                access_token,
-                access_field,
-                cx,
-            ))
-            .child(self.cloud_sync_input(
-                if provider == "google_drive" {
-                    "cloud-google-drive-refresh-token"
-                } else {
-                    "cloud-onedrive-refresh-token"
-                },
-                t!("settings.driveRefreshToken"),
-                refresh_token,
-                refresh_field,
-                cx,
-            ))
-            .child(self.cloud_sync_input(
-                if provider == "google_drive" {
-                    "cloud-google-drive-client-id"
-                } else {
-                    "cloud-onedrive-client-id"
-                },
-                t!("settings.driveClientId"),
-                client_id,
-                id_field,
-                cx,
-            ))
-            .child(self.cloud_sync_input(
-                if provider == "google_drive" {
-                    "cloud-google-drive-client-secret"
-                } else {
-                    "cloud-onedrive-client-secret"
-                },
-                t!("settings.driveClientSecret"),
-                client_secret,
-                secret_field,
-                cx,
-            ))
-            .id(SharedString::from(format!("{prefix}-fields")))
-            .into_any_element()
-    }
-
-    pub(super) fn cloud_sync_aliyun_provider_fields(
-        &mut self,
-        access_token: String,
-        refresh_token: String,
-        client_secret: String,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        div()
-            .grid()
-            .grid_cols(if self.content_width >= 620. { 2 } else { 1 })
-            .gap_x_4()
-            .gap_y_3()
-            .child(self.cloud_sync_input(
-                "cloud-aliyun-drive-root",
-                t!("settings.providerRoot"),
-                self.cloud_sync.settings().aliyun_drive.root.clone(),
-                CloudSyncInputField::AliyunDriveRoot,
-                cx,
-            ))
-            .child(self.cloud_sync_input(
-                "cloud-aliyun-drive-type",
-                t!("settings.aliyunDriveType"),
-                self.cloud_sync.settings().aliyun_drive.drive_type.clone(),
-                CloudSyncInputField::AliyunDriveType,
-                cx,
-            ))
-            .child(self.cloud_sync_input(
-                "cloud-aliyun-drive-access-token",
-                t!("settings.driveAccessToken"),
-                access_token,
-                CloudSyncInputField::AliyunDriveAccessToken,
-                cx,
-            ))
-            .child(self.cloud_sync_input(
-                "cloud-aliyun-drive-refresh-token",
-                t!("settings.driveRefreshToken"),
-                refresh_token,
-                CloudSyncInputField::AliyunDriveRefreshToken,
-                cx,
-            ))
-            .child(
-                self.cloud_sync_input(
-                    "cloud-aliyun-drive-client-id",
-                    t!("settings.driveClientId"),
-                    self.cloud_sync
-                        .settings()
-                        .aliyun_drive
-                        .client_id
-                        .clone()
-                        .unwrap_or_default(),
-                    CloudSyncInputField::AliyunDriveClientId,
-                    cx,
-                ),
-            )
-            .child(self.cloud_sync_input(
-                "cloud-aliyun-drive-client-secret",
-                t!("settings.driveClientSecret"),
-                client_secret,
-                CloudSyncInputField::AliyunDriveClientSecret,
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    pub(super) fn cloud_sync_gitee_provider_fields(
-        &mut self,
-        token: String,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        div()
-            .grid()
-            .grid_cols(if self.content_width >= 620. { 2 } else { 1 })
-            .gap_x_4()
-            .gap_y_3()
-            .child(
-                self.cloud_sync_input(
-                    "cloud-gitee-endpoint",
-                    t!("settings.giteeSnippetApiEndpoint"),
-                    self.cloud_sync
-                        .settings()
-                        .gitee_snippet
-                        .api_endpoint
-                        .clone(),
-                    CloudSyncInputField::GiteeEndpoint,
-                    cx,
-                ),
-            )
-            .child(self.cloud_sync_input(
-                "cloud-gitee-gist",
-                t!("settings.giteeSnippetId"),
-                self.cloud_sync.settings().gitee_snippet.gist_id.clone(),
-                CloudSyncInputField::GiteeGistId,
-                cx,
-            ))
-            .child(self.cloud_sync_input(
-                "cloud-gitee-token",
-                t!("settings.giteeSnippetAccessToken"),
-                token,
-                CloudSyncInputField::GiteeToken,
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    pub(super) fn cloud_sync_github_provider_fields(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn cloud_sync_github_provider_fields(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let palette = self.theme_palette();
         let pending = self.cloud_sync.github_auth().pending;
         let form_enabled = self.cloud_sync_form_enabled();
@@ -388,13 +85,7 @@ impl SettingsPanel {
             .child(
                 div()
                     .opacity(if pending { 0.55 } else { 1.0 })
-                    .child(self.cloud_sync_input(
-                        "cloud-github-gist",
-                        t!("settings.githubGistId"),
-                        gist_id.clone(),
-                        CloudSyncInputField::GithubGistId,
-                        cx,
-                    )),
+                    .child(self.cloud_sync_input(t!("settings.githubGistId"),CloudSyncInputField::GithubGistId)),
             )
             .child(settings_search_item("settings.githubGistAuth", settings_form_row(
                 palette,

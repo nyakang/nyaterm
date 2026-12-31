@@ -3,42 +3,8 @@ use super::fields::BatchFieldKey;
 use super::{ASSET_BATCH_SELECT_PREFIX, ASSET_BATCH_TEXT_PREFIX};
 use crate::models::ConnectionKindTab;
 use gpui::SharedString;
-use nyaterm_core::models::connection_batch::RdpBatchFieldGroup;
 
-pub(in crate::features) fn batch_field_rdp_group(
-    field: BatchFieldKey,
-) -> Option<RdpBatchFieldGroup> {
-    match field {
-        BatchFieldKey::RdpDomain | BatchFieldKey::RdpBackend => Some(RdpBatchFieldGroup::General),
-        BatchFieldKey::RdpWidth | BatchFieldKey::RdpHeight => Some(RdpBatchFieldGroup::Dimensions),
-        BatchFieldKey::RdpUseNla
-        | BatchFieldKey::RdpCertificatePolicy
-        | BatchFieldKey::RdpAdminSession
-        | BatchFieldKey::RdpDisplayMode
-        | BatchFieldKey::RdpWallpaper
-        | BatchFieldKey::RdpThemes
-        | BatchFieldKey::RdpFontSmoothing
-        | BatchFieldKey::RdpDesktopComposition
-        | BatchFieldKey::RdpDisableFullWindowDrag
-        | BatchFieldKey::RdpDisableMenuAnimations
-        | BatchFieldKey::RdpDisableCursorShadow
-        | BatchFieldKey::RdpDisableCursorBlinking
-        | BatchFieldKey::RdpAutoReconnect
-        | BatchFieldKey::RdpReconnectAttempts
-        | BatchFieldKey::RdpRedirectClipboard
-        | BatchFieldKey::RdpRedirectDrives
-        | BatchFieldKey::RdpDriveLetters
-        | BatchFieldKey::RdpCustomDrivePath
-        | BatchFieldKey::RdpRedirectPrinters
-        | BatchFieldKey::RdpRedirectPorts
-        | BatchFieldKey::RdpRedirectSmartcards
-        | BatchFieldKey::RdpRedirectMicrophone
-        | BatchFieldKey::RdpRedirectWebauthn
-        | BatchFieldKey::RdpAudio => Some(RdpBatchFieldGroup::SecurityAndDisplay),
-        _ => None,
-    }
-}
-
+pub(in crate::features) use nyaterm_core::models::connection_batch::fields::batch_field_rdp_group;
 pub(in crate::features) fn batch_field_text_input_id(field: BatchFieldKey) -> SharedString {
     SharedString::from(format!("{ASSET_BATCH_TEXT_PREFIX}{}", field.key()))
 }

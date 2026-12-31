@@ -350,7 +350,8 @@ mod tests {
                     tx: 1024.,
                     updated_at_ms: 1000,
                     error: None,
-                }],
+                }]
+                .into(),
             );
 
             app.set_monitoring_dashboard_layout(MonitoringDashboardLayout::Cards, cx);
@@ -361,7 +362,7 @@ mod tests {
                 .expect("selected dashboard");
             assert_eq!(selected.layout, MonitoringDashboardLayout::Cards);
             assert_eq!(
-                app.monitoring.histories.get(&key).map(Vec::len),
+                app.monitoring.histories.get(&key).map(|v| v.len()),
                 Some(1),
                 "switching between list and cards must not wipe collected samples"
             );

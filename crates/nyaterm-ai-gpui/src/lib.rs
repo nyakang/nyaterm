@@ -12,3 +12,7 @@ pub mod attachments;
 
 pub mod knowledge;
 pub mod transcript;
+
+mod history;
+
+pub mod panel;

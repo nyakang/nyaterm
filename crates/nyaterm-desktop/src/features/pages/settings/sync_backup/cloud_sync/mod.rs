@@ -58,17 +58,14 @@ impl SettingsPanel {
         .into_any_element()
     }
 
-    pub(in crate::features) fn cloud_sync_input(
+    fn cloud_sync_input(
         &mut self,
-        _id: &'static str,
         label: impl Into<SharedString>,
-        value: String,
         field: CloudSyncInputField,
-        cx: &mut Context<Self>,
     ) -> AnyElement {
         let label: SharedString = label.into();
         let enabled = self.cloud_sync_form_enabled();
-        let _ = (value, cx);
+
         let input_id = format!("cloud-sync.input.{}", field.input_key());
         let selector = format!("cloud-provider-field-{}", field.input_key());
         // These fields already receive their labels from the shared settings row.
@@ -326,122 +323,7 @@ impl SettingsPanel {
             .last_synced_at_ms
             .map(format_history_timestamp_ms)
             .unwrap_or_else(|| t!("settings.never").to_string());
-        let webdav_password_value = self
-            .cloud_sync
-            .secret_draft()
-            .webdav_password
-            .expose_secret()
-            .to_owned();
-        let s3_access_key_value = self
-            .cloud_sync
-            .secret_draft()
-            .s3_access_key_id
-            .expose_secret()
-            .to_owned();
-        let s3_secret_key_value = self
-            .cloud_sync
-            .secret_draft()
-            .s3_secret_access_key
-            .expose_secret()
-            .to_owned();
-        let s3_session_token_value = self
-            .cloud_sync
-            .secret_draft()
-            .s3_session_token
-            .expose_secret()
-            .to_owned();
-        let google_drive_access_token_value = self
-            .cloud_sync
-            .secret_draft()
-            .google_drive_access_token
-            .expose_secret()
-            .to_owned();
-        let google_drive_refresh_token_value = self
-            .cloud_sync
-            .secret_draft()
-            .google_drive_refresh_token
-            .expose_secret()
-            .to_owned();
-        let google_drive_client_secret_value = self
-            .cloud_sync
-            .secret_draft()
-            .google_drive_client_secret
-            .expose_secret()
-            .to_owned();
-        let onedrive_access_token_value = self
-            .cloud_sync
-            .secret_draft()
-            .onedrive_access_token
-            .expose_secret()
-            .to_owned();
-        let onedrive_refresh_token_value = self
-            .cloud_sync
-            .secret_draft()
-            .onedrive_refresh_token
-            .expose_secret()
-            .to_owned();
-        let onedrive_client_secret_value = self
-            .cloud_sync
-            .secret_draft()
-            .onedrive_client_secret
-            .expose_secret()
-            .to_owned();
-        let aliyun_drive_access_token_value = self
-            .cloud_sync
-            .secret_draft()
-            .aliyun_drive_access_token
-            .expose_secret()
-            .to_owned();
-        let aliyun_drive_refresh_token_value = self
-            .cloud_sync
-            .secret_draft()
-            .aliyun_drive_refresh_token
-            .expose_secret()
-            .to_owned();
-        let aliyun_drive_client_secret_value = self
-            .cloud_sync
-            .secret_draft()
-            .aliyun_drive_client_secret
-            .expose_secret()
-            .to_owned();
-        let gitee_token_value = self
-            .cloud_sync
-            .secret_draft()
-            .gitee_token
-            .expose_secret()
-            .to_owned();
-        let provider_fields = match active_cloud_provider.as_str() {
-            "webdav" => self.cloud_sync_webdav_provider_fields(webdav_password_value, cx),
-            "s3" => self.cloud_sync_s3_provider_fields(
-                s3_access_key_value,
-                s3_secret_key_value,
-                s3_session_token_value,
-                cx,
-            ),
-            "google_drive" => self.cloud_sync_oauth_provider_fields(
-                "google_drive",
-                google_drive_access_token_value,
-                google_drive_refresh_token_value,
-                google_drive_client_secret_value,
-                cx,
-            ),
-            "onedrive" => self.cloud_sync_oauth_provider_fields(
-                "onedrive",
-                onedrive_access_token_value,
-                onedrive_refresh_token_value,
-                onedrive_client_secret_value,
-                cx,
-            ),
-            "aliyun_drive" => self.cloud_sync_aliyun_provider_fields(
-                aliyun_drive_access_token_value,
-                aliyun_drive_refresh_token_value,
-                aliyun_drive_client_secret_value,
-                cx,
-            ),
-            "gitee_snippet" => self.cloud_sync_gitee_provider_fields(gitee_token_value, cx),
-            "github_gist" => self.cloud_sync_github_provider_fields(cx),
-            _ => div().into_any_element(),
-        };
+        let provider_fields = self.cloud_sync_provider_fields(&active_cloud_provider, cx);
 
         div()
             .flex()
@@ -550,11 +432,8 @@ impl SettingsPanel {
                                 t!("settings.deviceName"),
                                 None,
                                 self.cloud_sync_input(
-                                    "cloud-sync-device-name",
                                     t!("settings.deviceName"),
-                                    self.cloud_sync.settings().device_name.clone(),
                                     CloudSyncInputField::DeviceName,
-                                    cx,
                                 ),
                             )
                             .into_any_element(),
@@ -567,11 +446,8 @@ impl SettingsPanel {
                                 t!("settings.remoteNamespace"),
                                 None,
                                 self.cloud_sync_input(
-                                    "cloud-sync-remote-root",
                                     t!("settings.remoteNamespace"),
-                                    self.cloud_sync.settings().remote_root.clone(),
                                     CloudSyncInputField::RemoteRoot,
-                                    cx,
                                 ),
                             )
                             .into_any_element(),

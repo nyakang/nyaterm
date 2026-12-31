@@ -1,21 +1,13 @@
 use gpui::AnyElement;
+use nyaterm_networktools_gpui::tables::host_scan::HostScanRowView;
 pub use nyaterm_networktools_gpui::tables::host_scan::{
     HostScanRowActions, SCROLLBAR_TRACK_WIDTH, header_row, table_width,
 };
-use nyaterm_networktools_gpui::tables::host_scan::{HostScanRowView, ProbePortState};
-use nyaterm_transport::tcp_probe::PortState;
+
 use nyaterm_ui::ThemePalette;
 use nyaterm_ui::sizing::UiMetrics;
 
-use crate::features::networktools::state::HostScanRow;
-
-fn map_port_state(state: PortState) -> ProbePortState {
-    match state {
-        PortState::Open => ProbePortState::Open,
-        PortState::Closed => ProbePortState::Closed,
-        PortState::Filtered => ProbePortState::Filtered,
-    }
-}
+use crate::features::networktools::state::{HostScanRow, map_port_state};
 
 pub fn host_scan_row(
     metrics: UiMetrics,

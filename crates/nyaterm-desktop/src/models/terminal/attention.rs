@@ -1,12 +1,6 @@
 use nyaterm_core::AppSettingsSummary;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum TabIndicator {
-    #[default]
-    None,
-    Activity,
-    Bell,
-}
+pub(crate) use nyaterm_workspace_gpui::tabs::TabIndicator;
 
 // Owned by the session view so a tab transfer moves pending attention with it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

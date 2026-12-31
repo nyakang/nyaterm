@@ -5,7 +5,6 @@
 //! and stopping it only cancels those collectors, so an application restart can
 //! never unexpectedly open SSH connections.
 
-use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -26,7 +25,7 @@ use nyaterm_remote_ops::{
     ascend_npu::RemoteNpuService,
     gpu::RemoteGpuService,
     host::HostTarget,
-    stats::{RemoteStats, RemoteStatsOptions, RemoteStatsService},
+    stats::{RemoteStatsOptions, RemoteStatsService},
 };
 use nyaterm_store::StoreDomain;
 use nyaterm_ui::{
@@ -40,116 +39,17 @@ mod dashboard_view;
 mod editor;
 mod tab;
 
-pub(super) const MAX_HISTORY: usize = 60;
-pub(super) const LOCAL_TARGET_ID: &str = "__nyaterm_current_local__";
+use nyaterm_remote_monitor_gpui::dashboard::models::{
+    LOCAL_TARGET_ID, MAX_HISTORY, MonitoringSample, MonitoringSortDirection, MonitoringSortKey,
+    MonitoringSortState,
+};
 pub(super) const UNGROUPED_FILTER_VALUE: &str = "__nyaterm_ungrouped__";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum MonitoringSortKey {
-    Host,
-    Status,
-    Cpu,
-    Memory,
-    Disk,
-    Network,
-    Gpu,
-    Npu,
-}
-
-impl MonitoringSortKey {
-    pub(super) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Host => "host",
-            Self::Status => "status",
-            Self::Cpu => "cpu",
-            Self::Memory => "memory",
-            Self::Disk => "disk",
-            Self::Network => "network",
-            Self::Gpu => "gpu",
-            Self::Npu => "npu",
-        }
-    }
-
-    const fn default_direction(self) -> MonitoringSortDirection {
-        match self {
-            Self::Host | Self::Status => MonitoringSortDirection::Asc,
-            Self::Cpu | Self::Memory | Self::Disk | Self::Network | Self::Gpu | Self::Npu => {
-                MonitoringSortDirection::Desc
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum MonitoringSortDirection {
-    Asc,
-    Desc,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct MonitoringSortState {
-    pub(super) key: MonitoringSortKey,
-    pub(super) direction: MonitoringSortDirection,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MonitoringNameValidation {
     Valid,
     Empty,
     Duplicate,
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct MonitoringSample {
-    pub(super) cpu: Option<f64>,
-    pub(super) memory: Option<f64>,
-    pub(super) disk: Option<f64>,
-    pub(super) gpu: Option<f64>,
-    pub(super) npu: Option<f64>,
-    pub(super) rx: f64,
-    pub(super) tx: f64,
-    pub(super) updated_at_ms: u64,
-    pub(super) error: Option<String>,
-}
-
-impl MonitoringSample {
-    fn from_stats(stats: RemoteStats) -> Self {
-        let memory = stats.memory.usage_percent();
-        let disk = stats
-            .disks
-            .iter()
-            .filter_map(|disk| disk.usage_percent())
-            .reduce(f64::max);
-        let network = stats.network_traffic().unwrap_or_default();
-        Self {
-            cpu: stats.cpu.usage,
-            memory,
-            disk,
-            gpu: None,
-            npu: None,
-            rx: network.rx_bytes_per_sec,
-            tx: network.tx_bytes_per_sec,
-            updated_at_ms: now_ms(),
-            error: None,
-        }
-    }
-
-    fn error(message: String, previous: Option<&Self>) -> Self {
-        let mut sample = previous.cloned().unwrap_or(Self {
-            cpu: None,
-            memory: None,
-            disk: None,
-            gpu: None,
-            npu: None,
-            rx: 0.,
-            tx: 0.,
-            updated_at_ms: now_ms(),
-            error: None,
-        });
-        sample.updated_at_ms = now_ms();
-        sample.error = Some(message);
-        sample
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -232,7 +132,7 @@ pub(in crate::features) struct MonitoringFeatureState {
     _group_filter_subscription: Subscription,
     _dashboard_subscription: Subscription,
     running: HashMap<String, CancellationToken>,
-    pub(super) histories: HashMap<String, Vec<MonitoringSample>>,
+    pub(super) histories: HashMap<String, Arc<Vec<MonitoringSample>>>,
     pub(super) latest: HashMap<String, MonitoringSample>,
     ephemeral_local_targets: HashMap<String, MonitoringDashboardTarget>,
     target_cancellations: HashMap<String, CancellationToken>,
@@ -389,7 +289,7 @@ impl MonitoringFeatureState {
 
     fn apply_event(&mut self, event: MonitoringEvent) {
         let key = sample_key(&event.dashboard_id, &event.connection_id);
-        let history = self.histories.entry(key.clone()).or_default();
+        let history = Arc::make_mut(self.histories.entry(key.clone()).or_default());
         history.push(event.sample.clone());
         if history.len() > MAX_HISTORY {
             let remove = history.len() - MAX_HISTORY;
@@ -476,66 +376,6 @@ impl MonitoringFeatureState {
                 direction: default_dir,
             }),
         };
-    }
-
-    pub(super) fn sorted_targets(
-        &self,
-        app: &crate::features::NyaTermApp,
-        dashboard: &MonitoringDashboard,
-        running: bool,
-    ) -> Vec<MonitoringDashboardTarget> {
-        let mut targets = dashboard.targets.clone();
-        let Some(sort) = self.sort else {
-            return targets;
-        };
-        targets.sort_by(|left, right| {
-            let left_sample = self.latest_sample(&dashboard.id, &left.connection_id);
-            let right_sample = self.latest_sample(&dashboard.id, &right.connection_id);
-            let left_name = dashboard_view::monitoring_target_name(
-                app.connection_state.connection_by_id(&left.connection_id),
-                left,
-            );
-            let right_name = dashboard_view::monitoring_target_name(
-                app.connection_state.connection_by_id(&right.connection_id),
-                right,
-            );
-            let order = match sort.key {
-                MonitoringSortKey::Host => natural_compare(&left_name, &right_name),
-                MonitoringSortKey::Status => status_rank(left_sample, running)
-                    .cmp(&status_rank(right_sample, running))
-                    .then_with(|| natural_compare(&left_name, &right_name)),
-                MonitoringSortKey::Cpu => compare_optional_metric(
-                    left_sample.and_then(|s| s.cpu),
-                    right_sample.and_then(|s| s.cpu),
-                ),
-                MonitoringSortKey::Memory => compare_optional_metric(
-                    left_sample.and_then(|s| s.memory),
-                    right_sample.and_then(|s| s.memory),
-                ),
-                MonitoringSortKey::Disk => compare_optional_metric(
-                    left_sample.and_then(|s| s.disk),
-                    right_sample.and_then(|s| s.disk),
-                ),
-                MonitoringSortKey::Network => compare_optional_metric(
-                    left_sample.map(|s| s.rx + s.tx),
-                    right_sample.map(|s| s.rx + s.tx),
-                ),
-                MonitoringSortKey::Gpu => compare_optional_metric(
-                    left_sample.and_then(|s| s.gpu),
-                    right_sample.and_then(|s| s.gpu),
-                ),
-                MonitoringSortKey::Npu => compare_optional_metric(
-                    left_sample.and_then(|s| s.npu),
-                    right_sample.and_then(|s| s.npu),
-                ),
-            };
-            let directed = match sort.direction {
-                MonitoringSortDirection::Asc => order,
-                MonitoringSortDirection::Desc => order.reverse(),
-            };
-            directed.then_with(|| natural_compare(&left_name, &right_name))
-        });
-        targets
     }
 
     fn selected(&self) -> Option<&MonitoringDashboard> {
@@ -1045,76 +885,6 @@ pub(super) fn connection_group_label(
     }
 }
 
-fn status_rank(sample: Option<&MonitoringSample>, running: bool) -> u8 {
-    if !running {
-        3
-    } else if sample.is_some_and(|s| s.error.is_some()) {
-        0
-    } else if sample.is_none() {
-        1
-    } else {
-        2
-    }
-}
-
-fn compare_optional_metric(left: Option<f64>, right: Option<f64>) -> Ordering {
-    match (
-        left.filter(|v| v.is_finite()),
-        right.filter(|v| v.is_finite()),
-    ) {
-        (Some(a), Some(b)) => a.total_cmp(&b),
-        (Some(_), None) => Ordering::Greater,
-        (None, Some(_)) => Ordering::Less,
-        (None, None) => Ordering::Equal,
-    }
-}
-
-pub(super) fn format_percent(value: Option<f64>) -> String {
-    value
-        .filter(|value| value.is_finite())
-        .map(|value| format!("{value:.1}%"))
-        .unwrap_or_else(|| "—".into())
-}
-
-pub(super) fn monitoring_rate(bytes_per_sec: f64) -> String {
-    if bytes_per_sec >= 1024. * 1024. {
-        format!("{:.1} MiB/s", bytes_per_sec / 1024. / 1024.)
-    } else if bytes_per_sec >= 1024. {
-        format!("{:.1} KiB/s", bytes_per_sec / 1024.)
-    } else {
-        format!("{bytes_per_sec:.0} B/s")
-    }
-}
-
-/// Picks a clean Y-axis ceiling (in KiB/s) with a 64 KiB/s floor so idle SSH
-/// polling traffic stays flat near zero instead of auto-scaling into giant spikes.
-pub(super) fn nice_network_scale_kib(peak_kib: f64) -> f64 {
-    const TIERS_KIB: [f64; 13] = [
-        64.,
-        128.,
-        256.,
-        512.,
-        1024.,
-        2. * 1024.,
-        5. * 1024.,
-        10. * 1024.,
-        25. * 1024.,
-        50. * 1024.,
-        100. * 1024.,
-        500. * 1024.,
-        1024. * 1024.,
-    ];
-    if !peak_kib.is_finite() || peak_kib <= TIERS_KIB[0] {
-        return TIERS_KIB[0];
-    }
-    for tier in TIERS_KIB {
-        if peak_kib <= tier * 0.92 {
-            return tier;
-        }
-    }
-    (peak_kib * 1.15).ceil()
-}
-
 fn dashboard_options(document: &MonitoringDashboardsDocument) -> Vec<NyaSelectOption> {
     document
         .dashboards
@@ -1177,7 +947,7 @@ fn spawn_monitoring_target(config: MonitoringTargetSpawn) {
                         let _ = tx.unbounded_send(MonitoringEvent {
                             dashboard_id,
                             connection_id,
-                            sample: MonitoringSample::error(error.to_string(), None),
+                            sample: MonitoringSample::error(error.to_string(), None, now_ms()),
                         });
                         return;
                     }
@@ -1192,7 +962,7 @@ fn spawn_monitoring_target(config: MonitoringTargetSpawn) {
                 let _ = tx.unbounded_send(MonitoringEvent {
                     dashboard_id,
                     connection_id,
-                    sample: MonitoringSample::error(error, None),
+                    sample: MonitoringSample::error(error, None, now_ms()),
                 });
                 return;
             }
@@ -1209,8 +979,10 @@ fn spawn_monitoring_target(config: MonitoringTargetSpawn) {
                 },
             );
             let mut sample = match result {
-                Ok(stats) => MonitoringSample::from_stats(stats),
-                Err(error) => MonitoringSample::error(error.to_string(), last_sample.as_ref()),
+                Ok(stats) => MonitoringSample::from_stats(stats, now_ms()),
+                Err(error) => {
+                    MonitoringSample::error(error.to_string(), last_sample.as_ref(), now_ms())
+                }
             };
             if gpu_enabled {
                 sample.gpu = RemoteGpuService::with_target(target.clone())
@@ -1260,7 +1032,7 @@ fn spawn_monitoring_target(config: MonitoringTargetSpawn) {
         let _ = error_tx.unbounded_send(MonitoringEvent {
             dashboard_id: error_dashboard_id,
             connection_id: error_connection_id,
-            sample: MonitoringSample::error(error.to_string(), None),
+            sample: MonitoringSample::error(error.to_string(), None, now_ms()),
         });
     }
 }
@@ -1522,10 +1294,9 @@ mod tests {
         Group, MonitoringDashboard, MonitoringDashboardLayout, MonitoringDashboardsDocument,
     };
 
-    use crate::features::monitoring::dashboard_view::responsive_monitoring_card_columns;
     use crate::features::monitoring::{
         MonitoringDraft, MonitoringNameValidation, MonitoringSample, connection_group_label,
-        format_percent, monitoring_rate, nice_network_scale_kib, validate_dashboard_name,
+        validate_dashboard_name,
     };
 
     #[test]
@@ -1533,20 +1304,6 @@ mod tests {
         let draft = MonitoringDraft::blank();
         assert_eq!(draft.layout, MonitoringDashboardLayout::Cards);
         assert_eq!(draft.interval_secs, 3);
-    }
-
-    #[test]
-    fn monitoring_rate_uses_readable_binary_units() {
-        assert_eq!(monitoring_rate(512.), "512 B/s");
-        assert_eq!(monitoring_rate(2. * 1024.), "2.0 KiB/s");
-        assert_eq!(monitoring_rate(2. * 1024. * 1024.), "2.0 MiB/s");
-    }
-
-    #[test]
-    fn missing_or_invalid_percentages_render_as_placeholders() {
-        assert_eq!(format_percent(None), "—");
-        assert_eq!(format_percent(Some(f64::NAN)), "—");
-        assert_eq!(format_percent(Some(42.25)), "42.2%");
     }
 
     #[test]
@@ -1562,7 +1319,7 @@ mod tests {
             updated_at_ms: 1,
             error: None,
         };
-        let error = MonitoringSample::error("offline".into(), Some(&previous));
+        let error = MonitoringSample::error("offline".into(), Some(&previous), super::now_ms());
         assert_eq!(error.cpu, previous.cpu);
         assert_eq!(error.memory, previous.memory);
         assert_eq!(error.rx, previous.rx);
@@ -1598,22 +1355,6 @@ mod tests {
             connection_group_label(&groups, Some("deleted"), "Ungrouped"),
             "Ungrouped"
         );
-    }
-
-    #[test]
-    fn network_scale_enforces_idle_floor_and_steps_smoothly() {
-        assert_eq!(nice_network_scale_kib(0.), 64.);
-        assert_eq!(nice_network_scale_kib(12.), 64.);
-        assert_eq!(nice_network_scale_kib(115.), 128.);
-        assert_eq!(nice_network_scale_kib(990.), 2048.);
-    }
-
-    #[test]
-    fn responsive_card_columns_scale_from_one_to_four() {
-        assert_eq!(responsive_monitoring_card_columns(360.), 1);
-        assert_eq!(responsive_monitoring_card_columns(760.), 2);
-        assert_eq!(responsive_monitoring_card_columns(1120.), 3);
-        assert_eq!(responsive_monitoring_card_columns(1600.), 4);
     }
 
     #[test]

@@ -1,15 +1,12 @@
-use super::{
-    format_permissions_symbolic, parse_transfer_mode, property_row, property_section_heading,
-    remote_parent_path,
-};
+use super::{format_permissions_symbolic, parse_transfer_mode, remote_parent_path};
 use crate::features::{NyaTermApp, shell::gpui_code_font_family, text_inputs::TextInputSetup};
 use crate::models::{TransferPermissionTarget, TransferPropertiesField};
 use crate::theme::ThemePalette;
-use gpui::{AnyElement, Context, Hsla, IntoElement, MouseButton, div, prelude::*, px, rgb, svg};
+use gpui::{AnyElement, Context, IntoElement, MouseButton, div, prelude::*, px, rgb, svg};
 use nyaterm_files::sftp::SftpFileType;
 use nyaterm_i18n::t;
 use nyaterm_ui::{
-    NyaCheckbox, NyaIconButton, NyaInputShell, NyaPopover, NyaPopoverAlign, NyaPopoverGroup,
+    NyaIconButton, NyaInputShell, NyaPopover, NyaPopoverAlign, NyaPopoverGroup,
     NyaPopoverPlacement, NyaScrollable,
 };
 
@@ -24,7 +21,7 @@ impl NyaTermApp {
         };
         let entry = state.entry.clone();
         let properties = state.properties.clone();
-        let loading = properties.is_none();
+
         let manager_properties = self.transfer.properties_target().is_some();
         let location = self
             .transfer
@@ -109,141 +106,48 @@ impl NyaTermApp {
             .into_any_element();
         let app = cx.weak_entity();
 
-        // Let `NyaDialog`'s own padded scroll body manage overflow so the
-        // dialog scrollbar stays inside the outer 16px gutter instead of
-        // painting over trailing controls and values.
-        div()
-            .id("transfer-properties-dialog-content")
-            .debug_selector(|| "transfer-properties-dialog-content".into())
-            .w_full()
-            .min_w_0()
-            .when_some(properties, |this, properties| {
-                this.child(properties_summary(
-                    palette,
-                    &state.entry,
-                    &properties,
-                    location,
-                ))
-                .when(symlink && (!manager_properties || editable), |this| {
-                    this.child(property_input(
-                        palette,
-                        t!("fileExplorer.symlinkTarget"),
-                        link_input,
-                    ))
-                })
-                .when(symlink && manager_properties && !editable, |this| {
-                    this.child(property_row(
-                        palette,
-                        t!("fileExplorer.symlinkTarget"),
-                        state.symlink_target_value.clone(),
-                    ))
-                })
-                .when(editable, |this| {
-                    this.child(
-                        div()
-                            .mt_5()
-                            .pt_5()
-                            .border_t_1()
-                            .border_color(rgb(palette.border))
-                            .child(property_section_heading(
-                                palette,
-                                t!("fileExplorer.ownership"),
-                            )),
-                    )
-                })
-                .child(
-                    div()
-                        .flex()
-                        .when(symlink, |this| this.hidden())
-                        .when(manager_properties && !editable, |this| this.hidden())
-                        .flex_col()
-                        .gap_3()
-                        .child(property_input(
-                            palette,
-                            t!("fileExplorer.owner"),
-                            owner_input,
-                        ))
-                        .child(property_input(
-                            palette,
-                            t!("fileExplorer.group"),
-                            group_input,
-                        ))
-                        .child(
-                            div()
-                                .mt_1()
-                                .pt_4()
-                                .border_t_1()
-                                .border_color(rgb(palette.border))
-                                .child(property_section_heading(
-                                    palette,
-                                    t!("fileExplorer.permissions"),
-                                )),
-                        )
-                        .child(self.transfer_permission_grid(
-                            palette,
-                            property_mode,
-                            TransferPermissionTarget::Properties,
-                            cx,
-                        ))
-                        .child(property_input(
-                            palette,
-                            t!("fileExplorer.octal"),
-                            mode_input,
-                        ))
-                        .when(entry.is_directory(), |this| {
-                            this.child(
-                                NyaCheckbox::new("transfer-properties-recursive")
-                                    .checked(state.recursive)
-                                    .label(t!("fileExplorer.applyRecursively"))
-                                    .disabled(state.saving)
-                                    .on_click(move |_, _, cx| {
-                                        let _ = app.update(cx, |app, cx| {
-                                            app.transfer.toggle_properties_recursive();
-                                            cx.notify();
-                                        });
-                                    }),
-                            )
-                        }),
-                )
-            })
-            .when(loading, |this| {
-                this.child(
-                    div()
-                        .min_h(px(220.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("fileExplorer.loading")),
-                )
-            })
-            .when_some(state.error, |this, error| {
-                let danger = Hsla::from(rgb(palette.danger));
-                this.child(
-                    div()
-                        .mt_3()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(danger.opacity(0.35))
-                        .bg(danger.opacity(0.12))
-                        .px_3()
-                        .py_2()
-                        .text_xs()
-                        .text_color(rgb(palette.danger))
-                        .child(error),
-                )
-            })
-            .when(state.saving, |this| {
-                this.child(
-                    div()
-                        .mt_3()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("common.saving")),
-                )
-            })
+        use nyaterm_file_browser_gpui::transfer_view::properties::{
+            PropertiesPresentation, PropertyControls, dialog_content,
+        };
+        let permissions = if properties.is_some() {
+            self.transfer_permission_grid(
+                palette,
+                property_mode,
+                TransferPermissionTarget::Properties,
+                cx,
+            )
             .into_any_element()
+        } else {
+            div().into_any_element()
+        };
+        dialog_content(
+            palette,
+            PropertiesPresentation {
+                entry: state.entry,
+                symlink_target_value: state.symlink_target_value,
+                recursive: state.recursive,
+                saving: state.saving,
+                error: state.error,
+                properties,
+                location,
+                editable,
+                manager_properties,
+                symlink,
+            },
+            PropertyControls {
+                owner_input,
+                group_input,
+                mode_input,
+                link_input,
+                permissions,
+            },
+            move |_, _, cx| {
+                let _ = app.update(cx, |app, cx| {
+                    app.transfer.toggle_properties_recursive();
+                    cx.notify();
+                });
+            },
+        )
     }
 
     fn transfer_identity_picker(
@@ -500,8 +404,6 @@ fn field_name(field: TransferPropertiesField) -> &'static str {
         TransferPropertiesField::Mode => "mode",
     }
 }
-
-use nyaterm_file_browser_gpui::transfer_view::properties::{properties_summary, property_input};
 
 #[cfg(test)]
 mod tests {

@@ -899,15 +899,7 @@ impl TerminalViewState {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum KeywordHighlightEditorField {
-    Name,
-    Patterns,
-    ColorDark,
-    ColorLight,
-    BgDark,
-    BgLight,
-}
+pub(crate) use nyaterm_core::keyword_editor::KeywordHighlightEditorField;
 
 /// One of the matching options of a keyword highlight pattern.
 ///
@@ -946,42 +938,6 @@ impl KeywordMatchOption {
             Self::CaseSensitive => "case-sensitive",
             Self::WholeWord => "whole-word",
             Self::Regex => "regex",
-        }
-    }
-}
-
-impl KeywordHighlightEditorField {
-    pub(crate) fn next(self) -> Self {
-        match self {
-            Self::Name => Self::Patterns,
-            Self::Patterns => Self::ColorDark,
-            Self::ColorDark => Self::BgDark,
-            Self::BgDark => Self::ColorLight,
-            Self::ColorLight => Self::BgLight,
-            Self::BgLight => Self::Name,
-        }
-    }
-
-    pub(crate) fn input_key(self) -> &'static str {
-        match self {
-            Self::Name => "name",
-            Self::Patterns => "patterns",
-            Self::ColorDark => "color-dark",
-            Self::ColorLight => "color-light",
-            Self::BgDark => "bg-dark",
-            Self::BgLight => "bg-light",
-        }
-    }
-
-    pub(crate) fn from_input_key(key: &str) -> Option<Self> {
-        match key {
-            "name" => Some(Self::Name),
-            "patterns" => Some(Self::Patterns),
-            "color-dark" => Some(Self::ColorDark),
-            "color-light" => Some(Self::ColorLight),
-            "bg-dark" => Some(Self::BgDark),
-            "bg-light" => Some(Self::BgLight),
-            _ => None,
         }
     }
 }

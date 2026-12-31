@@ -8101,6 +8101,7 @@ dependencies = [
  "nyaterm-preview",
  "nyaterm-recording",
  "nyaterm-remote-desktop",
+ "nyaterm-remote-desktop-gpui",
  "nyaterm-remote-monitor-gpui",
  "nyaterm-remote-ops",
  "nyaterm-settings-gpui",
@@ -8115,6 +8116,7 @@ dependencies = [
  "nyaterm-ui",
  "nyaterm-updater",
  "nyaterm-windows-rdp",
+ "nyaterm-workspace-gpui",
  "nyaterm-x11",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
@@ -8436,6 +8438,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nyaterm-remote-desktop-gpui"
+version = "2.2.1"
+dependencies = [
+ "gpui",
+ "nyaterm-i18n",
+ "nyaterm-remote-desktop",
+ "nyaterm-ui",
+]
+
+[[package]]
 name = "nyaterm-remote-monitor-gpui"
 version = "2.2.1"
 dependencies = [
@@ -8690,6 +8702,16 @@ dependencies = [
  "tracing",
  "windows 0.62.2",
  "zeroize",
+]
+
+[[package]]
+name = "nyaterm-workspace-gpui"
+version = "2.2.1"
+dependencies = [
+ "gpui",
+ "nyaterm-core",
+ "nyaterm-i18n",
+ "nyaterm-ui",
 ]
 
 [[package]]

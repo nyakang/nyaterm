@@ -82,6 +82,8 @@ PRESENTATION_DEPENDENCIES = {
     "nyaterm-networktools-gpui": set(),
     "nyaterm-commands-gpui": set(),
     "nyaterm-tunnels-gpui": set(),
+    "nyaterm-workspace-gpui": set(),
+    "nyaterm-remote-desktop-gpui": {"nyaterm-remote-desktop"},
 }
 PRESENTATION_BASE = {"nyaterm-core", "nyaterm-ui", "nyaterm-i18n"}
 

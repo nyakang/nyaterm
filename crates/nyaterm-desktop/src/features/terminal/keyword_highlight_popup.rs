@@ -18,7 +18,7 @@ use crate::models::KeywordHighlightEditorField;
 use crate::models::KeywordMatchOption;
 use crate::theme::ThemePalette;
 use gpui::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle, Hsla, IntoElement,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle, IntoElement,
     KeyDownEvent, Render, ScrollHandle, SharedString, Subscription, Task, Window, div, prelude::*,
     px, rgb, rgba,
 };
@@ -27,10 +27,9 @@ use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_i18n::t;
 use nyaterm_terminal_gpui::keywords::validation::KeywordPatternDiagnostic;
 use nyaterm_ui::{
-    ChildWindowSlot, ColorSelect, IconName, NyaButton, NyaButtonVariant, NyaColorPickerEvent,
-    NyaColorPickerState, NyaIcon, NyaInputEvent, NyaInputShell, NyaInputState, NyaList,
-    NyaListState as ListState, NyaScrollable, NyaTooltip, NyaWindowHandle, activate_child_window,
-    nya_root,
+    ChildWindowSlot, ColorSelect, IconName, NyaButton, NyaButtonVariant, NyaIcon, NyaInputEvent,
+    NyaInputShell, NyaInputState, NyaList, NyaListState as ListState, NyaScrollable, NyaTooltip,
+    NyaWindowHandle, activate_child_window, nya_root,
 };
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -50,199 +49,12 @@ pub(super) enum RuleScope {
     Global,
 }
 
+use nyaterm_core::keyword_editor::{
+    merge_rules, normalize_popup_color, parse_popup_swatch, prefill_rule_from_text, reorder_merged,
+};
 /// Colour-select controls owned by the popup window. Keyed by
 /// `{rule_id}:{field}` so a control survives refreshes for the same rule.
-#[derive(Default)]
-struct PopupColorPickerControls {
-    fields: HashMap<String, (Entity<NyaColorPickerState>, Subscription, String)>,
-}
-
-impl PopupColorPickerControls {
-    const FIELDS: [KeywordHighlightEditorField; 4] = [
-        KeywordHighlightEditorField::ColorDark,
-        KeywordHighlightEditorField::BgDark,
-        KeywordHighlightEditorField::ColorLight,
-        KeywordHighlightEditorField::BgLight,
-    ];
-
-    fn control_key(rule_id: &str, field: KeywordHighlightEditorField) -> String {
-        format!("{}:{}", rule_id, field.input_key())
-    }
-
-    fn color_of(rule: &KeywordHighlightRule, field: KeywordHighlightEditorField) -> &str {
-        match field {
-            KeywordHighlightEditorField::ColorDark => &rule.color_dark,
-            KeywordHighlightEditorField::BgDark => &rule.bg_color_dark,
-            KeywordHighlightEditorField::ColorLight => &rule.color_light,
-            KeywordHighlightEditorField::BgLight => &rule.bg_color_light,
-            _ => "",
-        }
-    }
-
-    fn featured_colors(is_dark: bool) -> Vec<Hsla> {
-        nyaterm_core::keyword_highlight_color_palette(is_dark)
-            .iter()
-            .filter_map(|value| nyaterm_core::themes::parse_color(value))
-            .map(|bytes| gpui::Hsla::from(rgba(u32::from_be_bytes(bytes))))
-            .collect()
-    }
-
-    /// Create/update/discard picker states for the currently selected rule.
-    fn sync(
-        &mut self,
-        rule: Option<&KeywordHighlightRule>,
-        window: &mut Window,
-        cx: &mut Context<KeywordHighlightWindow>,
-    ) {
-        let mut live = std::collections::HashSet::new();
-        if let Some(rule) = rule {
-            for field in Self::FIELDS {
-                let key = Self::control_key(&rule.id, field);
-                live.insert(key.clone());
-                let value = Self::color_of(rule, field).to_string();
-                if let Some((picker, _, previous)) = self.fields.get_mut(&key) {
-                    if *previous != value {
-                        Self::apply_value(picker, &value, window, cx);
-                        *previous = value;
-                    }
-                    continue;
-                }
-                let picker = cx.new(|cx| {
-                    let mut state = NyaColorPickerState::new(window, cx);
-                    if let Some(bytes) = nyaterm_core::themes::parse_color(&value) {
-                        state = state.default_value(rgba(u32::from_be_bytes(bytes)));
-                    }
-                    state
-                });
-                let rule_id = rule.id.clone();
-                let subscription = cx.subscribe(&picker, move |this, _, event, cx| {
-                    let NyaColorPickerEvent::Change(color) = event;
-                    let value = match color {
-                        Some(color) => {
-                            let c = gpui::Rgba::from(*color);
-                            let channel = |v: f32| (v * 255.).round().clamp(0., 255.) as u8;
-                            format!(
-                                "#{:02x}{:02x}{:02x}",
-                                channel(c.r),
-                                channel(c.g),
-                                channel(c.b)
-                            )
-                        }
-                        None => String::new(),
-                    };
-                    this.set_color_value(&rule_id, field, value, cx);
-                });
-                self.fields.insert(key, (picker, subscription, value));
-            }
-        }
-        let stale: Vec<String> = self
-            .fields
-            .keys()
-            .filter(|key| !live.contains(*key))
-            .cloned()
-            .collect();
-        for key in stale {
-            self.fields.remove(&key);
-        }
-    }
-
-    fn apply_value(
-        picker: &Entity<NyaColorPickerState>,
-        value: &str,
-        window: &mut Window,
-        cx: &mut Context<KeywordHighlightWindow>,
-    ) {
-        picker.update(cx, |picker, cx| {
-            if let Some(bytes) = nyaterm_core::themes::parse_color(value) {
-                picker.set_value(rgba(u32::from_be_bytes(bytes)), window, cx);
-            } else {
-                picker.clear_value(window, cx);
-            }
-        });
-    }
-
-    fn get(
-        &self,
-        rule_id: &str,
-        field: KeywordHighlightEditorField,
-    ) -> Option<&Entity<NyaColorPickerState>> {
-        self.fields
-            .get(&Self::control_key(rule_id, field))
-            .map(|(picker, _, _)| picker)
-    }
-
-    fn set_cached_value(&mut self, rule_id: &str, field: KeywordHighlightEditorField, value: &str) {
-        if let Some((_, _, previous)) = self.fields.get_mut(&Self::control_key(rule_id, field)) {
-            *previous = value.to_string();
-        }
-    }
-}
-
-/// Apply the draft's ordering to a merged rule set. Rules added concurrently
-/// (absent from the draft) keep their relative order at the end.
-fn reorder_merged(
-    mut merged: Vec<KeywordHighlightRule>,
-    draft: &[KeywordHighlightRule],
-) -> Vec<KeywordHighlightRule> {
-    let positions: HashMap<&str, usize> = draft
-        .iter()
-        .enumerate()
-        .map(|(index, rule)| (rule.id.as_str(), index))
-        .collect();
-    merged.sort_by_key(|rule| {
-        positions
-            .get(rule.id.as_str())
-            .copied()
-            .unwrap_or(usize::MAX)
-    });
-    merged
-}
-
-/// Three-way merge changes only IDs edited by this draft. Ordering of existing
-/// rules is preserved; independently added rules are never discarded.
-fn merge_rules(
-    base: &[KeywordHighlightRule],
-    draft: &[KeywordHighlightRule],
-    current: &[KeywordHighlightRule],
-) -> Result<Vec<KeywordHighlightRule>, String> {
-    let before: HashMap<&str, &KeywordHighlightRule> =
-        base.iter().map(|r| (r.id.as_str(), r)).collect();
-    let after: HashMap<&str, &KeywordHighlightRule> =
-        draft.iter().map(|r| (r.id.as_str(), r)).collect();
-    let now: HashMap<&str, &KeywordHighlightRule> =
-        current.iter().map(|r| (r.id.as_str(), r)).collect();
-    let mut changes = HashMap::new();
-    for id in before.keys().chain(after.keys()) {
-        let old = before.get(id).copied();
-        let new = after.get(id).copied();
-        if old == new {
-            continue;
-        }
-        let latest = now.get(id).copied();
-        if latest != old && latest != new {
-            return Err(t!("terminalCtx.ruleConflict").to_string());
-        }
-        changes.insert(*id, new);
-    }
-    let mut merged: Vec<KeywordHighlightRule> = Vec::with_capacity(current.len() + draft.len());
-    for rule in current {
-        match changes.get(rule.id.as_str()) {
-            // The draft replaces the rule in place, so the order of the
-            // surrounding rules stays untouched.
-            Some(Some(replacement)) => merged.push((*replacement).clone()),
-            Some(None) => {}
-            None => merged.push(rule.clone()),
-        }
-    }
-    for rule in draft {
-        // A rule that only exists in the draft is appended.
-        if !now.contains_key(rule.id.as_str()) && changes.contains_key(rule.id.as_str()) {
-            merged.push(rule.clone());
-        }
-    }
-    Ok(merged)
-}
-
+use nyaterm_ui::keyword_editor::KeywordColorPickerControls as PopupColorPickerControls;
 impl NyaTermApp {
     /// Open the keyword highlight editor, or focus the window that is already
     /// open for this terminal.
@@ -1264,8 +1076,8 @@ impl KeywordHighlightWindow {
         );
         let mut global = match merged {
             Ok(value) => value,
-            Err(error) => {
-                self.error = Some(error);
+            Err(_) => {
+                self.error = Some(t!("terminalCtx.ruleConflict").to_string());
                 cx.notify();
                 return;
             }
@@ -1736,8 +1548,12 @@ impl Render for KeywordHighlightWindow {
             });
         }
         let selected_for_pickers = self.selected_rule().cloned();
-        self.color_pickers
-            .sync(selected_for_pickers.as_ref(), window, cx);
+        self.color_pickers.sync(
+            selected_for_pickers.as_slice(),
+            Self::set_color_value,
+            window,
+            cx,
+        );
         self.sync_list(window, cx);
         let root = self.app.read(cx);
         let font = root.gpui_ui_font().font();
@@ -1936,59 +1752,6 @@ fn empty_popup_rule() -> KeywordHighlightRule {
         whole_word: false,
         use_regex: true,
     }
-}
-
-/// Build a session rule from a terminal selection: name is the first non-empty
-/// line, patterns are the trimmed non-empty lines.
-fn prefill_rule_from_text(selection: String) -> Option<KeywordHighlightRule> {
-    let lines: Vec<String> = selection
-        .lines()
-        .map(|line| line.trim().to_string())
-        .filter(|line| !line.is_empty())
-        .collect();
-    if lines.is_empty() {
-        return None;
-    }
-    let name = lines.first().cloned().unwrap_or_default();
-    Some(KeywordHighlightRule {
-        id: format!("kh-{}", uuid::Uuid::new_v4()),
-        name: if name.chars().count() > 40 {
-            name.chars().take(40).collect()
-        } else {
-            name
-        },
-        patterns: lines.iter().map(|line| regex::escape(line)).collect(),
-        color_dark: "#79c0ff".into(),
-        color_light: "#0969da".into(),
-        bg_color_dark: String::new(),
-        bg_color_light: String::new(),
-        enabled: true,
-        case_sensitive: false,
-        whole_word: false,
-        use_regex: true,
-    })
-}
-
-fn normalize_popup_color(value: &str) -> String {
-    let value = value.trim();
-    let digits = value.strip_prefix('#').unwrap_or(value);
-    let mut normalized = String::from("#");
-    normalized.extend(
-        digits
-            .chars()
-            .filter(char::is_ascii_hexdigit)
-            .take(6)
-            .map(|ch| ch.to_ascii_lowercase()),
-    );
-    normalized
-}
-
-fn parse_popup_swatch(value: &str) -> Option<u32> {
-    let digits = value.strip_prefix('#').unwrap_or(value);
-    if digits.len() != 6 {
-        return None;
-    }
-    u32::from_str_radix(digits, 16).ok()
 }
 
 /// Shared buttons retain keyboard focus and activation in the child window.

@@ -18,57 +18,10 @@ use crate::models::{
 };
 use nyaterm_ui::{NyaScrollable, NyaTooltip};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ActivityBarMenuRow {
-    Floating,
-    Submenu,
-    Hide,
-    Labels,
-    Reset,
-    Separator,
-}
-
-const ENTRY_MENU_ROWS: &[ActivityBarMenuRow] = &[
-    ActivityBarMenuRow::Submenu,
-    ActivityBarMenuRow::Separator,
-    ActivityBarMenuRow::Hide,
-    ActivityBarMenuRow::Separator,
-    ActivityBarMenuRow::Labels,
-];
-
-const BAR_MENU_ROWS: &[ActivityBarMenuRow] = &[
-    ActivityBarMenuRow::Floating,
-    ActivityBarMenuRow::Separator,
-    ActivityBarMenuRow::Submenu,
-    ActivityBarMenuRow::Separator,
-    ActivityBarMenuRow::Labels,
-    ActivityBarMenuRow::Separator,
-    ActivityBarMenuRow::Reset,
-];
-
-fn activity_bar_menu_rows(is_entry: bool) -> &'static [ActivityBarMenuRow] {
-    if is_entry {
-        ENTRY_MENU_ROWS
-    } else {
-        BAR_MENU_ROWS
-    }
-}
-
-fn activity_bar_menu_height(is_entry: bool, row_height: f32) -> f32 {
-    activity_bar_menu_rows(is_entry)
-        .iter()
-        .map(|row| match row {
-            ActivityBarMenuRow::Separator => 7.,
-            _ => row_height,
-        })
-        .sum::<f32>()
-        + 10.
-}
-
-fn activity_bar_submenu_height(row_count: usize, row_height: f32) -> f32 {
-    row_count.max(1) as f32 * row_height + 10.
-}
-
+use nyaterm_workspace_gpui::activity::{
+    ActivityBarMenuRow, RailSide, activity_bar_menu_height, activity_bar_menu_rows,
+    activity_bar_submenu_height,
+};
 impl NyaTermApp {
     fn hidden_activity_entry_ids_for_target(
         &self,
@@ -601,57 +554,42 @@ impl NyaTermApp {
         }
         bottom = bottom.child(self.activity_zone_end_drop_target(bottom_zone, bottom_len, cx));
 
-        div()
-            .w(px(self
-                .effective_ui_metrics()
-                .activity_bar_width(show_labels)))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .border_color(rgba(palette.hairline_border_rgba()))
-            .when(side == ActivitySide::Left, |this| this.border_r_1())
-            .when(side == ActivitySide::Right, |this| this.border_l_1())
-            .bg(self.shell_surface_color(palette.surface))
-            .id(SharedString::from(match side {
-                ActivitySide::Left => "activity-bar-left",
-                ActivitySide::Right => "activity-bar-right",
-            }))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    let panel_side = match side {
-                        ActivitySide::Left => PanelSide::Left,
-                        ActivitySide::Right => PanelSide::Right,
-                    };
-                    this.open_activity_bar_side_context_menu(panel_side, event, cx);
-                }),
-            )
-            // When the pointer leaves the recorded icon (blank gap, the
-            // end-of-zone strip, or the other rail) the pending before/after
-            // half is dropped so no stale insertion line lingers.
-            .on_drag_move::<ActivityBarDragPayload>(cx.listener(
-                |this, event: &DragMoveEvent<ActivityBarDragPayload>, _, cx| {
-                    let stale = this
-                        .shell
-                        .activity_bar_drop_target()
-                        .is_some_and(|target| !target.bounds.contains(&event.event.position));
-                    if stale && this.shell.set_activity_bar_drop_target(None) {
-                        cx.notify();
-                    }
-                },
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(top.flex_none())
-                    .child(bottom.flex_none())
-                    .overflow_y_scrollbar(),
-            )
+        nyaterm_workspace_gpui::activity::rail(
+            match side {
+                ActivitySide::Left => RailSide::Left,
+                ActivitySide::Right => RailSide::Right,
+            },
+            self.effective_ui_metrics().activity_bar_width(show_labels),
+            self.shell_surface_color(palette.surface),
+            palette,
+            top,
+            bottom,
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                let panel_side = match side {
+                    ActivitySide::Left => PanelSide::Left,
+                    ActivitySide::Right => PanelSide::Right,
+                };
+                this.open_activity_bar_side_context_menu(panel_side, event, cx);
+            }),
+        )
+        // When the pointer leaves the recorded icon (blank gap, the
+        // end-of-zone strip, or the other rail) the pending before/after
+        // half is dropped so no stale insertion line lingers.
+        .on_drag_move::<ActivityBarDragPayload>(cx.listener(
+            |this, event: &DragMoveEvent<ActivityBarDragPayload>, _, cx| {
+                let stale = this
+                    .shell
+                    .activity_bar_drop_target()
+                    .is_some_and(|target| !target.bounds.contains(&event.event.position));
+                if stale && this.shell.set_activity_bar_drop_target(None) {
+                    cx.notify();
+                }
+            },
+        ))
     }
-
     pub(in crate::features) fn activity_zone_end_drop_target(
         &self,
         zone: ActivityBarZone,

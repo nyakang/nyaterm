@@ -679,3 +679,5 @@ impl NyaTermApp {
             .into_any_element()
     }
 }
+
+use nyaterm_connections_gpui::batch_editor::fields::BatchFieldSection as _;
