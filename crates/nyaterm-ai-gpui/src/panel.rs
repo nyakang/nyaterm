@@ -1,4 +1,3 @@
-use crate::components::ai_setup_step;
 use crate::history::group_ai_sessions_by_date;
 use gpui::{
     App, ClickEvent, FontWeight, IntoElement, MouseButton, RenderImage, Rgba, ScrollHandle,
@@ -547,58 +546,60 @@ pub fn ai_empty_transcript(
     }
     if !has_model {
         return div()
-            .flex_1()
-            .min_h(px(240.))
+            .size_full()
+            .min_h_0()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
+            .px_2()
             .gap_3()
-            .px_4()
+            .text_center()
             .child(
-                div()
-                    .size(px(48.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(rgb(0x9e6a03))
-                    .bg(rgb(0x3d2e00))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(nyaterm_ui::icons::mono_icon(
-                        "icons/warning.svg",
-                        rgb(palette.warning).into(),
-                        22.,
-                    )),
+                svg()
+                    .size(px(36.))
+                    .flex_none()
+                    .path("icons/ai.svg")
+                    .text_color(rgb(palette.link)),
             )
             .child(
                 div()
-                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(palette.text))
-                    .child(t!("ai.setupTitle")),
-            )
-            .child(ai_setup_step(palette, "1", t!("ai.setupStep1")))
-            .child(ai_setup_step(palette, "2", t!("ai.setupStep2")))
-            .child(
-                div()
-                    .id(SharedString::from("ai-empty-open-settings-setup"))
-                    .mt_1()
-                    .h(px(30.))
-                    .px_3()
-                    .rounded_md()
-                    .bg(rgb(palette.success))
+                    .w_full()
+                    .max_w(px(280.))
                     .flex()
-                    .items_center()
+                    .flex_col()
                     .gap_1()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .font_weight(FontWeight(600.))
-                    .text_color(rgb(palette.text_on_fill(palette.success)))
-                    .cursor_pointer()
-                    .hover(move |this| this.bg(rgb(palette.hover_fill(palette.success))))
-                    .on_click(click(&handler, ()))
-                    .child(t!("ai.setupAction")),
+                    .text_size(nyaterm_ui::typography::UI_BODY_REMS)
+                    .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
+                    .text_color(rgb(palette.text))
+                    .child(t!("ai.setupTitle"))
+                    .child(
+                        div()
+                            .debug_selector(|| "ai-setup-hint".to_string())
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                            .line_height(nyaterm_ui::typography::UI_COMPACT_LINE)
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(rgb(palette.muted_text_on(palette.surface)))
+                            .child(t!("ai.setupHint")),
+                    ),
             )
+            .child(
+                div()
+                    .debug_selector(|| "ai-setup-action".to_string())
+                    .mt_1()
+                    .child(
+                        nyaterm_ui::NyaButton::new(
+                            "ai-empty-open-settings-setup",
+                            t!("ai.setupAction"),
+                        )
+                        .icon("icons/settings.svg")
+                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                        .form_control()
+                        .cursor_pointer()
+                        .on_click(click(&handler, ())),
+                    ),
+            )
+            .overflow_y_scrollbar()
             .into_any_element();
     }
     div()

@@ -794,7 +794,7 @@ impl AiPanel {
         let handler: views::Handler<()> = std::rc::Rc::new(move |_, _window, cx| {
             let _ = weak.update(cx, |panel, cx| {
                 panel.with_app(cx, |app, cx| {
-                    app.open_settings_page(Some(SettingsTab::AiGeneral), cx);
+                    app.open_settings_page(Some(SettingsTab::AiModels), cx);
                 });
             });
         });

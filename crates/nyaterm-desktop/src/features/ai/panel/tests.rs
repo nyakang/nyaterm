@@ -29,6 +29,7 @@ use nyaterm_ui::NyaInputEvent;
 
 use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
 use crate::features::{NyaTermApp, runtime_jobs::AiChatJobOutput};
+use crate::models::SettingsTab;
 use crate::test_support::TestConfigDir;
 
 fn app(cx: &mut TestAppContext, root: &Path) -> Entity<NyaTermApp> {
@@ -617,6 +618,38 @@ fn narrow_ai_panel_centers_empty_state_and_keeps_compact_controls_inside_compose
     );
     assert!((model.center().y - send.center().y).abs() <= px(2.));
     assert!(model.right() <= send.left());
+}
+
+#[test]
+fn narrow_ai_setup_only_opens_model_settings_from_the_button() {
+    let root = TestConfigDir::new("nyaterm-ai-setup");
+    let mut cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = sized_host(&mut cx, root.path(), 266.);
+    edit_panel_snapshot(&app, vcx, |snapshot| {
+        snapshot.selected_model_id = None;
+        snapshot.selected_model_exists = false;
+        snapshot.enabled_models = Arc::from([]);
+    });
+
+    let viewport = vcx.debug_bounds("ai-transcript-viewport").unwrap();
+    let hint = vcx.debug_bounds("ai-setup-hint").unwrap();
+    let button = vcx.debug_bounds("ai-setup-action").unwrap();
+    assert!(hint.bottom() < button.top());
+    for bounds in [hint, button] {
+        assert!((bounds.center().x - viewport.center().x).abs() <= px(1.));
+        assert!(bounds.left() >= viewport.left() && bounds.right() <= viewport.right());
+        assert!(bounds.top() >= viewport.top() && bounds.bottom() <= viewport.bottom());
+    }
+
+    vcx.simulate_click(hint.center(), gpui::Modifiers::default());
+    vcx.update(|_, cx| assert!(!app.read(cx).settings_tab_is_open()));
+    vcx.simulate_click(button.center(), gpui::Modifiers::default());
+    vcx.update(|_, cx| {
+        let app = app.read(cx);
+        assert!(app.settings_tab_is_open());
+        assert_eq!(app.shell.settings_active_tab(), SettingsTab::AiModels);
+    });
 }
 
 #[test]

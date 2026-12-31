@@ -1,6 +1,6 @@
 use nyaterm_i18n::t;
 
-use gpui::{App, ClickEvent, IntoElement, SharedString, Window, div, prelude::*, px, rgb};
+use gpui::{App, ClickEvent, IntoElement, Window, div, prelude::*, px};
 use nyaterm_core::ai::AiCommandCard;
 use nyaterm_core::{AgentCommandExecutionMode, AiAgentKind};
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
@@ -81,45 +81,6 @@ pub fn ai_send_button(
                 })
                 .disabled(disabled)
                 .on_click(on_click),
-        )
-}
-
-pub fn ai_setup_step(
-    palette: ThemePalette,
-    index: &'static str,
-    label: impl Into<SharedString>,
-) -> impl IntoElement {
-    let label: SharedString = label.into();
-    div()
-        .w_full()
-        .max_w(px(280.))
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.bg))
-        .px_3()
-        .py_2()
-        .flex()
-        .items_start()
-        .gap_2()
-        .child(
-            div()
-                .size(px(18.))
-                .rounded_full()
-                .bg(rgb(palette.hover))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
-                .text_color(rgb(palette.link))
-                .child(index),
-        )
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text))
-                .child(label),
         )
 }
 
