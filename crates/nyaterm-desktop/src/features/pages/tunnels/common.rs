@@ -1,13 +1,11 @@
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, IntoElement as _};
-use nyaterm_i18n::t;
-use nyaterm_tunnels_gpui::common::render_network_group_editor;
+use gpui::Context;
 pub(super) use nyaterm_tunnels_gpui::common::{NetworkItemMenuConfig, network_item_overflow_menu};
 use nyaterm_ui::NyaMenuItem;
 
-use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
-use crate::models::{NetworkGroupEditorState, NetworkTab};
+use crate::features::NyaTermApp;
+use crate::models::NetworkTab;
 
 pub(super) fn network_move_menu_items(
     tab: NetworkTab,
@@ -31,21 +29,4 @@ pub(super) fn network_move_menu_items(
         },
     );
     nyaterm_tunnels_gpui::common::network_move_menu_items(current_group_id, groups, on_move)
-}
-
-pub(super) fn network_group_editor_content(
-    app: &mut NyaTermApp,
-    editor: NetworkGroupEditorState,
-    cx: &mut Context<NyaTermApp>,
-) -> AnyElement {
-    let name_input = app
-        .text_input_field(
-            "network.group-editor.name",
-            t!("network.groupName"),
-            &editor.name,
-            TextInputSetup::default(),
-            cx,
-        )
-        .into_any_element();
-    render_network_group_editor(name_input, editor.error)
 }

@@ -1,33 +1,9 @@
 use std::collections::HashSet;
 
 use crate::models::{
-    NetworkGroupEditorState, NetworkProxyEditorField, NetworkProxyEditorState, NetworkTab,
-    NetworkTunnelEditorField, NetworkTunnelEditorState,
+    NetworkProxyEditorField, NetworkProxyEditorState, NetworkTab, NetworkTunnelEditorField,
+    NetworkTunnelEditorState,
 };
-
-/// Write the group draft's name.
-pub(super) fn set_network_group_editor_name(
-    group_editor: &mut Option<NetworkGroupEditorState>,
-    text: String,
-) -> bool {
-    let Some(editor) = group_editor.as_mut() else {
-        return false;
-    };
-    editor.name = text;
-    editor.error = None;
-    true
-}
-
-pub(super) fn set_network_group_editor_error(
-    group_editor: &mut Option<NetworkGroupEditorState>,
-    error: String,
-) -> bool {
-    let Some(editor) = group_editor.as_mut() else {
-        return false;
-    };
-    editor.error = Some(error);
-    true
-}
 
 pub(super) fn remove_network_item_references(
     tunnel_editor: &mut Option<NetworkTunnelEditorState>,
@@ -56,18 +32,11 @@ pub(super) fn remove_network_item_references(
 }
 
 pub(super) fn remove_network_group_references(
-    group_editor: &mut Option<NetworkGroupEditorState>,
     expanded_sections: &mut HashSet<String>,
     tab: NetworkTab,
     group_id: &str,
 ) {
     expanded_sections.remove(&tab.section_key(group_id));
-    if group_editor
-        .as_ref()
-        .is_some_and(|editor| editor.tab == tab && editor.id.as_deref() == Some(group_id))
-    {
-        *group_editor = None;
-    }
 }
 
 pub(super) fn clear_network_tunnel_editor(tunnel_editor: &mut Option<NetworkTunnelEditorState>) {

@@ -292,6 +292,11 @@ Closing the window invalidates preview work. A submitted transaction retains
 the workspace's import slot until the application handles its result, including
 catalog refresh and status delivery, even when the window has closed.
 
+`NetworkGroupPanel` owns the tunnel or proxy group name input and validation.
+Desktop keeps a weak panel identity and commits successful writes even when
+the dialog has closed. `nyaterm_ui::dialog::async_form` owns the pending
+footer and checks the originating dialog before closing on completion.
+
 Each network service has its own `NetworkToolConfigPanel`. Locking the
 workspace suspends its native window and preserves the panel. The
 `AssetBatchEditPanel` owns its scoped drafts and controls. Closing it releases

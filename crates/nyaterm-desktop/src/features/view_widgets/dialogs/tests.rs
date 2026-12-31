@@ -57,6 +57,11 @@ fn async_form_waits_for_save_rejects_duplicates_and_closes_on_success() {
         });
     });
     cx.run_until_parked_with_frame();
+    let _observation = cx.update(|_, cx| {
+        cx.observe(&app, |_, _| {
+            panic!("dialog busy state notified the workspace")
+        })
+    });
     cx.simulate_keystrokes("enter");
     assert_eq!(calls.get(), 1);
     assert!(completion.borrow().is_none());

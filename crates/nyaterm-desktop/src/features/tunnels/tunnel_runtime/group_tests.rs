@@ -45,13 +45,24 @@ fn network_group_dialog_focuses_name_and_closes_after_one_save() {
             });
             draw(cx);
             draw(cx);
+            let panel = app.read_with(cx, |app, _| {
+                assert!(
+                    app.existing_text_input("network.group-editor.name")
+                        .is_none()
+                );
+                app.tunnel_state
+                    .group_panel
+                    .as_ref()
+                    .unwrap()
+                    .upgrade()
+                    .unwrap()
+            });
+            let field = panel.read_with(cx, |panel, _| panel.field().unwrap());
             cx.update(|window, cx| {
-                app.read_with(cx, |app, cx| {
-                    let field = app
-                        .existing_text_input("network.group-editor.name")
-                        .unwrap();
-                    assert!(field.read(cx).component_focus_handle(cx).is_focused(window));
-                });
+                assert!(field.read(cx).component_focus_handle(cx).is_focused(window));
+            });
+            let observation = cx.update(|_, cx| {
+                cx.observe(&app, |_, _| panic!("local group edit notified workspace"))
             });
 
             if group_id.is_none() {
@@ -59,22 +70,22 @@ fn network_group_dialog_focuses_name_and_closes_after_one_save() {
                 cx.simulate_click(save.center(), Modifiers::default());
                 draw(cx);
                 cx.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
-                app.read_with(cx, |app, _| {
-                    assert!(
-                        app.connection_state
-                            .active_network_group_editor()
-                            .unwrap()
-                            .error
-                            .is_some()
-                    );
+                panel.read_with(cx, |panel, _| {
+                    assert!(panel.draft().unwrap().error.is_some());
                 });
             }
 
-            app.update(cx, |app, cx| {
-                app.reset_text_input("network.group-editor.name", name, cx);
-                app.apply_network_group_editor_name(name.into(), cx);
+            field.update(cx, |field, cx| {
+                field.set_content_silent(name, cx);
+                cx.emit(nyaterm_ui::NyaInputEvent::Changed(name.into()));
             });
             draw(cx);
+            panel.read_with(cx, |panel, _| {
+                assert_eq!(panel.draft().unwrap().name, name);
+                assert!(panel.draft().unwrap().error.is_none());
+                assert_eq!(panel.field().unwrap(), field);
+            });
+            drop(observation);
             let save = cx.debug_bounds("nya-dialog-action-button").unwrap();
             cx.simulate_click(save.center(), Modifiers::default());
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -90,7 +101,7 @@ fn network_group_dialog_focuses_name_and_closes_after_one_save() {
                 std::thread::sleep(Duration::from_millis(5));
             }
             group_id = app.read_with(cx, |app, _| {
-                assert!(app.connection_state.active_network_group_editor().is_none());
+                assert!(app.tunnel_state.group_panel.is_none());
                 assert!(
                     app.existing_text_input("network.group-editor.name")
                         .is_none()

@@ -30,9 +30,8 @@ use crate::models::{
     ConnectionEditorCredentialOverlay, ConnectionEditorField, ConnectionEditorForwardingTab,
     ConnectionEditorPasswordSource, ConnectionEditorSelect, ConnectionEditorSshAlgorithmTab,
     ConnectionEditorState, ConnectionGroupEditorMode, ConnectionGroupEditorState,
-    ConnectionKindTab, ConnectionListContextTarget, ConnectionSortMode, NetworkGroupEditorState,
-    NetworkProxyEditorField, NetworkProxyEditorState, NetworkTab, NetworkTunnelEditorField,
-    NetworkTunnelEditorState,
+    ConnectionKindTab, ConnectionListContextTarget, ConnectionSortMode, NetworkProxyEditorField,
+    NetworkProxyEditorState, NetworkTab, NetworkTunnelEditorField, NetworkTunnelEditorState,
 };
 use nyaterm_ui::{
     NyaInputEvent, NyaInputState, NyaNumberInputEvent, NyaNumberInputOptions, NyaNumberInputState,
@@ -88,11 +87,10 @@ use self::list_logic::{
 };
 use self::network_logic::{
     clear_network_proxy_editor, clear_network_tunnel_editor, remove_network_group_references,
-    remove_network_item_references, set_network_group_editor_error, set_network_group_editor_name,
-    set_network_proxy_editor_error, set_network_proxy_editor_field, set_network_proxy_group,
-    set_network_proxy_protocol, set_network_tunnel_connection, set_network_tunnel_editor_error,
-    set_network_tunnel_editor_field, set_network_tunnel_group, set_network_tunnel_type,
-    toggle_network_tunnel_auto_open,
+    remove_network_item_references, set_network_proxy_editor_error, set_network_proxy_editor_field,
+    set_network_proxy_group, set_network_proxy_protocol, set_network_tunnel_connection,
+    set_network_tunnel_editor_error, set_network_tunnel_editor_field, set_network_tunnel_group,
+    set_network_tunnel_type, toggle_network_tunnel_auto_open,
 };
 
 pub(in crate::features) struct ConnectionFeatureState {
@@ -238,7 +236,6 @@ struct ConnectionGroupEditorFeatureState {
 
 struct NetworkFeatureState {
     tab: NetworkTab,
-    group_editor: Option<NetworkGroupEditorState>,
     expanded_sections: HashSet<String>,
     tunnel_editor: Option<NetworkTunnelEditorState>,
     proxy_editor: Option<NetworkProxyEditorState>,
@@ -351,7 +348,6 @@ impl ConnectionFeatureState {
             },
             network: NetworkFeatureState {
                 tab: NetworkTab::Tunnels,
-                group_editor: None,
                 expanded_sections: HashSet::new(),
                 tunnel_editor: None,
                 proxy_editor: None,
@@ -2112,10 +2108,6 @@ impl ConnectionFeatureState {
         self.network.section_is_expanded(section_key)
     }
 
-    pub fn active_network_group_editor(&self) -> Option<NetworkGroupEditorState> {
-        self.network.active_group_editor()
-    }
-
     pub fn active_network_tunnel_editor(&self) -> Option<NetworkTunnelEditorState> {
         self.network.active_tunnel_editor()
     }
@@ -2130,22 +2122,6 @@ impl ConnectionFeatureState {
 
     pub fn toggle_network_section(&mut self, section_key: String) -> bool {
         self.network.toggle_section(section_key)
-    }
-
-    pub fn begin_network_group_edit(&mut self, draft: NetworkGroupEditorState) {
-        self.network.begin_group_edit(draft);
-    }
-
-    pub fn set_network_group_editor_name(&mut self, text: String) -> bool {
-        self.network.set_group_editor_name(text)
-    }
-
-    pub fn set_network_group_editor_error(&mut self, error: String) -> bool {
-        self.network.set_group_editor_error(error)
-    }
-
-    pub fn close_network_group_editor(&mut self) {
-        self.network.close_group_editor();
     }
 
     pub fn begin_network_tunnel_edit(&mut self, draft: NetworkTunnelEditorState) {
@@ -3047,10 +3023,6 @@ impl NetworkFeatureState {
         self.expanded_sections.contains(section_key)
     }
 
-    pub fn active_group_editor(&self) -> Option<NetworkGroupEditorState> {
-        self.group_editor.clone()
-    }
-
     pub fn active_tunnel_editor(&self) -> Option<NetworkTunnelEditorState> {
         self.tunnel_editor.clone()
     }
@@ -3069,23 +3041,6 @@ impl NetworkFeatureState {
         }
         self.expanded_sections.insert(section_key);
         true
-    }
-
-    pub fn begin_group_edit(&mut self, draft: NetworkGroupEditorState) {
-        self.group_editor = Some(draft);
-    }
-
-    /// Write the group draft's name, clearing any stale validation.
-    pub fn set_group_editor_name(&mut self, text: String) -> bool {
-        set_network_group_editor_name(&mut self.group_editor, text)
-    }
-
-    pub fn set_group_editor_error(&mut self, error: String) -> bool {
-        set_network_group_editor_error(&mut self.group_editor, error)
-    }
-
-    pub fn close_group_editor(&mut self) {
-        self.group_editor = None;
     }
 
     pub fn begin_tunnel_edit(&mut self, draft: NetworkTunnelEditorState) {
@@ -3162,12 +3117,7 @@ impl NetworkFeatureState {
         group_id: &str,
         deleted_item_ids: &[String],
     ) {
-        remove_network_group_references(
-            &mut self.group_editor,
-            &mut self.expanded_sections,
-            tab,
-            group_id,
-        );
+        remove_network_group_references(&mut self.expanded_sections, tab, group_id);
         for item_id in deleted_item_ids {
             self.remove_item_references(tab, item_id);
         }
