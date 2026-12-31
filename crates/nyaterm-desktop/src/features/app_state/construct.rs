@@ -395,9 +395,6 @@ impl NyaTermApp {
                     .ui_quick_cmd_sidebar_expanded_category_ids
                     .clone(),
                 focus: QuickCommandFeatureFocus {
-                    editor: cx.focus_handle(),
-                    category_trigger: cx.focus_handle(),
-                    shortcut_recorder: cx.focus_handle(),
                     details: cx.focus_handle(),
                     variable: cx.focus_handle(),
                 },
@@ -529,7 +526,7 @@ impl NyaTermApp {
                 right_panel_width,
                 activity_bar_layout,
             }),
-            sync_input: SyncInputFeatureState::new(cx.focus_handle()),
+            sync_input: SyncInputFeatureState::new(),
             settings: SettingsFeatureState::new(
                 SettingsFeatureInit {
                     system_appearance,

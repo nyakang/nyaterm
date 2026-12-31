@@ -1,97 +1,21 @@
-use std::rc::Rc;
-
-use gpui::{
-    App, AppContext as _, Context, Entity, IntoElement, KeyDownEvent, Render, Subscription, Window,
-    div, prelude::*, px, rgb,
+use super::{
+    panel::{GroupAction, SyncGroupsPanel, SyncGroupsRequest},
+    snapshot::SyncGroupsSnapshot,
 };
-use nyaterm_i18n::t;
-use nyaterm_ui::{NyaDialogWindowExt as _, NyaWindowHandle, activate_child_window, nya_root};
-
-use crate::features::NyaTermApp;
-use crate::features::view_widgets::{
-    ChildWindowChrome, ChildWindowCloseHandler, ChildWindowSpec, child_window_header,
-    child_window_options, child_window_root, focus_child_window_shell_if_idle,
+use crate::features::{
+    NyaTermApp,
+    local_form::{AppearanceChanged, FormAppearance, FormPanel, FormWindow},
+    view_widgets::ChildWindowSpec,
 };
+use futures::{StreamExt as _, channel::mpsc};
+use gpui::{App, AppContext as _, Context, Entity, Subscription, Task, Window};
+use nyaterm_ui::activate_child_window;
 
-struct SyncGroupsWindow {
-    app: Entity<NyaTermApp>,
-    chrome: ChildWindowChrome,
-    _app_subscription: Subscription,
-}
-
-impl SyncGroupsWindow {
-    fn new(app: Entity<NyaTermApp>, chrome: ChildWindowChrome, cx: &mut Context<Self>) -> Self {
-        let subscription = cx.observe(&app, |_, _, cx| cx.notify());
-        Self {
-            app,
-            chrome,
-            _app_subscription: subscription,
-        }
-    }
-}
-
-impl Render for SyncGroupsWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.app.read(cx).sync_input.window_is_open_or_pending() {
-            window.defer(cx, |window, _| window.remove_window());
-            return div().into_any_element();
-        }
-        let (palette, font, font_size, focus) = self.app.read_with(cx, |app, _| {
-            (
-                app.theme_palette(),
-                app.gpui_ui_font().font(),
-                app.settings.summary().ui_font_size.clamp(12, 24) as f32,
-                app.sync_input.focus().clone(),
-            )
-        });
-        let viewport_width = f32::from(window.viewport_size().width);
-        let content = self.app.update(cx, |app, cx| {
-            app.sync_groups_window_view(viewport_width, cx)
-                .into_any_element()
-        });
-        let close_app = self.app.clone();
-        let on_close: ChildWindowCloseHandler = Rc::new(move |window, cx| {
-            close_sync_groups_window(&close_app, window, cx);
-            window.remove_window();
-        });
-        let header_close = on_close.clone();
-        let keyboard_app = self.app.clone();
-        focus_child_window_shell_if_idle(&focus, window, cx);
-        window.set_window_title(&t!("syncGroup.title"));
-
-        child_window_root(&focus, true, on_close)
-            .bg(rgb(palette.bg))
-            .text_color(rgb(palette.text))
-            .font(font)
-            .text_size(px(font_size))
-            .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                if window.has_active_nya_dialog(cx) {
-                    return;
-                }
-                keyboard_app.update(cx, |app, cx| {
-                    if !app.sync_input.focus().is_focused(window) {
-                        return;
-                    }
-                    match event.keystroke.key.as_str() {
-                        "n" | "N" => app.create_sync_group(cx),
-                        "delete" => app.request_delete_selected_sync_group(window, cx),
-                        _ => return,
-                    }
-                    cx.stop_propagation();
-                });
-            })
-            .child(child_window_header(
-                palette,
-                t!("syncGroup.title").to_string(),
-                None,
-                self.chrome,
-                window,
-                cx,
-                move |_, window, cx| header_close(window, cx),
-            ))
-            .child(div().flex_1().min_h_0().overflow_hidden().child(content))
-            .into_any_element()
-    }
+pub(super) struct ActiveGroups {
+    pub panel: Entity<SyncGroupsPanel>,
+    pub changes: mpsc::Sender<()>,
+    _events: Subscription,
+    _flush: Task<()>,
 }
 
 impl NyaTermApp {
@@ -113,77 +37,172 @@ impl NyaTermApp {
             return;
         }
         self.sync_input.restore_focus = window.focused(cx);
-        self.forget_text_inputs("sync.groups.search");
-        self.forget_text_inputs("sync.group-name.");
+        let snapshot = SyncGroupsSnapshot::project(self);
+        let appearance = FormAppearance::from_app(self);
+        let panel = cx.new(|cx| SyncGroupsPanel::new(snapshot, appearance, cx));
+        let events = cx.subscribe(&panel, Self::on_groups_request);
+        // With zero extra capacity, each producer gets one pending wakeup.
+        // Drain both before reading the final state after a transfer or rollback.
+        let (changes, mut pending) = mpsc::channel(0);
+        self.session
+            .set_session_list_listener(Some(changes.clone()));
+        let origin = panel.entity_id();
+        let flush = cx.spawn(async move |owner, cx| {
+            while pending.next().await.is_some() {
+                while pending.try_recv().is_ok() {}
+                if owner
+                    .update(cx, |app, cx| {
+                        let Some(active) = &app.sync_input.active else {
+                            return;
+                        };
+                        if active.panel.entity_id() != origin {
+                            return;
+                        }
+                        let snapshot = SyncGroupsSnapshot::project(app);
+                        active
+                            .panel
+                            .update(cx, |panel, cx| panel.apply(snapshot, cx));
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        self.sync_input.active = Some(ActiveGroups {
+            panel: panel.clone(),
+            changes,
+            _events: events,
+            _flush: flush,
+        });
         cx.notify();
         let app = cx.entity();
         cx.defer(move |cx| {
-            if app.read(cx).sync_input.window.is_pending() {
-                // Menu items restore the workspace focus after their handler returns.
-                // Capture that target before the modal disables the parent window.
-                if let Some(parent) = app.read(cx).shell.main_window() {
-                    let _ = parent.update(cx, |_, window, cx| {
-                        let focus = window.focused(cx);
-                        app.update(cx, |app, _| app.sync_input.restore_focus = focus);
-                    });
-                }
-                open_sync_groups_window(app, cx);
+            if !app.read(cx).sync_input.window.is_pending()
+                || !app.read(cx).owns_groups_panel(&panel)
+            {
+                return;
             }
+            // Menu handlers can restore parent focus after returning.
+            if let Some(parent) = app.read(cx).shell.main_window() {
+                let _ = parent.update(cx, |_, window, cx| {
+                    let focus = window.focused(cx);
+                    app.update(cx, |app, _| app.sync_input.restore_focus = focus);
+                });
+            }
+            let spec = ChildWindowSpec::modal_editor(panel.read(cx).title(), 960., 640.)
+                .min_size(760., 480.);
+            let result = FormWindow::open(&app, panel.clone(), spec, SyncGroupsPanel::close, cx);
+            app.update(cx, |app, cx| {
+                if !app.owns_groups_panel(&panel) {
+                    return;
+                }
+                match result {
+                    Ok(handle) => {
+                        app.sync_input.window.finish_open(handle);
+                        app.shell.set_status("sync groups opened".to_string());
+                    }
+                    Err(error) => {
+                        app.close_sync_groups(cx);
+                        app.shell
+                            .set_status(format!("failed to open sync groups window: {error}"));
+                    }
+                }
+                cx.notify();
+            });
         });
     }
-}
 
-fn close_sync_groups_window(app: &Entity<NyaTermApp>, window: &Window, cx: &mut App) {
-    // A delayed close callback must never clear a replacement window's slot.
-    let id = window.window_handle().window_id();
-    app.update(cx, |app, cx| {
-        if app
-            .sync_input
-            .window
-            .handle()
-            .is_some_and(|handle| handle.window_id() == id)
-        {
-            app.close_sync_groups(cx);
-        }
-    });
-}
+    fn owns_groups_panel(&self, panel: &Entity<SyncGroupsPanel>) -> bool {
+        self.sync_input
+            .active
+            .as_ref()
+            .is_some_and(|a| &a.panel == panel)
+    }
 
-fn open_sync_groups_window(app: Entity<NyaTermApp>, cx: &mut App) {
-    let spec = ChildWindowSpec::modal_editor(t!("syncGroup.title").to_string(), 960., 640.)
-        .min_size(760., 480.);
-    let chrome = spec.chrome();
-    let parent = app.read(cx).shell.main_window();
-    let options = child_window_options(&spec, parent, cx);
-    let close_app = app.clone();
-    let view_app = app.clone();
-    let result: anyhow::Result<NyaWindowHandle> =
-        cx.open_window_sync(options, move |window, cx| {
-            if let Some(parent) = parent {
-                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
-            }
-            window.on_window_should_close(cx, move |window, cx| {
-                close_sync_groups_window(&close_app, window, cx);
-                true
+    pub(in crate::features) fn sync_groups_appearance(&self, cx: &mut App) {
+        let Some(active) = &self.sync_input.active else {
+            return;
+        };
+        let appearance = FormAppearance::from_app(self);
+        if active.panel.read(cx).appearance != appearance {
+            active.panel.update(cx, |panel, cx| {
+                panel.appearance = appearance;
+                cx.emit(AppearanceChanged);
+                cx.notify();
             });
-            let focus = view_app.read(cx).sync_input.focus().clone();
-            window.focus(&focus, cx);
-            let view = cx.new(|cx| SyncGroupsWindow::new(view_app, chrome, cx));
-            cx.new(|cx| nya_root(view, window, cx))
-        });
-    app.update(cx, |app, cx| {
-        match result {
-            Ok(handle) => {
-                app.sync_input.window.finish_open(handle);
-                app.shell.set_status("sync groups opened".to_string());
+        }
+    }
+
+    fn on_groups_request(
+        &mut self,
+        panel: Entity<SyncGroupsPanel>,
+        request: &SyncGroupsRequest,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.owns_groups_panel(&panel) {
+            return;
+        }
+        match &request.action {
+            GroupAction::Close => self.close_sync_groups(cx),
+            GroupAction::Create => self.create_sync_group(cx),
+            GroupAction::Select(id) => self.select_sync_group(id.clone(), cx),
+            _ if request.selected != self.sync_input.selected_id => (),
+            GroupAction::Rename(name) => {
+                if let Some(id) = &request.selected {
+                    self.apply_sync_group_name(id, name.clone(), cx);
+                }
             }
-            Err(error) => {
-                app.close_sync_groups(cx);
-                app.shell
-                    .set_status(format!("failed to open sync groups window: {error}"));
+            GroupAction::Color => self.cycle_selected_sync_group_color(cx),
+            GroupAction::Enable => self.toggle_selected_sync_group_enabled(cx),
+            GroupAction::Delete => {
+                let Some(handle) = self.sync_input.window.handle() else {
+                    return;
+                };
+                let target = request.selected.clone();
+                let app = cx.weak_entity();
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        let _ = app.update(cx, |app, cx| {
+                            if app.owns_groups_panel(&panel) && app.sync_input.selected_id == target
+                            {
+                                app.request_delete_selected_sync_group(window, cx);
+                            }
+                        });
+                    });
+                });
+            }
+            GroupAction::ToggleMember(id) => {
+                if self.session.metadata(id).is_some() {
+                    self.toggle_session_in_selected_sync_group(id.clone(), cx);
+                }
+            }
+            GroupAction::TogglePause(id) => {
+                if self.session.metadata(id).is_some() {
+                    self.toggle_session_paused_in_selected_sync_group(id.clone(), cx);
+                }
+            }
+            GroupAction::SelectAll => self.select_all_sync_group_sessions(cx),
+            GroupAction::SameHost => self.select_same_host_sync_group_sessions(cx),
+            GroupAction::Clear => self.clear_sync_group_sessions(cx),
+            GroupAction::AddMatches | GroupAction::RemoveMatches => {
+                let mut ids = panel.read(cx).matching_ids();
+                ids.retain(|id| self.session.metadata(id).is_some());
+                if ids.is_empty() {
+                    return;
+                }
+                if matches!(request.action, GroupAction::AddMatches) {
+                    self.sync_input.ensure_selected_group();
+                    self.sync_input.add_selected_sessions(ids);
+                } else {
+                    self.sync_input
+                        .remove_selected_sessions(&ids.into_iter().collect());
+                }
+                self.align_command_suggestion_sync_revision(cx);
+                cx.notify();
             }
         }
-        cx.notify();
-    });
+    }
 }
 
 #[cfg(test)]

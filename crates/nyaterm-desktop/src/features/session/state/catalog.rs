@@ -581,6 +581,7 @@ impl SessionFeatureState {
     ) -> Option<String> {
         let session_id = session_id.into();
         if self.active.id.as_deref() != Some(session_id.as_str()) {
+            self.invalidate_session_list();
             self.active.selection_generation = self
                 .active
                 .selection_generation
@@ -614,6 +615,7 @@ impl SessionFeatureState {
     }
     pub(in crate::features) fn clear_active_session(&mut self) -> Option<String> {
         if self.active.id.is_some() {
+            self.invalidate_session_list();
             self.active.selection_generation = self
                 .active
                 .selection_generation
@@ -775,6 +777,7 @@ impl SessionFeatureState {
     pub(in crate::features) fn replace_session_order_id(&mut self, old_id: &str, new_id: &str) {
         if let Some(id) = self.order.iter_mut().find(|id| id.as_str() == old_id) {
             *id = new_id.to_string();
+            self.invalidate_session_list();
         }
     }
     pub(in crate::features) fn move_session_after(
@@ -797,6 +800,7 @@ impl SessionFeatureState {
         }
         session_index = (after_index + 1).min(self.order.len());
         self.order.insert(session_index, session_id);
+        self.invalidate_session_list();
         true
     }
     pub(in crate::features) fn move_session_to_index(
@@ -810,6 +814,7 @@ impl SessionFeatureState {
         let session_id = self.order.remove(current_index);
         let index = index.min(self.order.len());
         self.order.insert(index, session_id);
+        self.invalidate_session_list();
         true
     }
     pub(in crate::features) fn move_session_group_relative(
@@ -862,6 +867,7 @@ impl SessionFeatureState {
             return false;
         }
         self.order = remaining;
+        self.invalidate_session_list();
         true
     }
     pub(in crate::features) fn move_session_group_to_end(&mut self, source_ids: &[String]) -> bool {
@@ -889,6 +895,7 @@ impl SessionFeatureState {
             return false;
         }
         self.order = next;
+        self.invalidate_session_list();
         true
     }
     pub(in crate::features) fn ordered_sessions(&self) -> Vec<SessionInfo> {
@@ -1117,7 +1124,22 @@ impl SessionFeatureState {
         self.tray_revision
     }
 
+    pub(in crate::features) fn set_session_list_listener(
+        &mut self,
+        listener: Option<futures::channel::mpsc::Sender<()>>,
+    ) {
+        self.session_list_changes = listener;
+    }
+
+    fn invalidate_session_list(&mut self) {
+        if let Some(changes) = &mut self.session_list_changes {
+            // One outstanding wakeup is enough to project the latest catalog.
+            let _ = changes.try_send(());
+        }
+    }
+
     pub(super) fn invalidate_tray_sessions(&mut self) {
+        self.invalidate_session_list();
         self.tray_revision = self.tray_revision.wrapping_add(1);
     }
 

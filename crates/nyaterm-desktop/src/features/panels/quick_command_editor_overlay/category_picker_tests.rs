@@ -13,19 +13,12 @@ use crate::models::QuickCommandEditorState;
 use crate::test_support::{TestAppCleanup, TestConfigDir};
 
 struct EditorHost {
-    app: Entity<NyaTermApp>,
-    native: bool,
+    panel: Entity<crate::features::panels::quick_command_editor_overlay::QuickCommandEditorPanel>,
 }
 
 impl Render for EditorHost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let editor = self.app.update(cx, |app, cx| {
-            if self.native {
-                app.quick_command_editor_window_view(560., cx)
-            } else {
-                app.quick_command_editor_overlay(cx)
-            }
-        });
+    fn render(&mut self, _: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let editor = self.panel.clone();
         div().relative().w(px(560.)).h(px(800.)).child(editor)
     }
 }
@@ -72,15 +65,12 @@ fn hosted_editor(
         // Valid fields make an accidental parent save observable in the database.
         editor.label = "Category keyboard regression".into();
         editor.command = "echo test".into();
-        app.commands.open_quick_editor(editor);
+        app.start_quick_editor(editor, native, cx);
     });
     let host_app = app.clone();
     let (_, mut vcx) = cx.add_window_view(move |window, cx| {
-        cx.observe(&host_app, |_, _, cx| cx.notify()).detach();
-        let host = cx.new(|_| EditorHost {
-            app: host_app,
-            native,
-        });
+        let panel = host_app.read(cx).commands.quick_editor().unwrap().clone();
+        let host = cx.new(|_| EditorHost { panel });
         nya_root(host, window, cx)
     });
     draw(&mut vcx);
@@ -104,13 +94,24 @@ fn open_picker(app: &Entity<NyaTermApp>, cx: &mut VisualTestContext) -> Entity<N
     cx.simulate_click(trigger.center(), Modifiers::none());
     draw(cx);
     draw(cx);
-    let input = app.read_with(cx, |app, _| {
-        assert!(app.commands.quick_editor_category_picker_is_open());
+    let input = app.read_with(cx, |app, cx| {
         assert!(
-            app.existing_text_input("quick-command.editor.new-category")
+            app.commands
+                .editor_panel(cx)
+                .state
+                .quick_editor_category_picker_is_open()
+        );
+        assert!(
+            app.commands
+                .editor_panel(cx)
+                .form
+                .field("quick-command.editor.new-category")
                 .is_none()
         );
-        app.existing_text_input("quick-command.editor.category")
+        app.commands
+            .editor_panel(cx)
+            .form
+            .field("quick-command.editor.category")
             .unwrap()
     });
     cx.update(|window, cx| {
@@ -134,16 +135,35 @@ fn stored(app: &Entity<NyaTermApp>, cx: &mut VisualTestContext) -> QuickCommands
 
 fn assert_picker_closed_without_save(app: &Entity<NyaTermApp>, cx: &mut VisualTestContext) {
     draw(cx);
-    app.read_with(cx, |app, _| {
+    app.read_with(cx, |app, cx| {
         assert!(app.commands.quick_editor().is_some());
-        assert!(!app.commands.quick_editor_category_picker_is_open());
-        assert!(!app.commands.quick_editor_save_in_flight());
-        assert_eq!(app.commands.quick_editor_category_search_draft(), "");
+        assert!(
+            !app.commands
+                .editor_panel(cx)
+                .state
+                .quick_editor_category_picker_is_open()
+        );
+        assert!(
+            !app.commands
+                .quick_editor()
+                .is_some_and(|p| p.read(cx).state.quick_editor_save_in_flight())
+        );
+        assert_eq!(
+            app.commands
+                .editor_panel(cx)
+                .state
+                .quick_editor_category_search_draft(),
+            ""
+        );
     });
     cx.update(|window, cx| {
         assert!(
             app.read(cx)
                 .commands
+                .quick_editor()
+                .unwrap()
+                .read(cx)
+                .state
                 .quick_editor_category_trigger_focus()
                 .is_focused(window)
         );
@@ -166,25 +186,43 @@ fn category_enter_selects_existing_and_empty_search_without_saving_in_both_surfa
         );
         cx.simulate_keystrokes("enter");
         assert_picker_closed_without_save(&app, cx);
-        app.read_with(cx, |app, _| {
-            let editor = app.commands.quick_editor().unwrap();
+        app.read_with(cx, |app, cx| {
+            let editor = &app.commands.editor_panel(cx).state.draft;
             assert_eq!(editor.category_id.as_deref(), Some("TEST123"));
             assert!(editor.category_draft.is_empty());
         });
         let input = open_picker(&app, cx);
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.commands.quick_editor_category_search_draft(), "");
-            assert_eq!(app.commands.quick_editor_category_highlight(), 1);
+        app.read_with(cx, |app, cx| {
+            assert_eq!(
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .quick_editor_category_search_draft(),
+                ""
+            );
+            assert_eq!(
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .quick_editor_category_highlight(),
+                1
+            );
         });
         assert_eq!(input.read_with(cx, |input, cx| input.value(cx)), "");
         cx.simulate_keystrokes("up");
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.commands.quick_editor_category_highlight(), 0)
+        app.read_with(cx, |app, cx| {
+            assert_eq!(
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .quick_editor_category_highlight(),
+                0
+            )
         });
         cx.simulate_keystrokes("enter");
         assert_picker_closed_without_save(&app, cx);
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.commands.quick_editor().unwrap().category_id, None)
+        app.read_with(cx, |app, cx| {
+            assert_eq!(app.commands.editor_panel(cx).state.draft.category_id, None)
         });
     }
 }
@@ -208,9 +246,14 @@ fn category_modified_enter_never_selects_creates_or_saves_in_both_surfaces() {
                 prefer_character_input: false,
             });
             draw(cx);
-            app.read_with(cx, |app, _| {
-                assert!(app.commands.quick_editor_category_picker_is_open());
-                let editor = app.commands.quick_editor().unwrap();
+            app.read_with(cx, |app, cx| {
+                assert!(
+                    app.commands
+                        .editor_panel(cx)
+                        .state
+                        .quick_editor_category_picker_is_open()
+                );
+                let editor = &app.commands.editor_panel(cx).state.draft;
                 assert_eq!(editor.category_id, None);
                 assert!(editor.category_draft.is_empty());
                 assert!(editor.error.is_none());
@@ -233,16 +276,22 @@ fn category_navigation_and_click_share_creation_draft_and_escape_preserves_it() 
         search(cx, "TEST1");
         cx.simulate_keystrokes("up down down enter");
         assert_picker_closed_without_save(&app, cx);
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.commands.quick_editor().unwrap().category_draft, "TEST1")
+        app.read_with(cx, |app, cx| {
+            assert_eq!(
+                app.commands.editor_panel(cx).state.draft.category_draft,
+                "TEST1"
+            )
         });
         assert_eq!(stored(&app, cx).categories.len(), 1);
         open_picker(&app, cx);
         search(cx, "TEST123");
         cx.simulate_keystrokes("escape");
         assert_picker_closed_without_save(&app, cx);
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.commands.quick_editor().unwrap().category_draft, "TEST1")
+        app.read_with(cx, |app, cx| {
+            assert_eq!(
+                app.commands.editor_panel(cx).state.draft.category_draft,
+                "TEST1"
+            )
         });
         open_picker(&app, cx);
         search(cx, "Operations");
@@ -251,9 +300,9 @@ fn category_navigation_and_click_share_creation_draft_and_escape_preserves_it() 
             .unwrap();
         cx.simulate_click(row.center(), Modifiers::none());
         assert_picker_closed_without_save(&app, cx);
-        app.read_with(cx, |app, _| {
+        app.read_with(cx, |app, cx| {
             assert_eq!(
-                app.commands.quick_editor().unwrap().category_draft,
+                app.commands.editor_panel(cx).state.draft.category_draft,
                 "Operations"
             )
         });
@@ -292,12 +341,18 @@ fn category_ime_confirmation_does_not_create_or_save_before_a_separate_enter() {
             .unwrap();
         cx.simulate_click(row.center(), Modifiers::none());
         draw(cx);
-        app.read_with(cx, |app, _| {
-            assert!(app.commands.quick_editor_category_picker_is_open());
+        app.read_with(cx, |app, cx| {
             assert!(
                 app.commands
-                    .quick_editor()
-                    .unwrap()
+                    .editor_panel(cx)
+                    .state
+                    .quick_editor_category_picker_is_open()
+            );
+            assert!(
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .draft
                     .category_draft
                     .is_empty()
             );
@@ -313,20 +368,29 @@ fn category_ime_confirmation_does_not_create_or_save_before_a_separate_enter() {
         }
         cx.simulate_keystrokes("enter");
         draw(cx);
-        app.read_with(cx, |app, _| {
-            assert!(app.commands.quick_editor_category_picker_is_open());
+        app.read_with(cx, |app, cx| {
             assert!(
                 app.commands
-                    .quick_editor()
-                    .unwrap()
+                    .editor_panel(cx)
+                    .state
+                    .quick_editor_category_picker_is_open()
+            );
+            assert!(
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .draft
                     .category_draft
                     .is_empty()
             );
         });
         assert!(stored(&app, cx).commands.is_empty());
-        app.read_with(cx, |app, _| {
+        app.read_with(cx, |app, cx| {
             assert_eq!(
-                app.commands.quick_editor_category_search_draft(),
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .quick_editor_category_search_draft(),
                 "中文分类"
             )
         });
@@ -341,9 +405,9 @@ fn category_ime_confirmation_does_not_create_or_save_before_a_separate_enter() {
         draw(cx);
         cx.simulate_keystrokes("enter");
         assert_picker_closed_without_save(&app, cx);
-        app.read_with(cx, |app, _| {
+        app.read_with(cx, |app, cx| {
             assert_eq!(
-                app.commands.quick_editor().unwrap().category_draft,
+                app.commands.editor_panel(cx).state.draft.category_draft,
                 "中文分类"
             )
         });
@@ -358,14 +422,19 @@ fn category_ime_confirmation_does_not_create_or_save_before_a_separate_enter() {
         draw(cx);
         cx.simulate_keystrokes("escape");
         draw(cx);
-        app.read_with(cx, |app, _| {
-            assert!(app.commands.quick_editor_category_picker_is_open())
+        app.read_with(cx, |app, cx| {
+            assert!(
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .quick_editor_category_picker_is_open()
+            )
         });
         cx.simulate_keystrokes("escape");
         assert_picker_closed_without_save(&app, cx);
-        app.read_with(cx, |app, _| {
+        app.read_with(cx, |app, cx| {
             assert_eq!(
-                app.commands.quick_editor().unwrap().category_draft,
+                app.commands.editor_panel(cx).state.draft.category_draft,
                 "中文分类"
             )
         });
@@ -395,23 +464,48 @@ fn category_keyboard_navigation_scrolls_and_mouse_hover_updates_the_highlight() 
             .debug_bounds("quick-command-editor-category-create")
             .unwrap();
         assert!(create.top() >= viewport.top() && create.bottom() <= viewport.bottom());
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.commands.quick_editor_category_highlight(), 20);
-            assert!(app.commands.quick_editor_category_scroll().offset().y < px(0.));
+        app.read_with(cx, |app, cx| {
+            assert_eq!(
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .quick_editor_category_highlight(),
+                20
+            );
+            assert!(
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .quick_editor_category_scroll()
+                    .offset()
+                    .y
+                    < px(0.)
+            );
         });
         let row = cx
             .debug_bounds("quick-command-editor-category-Category19")
             .unwrap();
         cx.simulate_mouse_move(row.center(), None, Modifiers::none());
         draw(cx);
-        app.read_with(cx, |app, _| {
-            assert_eq!(app.commands.quick_editor_category_highlight(), 19)
+        app.read_with(cx, |app, cx| {
+            assert_eq!(
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .quick_editor_category_highlight(),
+                19
+            )
         });
         cx.simulate_keystrokes("enter");
         assert_picker_closed_without_save(&app, cx);
-        app.read_with(cx, |app, _| {
+        app.read_with(cx, |app, cx| {
             assert_eq!(
-                app.commands.quick_editor().unwrap().category_id.as_deref(),
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .draft
+                    .category_id
+                    .as_deref(),
                 Some("Category19")
             )
         });
@@ -472,25 +566,33 @@ fn shortcut_recording_appends_deduplicates_and_cancels_without_submitting_the_ed
                 assert!(
                     app.read(cx)
                         .commands
+                        .quick_editor()
+                        .unwrap()
+                        .read(cx)
+                        .state
                         .quick_shortcut_recorder()
                         .is_focused(window)
                 );
             });
             cx.simulate_keystrokes(key);
             draw(cx);
-            app.read_with(cx, |app, _| {
-                let draft = app.commands.quick_editor().unwrap();
+            app.read_with(cx, |app, cx| {
+                let draft = &app.commands.editor_panel(cx).state.draft;
                 assert_eq!(draft.shortcut, expected, "{key}");
                 assert_eq!(draft.error.is_some(), conflict, "{key}");
-                assert!(!app.commands.quick_editor_save_in_flight());
+                assert!(
+                    !app.commands
+                        .quick_editor()
+                        .is_some_and(|p| p.read(cx).state.quick_editor_save_in_flight())
+                );
             });
         }
         assert!(stored(&app, cx).commands.is_empty());
         let clear = cx.debug_bounds("quick-command-shortcut-clear").unwrap();
         cx.simulate_click(clear.center(), Modifiers::none());
         draw(cx);
-        app.read_with(cx, |app, _| {
-            let draft = app.commands.quick_editor().unwrap();
+        app.read_with(cx, |app, cx| {
+            let draft = &app.commands.editor_panel(cx).state.draft;
             assert!(draft.shortcut.is_empty());
             assert!(draft.error.is_none());
         });
@@ -506,4 +608,71 @@ fn shortcut_recording_appends_deduplicates_and_cancels_without_submitting_the_ed
         assert_eq!(config.commands.len(), 1);
         assert_eq!(config.commands[0].shortcut.as_deref(), Some("ctrl+s"));
     }
+}
+
+#[test]
+fn quick_editor_is_local_and_reopen_preserves_draft() {
+    let root = TestConfigDir::new("nyaterm-editor-local");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, ref mut cx) = hosted_editor(&mut cx, &root, false, vec![category("One", 0)]);
+    let panel = app.read_with(cx, |app, _| {
+        assert!(!app.commands.can_clear_quick_commands());
+        app.commands.quick_editor().unwrap().clone()
+    });
+    let renders = panel.read_with(cx, |panel, _| panel.renders);
+    app.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(panel.read_with(cx, |panel, _| panel.renders), renders);
+    let _guard = cx.update(|_, cx| cx.observe(&app, |_, _| panic!("editor notified workspace")));
+    open_picker(&app, cx);
+    search(cx, "One");
+    cx.simulate_keystrokes("enter");
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.open_quick_command_editor_with_command("replacement".into(), window, cx);
+            assert_eq!(app.commands.quick_editor(), Some(&panel));
+            assert_eq!(panel.read(cx).state.draft.command, "echo test");
+            assert_eq!(
+                panel.read(cx).state.draft.category_id.as_deref(),
+                Some("One")
+            );
+        })
+    });
+}
+
+#[test]
+fn quick_editor_old_save_cannot_close_a_replacement() {
+    let root = TestConfigDir::new("nyaterm-editor-reopen");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, ref mut cx) = hosted_editor(&mut cx, &root, false, vec![]);
+    let panel = app.read_with(cx, |app, _| app.commands.quick_editor().unwrap().clone());
+    cx.update(|_, cx| {
+        panel.update(cx, |panel, cx| {
+            panel.save_quick_command_editor(cx);
+            panel.save_quick_command_editor(cx);
+            panel.close(cx);
+        });
+    });
+    let next = app.update(cx, |app, cx| {
+        app.start_quick_editor(
+            QuickCommandEditorState::from_terminal_selection("next".into()),
+            false,
+            cx,
+        )
+    });
+    assert_ne!(panel, next);
+    let config = stored(&app, cx);
+    assert_eq!(config.commands.len(), 1);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while app.read_with(cx, |app, _| app.commands.quick_commands().is_empty()) {
+        assert!(std::time::Instant::now() < deadline);
+        draw(cx);
+    }
+    app.read_with(cx, |app, cx| {
+        assert_eq!(app.commands.quick_editor(), Some(&next));
+        assert_eq!(next.read(cx).state.draft.command, "next");
+        assert!(next.read(cx).state.draft.error.is_none());
+    });
 }

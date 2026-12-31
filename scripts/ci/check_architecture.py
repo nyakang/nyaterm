@@ -272,6 +272,68 @@ def sync_classification_errors() -> list[str]:
     return errors
 
 
+# Match the dispatch operations themselves. Translation keys and local control
+# IDs can legitimately share these prefixes.
+LOCAL_CONTROL = (
+    r'(?:networktools\.|asset-batch\.|import-wizard\.|quick-command\.editor\.|'
+    r'quick-command-editor-|sync\.groups\.search|sync\.group-name\.)'
+)
+GLOBAL_ROUTE = re.compile(
+    r'(?:\.\s*(?:strip_prefix|starts_with)\s*\(\s*|==\s*|!=\s*)"'
+    + LOCAL_CONTROL + r'[^"]*"|"'
+    + LOCAL_CONTROL + r'[^"]*"\s*(?:=>|\||if\b)'
+)
+APP_OBSERVER = re.compile(
+    r'\.\s*observe(?:_in)?\s*\(\s*&?\s*(?:self\s*\.\s*)?(?:app|owner|workspace|nya_term_app)'
+    r'(?:\s*\.\s*clone\(\))?\s*,'
+)
+PANEL_FILES = (
+    "local_form.rs", "local_form/", "networktools/common/form.rs",
+    "networktools/config.rs", "networktools/window.rs",
+    "assets/batch_edit/", "panels/import_wizard/",
+    "panels/quick_command_editor_overlay.rs", "panels/quick_command_editor_overlay/",
+    "commands/quick_command_runtime/window.rs",
+    "sync_input/panel.rs", "sync_input/view.rs", "sync_input/window.rs",
+)
+GLOBAL_REGISTRIES = ("text_inputs.rs", "selects.rs")
+
+
+def local_panel_errors(feature_path: str, source: str) -> list[str]:
+    """Guard panel wiring while allowing application adapters and release hooks."""
+    if feature_path not in GLOBAL_REGISTRIES and not feature_path.startswith(PANEL_FILES):
+        return []
+    if "tests" in Path(feature_path).parts or feature_path.endswith(("tests.rs", "_test.rs")):
+        return []
+    # Inline test modules observe the workspace to assert that it stays idle.
+    source = re.sub(r"(?ms)^#\[cfg\(test\)\]\s*mod \w+\s*\{.*?^\}", "", source)
+    source = re.sub(r"(?s)/\*.*?\*/|//[^\n]*", "", source)
+    errors = []
+    if feature_path in GLOBAL_REGISTRIES:
+        if GLOBAL_ROUTE.search(source) or re.search(
+            r"\bASSET_BATCH_(?:SELECT|TEXT)_PREFIX\b", source
+        ):
+            errors.append(f"local_form: panel control routed globally in {feature_path}")
+    if feature_path.startswith(PANEL_FILES) and APP_OBSERVER.search(source):
+        errors.append(f"local_form: panel observes workspace updates in {feature_path}")
+    return errors
+
+
+def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
+    errors = []
+    impl_files = impl_blocks = observer_files = 0
+    for path in desktop_files:
+        source = path.read_text(encoding="utf-8")
+        count = len(re.findall(r"^impl NyaTermApp\b", source, re.MULTILINE))
+        impl_files += int(count > 0)
+        impl_blocks += count
+        observer_files += int(bool(APP_OBSERVER.search(source)))
+        feature_path = relative(path).removeprefix("crates/nyaterm-desktop/src/features/")
+        errors.extend(local_panel_errors(feature_path, source))
+    print(f"Desktop trend (including tests): {impl_files} files with impl NyaTermApp, "
+          f"{impl_blocks} impl blocks, {observer_files} files with possible workspace observers")
+    return errors
+
+
 def main() -> int:
     try:
         allowlist = load_allowlist()
@@ -302,6 +364,7 @@ def main() -> int:
         for path in RUST_FILES
         if relative(path).startswith("crates/nyaterm-desktop/src/")
     )
+    errors.extend(check_desktop_panels(desktop_files))
     thread_builders = matching_counts(
         re.compile(r"\b(?:std::)?thread::Builder::new\s*\(\s*\)"), desktop_files
     )

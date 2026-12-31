@@ -111,13 +111,9 @@ impl TabSyncState {
 mod tests {
     use super::super::SyncInputFeatureState;
     use crate::models::SyncInputGroup;
-    use gpui::TestAppContext;
 
     fn fixture() -> SyncInputFeatureState {
-        let cx = TestAppContext::single();
-        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let focus = cx.update(|cx| cx.focus_handle());
-        let mut state = SyncInputFeatureState::new(focus);
+        let mut state = SyncInputFeatureState::new();
         state.groups.push(SyncInputGroup {
             id: "group-a".into(),
             name: "A".into(),

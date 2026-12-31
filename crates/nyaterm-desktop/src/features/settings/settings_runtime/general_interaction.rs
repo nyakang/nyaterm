@@ -126,6 +126,8 @@ impl NyaTermApp {
         self.sync_import_wizard_appearance(cx);
         self.sync_networktool_appearance(cx);
         self.sync_batch_appearance(cx);
+        self.sync_quick_editor_appearance(cx);
+        self.sync_groups_appearance(cx);
         self.save_general_settings(cx);
     }
 

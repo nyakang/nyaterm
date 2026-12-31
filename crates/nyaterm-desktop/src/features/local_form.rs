@@ -47,11 +47,23 @@ impl LocalForm {
         changed: impl Fn(&mut T, &str, &mut Context<T>) + 'static,
         cx: &mut Context<T>,
     ) -> Entity<NyaInputState> {
+        self.input_with_language(id, seed, setup, None, changed, cx)
+    }
+
+    pub(super) fn input_with_language<T: 'static>(
+        &mut self,
+        id: SharedString,
+        seed: &str,
+        setup: TextInputSetup,
+        language: Option<SharedString>,
+        changed: impl Fn(&mut T, &str, &mut Context<T>) + 'static,
+        cx: &mut Context<T>,
+    ) -> Entity<NyaInputState> {
         if let Some((input, _)) = self.inputs.get(&id) {
             input.update(cx, |state, cx| state.set_placeholder(setup.placeholder, cx));
             return input.clone();
         }
-        let input = setup.create(seed, None, cx);
+        let input = setup.create(seed, language, cx);
         let events = cx.subscribe(&input, move |owner, _, event, cx| {
             if let NyaInputEvent::Changed(value) | NyaInputEvent::Submitted(value) = event {
                 changed(owner, value, cx);
@@ -91,6 +103,13 @@ impl LocalForm {
     pub(super) fn hide_secrets(&self, cx: &mut App) {
         for (input, _) in self.inputs.values() {
             input.update(cx, |state, cx| state.hide_secret(cx));
+        }
+    }
+
+    pub(super) fn remove_input(&mut self, id: &str, cx: &mut App) {
+        if let Some((input, subscription)) = self.inputs.remove(id) {
+            drop(subscription);
+            input.update(cx, |input, cx| input.discard_content(cx));
         }
     }
 

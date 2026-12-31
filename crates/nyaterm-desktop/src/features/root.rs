@@ -1246,7 +1246,12 @@ impl NyaTermApp {
             .when(overlay.quick_editor_open, |this| {
                 this.child(full_window_overlay_layer(
                     "quick-command-editor-input-layer",
-                    self.quick_command_editor_overlay(cx),
+                    self.commands
+                        .quick_editor()
+                        .expect("inline editor")
+                        .clone()
+                        .cached(crate::features::layout::cached_panel_style())
+                        .into_any_element(),
                 ))
             })
             .when(overlay.quick_details_open, |this| {
@@ -1923,12 +1928,13 @@ mod tests {
             assert!(!app.modal_child_window_is_open_or_pending());
             assert!(!app.root_overlay_visibility(cx).modal_child_open);
 
-            app.commands
-                .open_quick_editor(crate::models::QuickCommandEditorState::blank());
+            app.start_quick_editor(crate::models::QuickCommandEditorState::blank(), true, cx);
             assert!(app.commands.request_quick_editor_window());
             assert!(app.modal_child_window_is_open_or_pending());
             assert!(app.root_overlay_visibility(cx).modal_child_open);
-            app.commands.cancel_quick_editor_window_request();
+            assert!(!app.commands.request_quick_editor_window());
+            app.close_quick_command_editor(cx);
+            assert!(app.commands.quick_editor().is_none());
             assert!(!app.modal_child_window_is_open_or_pending());
             assert!(!app.root_overlay_visibility(cx).modal_child_open);
         });

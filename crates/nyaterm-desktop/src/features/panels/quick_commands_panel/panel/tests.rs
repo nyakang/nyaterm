@@ -51,19 +51,12 @@ fn command(id: &str, text: &str) -> QuickCommand {
 }
 
 struct QuickCommandEditorFixture {
-    app: Entity<NyaTermApp>,
-    native: bool,
+    panel: Entity<crate::features::panels::quick_command_editor_overlay::QuickCommandEditorPanel>,
 }
 
 impl Render for QuickCommandEditorFixture {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let surface = self.app.update(cx, |app, cx| {
-            if self.native {
-                app.quick_command_editor_window_view(560., cx)
-            } else {
-                app.quick_command_editor_overlay(cx)
-            }
-        });
+    fn render(&mut self, _: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let surface = self.panel.clone();
         div().relative().w(px(560.)).h(px(800.)).child(surface)
     }
 }
@@ -75,22 +68,26 @@ fn quick_command_editor_text_mode_preserves_the_editor_selection_and_undo_in_bot
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, &root);
-        app.update(&mut cx, |app, _| {
-            app.commands
-                .open_quick_editor(crate::models::QuickCommandEditorState::blank());
+        app.update(&mut cx, |app, cx| {
+            app.start_quick_editor(crate::models::QuickCommandEditorState::blank(), native, cx);
         });
         let fixture_app = app.clone();
         let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
-            cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
-            let fixture = cx.new(|_| QuickCommandEditorFixture {
-                app: fixture_app,
-                native,
-            });
+            let panel = fixture_app
+                .read(cx)
+                .commands
+                .quick_editor()
+                .unwrap()
+                .clone();
+            let fixture = cx.new(|_| QuickCommandEditorFixture { panel });
             nya_root(fixture, window, cx)
         });
         draw(cx);
-        let input = app.read_with(cx, |app, _| {
-            app.existing_text_input("quick-command.editor.command")
+        let input = app.read_with(cx, |app, cx| {
+            app.commands
+                .editor_panel(cx)
+                .form
+                .field("quick-command.editor.command")
                 .unwrap()
         });
         cx.update(|window, cx| {
@@ -107,8 +104,11 @@ fn quick_command_editor_text_mode_preserves_the_editor_selection_and_undo_in_bot
         let script = cx.debug_bounds("quick-command.editor.command").unwrap();
         assert!(control.bottom() <= script.top());
         assert!(control.right() <= script.right());
-        let select = app.read_with(cx, |app, _| {
-            app.selects
+        let select = app.read_with(cx, |app, cx| {
+            app.commands
+                .editor_panel(cx)
+                .form
+                .selects
                 .field(&"quick-command-editor-text-mode".into())
                 .unwrap()
         });
@@ -120,13 +120,16 @@ fn quick_command_editor_text_mode_preserves_the_editor_selection_and_undo_in_bot
                 cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some(value.into())));
             });
             draw(cx);
-            app.read_with(cx, |app, _| {
-                assert_eq!(app.commands.quick_editor().unwrap().text_mode, mode);
+            app.read_with(cx, |app, cx| {
+                assert_eq!(app.commands.editor_panel(cx).state.draft.text_mode, mode);
             });
         }
-        app.read_with(cx, |app, _| {
+        app.read_with(cx, |app, cx| {
             assert_eq!(
-                app.existing_text_input("quick-command.editor.command")
+                app.commands
+                    .editor_panel(cx)
+                    .form
+                    .field("quick-command.editor.command")
                     .unwrap(),
                 input
             );
@@ -151,21 +154,23 @@ fn quick_command_editor_text_mode_preserves_the_editor_selection_and_undo_in_bot
 
 #[test]
 fn quick_command_editor_segmented_select_shows_options_and_saves_profile() {
+    let native = false;
     let root = TestTempDir::new("nyaterm-quick-command-editor-segmented");
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx, &root);
-    app.update(&mut cx, |app, _| {
-        app.commands
-            .open_quick_editor(crate::models::QuickCommandEditorState::blank());
+    app.update(&mut cx, |app, cx| {
+        app.start_quick_editor(crate::models::QuickCommandEditorState::blank(), native, cx);
     });
     let fixture_app = app.clone();
     let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
-        cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
-        let fixture = cx.new(|_| QuickCommandEditorFixture {
-            app: fixture_app,
-            native: false,
-        });
+        let panel = fixture_app
+            .read(cx)
+            .commands
+            .quick_editor()
+            .unwrap()
+            .clone();
+        let fixture = cx.new(|_| QuickCommandEditorFixture { panel });
         nya_root(fixture, window, cx)
     });
     draw(cx);
@@ -174,20 +179,21 @@ fn quick_command_editor_segmented_select_shows_options_and_saves_profile() {
             .is_none()
     );
 
-    app.update(cx, |app, cx| {
-        app.commands.apply_quick_editor_input(
+    let panel = app.read_with(cx, |app, _| app.commands.quick_editor().unwrap().clone());
+    panel.update(cx, |panel, cx| {
+        panel.state.apply_quick_editor_input(
             crate::models::QuickCommandEditorField::Command,
             "one\ntwo".into(),
         );
-        app.set_quick_command_editor_text_mode(QuickCommandTextMode::Literal, cx);
+        panel.set_quick_command_editor_text_mode(QuickCommandTextMode::Literal, cx);
     });
     draw(cx);
     assert!(
         cx.debug_bounds("quick-command-literal-newline-hint")
             .is_some()
     );
-    app.update(cx, |app, cx| {
-        app.set_quick_command_editor_text_mode(QuickCommandTextMode::Plain, cx);
+    panel.update(cx, |panel, cx| {
+        panel.set_quick_command_editor_text_mode(QuickCommandTextMode::Plain, cx);
     });
     draw(cx);
     assert!(
@@ -195,8 +201,11 @@ fn quick_command_editor_segmented_select_shows_options_and_saves_profile() {
             .is_none()
     );
 
-    let select = app.read_with(cx, |app, _| {
-        app.selects
+    let select = app.read_with(cx, |app, cx| {
+        app.commands
+            .editor_panel(cx)
+            .form
+            .selects
             .field(&"quick-command-editor-execution-mode".into())
             .unwrap()
     });
@@ -206,14 +215,17 @@ fn quick_command_editor_segmented_select_shows_options_and_saves_profile() {
         )));
     });
     draw(cx);
-    app.read_with(cx, |app, _| {
+    app.read_with(cx, |app, cx| {
         assert_eq!(
-            app.commands.quick_editor().unwrap().execution_mode,
+            app.commands.editor_panel(cx).state.draft.execution_mode,
             "segmented"
         );
         assert!(
-            app.text_input_fields_snapshot()
-                .contains_key("quick-command.editor.segmented-interval")
+            app.commands
+                .editor_panel(cx)
+                .form
+                .field("quick-command.editor.segmented-interval")
+                .is_some()
         );
     });
     assert!(
@@ -225,19 +237,23 @@ fn quick_command_editor_segmented_select_shows_options_and_saves_profile() {
             .is_some()
     );
 
-    app.update(cx, |app, cx| {
-        app.commands.apply_quick_editor_input(
-            crate::models::QuickCommandEditorField::Label,
-            "Segmented".into(),
-        );
-        app.set_quick_command_editor_segmented_mode(
-            nyaterm_core::QuickCommandSegmentedSendMode::Character,
-            cx,
-        );
-    });
+    app.read_with(cx, |app, _| app.commands.quick_editor().unwrap().clone())
+        .update(cx, |app, cx| {
+            app.state.apply_quick_editor_input(
+                crate::models::QuickCommandEditorField::Label,
+                "Segmented".into(),
+            );
+            app.set_quick_command_editor_segmented_mode(
+                nyaterm_core::QuickCommandSegmentedSendMode::Character,
+                cx,
+            );
+        });
     draw(cx);
-    let interval = app.read_with(cx, |app, _| {
-        app.existing_text_input("quick-command.editor.segmented-interval")
+    let interval = app.read_with(cx, |app, cx| {
+        app.commands
+            .editor_panel(cx)
+            .form
+            .field("quick-command.editor.segmented-interval")
             .unwrap()
     });
     assert_eq!(interval.read_with(cx, |input, cx| input.value(cx)), "0.02");
@@ -249,27 +265,42 @@ fn quick_command_editor_segmented_select_shows_options_and_saves_profile() {
         cx.simulate_input(text);
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
-                app.focus_text_input_if_present("quick-command.editor.command", window, cx);
+                window.focus(
+                    &app.commands
+                        .editor_panel(cx)
+                        .form
+                        .field("quick-command.editor.command")
+                        .unwrap()
+                        .read(cx)
+                        .focus_handle(),
+                    cx,
+                );
             });
         });
         draw(cx);
         assert_eq!(interval.read_with(cx, |input, cx| input.value(cx)), text);
-        app.read_with(cx, |app, _| {
+        app.read_with(cx, |app, cx| {
             assert_eq!(
                 app.commands
-                    .quick_editor()
-                    .unwrap()
+                    .editor_panel(cx)
+                    .state
+                    .draft
                     .segmented_send_interval_input,
                 text
             );
         });
     }
-    app.update(cx, |app, cx| app.save_quick_command_editor(cx));
+    app.read_with(cx, |app, _| app.commands.quick_editor().unwrap().clone())
+        .update(cx, |panel, cx| panel.save_quick_command_editor(cx));
     // Saving uses the real blocking store worker, outside GPUI's test executor.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         draw(cx);
-        if !app.read_with(cx, |app, _| app.commands.quick_editor_save_in_flight()) {
+        if !app.read_with(cx, |app, cx| {
+            app.commands
+                .quick_editor()
+                .is_some_and(|p| p.read(cx).state.quick_editor_save_in_flight())
+        }) {
             break;
         }
         assert!(
@@ -400,11 +431,14 @@ fn quick_command_context_menu_copies_each_row_and_resets_to_blank_in_every_view(
         right_click(cx, point(pane.center().x, pane.bottom() - px(20.)));
         cx.simulate_keystrokes("down enter");
         draw(cx);
-        app.read_with(cx, |app, _| {
-            let editor = app
+        app.read_with(cx, |app, cx| {
+            let editor = &app
                 .commands
                 .quick_editor()
-                .expect("blank menu should create a command");
+                .expect("blank menu should create a command")
+                .read(cx)
+                .state
+                .draft;
             assert_eq!(editor.category_id.as_deref(), Some("docker"));
             assert!(editor.command.is_empty());
         });
@@ -527,9 +561,14 @@ fn quick_command_toolbar_and_empty_state_create_in_an_empty_selected_category() 
             .expect("empty category should offer creation even with commands elsewhere");
         cx.simulate_click(button.center(), Modifiers::default());
         draw(cx);
-        app.read_with(cx, |app, _| {
+        app.read_with(cx, |app, cx| {
             assert_eq!(
-                app.commands.quick_editor().unwrap().category_id.as_deref(),
+                app.commands
+                    .editor_panel(cx)
+                    .state
+                    .draft
+                    .category_id
+                    .as_deref(),
                 Some("docker")
             );
         });

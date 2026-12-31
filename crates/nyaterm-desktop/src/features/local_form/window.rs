@@ -20,6 +20,9 @@ pub(in crate::features) trait FormPanel:
 {
     fn appearance(&self) -> &FormAppearance;
     fn title(&self) -> String;
+    fn initial_focus(&self) -> Option<FocusHandle> {
+        None
+    }
 }
 
 pub(in crate::features) struct FormWindow<P: FormPanel> {
@@ -47,6 +50,9 @@ impl<P: FormPanel> FormWindow<P> {
         cx.open_window_sync(options, move |window, cx| {
             if let Some(parent) = parent {
                 nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+            }
+            if let Some(focus) = panel.read(cx).initial_focus() {
+                window.focus(&focus, cx);
             }
             let view = cx.new(|cx| Self::new(panel, &owner, window, chrome, close, cx));
             cx.new(|cx| nya_root(view, window, cx))

@@ -1,6 +1,8 @@
 use nyaterm_i18n::t;
 
-use std::collections::HashSet;
+use super::panel::{GroupAction, SyncGroupsPanel, SyncGroupsRequest};
+use gpui::{KeyDownEvent, Render, Window};
+use nyaterm_ui::NyaDialogWindowExt as _;
 
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
 use nyaterm_core::truncate_preview;
@@ -11,7 +13,7 @@ use nyaterm_ui::{
 
 use crate::features::formatting::session_kind_label;
 use crate::features::sync_input::SyncGroupSessionFilter;
-use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
+use crate::features::text_inputs::TextInputSetup;
 use crate::widgets::{small_button, status_pill};
 
 /// Tint strength for group-list selection and session-list membership rows.
@@ -111,38 +113,51 @@ fn flatten_over(background: u32, fill: u32) -> u32 {
     (mix(16) << 16) | (mix(8) << 8) | mix(0)
 }
 
-impl NyaTermApp {
-    pub(in crate::features) fn sync_groups_window_view(
-        &mut self,
-        viewport_width: f32,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let palette = self.theme_palette();
+impl Render for SyncGroupsPanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.renders += 1;
+        }
+        let viewport_width = f32::from(window.viewport_size().width);
+        let palette = self.appearance.palette;
         let row_fills = sync_row_fills(palette);
         let groups_width = (viewport_width * 0.25).clamp(176., 224.);
-        let selected_group = self.sync_input.selected_group().cloned();
+        let selected_group = self.snapshot.selected_group();
         let selected_group_id = selected_group.as_ref().map(|group| group.id.clone());
         let selected_group_color = selected_group
             .as_ref()
             .map(|group| group.color)
             .unwrap_or(0x3b82f6);
         let group_name_input = selected_group.as_ref().map(|group| {
-            self.text_input(
-                format!("sync.group-name.{}", group.id),
+            let group_id = group.id.clone();
+            self.form.input(
+                format!("sync.group-name.{}", group.id).into(),
                 &group.name,
                 TextInputSetup::placeholder(t!("syncGroup.groupName")),
+                move |_, text, cx| {
+                    cx.emit(SyncGroupsRequest {
+                        selected: Some(group_id.clone()),
+                        action: GroupAction::Rename(text.into()),
+                    })
+                },
                 cx,
             )
         });
-        let search_draft = self.sync_input.search_draft().to_string();
-        let search_input = self.text_input(
-            "sync.groups.search",
-            &search_draft,
+        let search_input = self.form.input(
+            "sync.groups.search".into(),
+            &self.search,
             TextInputSetup::placeholder(t!("syncGroup.searchPlaceholder")),
+            |panel: &mut Self, text, cx| {
+                if panel.search != text {
+                    panel.search = text.into();
+                    cx.notify();
+                }
+            },
             cx,
         );
-        let session_filter = self.sync_input.session_filter();
-        let groups_vec = self.sync_input.groups().to_vec();
+        let session_filter = self.filter;
+        let groups_vec = &self.snapshot.groups;
         let groups_count = groups_vec.len();
         let mut group_list = div()
             .id(SharedString::from("sync-groups-list"))
@@ -167,8 +182,8 @@ impl NyaTermApp {
         }
         for group in groups_vec {
             let selected = selected_group_id.as_deref() == Some(group.id.as_str());
-            let session_count = group.session_ids.len();
-            let paused_count = group.paused_session_ids.len();
+            let session_count = group.members;
+            let paused_count = group.paused;
             let display_name = if group.name.trim().is_empty() {
                 t!("syncGroup.unnamedGroup").to_string()
             } else {
@@ -253,29 +268,12 @@ impl NyaTermApp {
                                 palette.text_muted
                             }))),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.select_sync_group(group.id.clone(), cx);
-                    })),
+                    .on_click(self.action(GroupAction::Select(group.id.clone()), cx)),
             );
         }
 
-        let selected_members = selected_group
-            .as_ref()
-            .map(|group| group.session_ids.iter().cloned().collect::<HashSet<_>>())
-            .unwrap_or_default();
-        let selected_paused = selected_group
-            .as_ref()
-            .map(|group| {
-                group
-                    .paused_session_ids
-                    .iter()
-                    .cloned()
-                    .collect::<HashSet<_>>()
-            })
-            .unwrap_or_default();
-        let has_selected_ssh_host = selected_members
-            .iter()
-            .any(|id| self.session.ssh_host(id).is_some());
+        let selected_count = selected_group.map_or(0, |group| group.members);
+        let has_selected_ssh_host = self.snapshot.has_selected_ssh_host;
         let mut session_rows = div()
             .id(SharedString::from("sync-sessions-list"))
             .flex_1()
@@ -284,20 +282,20 @@ impl NyaTermApp {
             .flex()
             .flex_col()
             .gap_1p5();
-        let query = self.sync_input.search_draft().trim().to_ascii_lowercase();
-        let all_sessions = self.session.ordered_sessions();
+        let query = self.search.trim().to_ascii_lowercase();
+        let all_sessions = &self.snapshot.sessions;
         let total_sessions = all_sessions.len();
         let has_sessions = !all_sessions.is_empty();
         let sessions = all_sessions
-            .into_iter()
+            .iter()
             .filter(|session| {
-                if !self.sync_group_session_matches_search(session, &query) {
+                if !session.search.contains(&query) {
                     return false;
                 }
                 match session_filter {
                     SyncGroupSessionFilter::All => true,
-                    SyncGroupSessionFilter::Selected => selected_members.contains(&session.id),
-                    SyncGroupSessionFilter::Available => !selected_members.contains(&session.id),
+                    SyncGroupSessionFilter::Selected => session.selected,
+                    SyncGroupSessionFilter::Available => !session.selected,
                 }
             })
             .collect::<Vec<_>>();
@@ -321,11 +319,11 @@ impl NyaTermApp {
         }
         for session in sessions {
             let session_id = session.id.clone();
-            let in_group = selected_members.contains(&session_id);
-            let paused = selected_paused.contains(&session_id);
-            let active = self.session.active_id() == Some(session_id.as_str());
-            let title = self.session.display_name_by_info(&session);
-            let other_groups = self.sync_input.other_group_names_for_session(&session_id);
+            let in_group = session.selected;
+            let paused = session.paused;
+            let active = session.active;
+            let title = &session.title;
+            let other_groups = &session.other_groups;
             let mut meta_line = session_kind_label(session.kind).to_string();
             if active {
                 meta_line.push_str(&format!(" · {}", t!("sessionQuickSwitcher.active")));
@@ -361,12 +359,7 @@ impl NyaTermApp {
                     .py_2()
                     .cursor_pointer()
                     .hover(move |this| this.bg(rgb(row_fills.hover)))
-                    .on_click(cx.listener({
-                        let session_id = session_id.clone();
-                        move |this, _, _, cx| {
-                            this.toggle_session_in_selected_sync_group(session_id.clone(), cx);
-                        }
-                    }))
+                    .on_click(self.action(GroupAction::ToggleMember(session_id.clone()), cx))
                     .child(
                         div()
                             .flex()
@@ -401,7 +394,9 @@ impl NyaTermApp {
                                             .justify_center()
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(palette.text_on_fill(selected_group_color)))
+                                            .text_color(rgb(
+                                                palette.text_on_fill(selected_group_color)
+                                            ))
                                             .when(in_group, |this| this.child("✓")),
                                     )
                                     .child(
@@ -420,7 +415,7 @@ impl NyaTermApp {
                                                     } else {
                                                         rgb(palette.text)
                                                     })
-                                                    .child(truncate_preview(&title, 46)),
+                                                    .child(truncate_preview(title, 46)),
                                             )
                                             .child(
                                                 div()
@@ -453,25 +448,21 @@ impl NyaTermApp {
                                                 rgb(palette.hover)
                                             },
                                         ))
-                                        .child(small_button(
-                                            palette,
-                                            format!("sync-session-pause-{session_id}"),
-                                            if paused {
-                                                t!("syncGroup.resumeSync")
-                                            } else {
-                                                t!("syncGroup.pauseSync")
-                                            },
-                                            cx.listener({
-                                                let session_id = session_id.clone();
-                                                move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.toggle_session_paused_in_selected_sync_group(
-                                                        session_id.clone(),
-                                                        cx,
-                                                    );
-                                                }
-                                            }),
-                                        ))
+                                        .child(
+                                            small_button(
+                                                palette,
+                                                format!("sync-session-pause-{session_id}"),
+                                                if paused {
+                                                    t!("syncGroup.resumeSync")
+                                                } else {
+                                                    t!("syncGroup.pauseSync")
+                                                },
+                                                self.action(
+                                                    GroupAction::TogglePause(session_id.clone()),
+                                                    cx,
+                                                ),
+                                            ),
+                                        )
                                     })
                                     .child(small_button(
                                         palette,
@@ -481,16 +472,10 @@ impl NyaTermApp {
                                         } else {
                                             t!("common.add")
                                         },
-                                        cx.listener({
-                                            let session_id = session_id.clone();
-                                            move |this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.toggle_session_in_selected_sync_group(
-                                                    session_id.clone(),
-                                                    cx,
-                                                );
-                                            }
-                                        }),
+                                        self.action(
+                                            GroupAction::ToggleMember(session_id.clone()),
+                                            cx,
+                                        ),
                                     )),
                             ),
                     ),
@@ -519,9 +504,7 @@ impl NyaTermApp {
                         .items_center()
                         .justify_center()
                         .hover(|this| this.bg(rgb(palette.hover)))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.cycle_selected_sync_group_color(cx);
-                        }))
+                        .on_click(self.action(GroupAction::Color, cx))
                         .child(div().size(px(16.)).rounded_full().bg(rgb(group.color))),
                 )
                 .child(
@@ -550,23 +533,32 @@ impl NyaTermApp {
                     .selected(group.enabled)
                     .small()
                     .compact()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_selected_sync_group_enabled(cx);
-                    })),
+                    .on_click(self.action(GroupAction::Enable, cx)),
                 )
                 .child(
                     NyaButton::new("sync-group-delete", t!("syncGroup.deleteGroup"))
                         .variant(NyaButtonVariant::Danger)
                         .small()
                         .compact()
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.request_delete_selected_sync_group(window, cx);
-                        })),
+                        .on_click(self.action(GroupAction::Delete, cx)),
                 )
         });
 
         div()
             .id("sync-groups-content")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|panel, event: &KeyDownEvent, window, cx| {
+                if window.has_active_nya_dialog(cx) || !panel.focus.is_focused(window) {
+                    return;
+                }
+                let action = match event.keystroke.key.as_str() {
+                    "n" | "N" => GroupAction::Create,
+                    "delete" => GroupAction::Delete,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                panel.emit(action, cx);
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -633,9 +625,7 @@ impl NyaTermApp {
                                             .variant(NyaButtonVariant::Secondary)
                                             .small()
                                             .compact()
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.create_sync_group(cx);
-                                            })),
+                                            .on_click(self.action(GroupAction::Create, cx)),
                                     ),
                             )
                             .child(
@@ -695,7 +685,7 @@ impl NyaTermApp {
                                                 format!(
                                                     "{} ({})",
                                                     t!("syncGroup.filterSelected"),
-                                                    selected_members.len()
+                                                    selected_count
                                                 ),
                                                 session_filter == SyncGroupSessionFilter::Selected,
                                                 palette,
@@ -750,9 +740,7 @@ impl NyaTermApp {
                                                 palette,
                                                 "sync-group-select-all",
                                                 t!("syncGroup.selectAll"),
-                                                cx.listener(|this, _, _, cx| {
-                                                    this.select_all_sync_group_sessions(cx);
-                                                }),
+                                                self.action(GroupAction::SelectAll, cx),
                                             ))
                                             .child(
                                                 NyaButton::new(
@@ -764,28 +752,20 @@ impl NyaTermApp {
                                                 .compact()
                                                 .disabled(!has_selected_ssh_host)
                                                 .tooltip(t!("syncGroup.selectSameHostTooltip"))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.select_same_host_sync_group_sessions(cx);
-                                                })),
+                                                .on_click(self.action(GroupAction::SameHost, cx)),
                                             )
                                             .when(!query.is_empty(), |this| {
                                                 this.child(small_button(
                                                     palette,
                                                     "sync-group-add-filtered",
                                                     t!("syncGroup.addFiltered"),
-                                                    cx.listener(|this, _, _, cx| {
-                                                        this.add_filtered_sync_group_sessions(cx);
-                                                    }),
+                                                    self.action(GroupAction::AddMatches, cx),
                                                 ))
                                                 .child(small_button(
                                                     palette,
                                                     "sync-group-remove-filtered",
                                                     t!("syncGroup.removeFiltered"),
-                                                    cx.listener(|this, _, _, cx| {
-                                                        this.remove_filtered_sync_group_sessions(
-                                                            cx,
-                                                        );
-                                                    }),
+                                                    self.action(GroupAction::RemoveMatches, cx),
                                                 ))
                                             }),
                                     )
@@ -812,15 +792,14 @@ impl NyaTermApp {
                                                                 ),
                                                                 t!(
                                                                     "syncGroup.selectedCount",
-                                                                    selected =
-                                                                        selected_members.len(),
+                                                                    selected = selected_count,
                                                                     total = total_sessions
                                                                 )
                                                             )
                                                         } else {
                                                             t!(
                                                                 "syncGroup.selectedCount",
-                                                                selected = selected_members.len(),
+                                                                selected = selected_count,
                                                                 total = total_sessions
                                                             )
                                                             .to_string()
@@ -835,10 +814,8 @@ impl NyaTermApp {
                                                 .variant(NyaButtonVariant::Secondary)
                                                 .small()
                                                 .compact()
-                                                .disabled(selected_members.is_empty())
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.clear_sync_group_sessions(cx);
-                                                })),
+                                                .disabled(selected_count == 0)
+                                                .on_click(self.action(GroupAction::Clear, cx)),
                                             ),
                                     ),
                             ),
