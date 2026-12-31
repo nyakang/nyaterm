@@ -1,4 +1,4 @@
-//! Strict source validation before serde_json or rust-i18n can overwrite keys.
+//! Validate source JSON before duplicate keys can be lost during deserialization.
 
 use std::collections::HashMap;
 use std::fmt;

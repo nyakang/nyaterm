@@ -3,8 +3,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use regex::Regex;
 
-use crate::catalog::CATALOGS;
 use crate::locale::detect_locale_from_list;
+use crate::registry::CATALOGS;
 use crate::{available_locales, locale_display_name, normalize_locale};
 
 /// Translate against an explicit language instead of the process-wide locale,
@@ -22,10 +22,8 @@ fn catalog_source(locale: &str) -> &'static str {
         .1
 }
 
-mod catalog;
-
 fn flatten(json: &str) -> HashMap<String, String> {
-    catalog::parse(json).expect("catalog must contain unique string translations")
+    crate::source::parse(json).expect("catalog must contain unique string translations")
 }
 
 const INLINE_ELLIPSIS_KEYS: &[&str] = &[
