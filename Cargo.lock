@@ -16934,7 +16934,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 [[package]]
 name = "zmodem2"
 version = "0.8.0"
-source = "git+https://github.com/nyakang/zmodem2?rev=67c9975851ea7a9703bd87873a05257abb6083e9#67c9975851ea7a9703bd87873a05257abb6083e9"
+source = "git+https://github.com/nyakang/zmodem2?rev=594d36d0616b2a12e74e4d63ca227a18c33cade2#594d36d0616b2a12e74e4d63ca227a18c33cade2"
 dependencies = [
  "bitflags 2.13.2",
  "hex",
