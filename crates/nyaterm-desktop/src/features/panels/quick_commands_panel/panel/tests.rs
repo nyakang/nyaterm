@@ -706,12 +706,9 @@ struct QuickCommandVariableFixture {
 }
 
 impl Render for QuickCommandVariableFixture {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (overlay, focus) = self.app.update(cx, |app, cx| {
-            let open = app.commands.quick_variable_prompt().is_some();
-            if open {
-                app.schedule_quick_command_variable_autofocus(window, cx);
-            }
+            let open = app.commands.quick_variables_open(cx);
             let overlay = open.then(|| {
                 crate::features::view_widgets::full_window_overlay_layer(
                     "quick-command-variable-test-layer",
@@ -730,8 +727,8 @@ impl Render for QuickCommandVariableFixture {
     }
 }
 
-fn variable_prompt_state() -> crate::models::QuickCommandVariablePromptState {
-    crate::models::QuickCommandVariablePromptState {
+fn variable_prompt_state() -> nyaterm_commands_gpui::variables::QuickCommandVariablePromptState {
+    nyaterm_commands_gpui::variables::QuickCommandVariablePromptState {
         command_id: "cmd".into(),
         label: "cmd".into(),
         command: "ssh {{host}}".into(),
@@ -770,8 +767,8 @@ fn select_variable(name: &str, options: &[&str]) -> QuickCommandVariableDef {
 
 fn variable_prompt_with(
     variables: Vec<QuickCommandVariableDef>,
-) -> crate::models::QuickCommandVariablePromptState {
-    crate::models::QuickCommandVariablePromptState {
+) -> nyaterm_commands_gpui::variables::QuickCommandVariablePromptState {
+    nyaterm_commands_gpui::variables::QuickCommandVariablePromptState {
         command_id: "cmd".into(),
         label: "cmd".into(),
         command: "ssh {{host}}".into(),
@@ -788,9 +785,8 @@ fn quick_command_variable_field_keeps_focus_after_a_click() {
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx, &root);
-    app.update(&mut cx, |app, _| {
-        app.commands
-            .request_quick_variable_prompt(variable_prompt_state());
+    app.update(&mut cx, |app, cx| {
+        app.open_quick_variables(variable_prompt_state(), cx);
     });
     let fixture_app = app.clone();
     let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
@@ -799,8 +795,12 @@ fn quick_command_variable_field_keeps_focus_after_a_click() {
         nya_root(fixture, window, cx)
     });
     draw(cx);
-    let field = app.read_with(cx, |app, _| {
-        app.existing_text_input("quick-command.variable.0")
+    let field = app.read_with(cx, |app, cx| {
+        app.commands
+            .quick_variable_panel()
+            .unwrap()
+            .read(cx)
+            .field("quick-command.variable.0")
             .expect("variable field should be built")
     });
     let bounds = cx
@@ -820,11 +820,16 @@ fn quick_command_variable_field_keeps_focus_after_a_click() {
         assert!(
             app.read(cx)
                 .commands
-                .quick_variable_focus()
+                .quick_variable_panel()
+                .unwrap()
+                .read(cx)
+                .focus()
                 .is_focused(window),
             "clicking the backdrop should still focus the prompt for the keyboard"
         );
     });
+    let observation =
+        cx.update(|_, cx| cx.observe(&app, |_, _| panic!("variable typing notified workspace")));
     for (id, text) in [
         ("quick-command.variable.0", "server"),
         ("quick-command.variable.1", "deploy"),
@@ -834,7 +839,14 @@ fn quick_command_variable_field_keeps_focus_after_a_click() {
         cx.simulate_click(bounds.center(), Modifiers::default());
         cx.simulate_input(text);
         draw(cx);
-        let input = app.read_with(cx, |app, _| app.existing_text_input(id).unwrap());
+        let input = app.read_with(cx, |app, cx| {
+            app.commands
+                .quick_variable_panel()
+                .unwrap()
+                .read(cx)
+                .field(id)
+                .unwrap()
+        });
         cx.update(|window, cx| {
             assert!(input.read(cx).component_focus_handle(cx).is_focused(window))
         });
@@ -843,21 +855,26 @@ fn quick_command_variable_field_keeps_focus_after_a_click() {
         field.read_with(cx, |input, cx| input.value(cx)).len(),
         "server.example".len()
     );
-    let second = app.read_with(cx, |app, _| {
-        app.existing_text_input("quick-command.variable.1").unwrap()
+    let second = app.read_with(cx, |app, cx| {
+        app.commands
+            .quick_variable_panel()
+            .unwrap()
+            .read(cx)
+            .field("quick-command.variable.1")
+            .unwrap()
     });
     assert_eq!(second.read_with(cx, |input, cx| input.value(cx)), "deploy");
+    drop(observation);
     let cancel = cx.debug_bounds("quick-command-variable-cancel").unwrap();
     cx.simulate_click(cancel.center(), Modifiers::default());
     draw(cx);
     cx.update(|window, cx| {
-        assert!(app.read(cx).commands.quick_variable_prompt().is_none());
+        assert!(!app.read(cx).commands.quick_variables_open(cx));
         assert!(app.read(cx).terminal.input_focus().is_focused(window));
     });
     for key in ["escape", "enter"] {
-        app.update(cx, |app, _| {
-            app.commands
-                .request_quick_variable_prompt(variable_prompt_state())
+        app.update(cx, |app, cx| {
+            app.open_quick_variables(variable_prompt_state(), cx)
         });
         draw(cx);
         let bounds = cx.debug_bounds("quick-command.variable.0").unwrap();
@@ -867,10 +884,7 @@ fn quick_command_variable_field_keeps_focus_after_a_click() {
         cx.simulate_keystrokes(key);
         draw(cx);
         cx.update(|window, cx| {
-            assert!(
-                app.read(cx).commands.quick_variable_prompt().is_none(),
-                "{key}"
-            );
+            assert!(!app.read(cx).commands.quick_variables_open(cx), "{key}");
             assert!(
                 app.read(cx).terminal.input_focus().is_focused(window),
                 "{key}"
@@ -885,9 +899,8 @@ fn quick_command_variable_prompt_focuses_the_first_text_field_once() {
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx, &root);
-    app.update(&mut cx, |app, _| {
-        app.commands
-            .request_quick_variable_prompt(variable_prompt_state());
+    app.update(&mut cx, |app, cx| {
+        app.open_quick_variables(variable_prompt_state(), cx);
     });
     let fixture_app = app.clone();
     let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
@@ -897,8 +910,12 @@ fn quick_command_variable_prompt_focuses_the_first_text_field_once() {
     });
     draw(cx);
     draw(cx);
-    let first = app.read_with(cx, |app, _| {
-        app.existing_text_input("quick-command.variable.0")
+    let first = app.read_with(cx, |app, cx| {
+        app.commands
+            .quick_variable_panel()
+            .unwrap()
+            .read(cx)
+            .field("quick-command.variable.0")
             .expect("first variable field")
     });
     cx.update(|window, cx| {
@@ -910,8 +927,12 @@ fn quick_command_variable_prompt_focuses_the_first_text_field_once() {
     let second_bounds = cx.debug_bounds("quick-command.variable.1").unwrap();
     cx.simulate_click(second_bounds.center(), Modifiers::default());
     draw(cx);
-    let second = app.read_with(cx, |app, _| {
-        app.existing_text_input("quick-command.variable.1")
+    let second = app.read_with(cx, |app, cx| {
+        app.commands
+            .quick_variable_panel()
+            .unwrap()
+            .read(cx)
+            .field("quick-command.variable.1")
             .expect("second variable field")
     });
     for _ in 0..3 {
@@ -938,12 +959,14 @@ fn quick_command_variable_prompt_skips_a_leading_select() {
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx, &root);
-    app.update(&mut cx, |app, _| {
-        app.commands
-            .request_quick_variable_prompt(variable_prompt_with(vec![
+    app.update(&mut cx, |app, cx| {
+        app.open_quick_variables(
+            variable_prompt_with(vec![
                 select_variable("mode", &["prod", "dev"]),
                 text_variable("host", ""),
-            ]));
+            ]),
+            cx,
+        );
     });
     let fixture_app = app.clone();
     let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
@@ -953,15 +976,23 @@ fn quick_command_variable_prompt_skips_a_leading_select() {
     });
     draw(cx);
     draw(cx);
-    app.read_with(cx, |app, _| {
+    app.read_with(cx, |app, cx| {
         assert!(
-            app.existing_text_input("quick-command.variable.0")
+            app.commands
+                .quick_variable_panel()
+                .unwrap()
+                .read(cx)
+                .field("quick-command.variable.0")
                 .is_none(),
             "an option-backed parameter must not register a text field"
         );
     });
-    let second = app.read_with(cx, |app, _| {
-        app.existing_text_input("quick-command.variable.1")
+    let second = app.read_with(cx, |app, cx| {
+        app.commands
+            .quick_variable_panel()
+            .unwrap()
+            .read(cx)
+            .field("quick-command.variable.1")
             .expect("first text field after the select")
     });
     cx.update(|window, cx| {
@@ -981,12 +1012,14 @@ fn quick_command_variable_autofocus_keeps_the_prefilled_value() {
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx, &root);
-    app.update(&mut cx, |app, _| {
-        app.commands
-            .request_quick_variable_prompt(variable_prompt_with(vec![
+    app.update(&mut cx, |app, cx| {
+        app.open_quick_variables(
+            variable_prompt_with(vec![
                 text_variable("host", "server"),
                 text_variable("user", ""),
-            ]));
+            ]),
+            cx,
+        );
     });
     let fixture_app = app.clone();
     let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
@@ -998,8 +1031,12 @@ fn quick_command_variable_autofocus_keeps_the_prefilled_value() {
     draw(cx);
     cx.simulate_input("X");
     draw(cx);
-    let first = app.read_with(cx, |app, _| {
-        app.existing_text_input("quick-command.variable.0")
+    let first = app.read_with(cx, |app, cx| {
+        app.commands
+            .quick_variable_panel()
+            .unwrap()
+            .read(cx)
+            .field("quick-command.variable.0")
             .expect("first variable field")
     });
     assert_eq!(first.read_with(cx, |input, cx| input.value(cx)), "serverX");

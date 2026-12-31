@@ -14,12 +14,11 @@
 use std::collections::HashMap;
 
 use gpui::{
-    App, AppContext, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    prelude::FluentBuilder as _, px, rgb,
+    App, AppContext, Context, Entity, IntoElement, ParentElement as _, SharedString, Styled as _,
+    Subscription, Window, div, prelude::FluentBuilder as _, rgb,
 };
 use nyaterm_ui::{
-    NyaInput, NyaInputEvent, NyaInputKind, NyaInputShell, NyaInputState, NyaNumberInputEvent,
+    NyaInputEvent, NyaInputKind, NyaInputShell, NyaInputState, NyaNumberInputEvent,
     NyaNumberInputOptions, NyaNumberInputState, NyaSearchInput,
 };
 
@@ -562,11 +561,6 @@ impl NyaTermApp {
             self.apply_transfer_properties_input(field, text, cx);
         } else if id.starts_with("transfer.rename.") {
             self.apply_transfer_rename_input(text, cx);
-        } else if let Some(index) = id
-            .strip_prefix("quick-command.variable.")
-            .and_then(|index| index.parse::<usize>().ok())
-        {
-            self.apply_quick_command_variable(index, text, cx);
         } else if id.as_ref() == "quick-command.category-rename" {
             self.apply_quick_command_category_rename(text, cx);
         } else if id.as_ref() == "quick-command.category-create" {
@@ -805,50 +799,6 @@ impl NyaTermApp {
             .number_subscriptions
             .retain(|id, _| !id.starts_with(prefix));
     }
-}
-
-/// The bordered box used by ordinary single-line form fields.
-///
-/// Same shell as the connection editor: the box is the hit target, the inner
-/// input only paints the text line.
-pub(in crate::features) fn ordinary_input_box(
-    palette: crate::theme::ThemePalette,
-    metrics: nyaterm_ui::sizing::UiMetrics,
-    id: impl Into<SharedString>,
-    field: Entity<NyaInputState>,
-    cx: &Context<NyaTermApp>,
-) -> impl IntoElement {
-    let handle = field.read(cx).focus_handle();
-    let focused = field.read(cx).has_focus();
-    let id = id.into();
-    let debug_selector = id.to_string();
-    div()
-        .id(id)
-        .debug_selector(move || debug_selector)
-        .h(px(metrics.form_control_height()))
-        .min_w_0()
-        .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
-        .flex()
-        .items_center()
-        .rounded_sm()
-        .border_1()
-        .border_color(ordinary_input_shell_border_color(palette, focused))
-        .when(focused, |this| {
-            this.shadow(ordinary_input_focus_ring(palette))
-        })
-        .bg(rgb(palette.input_surface()))
-        .cursor_text()
-        .on_click(move |_, window, cx| {
-            window.focus(&handle, cx);
-        })
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .text_xs()
-                .text_color(rgb(palette.text))
-                .child(NyaInput::new(&field)),
-        )
 }
 
 fn parse_u16_input(text: &str) -> Option<u16> {

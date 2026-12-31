@@ -7,7 +7,6 @@ mod quick_command_category_overlays;
 mod quick_command_details_overlay;
 pub(in crate::features) mod quick_command_editor_overlay;
 mod quick_command_import_overlay;
-mod quick_command_variable_overlay;
 mod quick_commands_panel;
 mod quick_switch_overlay;
 mod recording_panel;

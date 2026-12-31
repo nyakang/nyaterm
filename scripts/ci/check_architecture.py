@@ -279,7 +279,7 @@ def sync_classification_errors() -> list[str]:
 # Match the dispatch operations themselves. Translation keys and local control
 # IDs can legitimately share these prefixes.
 LOCAL_CONTROL = (
-    r'(?:networktools\.|network\.(?:group|tunnel|proxy)-editor\.|network-(?:tunnel|proxy)-editor-|asset-batch\.|import-wizard\.|quick-command\.editor\.|'
+    r'(?:networktools\.|network\.(?:group|tunnel|proxy)-editor\.|network-(?:tunnel|proxy)-editor-|asset-batch\.|import-wizard\.|quick-command\.(?:editor|variable)\.|'
     r'quick-command-editor-|sync\.groups\.search|sync\.group-name\.)'
 )
 GLOBAL_ROUTE = re.compile(
@@ -296,7 +296,7 @@ PANEL_FILES = (
     "networktools/config.rs", "networktools/window.rs",
     "assets/batch_edit/", "panels/import_wizard/",
     "panels/quick_command_editor_overlay.rs", "panels/quick_command_editor_overlay/",
-    "commands/quick_command_runtime/window.rs",
+    "commands/quick_command_runtime/window.rs", "commands/variable_panel.rs",
     "sync_input/panel.rs", "sync_input/view.rs", "sync_input/window.rs",
 )
 GLOBAL_REGISTRIES = ("text_inputs.rs", "selects.rs")

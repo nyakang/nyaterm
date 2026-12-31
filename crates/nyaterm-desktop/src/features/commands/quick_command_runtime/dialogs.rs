@@ -187,7 +187,6 @@ impl NyaTermApp {
                     Ok(()) => {
                         this.commands.reset_cleared_quick_command_state();
                         this.reset_text_input("quick-command.search", "", cx);
-                        this.forget_text_inputs("quick-command.variable.");
                         this.replace_quick_command_catalog(Vec::new(), Vec::new(), cx);
                         (t!("quickCommands.clearAllSuccess").to_string(), true)
                     }

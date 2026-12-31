@@ -10,6 +10,7 @@ pub(in crate::features) mod state;
 pub(in crate::features) mod terminal_macros;
 pub(in crate::features) mod terminal_scripts;
 pub(in crate::features) mod terminal_triggers;
+mod variable_panel;
 
 pub(in crate::features) use quick_command_runtime::{
     QUICK_COMMAND_COLOR_OPTIONS, quick_command_sort_mode_from_setting,
@@ -17,7 +18,7 @@ pub(in crate::features) use quick_command_runtime::{
 };
 pub(in crate::features) use state::{
     CommandFeatureInit, CommandFeatureState, CompletionSessionTransfer, QuickCommandDropPosition,
-    QuickCommandDropTarget, QuickCommandFeatureFocus,
+    QuickCommandDropTarget,
 };
 
 use crate::features::NyaTermApp;
