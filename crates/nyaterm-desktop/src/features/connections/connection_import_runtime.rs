@@ -28,7 +28,8 @@ use nyaterm_store::{
     StoreBlockingClient, StoreDomain, prepare_backup_import_source,
 };
 
-use gpui::{Context, PathPromptOptions, SharedString, Window};
+use crate::features::panels::import_wizard::{ImportWizardEvent, ImportWizardPanel};
+use gpui::{Context, Entity, PathPromptOptions, SharedString};
 use zeroize::Zeroize as _;
 
 use crate::features::NyaTermApp;
@@ -36,14 +37,10 @@ use crate::features::connections::state::import::{
     ConnectionImportReportView, ConnectionImportSourceReport,
 };
 use crate::features::connections::state::import_wizard::{
-    ImportWizard, WizardOutcomeKind, WizardSlot,
+    ImportWizard, WizardOutcomeKind, WizardPhase, WizardSlot, WizardStep,
 };
 use crate::features::runtime_jobs::await_blocking_job;
 use crate::models::ConnectionImportSource;
-
-/// Masked fields of step 1, read only when parsing starts.
-const MASTER_PASSWORD_ID: &str = "import-wizard.master-password";
-const ONEKEY_PASSWORD_ID: &str = "import-wizard.onekey-password";
 
 /// A parsed import with both duplicate plans ready for the wizard.
 struct WizardSeed {
@@ -140,68 +137,104 @@ impl ConnectionImportSource {
     }
 }
 
+// Async replies belong to one panel and one operation within that panel.
+// Do not keep discarded credentials alive through an outstanding file picker.
+#[derive(Clone, Copy)]
+struct ImportRequest {
+    panel: gpui::EntityId,
+    generation: u64,
+}
+
+impl ImportRequest {
+    fn start(panel: &Entity<ImportWizardPanel>, cx: &mut gpui::App) -> Self {
+        Self {
+            panel: panel.entity_id(),
+            generation: panel.update(cx, |panel, _| panel.next_generation()),
+        }
+    }
+
+    fn current(self, app: &NyaTermApp, cx: &gpui::App) -> Option<Entity<ImportWizardPanel>> {
+        let panel = app.connection_state.import_wizard()?;
+        (panel.entity_id() == self.panel && panel.read(cx).accepts(self.generation))
+            .then(|| panel.clone())
+    }
+}
+
 impl NyaTermApp {
-    // ---- step 1 --------------------------------------------------------
-
-    /// Whether step 1 holds everything parsing needs.
-    pub(in crate::features) fn import_wizard_can_parse(&mut self, cx: &mut Context<Self>) -> bool {
-        let has_password = self.import_wizard_has_master_password(cx);
-        self.connection_state
-            .import_wizard()
-            .is_some_and(|wizard| wizard.can_parse(has_password))
-    }
-
-    /// Whether the master password field of step 1 carries text. A backup is
-    /// encrypted as a whole, so the footer waits for the password exactly like
-    /// it waits for the file.
-    pub(in crate::features) fn import_wizard_has_master_password(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        self.existing_text_input(MASTER_PASSWORD_ID)
-            .is_some_and(|field| !field.read(cx).value(cx).is_empty())
-    }
-
-    /// Short reason why parsing cannot start yet.
-    pub(in crate::features) fn import_wizard_missing_hint(
+    pub(in crate::features) fn handle_import_wizard_event(
         &mut self,
-        cx: &mut Context<Self>,
-    ) -> Option<String> {
-        use crate::features::connections::state::import_wizard::MissingRequirement;
-        let has_password = self.import_wizard_has_master_password(cx);
-        let missing = self
-            .connection_state
-            .import_wizard()?
-            .missing_requirement(has_password)?;
-        Some(match missing {
-            MissingRequirement::Source => t!("savedConnections.importWizardNeedSource").to_string(),
-            MissingRequirement::SessionPath => {
-                t!("savedConnections.importWizardNeedFile").to_string()
-            }
-            MissingRequirement::MasterPassword => {
-                t!("savedConnections.importWizardNeedPassword").to_string()
-            }
-        })
-    }
-
-    /// Pick the file or folder for one slot of step 1.
-    pub(in crate::features) fn import_wizard_browse(
-        &mut self,
-        slot: WizardSlot,
-        _window: &mut Window,
+        panel: Entity<ImportWizardPanel>,
+        event: &ImportWizardEvent,
         cx: &mut Context<Self>,
     ) {
-        let Some(wizard) = self.connection_state.import_wizard() else {
+        use ImportWizardEvent as Event;
+        if self.connection_state.import_wizard() != Some(&panel) {
+            return;
+        }
+        let view = panel.read(cx);
+        let wizard = &view.wizard;
+        match *event {
+            Event::Close => {
+                self.connection_state.clear_import_wizard_window();
+                if !wizard.is_committing() {
+                    if !matches!(wizard.phase, WizardPhase::Done | WizardPhase::Failed(_)) {
+                        self.shell
+                            .set_status(t!("savedConnections.importCancelled").to_string());
+                    }
+                    self.connection_state.release_import_wizard();
+                }
+                cx.notify();
+            }
+            _ if view.closed() || wizard.is_committing() => {}
+            Event::Browse(slot) if wizard.step == WizardStep::Source && !wizard.is_parsing() => {
+                self.import_wizard_browse(&panel, slot, cx);
+            }
+            Event::Parse if view.can_parse(cx) => self.begin_import_wizard_parse(&panel, cx),
+            Event::CancelParse if wizard.is_parsing() => {
+                panel.update(cx, |panel, cx| {
+                    panel.next_generation();
+                    panel.wizard.cancel_parse();
+                    cx.notify();
+                });
+                self.shell
+                    .set_status(t!("savedConnections.importCancelled").to_string());
+                cx.notify();
+            }
+            Event::Retry if matches!(wizard.phase, WizardPhase::Failed(_)) => {
+                self.import_wizard_retry(&panel, cx);
+            }
+            Event::Submit => self.submit_import_wizard(&panel, cx),
+            Event::CopyReport | Event::ExportReport if wizard.phase == WizardPhase::Done => {
+                let text = import_report_tsv(wizard);
+                if matches!(event, Event::CopyReport) {
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        gpui::ClipboardItem::new_string(text),
+                    );
+                    self.import_report_feedback(
+                        &panel,
+                        t!("savedConnections.importWizardCopied").to_string(),
+                        cx,
+                    );
+                } else {
+                    self.export_import_report(&panel, text, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn import_wizard_browse(
+        &mut self,
+        panel: &Entity<ImportWizardPanel>,
+        slot: WizardSlot,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(source) = panel.read(cx).wizard.draft.source else {
             return;
         };
-        let Some(source) = wizard.draft.source else {
-            return;
-        };
-        let directory = if slot == WizardSlot::Session {
-            switch_picks_directory(source)
-        } else {
-            false
-        };
+        let ticket = ImportRequest::start(panel, cx);
+        let directory = slot == WizardSlot::Session && switch_picks_directory(source);
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: !directory,
             directories: directory,
@@ -210,109 +243,95 @@ impl NyaTermApp {
         });
         self.shell.set_status(source.selecting_status().to_string());
         cx.spawn(async move |this, cx| {
-            let picked = receiver.await;
-            let Ok(Ok(Some(paths))) = picked else {
+            let Ok(Ok(Some(paths))) = receiver.await else {
                 return;
             };
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
             let _ = this.update(cx, |app, cx| {
-                if let Some(wizard) = app.connection_state.import_wizard_mut() {
-                    wizard.set_slot(slot, path);
+                if let Some(panel) = ticket.current(app, cx) {
+                    panel.update(cx, |panel, cx| {
+                        panel.wizard.set_slot(slot, path);
+                        cx.notify();
+                    });
                 }
-                cx.notify();
             });
         })
         .detach();
         cx.notify();
     }
 
-    /// Read the draft, hand it to the blocking parser, and put the parsed plans
-    /// straight back into the same wizard.
-    pub(in crate::features) fn begin_import_wizard_parse(
+    fn begin_import_wizard_parse(
         &mut self,
-        _window: &mut Window,
+        panel: &Entity<ImportWizardPanel>,
         cx: &mut Context<Self>,
     ) {
-        let Some(draft) = self
-            .connection_state
-            .import_wizard()
-            .map(|wizard| wizard.draft.clone())
-        else {
+        let Some(request) = panel.update(cx, |panel, cx| {
+            let source = panel.wizard.draft.source?;
+            if !panel.wizard.begin_parse() {
+                return None;
+            }
+            let draft = &panel.wizard.draft;
+            cx.notify();
+            Some(WizardParseRequest {
+                source,
+                path: draft.session_path.clone(),
+                passwords_path: draft.passwords_path.clone(),
+                master_password: panel.parse_password(cx),
+                skip_encrypted_credentials: draft.skip_encrypted_credentials,
+            })
+        }) else {
             return;
         };
-        let Some(source) = draft.source else {
-            return;
-        };
-        let started = self
-            .connection_state
-            .import_wizard_mut()
-            .is_some_and(ImportWizard::begin_parse);
-        if !started {
-            return;
-        }
-
-        let master = self
-            .import_secret(MASTER_PASSWORD_ID, cx)
-            .or_else(|| self.import_secret(ONEKEY_PASSWORD_ID, cx));
-        let request = WizardParseRequest {
-            source,
-            path: draft.session_path.clone(),
-            passwords_path: draft.passwords_path.clone(),
-            master_password: master,
-            skip_encrypted_credentials: draft.skip_encrypted_credentials,
-        };
-
+        let ticket = ImportRequest::start(panel, cx);
         self.shell
             .set_status(t!("savedConnections.importWizardParsing").to_string());
         let store = self.store_blocking_client();
         let scheduler = self.blocking_jobs.clone();
-
         cx.spawn(async move |this, cx| {
             let task = scheduler.submit_task("connection-import", move |_| {
                 parse_wizard_draft(&store, request)
             });
-            let outcome = match await_blocking_job(task).await {
-                Ok(outcome) => outcome,
-                Err(error) => WizardParseOutcome::Failed {
-                    password_rejected: false,
-                    error,
-                },
-            };
-            let _ = this.update(cx, |app, cx| app.apply_wizard_parse(outcome, cx));
+            let outcome =
+                await_blocking_job(task)
+                    .await
+                    .unwrap_or_else(|error| WizardParseOutcome::Failed {
+                        password_rejected: false,
+                        error,
+                    });
+            let _ = this.update(cx, |app, cx| app.apply_wizard_parse(ticket, outcome, cx));
         })
         .detach();
         cx.notify();
     }
 
-    pub(in crate::features) fn cancel_import_wizard_parse(&mut self, cx: &mut Context<Self>) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.cancel_parse();
+    fn apply_wizard_parse(
+        &mut self,
+        ticket: ImportRequest,
+        outcome: WizardParseOutcome,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(panel) = ticket.current(self, cx) else {
+            return;
+        };
+        if !panel.read(cx).wizard.is_parsing() {
+            return;
         }
-        self.shell
-            .set_status(t!("savedConnections.importCancelled").to_string());
-        cx.notify();
-    }
-
-    fn apply_wizard_parse(&mut self, outcome: WizardParseOutcome, cx: &mut Context<Self>) {
-        match outcome {
-            WizardParseOutcome::Ready(seed) => {
-                let WizardSeed {
-                    incomplete,
-                    report,
-                    prepared,
-                    plan,
-                    credentials,
-                    expected,
-                    existing_credentials,
-                } = *seed;
-                let source = self
-                    .connection_state
-                    .import_wizard()
-                    .and_then(|wizard| wizard.draft.source);
-                if let Some(wizard) = self.connection_state.import_wizard_mut() {
-                    wizard.attach_parsed(
+        let status = panel.update(cx, |panel, cx| {
+            cx.notify();
+            match outcome {
+                WizardParseOutcome::Ready(seed) => {
+                    let WizardSeed {
+                        incomplete,
+                        report,
+                        prepared,
+                        plan,
+                        credentials,
+                        expected,
+                        existing_credentials,
+                    } = *seed;
+                    panel.wizard.attach_parsed(
                         prepared,
                         plan,
                         credentials,
@@ -321,54 +340,33 @@ impl NyaTermApp {
                         report,
                         incomplete,
                     );
+                    panel.sync_query(cx);
+                    t!("savedConnections.importWizardStepSessions").to_string()
                 }
-                if source.is_some() {
-                    self.shell
-                        .set_status(t!("savedConnections.importWizardStepSessions").to_string());
+                WizardParseOutcome::Failed {
+                    password_rejected,
+                    error,
+                } => {
+                    panel.wizard.fail_parse(error.clone(), password_rejected);
+                    error
                 }
             }
-            WizardParseOutcome::Failed {
-                password_rejected,
-                error,
-            } => {
-                if let Some(wizard) = self.connection_state.import_wizard_mut() {
-                    wizard.fail_parse(error.clone(), password_rejected);
-                }
-                self.shell.set_status(error);
-            }
-        }
+        });
+        self.shell.set_status(status);
         cx.notify();
     }
 
-    fn import_secret(&self, id: &str, cx: &mut Context<Self>) -> Option<SecretString> {
-        let field = self.existing_text_input(id)?;
-        let value = field.read(cx).value(cx).to_string();
-        if value.is_empty() {
-            return None;
-        }
-        Some(SecretString::from(value))
-    }
-
-    // ---- step 4 --------------------------------------------------------
-
-    /// Recompute the plans against the current catalog, keep every decision the
-    /// user already made, then retry the single transaction.
-    pub(in crate::features) fn import_wizard_retry(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(prepared) = self
-            .connection_state
-            .import_wizard()
-            .and_then(|wizard| wizard.commit_input())
-            .map(|(prepared, ..)| prepared)
-        else {
+    fn import_wizard_retry(&mut self, panel: &Entity<ImportWizardPanel>, cx: &mut Context<Self>) {
+        let Some((prepared, ..)) = panel.read(cx).wizard.commit_input() else {
             return;
         };
+        let ticket = ImportRequest::start(panel, cx);
+        panel.update(cx, |panel, cx| {
+            panel.wizard.phase = WizardPhase::Replanning;
+            cx.notify();
+        });
         let store = self.store_blocking_client();
         let scheduler = self.blocking_jobs.clone();
-        let window_handle = window.window_handle();
         self.shell
             .set_status(t!("savedConnections.importWizardRetrying").to_string());
         cx.spawn(async move |this, cx| {
@@ -376,93 +374,94 @@ impl NyaTermApp {
                 plan_against_catalog(&store, prepared)
             });
             let replanned = await_blocking_job(task).await;
-            let _ = window_handle.update(cx, |_, window, cx| {
-                let _ = this.update(cx, |app, cx| match replanned {
+            let _ = this.update(cx, |app, cx| {
+                let Some(panel) = ticket.current(app, cx) else {
+                    return;
+                };
+                match replanned {
                     Ok(Ok((plan, credentials, expected))) => {
-                        if let Some(wizard) = app.connection_state.import_wizard_mut() {
-                            wizard.revalidate(plan, credentials, expected);
-                        }
-                        app.submit_import_wizard(window, cx);
+                        panel.update(cx, |panel, _| {
+                            panel.wizard.revalidate(plan, credentials, expected)
+                        });
+                        app.submit_import_wizard(&panel, cx);
                     }
                     Ok(Err(error)) | Err(error) => {
-                        if let Some(wizard) = app.connection_state.import_wizard_mut() {
-                            wizard.fail(error.clone());
-                        }
+                        panel.update(cx, |panel, cx| {
+                            panel.wizard.fail(error.clone());
+                            cx.notify();
+                        });
                         app.shell.set_status(error);
                         cx.notify();
                     }
-                });
+                }
             });
         })
         .detach();
         cx.notify();
     }
 
-    /// Copy the visible result table as TSV.
-    pub(in crate::features) fn import_wizard_copy_report(&mut self, cx: &mut Context<Self>) {
-        let Some(wizard) = self.connection_state.import_wizard() else {
-            return;
-        };
-        let text = import_report_tsv(wizard);
-        cx.write_clipboard(
-            gpui::ClipboardKind::Standard,
-            gpui::ClipboardItem::new_string(text),
-        );
-        let message = t!("savedConnections.importWizardCopied").to_string();
-        self.shell.set_status(message.clone());
-        // The wizard owns its own feedback: the status bar lives in the main
-        // window, which is behind this one while the import is being reviewed.
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.set_report_feedback(Some(message));
-        }
-        cx.notify();
-    }
-
-    /// Write the visible result table next to the user's temporary directory and
-    /// report the path both in the status bar and inside the wizard.
-    pub(in crate::features) fn import_wizard_export_report(&mut self, cx: &mut Context<Self>) {
-        let Some(wizard) = self.connection_state.import_wizard() else {
-            return;
-        };
-        let text = import_report_tsv(wizard);
-        let path = std::env::temp_dir().join("nyaterm-import-report.tsv");
-        let message = match std::fs::write(&path, text) {
-            Ok(()) => t!(
-                "savedConnections.importWizardExported",
-                path = path.display().to_string()
-            )
-            .to_string(),
-            Err(error) => t!(
-                "savedConnections.importWizardExportFailed",
-                error = error.to_string()
-            )
-            .to_string(),
-        };
-        self.shell.set_status(message.clone());
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.set_report_feedback(Some(message));
-        }
-        cx.notify();
-    }
-
-    /// Write everything the wizard collected. One transaction covers sessions,
-    /// accounts and keys; progress is polled from the UI while it runs.
-    pub(in crate::features) fn submit_import_wizard(
+    fn import_report_feedback(
         &mut self,
-        window: &mut Window,
+        panel: &Entity<ImportWizardPanel>,
+        message: String,
         cx: &mut Context<Self>,
     ) {
-        let Some((prepared, plan, credentials, expected)) = self
-            .connection_state
-            .import_wizard_mut()
-            .and_then(|wizard| {
-                let input = wizard.commit_input();
-                wizard.begin_commit();
-                input
-            })
-        else {
+        self.shell.set_status(message.clone());
+        panel.update(cx, |panel, cx| {
+            panel.wizard.set_report_feedback(Some(message));
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    fn export_import_report(
+        &mut self,
+        panel: &Entity<ImportWizardPanel>,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        let ticket = ImportRequest::start(panel, cx);
+        let scheduler = self.blocking_jobs.clone();
+        cx.spawn(async move |this, cx| {
+            let task = scheduler.submit_task("connection-import", move |_| {
+                let path = std::env::temp_dir().join("nyaterm-import-report.tsv");
+                std::fs::write(&path, text)
+                    .map(|_| path)
+                    .map_err(|error| error.to_string())
+            });
+            let message = match await_blocking_job(task).await {
+                Ok(Ok(path)) => t!(
+                    "savedConnections.importWizardExported",
+                    path = path.display().to_string()
+                )
+                .to_string(),
+                Ok(Err(error)) | Err(error) => {
+                    t!("savedConnections.importWizardExportFailed", error = error).to_string()
+                }
+            };
+            let _ = this.update(cx, |app, cx| {
+                if let Some(panel) = ticket.current(app, cx) {
+                    app.import_report_feedback(&panel, message, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn submit_import_wizard(&mut self, panel: &Entity<ImportWizardPanel>, cx: &mut Context<Self>) {
+        let Some((prepared, plan, credentials, expected)) = panel.update(cx, |panel, cx| {
+            let wizard = &mut panel.wizard;
+            if wizard.step != WizardStep::Result || !wizard.is_editable() {
+                return None;
+            }
+            let input = wizard.commit_input()?;
+            wizard.begin_commit();
+            cx.notify();
+            Some(input)
+        }) else {
             return;
         };
+        let ticket = ImportRequest::start(panel, cx);
         self.shell
             .set_status(t!("savedConnections.importInProgress"));
         let progress = Arc::new(Mutex::new(ImportProgress {
@@ -472,7 +471,6 @@ impl NyaTermApp {
         }));
         let store = self.store_blocking_client();
         let scheduler = self.blocking_jobs.clone();
-        let window_handle = window.window_handle();
 
         {
             let progress = progress.clone();
@@ -484,16 +482,21 @@ impl NyaTermApp {
                     let snapshot = progress.lock().map(|slot| *slot).ok();
                     let still_committing = this
                         .update(cx, |app, cx| {
-                            let Some(wizard) = app.connection_state.import_wizard_mut() else {
+                            let Some(panel) = ticket.current(app, cx) else {
                                 return false;
                             };
-                            if !wizard.is_committing() {
+                            if panel.read(cx).closed() || !panel.read(cx).wizard.is_committing() {
                                 return false;
                             }
                             if let Some(snapshot) = snapshot {
-                                wizard.apply_progress(snapshot);
+                                panel.update(cx, |panel, cx| {
+                                    let previous = panel.wizard.progress;
+                                    panel.wizard.apply_progress(snapshot);
+                                    if panel.wizard.progress != previous {
+                                        cx.notify();
+                                    }
+                                });
                             }
-                            cx.notify();
                             true
                         })
                         .unwrap_or(false);
@@ -525,9 +528,8 @@ impl NyaTermApp {
                 })
             });
             let outcome = await_blocking_job(task).await;
-            let _ = window_handle.update(cx, |_, _, cx| {
-                let _ = this.update(cx, |app, cx| app.finish_import_wizard(outcome, cx));
-            });
+            // Store completion must run even if the child window was dismissed.
+            let _ = this.update(cx, |app, cx| app.finish_import_wizard(ticket, outcome, cx));
         })
         .detach();
         cx.notify();
@@ -535,50 +537,53 @@ impl NyaTermApp {
 
     fn finish_import_wizard(
         &mut self,
+        ticket: ImportRequest,
         outcome: Result<Result<ImportCommitReport, nyaterm_store::StoreClientError>, String>,
         cx: &mut Context<Self>,
     ) {
-        match outcome {
-            Ok(Ok(report)) => {
-                let summary = report.summary;
-                // Finish first: the banner must read the same rows the wizard's
-                // result page shows, so both counts come from one source.
-                if let Some(wizard) = self.connection_state.import_wizard_mut() {
-                    wizard.finish(report);
-                }
-                let view = self
-                    .connection_state
-                    .import_wizard()
-                    .map(|wizard| import_report_view(wizard, summary));
+        let Some(panel) = ticket.current(self, cx) else {
+            return;
+        };
+        if !panel.read(cx).wizard.is_committing() {
+            return;
+        }
+        let closed = panel.read(cx).closed();
+        let outcome = match outcome {
+            Ok(Ok(report)) => Ok(report),
+            Ok(Err(error)) if error.category() == "stale_import_plan" => {
+                Err(t!("savedConnections.importStalePlan").to_string())
+            }
+            Ok(Err(error)) => Err(error.to_string()),
+            Err(error) => Err(t!("savedConnections.importFailed", error = error).to_string()),
+        };
+        let (message, success) = match outcome {
+            Ok(report) => {
+                // The banner and result page must count the same rows, even
+                // when only the main window remains to present the report.
+                let (view, message) = panel.update(cx, |panel, cx| {
+                    let summary = report.summary;
+                    panel.wizard.finish(report);
+                    cx.notify();
+                    import_report_view(&panel.wizard, summary)
+                });
                 self.refresh_store_from_runtime_and_sync_theme(cx);
                 self.connection_state.expand_all_catalog_groups();
-                if let Some((view, message)) = view {
-                    self.connection_state.set_import_report(view);
-                    self.shell.set_status(message.clone());
-                    self.settings.update_store_status(message, true);
-                }
-            }
-            Ok(Err(error)) => {
-                let message = if error.category() == "stale_import_plan" {
-                    t!("savedConnections.importStalePlan").to_string()
-                } else {
-                    error.to_string()
-                };
-                if let Some(wizard) = self.connection_state.import_wizard_mut() {
-                    wizard.fail(message.clone());
-                }
-                self.shell.set_status(message.clone());
-                self.settings.update_store_status(message, false);
+                self.connection_state.set_import_report(view);
+                (message, true)
             }
             Err(error) => {
-                if let Some(wizard) = self.connection_state.import_wizard_mut() {
-                    wizard.fail(error.clone());
-                }
-                let message = t!("savedConnections.importFailed", error = error).to_string();
-                self.shell.set_status(message.clone());
-                self.settings.update_store_status(message, false);
+                panel.update(cx, |panel, cx| {
+                    panel.wizard.fail(error.clone());
+                    cx.notify();
+                });
+                (error, false)
             }
+        };
+        if closed {
+            self.connection_state.release_import_wizard();
         }
+        self.shell.set_status(message.clone());
+        self.settings.update_store_status(message, success);
         cx.notify();
     }
 }

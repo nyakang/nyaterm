@@ -6,28 +6,33 @@
 mod form;
 mod validation;
 
-use gpui::{App, Context};
+use gpui::Context;
 use nyaterm_core::models::networktools::{
     DEFAULT_NTP_BIND_ADDRESS, NtpSettings, NtpSyncMode, NtpUnsynchronized,
 };
 use nyaterm_transport::networktools::NetworkToolKind;
 
-use crate::features::NyaTermApp;
 use crate::features::networktools::common::ids;
+use crate::features::networktools::config::NetworkToolConfigPanel;
 use crate::features::networktools::state::NetworkToolDraft;
 
 const KIND: NetworkToolKind = NetworkToolKind::Ntp;
 
-/// Input ids are namespaced by service so two configuration windows can use the
-/// shared text input registry without sharing field state.
 pub(super) fn config_input_id(field: &str) -> String {
     ids::config_input(KIND, field)
 }
 
-impl NyaTermApp {
+impl NetworkToolConfigPanel {
+    fn ntp_draft_mut(&mut self) -> &mut NtpSettings {
+        let NetworkToolDraft::Ntp(draft) = &mut self.draft else {
+            unreachable!("service-specific form")
+        };
+        draft
+    }
+
     fn reset_ntp_config_draft(&mut self, cx: &mut Context<Self>) {
         let defaults = NtpSettings::default();
-        self.networktools.set_ntp_draft(defaults.clone());
+        self.reset_draft(NetworkToolDraft::Ntp(defaults.clone()));
         for (field, value) in [
             ("port", defaults.port.to_string()),
             ("upstreams", defaults.upstreams.join(" ")),
@@ -45,48 +50,37 @@ impl NyaTermApp {
         ] {
             self.reset_text_input(&config_input_id(field), &value, cx);
         }
-        self.networktools.set_status_message(KIND, None);
+        self.status.message = None;
         cx.notify();
     }
 
-    pub(in crate::features) fn save_ntp_config(&mut self, cx: &mut Context<Self>) {
-        self.ensure_networktools_pump(cx);
-        if self.networktools.is_busy(KIND) || !self.networktools.is_config_open(KIND) {
+    fn save_ntp_config(&mut self, cx: &mut Context<Self>) {
+        if self.status.busy || self.closed {
             return;
         }
-        let mut draft = self.networktools.ntp_draft();
-        let port_value = self.ntp_config_input_value("port", cx).unwrap_or_default();
+        let mut draft = self.ntp_draft_mut().clone();
+        let port_value = self.config_input_value("port", cx).unwrap_or_default();
         let upstreams_value = self
-            .ntp_config_input_value("upstreams", cx)
+            .config_input_value("upstreams", cx)
             .unwrap_or_else(|| draft.upstreams.join(" "));
-        let min_poll_value = self
-            .ntp_config_input_value("min-poll", cx)
-            .unwrap_or_default();
-        let max_poll_value = self
-            .ntp_config_input_value("max-poll", cx)
-            .unwrap_or_default();
-        let timeout_value = self
-            .ntp_config_input_value("timeout", cx)
-            .unwrap_or_default();
-        let stratum_value = self
-            .ntp_config_input_value("stratum", cx)
-            .unwrap_or_default();
+        let min_poll_value = self.config_input_value("min-poll", cx).unwrap_or_default();
+        let max_poll_value = self.config_input_value("max-poll", cx).unwrap_or_default();
+        let timeout_value = self.config_input_value("timeout", cx).unwrap_or_default();
+        let stratum_value = self.config_input_value("stratum", cx).unwrap_or_default();
         let reference_value = self
-            .ntp_config_input_value("reference-id", cx)
+            .config_input_value("reference-id", cx)
             .unwrap_or_default();
-        let precision_value = self
-            .ntp_config_input_value("precision", cx)
-            .unwrap_or_default();
-        let rate_value = self.ntp_config_input_value("rate", cx).unwrap_or_default();
-        let burst_value = self.ntp_config_input_value("burst", cx).unwrap_or_default();
+        let precision_value = self.config_input_value("precision", cx).unwrap_or_default();
+        let rate_value = self.config_input_value("rate", cx).unwrap_or_default();
+        let burst_value = self.config_input_value("burst", cx).unwrap_or_default();
         let distance_value = self
-            .ntp_config_input_value("root-distance", cx)
+            .config_input_value("root-distance", cx)
             .unwrap_or_default();
         let offset_value = self
-            .ntp_config_input_value("max-offset", cx)
+            .config_input_value("max-offset", cx)
             .unwrap_or_default();
         let dispersion_value = self
-            .ntp_config_input_value("dispersion", cx)
+            .config_input_value("dispersion", cx)
             .unwrap_or_default();
         // Render-time validation has already disabled Save for pure parse
         // errors; repeat it here because the button state can lag behind the
@@ -160,52 +154,22 @@ impl NyaTermApp {
         draft.max_root_distance_ms = distance;
         draft.max_offset_ms = offset;
         draft.max_dispersion_ms = dispersion;
-        if !self.networktools.begin_operation(KIND) {
-            return;
-        }
-        let revision = self.networktools.config_revision(KIND);
-        let was_running = self.networktools.is_running(KIND);
-        self.persist_networktools_config(NetworkToolDraft::Ntp(draft), revision, was_running, cx);
-        cx.notify();
+        self.submit(NetworkToolDraft::Ntp(draft), None, cx);
     }
-
-    fn ntp_config_input_value(&self, field: &str, cx: &App) -> Option<String> {
-        self.existing_text_input(config_input_id(field))
-            .map(|input| input.read(cx).value(cx))
-    }
-
-    /// Called by the shared selector router when the sync-mode dropdown changes.
-    pub(in crate::features) fn set_ntp_sync_mode(
-        &mut self,
-        value: Option<&str>,
-        cx: &mut Context<Self>,
-    ) {
-        let mode = match value {
-            Some("upstream") => NtpSyncMode::Upstream,
-            Some(_) => NtpSyncMode::Local,
-            None => return,
+}
+impl NetworkToolConfigPanel {
+    fn set_ntp_sync_mode(&mut self, value: &str) {
+        self.ntp_draft_mut().sync_mode = match value {
+            "upstream" => NtpSyncMode::Upstream,
+            _ => NtpSyncMode::Local,
         };
-        if self.networktools.ntp_draft().sync_mode != mode {
-            self.networktools.ntp_draft_mut().sync_mode = mode;
-        }
-        cx.notify();
     }
 
-    /// Called by the shared selector router when the unsynchronized policy changes.
-    pub(in crate::features) fn set_ntp_unsynchronized(
-        &mut self,
-        value: Option<&str>,
-        cx: &mut Context<Self>,
-    ) {
-        let policy = match value {
-            Some("drop") => NtpUnsynchronized::Drop,
-            Some(_) => NtpUnsynchronized::Answer,
-            None => return,
+    fn set_ntp_unsynchronized(&mut self, value: &str) {
+        self.ntp_draft_mut().unsynchronized = match value {
+            "drop" => NtpUnsynchronized::Drop,
+            _ => NtpUnsynchronized::Answer,
         };
-        if self.networktools.ntp_draft().unsynchronized != policy {
-            self.networktools.ntp_draft_mut().unsynchronized = policy;
-        }
-        cx.notify();
     }
 }
 
@@ -245,13 +209,12 @@ mod tests {
 
     fn start(cx: &mut TestAppContext, dir: &TestTempDir) -> Entity<NyaTermApp> {
         let app = app_with_visible_local_session(cx, dir.path(), "networktools-ntp-save");
-        cx.update_entity(&app, |app, _| {
+        cx.update_entity(&app, |app, cx| {
             app.networktools.apply_saved_settings(NetworkToolsSettings {
                 ntp: NtpSettings::default(),
                 ..NetworkToolsSettings::default()
             });
-            app.networktools.begin_window_open(KIND);
-            app.networktools.begin_config_edit(KIND);
+            app.start_networktool_editor(KIND, cx).unwrap();
         });
         app
     }
@@ -284,6 +247,69 @@ mod tests {
         let cleanup = cx.update_entity(app, |app, cx| app.shutdown_blocking_jobs(cx));
         cleanup.detach();
         cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn form_selects_update_only_the_active_draft_and_expire_on_close(cx: &mut TestAppContext) {
+        use super::config_input_id;
+        use nyaterm_core::models::networktools::{NtpSyncMode, NtpUnsynchronized};
+        use nyaterm_ui::NyaSelectEvent;
+
+        let dir = TestTempDir::new("nyaterm-networktools-ntp-select");
+        let app = start(cx, &dir);
+        cx.update_entity(&app, |app, cx| app.sync_component_theme(cx));
+        let render = |app: &mut NyaTermApp, cx: &mut gpui::Context<NyaTermApp>| {
+            app.networktools
+                .editor(KIND)
+                .unwrap()
+                .clone()
+                .update(cx, |panel, cx| {
+                    let _ = panel.ntp_config_window_view(cx);
+                    ["bind", "sync-mode", "unsynchronized"].map(|name| {
+                        panel
+                            .controls
+                            .selects
+                            .field(&config_input_id(name).into())
+                            .unwrap()
+                    })
+                })
+        };
+        let fields = cx.update_entity(&app, render);
+        assert_eq!(fields, cx.update_entity(&app, render));
+        for (field, value) in fields.iter().zip(["127.0.0.1", "upstream", "drop"]) {
+            cx.update_entity(field, |_, cx| {
+                cx.emit(NyaSelectEvent::Changed(Some(value.into())))
+            });
+        }
+        cx.update_entity(&app, |app, cx| {
+            app.networktools
+                .editor(KIND)
+                .unwrap()
+                .clone()
+                .update(cx, |panel, cx| {
+                    let draft = panel.ntp_draft_mut();
+                    assert_eq!(draft.bind_address, "127.0.0.1");
+                    assert_eq!(draft.sync_mode, NtpSyncMode::Upstream);
+                    assert_eq!(draft.unsynchronized, NtpUnsynchronized::Drop);
+                    panel.reset_ntp_config_draft(cx);
+                    assert_eq!(*panel.ntp_draft_mut(), NtpSettings::default());
+                });
+            app.end_networktools_config_session(KIND, cx);
+            app.start_networktool_editor(KIND, cx).unwrap();
+        });
+        assert_ne!(fields, cx.update_entity(&app, render));
+        cx.update_entity(&fields[0], |_, cx| {
+            cx.emit(NyaSelectEvent::Changed(Some("old".into())))
+        });
+        cx.update_entity(&app, |app, cx| {
+            let expected = &app.networktools.settings().ntp;
+            app.networktools
+                .editor(KIND)
+                .unwrap()
+                .clone()
+                .update(cx, |panel, _| assert_eq!(panel.ntp_draft_mut(), expected));
+        });
+        shutdown(cx, &app);
     }
 
     #[gpui::test]
@@ -328,12 +354,18 @@ mod tests {
         let dir = TestTempDir::new("nyaterm-networktools-ntp-cancel");
         let app = start(cx, &dir);
         let saved = cx.update_entity(&app, |app, _| app.networktools.settings().ntp.clone());
-        cx.update_entity(&app, |app, _| {
-            app.networktools.ntp_draft_mut().port = 1123;
-            app.networktools.ntp_draft_mut().reference_id = "TEST".into();
-            assert_eq!(app.networktools.ntp_draft().port, 1123);
-            app.networktools.discard_config_edits(KIND);
-            assert_eq!(app.networktools.ntp_draft(), saved);
+        cx.update_entity(&app, |app, cx| {
+            app.networktools
+                .editor(KIND)
+                .unwrap()
+                .clone()
+                .update(cx, |panel, _| {
+                    panel.ntp_draft_mut().port = 1123;
+                    panel.ntp_draft_mut().reference_id = "TEST".into();
+                    assert_eq!(panel.ntp_draft_mut().port, 1123);
+                });
+            app.end_networktools_config_session(KIND, cx);
+            assert_eq!(app.networktools.settings().ntp, saved);
         });
         shutdown(cx, &app);
     }

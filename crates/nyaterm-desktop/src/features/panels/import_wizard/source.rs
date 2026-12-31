@@ -12,9 +12,8 @@ use gpui::{
 };
 use nyaterm_ui::NyaInputShell;
 
-use crate::features::NyaTermApp;
+use super::ImportWizardPanel;
 use crate::features::connections::state::import_wizard::{MissingRequirement, WizardSlot};
-use crate::features::text_inputs::TextInputSetup;
 use crate::models::ConnectionImportSource;
 use crate::theme::ThemePalette;
 
@@ -87,16 +86,14 @@ pub(super) const SOURCES: [(ConnectionImportSource, &str, &str, &str); 10] = [
     ),
 ];
 
-impl NyaTermApp {
+impl ImportWizardPanel {
     pub(super) fn import_wizard_source_step(
         &mut self,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let Some(wizard) = self.connection_state.import_wizard() else {
-            return div().into_any_element();
-        };
+        let palette = self.appearance.palette;
+        let wizard = &self.wizard;
         let selected = wizard.draft.source;
         let parsing = wizard.is_parsing();
         let error = wizard.parse_error.clone();
@@ -112,7 +109,7 @@ impl NyaTermApp {
         let picks_directory = wizard.draft.picks_directory();
         let session_path = wizard.draft.session_path.clone();
         let passwords_path = wizard.draft.passwords_path.clone();
-        let has_password = self.import_wizard_has_master_password(cx);
+        let has_password = self.has_master_password(cx);
         let missing = wizard.missing_requirement(has_password);
 
         // Tiles reflow with the window instead of sitting in a fixed five-column
@@ -127,8 +124,13 @@ impl NyaTermApp {
                 SharedString::from(source.display_name()),
                 SharedString::from(hint),
                 is_selected,
-                cx.listener(move |app, _, window, cx| {
-                    app.import_wizard_select_source(source, window, cx);
+                cx.listener(move |panel, _, _, cx| {
+                    if panel.wizard.draft.source != Some(source) {
+                        panel.invalidate_source_request();
+                        panel.discard_passwords(cx);
+                        panel.wizard.select_source(source);
+                        cx.notify();
+                    }
                 }),
             ));
         }
@@ -204,8 +206,12 @@ impl NyaTermApp {
                     palette,
                     t!("savedConnections.importWizardTermiusAutomatic").to_string(),
                     termius_auto,
-                    cx.listener(|app, _, window, cx| {
-                        app.toggle_import_wizard_termius(window, cx);
+                    cx.listener(|panel, _, _, cx| {
+                        panel.invalidate_source_request();
+                        panel
+                            .wizard
+                            .set_termius_auto(!panel.wizard.draft.termius_automatic());
+                        cx.notify();
                     }),
                 ));
             }
@@ -221,11 +227,13 @@ impl NyaTermApp {
                     session_path,
                     false,
                     WizardSlot::Session,
-                    cx.listener(|app, _, window, cx| {
-                        app.import_wizard_browse(WizardSlot::Session, window, cx);
+                    cx.listener(|_, _, _, cx| {
+                        cx.emit(super::ImportWizardEvent::Browse(WizardSlot::Session));
                     }),
-                    cx.listener(|app, _, _, cx| {
-                        app.import_wizard_clear_slot(WizardSlot::Session, cx);
+                    cx.listener(|panel, _, _, cx| {
+                        panel.invalidate_source_request();
+                        panel.wizard.clear_slot(WizardSlot::Session);
+                        cx.notify();
                     }),
                 ));
             }
@@ -240,11 +248,13 @@ impl NyaTermApp {
                         passwords_path,
                         false,
                         WizardSlot::Passwords,
-                        cx.listener(|app, _, window, cx| {
-                            app.import_wizard_browse(WizardSlot::Passwords, window, cx);
+                        cx.listener(|_, _, _, cx| {
+                            cx.emit(super::ImportWizardEvent::Browse(WizardSlot::Passwords));
                         }),
-                        cx.listener(|app, _, _, cx| {
-                            app.import_wizard_clear_slot(WizardSlot::Passwords, cx);
+                        cx.listener(|panel, _, _, cx| {
+                            panel.invalidate_source_request();
+                            panel.wizard.clear_slot(WizardSlot::Passwords);
+                            cx.notify();
                         }),
                     ))
                     .child(
@@ -265,7 +275,6 @@ impl NyaTermApp {
                         t!("savedConnections.importWizardMasterPasswordOptional").to_string()
                     },
                     password_rejected,
-                    cx,
                 ));
             }
 
@@ -275,7 +284,6 @@ impl NyaTermApp {
                     ONEKEY_PASSWORD_ID,
                     t!("savedConnections.importWizardOnekeyPassword").to_string(),
                     false,
-                    cx,
                 ));
             }
 
@@ -284,8 +292,12 @@ impl NyaTermApp {
                     palette,
                     t!("savedConnections.importWizardSkipEncrypted").to_string(),
                     skip_encrypted,
-                    cx.listener(|app, _, _, cx| {
-                        app.import_wizard_toggle_skip_encrypted(cx);
+                    cx.listener(|panel, _, _, cx| {
+                        panel.invalidate_source_request();
+                        panel.wizard.set_skip_encrypted_credentials(
+                            !panel.wizard.draft.skip_encrypted_credentials,
+                        );
+                        cx.notify();
                     }),
                 ));
             }
@@ -311,12 +323,11 @@ impl NyaTermApp {
         id: &'static str,
         caption: String,
         rejected: bool,
-        cx: &mut Context<Self>,
     ) -> AnyElement {
-        let field = if let Some(field) = self.existing_text_input(id) {
-            field
+        let field = if id == MASTER_PASSWORD_ID {
+            &self.master
         } else {
-            self.text_input(id, "", TextInputSetup::secret(), cx)
+            &self.onekey
         };
         div()
             .flex()
@@ -333,25 +344,8 @@ impl NyaTermApp {
                     }))
                     .child(SharedString::from(caption)),
             )
-            .child(NyaInputShell::new(id, &field).height(px(30.)))
+            .child(NyaInputShell::new(id, field).height(px(30.)))
             .into_any_element()
-    }
-
-    /// Termius can read its local store automatically; the switch also clears a
-    /// manually chosen folder so the two never disagree.
-    pub(in crate::features) fn toggle_import_wizard_termius(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let automatic = self
-            .connection_state
-            .import_wizard()
-            .is_some_and(|wizard| wizard.draft.termius_automatic());
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.set_termius_auto(!automatic);
-        }
-        cx.notify();
     }
 }
 

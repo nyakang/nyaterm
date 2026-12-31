@@ -1,10 +1,10 @@
 //! Authoritative state for the built-in network tools panel.
 //!
-//! The transport registry owns listeners and file IO. This state owns the saved
-//! settings, each service's configuration draft and child window, the bounded
-//! event channel and the presentation-only caches (transfers and service
-//! status). Runtime snapshots are the authority for live transfers;
-//! lifecycle events drive notifications and logs.
+//! The transport registry owns listeners and file IO. Each configuration
+//! panel owns its draft and controls. This state holds saved settings, window
+//! slots, panel subscriptions, the bounded event channel and presentation
+//! caches. Runtime snapshots drive live transfers, and lifecycle events drive
+//! notifications and logs.
 //!
 //! Every mutable map here is keyed by [`NetworkToolKind`], so adding a service
 //! never shares a draft, window slot, error or transfer row with another one.
@@ -16,7 +16,7 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::Instant;
 
 use crate::thread_owner::BackgroundCleanup;
-use gpui::Task;
+use gpui::{Entity, Subscription, Task};
 use nyaterm_core::models::host_scan::host_scan_ports;
 use nyaterm_core::models::networktools::{
     FtpSettings, HttpSettings, NetworkToolsSettings, NtpSettings, SshSettings, TelnetSettings,
@@ -42,8 +42,8 @@ use nyaterm_transport::port_scan::{
 use nyaterm_transport::tcp_probe::PortState;
 use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
 
-use super::common::form::BindOption;
 use super::common::worst_case_ms;
+use super::config::NetworkToolConfigPanel;
 use nyaterm_transport::networktools::runtime::{
     NetworkToolsRuntime, RuntimeCommand, RuntimeResult, RuntimeSnapshot, ServiceSnapshot,
 };
@@ -61,7 +61,7 @@ fn retire<T: Send + 'static>(slot: &mut Option<(T, BackgroundCleanup)>, cancel: 
     }
 }
 
-/// Editable snapshot of one service, keyed by that service in the draft maps.
+/// Editable snapshot of one service, owned by its configuration panel.
 #[derive(Clone)]
 pub(in crate::features) enum NetworkToolDraft {
     Tftp(TftpSettings),
@@ -99,7 +99,7 @@ impl NetworkToolDraft {
     /// the window's probe does not need a per-service branch. Telnet has no
     /// jail, so it shows its shell working directory here. NTP serves no files
     /// at all and shows an empty value.
-    fn root_dir(&self) -> &str {
+    pub(super) fn root_dir(&self) -> &str {
         match self {
             Self::Tftp(draft) => &draft.root_dir,
             Self::Ftp(draft) => &draft.root_dir,
@@ -110,7 +110,7 @@ impl NetworkToolDraft {
         }
     }
 
-    fn bind_address(&self) -> &str {
+    pub(super) fn bind_address(&self) -> &str {
         match self {
             Self::Tftp(draft) => &draft.bind_address,
             Self::Ftp(draft) => &draft.bind_address,
@@ -121,7 +121,7 @@ impl NetworkToolDraft {
         }
     }
 
-    fn set_root_dir(&mut self, value: String) {
+    pub(super) fn set_root_dir(&mut self, value: String) {
         match self {
             Self::Tftp(draft) => draft.root_dir = value,
             Self::Ftp(draft) => draft.root_dir = value,
@@ -133,7 +133,7 @@ impl NetworkToolDraft {
         }
     }
 
-    fn set_bind_address(&mut self, value: String) {
+    pub(super) fn set_bind_address(&mut self, value: String) {
         match self {
             Self::Tftp(draft) => draft.bind_address = value,
             Self::Ftp(draft) => draft.bind_address = value,
@@ -149,6 +149,7 @@ impl NetworkToolDraft {
 #[derive(Default)]
 struct ConfigWindowEntry {
     window: ChildWindowSlot,
+    editor: Option<(Entity<NetworkToolConfigPanel>, Subscription)>,
     reopen_on_unlock: bool,
 }
 
@@ -1008,10 +1009,6 @@ impl PortScanState {
 
 pub(in crate::features) struct NetworkToolsFeatureState {
     settings: NetworkToolsSettings,
-    /// Per-service editable snapshot, populated when its window opens.
-    drafts: HashMap<NetworkToolKind, NetworkToolDraft>,
-    /// Saved snapshot used to restore the draft when the window is cancelled.
-    draft_backups: HashMap<NetworkToolKind, NetworkToolDraft>,
     config_windows: HashMap<NetworkToolKind, ConfigWindowEntry>,
     runtime: Option<NetworkToolsRuntime>,
     cleanup: Option<BackgroundCleanup>,
@@ -1023,12 +1020,6 @@ pub(in crate::features) struct NetworkToolsFeatureState {
     events: Option<Receiver<NetworkToolEvent>>,
     pub(super) pump: Option<Task<()>>,
     transfers: HashMap<NetworkToolKind, Vec<TransferSnapshot>>,
-    /// Enumerated once when a configuration window opens; rendering only reads
-    /// this snapshot and never touches the network stack.
-    bind_options: HashMap<NetworkToolKind, Vec<BindOption>>,
-    /// Last directory existence/readability probe, with the exact path it was
-    /// taken for so an edited path does not inherit a stale error.
-    root_dir_probes: HashMap<NetworkToolKind, (String, bool)>,
     status_messages: HashMap<NetworkToolKind, String>,
     /// Last reported host key fingerprint per listener (SSH only).
     host_key_fingerprints: HashMap<NetworkToolKind, String>,
@@ -1054,8 +1045,6 @@ impl NetworkToolsFeatureState {
         let port_scan = PortScanState::new(settings.port_scan.clone());
         Self {
             settings,
-            drafts: HashMap::new(),
-            draft_backups: HashMap::new(),
             config_windows: HashMap::new(),
             runtime,
             cleanup: None,
@@ -1067,8 +1056,6 @@ impl NetworkToolsFeatureState {
             events: Some(receiver),
             pump: None,
             transfers: HashMap::new(),
-            bind_options: HashMap::new(),
-            root_dir_probes: HashMap::new(),
             status_messages,
             host_key_fingerprints: HashMap::new(),
             ping: PingState::default(),
@@ -1197,8 +1184,23 @@ impl NetworkToolsFeatureState {
         self.is_config_open(kind) && self.config_revision(kind) == revision
     }
 
-    pub(super) fn set_bind_options(&mut self, kind: NetworkToolKind, options: Vec<BindOption>) {
-        self.bind_options.insert(kind, options);
+    pub(super) fn editor(&self, kind: NetworkToolKind) -> Option<&Entity<NetworkToolConfigPanel>> {
+        self.config_windows
+            .get(&kind)?
+            .editor
+            .as_ref()
+            .map(|(panel, _)| panel)
+    }
+    pub(super) fn attach_editor(
+        &mut self,
+        kind: NetworkToolKind,
+        panel: Entity<NetworkToolConfigPanel>,
+        events: Subscription,
+    ) {
+        self.config_windows
+            .get_mut(&kind)
+            .expect("claimed config slot")
+            .editor = Some((panel, events));
     }
 
     pub(super) fn close_on_restart(&mut self, kind: NetworkToolKind, revision: u64) {
@@ -1297,6 +1299,9 @@ impl NetworkToolsFeatureState {
     }
 
     pub(in crate::features) fn begin_window_open(&mut self, kind: NetworkToolKind) -> bool {
+        if !self.is_config_open(kind) {
+            *self.config_revisions.entry(kind).or_default() += 1;
+        }
         self.config_windows
             .entry(kind)
             .or_default()
@@ -1339,12 +1344,6 @@ impl NetworkToolsFeatureState {
         }
     }
 
-    pub(in crate::features) fn fail_config_window(&mut self, kind: NetworkToolKind) {
-        if let Some(mut entry) = self.config_windows.remove(&kind) {
-            entry.window.fail_open();
-        }
-    }
-
     /// End the session for one service and hand back its window, if any. Other
     /// services' sessions are untouched.
     pub(in crate::features) fn end_config_session(
@@ -1384,9 +1383,7 @@ impl NetworkToolsFeatureState {
             .collect()
     }
 
-    /// Snapshot the saved settings into the draft before the window edits them.
-    pub(in crate::features) fn begin_config_edit(&mut self, kind: NetworkToolKind) {
-        *self.config_revisions.entry(kind).or_default() += 1;
+    pub(super) fn initial_draft(&self, kind: NetworkToolKind) -> NetworkToolDraft {
         let mut draft = match kind {
             NetworkToolKind::Tftp => NetworkToolDraft::Tftp(self.settings.tftp.clone()),
             NetworkToolKind::Ftp => NetworkToolDraft::Ftp(self.settings.ftp.clone()),
@@ -1395,9 +1392,6 @@ impl NetworkToolsFeatureState {
             NetworkToolKind::Telnet => NetworkToolDraft::Telnet(self.settings.telnet.clone()),
             NetworkToolKind::Ntp => NetworkToolDraft::Ntp(self.settings.ntp.clone()),
         };
-        // The backup keeps the saved value (possibly an empty directory) so
-        // Cancel restores exactly what is persisted.
-        self.draft_backups.insert(kind, draft.clone());
         // Only legacy TFTP has an implicit share directory.
         if kind == NetworkToolKind::Tftp
             && draft.root_dir().trim().is_empty()
@@ -1405,23 +1399,7 @@ impl NetworkToolsFeatureState {
         {
             draft.set_root_dir(directory.display().to_string());
         }
-        self.root_dir_probes.remove(&kind);
-        let options = super::common::form::bind_options(&[], draft.bind_address());
-        self.bind_options.insert(kind, options);
-        self.drafts.insert(kind, draft);
-    }
-
-    pub(in crate::features) fn discard_config_edits(&mut self, kind: NetworkToolKind) {
-        if let Some(backup) = self.draft_backups.remove(&kind) {
-            self.drafts.insert(kind, backup);
-        }
-    }
-
-    pub(in crate::features) fn commit_config_edits(&mut self, kind: NetworkToolKind) {
-        if let Some(draft) = self.drafts.get(&kind) {
-            draft.clone().apply(&mut self.settings);
-        }
-        self.draft_backups.remove(&kind);
+        draft
     }
 
     pub(super) fn needs_share_directory(&self, kind: NetworkToolKind) -> bool {
@@ -1439,226 +1417,8 @@ impl NetworkToolsFeatureState {
     }
 
     // A delayed completion must not roll back changes from another service.
-    pub(super) fn accept_saved_draft(&mut self, draft: NetworkToolDraft, revision: u64) {
-        let kind = draft.kind();
-        if self.config_matches(kind, revision) {
-            self.drafts.insert(kind, draft);
-            self.commit_config_edits(kind);
-        } else {
-            draft.apply(&mut self.settings);
-        }
-    }
-
-    /// The service's draft directory. Falls back to the saved settings when no
-    /// window has opened yet, so a caller never sees a fabricated default.
-    pub(in crate::features) fn draft_root_dir(&self, kind: NetworkToolKind) -> String {
-        self.drafts
-            .get(&kind)
-            .map(|draft| draft.root_dir().to_string())
-            .unwrap_or_else(|| match kind {
-                NetworkToolKind::Tftp => self.settings.tftp.root_dir.clone(),
-                NetworkToolKind::Ftp => self.settings.ftp.root_dir.clone(),
-                NetworkToolKind::Http => self.settings.http.root_dir.clone(),
-                NetworkToolKind::Ssh => self.settings.ssh.root_dir.clone(),
-                NetworkToolKind::Telnet => self.settings.telnet.working_dir.clone(),
-                NetworkToolKind::Ntp => String::new(),
-            })
-    }
-
-    pub(in crate::features) fn draft_bind_address(&self, kind: NetworkToolKind) -> String {
-        self.drafts
-            .get(&kind)
-            .map(|draft| draft.bind_address().to_string())
-            .unwrap_or_else(|| match kind {
-                NetworkToolKind::Tftp => self.settings.tftp.bind_address.clone(),
-                NetworkToolKind::Ftp => self.settings.ftp.bind_address.clone(),
-                NetworkToolKind::Http => self.settings.http.bind_address.clone(),
-                NetworkToolKind::Ssh => self.settings.ssh.bind_address.clone(),
-                NetworkToolKind::Telnet => self.settings.telnet.bind_address.clone(),
-                NetworkToolKind::Ntp => self.settings.ntp.bind_address.clone(),
-            })
-    }
-
-    /// Update one service's draft bind address from the shared selector.
-    pub(in crate::features) fn set_draft_bind_address(
-        &mut self,
-        kind: NetworkToolKind,
-        value: String,
-    ) {
-        if self.drafts.contains_key(&kind) {
-            self.drafts
-                .get_mut(&kind)
-                .expect("checked above")
-                .set_bind_address(value);
-        }
-    }
-
-    /// The TFTP draft. Falls back to the saved settings when no window has
-    /// opened yet, so a caller never sees a fabricated default.
-    pub(in crate::features) fn tftp_draft(&self) -> TftpSettings {
-        match self.drafts.get(&NetworkToolKind::Tftp) {
-            Some(NetworkToolDraft::Tftp(draft)) => draft.clone(),
-            _ => self.settings.tftp.clone(),
-        }
-    }
-
-    pub(in crate::features) fn set_tftp_draft(&mut self, draft: TftpSettings) {
-        self.drafts
-            .insert(NetworkToolKind::Tftp, NetworkToolDraft::Tftp(draft));
-    }
-
-    /// Mutable TFTP draft for the form's switches. Creates the entry from the
-    /// saved settings if the window has not populated it yet.
-    pub(in crate::features) fn tftp_draft_mut(&mut self) -> &mut TftpSettings {
-        let kind = NetworkToolKind::Tftp;
-        if !self.drafts.contains_key(&kind) {
-            let draft = self.settings.tftp.clone();
-            self.drafts.insert(kind, NetworkToolDraft::Tftp(draft));
-        }
-        match self.drafts.get_mut(&kind) {
-            Some(NetworkToolDraft::Tftp(draft)) => draft,
-            _ => unreachable!("the TFTP draft was just inserted"),
-        }
-    }
-
-    /// The FTP draft. Falls back to the saved settings when no window has
-    /// opened yet, so a caller never sees a fabricated default.
-    pub(in crate::features) fn ftp_draft(&self) -> FtpSettings {
-        match self.drafts.get(&NetworkToolKind::Ftp) {
-            Some(NetworkToolDraft::Ftp(draft)) => draft.clone(),
-            _ => self.settings.ftp.clone(),
-        }
-    }
-
-    pub(in crate::features) fn set_ftp_draft(&mut self, draft: FtpSettings) {
-        self.drafts
-            .insert(NetworkToolKind::Ftp, NetworkToolDraft::Ftp(draft));
-    }
-
-    /// Mutable FTP draft for the form's switches. Creates the entry from the
-    /// saved settings if the window has not populated it yet.
-    pub(in crate::features) fn ftp_draft_mut(&mut self) -> &mut FtpSettings {
-        let kind = NetworkToolKind::Ftp;
-        if !self.drafts.contains_key(&kind) {
-            let draft = self.settings.ftp.clone();
-            self.drafts.insert(kind, NetworkToolDraft::Ftp(draft));
-        }
-        match self.drafts.get_mut(&kind) {
-            Some(NetworkToolDraft::Ftp(draft)) => draft,
-            _ => unreachable!("the FTP draft was just inserted"),
-        }
-    }
-
-    /// The HTTP draft. Falls back to the saved settings when no window has
-    /// opened yet, so a caller never sees a fabricated default.
-    pub(in crate::features) fn http_draft(&self) -> HttpSettings {
-        match self.drafts.get(&NetworkToolKind::Http) {
-            Some(NetworkToolDraft::Http(draft)) => draft.clone(),
-            _ => self.settings.http.clone(),
-        }
-    }
-
-    pub(in crate::features) fn set_http_draft(&mut self, draft: HttpSettings) {
-        self.drafts
-            .insert(NetworkToolKind::Http, NetworkToolDraft::Http(draft));
-    }
-
-    /// Mutable HTTP draft for the form's switches. Creates the entry from the
-    /// saved settings if the window has not populated it yet.
-    pub(in crate::features) fn http_draft_mut(&mut self) -> &mut HttpSettings {
-        let kind = NetworkToolKind::Http;
-        if !self.drafts.contains_key(&kind) {
-            let draft = self.settings.http.clone();
-            self.drafts.insert(kind, NetworkToolDraft::Http(draft));
-        }
-        match self.drafts.get_mut(&kind) {
-            Some(NetworkToolDraft::Http(draft)) => draft,
-            _ => unreachable!("the HTTP draft was just inserted"),
-        }
-    }
-
-    /// The SSH draft. Falls back to the saved settings when no window has
-    /// opened yet, so a caller never sees a fabricated default.
-    pub(in crate::features) fn ssh_draft(&self) -> SshSettings {
-        match self.drafts.get(&NetworkToolKind::Ssh) {
-            Some(NetworkToolDraft::Ssh(draft)) => draft.clone(),
-            _ => self.settings.ssh.clone(),
-        }
-    }
-
-    pub(in crate::features) fn set_ssh_draft(&mut self, draft: SshSettings) {
-        self.drafts
-            .insert(NetworkToolKind::Ssh, NetworkToolDraft::Ssh(draft));
-    }
-
-    /// Mutable SSH draft for the form's switches. Creates the entry from the
-    /// saved settings if the window has not populated it yet.
-    pub(in crate::features) fn ssh_draft_mut(&mut self) -> &mut SshSettings {
-        let kind = NetworkToolKind::Ssh;
-        if !self.drafts.contains_key(&kind) {
-            let draft = self.settings.ssh.clone();
-            self.drafts.insert(kind, NetworkToolDraft::Ssh(draft));
-        }
-        match self.drafts.get_mut(&kind) {
-            Some(NetworkToolDraft::Ssh(draft)) => draft,
-            _ => unreachable!("the SSH draft was just inserted"),
-        }
-    }
-
-    /// The Telnet draft. Falls back to the saved settings when no window has
-    /// opened yet, so a caller never sees a fabricated default.
-    pub(in crate::features) fn telnet_draft(&self) -> TelnetSettings {
-        match self.drafts.get(&NetworkToolKind::Telnet) {
-            Some(NetworkToolDraft::Telnet(draft)) => draft.clone(),
-            _ => self.settings.telnet.clone(),
-        }
-    }
-
-    pub(in crate::features) fn set_telnet_draft(&mut self, draft: TelnetSettings) {
-        self.drafts
-            .insert(NetworkToolKind::Telnet, NetworkToolDraft::Telnet(draft));
-    }
-
-    /// Mutable Telnet draft for the form's switches. Creates the entry from the
-    /// saved settings if the window has not populated it yet.
-    pub(in crate::features) fn telnet_draft_mut(&mut self) -> &mut TelnetSettings {
-        let kind = NetworkToolKind::Telnet;
-        if !self.drafts.contains_key(&kind) {
-            let draft = self.settings.telnet.clone();
-            self.drafts.insert(kind, NetworkToolDraft::Telnet(draft));
-        }
-        match self.drafts.get_mut(&kind) {
-            Some(NetworkToolDraft::Telnet(draft)) => draft,
-            _ => unreachable!("the Telnet draft was just inserted"),
-        }
-    }
-
-    /// The NTP draft. Falls back to the saved settings when no window has
-    /// opened yet, so a caller never sees a fabricated default.
-    pub(in crate::features) fn ntp_draft(&self) -> NtpSettings {
-        match self.drafts.get(&NetworkToolKind::Ntp) {
-            Some(NetworkToolDraft::Ntp(draft)) => draft.clone(),
-            _ => self.settings.ntp.clone(),
-        }
-    }
-
-    pub(in crate::features) fn set_ntp_draft(&mut self, draft: NtpSettings) {
-        self.drafts
-            .insert(NetworkToolKind::Ntp, NetworkToolDraft::Ntp(draft));
-    }
-
-    /// Mutable NTP draft for the form's controls. Creates the entry from the
-    /// saved settings if the window has not populated it yet.
-    pub(in crate::features) fn ntp_draft_mut(&mut self) -> &mut NtpSettings {
-        let kind = NetworkToolKind::Ntp;
-        if !self.drafts.contains_key(&kind) {
-            let draft = self.settings.ntp.clone();
-            self.drafts.insert(kind, NetworkToolDraft::Ntp(draft));
-        }
-        match self.drafts.get_mut(&kind) {
-            Some(NetworkToolDraft::Ntp(draft)) => draft,
-            _ => unreachable!("the NTP draft was just inserted"),
-        }
+    pub(super) fn accept_saved_draft(&mut self, draft: NetworkToolDraft) {
+        draft.apply(&mut self.settings);
     }
 
     pub(in crate::features) fn take_events(&self) -> Vec<NetworkToolEvent> {
@@ -1668,34 +1428,6 @@ impl NetworkToolsFeatureState {
         let mut events = Vec::new();
         events.extend(receiver.try_iter().take(EVENT_BATCH_SIZE));
         events
-    }
-
-    pub(in crate::features) fn bind_options(&self, kind: NetworkToolKind) -> &[BindOption] {
-        self.bind_options
-            .get(&kind)
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-    }
-
-    /// `Some(usable)` only when the probe was taken for this exact path.
-    pub(in crate::features) fn root_dir_probe(
-        &self,
-        kind: NetworkToolKind,
-        path: &str,
-    ) -> Option<bool> {
-        self.root_dir_probes
-            .get(&kind)
-            .filter(|(probed, _)| probed == path)
-            .map(|(_, usable)| *usable)
-    }
-
-    pub(in crate::features) fn set_root_dir_probe(
-        &mut self,
-        kind: NetworkToolKind,
-        path: String,
-        usable: bool,
-    ) {
-        self.root_dir_probes.insert(kind, (path, usable));
     }
 
     pub(in crate::features) fn transfers(&self, kind: NetworkToolKind) -> &[TransferSnapshot] {
@@ -1838,7 +1570,6 @@ mod tests {
         let mut state = state();
         let kind = NetworkToolKind::Tftp;
         assert!(state.begin_window_open(kind));
-        state.begin_config_edit(kind);
         assert_eq!(state.end_config_session(kind), None);
         assert!(!state.is_config_open(kind));
     }
@@ -1851,47 +1582,39 @@ mod tests {
             NetworkToolKind::Ftp,
             NetworkToolKind::Ssh,
         ] {
-            state.begin_config_edit(kind);
             assert!(state.needs_share_directory(kind));
-            assert!(state.draft_root_dir(kind).is_empty());
-            assert_eq!(state.draft_bind_address(kind), "127.0.0.1");
+            assert!(state.initial_draft(kind).root_dir().is_empty());
+            assert_eq!(state.initial_draft(kind).bind_address(), "127.0.0.1");
         }
-        let mut ftp = state.ftp_draft();
+        let mut ftp = state.settings.ftp.clone();
         ftp.root_dir = "/chosen".into();
-        let mut http = state.http_draft();
+        let mut http = state.settings.http.clone();
         http.port = 8181;
-        state.accept_saved_draft(super::NetworkToolDraft::Ftp(ftp), 0);
-        state.accept_saved_draft(super::NetworkToolDraft::Http(http), 0);
+        state.accept_saved_draft(super::NetworkToolDraft::Ftp(ftp));
+        state.accept_saved_draft(super::NetworkToolDraft::Http(http));
         assert!(!state.needs_share_directory(NetworkToolKind::Ftp));
         assert_eq!(state.settings.http.port, 8181);
-        assert!(state.ftp_draft().root_dir.is_empty());
+        assert_eq!(state.settings.ftp.root_dir, "/chosen");
     }
 
     #[test]
     fn cancel_restores_the_saved_draft() {
         let kind = NetworkToolKind::Tftp;
-        let mut state = state();
-        state.begin_config_edit(kind);
-        state.set_tftp_draft(TftpSettings {
-            port: 1069,
-            root_dir: "/tmp/share".to_string(),
-            ..TftpSettings::default()
-        });
-        state.discard_config_edits(kind);
-        assert_eq!(state.tftp_draft(), state.settings.tftp);
+        let state = state();
+        let mut draft = state.initial_draft(kind);
+        draft.set_root_dir("/tmp/share".into());
+        drop(draft);
+        assert!(state.settings.tftp.root_dir.is_empty());
     }
 
     #[test]
     fn commit_persists_the_draft() {
-        let kind = NetworkToolKind::Tftp;
         let mut state = state();
-        state.begin_config_edit(kind);
-        state.set_tftp_draft(TftpSettings {
+        state.accept_saved_draft(super::NetworkToolDraft::Tftp(TftpSettings {
             port: 1069,
             root_dir: "/tmp/share".to_string(),
             ..TftpSettings::default()
-        });
-        state.commit_config_edits(kind);
+        }));
         assert_eq!(state.settings.tftp.port, 1069);
         assert_eq!(state.settings.tftp.root_dir, "/tmp/share");
     }
@@ -2040,7 +1763,6 @@ mod tests {
         let mut state = state();
         let kind = NetworkToolKind::Tftp;
         assert!(state.begin_window_open(kind));
-        state.begin_config_edit(kind);
         let before = state.settings().clone();
         assert!(state.begin_operation(kind));
         assert!(!state.begin_operation(kind));
@@ -2056,12 +1778,10 @@ mod tests {
         let mut state = state();
         let kind = NetworkToolKind::Tftp;
         assert!(state.begin_window_open(kind));
-        state.begin_config_edit(kind);
         let revision = state.config_revision(kind);
         state.close_on_restart(kind, revision);
         state.end_config_session(kind);
         assert!(state.begin_window_open(kind));
-        state.begin_config_edit(kind);
         assert!(!state.config_matches(kind, revision));
         assert!(!state.take_close_on_restart(kind));
         assert!(state.is_config_open(kind));

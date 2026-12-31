@@ -4,11 +4,13 @@ mod draft;
 pub(super) mod field_policy;
 mod fields;
 mod options;
+pub(super) mod panel;
 mod runtime;
+mod snapshot;
 mod view;
 mod window;
 pub(in crate::features) use draft::{AssetBatchEditDraft, BatchEditMode};
-pub(in crate::features) use fields::{BatchFieldKey, FieldBasis};
+pub(in crate::features) use fields::BatchFieldKey;
 #[cfg(test)]
 pub(in crate::features) use runtime::AssetBatchSaveSummary;
 pub(in crate::features) const ASSET_BATCH_SELECT_PREFIX: &str = "asset-batch.select.";

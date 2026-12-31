@@ -123,6 +123,9 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         self.settings.set_language(language);
+        self.sync_import_wizard_appearance(cx);
+        self.sync_networktool_appearance(cx);
+        self.sync_batch_appearance(cx);
         self.save_general_settings(cx);
     }
 

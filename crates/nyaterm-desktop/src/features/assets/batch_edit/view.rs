@@ -1,26 +1,27 @@
 use super::ASSET_BATCH_SELECT_PREFIX;
 use super::basis::{asset_batch_kind_counts_label, batch_skip_reasons_label};
+use super::field_policy::{batch_field_select_id, batch_field_text_input_id};
 use super::fields::{
     BatchFieldAction, BatchFieldKey, BatchFieldSpec, BatchRowLayout, FieldBasis,
     batch_field_is_select, batch_rows,
 };
-use crate::features::NyaTermApp;
-use crate::features::assets::BatchEditMode;
-use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px, rgb};
+use super::{BatchEditMode, panel::AssetBatchEditPanel};
+use gpui::{AnyElement, Context, IntoElement, Pixels, SharedString, div, prelude::*, px, rgb};
 use nyaterm_i18n::t;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaInputShell, NyaScrollable, NyaSelect, NyaTabItem,
     NyaTabs,
 };
 
-impl NyaTermApp {
+impl AssetBatchEditPanel {
     pub(in crate::features) fn asset_batch_edit_window_view(
         &mut self,
-        viewport: (f32, f32),
+        width: Pixels,
+        rem_size: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let draft = self.start_workspace.asset_batch();
+        let palette = self.appearance.palette;
+        let draft = &self.draft;
         // Tabs and the click handler must index the same list, so both read the
         // filtered scope list rather than the full protocol catalog.
         let selected = draft
@@ -43,32 +44,32 @@ impl NyaTermApp {
             0,
             NyaTabItem::new(t!("assets.batch.scopeCommon").to_string()),
         );
-        let kind_control = if viewport.0 >= 760. {
-            NyaTabs::new("asset-batch-scopes")
-                .items(tabs)
-                .selected_index(selected)
-                .full_width(true)
-                .on_select(cx.listener(move |this, index: &usize, _, cx| {
-                    let kind = index
-                        .checked_sub(1)
-                        .and_then(|index| super::batch_editable_kinds().nth(index))
-                        .map(|tab| tab.batch_kind());
-                    this.set_asset_batch_scope(kind, cx);
-                }))
-                .into_any_element()
-        } else {
-            div()
-                .w_full()
-                .h(px(32.))
-                .children(
-                    self.selects
-                        .field(&SharedString::from(format!(
-                            "{ASSET_BATCH_SELECT_PREFIX}kind"
-                        )))
-                        .map(|entity| NyaSelect::new(&entity)),
-                )
-                .into_any_element()
-        };
+        // Counts and translated labels can overflow even in the default window.
+        // The header reserves one rem of padding on either side.
+        let scope_select = div()
+            .w_full()
+            .h(px(32.))
+            .debug_selector(|| "asset-batch-scope-select".to_string())
+            .children(
+                self.controls
+                    .selects
+                    .field(&SharedString::from(format!(
+                        "{ASSET_BATCH_SELECT_PREFIX}kind"
+                    )))
+                    .map(|entity| NyaSelect::new(&entity)),
+            );
+        let kind_control = NyaTabs::new("asset-batch-scopes")
+            .items(tabs)
+            .selected_index(selected)
+            .full_width(true)
+            .fallback_when_labels_overflow(width - rem_size * 2., scope_select)
+            .on_select(cx.listener(move |this, index: &usize, _, cx| {
+                let kind = index
+                    .checked_sub(1)
+                    .and_then(|index| super::batch_editable_kinds().nth(index))
+                    .map(|tab| tab.batch_kind());
+                this.set_asset_batch_scope(kind, cx);
+            }));
         let (changed_connections, changed_fields) = draft.summary();
         let summary = t!(
             "assets.batch.impactSummary",
@@ -107,7 +108,7 @@ impl NyaTermApp {
             .unwrap_or(sections[0]);
         // Mirror the connection editor's left rail: one vertical column of voice
         // buttons, 180 px wide when the dialog is wide and 128 px otherwise.
-        let nav_width = if viewport.0 >= 760. { 180. } else { 128. };
+        let nav_width = if width >= px(760.) { 180. } else { 128. };
         let mut nav = div()
             .id("asset-batch-navigation-rail")
             .flex()
@@ -169,7 +170,7 @@ impl NyaTermApp {
                         .all(|spec| spec.key.section() == active_section),
                     "batch row table must agree with BatchFieldKey::section"
                 );
-                let layout = if viewport.0 < 640. {
+                let layout = if width < px(640.) {
                     BatchRowLayout::Stack
                 } else {
                     row.layout
@@ -304,7 +305,7 @@ impl NyaTermApp {
                             .tooltip(summary)
                             .variant(NyaButtonVariant::Ghost)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.start_workspace.asset_batch_mut().toggle_summary();
+                                this.draft.toggle_summary();
                                 cx.notify();
                             })),
                         ),
@@ -312,15 +313,13 @@ impl NyaTermApp {
                     .child(
                         NyaButton::new("asset-batch-cancel", t!("common.cancel"))
                             .variant(NyaButtonVariant::Secondary)
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.close_asset_batch_edit(cx)),
-                            ),
+                            .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                     )
                     .child(
                         NyaButton::new("asset-batch-save", t!("common.save"))
                             .variant(NyaButtonVariant::Primary)
                             .disabled(apply_disabled)
-                            .on_click(cx.listener(|this, _, _, cx| this.save_asset_batch_edit(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                     ),
             )
             .into_any_element()
@@ -379,8 +378,8 @@ impl NyaTermApp {
         action: BatchFieldAction,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let draft = self.start_workspace.asset_batch();
-        let palette = self.theme_palette();
+        let draft = &self.draft;
+        let palette = self.appearance.palette;
         let mode = draft.mode(field);
         let editable = field.is_editable();
         let basis = draft.basis(field);
@@ -429,8 +428,9 @@ impl NyaTermApp {
                     .w_full()
                     .h(px(32.))
                     .children(
-                        self.selects
-                            .field(&crate::features::assets::batch_edit::field_policy::batch_field_select_id(field))
+                        self.controls
+                            .selects
+                            .field(&batch_field_select_id(field))
                             .map(|entity| NyaSelect::new(&entity)),
                     )
                     .into_any_element()
@@ -470,18 +470,18 @@ impl NyaTermApp {
                 div()
                     .w_full()
                     .h(px(if multi_line { 80. } else { 32. }))
-                    .children(
-                        self.existing_text_input(crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(field))
-                            .map(|entity| {
-                                let shell = NyaInputShell::new(crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(field), &entity)
+                    .children(self.controls.field(&batch_field_text_input_id(field)).map(
+                        |entity| {
+                            let shell =
+                                NyaInputShell::new(batch_field_text_input_id(field), &entity)
                                     .height(px(if multi_line { 80. } else { 32. }));
-                                if multi_line {
-                                    shell.multi_line()
-                                } else {
-                                    shell
-                                }
-                            }),
-                    )
+                            if multi_line {
+                                shell.multi_line()
+                            } else {
+                                shell
+                            }
+                        },
+                    ))
                     .into_any_element()
             }
         } else {

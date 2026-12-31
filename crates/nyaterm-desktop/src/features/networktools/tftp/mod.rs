@@ -5,57 +5,27 @@
 mod form;
 mod validation;
 
-use gpui::{App, Context, PathPromptOptions, SharedString};
+use gpui::Context;
 use nyaterm_core::models::networktools::{DEFAULT_TFTP_BIND_ADDRESS, TftpSettings};
 use nyaterm_i18n::t;
 use nyaterm_transport::networktools::NetworkToolKind;
 
-use crate::features::NyaTermApp;
 use crate::features::networktools::common::ids;
+use crate::features::networktools::config::NetworkToolConfigPanel;
 use crate::features::networktools::state::NetworkToolDraft;
 
 const KIND: NetworkToolKind = NetworkToolKind::Tftp;
 
-/// Input ids are namespaced by service so two configuration windows can use the
-/// shared text input registry without sharing field state.
 pub(super) fn config_input_id(field: &str) -> String {
     ids::config_input(KIND, field)
 }
 
-impl NyaTermApp {
-    fn prompt_tftp_root_dir(&mut self, cx: &mut Context<Self>) {
-        if !self.networktools.is_config_open(KIND) {
-            return;
-        }
-        let options = PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(SharedString::from(
-                t!("networktools.common.field.rootDir").to_string(),
-            )),
+impl NetworkToolConfigPanel {
+    fn tftp_draft_mut(&mut self) -> &mut TftpSettings {
+        let NetworkToolDraft::Tftp(draft) = &mut self.draft else {
+            unreachable!("service-specific form")
         };
-        let receiver = cx.prompt_for_paths(options);
-        cx.spawn(async move |this, cx| {
-            let selected = match receiver.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                _ => None,
-            };
-            let _ = this.update(cx, |this, cx| {
-                let Some(path) = selected else {
-                    return;
-                };
-                if !this.networktools.is_config_open(KIND) {
-                    return;
-                }
-                let path = path.display().to_string();
-                this.networktools.tftp_draft_mut().root_dir = path.clone();
-                this.reset_text_input(&config_input_id("root"), &path, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
+        draft
     }
 
     fn reset_tftp_config_draft(&mut self, cx: &mut Context<Self>) {
@@ -63,8 +33,7 @@ impl NyaTermApp {
         if let Some(directory) = super::default_networktools_share_dir() {
             defaults.root_dir = directory.display().to_string();
         }
-        let draft = defaults.clone();
-        self.networktools.set_tftp_draft(draft);
+        self.reset_draft(NetworkToolDraft::Tftp(defaults.clone()));
         self.reset_text_input(&config_input_id("port"), &defaults.port.to_string(), cx);
         self.reset_text_input(&config_input_id("root"), &defaults.root_dir, cx);
         self.reset_text_input(
@@ -82,15 +51,15 @@ impl NyaTermApp {
             &defaults.max_concurrency.to_string(),
             cx,
         );
-        self.networktools.set_status_message(KIND, None);
+        self.status.message = None;
         cx.notify();
     }
 
-    pub(in crate::features) fn save_tftp_config(&mut self, cx: &mut Context<Self>) {
-        if self.networktools.is_busy(KIND) || !self.networktools.is_config_open(KIND) {
+    fn save_tftp_config(&mut self, cx: &mut Context<Self>) {
+        if self.status.busy || self.closed {
             return;
         }
-        let mut draft = self.networktools.tftp_draft();
+        let mut draft = self.tftp_draft_mut().clone();
         let port_value = self.config_input_value("port", cx).unwrap_or_default();
         let root_value = self.config_input_value("root", cx).unwrap_or_default();
         let block_value = self
@@ -147,52 +116,13 @@ impl NyaTermApp {
         });
 
         if let Err(message) = result {
-            self.networktools.set_status_message(KIND, Some(message));
+            self.validation_message = Some(message);
             cx.notify();
             return;
         }
-        if !self.networktools.begin_operation(KIND) {
-            return;
-        }
-        let revision = self.networktools.config_revision(KIND);
-        let was_running = self.networktools.is_running(KIND);
-        let probe = cx.background_executor().spawn(async move {
-            let usable = std::fs::read_dir(&draft.root_dir).is_ok();
-            (draft, usable)
-        });
-        cx.spawn(async move |this, cx| {
-            let (draft, usable) = probe.await;
-            let _ = this.update(cx, |this, cx| {
-                if !this.networktools.config_matches(KIND, revision) {
-                    this.networktools.finish_operation(KIND);
-                    cx.notify();
-                    return;
-                }
-                this.networktools
-                    .set_root_dir_probe(KIND, draft.root_dir.clone(), usable);
-                if !usable {
-                    this.networktools.finish_operation(KIND);
-                    cx.notify();
-                    return;
-                }
-                this.persist_networktools_config(
-                    NetworkToolDraft::Tftp(draft),
-                    revision,
-                    was_running,
-                    cx,
-                );
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn config_input_value(&self, field: &str, cx: &App) -> Option<String> {
-        self.existing_text_input(config_input_id(field))
-            .map(|input| input.read(cx).value(cx))
+        self.submit(NetworkToolDraft::Tftp(draft), None, cx);
     }
 }
-
 #[cfg(test)]
 mod tests {
     use std::net::UdpSocket;
@@ -245,10 +175,9 @@ mod tests {
             app.toggle_networktools_service(KIND, cx);
         });
         wait_for_operation(cx, &app);
-        cx.update_entity(&app, |app, _| {
+        cx.update_entity(&app, |app, cx| {
             assert!(app.networktools.is_running(KIND));
-            app.networktools.begin_window_open(KIND);
-            app.networktools.begin_config_edit(KIND);
+            app.start_networktool_editor(KIND, cx).unwrap();
         });
         app
     }

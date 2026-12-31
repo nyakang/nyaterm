@@ -282,6 +282,21 @@ The GPUI Entity stores each own state that `NyaTermApp` does not own:
 * `StartupRestoreStore`: startup-restore queue.
 * `OverlayStore`: authoritative quick-switch overlay state.
 
+The desktop `ImportWizardPanel` owns the only connection import draft, its
+inputs, table entities and local interactions. The application subscribes to
+typed requests, supplies appearance changes and coordinates blocking jobs.
+Check the originating panel and operation generation before applying replies.
+Closing the window invalidates preview work. A submitted transaction retains
+the workspace's import slot until the application handles its result, including
+catalog refresh and status delivery, even when the window has closed.
+
+Each network service has its own `NetworkToolConfigPanel`. Locking the
+workspace suspends its native window and preserves the panel. The
+`AssetBatchEditPanel` owns its scoped drafts and controls. Closing it releases
+the editor immediately, including during a save. Apply a delayed save result
+to the originating panel only. Catalog refresh and workspace feedback still
+belong to the application.
+
 For new or substantially changed features:
 
 * Prefer a focused feature-state struct or a deliberately authoritative GPUI
@@ -331,6 +346,12 @@ desktop feature modules must not depend directly on `gpui-kit`.
 Ordinary text inputs should use `nyaterm-ui::NyaInput` and `NyaInputState`,
 either owned by a focused feature or through the id-keyed registry in
 `features/text_inputs.rs`. Do not add hand-painted ordinary text inputs.
+
+Network tool and asset batch forms use `LocalForm` for panel-local input and
+select subscriptions. Keep service-specific parsing in the feature. Retain
+control identities across redraws and lock suspension. Discard the controls
+and their subscriptions when leaving a batch scope or ending a session.
+`FormWindow` hosts the cached panel and listens for appearance changes.
 
 Terminal input, paste review, and `RemoteTextEditor` are full editing surfaces
 with dedicated selection, undo, IME, and command handling. Do not replace them

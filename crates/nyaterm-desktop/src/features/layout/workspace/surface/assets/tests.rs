@@ -30,9 +30,16 @@ struct AssetBatchFormFixture {
 }
 
 impl Render for AssetBatchFormFixture {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = self.app.update(cx, |app, cx| {
-            app.asset_batch_edit_window_view((620., 700.), cx)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let panel = self
+            .app
+            .read(cx)
+            .start_workspace
+            .batch_panel()
+            .unwrap()
+            .clone();
+        let body = panel.update(cx, |panel, cx| {
+            panel.asset_batch_edit_window_view(px(620.), window.rem_size(), cx)
         });
         div().w(px(620.)).h(px(700.)).child(body)
     }
@@ -987,10 +994,15 @@ fn asset_batch_edit_opens_mixed_selection_on_first_protocol_without_confirmation
     cx.update(|window, cx| app.update(cx, |app, cx| app.open_asset_batch_edit(window, cx)));
     draw(cx);
     cx.update(|window, cx| assert!(!window.has_active_nya_dialog(cx)));
-    app.read_with(cx, |app, _| {
-        assert!(app.start_workspace.asset_batch_is_open());
+    app.read_with(cx, |app, cx| {
+        assert!(app.start_workspace.batch_panel().is_some());
         assert_eq!(
-            app.start_workspace.asset_batch().display_kind(),
+            app.start_workspace
+                .batch_panel()
+                .unwrap()
+                .read(cx)
+                .draft
+                .display_kind(),
             Some(nyaterm_core::ConnectionBatchKind::Ssh)
         );
         assert_eq!(app.start_workspace.selected_asset_ids(), selected);
@@ -1015,7 +1027,7 @@ fn asset_batch_edit_opens_directly_when_the_selection_has_one_protocol() {
     draw(cx);
     cx.update(|window, cx| assert!(!window.has_active_nya_dialog(cx)));
     app.read_with(cx, |app, _| {
-        assert!(app.start_workspace.asset_batch_is_open())
+        assert!(app.start_workspace.batch_panel().is_some())
     });
 }
 
@@ -1086,10 +1098,16 @@ fn batch_text_events_update_apply_state_and_undo_removes_patch() {
     let app = mixed_protocol_app(&mut cx, &root);
     let cx = &mut host(&mut cx, &app);
     cx.update(|window, cx| app.update(cx, |app, cx| app.open_asset_batch_edit(window, cx)));
-    app.update(cx, |app, cx| {
-        assert!(!app.start_workspace.asset_batch().has_edits());
-        let input = app
-            .existing_text_input(crate::features::assets::batch_field_text_input_id(
+    let panel = app.read_with(cx, |app, _| {
+        app.start_workspace.batch_panel().unwrap().clone()
+    });
+    let _observation =
+        cx.update(|_, cx| cx.observe(&app, |_, _| panic!("batch input notified the workspace")));
+    panel.update(cx, |panel, cx| {
+        assert!(!panel.draft.has_edits());
+        let input = panel
+            .controls
+            .field(&crate::features::assets::batch_field_text_input_id(
                 BatchFieldKey::Description,
             ))
             .unwrap();
@@ -1098,19 +1116,20 @@ fn batch_text_events_update_apply_state_and_undo_removes_patch() {
         });
     });
     cx.run_until_parked();
-    app.read_with(cx, |app, _| {
-        assert!(app.start_workspace.asset_batch().has_edits());
-        assert!(app.start_workspace.asset_batch().build_edits().is_ok())
+    panel.read_with(cx, |panel, _| {
+        assert!(panel.draft.has_edits());
+        assert!(panel.draft.build_edits().is_ok())
     });
-    app.update(cx, |app, cx| {
-        app.undo_asset_batch_field(BatchFieldKey::Description, cx);
-        assert!(!app.start_workspace.asset_batch().has_edits());
-        assert!(app.start_workspace.asset_batch().build_edits().is_err());
+    panel.update(cx, |panel, cx| {
+        panel.undo_asset_batch_field(BatchFieldKey::Description, cx);
+        assert!(!panel.draft.has_edits());
+        assert!(panel.draft.build_edits().is_err());
     });
-    let password = app.update(cx, |app, cx| {
-        app.set_asset_batch_scope(Some(nyaterm_core::ConnectionBatchKind::Ssh), cx);
-        let input = app
-            .existing_text_input(crate::features::assets::batch_field_text_input_id(
+    let password = panel.update(cx, |panel, cx| {
+        panel.set_asset_batch_scope(Some(nyaterm_core::ConnectionBatchKind::Ssh), cx);
+        let input = panel
+            .controls
+            .field(&crate::features::assets::batch_field_text_input_id(
                 BatchFieldKey::Password,
             ))
             .unwrap();
@@ -1123,18 +1142,15 @@ fn batch_text_events_update_apply_state_and_undo_removes_patch() {
         input
     });
     cx.run_until_parked();
-    app.read_with(cx, |app, _| {
-        assert_eq!(
-            app.start_workspace.asset_batch().replacement_password(),
-            "  replacement  "
-        )
+    panel.read_with(cx, |panel, _| {
+        assert_eq!(panel.draft.replacement_password(), "  replacement  ")
     });
-    app.update(cx, |app, cx| {
-        app.undo_asset_batch_field(BatchFieldKey::Password, cx)
+    panel.update(cx, |panel, cx| {
+        panel.undo_asset_batch_field(BatchFieldKey::Password, cx)
     });
     password.read_with(cx, |input, cx| assert_eq!(input.value(cx), ""));
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.start_workspace.asset_batch().replacement_password(), "")
+    panel.read_with(cx, |panel, _| {
+        assert_eq!(panel.draft.replacement_password(), "")
     });
 }
 
@@ -1149,19 +1165,38 @@ fn stale_batch_completion_preserves_a_new_editor_and_refresh_failure_reports_sav
         app.update(cx, |app, cx| {
             app.start_workspace.select_asset_only("first");
             app.open_asset_batch_edit(window, cx);
-            let old = app.start_workspace.asset_batch().generation();
+            let old = app.start_workspace.batch_panel().unwrap().entity_id();
             app.close_asset_batch_edit(cx);
             app.open_asset_batch_edit(window, cx);
-            let new = app.start_workspace.asset_batch().generation();
-            app.start_workspace.set_asset_batch_saving(true);
+            let new = app.start_workspace.batch_panel().unwrap().entity_id();
+            app.start_workspace
+                .batch_panel()
+                .unwrap()
+                .clone()
+                .update(cx, |panel, _| panel.draft.set_saving(true));
             app.finish_asset_batch_save(
                 old,
                 Err(nyaterm_store::StorageError::InvalidData("old request".into()).into()),
                 cx,
             );
-            assert!(app.start_workspace.asset_batch().matches_generation(new));
-            assert!(app.start_workspace.asset_batch_saving());
-            assert!(app.start_workspace.asset_batch().error().is_none());
+            assert!(app.start_workspace.batch_panel().unwrap().entity_id() == new);
+            assert!(
+                app.start_workspace
+                    .batch_panel()
+                    .unwrap()
+                    .read(cx)
+                    .draft
+                    .saving()
+            );
+            assert!(
+                app.start_workspace
+                    .batch_panel()
+                    .unwrap()
+                    .read(cx)
+                    .draft
+                    .error()
+                    .is_none()
+            );
             app.finish_asset_batch_save(
                 old,
                 Ok(AssetBatchSaveSummary {
@@ -1170,8 +1205,15 @@ fn stale_batch_completion_preserves_a_new_editor_and_refresh_failure_reports_sav
                 }),
                 cx,
             );
-            assert!(app.start_workspace.asset_batch().matches_generation(new));
-            assert!(app.start_workspace.asset_batch_saving());
+            assert!(app.start_workspace.batch_panel().unwrap().entity_id() == new);
+            assert!(
+                app.start_workspace
+                    .batch_panel()
+                    .unwrap()
+                    .read(cx)
+                    .draft
+                    .saving()
+            );
         })
     });
     draw(cx);
@@ -1201,9 +1243,24 @@ fn stale_batch_completion_preserves_a_new_editor_and_refresh_failure_reports_sav
                     .as_ref()
                 )
             );
-            assert!(app.start_workspace.asset_batch_is_open());
-            assert!(app.start_workspace.asset_batch_saving());
-            assert!(app.start_workspace.asset_batch().error().is_none());
+            assert!(app.start_workspace.batch_panel().is_some());
+            assert!(
+                app.start_workspace
+                    .batch_panel()
+                    .unwrap()
+                    .read(cx)
+                    .draft
+                    .saving()
+            );
+            assert!(
+                app.start_workspace
+                    .batch_panel()
+                    .unwrap()
+                    .read(cx)
+                    .draft
+                    .error()
+                    .is_none()
+            );
         })
     });
 }
@@ -1229,42 +1286,64 @@ fn narrow_batch_form_retains_zero_applicability_rows_and_enables_them_after_back
                     .replace_loaded(vec![connection], Vec::new());
                 app.start_workspace.select_asset_only("rdp");
                 app.open_asset_batch_edit(window, cx);
-                app.set_asset_batch_scope(Some(ConnectionBatchKind::Rdp), cx);
-                app.select_asset_batch_section(
-                    crate::models::ConnectionEditorSection::Security,
-                    cx,
-                );
+                app.start_workspace
+                    .batch_panel()
+                    .unwrap()
+                    .clone()
+                    .update(cx, |panel, cx| {
+                        assert_eq!(panel.draft.display_kind(), Some(ConnectionBatchKind::Rdp));
+                        panel.select_asset_batch_section(
+                            crate::models::ConnectionEditorSection::Security,
+                            cx,
+                        );
+                    });
             });
         });
     }
     let form_app = app.clone();
     let (_, ref mut visual) = cx.add_window_view(move |window, cx| {
-        cx.observe(&form_app, |_, _, cx| cx.notify()).detach();
+        let panel = form_app
+            .read(cx)
+            .start_workspace
+            .batch_panel()
+            .unwrap()
+            .clone();
+        cx.observe(&panel, |_, _, cx| cx.notify()).detach();
         let fixture = cx.new(|_| AssetBatchFormFixture { app: form_app });
         nya_root(fixture, window, cx)
     });
     draw(visual);
+    assert!(visual.debug_bounds("asset-batch-scope-select").is_some());
     assert!(
         visual
             .debug_bounds("asset-batch-field-rdp-use-nla")
             .is_some()
     );
-    app.read_with(visual, |app, _| {
-        let draft = app.start_workspace.asset_batch();
+    app.read_with(visual, |app, cx| {
+        let draft = &app.start_workspace.batch_panel().unwrap().read(cx).draft;
         assert_eq!(draft.mode(BatchFieldKey::RdpUseNla), BatchEditMode::Keep);
         let state = draft.rdp_applicability(BatchFieldKey::RdpUseNla).unwrap();
         assert_eq!((state.applicable, state.total), (0, 1));
     });
     app.update(visual, |app, cx| {
-        app.apply_asset_batch_select(
-            &crate::features::assets::batch_field_select_id(BatchFieldKey::RdpBackend),
-            "builtin",
-            cx,
-        );
+        let field = app
+            .start_workspace
+            .batch_panel()
+            .unwrap()
+            .read(cx)
+            .controls
+            .selects
+            .field(&crate::features::assets::batch_field_select_id(
+                BatchFieldKey::RdpBackend,
+            ))
+            .unwrap();
+        field.update(cx, |_, cx| {
+            cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some("builtin".into())))
+        });
     });
     draw(visual);
-    app.read_with(visual, |app, _| {
-        let draft = app.start_workspace.asset_batch();
+    app.read_with(visual, |app, cx| {
+        let draft = &app.start_workspace.batch_panel().unwrap().read(cx).draft;
         assert_eq!(draft.mode(BatchFieldKey::RdpBackend), BatchEditMode::Set);
         assert_eq!(draft.mode(BatchFieldKey::RdpUseNla), BatchEditMode::Keep);
         assert_eq!(

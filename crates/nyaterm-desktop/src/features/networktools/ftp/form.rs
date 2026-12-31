@@ -6,50 +6,47 @@ use nyaterm_i18n::t;
 use nyaterm_networktools_gpui::forms::ftp::{
     FtpFormAction, FtpFormInputs, FtpFormProps, render_ftp_config_form,
 };
-use nyaterm_ui::NyaSelectOption;
 
-use crate::features::NyaTermApp;
+use crate::features::networktools::config::NetworkToolConfigPanel;
 use crate::features::text_inputs::TextInputSetup;
 
-use super::{KIND, config_input_id, validation};
+use super::{config_input_id, validation};
 
-impl NyaTermApp {
-    pub(in crate::features) fn ftp_config_window_view(
+impl NetworkToolConfigPanel {
+    pub(in crate::features::networktools) fn ftp_config_window_view(
         &mut self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let draft = self.networktools.ftp_draft();
-        let status_message = self.networktools.status_message(KIND).map(str::to_string);
+        let palette = self.appearance.palette;
+        let draft = self.ftp_draft_mut().clone();
+        let status_message = self.message();
         let port_value = self
-            .ftp_config_input_value("port", cx)
+            .config_input_value("port", cx)
             .unwrap_or_else(|| draft.port.to_string());
         let root_value = self
-            .ftp_config_input_value("root", cx)
+            .config_input_value("root", cx)
             .unwrap_or_else(|| draft.root_dir.clone());
         let username_value = self
-            .ftp_config_input_value("username", cx)
+            .config_input_value("username", cx)
             .unwrap_or_else(|| draft.username.clone());
-        let password_value = zeroize::Zeroizing::new(
-            self.ftp_config_input_value("password", cx)
-                .unwrap_or_default(),
-        );
+        let password_value =
+            zeroize::Zeroizing::new(self.config_input_value("password", cx).unwrap_or_default());
         let timeout_value = self
-            .ftp_config_input_value("timeout", cx)
+            .config_input_value("timeout", cx)
             .unwrap_or_else(|| draft.io_timeout_secs.to_string());
         let idle_value = self
-            .ftp_config_input_value("idle-timeout", cx)
+            .config_input_value("idle-timeout", cx)
             .unwrap_or_else(|| draft.idle_timeout_secs.to_string());
         let connections_value = self
-            .ftp_config_input_value("connections", cx)
+            .config_input_value("connections", cx)
             .unwrap_or_else(|| draft.max_connections.to_string());
         let passive_min_value = self
-            .ftp_config_input_value("passive-min", cx)
+            .config_input_value("passive-min", cx)
             .unwrap_or_else(|| draft.passive_port_min.to_string());
         let passive_max_value = self
-            .ftp_config_input_value("passive-max", cx)
+            .config_input_value("passive-max", cx)
             .unwrap_or_else(|| draft.passive_port_max.to_string());
-        let root_probe = self.networktools.root_dir_probe(KIND, root_value.trim());
+        let root_probe = self.root_dir_probe(root_value.trim());
         let password_configured =
             !draft.password_hash.trim().is_empty() || !password_value.trim().is_empty();
         let errors = validation::field_errors(
@@ -67,28 +64,13 @@ impl NyaTermApp {
             root_probe,
         );
 
-        let bind_options = self.networktools.bind_options(KIND).to_vec();
         let selected_bind = if draft.bind_address.trim().is_empty() {
             DEFAULT_FTP_BIND_ADDRESS.to_string()
         } else {
             draft.bind_address.trim().to_string()
         };
         let inputs = FtpFormInputs {
-            bind_select: self
-                .form_select_control(
-                    config_input_id("bind"),
-                    bind_options
-                        .iter()
-                        .map(|option| {
-                            NyaSelectOption::new(option.value.clone(), option.value.clone())
-                                .subtitle(option.subtitle.clone())
-                        })
-                        .collect(),
-                    Some(selected_bind),
-                    false,
-                    cx,
-                )
-                .into_any_element(),
+            bind_select: self.bind_address_select(selected_bind, cx),
             port_input: self
                 .text_input_box(
                     config_input_id("port"),
@@ -175,30 +157,35 @@ impl NyaTermApp {
                 .into_any_element(),
         };
 
-        let app = cx.entity().downgrade();
+        let panel = cx.weak_entity();
         let on_action = Rc::new(
             move |action: FtpFormAction, _: &mut gpui::Window, cx: &mut gpui::App| {
-                let _ = app.update(cx, |this, cx| match action {
-                    FtpFormAction::BrowseRootDir => this.prompt_ftp_root_dir(cx),
-                    FtpFormAction::SetAllowAnonymous(value) => {
-                        this.networktools.ftp_draft_mut().allow_anonymous = value;
-                        cx.notify();
+                let _ = panel.update(cx, |this, cx| {
+                    if this.closed || this.status.busy {
+                        return;
                     }
-                    FtpFormAction::SetAllowUpload(value) => {
-                        let draft = this.networktools.ftp_draft_mut();
-                        draft.allow_upload = value;
-                        if !value {
-                            draft.allow_overwrite = false;
+                    match action {
+                        FtpFormAction::BrowseRootDir => this.browse(cx),
+                        FtpFormAction::SetAllowAnonymous(value) => {
+                            this.ftp_draft_mut().allow_anonymous = value;
+                            cx.notify();
                         }
-                        cx.notify();
+                        FtpFormAction::SetAllowUpload(value) => {
+                            let draft = this.ftp_draft_mut();
+                            draft.allow_upload = value;
+                            if !value {
+                                draft.allow_overwrite = false;
+                            }
+                            cx.notify();
+                        }
+                        FtpFormAction::SetAllowOverwrite(value) => {
+                            this.ftp_draft_mut().allow_overwrite = value;
+                            cx.notify();
+                        }
+                        FtpFormAction::Reset => this.reset_ftp_config_draft(cx),
+                        FtpFormAction::Cancel => this.close(cx),
+                        FtpFormAction::Save => this.save_ftp_config(cx),
                     }
-                    FtpFormAction::SetAllowOverwrite(value) => {
-                        this.networktools.ftp_draft_mut().allow_overwrite = value;
-                        cx.notify();
-                    }
-                    FtpFormAction::Reset => this.reset_ftp_config_draft(cx),
-                    FtpFormAction::Cancel => this.end_networktools_config_session(KIND, true, cx),
-                    FtpFormAction::Save => this.save_networktools_config(KIND, cx),
                 });
             },
         );
@@ -209,8 +196,8 @@ impl NyaTermApp {
             allow_anonymous: draft.allow_anonymous,
             allow_upload: draft.allow_upload,
             allow_overwrite: draft.allow_overwrite,
-            running: self.networktools.is_running(KIND),
-            busy: self.networktools.is_busy(KIND),
+            running: self.status.running,
+            busy: self.status.busy,
             errors,
             inputs,
             on_action,

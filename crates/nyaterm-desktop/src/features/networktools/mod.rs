@@ -8,6 +8,7 @@
 //! field rules and layout, and `save` coordinates persistence and restarts.
 
 mod common;
+mod config;
 mod ftp;
 pub(in crate::features) mod host_scan;
 mod http;
@@ -29,7 +30,7 @@ use port_scan::view::open_port_scan_window_now;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{AnyElement, Context};
+use gpui::Context;
 use nyaterm_core::models::networktools::NetworkToolsSettings;
 use nyaterm_core::models::port_scan::PortScanSettings;
 use nyaterm_i18n::t;
@@ -159,13 +160,14 @@ impl NyaTermApp {
                 Ok(()) => {
                     self.networktools.set_status_message(result.kind, None);
                     if close {
-                        self.end_networktools_config_session(result.kind, false, cx);
+                        self.end_networktools_config_session(result.kind, cx);
                     }
                 }
                 Err(message) => self.networktools_operation_failed(result.kind, message, cx),
             }
         }
         if changed {
+            self.sync_networktool_status(cx);
             cx.notify();
         }
         // The scans share the same PUMP_INTERVAL for consistent UI updates.
@@ -634,38 +636,6 @@ impl NyaTermApp {
         }
         current
     }
-
-    /// Render one service's configuration form in its own window.
-    pub(in crate::features) fn networktools_config_window_view(
-        &mut self,
-        kind: NetworkToolKind,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        match kind {
-            NetworkToolKind::Tftp => self.tftp_config_window_view(cx),
-            NetworkToolKind::Ftp => self.ftp_config_window_view(cx),
-            NetworkToolKind::Http => self.http_config_window_view(cx),
-            NetworkToolKind::Ssh => self.ssh_config_window_view(cx),
-            NetworkToolKind::Telnet => self.telnet_config_window_view(cx),
-            NetworkToolKind::Ntp => self.ntp_config_window_view(cx),
-        }
-    }
-
-    /// Validate, persist and (when running) restart one service's configuration.
-    pub(in crate::features) fn save_networktools_config(
-        &mut self,
-        kind: NetworkToolKind,
-        cx: &mut Context<Self>,
-    ) {
-        match kind {
-            NetworkToolKind::Tftp => self.save_tftp_config(cx),
-            NetworkToolKind::Ftp => self.save_ftp_config(cx),
-            NetworkToolKind::Http => self.save_http_config(cx),
-            NetworkToolKind::Ssh => self.save_ssh_config(cx),
-            NetworkToolKind::Telnet => self.save_telnet_config(cx),
-            NetworkToolKind::Ntp => self.save_ntp_config(cx),
-        }
-    }
 }
 
 fn direction_marker(direction: TransferDirection) -> &'static str {
@@ -709,6 +679,7 @@ impl NyaTermApp {
             self.networktools.finish_operation(kind);
             self.networktools_operation_failed(kind, message, cx);
         }
+        self.sync_networktool_status(cx);
         cx.notify();
     }
 

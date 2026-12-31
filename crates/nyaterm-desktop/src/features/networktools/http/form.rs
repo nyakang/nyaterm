@@ -6,37 +6,36 @@ use nyaterm_i18n::t;
 use nyaterm_networktools_gpui::forms::http::{
     HttpFormAction, HttpFormInputs, HttpFormProps, render_http_config_form,
 };
-use nyaterm_ui::NyaSelectOption;
 
-use crate::features::NyaTermApp;
+use crate::features::networktools::config::NetworkToolConfigPanel;
 use crate::features::text_inputs::TextInputSetup;
 
-use super::{KIND, config_input_id, validation};
+use super::{config_input_id, validation};
 
-impl NyaTermApp {
-    pub(in crate::features) fn http_config_window_view(
+impl NetworkToolConfigPanel {
+    pub(in crate::features::networktools) fn http_config_window_view(
         &mut self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let draft = self.networktools.http_draft();
-        let status_message = self.networktools.status_message(KIND).map(str::to_string);
+        let palette = self.appearance.palette;
+        let draft = self.http_draft_mut().clone();
+        let status_message = self.message();
         let port_value = self
-            .http_config_input_value("port", cx)
+            .config_input_value("port", cx)
             .unwrap_or_else(|| draft.port.to_string());
         let root_value = self
-            .http_config_input_value("root", cx)
+            .config_input_value("root", cx)
             .unwrap_or_else(|| draft.root_dir.clone());
         let timeout_value = self
-            .http_config_input_value("timeout", cx)
+            .config_input_value("timeout", cx)
             .unwrap_or_else(|| draft.io_timeout_secs.to_string());
         let idle_value = self
-            .http_config_input_value("idle-timeout", cx)
+            .config_input_value("idle-timeout", cx)
             .unwrap_or_else(|| draft.idle_timeout_secs.to_string());
         let connections_value = self
-            .http_config_input_value("connections", cx)
+            .config_input_value("connections", cx)
             .unwrap_or_else(|| draft.max_connections.to_string());
-        let root_probe = self.networktools.root_dir_probe(KIND, root_value.trim());
+        let root_probe = self.root_dir_probe(root_value.trim());
         let errors = validation::field_errors(
             &draft.bind_address,
             &port_value,
@@ -47,28 +46,13 @@ impl NyaTermApp {
             root_probe,
         );
 
-        let bind_options = self.networktools.bind_options(KIND).to_vec();
         let selected_bind = if draft.bind_address.trim().is_empty() {
             DEFAULT_HTTP_BIND_ADDRESS.to_string()
         } else {
             draft.bind_address.trim().to_string()
         };
         let inputs = HttpFormInputs {
-            bind_select: self
-                .form_select_control(
-                    config_input_id("bind"),
-                    bind_options
-                        .iter()
-                        .map(|option| {
-                            NyaSelectOption::new(option.value.clone(), option.value.clone())
-                                .subtitle(option.subtitle.clone())
-                        })
-                        .collect(),
-                    Some(selected_bind),
-                    false,
-                    cx,
-                )
-                .into_any_element(),
+            bind_select: self.bind_address_select(selected_bind, cx),
             port_input: self
                 .text_input_box(
                     config_input_id("port"),
@@ -114,18 +98,23 @@ impl NyaTermApp {
                 .into_any_element(),
         };
 
-        let app = cx.entity().downgrade();
+        let panel = cx.weak_entity();
         let on_action = Rc::new(
             move |action: HttpFormAction, _: &mut gpui::Window, cx: &mut gpui::App| {
-                let _ = app.update(cx, |this, cx| match action {
-                    HttpFormAction::BrowseRootDir => this.prompt_http_root_dir(cx),
-                    HttpFormAction::SetDirectoryListing(value) => {
-                        this.networktools.http_draft_mut().directory_listing = value;
-                        cx.notify();
+                let _ = panel.update(cx, |this, cx| {
+                    if this.closed || this.status.busy {
+                        return;
                     }
-                    HttpFormAction::Reset => this.reset_http_config_draft(cx),
-                    HttpFormAction::Cancel => this.end_networktools_config_session(KIND, true, cx),
-                    HttpFormAction::Save => this.save_networktools_config(KIND, cx),
+                    match action {
+                        HttpFormAction::BrowseRootDir => this.browse(cx),
+                        HttpFormAction::SetDirectoryListing(value) => {
+                            this.http_draft_mut().directory_listing = value;
+                            cx.notify();
+                        }
+                        HttpFormAction::Reset => this.reset_http_config_draft(cx),
+                        HttpFormAction::Cancel => this.close(cx),
+                        HttpFormAction::Save => this.save_http_config(cx),
+                    }
                 });
             },
         );
@@ -134,8 +123,8 @@ impl NyaTermApp {
             palette,
             status_message,
             directory_listing: draft.directory_listing,
-            running: self.networktools.is_running(KIND),
-            busy: self.networktools.is_busy(KIND),
+            running: self.status.running,
+            busy: self.status.busy,
             errors,
             inputs,
             on_action,

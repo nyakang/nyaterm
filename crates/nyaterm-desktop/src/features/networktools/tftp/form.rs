@@ -6,21 +6,20 @@ use nyaterm_i18n::t;
 use nyaterm_networktools_gpui::forms::tftp::{
     TftpFormAction, TftpFormInputs, TftpFormProps, render_tftp_config_form,
 };
-use nyaterm_ui::NyaSelectOption;
 
-use crate::features::NyaTermApp;
+use crate::features::networktools::config::NetworkToolConfigPanel;
 use crate::features::text_inputs::TextInputSetup;
 
-use super::{KIND, config_input_id, validation};
+use super::{config_input_id, validation};
 
-impl NyaTermApp {
-    pub(in crate::features) fn tftp_config_window_view(
+impl NetworkToolConfigPanel {
+    pub(in crate::features::networktools) fn tftp_config_window_view(
         &mut self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let draft = self.networktools.tftp_draft();
-        let status_message = self.networktools.status_message(KIND).map(str::to_string);
+        let palette = self.appearance.palette;
+        let draft = self.tftp_draft_mut().clone();
+        let status_message = self.message();
         let port_value = self
             .config_input_value("port", cx)
             .unwrap_or_else(|| draft.port.to_string());
@@ -36,7 +35,7 @@ impl NyaTermApp {
         let concurrency_value = self
             .config_input_value("concurrency", cx)
             .unwrap_or_else(|| draft.max_concurrency.to_string());
-        let root_probe = self.networktools.root_dir_probe(KIND, root_value.trim());
+        let root_probe = self.root_dir_probe(root_value.trim());
         let errors = validation::field_errors(
             &draft.bind_address,
             &port_value,
@@ -47,28 +46,13 @@ impl NyaTermApp {
             root_probe,
         );
 
-        let bind_options = self.networktools.bind_options(KIND).to_vec();
         let selected_bind = if draft.bind_address.trim().is_empty() {
             DEFAULT_TFTP_BIND_ADDRESS.to_string()
         } else {
             draft.bind_address.trim().to_string()
         };
         let inputs = TftpFormInputs {
-            bind_select: self
-                .form_select_control(
-                    config_input_id("bind"),
-                    bind_options
-                        .iter()
-                        .map(|option| {
-                            NyaSelectOption::new(option.value.clone(), option.value.clone())
-                                .subtitle(option.subtitle.clone())
-                        })
-                        .collect(),
-                    Some(selected_bind),
-                    false,
-                    cx,
-                )
-                .into_any_element(),
+            bind_select: self.bind_address_select(selected_bind, cx),
             port_input: self
                 .text_input_box(
                     config_input_id("port"),
@@ -113,22 +97,27 @@ impl NyaTermApp {
                 .into_any_element(),
         };
 
-        let app = cx.entity().downgrade();
+        let panel = cx.weak_entity();
         let on_action = Rc::new(
             move |action: TftpFormAction, _: &mut gpui::Window, cx: &mut gpui::App| {
-                let _ = app.update(cx, |this, cx| match action {
-                    TftpFormAction::BrowseRootDir => this.prompt_tftp_root_dir(cx),
-                    TftpFormAction::SetAllowUpload(value) => {
-                        this.networktools.tftp_draft_mut().allow_upload = value;
-                        cx.notify();
+                let _ = panel.update(cx, |this, cx| {
+                    if this.closed || this.status.busy {
+                        return;
                     }
-                    TftpFormAction::SetAllowOverwrite(value) => {
-                        this.networktools.tftp_draft_mut().allow_overwrite = value;
-                        cx.notify();
+                    match action {
+                        TftpFormAction::BrowseRootDir => this.browse(cx),
+                        TftpFormAction::SetAllowUpload(value) => {
+                            this.tftp_draft_mut().allow_upload = value;
+                            cx.notify();
+                        }
+                        TftpFormAction::SetAllowOverwrite(value) => {
+                            this.tftp_draft_mut().allow_overwrite = value;
+                            cx.notify();
+                        }
+                        TftpFormAction::Reset => this.reset_tftp_config_draft(cx),
+                        TftpFormAction::Cancel => this.close(cx),
+                        TftpFormAction::Save => this.save_tftp_config(cx),
                     }
-                    TftpFormAction::Reset => this.reset_tftp_config_draft(cx),
-                    TftpFormAction::Cancel => this.end_networktools_config_session(KIND, true, cx),
-                    TftpFormAction::Save => this.save_networktools_config(KIND, cx),
                 });
             },
         );
@@ -138,8 +127,8 @@ impl NyaTermApp {
             status_message,
             allow_upload: draft.allow_upload,
             allow_overwrite: draft.allow_overwrite,
-            running: self.networktools.is_running(KIND),
-            busy: self.networktools.is_busy(KIND),
+            running: self.status.running,
+            busy: self.status.busy,
             errors,
             inputs,
             on_action,

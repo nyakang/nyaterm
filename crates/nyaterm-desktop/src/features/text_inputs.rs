@@ -45,6 +45,33 @@ pub(in crate::features) struct TextInputSetup {
 }
 
 impl TextInputSetup {
+    pub(super) fn create(
+        self,
+        seed: &str,
+        language: Option<SharedString>,
+        cx: &mut App,
+    ) -> Entity<NyaInputState> {
+        cx.new(|cx| {
+            let input = NyaInputState::new(cx, seed.to_string()).placeholder(self.placeholder);
+            let input = if self.code {
+                input.code(Some(4))
+            } else if self.multi_line {
+                input.multi_line(Some(4))
+            } else {
+                input
+            };
+            let input = if let Some(language) = language {
+                input.language(language)
+            } else {
+                input
+            };
+            input
+                .kind(self.kind)
+                .masked(self.masked)
+                .submit_on_enter(self.submit_on_enter)
+        })
+    }
+
     pub fn placeholder(placeholder: impl Into<SharedString>) -> Self {
         Self {
             placeholder: placeholder.into(),
@@ -153,6 +180,13 @@ impl NyaTermApp {
             input.update(cx, |state, cx| state.hide_secret(cx));
         }
         self.connection_state.hide_editor_secrets(cx);
+        self.mask_networktool_inputs(cx);
+        if let Some(panel) = self.start_workspace.batch_panel() {
+            panel.update(cx, |panel, cx| panel.controls.hide_secrets(cx));
+        }
+        if let Some(panel) = self.connection_state.import_wizard() {
+            panel.update(cx, |panel, cx| panel.hide_secrets(cx));
+        }
     }
 
     pub(in crate::features) fn focus_text_input_if_present(
@@ -238,25 +272,7 @@ impl NyaTermApp {
             return field.clone();
         }
 
-        let entity = cx.new(|cx| {
-            let input = NyaInputState::new(cx, seed.to_string()).placeholder(setup.placeholder);
-            let input = if setup.code {
-                input.code(Some(4))
-            } else if setup.multi_line {
-                input.multi_line(Some(4))
-            } else {
-                input
-            };
-            let input = if let Some(language) = language {
-                input.language(language)
-            } else {
-                input
-            };
-            input
-                .kind(setup.kind)
-                .masked(setup.masked)
-                .submit_on_enter(setup.submit_on_enter)
-        });
+        let entity = setup.create(seed, language, cx);
         let subscription_id = id.clone();
         let subscription =
             cx.subscribe(
@@ -530,8 +546,6 @@ impl NyaTermApp {
         let remote_panel_input = id.starts_with("remote.");
         if let Some(host) = id.strip_prefix("tmux.command.") {
             self.on_tmux_command_draft(host, text, cx);
-        } else if id.starts_with("asset-batch.") {
-            self.apply_asset_batch_input(id.as_ref(), &text, cx);
         } else if let Some(rest) = id.strip_prefix("settings.number.") {
             self.apply_settings_number_input(rest, &text, cx);
         } else if let Some(rest) = id.strip_prefix("ai.number.") {
@@ -722,10 +736,6 @@ impl NyaTermApp {
         } else if id.as_ref() == "settings.transfer.default-permissions" {
             self.apply_transfer_file_permissions(text, cx);
         } else if id.as_ref() == "security.search" {
-            cx.notify();
-        } else if id.starts_with("networktools.") {
-            // The configuration form derives its field errors from the current
-            // input values on every render, so typing must repaint the window.
             cx.notify();
         }
         if remote_panel_input {

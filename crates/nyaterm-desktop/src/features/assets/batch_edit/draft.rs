@@ -16,7 +16,6 @@ use nyaterm_core::models::{
     SshAgentForwardingPolicy, SshAlgorithmMode, SshProfile, SshTerminalType,
 };
 use nyaterm_i18n::t;
-use nyaterm_ui::ChildWindowSlot;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1233,16 +1232,13 @@ impl BatchScopeDraft {
 /// Inactive scopes live only in `scopes`; switching moves the current draft rather than mirroring it.
 #[derive(Clone, Default)]
 pub(in crate::features) struct AssetBatchEditDraft {
-    open: bool,
     ids: Vec<String>,
     saving: bool,
     error: Option<SharedString>,
-    generation: u64,
     targets: Vec<(String, ConnectionBatchKind)>,
     counts: Vec<(ConnectionBatchKind, usize)>,
     current: BatchScopeDraft,
     scopes: HashMap<Option<ConnectionBatchKind>, BatchScopeDraft>,
-    window: ChildWindowSlot,
     scroll: ScrollHandle,
     section: Option<ConnectionEditorSection>,
     navigation_focus: Option<FocusHandle>,
@@ -1257,9 +1253,6 @@ impl std::ops::Deref for AssetBatchEditDraft {
     }
 }
 impl AssetBatchEditDraft {
-    pub(in crate::features) fn is_open(&self) -> bool {
-        self.open
-    }
     /// Focus handle for the vertical section rail; mirrors the connection editor.
     pub(in crate::features) fn navigation_focus(&self) -> Option<&FocusHandle> {
         self.navigation_focus.as_ref()
@@ -1278,12 +1271,6 @@ impl AssetBatchEditDraft {
     }
     pub(in crate::features) fn set_error(&mut self, value: Option<SharedString>) {
         self.error = value;
-    }
-    pub(in crate::features) fn generation(&self) -> u64 {
-        self.generation
-    }
-    pub(in crate::features) fn matches_generation(&self, generation: u64) -> bool {
-        self.open && self.generation == generation
     }
     pub(in crate::features) fn counts(&self) -> &[(ConnectionBatchKind, usize)] {
         &self.counts
@@ -1420,13 +1407,6 @@ impl AssetBatchEditDraft {
     pub(in crate::features) fn reset_field(&mut self, field: BatchFieldKey) {
         self.set_mode(field, BatchEditMode::Clear);
     }
-    pub(in crate::features) fn clear(&mut self) {
-        let generation = self.generation.wrapping_add(1);
-        *self = Self {
-            generation,
-            ..Default::default()
-        };
-    }
     pub(in crate::features) fn start(
         &mut self,
         ids: Vec<String>,
@@ -1435,11 +1415,8 @@ impl AssetBatchEditDraft {
         bool_values: HashMap<BatchFieldKey, bool>,
         navigation_focus: Option<FocusHandle>,
     ) {
-        let generation = self.generation.wrapping_add(1);
         *self = Self {
-            open: true,
             ids,
-            generation,
             navigation_focus,
             current: BatchScopeDraft {
                 original_values: values.clone(),
@@ -1606,12 +1583,6 @@ impl AssetBatchEditDraft {
                 (fields > 0).then_some((kind, connections, fields))
             })
             .collect()
-    }
-    pub(in crate::features) fn window(&self) -> &ChildWindowSlot {
-        &self.window
-    }
-    pub(in crate::features) fn window_mut(&mut self) -> &mut ChildWindowSlot {
-        &mut self.window
     }
     pub(in crate::features) fn scroll(&self) -> &ScrollHandle {
         &self.scroll

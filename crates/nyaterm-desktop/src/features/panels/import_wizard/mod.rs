@@ -1,7 +1,4 @@
-//! Single-window import wizard: source and files, sessions, credentials, then
-//! progress and results. Each step is a projection over the same prepared
-//! import, and the store is written once, only from the last step.
-
+//! The child window and all five steps share one locally updated wizard.
 mod accounts;
 mod batch;
 mod credentials;
@@ -10,42 +7,83 @@ mod sessions;
 mod source;
 mod window;
 
-use nyaterm_i18n::t;
-
-use gpui::{AnyElement, Context, IntoElement, Window, div};
+use gpui::{
+    App, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, Subscription, Window,
+};
 use nyaterm_connections_gpui::import_wizard::chrome::{Footer, Navigation, footer, surface};
 use nyaterm_connections_gpui::import_wizard::{
     ALL_FILTERS, ImportWizardAction, WizardHandler, credential_table, filter_row,
     models::ResultTarget, result_table, rows, session_table, step_bar,
 };
-
-use nyaterm_core::{CredentialKind, ImportAction};
-use nyaterm_ui::activate_child_window;
+use nyaterm_core::SecretString;
+use nyaterm_i18n::t;
+use nyaterm_ui::{
+    NyaInputEvent, NyaInputKind, NyaInputState, activate_child_window, table::NyaTableState,
+};
 
 use crate::features::NyaTermApp;
 use crate::features::connections::state::import_wizard::{
-    BulkScope, CredentialSection, ImportWizard, ResultBucket, WizardFilter, WizardOutcomeKind,
-    WizardPhase, WizardStep,
+    ImportWizard, WizardPhase, WizardSlot, WizardStep,
 };
-use crate::theme::ThemePalette;
+use crate::features::local_form::{AppearanceChanged, FormAppearance};
+
+#[derive(Clone, Copy)]
+pub(in crate::features) enum ImportWizardEvent {
+    Browse(WizardSlot),
+    Parse,
+    CancelParse,
+    Retry,
+    Submit,
+    CopyReport,
+    ExportReport,
+    Close,
+}
+
+#[derive(Default)]
+struct Tables {
+    sessions: Option<Entity<NyaTableState<session_table::SessionTableDelegate>>>,
+    accounts: Option<Entity<NyaTableState<credential_table::CredentialTableDelegate>>>,
+    credentials: Option<Entity<NyaTableState<credential_table::CredentialTableDelegate>>>,
+    result: Option<Entity<NyaTableState<result_table::ResultTableDelegate>>>,
+}
+
+pub(in crate::features) struct ImportWizardPanel {
+    pub(in crate::features) wizard: ImportWizard,
+    appearance: FormAppearance,
+    tables: Tables,
+    search: Entity<NyaInputState>,
+    master: Entity<NyaInputState>,
+    onekey: Entity<NyaInputState>,
+    _subscriptions: Vec<Subscription>,
+    generation: u64,
+    closed: bool,
+    #[cfg(test)]
+    renders: usize,
+}
+
+impl EventEmitter<AppearanceChanged> for ImportWizardPanel {}
+impl EventEmitter<ImportWizardEvent> for ImportWizardPanel {}
 
 impl NyaTermApp {
-    /// Open the wizard on step 1. This is the only import entry point.
     pub(in crate::features) fn open_session_import_wizard(
         &mut self,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.connection_state.import_path_prompt_active()
-            || self.connection_state.import_wizard_window_is_open()
-        {
-            if let Some(handle) = self.connection_state.import_wizard_window_handle() {
-                activate_child_window(
-                    &cx.entity(),
-                    handle,
-                    |app: &mut NyaTermApp| app.connection_state.import_wizard_window_slot(),
-                    cx,
-                );
+        if let Some(handle) = self.connection_state.import_wizard_window_handle() {
+            activate_child_window(
+                &cx.entity(),
+                handle,
+                |app: &mut NyaTermApp| app.connection_state.import_wizard_window_slot(),
+                cx,
+            );
+            return;
+        }
+        if let Some(panel) = self.connection_state.import_wizard() {
+            if panel.read(cx).wizard.is_committing() {
+                self.shell
+                    .set_status(t!("savedConnections.importInProgress"));
+                cx.notify();
             }
             return;
         }
@@ -55,60 +93,290 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        if !self.connection_state.begin_import_wizard()
-            || !self.connection_state.begin_import_wizard_window_open()
-        {
+        if let Some(panel) = self.start_import_wizard(cx) {
+            self.shell
+                .set_status(t!("savedConnections.importWizardStepSource").to_string());
+            let app = cx.entity();
+            cx.defer(move |cx| window::open_import_wizard_window_now(app, panel, cx));
+            cx.notify();
+        }
+    }
+
+    fn start_import_wizard(&mut self, cx: &mut Context<Self>) -> Option<Entity<ImportWizardPanel>> {
+        let appearance = FormAppearance::from_app(self);
+        let panel = cx.new(|cx| ImportWizardPanel::new(appearance, cx));
+        let subscription = cx.subscribe(&panel, Self::handle_import_wizard_event);
+        self.connection_state
+            .begin_import_wizard(panel.clone(), subscription)
+            .then_some(panel)
+    }
+
+    pub(in crate::features) fn sync_import_wizard_appearance(&self, cx: &mut App) {
+        if let Some(panel) = self.connection_state.import_wizard() {
+            let appearance = FormAppearance::from_app(self);
+            if panel.read(cx).appearance != appearance {
+                panel.update(cx, |panel, cx| {
+                    panel.appearance = appearance;
+                    cx.emit(AppearanceChanged);
+                    panel.search.update(cx, |input, cx| {
+                        input.set_placeholder(
+                            t!("savedConnections.importWizardSearchPlaceholder").to_string(),
+                            cx,
+                        )
+                    });
+                    cx.notify();
+                });
+            }
+        }
+    }
+}
+
+impl ImportWizardPanel {
+    fn new(appearance: FormAppearance, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| {
+            NyaInputState::new(cx, "")
+                .placeholder(t!("savedConnections.importWizardSearchPlaceholder").to_string())
+        });
+        let password = |cx: &mut Context<Self>| {
+            cx.new(|cx| {
+                NyaInputState::new(cx, "")
+                    .kind(NyaInputKind::Secret)
+                    .masked(true)
+            })
+        };
+        let master = password(cx);
+        let onekey = password(cx);
+        let mut subscriptions = vec![cx.subscribe(&search, |panel, _, event, cx| {
+            if let NyaInputEvent::Changed(value) = event {
+                panel.wizard.set_query(value.clone());
+                cx.notify();
+            }
+        })];
+        for input in [&master, &onekey] {
+            subscriptions.push(cx.subscribe(input, |_, _, _: &NyaInputEvent, cx| cx.notify()));
+        }
+        Self {
+            wizard: ImportWizard::draft(),
+            appearance,
+            tables: Tables::default(),
+            search,
+            master,
+            onekey,
+            _subscriptions: subscriptions,
+            generation: 0,
+            closed: false,
+            #[cfg(test)]
+            renders: 0,
+        }
+    }
+
+    pub(in crate::features) fn hide_secrets(&self, cx: &mut App) {
+        for input in [&self.master, &self.onekey] {
+            input.update(cx, |input, cx| input.hide_secret(cx));
+        }
+    }
+
+    fn discard_passwords(&self, cx: &mut App) {
+        for input in [&self.master, &self.onekey] {
+            input.update(cx, |input, cx| input.discard_content(cx));
+        }
+    }
+
+    fn has_master_password(&self, cx: &App) -> bool {
+        !self.master.read(cx).value(cx).is_empty()
+    }
+
+    pub(in crate::features) fn parse_password(&self, cx: &App) -> Option<SecretString> {
+        [&self.master, &self.onekey].into_iter().find_map(|input| {
+            let value = input.read(cx).value(cx);
+            (!value.is_empty()).then(|| SecretString::from(value))
+        })
+    }
+
+    pub(in crate::features) fn can_parse(&self, cx: &App) -> bool {
+        self.wizard.step == WizardStep::Source
+            && self.wizard.can_parse(self.has_master_password(cx))
+    }
+
+    pub(in crate::features) fn next_generation(&mut self) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.generation
+    }
+
+    pub(in crate::features) fn accepts(&self, generation: u64) -> bool {
+        self.generation == generation && (!self.closed || self.wizard.is_committing())
+    }
+
+    pub(in crate::features) fn closed(&self) -> bool {
+        self.closed
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        if self.closed {
             return;
         }
-        self.shell
-            .set_status(t!("savedConnections.importWizardStepSource").to_string());
-        let app = cx.entity();
-        cx.defer(move |cx| window::open_import_wizard_window_now(app, cx));
+        self.closed = true;
+        self.tables = Tables::default();
+        self.discard_passwords(cx);
+        self.search
+            .update(cx, |field, cx| field.discard_content(cx));
+        cx.emit(ImportWizardEvent::Close);
+    }
+
+    fn invalidate_source_request(&mut self) {
+        self.next_generation();
+        self.wizard.cancel_parse();
+    }
+
+    pub(in crate::features) fn sync_query(&self, cx: &mut App) {
+        self.search.update(cx, |input, cx| {
+            input.set_content_silent(&self.wizard.query, cx)
+        });
+    }
+
+    fn clear_query(&mut self, cx: &mut Context<Self>) {
+        self.wizard.set_query(String::new());
+        self.sync_query(cx);
         cx.notify();
     }
 
-    /// Drop the wizard without writing anything.
-    pub(in crate::features) fn discard_import_wizard(&mut self, cx: &mut Context<Self>) {
-        self.forget_text_inputs("import-wizard.");
-        self.connection_state.finish_import_path_prompt();
-        self.connection_state.clear_import_wizard_window();
-        self.shell
-            .set_status(t!("savedConnections.importCancelled").to_string());
+    fn navigate(&mut self, action: Navigation, window: &mut Window, cx: &mut Context<Self>) {
+        use ImportWizardEvent as Event;
+        match action {
+            Navigation::Close => {
+                self.close(cx);
+                window.remove_window();
+            }
+            Navigation::CancelParse => cx.emit(Event::CancelParse),
+            Navigation::Parse => cx.emit(Event::Parse),
+            Navigation::Retry => cx.emit(Event::Retry),
+            Navigation::Submit => cx.emit(Event::Submit),
+            Navigation::Back | Navigation::Next => {
+                let moved = if matches!(action, Navigation::Next) {
+                    self.wizard.advance()
+                } else {
+                    self.wizard.back()
+                };
+                if moved {
+                    self.clear_query(cx);
+                }
+            }
+            Navigation::Resume => {
+                if self.wizard.resume() {
+                    self.next_generation();
+                    cx.notify();
+                }
+            }
+            Navigation::ShowResult => {
+                self.wizard.show_result();
+                cx.notify();
+            }
+        }
+    }
+
+    fn handle_action(&mut self, action: ImportWizardAction, cx: &mut Context<Self>) {
+        use ImportWizardAction as Action;
+        let wizard = &mut self.wizard;
+        let scope = wizard.bulk_scope;
+        match action {
+            Action::ApplySessions(action) => {
+                wizard.apply_session_bulk(scope, action);
+            }
+            Action::ResetSessions => {
+                wizard.reset_sessions(scope);
+            }
+            Action::ApplyCredentials(section, action) => {
+                wizard.apply_credential_bulk_in(Some(section), scope, action);
+            }
+            Action::ResetCredentials(section) => {
+                wizard.reset_credentials_in(Some(section), scope);
+            }
+            Action::Scope(scope) => wizard.bulk_scope = scope,
+            Action::Undo => {
+                wizard.undo();
+            }
+            Action::Redo => {
+                wizard.redo();
+            }
+            Action::SessionSelection(all) => {
+                if all {
+                    wizard.clear_selection(false);
+                } else {
+                    wizard.select_all_visible(false);
+                }
+            }
+            Action::CredentialSelection(section, indices, all) => {
+                if all {
+                    wizard.clear_selection_in(section);
+                } else {
+                    wizard.select_all_visible_in(section);
+                }
+                wizard.set_autofill_skipped_bulk(&indices, all);
+            }
+            Action::Toggle(index, credential) => {
+                if credential {
+                    wizard.toggle_credential_selection(index);
+                } else {
+                    wizard.toggle_session_selection(index);
+                }
+            }
+            Action::Session(index, action) => {
+                wizard.set_session_action(index, action);
+            }
+            Action::Credential(kind, index, action) => {
+                wizard.set_credential_action(kind, index, action);
+            }
+            Action::SkipAutofill(index, skip) => {
+                wizard.set_autofill_skipped(index, skip);
+            }
+            Action::Filter(filter) => {
+                wizard.set_filter(filter);
+            }
+            Action::Bucket(bucket) => {
+                wizard.set_result_bucket(bucket);
+            }
+            Action::Outcome(bucket, outcome) => {
+                wizard.set_result_outcome(bucket, outcome);
+            }
+            Action::Locate(target, name) => {
+                use nyaterm_store::ImportOutcomeTarget;
+                wizard.locate(
+                    match target {
+                        ResultTarget::Connection => ImportOutcomeTarget::Connection,
+                        ResultTarget::Account => ImportOutcomeTarget::Account,
+                        ResultTarget::SshKey => ImportOutcomeTarget::SshKey,
+                    },
+                    &name,
+                );
+                self.sync_query(cx);
+            }
+        }
         cx.notify();
     }
+}
 
-    pub(in crate::features) fn close_import_wizard(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.discard_import_wizard(cx);
-        window.remove_window();
-    }
+fn wizard_handler(cx: &Context<ImportWizardPanel>) -> WizardHandler {
+    let panel = cx.weak_entity();
+    std::rc::Rc::new(move |action, cx| {
+        let _ = panel.update(cx, |panel, cx| panel.handle_action(action, cx));
+    })
+}
 
-    /// The wizard's body inside its own window: the stepper and footer are
-    /// fixed, and the step content takes every remaining pixel so the tables
-    /// grow with the window when it is resized or maximised.
-    pub(in crate::features) fn import_wizard_surface(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let palette = self.theme_palette();
-        let Some((step, phase, stepper)) = self.connection_state.import_wizard().map(|wizard| {
-            (
-                wizard.step,
-                wizard.phase.clone(),
-                step_bar(
-                    palette,
-                    wizard.step.index(),
-                    wizard.has_accounts(),
-                    wizard.has_credential_entries(),
-                ),
-            )
-        }) else {
-            return div().into_any_element();
-        };
+impl Render for ImportWizardPanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.renders += 1;
+        }
+        let palette = self.appearance.palette;
+        let wizard = &mut self.wizard;
+        let step = wizard.step;
+        let stepper = step_bar(
+            palette,
+            step.index(),
+            wizard.has_accounts(),
+            wizard.has_credential_entries(),
+        );
         let body = match step {
             WizardStep::Source => self.import_wizard_source_step(window, cx),
             WizardStep::Sessions => self.import_wizard_sessions_step(window, cx),
@@ -116,50 +384,22 @@ impl NyaTermApp {
             WizardStep::Credentials => self.import_wizard_credentials_step(window, cx),
             WizardStep::Result => self.import_wizard_result_step(window, cx),
         };
-        let footer = self.import_wizard_footer(step, &phase, palette, cx);
-        surface(stepper, body, footer)
-    }
-
-    fn import_wizard_footer(
-        &mut self,
-        step: WizardStep,
-        phase: &WizardPhase,
-        palette: ThemePalette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let state = match (step, phase) {
-            (_, WizardPhase::Committing) => Footer::Committing,
+        let has_password = step == WizardStep::Source && self.has_master_password(cx);
+        let wizard = &mut self.wizard;
+        let state = match (step, &wizard.phase) {
+            (_, WizardPhase::Committing | WizardPhase::Replanning) => Footer::Committing,
             (WizardStep::Source, WizardPhase::Parsing) => Footer::Parsing,
-            (WizardStep::Source, _) => {
-                let can_parse = self.import_wizard_can_parse(cx);
-                let can_resume = self
-                    .connection_state
-                    .import_wizard()
-                    .is_some_and(ImportWizard::can_resume);
-                let has_source = self
-                    .connection_state
-                    .import_wizard()
-                    .is_some_and(|wizard| wizard.draft.source.is_some());
-                // The source panel already spells out what is missing next to the
-                // field that needs it, so the footer only speaks up while no
-                // source is chosen at all.
-                let missing = if has_source {
-                    None
-                } else {
-                    self.import_wizard_missing_hint(cx)
-                };
-                Footer::Source {
-                    can_parse,
-                    can_resume,
-                    missing,
-                }
-            }
+            (WizardStep::Source, _) => Footer::Source {
+                can_parse: wizard.can_parse(has_password),
+                can_resume: wizard.can_resume(),
+                missing: wizard
+                    .draft
+                    .source
+                    .is_none()
+                    .then(|| t!("savedConnections.importWizardNeedSource").to_string()),
+            },
             (WizardStep::Result, WizardPhase::Done) => {
-                let (written, ignored, failed) = self
-                    .connection_state
-                    .import_wizard()
-                    .map(ImportWizard::result_counts)
-                    .unwrap_or_default();
+                let (written, ignored, failed) = wizard.result_counts();
                 Footer::Done {
                     written,
                     ignored,
@@ -169,481 +409,27 @@ impl NyaTermApp {
             (WizardStep::Result, WizardPhase::Failed(_)) => Footer::Failed,
             (WizardStep::Result, _) => Footer::Review,
             (_, WizardPhase::Done) => Footer::ReadOnly,
-            _ => {
-                let has_next =
-                    self.connection_state
-                        .import_wizard()
-                        .is_some_and(|wizard| match step {
-                            WizardStep::Sessions => {
-                                wizard.has_accounts() || wizard.has_credential_entries()
-                            }
-                            WizardStep::Accounts => wizard.has_credential_entries(),
-                            _ => false,
-                        });
-                // Count what this step still needs, not the whole import: the
-                // account table cannot be blamed for an undecided key on step 4.
-                let pending = self
-                    .connection_state
-                    .import_wizard_mut()
-                    .map(|wizard| match step.section() {
-                        Some(section) => wizard.credential_undecided_count_in(section),
-                        None => wizard.session_undecided_count(),
-                    })
-                    .unwrap_or(0);
-                Footer::Decisions { has_next, pending }
-            }
-        };
-        let app = cx.weak_entity();
-        footer(state, palette, move |action, window, cx| {
-            app.update(cx, |app, cx| match action {
-                Navigation::CancelParse => {
-                    app.cancel_import_wizard_parse(cx);
-                }
-                Navigation::Close => {
-                    app.close_import_wizard(window, cx);
-                }
-                Navigation::Resume => {
-                    app.import_wizard_resume(cx);
-                }
-                Navigation::Parse => {
-                    app.begin_import_wizard_parse(window, cx);
-                }
-                Navigation::Retry => {
-                    app.import_wizard_retry(window, cx);
-                }
-                Navigation::Back => {
-                    app.import_wizard_back(cx);
-                }
-                Navigation::Submit => {
-                    app.submit_import_wizard(window, cx);
-                }
-                Navigation::ShowResult => {
-                    app.import_wizard_show_result(cx);
-                }
-                Navigation::Next => {
-                    app.import_wizard_next(cx);
-                }
-            })
-            .ok();
-        })
-    }
-    // ---- navigation ----------------------------------------------------
-
-    pub(in crate::features) fn import_wizard_next(&mut self, cx: &mut Context<Self>) {
-        self.move_wizard_step(ImportWizard::advance, cx);
-    }
-
-    pub(in crate::features) fn import_wizard_back(&mut self, cx: &mut Context<Self>) {
-        self.move_wizard_step(ImportWizard::back, cx);
-    }
-
-    /// Step change shared by the footer's two arrows. A query typed on the
-    /// previous step has nothing to do with the rows of the next one, so the
-    /// search field starts empty instead of silently hiding rows.
-    fn move_wizard_step(
-        &mut self,
-        step: impl FnOnce(&mut ImportWizard) -> bool,
-        cx: &mut Context<Self>,
-    ) {
-        let moved = self
-            .connection_state
-            .import_wizard_mut()
-            .map(step)
-            .unwrap_or(false);
-        if moved {
-            self.import_wizard_clear_query(cx);
-        }
-        cx.notify();
-    }
-
-    /// Go back to the tables without reading the source again.
-    pub(in crate::features) fn import_wizard_resume(&mut self, cx: &mut Context<Self>) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.resume();
-        }
-        cx.notify();
-    }
-
-    /// Return to the result page from a read-only table.
-    pub(in crate::features) fn import_wizard_show_result(&mut self, cx: &mut Context<Self>) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.show_result();
-        }
-        cx.notify();
-    }
-
-    /// Jump to the step that owns an entry and narrow the table to it.
-    pub(in crate::features) fn import_wizard_locate(
-        &mut self,
-        target: nyaterm_store::ImportOutcomeTarget,
-        name: String,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.locate(target, &name);
-        }
-        self.forget_text_inputs("import-wizard.search");
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_set_result_bucket(
-        &mut self,
-        bucket: ResultBucket,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.set_result_bucket(bucket);
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_set_result_outcome(
-        &mut self,
-        bucket: ResultBucket,
-        outcome: WizardOutcomeKind,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.set_result_outcome(bucket, outcome);
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_clear_result_filter(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.clear_result_filter();
-        }
-        cx.notify();
-    }
-
-    // ---- step 1 --------------------------------------------------------
-
-    pub(in crate::features) fn import_wizard_select_source(
-        &mut self,
-        source: crate::models::ConnectionImportSource,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.select_source(source);
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_clear_slot(
-        &mut self,
-        slot: crate::features::connections::state::import_wizard::WizardSlot,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.clear_slot(slot);
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_toggle_skip_encrypted(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            let skip = !wizard.draft.skip_encrypted_credentials;
-            wizard.set_skip_encrypted_credentials(skip);
-        }
-        cx.notify();
-    }
-
-    // ---- steps 2 and 3 -------------------------------------------------
-
-    pub(in crate::features) fn import_wizard_set_filter(
-        &mut self,
-        filter: WizardFilter,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.set_filter(filter);
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_set_bulk_scope(
-        &mut self,
-        scope: BulkScope,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.bulk_scope = scope;
-        }
-        cx.notify();
-    }
-
-    /// Push the search field's text into the wizard; called from the render
-    /// pass so typing filters without an extra change callback.
-    pub(in crate::features) fn sync_import_wizard_query(&mut self, cx: &mut Context<Self>) {
-        let Some(field) = self.existing_text_input("import-wizard.search") else {
-            return;
-        };
-        let value = field.read(cx).value(cx).to_string();
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.set_query(value);
-        }
-    }
-
-    /// Empty the search field and drop the filter it applied.
-    pub(in crate::features) fn import_wizard_clear_query(&mut self, cx: &mut Context<Self>) {
-        self.reset_text_input("import-wizard.search", "", cx);
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.set_query(String::new());
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_apply_session_bulk(
-        &mut self,
-        action: ImportAction,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            let scope = wizard.bulk_scope;
-            wizard.apply_session_bulk(scope, action);
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_reset_sessions(&mut self, cx: &mut Context<Self>) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            let scope = wizard.bulk_scope;
-            wizard.reset_sessions(scope);
-        }
-        cx.notify();
-    }
-
-    /// Same, limited to the step the user is standing on.
-    pub(in crate::features) fn import_wizard_apply_credential_bulk_in(
-        &mut self,
-        section: Option<CredentialSection>,
-        action: nyaterm_core::CredentialAction,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            let scope = wizard.bulk_scope;
-            wizard.apply_credential_bulk_in(section, scope, action);
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_reset_credentials_in(
-        &mut self,
-        section: Option<CredentialSection>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            let scope = wizard.bulk_scope;
-            wizard.reset_credentials_in(section, scope);
-        }
-        cx.notify();
-    }
-
-    /// Re-decide exactly one row. The tables show no action buttons, so this is
-    /// reached by double clicking a row's status cell.
-    pub(in crate::features) fn import_wizard_set_session_action(
-        &mut self,
-        entry_index: usize,
-        action: ImportAction,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut()
-            && !wizard.set_session_action(entry_index, action)
-        {
-            return;
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_set_credential_action(
-        &mut self,
-        kind: CredentialKind,
-        index: usize,
-        action: nyaterm_core::CredentialAction,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut()
-            && !wizard.set_credential_action(kind, index, action)
-        {
-            return;
-        }
-        cx.notify();
-    }
-
-    /// Switch one autofill credential off, or back to following its account.
-    pub(in crate::features) fn import_wizard_set_autofill_skipped(
-        &mut self,
-        index: usize,
-        skipped: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut()
-            && !wizard.set_autofill_skipped(index, skipped)
-        {
-            return;
-        }
-        cx.notify();
-    }
-
-    /// Tick or untick a whole table of autofill credentials from the header
-    /// checkbox, without disturbing the rows a filter hides.
-    pub(in crate::features) fn import_wizard_set_autofill_skipped_all(
-        &mut self,
-        indices: Vec<usize>,
-        skipped: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut()
-            && !wizard.set_autofill_skipped_bulk(&indices, skipped)
-        {
-            return;
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_toggle_select(
-        &mut self,
-        entry_index: usize,
-        credential: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            if credential {
-                wizard.toggle_credential_selection(entry_index);
-            } else {
-                wizard.toggle_session_selection(entry_index);
-            }
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_select_all(
-        &mut self,
-        credential: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.select_all_visible(credential);
-        }
-        cx.notify();
-    }
-
-    /// Tick every visible row of one step.
-    pub(in crate::features) fn import_wizard_select_all_in(
-        &mut self,
-        section: CredentialSection,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.select_all_visible_in(section);
-        }
-        cx.notify();
-    }
-
-    /// Clear the ticks of one step, leaving the other step's ticks alone.
-    pub(in crate::features) fn import_wizard_clear_selection_in(
-        &mut self,
-        section: CredentialSection,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.clear_selection_in(section);
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_clear_selection(
-        &mut self,
-        credential: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.clear_selection(credential);
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_undo(&mut self, cx: &mut Context<Self>) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.undo();
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn import_wizard_redo(&mut self, cx: &mut Context<Self>) {
-        if let Some(wizard) = self.connection_state.import_wizard_mut() {
-            wizard.redo();
-        }
-        cx.notify();
-    }
-}
-
-fn wizard_handler(cx: &Context<NyaTermApp>) -> WizardHandler {
-    let app = cx.weak_entity();
-    std::rc::Rc::new(move |action, cx| {
-        app.update(cx, |app, cx| match action {
-            ImportWizardAction::ApplySessions(action) => {
-                app.import_wizard_apply_session_bulk(action, cx)
-            }
-            ImportWizardAction::ResetSessions => app.import_wizard_reset_sessions(cx),
-            ImportWizardAction::ApplyCredentials(section, action) => {
-                app.import_wizard_apply_credential_bulk_in(Some(section), action, cx)
-            }
-            ImportWizardAction::ResetCredentials(section) => {
-                app.import_wizard_reset_credentials_in(Some(section), cx)
-            }
-            ImportWizardAction::Scope(scope) => app.import_wizard_set_bulk_scope(scope, cx),
-            ImportWizardAction::Undo => app.import_wizard_undo(cx),
-            ImportWizardAction::Redo => app.import_wizard_redo(cx),
-            ImportWizardAction::SessionSelection(all) => {
-                if all {
-                    app.import_wizard_clear_selection(false, cx)
-                } else {
-                    app.import_wizard_select_all(false, cx)
-                }
-            }
-            ImportWizardAction::CredentialSelection(section, indices, all) => {
-                if all {
-                    app.import_wizard_clear_selection_in(section, cx)
-                } else {
-                    app.import_wizard_select_all_in(section, cx)
-                }
-                app.import_wizard_set_autofill_skipped_all(indices, all, cx);
-            }
-            ImportWizardAction::Toggle(index, credential) => {
-                app.import_wizard_toggle_select(index, credential, cx)
-            }
-            ImportWizardAction::Session(index, action) => {
-                app.import_wizard_set_session_action(index, action, cx)
-            }
-            ImportWizardAction::Credential(kind, index, action) => {
-                app.import_wizard_set_credential_action(kind, index, action, cx)
-            }
-            ImportWizardAction::SkipAutofill(index, skip) => {
-                app.import_wizard_set_autofill_skipped(index, skip, cx)
-            }
-            ImportWizardAction::Filter(filter) => app.import_wizard_set_filter(filter, cx),
-            ImportWizardAction::Bucket(bucket) => app.import_wizard_set_result_bucket(bucket, cx),
-            ImportWizardAction::Outcome(bucket, outcome) => {
-                app.import_wizard_set_result_outcome(bucket, outcome, cx)
-            }
-            ImportWizardAction::Locate(target, name) => app.import_wizard_locate(
-                match target {
-                    ResultTarget::Connection => nyaterm_store::ImportOutcomeTarget::Connection,
-                    ResultTarget::Account => nyaterm_store::ImportOutcomeTarget::Account,
-                    ResultTarget::SshKey => nyaterm_store::ImportOutcomeTarget::SshKey,
+            _ => Footer::Decisions {
+                has_next: match step {
+                    WizardStep::Sessions => {
+                        wizard.has_accounts() || wizard.has_credential_entries()
+                    }
+                    WizardStep::Accounts => wizard.has_credential_entries(),
+                    _ => false,
                 },
-                name,
-                cx,
-            ),
-        })
-        .ok();
-    })
+                pending: match step.section() {
+                    Some(section) => wizard.credential_undecided_count_in(section),
+                    None => wizard.session_undecided_count(),
+                },
+            },
+        };
+        let panel = cx.weak_entity();
+        let footer = footer(state, palette, move |action, window, cx| {
+            let _ = panel.update(cx, |panel, cx| panel.navigate(action, window, cx));
+        });
+        surface(stepper, body, footer)
+    }
 }
+
+#[cfg(test)]
+mod tests;

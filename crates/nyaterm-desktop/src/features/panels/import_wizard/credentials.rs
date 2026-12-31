@@ -17,7 +17,7 @@ use gpui::{
 use nyaterm_ui::table::{NyaDataTable as DataTable, NyaTableState as TableState};
 use nyaterm_ui::table::{NyaTableSize as Size, NyaTableSizing as _};
 
-use crate::features::NyaTermApp;
+use super::ImportWizardPanel;
 use crate::features::connections::state::import_wizard::{CredentialSection, WizardFilter};
 use crate::theme::ThemePalette;
 
@@ -25,82 +25,75 @@ use super::batch;
 use super::credential_table::{CredentialTableDelegate, CredentialTableMode, CredentialTableRow};
 use super::sessions::empty_state;
 
-impl NyaTermApp {
+impl ImportWizardPanel {
     pub(super) fn import_wizard_credentials_step(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let search = batch::search_input(self, palette, cx);
+        let palette = self.appearance.palette;
+        let search = batch::search_input(self, cx);
         let section = CredentialSection::Credentials;
 
-        let summary = self
-            .connection_state
-            .import_wizard()
-            .map(|wizard| {
-                let keys = wizard.ssh_key_count();
-                let credentials = wizard.autofill_credential_count();
-                t!(
-                    "savedConnections.importWizardCredentialRowsSummary",
-                    keys = keys,
-                    credentials = credentials
-                )
-                .to_string()
-            })
-            .unwrap_or_default();
+        let summary = {
+            let wizard = &self.wizard;
+            let keys = wizard.ssh_key_count();
+            let credentials = wizard.autofill_credential_count();
+            t!(
+                "savedConnections.importWizardCredentialRowsSummary",
+                keys = keys,
+                credentials = credentials
+            )
+            .to_string()
+        };
 
-        let (bulk, filter, editable, filtered) = match self.connection_state.import_wizard_mut() {
-            Some(wizard) => {
-                // A filter carried over from the previous step may not exist
-                // here at all; fall back to "All" so this table never opens on a
-                // filter it cannot satisfy.
-                if !wizard.credential_filter_can_match(section, wizard.filter) {
-                    wizard.filter = WizardFilter::All;
-                }
-                (
-                    batch::read_for(wizard, section),
-                    wizard.filter,
-                    wizard.is_editable(),
-                    wizard.filter != WizardFilter::All || !wizard.query.trim().is_empty(),
-                )
+        let (bulk, filter, editable, filtered) = {
+            let wizard = &mut self.wizard;
+            // A filter carried over from the previous step may not exist
+            // here at all; fall back to "All" so this table never opens on a
+            // filter it cannot satisfy.
+            if !wizard.credential_filter_can_match(section, wizard.filter) {
+                wizard.filter = WizardFilter::All;
             }
-            None => return div().into_any_element(),
+            (
+                batch::read_for(wizard, section),
+                wizard.filter,
+                wizard.is_editable(),
+                wizard.filter != WizardFilter::All || !wizard.query.trim().is_empty(),
+            )
         };
 
         // Planned keys first, then the autofill credentials, both answering the
         // same filter: the credential step has no table of its own to fall back
         // on, so a filter that hides one kind must hide the other too.
-        let (rows, filters) = match self.connection_state.import_wizard_mut() {
-            Some(wizard) => {
-                let indices = wizard.visible_credential_rows_in(section);
-                let planned = wizard.credential_rows().to_vec();
-                let mut rows = Vec::with_capacity(indices.len());
-                for index in indices {
-                    let Some(row) = planned.get(index).cloned() else {
-                        continue;
-                    };
-                    let selected = wizard.is_credential_selected(row.entry_index);
-                    rows.push(CredentialTableRow::Account { row, selected });
-                }
-                let following: Vec<_> = wizard
-                    .autofill_rows()
-                    .to_vec()
-                    .into_iter()
-                    .filter(|row| wizard.autofill_visible(row))
-                    .collect();
-                for row in following {
-                    rows.push(CredentialTableRow::Autofill(row));
-                }
-                // The filter row is the same in both credential steps; what
-                // differs is which toggles can match a row here.
-                let filters: Vec<WizardFilter> = super::ALL_FILTERS
-                    .into_iter()
-                    .filter(|filter| wizard.credential_filter_can_match(section, *filter))
-                    .collect();
-                (rows, filters)
+        let (rows, filters) = {
+            let wizard = &mut self.wizard;
+            let indices = wizard.visible_credential_rows_in(section);
+            let planned = wizard.credential_rows().to_vec();
+            let mut rows = Vec::with_capacity(indices.len());
+            for index in indices {
+                let Some(row) = planned.get(index).cloned() else {
+                    continue;
+                };
+                let selected = wizard.is_credential_selected(row.entry_index);
+                rows.push(CredentialTableRow::Account { row, selected });
             }
-            None => return div().into_any_element(),
+            let following: Vec<_> = wizard
+                .autofill_rows()
+                .to_vec()
+                .into_iter()
+                .filter(|row| wizard.autofill_visible(row))
+                .collect();
+            for row in following {
+                rows.push(CredentialTableRow::Autofill(row));
+            }
+            // The filter row is the same in both credential steps; what
+            // differs is which toggles can match a row here.
+            let filters: Vec<WizardFilter> = super::ALL_FILTERS
+                .into_iter()
+                .filter(|filter| wizard.credential_filter_can_match(section, *filter))
+                .collect();
+            (rows, filters)
         };
 
         let table = if rows.is_empty() {
@@ -146,7 +139,7 @@ impl NyaTermApp {
             .into_any_element()
     }
 
-    /// The credential table. Like step 2's it is kept on the app, so its scroll
+    /// The credential table. Like step 2's it is kept on the panel, so its scroll
     /// offset and column widths survive while the user works through decisions.
     fn import_credential_table_element(
         &mut self,
@@ -155,15 +148,15 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme_palette();
-        let state = match self.import_credential_table.clone() {
+        let palette = self.appearance.palette;
+        let state = match self.tables.credentials.clone() {
             Some(state) => state,
             None => {
-                let app = super::wizard_handler(cx);
+                let handler = super::wizard_handler(cx);
                 let state = cx.new(|cx| {
                     TableState::new(
                         CredentialTableDelegate::new(
-                            app,
+                            handler,
                             palette,
                             CredentialTableMode::Credentials,
                         ),
@@ -173,7 +166,7 @@ impl NyaTermApp {
                     .row_selectable(false)
                     .col_selectable(false)
                 });
-                self.import_credential_table = Some(state.clone());
+                self.tables.credentials = Some(state.clone());
                 state
             }
         };
