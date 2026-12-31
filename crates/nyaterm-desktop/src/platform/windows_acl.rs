@@ -1,6 +1,8 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 
@@ -9,28 +11,62 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Security::Authorization::{
     EXPLICIT_ACCESS_W, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, SET_ACCESS, SetEntriesInAclW,
-    SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_USER, TRUSTEE_W,
+    SetNamedSecurityInfoW, SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_IS_USER, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::{
     ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, GetTokenInformation, IsValidSid,
     NO_INHERITANCE, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION,
     PROTECTED_DACL_SECURITY_INFORMATION, PSID, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
-use windows_sys::Win32::Storage::FileSystem::FILE_ALL_ACCESS;
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_ALL_ACCESS, FILE_ATTRIBUTE_TEMPORARY, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+    FILE_SHARE_DELETE, WRITE_DAC, WRITE_OWNER,
+};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+const PRIVATE_SECURITY_INFORMATION: u32 =
+    OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
+
+pub(crate) fn private_tempfile_in(dir: &Path) -> anyhow::Result<tempfile::NamedTempFile> {
+    let user = current_user_sid(dir)?;
+    let acl = create_private_acl(dir, user.sid(), false, FILE_ALL_ACCESS)?;
+    // A directory may grant Modify without WRITE_OWNER on inherited files.
+    // Request the security rights at creation and keep using that same handle.
+    let file = tempfile::Builder::new().make_in(dir, |path| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .access_mode(FILE_GENERIC_READ | FILE_GENERIC_WRITE | WRITE_DAC | WRITE_OWNER)
+            .share_mode(FILE_SHARE_DELETE)
+            .attributes(FILE_ATTRIBUTE_TEMPORARY)
+            .open(path)
+    })?;
+    let status = unsafe {
+        SetSecurityInfo(
+            file.as_file().as_raw_handle(),
+            SE_FILE_OBJECT,
+            PRIVATE_SECURITY_INFORMATION,
+            user.sid(),
+            null_mut(),
+            acl.as_ptr(),
+            null(),
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return Err(status_error("SetSecurityInfo", file.path(), status));
+    }
+    Ok(file)
+}
 
 pub(crate) fn set_current_user_only(path: &Path, directory: bool) -> anyhow::Result<()> {
     let user = current_user_sid(path)?;
-    let acl = create_private_acl(path, user.sid(), directory)?;
+    let acl = create_private_acl(path, user.sid(), directory, FILE_ALL_ACCESS)?;
     let path_wide = wide_path(path)?;
-    let security_information = OWNER_SECURITY_INFORMATION
-        | DACL_SECURITY_INFORMATION
-        | PROTECTED_DACL_SECURITY_INFORMATION;
     let status = unsafe {
         SetNamedSecurityInfoW(
             path_wide.as_ptr(),
             SE_FILE_OBJECT,
-            security_information,
+            PRIVATE_SECURITY_INFORMATION,
             user.sid(),
             null_mut(),
             acl.as_ptr(),
@@ -103,6 +139,7 @@ fn create_private_acl(
     path: &Path,
     sid: PSID,
     directory: bool,
+    permissions: u32,
 ) -> anyhow::Result<LocalAllocation<ACL>> {
     let inheritance = if directory {
         OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
@@ -117,7 +154,7 @@ fn create_private_acl(
         ptstrName: sid.cast(),
     };
     let access = EXPLICIT_ACCESS_W {
-        grfAccessPermissions: FILE_ALL_ACCESS,
+        grfAccessPermissions: permissions,
         grfAccessMode: SET_ACCESS,
         grfInheritance: inheritance,
         Trustee: trustee,
@@ -201,6 +238,28 @@ impl<T> Drop for LocalAllocation<T> {
             let _ = unsafe { LocalFree(self.0.cast::<c_void>()) };
         }
     }
+}
+
+#[cfg(test)]
+pub(crate) fn grant_inheritable_modify_only(dir: &Path) {
+    use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_EXECUTE};
+
+    let user = current_user_sid(dir).unwrap();
+    let modify = FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE;
+    let acl = create_private_acl(dir, user.sid(), true, modify).unwrap();
+    let path = wide_path(dir).unwrap();
+    let status = unsafe {
+        SetNamedSecurityInfoW(
+            path.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            acl.as_ptr(),
+            null(),
+        )
+    };
+    assert_eq!(status, ERROR_SUCCESS);
 }
 
 #[cfg(test)]
