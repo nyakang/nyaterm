@@ -113,7 +113,7 @@ pub struct PortScanWindow {
 
 impl PortScanWindow {
     pub fn new(app: Entity<NyaTermApp>, chrome: ChildWindowChrome, cx: &mut Context<Self>) -> Self {
-        let locale = rust_i18n::locale().to_string();
+        let locale = nyaterm_i18n::current_locale();
         let (host, custom, timeout_ms, concurrency, selected_id, options, fingerprint) = {
             let state = &app.read(cx).networktools.port_scan;
             let settings = state.settings();
@@ -233,7 +233,7 @@ impl PortScanWindow {
     /// Input placeholders and selector labels live inside their entities, so a
     /// locale change has to push them again.
     fn sync_locale(&mut self, cx: &mut Context<Self>) {
-        let locale = rust_i18n::locale().to_string();
+        let locale = nyaterm_i18n::current_locale();
         if self.locale == locale {
             return;
         }

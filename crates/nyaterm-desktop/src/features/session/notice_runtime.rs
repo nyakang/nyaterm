@@ -117,11 +117,9 @@ mod tests {
             (X11Platform::Linux, "DISPLAY"),
         ] {
             let key = x11_platform_hint_key(platform);
-            use rust_i18n::Backend as _;
             crate::preload_i18n().unwrap();
             assert!(
-                nyaterm_i18n::SharedCatalogBackend
-                    .translate("en", key)
+                nyaterm_i18n::catalog_entry("en", key)
                     .unwrap()
                     .contains(expected)
             );

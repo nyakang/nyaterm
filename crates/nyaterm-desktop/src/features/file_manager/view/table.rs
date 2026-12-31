@@ -94,7 +94,7 @@ impl FileManagerWorkspace {
         } else if state.disconnected {
             t!("fileManager.disconnected").into_owned()
         } else if let Some(error) = &state.error {
-            directory_failure(&endpoint, error, &rust_i18n::locale())
+            directory_failure(&endpoint, error, &nyaterm_i18n::active_locale())
         } else {
             t!(
                 "fileManager.selectionStatus",

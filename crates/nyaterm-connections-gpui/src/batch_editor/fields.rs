@@ -227,15 +227,12 @@ mod tests {
     #[test]
     fn every_batch_field_label_exists_in_all_supported_locales() {
         use super::{DISPLAY_FIELDS, EDITABLE_FIELDS};
-        use rust_i18n::Backend as _;
         nyaterm_i18n::preload().unwrap();
         for locale in nyaterm_i18n::available_locales() {
             for field in DISPLAY_FIELDS.into_iter().chain(EDITABLE_FIELDS) {
                 let key = field.label_key();
                 assert!(
-                    nyaterm_i18n::SharedCatalogBackend
-                        .translate(&locale, key)
-                        .is_some(),
+                    nyaterm_i18n::catalog_entry(&locale, key).is_some(),
                     "{locale}: {key}"
                 );
             }
@@ -247,9 +244,8 @@ mod tests {
                 ("skipNonFixed", &["count"][..]),
                 ("skipGlobalRecording", &["count"][..]),
             ] {
-                let value = nyaterm_i18n::SharedCatalogBackend
-                    .translate(&locale, &format!("assets.batch.{key}"))
-                    .unwrap();
+                let value =
+                    nyaterm_i18n::catalog_entry(&locale, &format!("assets.batch.{key}")).unwrap();
                 for placeholder in placeholders {
                     assert!(
                         value.contains(&format!("%{{{placeholder}}}")),

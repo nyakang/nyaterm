@@ -203,7 +203,7 @@ fn automation_native_probe() {
             let app = cx.new(|cx| NyaTermApp::new(runtime, stores, cx));
             app.update(cx, |app, cx| {
                 app.settings.replace_summary(capture_settings());
-                rust_i18n::set_locale("zh-CN");
+                nyaterm_i18n::apply_locale("zh-CN");
                 app.sync_component_theme(cx);
             });
             let parent = cx
@@ -289,7 +289,7 @@ fn automation_native_probe() {
                                 // when another startup callback just refreshed labels.
                                 app.update(cx, |app, cx| {
                                     app.settings.replace_summary(capture_settings());
-                                    rust_i18n::set_locale("zh-CN");
+                                    nyaterm_i18n::apply_locale("zh-CN");
                                     app.sync_component_theme(cx);
                                 });
                                 window.refresh();

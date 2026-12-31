@@ -207,7 +207,7 @@ fn keyword_highlight_native_probe() {
 #[ignore = "native command rail visual acceptance; one test per process"]
 fn command_blocks_native_probe() {
     crate::preload_i18n().expect("preload fixture UI");
-    rust_i18n::set_locale("zh-CN");
+    nyaterm_i18n::apply_locale("zh-CN");
     let theme =
         std::env::var("NYATERM_COMMAND_PROBE_THEME").unwrap_or_else(|_| "github-dark".into());
     let output =

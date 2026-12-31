@@ -204,6 +204,14 @@ class PluginDependencyTests(unittest.TestCase):
             with patch.object(check_architecture, "ROOT", root):
                 return check_architecture.dependency_errors()
 
+    def test_locale_access_stays_in_the_shared_catalog(self):
+        for crate in ("nyaterm-desktop", "nyaterm-connections-gpui", "nyaterm-host-tools-gpui"):
+            with self.subTest(crate=crate):
+                errors = self.check_dependencies("", "", {
+                    crate: '[target.\'cfg(windows)\'.dev-dependencies]\nbackend = { package = "rust-i18n", version = "4" }\n',
+                })
+                self.assertEqual(errors, [f"crate_boundary: {crate} must use nyaterm-i18n for locale access"])
+
     def test_plugin_version_selection_stays_out_of_desktop(self):
         errors = self.check_dependencies("", "", {
             "nyaterm-desktop": '[dependencies]\nversions = { package = "semver", version = "1" }\n',

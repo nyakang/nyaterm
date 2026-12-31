@@ -131,9 +131,14 @@ pub fn apply_locale(language: &str) {
     rust_i18n::set_locale(&normalize_locale(language));
 }
 
-/// Return the currently active process-wide locale id.
+/// Read the current locale without allocating a string on each UI update.
+pub fn active_locale() -> impl std::ops::Deref<Target = str> {
+    rust_i18n::locale()
+}
+
+/// Copy the active locale for a cache key or background task.
 pub fn current_locale() -> String {
-    rust_i18n::locale().to_string()
+    active_locale().to_string()
 }
 
 /// The locales NyaTerm ships a catalog for, in a stable, authoritative order.

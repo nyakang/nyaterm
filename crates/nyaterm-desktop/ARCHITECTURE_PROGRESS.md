@@ -47,6 +47,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 recording rows | 354996 / 197161 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 19 | 14 | 85 / 42 / 45 |
 | P5 About dialog | 354706 / 197126 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 85 / 42 / 45 |
 | P5 plugin inventory | 354725 / 197122 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 84 / 42 / 45 |
+| P6 locale access | 354725 / 197097 | 1349 | 572 / 479 / 499 / 3720 | 57 / 68 | 18 | 14 | 83 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -636,3 +637,18 @@ Desktop drops its direct semver dependency. Tests check ordering, missing
 listings, duplicate IDs, borrowed identity and agreement between list and
 single-item results. CI covers dependency aliases. Next work covers shared
 locale access and avoiding whole plugin snapshot copies.
+
+## P6 locale access
+
+Desktop and six presentation crates drop their direct rust-i18n dependency.
+The shared catalog owns locale reads and normalization. Its borrowed reader
+preserves the allocation behavior of status, tray and tooltip updates.
+The UI bridge still checks the underlying component locale independently.
+The backend remains a transitive dependency. No clean build speedup is assumed.
+
+Shortcut tests now check individual entries without materializing eight
+owned catalog maps. Tooltip and batch field coverage requires an entry in
+the requested language even if the runtime would fall back to English.
+CI rejects direct or aliased backend dependencies in desktop and presentation
+manifests, including target-specific tests. Next work covers plugin snapshots
+and the quick-switch refresh path.

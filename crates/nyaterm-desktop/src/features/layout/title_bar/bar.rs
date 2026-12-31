@@ -878,7 +878,7 @@ fn local_now() -> OffsetDateTime {
 fn format_header_datetime(datetime: OffsetDateTime, language: &str) -> String {
     // Resolve every catalog lookup against the stored language explicitly rather
     // than the process-wide locale, so this stays a pure function the tests can
-    // drive for any language without racing `rust_i18n::set_locale`.
+    // drive for any language without racing `nyaterm_i18n::apply_locale`.
     let locale = crate::i18n::normalize_locale(language);
     let date = datetime
         .format(format_description!("[year]-[month]-[day]"))

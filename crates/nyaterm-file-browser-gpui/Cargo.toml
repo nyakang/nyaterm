@@ -13,7 +13,6 @@ nyaterm-ui.workspace = true
 nyaterm-i18n.workspace = true
 nyaterm-files.workspace = true
 nyaterm-preview.workspace = true
-rust-i18n.workspace = true
 
 time.workspace = true
 

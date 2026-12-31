@@ -26,6 +26,10 @@ catalog is initialized once on a joined worker with a 16 MiB stack. Repeated
 calls return the same result. `apply_locale()` projects the persisted setting
 into rust-i18n's process-wide locale; it owns no persisted settings.
 
+Desktop and presentation crates use `active_locale()` for short-lived reads
+and `current_locale()` for owned snapshots. Tests use `catalog_entry()` to
+require a translation in a specific canonical catalog without fallback.
+
 Consumers call `nyaterm_i18n::t!`, a declarative macro that expands directly
 to non-generic lookup functions (`tr_static`, `tr`, `tr_locale*`, `tr_args*`)
 borrowing the single catalog without invoking `rust-i18n`'s proc-macro at each
