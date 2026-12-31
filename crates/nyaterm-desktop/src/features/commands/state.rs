@@ -37,6 +37,8 @@ pub(in crate::features) struct CommandFeatureState {
     catalog: CommandCatalogState,
     quick: QuickCommandFeatureState,
     history: Arc<[CommandHistoryEntry]>,
+    pub(in crate::features) history_panel:
+        Option<Entity<super::history_panel::CommandHistoryPanel>>,
     runtime: CommandRuntimeState,
     completion: CompletionRuntime,
     command_contexts: HashMap<String, ShellCommandContext>,
@@ -144,6 +146,7 @@ impl CommandFeatureState {
                 init.details_focus,
             ),
             history: Arc::from(init.history),
+            history_panel: None,
             runtime,
             completion,
             command_contexts: HashMap::new(),

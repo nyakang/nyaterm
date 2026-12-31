@@ -1,7 +1,6 @@
 //! session catalog state and transitions.
 
 use super::SessionFeatureState;
-use super::command_history::SessionCommandHistory;
 use super::start::SessionStartTabPlacement;
 use crate::app_shell::session_hub::ssh_connections::SshConnectionLease;
 use crate::features::session::notices::SessionNotices;
@@ -11,6 +10,7 @@ use crate::features::session::zmodem_runtime::ZmodemSessionState;
 use crate::models::{SessionLaunchConfig, SessionRuntimeMetadata};
 use gpui::ListState;
 use nyaterm_core::AiExecutionProfile;
+use nyaterm_core::completion::session_history::SessionCommandHistory;
 use nyaterm_files::file_browser::FileBrowserBackendKind;
 use nyaterm_transport::{SessionEvent, SessionInfo, SessionKind, SessionManager, SshSessionConfig};
 use std::collections::{HashSet, VecDeque};

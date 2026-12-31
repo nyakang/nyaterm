@@ -4,6 +4,7 @@ pub(in crate::features) mod automation;
 mod category_panel;
 mod command_runtime;
 pub(in crate::features) mod completion_runtime;
+pub(in crate::features) mod history_panel;
 mod quick_command_runtime;
 mod runtime_state;
 pub(in crate::features) mod staged;

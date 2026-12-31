@@ -1,7 +1,7 @@
-use crate::features::session::CommandHistoryLearning;
 use futures::StreamExt as _;
 use gpui::Context;
 use nyaterm_core::AiCommandCard;
+use nyaterm_core::completion::session_history::CommandHistoryLearning;
 
 use crate::features::{NyaTermApp, ai::is_agent_command_card};
 
@@ -69,16 +69,10 @@ impl NyaTermApp {
         if self.session.active_id() != Some(session_id) || self.security.screen_locked() {
             return;
         }
-        let Some(entry) = self
-            .session
-            .session_history_entry(session_id, entry_id)
-            .cloned()
-        else {
+        let Some(entry) = self.session.session_history_entry(session_id, entry_id) else {
             return;
         };
-        if entry.source
-            != crate::features::session::state::command_history::CommandHistorySource::Manual
-        {
+        if entry.source != nyaterm_core::completion::session_history::CommandHistorySource::Manual {
             self.fill_automatic_history_command(session_id, entry_id, window, cx);
         } else {
             let mut command = entry.command.trim().to_string();
