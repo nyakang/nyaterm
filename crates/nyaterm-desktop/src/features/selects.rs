@@ -800,6 +800,9 @@ impl NyaTermApp {
                         ConnectionEditorSelect::TelnetEnterMode
                     }
                     "connection-editor-shell" => ConnectionEditorSelect::Shell,
+                    "connection-editor-local-ai-profile" => {
+                        ConnectionEditorSelect::LocalAiExecutionProfile
+                    }
                     "connection-editor-serial-port" => ConnectionEditorSelect::SerialPort,
                     "connection-editor-baud-rate" => ConnectionEditorSelect::BaudRate,
                     "connection-editor-data-bits" => ConnectionEditorSelect::DataBits,

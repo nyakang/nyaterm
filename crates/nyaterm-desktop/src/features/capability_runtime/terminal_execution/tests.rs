@@ -776,7 +776,7 @@ fn shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_termin
         .unwrap();
     cx.update_entity(&app, |app, _| {
         let mut metadata = app.session.metadata("visible").unwrap().clone();
-        metadata.ai_execution_profile = AiExecutionProfile::Cmd;
+        metadata.ai_execution_profile = AiExecutionProfile::Auto;
         app.session.register_session_metadata(&session.id, metadata);
         start_execution_recording(
             app,
@@ -946,7 +946,8 @@ fn shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_termin
         .unwrap();
     cx.update_entity(&app, |app, _| {
         let mut metadata = app.session.metadata("visible").unwrap().clone();
-        metadata.ai_execution_profile = AiExecutionProfile::Powershell;
+        // A legacy local connection must use the resolved PowerShell launcher.
+        metadata.ai_execution_profile = AiExecutionProfile::Posix;
         app.session
             .register_session_metadata(&powershell.id, metadata);
     });
@@ -1716,7 +1717,10 @@ fn sql_session_profile_tracks_entry_and_exit_and_blocks_background(cx: &mut gpui
     let app = app_with_visible_local_session(cx, directory.path(), "sql");
     cx.update_entity(&app, |app, cx| {
         for launch in [
-            SessionLaunchConfig::Local(LocalSessionConfig::default()),
+            SessionLaunchConfig::Local(LocalSessionConfig {
+                shell_path: Some("bash".into()),
+                ..Default::default()
+            }),
             SessionLaunchConfig::Ssh(Box::default()),
             SessionLaunchConfig::Telnet(TelnetSessionConfig::default()),
         ] {
@@ -3271,4 +3275,60 @@ fn ctrl_c_takeover_releases_post_prompt_capture_and_preserves_new_evidence() {
         assert!(!state.capturing("session"));
         assert!(!state.posix_shells_after_marker.contains("session"));
     }
+}
+
+#[gpui::test]
+fn local_session_get_and_inline_execution_agree_on_the_target_shell(cx: &mut gpui::TestAppContext) {
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::models::SessionLaunchConfig;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::capabilities::CapabilityScopeSnapshot;
+    use nyaterm_core::models::connection::AiExecutionProfile::{
+        Auto, Cmd, Disabled, Posix, Powershell, SendOnly,
+    };
+    use nyaterm_transport::LocalSessionConfig;
+
+    let directory = TestConfigDir::new("nyaterm-local-profile");
+    let app = app_with_visible_local_session(cx, directory.path(), "visible");
+    cx.update_entity(&app, |app, _| {
+        let scope = CapabilityScopeSnapshot {
+            session_ids: ["target".into()].into(),
+            ..Default::default()
+        };
+        let mut metadata = app.session.metadata("visible").unwrap().clone();
+        for (program, configured, expected, wire) in [
+            ("pwsh.exe", Posix, Powershell, "powershell"),
+            (
+                r"C:\Program Files\PowerShell\7\pwsh.exe",
+                Auto,
+                Powershell,
+                "powershell",
+            ),
+            ("powershell.exe", Auto, Powershell, "powershell"),
+            ("cmd.exe", Posix, Cmd, "cmd"),
+            ("bash", Auto, Posix, "posix"),
+            ("wsl.exe", Auto, Posix, "posix"),
+            ("custom", Auto, SendOnly, "send_only"),
+            ("custom", Powershell, Powershell, "powershell"),
+            ("pwsh.exe", Disabled, Disabled, "disabled"),
+            ("pwsh.exe", SendOnly, SendOnly, "send_only"),
+        ] {
+            metadata.ai_execution_profile = configured;
+            metadata.launch_config = SessionLaunchConfig::Local(LocalSessionConfig {
+                shell_path: Some(program.into()),
+                ..Default::default()
+            });
+            app.session
+                .register_session_metadata("target", metadata.clone());
+            let result = app
+                .mcp_session_get(&scope, "target", "owner", true)
+                .unwrap();
+            assert_eq!(result["terminalExecution"], wire, "{program}");
+            assert_eq!(app.terminal_execution_profile("target", false), expected);
+            assert_eq!(
+                app.session.metadata("target").unwrap().ai_execution_profile,
+                configured
+            );
+        }
+    });
 }

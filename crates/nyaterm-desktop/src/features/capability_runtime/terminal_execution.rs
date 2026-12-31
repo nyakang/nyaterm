@@ -10,6 +10,7 @@ use crate::models::recording::ExecutionRecordingEvent;
 use gpui::Context;
 use nyaterm_core::McpTerminalDisplayMode;
 use nyaterm_core::agent_capture::build_agent_capture_command;
+use nyaterm_core::agent_capture::local::LocalCommandShell;
 use nyaterm_core::completion::types::ShellDialect;
 use nyaterm_core::models::connection::AiExecutionProfile;
 use nyaterm_core::network_cli_prompt::{
@@ -22,7 +23,7 @@ use nyaterm_remote_ops::remote_process::SshProcessService;
 use nyaterm_terminal::agent_capture::{
     AgentCaptureProcessResult, AgentOutputCaptureProcessor, RetiredCaptureFilter,
 };
-use nyaterm_transport::ssh_execution::run_local_command;
+use nyaterm_transport::ssh_execution::run_local_shell_command;
 use nyaterm_transport::{SessionKind, SshSessionConfig};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -33,7 +34,10 @@ use tokio_util::sync::CancellationToken;
 
 enum BackgroundTerminalTarget {
     Ssh(Box<SshSessionConfig>),
-    Local { working_dir: Option<PathBuf> },
+    Local {
+        program: std::sync::Arc<str>,
+        working_dir: Option<PathBuf>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1227,9 +1231,31 @@ impl NyaTermApp {
                         )),
                         _ => None,
                     }),
-                SessionKind::LocalPty => Some(BackgroundTerminalTarget::Local {
-                    working_dir: session.working_dir,
-                }),
+                SessionKind::LocalPty => {
+                    let program = self
+                        .session
+                        .manager()
+                        .local_shell_program(&request.session_id);
+                    let Some(program) = program.filter(|program| {
+                        let shell = LocalCommandShell::from_program(program);
+                        matches!(
+                            shell,
+                            LocalCommandShell::PowerShell
+                                | LocalCommandShell::Cmd
+                                | LocalCommandShell::Posix
+                        ) && shell.execution_profile(AiExecutionProfile::Auto) == profile
+                    }) else {
+                        self.reject_terminal_execution(
+                            request, "permission_denied",
+                            "This local shell requires inline execution. Disable Background Execution to use the current terminal.",
+                        );
+                        return;
+                    };
+                    Some(BackgroundTerminalTarget::Local {
+                        program,
+                        working_dir: session.working_dir,
+                    })
+                }
                 _ => None,
             }
         } else {
@@ -1404,9 +1430,10 @@ impl NyaTermApp {
                         BackgroundTerminalTarget::Ssh(config) => {
                             SshProcessService::new(*config).run_command(&command, timeout)
                         }
-                        BackgroundTerminalTarget::Local { working_dir } => {
-                            run_local_command(&command, working_dir, timeout)
-                        }
+                        BackgroundTerminalTarget::Local {
+                            program,
+                            working_dir,
+                        } => run_local_shell_command(&program, &command, working_dir, timeout),
                     }
                     .map_err(|error| error.to_string())?;
                     let mut combined = output.stdout;

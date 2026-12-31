@@ -351,16 +351,21 @@ impl SessionManager {
         }
     }
 
-    /// Resolved shell, including aliases; independent of completion dialect support.
+    /// The resolved launcher, including Windows Terminal aliases, without its arguments.
+    pub fn local_shell_program(&self, session_id: &str) -> Option<Arc<str>> {
+        let sessions = self.sessions.lock().ok()?;
+        match sessions.get(session_id)? {
+            ManagedSession::Local(session) => Some(session.shell_program.clone()),
+            _ => None,
+        }
+    }
+
     pub fn local_directory_shell(
         &self,
         session_id: &str,
     ) -> Option<crate::directory_command::DirectoryShell> {
-        let sessions = self.sessions.lock().ok()?;
-        match sessions.get(session_id)? {
-            ManagedSession::Local(session) => session.directory_shell,
-            _ => None,
-        }
+        let program = self.local_shell_program(session_id)?;
+        crate::directory_command::local_directory_shell(Some(&program), cfg!(windows))
     }
 
     /// Whether startup was prepared with an automatic directory hook.
@@ -433,8 +438,6 @@ impl SessionManager {
             .map(|integration| integration.path_style)
             .unwrap_or_else(|| LocalShellPathStyle::from_program(&shell.program));
         let cwd_hook_installed = integration.is_some();
-        let directory_shell =
-            crate::directory_command::local_directory_shell(Some(&shell.program), cfg!(windows));
         let wsl_distro = local_shell_integration::wsl_distro(&shell);
         let dialect = if shell.program.to_ascii_lowercase().contains("wsl") && integration.is_some()
         {
@@ -568,7 +571,7 @@ impl SessionManager {
         let session = LocalPtyTransport {
             info: info.clone(),
             cwd_path_style,
-            directory_shell,
+            shell_program: shell.program.into(),
             cwd_hook_installed,
             wsl_distro,
             startup_files,

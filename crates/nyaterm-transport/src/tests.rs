@@ -4652,3 +4652,57 @@ fn sm4_cbc_is_an_explicit_legacy_option_without_changing_gm_preset() {
     };
     crate::validate_ssh_algorithm_preferences(Some(&preferences)).unwrap();
 }
+
+#[test]
+fn local_background_does_not_run_guest_commands_on_the_host() {
+    for program in ["wsl.exe", "unknown-shell"] {
+        let result = crate::ssh_execution::run_local_shell_command(
+            program,
+            "echo fixture",
+            None,
+            Duration::from_secs(3),
+        );
+        assert!(result.unwrap_err().to_string().contains("inline"));
+    }
+}
+
+#[test]
+#[ignore = "requires PowerShell 7; set NYATERM_TEST_PWSH or install pwsh"]
+fn local_background_runs_powershell_syntax_and_preserves_exit_status() {
+    let program = std::env::var("NYATERM_TEST_PWSH").unwrap_or_else(|_| "pwsh".into());
+    let output = crate::ssh_execution::run_local_shell_command(
+        &program,
+        r#"Write-Output ("ps" + (3 + 4)); exit 7"#,
+        None,
+        Duration::from_secs(15),
+    )
+    .unwrap();
+    assert_eq!(output.stdout.trim(), "ps7");
+    assert_eq!(output.exit_status, Some(7));
+}
+
+#[test]
+#[ignore = "requires PowerShell 7; set NYATERM_TEST_PWSH or install pwsh"]
+fn powershell_capture_recovers_exit_code_from_legacy_local_profile() {
+    use nyaterm_core::agent_capture::{build_agent_capture_command, local::LocalCommandShell};
+    use nyaterm_core::models::connection::AiExecutionProfile;
+    use nyaterm_terminal::agent_capture::AgentOutputCaptureProcessor;
+    let program = std::env::var("NYATERM_TEST_PWSH").unwrap_or_else(|_| "pwsh".into());
+    let profile =
+        LocalCommandShell::from_program(&program).execution_profile(AiExecutionProfile::Posix);
+    let marker = nyaterm_core::uuid();
+    let wrapper = build_agent_capture_command(profile, &marker, "Write-Output (3 + 4)").unwrap();
+    let output = crate::ssh_execution::run_local_shell_command(
+        &program,
+        &wrapper,
+        None,
+        Duration::from_secs(15),
+    )
+    .unwrap();
+    let mut capture = AgentOutputCaptureProcessor::new();
+    capture.register(marker);
+    let result = capture.process(&output.stdout);
+    assert_eq!(result.completed.len(), 1);
+    assert_eq!(result.completed[0].exit_code, Some(0));
+    assert_eq!(result.completed[0].output.trim(), "7");
+}

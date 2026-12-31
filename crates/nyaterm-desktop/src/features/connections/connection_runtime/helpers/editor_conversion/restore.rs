@@ -263,6 +263,7 @@ pub(in crate::features::connections::connection_runtime) fn connection_editor_fr
         ssh_algorithm_macs: ssh_algorithms.macs,
         ssh_algorithm_host_keys: ssh_algorithms.host_keys,
         ssh_algorithm_tab: ConnectionEditorSshAlgorithmTab::KeyExchange,
+        local_ai_execution_profile: Default::default(),
         shell_path: String::new(),
         shell_args: String::new(),
         working_dir: String::new(),

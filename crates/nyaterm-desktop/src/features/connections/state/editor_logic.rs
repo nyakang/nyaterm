@@ -323,6 +323,18 @@ pub(super) fn set_connection_editor_select_value(
         ConnectionEditorSelect::TelnetEnterMode => {
             editor.telnet_enter_mode = value.unwrap_or_else(|| "cr".to_string());
         }
+        ConnectionEditorSelect::LocalAiExecutionProfile => {
+            use nyaterm_core::AiExecutionProfile;
+            editor.local_ai_execution_profile = match value.as_deref() {
+                Some("auto") => AiExecutionProfile::Auto,
+                Some("posix") => AiExecutionProfile::Posix,
+                Some("powershell") => AiExecutionProfile::Powershell,
+                Some("cmd") => AiExecutionProfile::Cmd,
+                Some("send_only") => AiExecutionProfile::SendOnly,
+                Some("disabled") => AiExecutionProfile::Disabled,
+                _ => return false,
+            };
+        }
         ConnectionEditorSelect::Shell => {
             editor.shell_path = value.unwrap_or_else(|| "powershell.exe".to_string());
         }

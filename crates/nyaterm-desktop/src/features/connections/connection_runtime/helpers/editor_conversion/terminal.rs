@@ -9,6 +9,7 @@ use crate::models::ConnectionKindTab;
 use nyaterm_core::AiExecutionProfile;
 use nyaterm_core::ConnectionType;
 use nyaterm_core::TelnetAutoLoginConfig;
+use nyaterm_core::agent_capture::local::LocalCommandShell;
 use nyaterm_core::models::connection::validation;
 
 pub(super) fn restore(editor: &mut ConnectionEditorState, config: ConnectionType) {
@@ -17,9 +18,12 @@ pub(super) fn restore(editor: &mut ConnectionEditorState, config: ConnectionType
             shell_path,
             shell_args,
             working_dir,
+            ai_execution_profile,
             encoding,
             ..
         } => {
+            editor.local_ai_execution_profile =
+                LocalCommandShell::from_program(&shell_path).setting(ai_execution_profile);
             editor.shell_path = shell_path;
             editor.shell_args = shell_args;
             editor.working_dir = working_dir.unwrap_or_default();
@@ -94,10 +98,11 @@ pub(super) fn build(
                 return Err(ConnectionEditorValidationError::ShellPathRequired);
             }
             ConnectionType::LocalTerminal {
+                ai_execution_profile: LocalCommandShell::from_program(&shell_path)
+                    .setting(editor.local_ai_execution_profile),
                 shell_path,
                 shell_args: editor.shell_args.trim().to_string(),
                 working_dir: non_empty_optional(&editor.working_dir),
-                ai_execution_profile: AiExecutionProfile::Posix,
                 encoding: editor_encoding_to_saved(&editor.encoding),
                 dynamic_tab_title: editor.dynamic_tab_title,
             }
