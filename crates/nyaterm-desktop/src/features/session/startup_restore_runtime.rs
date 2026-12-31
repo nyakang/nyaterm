@@ -436,7 +436,7 @@ impl NyaTermApp {
         if self.settings.summary().startup_mode
             == nyaterm_core::models::startup::StartupMode::Specified
             && self.stores.startup_restore.read(cx).specified_allowed()
-            && self.session.ordered_sessions().is_empty()
+            && self.session.catalog_len() == 0
         {
             self.start_specified_sessions(window, cx);
             return;
@@ -445,7 +445,7 @@ impl NyaTermApp {
             self.mark_startup_restore_complete();
             return;
         }
-        if !self.session.ordered_sessions().is_empty() {
+        if self.session.catalog_len() != 0 {
             self.mark_startup_restore_complete();
             return;
         }
@@ -651,10 +651,10 @@ impl NyaTermApp {
                 .is_some_and(|root| root.is_split())
         {
             self.shell.set_operation(ShellStatus::RestoredPanes);
-        } else if !self.session.ordered_sessions().is_empty() {
+        } else if self.session.catalog_len() != 0 {
             self.shell.set_operation(ShellStatus::RestoredTabs);
         }
-        if !self.session.ordered_sessions().is_empty() {
+        if self.session.catalog_len() != 0 {
             self.persist_open_tabs();
         }
         self.restore_file_manager_after_sessions(cx);

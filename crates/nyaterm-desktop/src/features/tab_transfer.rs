@@ -29,11 +29,11 @@ pub(crate) struct WorkspaceTabTransferBundle {
 
 impl NyaTermApp {
     pub(crate) fn has_live_sessions(&self) -> bool {
-        !self.session.ordered_sessions().is_empty()
+        self.session.catalog_len() != 0
     }
 
     pub(crate) fn live_session_count(&self) -> usize {
-        self.session.ordered_sessions().len()
+        self.session.catalog_len()
     }
 
     pub(crate) fn can_close_failed_tab_workspace(&self) -> bool {

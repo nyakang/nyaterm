@@ -30,6 +30,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P3 interactive login steps | 356740 / 196498 | 1349 | 572 / 480 / 498 / 3747 | 64 / 69 | 21 | 13 | 85 / 42 / 45 |
 | P3 agent endpoint fields | 356399 / 196579 | 1349 | 572 / 480 / 498 / 3742 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
 | P3 protocol drafts | 356398 / 196606 | 1349 | 572 / 480 / 498 / 3742 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
+| P3 session order | 356286 / 196622 | 1349 | 572 / 480 / 498 / 3742 | 64 / 68 | 21 | 13 | 85 / 42 / 45 |
 
 Physical line estimates cover src and tests, including comments and blanks.
 Test paths, test_support and rustfmt-indented cfg(test) items count as tests.
@@ -372,3 +373,16 @@ The 200 ms tracker check no longer copies the draft. CI guards this read.
 The save path takes its owned copy after checking for an in-flight operation.
 The native window still observes the application for authentication, shared
 catalog and appearance changes. Next work covers session and tab policy.
+
+## P3 session order
+
+Core owns activation generations, bounded history, handover and split group
+moves. Desktop retains the live catalog, tab identity and invalidation. A
+handover checks membership directly against the catalog. Group moves reuse
+the existing ID allocations. A stable-partition oracle covers all 729
+placements across five tabs, including missing targets and no-op moves.
+
+Eight count and emptiness queries now use the catalog length. This includes
+disconnected entries and provisional reconnects that have no slot in tab
+order. Desktop tests cover that difference and CI guards the removed list
+projections. Next work covers tab ordering and layout consumers.

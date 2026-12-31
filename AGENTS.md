@@ -20,6 +20,7 @@ must include explicit conversion logic and tests.
   contracts, command-completion fill planning and candidate merging, quick-command
   variable parsing/substitution, time-injected capability idempotency,
   quick-switch matching, batch-field policy, keyword rule merging,
+  session activation history and split-tab group ordering,
   and shared pure logic. Do not add GPUI
   dependencies here. Desktop authorizes and executes completion plans.
 * `crates/nyaterm-desktop`: GPUI application composition, `AppShell`,

@@ -390,7 +390,7 @@ impl SessionFeatureState {
         self.protocols.resilient_auxiliary.remove(session_id);
         self.protocols.ssh_connections.remove(session_id);
         self.order.retain(|id| id != session_id);
-        self.active.history.retain(|id| id != session_id);
+        self.active.retain_history(|id| id != session_id);
         self.start_tab_placements.remove(session_id);
         let multiplex_key = self
             .metadata

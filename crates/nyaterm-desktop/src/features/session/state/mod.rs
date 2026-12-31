@@ -1,6 +1,6 @@
 //! Authoritative session state and focused transition modules.
 
-use self::catalog::{ActiveSessionState, SessionTabDragState};
+use self::catalog::SessionTabDragState;
 use self::dialogs::SessionDialogState;
 use self::events::SessionEventQueueState;
 use self::prompts::SessionPromptState;
@@ -13,6 +13,7 @@ use crate::features::session::notices::SessionNoticeState;
 use crate::models::{SessionEventBridge, SessionRuntimeMetadata, StartupCommandAction};
 use gpui::{FocusHandle, ListAlignment, ListState, ScrollHandle, px};
 use nyaterm_core::completion::session_history::SessionCommandHistory;
+use nyaterm_core::session_order::Activation;
 use nyaterm_transport::SessionManager;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -61,7 +62,7 @@ pub(in crate::features) struct SessionFeatureState {
     active_list_ids: Vec<String>,
     /// Per-session reconnect/disconnect busy state ("reconnect" | "disconnect").
     busy_actions: HashMap<String, String>,
-    active: ActiveSessionState,
+    active: Activation,
     order: Vec<String>,
     metadata: HashMap<String, SessionRuntimeMetadata>,
     encoding: encoding::SessionEncodingState,
@@ -188,7 +189,7 @@ impl SessionFeatureState {
             active_list_ids: Vec::new(),
             busy_actions: HashMap::new(),
             notices: SessionNoticeState::default(),
-            active: ActiveSessionState::default(),
+            active: Activation::default(),
             order: Vec::new(),
             metadata: HashMap::new(),
             encoding: encoding::SessionEncodingState::default(),

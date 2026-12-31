@@ -2351,6 +2351,22 @@ fn closing_a_split_root_can_migrate_logical_tab_presentation() {
 }
 
 #[test]
+fn catalog_count_includes_provisional_reconnects_without_a_tab() {
+    let dir = TestConfigDir::new("nyaterm-catalog-count");
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut sessions = session_state(&cx, dir.path());
+    sessions.register_session_metadata("a", session_metadata("a", None));
+    sessions.prepare_provisional_reconnect("b", session_metadata("b", None));
+    assert_eq!(sessions.catalog_len(), 2);
+    assert_eq!(sessions.catalog_len(), sessions.ordered_sessions().len());
+    assert_eq!(sessions.session_order(), ["a"]);
+    assert_eq!(sessions.next_session_after("a").as_deref(), Some("b"));
+    sessions.remove_session_catalog("a");
+    assert_eq!(sessions.next_live_session().as_deref(), Some("b"));
+}
+
+#[test]
 fn tab_group_reorder_moves_split_sessions_as_one_block() {
     let test_dir = TestConfigDir::new("nyaterm-session-state-test");
     let cx = TestAppContext::single();

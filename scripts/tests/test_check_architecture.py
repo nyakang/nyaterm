@@ -68,6 +68,13 @@ class LocalPanelTests(unittest.TestCase):
                 self.assertEqual(check_architecture.local_panel_errors(
                     path, "cx.observe_release_in(owner, window, handler); cx.observe(&input, f);"), [])
 
+    def test_session_counts_skip_list_projection(self):
+        check = check_architecture.projects_sessions_for_count
+        self.assertTrue(check("self.session.ordered_sessions().len()"))
+        self.assertTrue(check("self.session\n.ordered_sessions()\n.is_empty()"))
+        self.assertFalse(check("self.session.ordered_sessions().iter()"))
+        self.assertFalse(check("self.session.catalog_len()"))
+
     def test_android_discovery_borrows_drafts(self):
         check = check_architecture.local_panel_errors
         for source in ("state.active_editor_draft()", "state.editor_draft_ref()\n.cloned()"):

@@ -340,6 +340,13 @@ def local_panel_errors(feature_path: str, source: str) -> list[str]:
     return errors
 
 
+def projects_sessions_for_count(source: str) -> bool:
+    return bool(re.search(
+        r"\bself\s*\.\s*session\s*\.\s*ordered_sessions\s*\(\s*\)\s*\.\s*(?:len|is_empty)\s*\(",
+        source,
+    ))
+
+
 def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
     errors = []
     impl_files = impl_blocks = observer_files = 0
@@ -351,6 +358,8 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         observer_files += int(bool(APP_OBSERVER.search(source)))
         feature_path = relative(path).removeprefix("crates/nyaterm-desktop/src/features/")
         errors.extend(local_panel_errors(feature_path, source))
+        if projects_sessions_for_count(source):
+            errors.append(f"session catalog: use catalog_len for counts in {feature_path}")
     print(f"Desktop trend (including tests): {impl_files} files with impl NyaTermApp, "
           f"{impl_blocks} impl blocks, {observer_files} files with possible workspace observers")
     return errors
