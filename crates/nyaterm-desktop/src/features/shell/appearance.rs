@@ -161,12 +161,60 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn sync_component_theme(&self, cx: &mut App) {
+        self.terminal.keyword_appearance_changed();
+        self.notes.appearance_changed(cx);
+        if let Some(about) = self.settings.about() {
+            about.update(cx, |dialog, cx| {
+                dialog.sync_appearance(
+                    self.theme_palette(),
+                    &self.settings.summary().app_icon_color,
+                    cx,
+                )
+            });
+        }
         self.sync_import_wizard_appearance(cx);
         self.sync_export_wizard_appearance(cx);
         self.sync_networktool_appearance(cx);
         self.sync_batch_appearance(cx);
         self.sync_quick_editor_appearance(cx);
+        self.sync_serial_connect_prompt(cx);
+        self.sync_temporary_link(cx);
+        self.refresh_external_sync_windows(cx);
+        for handle in [
+            self.transfer.preview_window(),
+            self.transfer.editor_window(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.refresh());
+            });
+        }
+        if let Some(panel) = self.transfer.move_prompt() {
+            panel.update(cx, |panel, cx| {
+                panel.sync_metrics(self.effective_ui_metrics(), cx)
+            });
+        }
+        if let Some(panel) = self.transfer.creation_panel() {
+            panel.update(cx, |panel, cx| {
+                panel.sync_appearance(
+                    crate::features::local_form::FormAppearance::from_app(self),
+                    cx,
+                )
+            });
+        }
+        if let Some(panel) = self.commands.category_panel() {
+            panel.update(cx, |panel, cx| {
+                panel.sync_appearance(self.theme_palette(), self.effective_ui_metrics(), cx)
+            });
+        }
         self.sync_groups_appearance(cx);
+        self.tunnel_state.sync_editor_appearance(
+            self.theme_palette(),
+            self.effective_ui_metrics(),
+            cx,
+        );
         if let Some(owner) = self.shell.main_window() {
             nyaterm_ui::sizing::publish_window_metrics_for_handle(
                 owner.into(),

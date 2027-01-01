@@ -1,28 +1,39 @@
-use std::collections::BTreeSet;
-use std::sync::Arc;
+mod panel;
+use crate::features::local_form::FormAppearance;
+use panel::{Request, ScriptBindingsPanel};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+    sync::Arc,
+};
 
-use gpui::Context;
-use nyaterm_automation_runtime::syntax::{BindingKind, BindingRequirement, Program};
+use gpui::{AppContext as _, Context, Entity, Subscription, UniformListScrollHandle};
+use nyaterm_automation_runtime::syntax::{BindingKind, Program};
 use nyaterm_core::{models::connection::ConnectionType, terminal_macro::TerminalMacro};
 use nyaterm_i18n::t;
 
 use super::{
     ScriptBindings, ScriptTarget,
-    ui_state::{BindingChoice, BindingValue, ScriptBindingRow, ScriptRunPrompt},
+    ui_state::{BindingCatalog, BindingChoice, BindingValue, ScriptBindingRow, ScriptRunPrompt},
 };
 use crate::features::{NyaTermApp, commands::automation::AutomationPage};
 use crate::models::{
     CredentialAutofillTarget, SessionLaunchConfig, credential_autofill_target_display_name,
 };
 
+pub(in crate::features) struct BindingMount {
+    pub(in crate::features) panel: Entity<ScriptBindingsPanel>,
+    _events: Subscription,
+}
+
 impl NyaTermApp {
     pub(super) fn prepare_script_bindings(
         &mut self,
         document: TerminalMacro,
-        requirements: Vec<BindingRequirement>,
         program: Arc<Program>,
         cx: &mut Context<Self>,
     ) {
+        let requirements = program.bindings();
         let batch_alias = requirements
             .iter()
             .find(|requirement| {
@@ -34,10 +45,15 @@ impl NyaTermApp {
                     .find(|requirement| requirement.kind != BindingKind::Secret)
             })
             .map(|requirement| requirement.alias.clone());
+        let mut catalogs = BTreeMap::new();
         let rows = requirements
-            .into_iter()
+            .iter()
+            .cloned()
             .map(|requirement| {
-                let choices = self.script_binding_choices(requirement.kind);
+                let choices = catalogs
+                    .entry(requirement.kind)
+                    .or_insert_with(|| Rc::new(self.script_binding_choices(requirement.kind)))
+                    .clone();
                 ScriptBindingRow {
                     requirement,
                     choices,
@@ -46,7 +62,7 @@ impl NyaTermApp {
                 }
             })
             .collect();
-        self.commands.scripts.ui.pending = Some(ScriptRunPrompt {
+        let prompt = ScriptRunPrompt {
             document,
             rows,
             batch: false,
@@ -54,13 +70,41 @@ impl NyaTermApp {
             program: Some(program),
             concurrency: "4".into(),
             target_query: String::new(),
+        };
+        let panel = cx.new(|_| ScriptBindingsPanel {
+            prompt,
+            appearance: FormAppearance::from_app(self),
+            status: self.commands.scripts.ui.status.clone(),
+            controls: Default::default(),
+            scroll: UniformListScrollHandle::new(),
         });
-        self.forget_text_inputs("script.concurrency");
-        self.forget_text_inputs("script.target_query");
+        let events = cx.subscribe(&panel, |app, origin, request, cx| {
+            if app.security.screen_locked()
+                || app.commands.automation.page != AutomationPage::ScriptBindings
+                || !app.commands.automation.window.is_open()
+                || app
+                    .commands
+                    .scripts
+                    .ui
+                    .pending
+                    .as_ref()
+                    .is_none_or(|mount| mount.panel != origin)
+            {
+                return;
+            }
+            match request {
+                Request::Cancel => app.cancel_automation_prompt(cx),
+                Request::Submit => app.submit_script_bindings(cx),
+            }
+        });
+        self.commands.scripts.ui.pending = Some(BindingMount {
+            panel,
+            _events: events,
+        });
         self.open_automation_page(AutomationPage::ScriptBindings, cx);
     }
 
-    fn script_binding_choices(&self, kind: BindingKind) -> Vec<BindingChoice> {
+    fn script_binding_choices(&self, kind: BindingKind) -> BindingCatalog {
         match kind {
             BindingKind::Connection => self
                 .connection_state
@@ -130,58 +174,16 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn apply_script_select(
-        &mut self,
-        field: &str,
-        value: &str,
-        cx: &mut Context<Self>,
-    ) {
-        if field == "category" {
-            let category = (value != "uncategorized").then(|| value.to_owned());
-            if let Some(editor) = &mut self.commands.scripts.ui.editor
-                && editor.document.category_id != category
-            {
-                editor.document.category_id = category;
-                editor.dirty = true;
-            }
-        } else if field == "batch_alias"
-            && let Some(prompt) = &mut self.commands.scripts.ui.pending
-            && prompt.rows.iter().any(|row| {
-                row.requirement.alias == value && row.requirement.kind != BindingKind::Secret
-            })
-        {
-            prompt.batch_alias = Some(value.to_owned());
-            for row in &mut prompt.rows {
-                row.batch_selected.clear();
-            }
-        } else if let Some(index) = field
-            .strip_prefix("binding.")
-            .and_then(|s| s.parse::<usize>().ok())
-            && let Some(row) = self
-                .commands
-                .scripts
-                .ui
-                .pending
-                .as_mut()
-                .and_then(|p| p.rows.get_mut(index))
-        {
-            row.selected = value
-                .parse::<usize>()
-                .ok()
-                .filter(|index| *index < row.choices.len());
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn submit_script_bindings(&mut self, cx: &mut Context<Self>) {
-        let Some(prompt) = &self.commands.scripts.ui.pending else {
+    fn submit_script_bindings(&mut self, cx: &mut Context<Self>) {
+        let Some(mount) = &self.commands.scripts.ui.pending else {
             return;
         };
-        let concurrency = prompt
-            .concurrency
-            .parse::<usize>()
-            .ok()
-            .filter(|n| (1..=16).contains(n));
+        let prompt = &mount.panel.read(cx).prompt;
+        if !prompt.is_complete() {
+            self.script_binding_error(cx);
+            return;
+        }
+        let concurrency = prompt.concurrency_limit();
         let batch_alias = prompt.batch_alias.clone();
         let mut bindings = ScriptBindings {
             frozen_program: prompt.program.clone(),
@@ -189,34 +191,27 @@ impl NyaTermApp {
         };
         let mut batch = None;
         for row in &prompt.rows {
-            if prompt.batch
-                && prompt.batch_alias.as_deref() == Some(row.requirement.alias.as_str())
-                && row.requirement.kind != BindingKind::Secret
-            {
+            if prompt.is_batch_row(row) {
                 let selected = row
                     .batch_selected
                     .iter()
-                    .filter_map(|index| row.choices.get(*index))
+                    .filter_map(|index| row.choices.values.get(*index))
                     .filter_map(|choice| {
-                        if let BindingValue::Target(target) = &choice.value {
+                        if let BindingValue::Target(target) = choice {
                             Some(target.clone())
                         } else {
                             None
                         }
                     })
                     .collect::<Vec<_>>();
-                if selected.is_empty() {
-                    self.script_binding_error(cx);
-                    return;
-                }
                 batch = Some(selected);
                 continue;
             }
-            let Some(choice) = row.selected.and_then(|index| row.choices.get(index)) else {
+            let Some(choice) = row.selected.and_then(|index| row.choices.values.get(index)) else {
                 self.script_binding_error(cx);
                 return;
             };
-            match &choice.value {
+            match choice {
                 BindingValue::Target(target) => {
                     bindings
                         .targets
@@ -229,10 +224,6 @@ impl NyaTermApp {
                 }
             }
         }
-        if prompt.batch && (batch.is_none() || batch_alias.is_none() || concurrency.is_none()) {
-            self.script_binding_error(cx);
-            return;
-        }
         let document = prompt.document.clone();
         if let Some(targets) = batch {
             self.commands.scripts.ui.status.clear();
@@ -241,7 +232,7 @@ impl NyaTermApp {
                 bindings,
                 targets,
                 batch_alias.expect("validated batch alias"),
-                concurrency.unwrap_or(4),
+                concurrency.expect("validated concurrency"),
                 cx,
             ) {
                 self.commands.scripts.ui.pending = None;
@@ -269,7 +260,7 @@ impl NyaTermApp {
 #[cfg(test)]
 mod tests {
     use gpui::{AppContext, TestAppContext};
-    use nyaterm_automation_runtime::syntax::{BindingKind, BindingRequirement};
+
     use nyaterm_core::terminal_macro::TerminalMacro;
     use std::sync::Arc;
 
@@ -287,19 +278,91 @@ mod tests {
             let instance = app.session.input_instance("original").unwrap();
             app.prepare_script_bindings(
                 TerminalMacro::new_script("script".into(), "Script".into(), "let s = attach(\"target\");".into()),
-                vec![BindingRequirement { alias: "target".into(), kind: BindingKind::Session }],
                 Arc::new(nyaterm_automation_runtime::syntax::compile("let s = attach(\"target\");").unwrap()),
                 cx,
             );
-            let prompt = app.commands.scripts.ui.pending.as_ref().unwrap();
+            let prompt = &app.commands.scripts.ui.pending.as_ref().unwrap().panel.read(cx).prompt;
             assert!(prompt.program.is_some());
             assert_eq!(prompt.batch_alias.as_deref(), Some("target"));
             assert!(prompt.rows[0].selected.is_none());
-            assert!(matches!(&prompt.rows[0].choices[0].value, BindingValue::Target(ScriptTarget::Existing {session_id,instance: value}) if session_id == "original" && *value == instance));
+            assert!(matches!(&prompt.rows[0].choices.values[0], BindingValue::Target(ScriptTarget::Existing {session_id,instance: value}) if session_id == "original" && *value == instance));
             app.session.clear_active_session();
             app.submit_script_bindings(cx);
             assert!(app.commands.scripts.runs.is_empty());
             assert!(app.commands.scripts.ui.pending.is_some());
+        });
+    }
+
+    #[gpui::test]
+    fn parameters_reuse_candidates_and_typing_stays_in_the_panel(cx: &mut TestAppContext) {
+        use gpui::{TestBackgroundExecutorExt as _, VisualTestContext};
+        use std::rc::Rc;
+        cx.executor().allow_parking();
+        let _cleanup = TestAppCleanup::new(cx);
+        let dir = TestConfigDir::new("nyaterm-script-binding-local");
+        let app = app_with_visible_local_session(cx, dir.path(), "original");
+        let source = r#"let first = attach("target"); let second = attach("other");"#;
+        let install = |cx: &mut TestAppContext| {
+            app.update(cx, |app, cx| {
+                app.sync_component_theme(cx);
+                app.prepare_script_bindings(
+                    TerminalMacro::new_script("script".into(), "Script".into(), source.into()),
+                    Arc::new(nyaterm_automation_runtime::syntax::compile(source).unwrap()),
+                    cx,
+                );
+                app.commands
+                    .scripts
+                    .ui
+                    .pending
+                    .as_ref()
+                    .unwrap()
+                    .panel
+                    .clone()
+            })
+        };
+        let panel = install(cx);
+        panel.update(cx, |panel, _| {
+            let rows = &panel.prompt.rows;
+            assert_eq!(rows.len(), 2);
+            assert!(Rc::ptr_eq(&rows[0].choices, &rows[1].choices));
+            panel.prompt.batch = true;
+        });
+        let handle = cx.add_window({
+            let panel = panel.clone();
+            move |window, cx| nyaterm_ui::nya_root(panel, window, cx)
+        });
+        let mut visual = VisualTestContext::from_window(handle.into(), cx);
+        visual.run_until_parked();
+        let (field, observation) = visual.update(|window, cx| {
+            let _ = window.draw(cx);
+            let field = panel
+                .read(cx)
+                .controls
+                .field("script.target_query")
+                .unwrap();
+            window.focus(&field.read(cx).focus_handle(), cx);
+            (
+                field,
+                cx.observe(&app, |_, _| panic!("parameter edit notified the workspace")),
+            )
+        });
+        visual.simulate_input("original");
+        visual.run_until_parked();
+        panel.read_with(cx, |panel, _| {
+            assert_eq!(panel.prompt.target_query, "original");
+            assert_eq!(panel.controls.field("script.target_query").unwrap(), field);
+        });
+        drop(observation);
+        let replacement = install(cx);
+        panel.update(cx, |_, cx| cx.emit(super::Request::Cancel));
+        cx.run_until_parked();
+        app.read_with(cx, |app, _| {
+            assert_eq!(
+                app.commands.scripts.ui.pending.as_ref().unwrap().panel,
+                replacement
+            );
+            assert!(app.existing_text_input("script.target_query").is_none());
+            assert!(app.commands.scripts.runs.is_empty());
         });
     }
 }

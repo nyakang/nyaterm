@@ -7106,6 +7106,53 @@ fn ai_settings_v6_preserves_unknown_fields_and_drops_explicitly_deprecated_field
 }
 
 #[test]
+fn quick_command_category_edits_preserve_existing_commands_and_reject_stale_names() {
+    use nyaterm_core::models::quick_commands::category_edit::{CategoryEdit, CategoryEditError};
+    let root = TestTempDir::new("nyaterm-category-edits");
+    let store = ConnectionStore::open(root.path()).unwrap();
+    let legacy: QuickCommandsConfig = serde_json::from_value(serde_json::json!({
+        "commands":[{"id":"cmd","label":"List","command":"ls","category_id":"old"}],
+        "categories":[{"id":"old","name":"Original"}]
+    }))
+    .unwrap();
+    store.save_quick_commands(legacy.clone()).unwrap();
+    let create = CategoryEdit::Create {
+        parent_id: Some("old".into()),
+    };
+    let (saved, result) = store
+        .edit_quick_command_category(create.clone(), "child")
+        .unwrap();
+    result.unwrap();
+    assert_eq!(saved.commands, legacy.commands);
+    assert_eq!(saved.categories[1].parent_id.as_deref(), Some("old"));
+    let (current, result) = store
+        .edit_quick_command_category(create, " CHILD ")
+        .unwrap();
+    assert_eq!(result, Err(CategoryEditError::Duplicate));
+    assert_eq!(current, saved);
+    let (current, result) = store
+        .edit_quick_command_category(CategoryEdit::Rename { id: "gone".into() }, "unused")
+        .unwrap();
+    assert_eq!(result, Err(CategoryEditError::Missing));
+    assert_eq!(current, saved);
+    assert_eq!(store.load_quick_commands().unwrap(), saved);
+    let (renamed, result) = store
+        .edit_quick_command_category(CategoryEdit::Rename { id: "old".into() }, " New ")
+        .unwrap();
+    result.unwrap();
+    assert_eq!(renamed.categories[0].name, "New");
+    assert_eq!(renamed.commands, legacy.commands);
+    drop(store);
+    assert_eq!(
+        ConnectionStore::open(root.path())
+            .unwrap()
+            .load_quick_commands()
+            .unwrap(),
+        renamed
+    );
+}
+
+#[test]
 fn quick_commands_round_trip_and_upsert_preserves_created_use_count() {
     let dir = unique_temp_dir("quick-commands");
     let store = ConnectionStore::open(&dir).expect("store");

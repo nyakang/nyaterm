@@ -14,23 +14,16 @@ pub(in crate::features) struct WorkspaceEditorView {
     id: String,
     editor: Option<Entity<RemoteTextEditor>>,
     focus_requested: bool,
-    _app_observation: Subscription,
     editor_observation: Option<Subscription>,
 }
 
 impl WorkspaceEditorView {
-    pub(in crate::features) fn new(
-        app: Entity<NyaTermApp>,
-        id: String,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let observation = cx.observe(&app, |_, _, cx| cx.notify());
+    pub(in crate::features) fn new(app: Entity<NyaTermApp>, id: String) -> Self {
         Self {
             app: app.downgrade(),
             id,
             editor: None,
             focus_requested: true,
-            _app_observation: observation,
             editor_observation: None,
         }
     }
@@ -80,48 +73,58 @@ impl Render for WorkspaceEditorView {
         let Some(app) = self.app.upgrade() else {
             return div().into_any_element();
         };
-        let Some(document) = app.read(cx).transfer.editor_tab_snapshot(&self.id) else {
+        let Some(document) = app.read(cx).transfer.editor_tab(&self.id) else {
             return div().into_any_element();
         };
-        if self.editor.is_none() {
-            let editor = cx.new(|cx| RemoteTextEditor::new(app.clone(), &document, window, cx));
+        let active = self.focus_requested
+            && match document.display {
+                nyaterm_core::InternalEditorDisplay::Workspace => {
+                    app.read(cx).active_workspace_tab().as_deref()
+                        == Some(
+                            WorkspaceTabId::Editor(self.id.clone())
+                                .layout_key()
+                                .as_str(),
+                        )
+                }
+                nyaterm_core::InternalEditorDisplay::Window => app
+                    .read(cx)
+                    .transfer
+                    .active_editor_tab()
+                    .is_some_and(|doc| doc.id == self.id),
+            };
+        let editor = if let Some(editor) = &self.editor {
+            let content = document.content.clone();
+            let read_only = document.loading || document.saving || document.revision.is_none();
+            editor.update(cx, |editor, cx| {
+                editor.sync_from_tab(content, read_only, cx)
+            });
+            editor.clone()
+        } else {
+            let document = document.clone();
+            let owner = cx.entity_id();
+            let editor =
+                cx.new(|cx| RemoteTextEditor::new(app.clone(), owner, &document, window, cx));
             self.editor_observation = Some(cx.observe(&editor, |_, _, cx| cx.notify()));
-            self.editor = Some(editor);
-        }
-        let editor = self
-            .editor
-            .as_ref()
-            .expect("document editor created")
-            .clone();
-        editor.update(cx, |editor, cx| editor.sync_from_tab(&document, cx));
-        let active = match document.display {
-            nyaterm_core::InternalEditorDisplay::Workspace => {
-                app.read(cx).active_workspace_tab().as_deref()
-                    == Some(
-                        WorkspaceTabId::Editor(self.id.clone())
-                            .layout_key()
-                            .as_str(),
-                    )
-            }
-            nyaterm_core::InternalEditorDisplay::Window => app
-                .read(cx)
-                .transfer
-                .active_editor_tab()
-                .is_some_and(|doc| doc.id == self.id),
+            self.editor = Some(editor.clone());
+            editor
         };
-        if self.focus_requested && active {
+        if active {
             self.focus_requested = false;
             self.focus(window, cx);
         }
+        let Some(document) = app.read(cx).transfer.editor_tab(&self.id) else {
+            return div().into_any_element();
+        };
         let palette = app.read(cx).theme_palette();
         let font_size = app
             .read(cx)
             .settings
             .summary()
             .transfer_internal_editor_font_size;
-        let encoding_menu = super::file_encoding::editor_encoding_menu(app.clone(), &document);
+        let encoding_menu = super::file_encoding::editor_encoding_menu(app.clone(), document);
         let font_app = app.clone();
         let (line, column) = editor.read(cx).cursor_position(cx);
+        let save_app = app.clone();
         let save_id = self.id.clone();
         let reload_id = self.id.clone();
         let force_id = self.id.clone();
@@ -205,7 +208,7 @@ impl Render for WorkspaceEditorView {
                                     || !document.encoding.can_save(),
                             )
                             .on_click(move |_, window, cx| {
-                                app.update(cx, |app, cx| {
+                                save_app.update(cx, |app, cx| {
                                     app.save_transfer_editor_tab(&save_id, false, window, cx)
                                 });
                             }),
@@ -380,7 +383,7 @@ impl NyaTermApp {
             view
         } else {
             let app = cx.entity();
-            let view = cx.new(|view_cx| WorkspaceEditorView::new(app, id.to_string(), view_cx));
+            let view = cx.new(|_| WorkspaceEditorView::new(app, id.to_string()));
             self.transfer
                 .set_workspace_editor_view(id.to_string(), view.clone());
             view
@@ -395,7 +398,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(document) = self.transfer.editor_tab_snapshot(id) else {
+        let Some(document) = self.transfer.editor_tab(id) else {
             return;
         };
         if document.loading || document.saving {
@@ -420,14 +423,10 @@ impl NyaTermApp {
             );
             return;
         }
+        let session = document.session_id.clone();
+        let path = document.remote_file_path();
         self.transfer.begin_editor_document_reload(id);
-        self.start_sftp_editor_load_job(
-            document.session_id.clone(),
-            document.id.clone(),
-            document.remote_file_path(),
-            window,
-            cx,
-        );
+        self.start_sftp_editor_load_job(session, id.to_owned(), path, window, cx);
     }
 
     pub(in crate::features) fn confirm_editor_force_save(
@@ -499,6 +498,70 @@ mod tests {
                     .update(cx, |app, cx| app.workspace_editor_content(&self.id, cx)),
             )
         }
+    }
+
+    #[test]
+    fn typing_refreshes_the_dirty_marker_once_and_closed_views_cannot_edit_a_reopened_file() {
+        use std::{cell::Cell, rc::Rc};
+
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let root = TestTempDir::new("nyaterm-editor-owner");
+        let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+        let document = || editor_document("local", "/owner.txt", InternalEditorDisplay::Workspace);
+        let id = app.update(&mut cx, |app, cx| {
+            app.sync_component_theme(cx);
+            let doc = document();
+            let id = doc.id.clone();
+            app.transfer.open_editor_tab(doc);
+            app.open_workspace_editor_tab(&id, cx);
+            id
+        });
+        let host_app = app.clone();
+        let host_id = id.clone();
+        let (_, ref mut cx) = cx.add_window_view(move |window, cx| {
+            let host = cx.new(|_| EditorHost {
+                app: host_app,
+                id: host_id,
+            });
+            nyaterm_ui::nya_root(host, window, cx)
+        });
+        draw(cx);
+        let view = app.read_with(cx, |app, _| {
+            app.transfer.workspace_editor_view(&id).unwrap()
+        });
+        let editor = view.read_with(cx, |view, _| view.editor.clone().unwrap());
+        let state = editor.read_with(cx, |editor, _| editor.document_for_test());
+        let calls = Rc::new(Cell::new(0));
+        let seen = calls.clone();
+        let _workspace = cx.update(|_, cx| cx.observe(&app, move |_, _| seen.set(seen.get() + 1)));
+        for offset in [8, 9] {
+            cx.update(|window, cx| {
+                state.update(cx, |doc, cx| {
+                    doc.apply_edit("!".into(), offset..offset, window, cx)
+                })
+            });
+            draw(cx);
+            assert_eq!(calls.get(), 1);
+        }
+        app.update(cx, |app, _| {
+            assert_eq!(app.transfer.editor_tab(&id).unwrap().content, "original!!");
+            assert_eq!(app.transfer.remove_editor_tabs_for_session("local"), 1);
+            assert!(app.transfer.workspace_editor_view(&id).is_none());
+            app.transfer.open_editor_tab(document());
+        });
+        draw(cx);
+        cx.update(|window, cx| {
+            state.update(cx, |doc, cx| doc.apply_edit("?".into(), 10..10, window, cx))
+        });
+        draw(cx);
+        app.read_with(cx, |app, _| {
+            assert_ne!(
+                view.entity_id(),
+                app.transfer.workspace_editor_view(&id).unwrap().entity_id()
+            );
+            assert_eq!(app.transfer.editor_tab(&id).unwrap().content, "original");
+        });
     }
 
     #[test]
@@ -840,7 +903,7 @@ mod tests {
             "saved after source closed"
         );
         app.update(cx, |app, cx| {
-            assert!(!app.transfer.editor_tab_snapshot(&id).unwrap().dirty);
+            assert!(!app.transfer.editor_tab(&id).unwrap().dirty);
             assert!(app.ordered_tab_sessions().is_empty());
             app.request_workspace_tabs_close(
                 vec![WorkspaceTabId::Editor(id).layout_key()],
@@ -943,7 +1006,7 @@ mod tests {
             draw(cx);
             assert_eq!(std::fs::read(&path).unwrap(), original);
             app.read_with(cx, |app, _| {
-                let doc = app.transfer.editor_tab_snapshot(&id).unwrap();
+                let doc = app.transfer.editor_tab(&id).unwrap();
                 assert!(doc.dirty);
                 assert!(doc.error.is_some());
             });

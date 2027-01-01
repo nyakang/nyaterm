@@ -1,7 +1,6 @@
 //! Authoritative session state and focused transition modules.
 
-use self::catalog::{ActiveSessionState, SessionTabDragState};
-use self::command_history::SessionCommandHistory;
+use self::catalog::SessionTabDragState;
 use self::dialogs::SessionDialogState;
 use self::events::SessionEventQueueState;
 use self::prompts::SessionPromptState;
@@ -12,14 +11,15 @@ use crate::features::session::SessionProtocolRuntimeState;
 use crate::features::session::auth_runtime::NativeOtpProvider;
 use crate::features::session::notices::SessionNoticeState;
 use crate::models::{SessionEventBridge, SessionRuntimeMetadata, StartupCommandAction};
-use crate::temporary_ssh_link::TemporaryLinkProtocol;
 use gpui::{FocusHandle, ListAlignment, ListState, ScrollHandle, px};
+use nyaterm_core::completion::session_history::SessionCommandHistory;
+use nyaterm_core::session_order::Activation;
 use nyaterm_transport::SessionManager;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod catalog;
-pub(in crate::features) mod command_history;
+mod command_history;
 mod dialogs;
 mod encoding;
 mod events;
@@ -29,15 +29,14 @@ mod restore;
 mod start;
 
 pub(crate) use catalog::SessionCatalogTransferBundle;
-pub(in crate::features) use command_history::CommandHistoryLearning;
 pub(in crate::features) use dialogs::{
     RenameSessionSubmission, SerialConnectContinuation, SerialConnectPromptState,
 };
 pub(in crate::features) use prompts::PromptResolution;
 pub(in crate::features) use start::{
     PendingReconnectCompletion, PendingSessionStart, SavedConnectionStartOptions,
-    SerialConnectSelection, SessionStartEndReason, SessionStartEventRequest,
-    SessionStartTabPlacement, StartTabActionSnapshot,
+    SessionStartEndReason, SessionStartEventRequest, SessionStartTabPlacement,
+    StartTabActionSnapshot,
 };
 
 pub(in crate::features) struct SessionFeatureState {
@@ -53,7 +52,6 @@ pub(in crate::features) struct SessionFeatureState {
     pub(super) prompts: SessionPromptState,
     pub(super) dialogs: SessionDialogState,
     command_history: HashMap<String, SessionCommandHistory>,
-    command_history_search_draft: String,
     active_search_draft: String,
     /// Shared by the active-sessions list and its scrollbar so both read one
     /// scroll position across re-renders. Rows are variable height: a narrow
@@ -64,7 +62,7 @@ pub(in crate::features) struct SessionFeatureState {
     active_list_ids: Vec<String>,
     /// Per-session reconnect/disconnect busy state ("reconnect" | "disconnect").
     busy_actions: HashMap<String, String>,
-    active: ActiveSessionState,
+    active: Activation,
     order: Vec<String>,
     metadata: HashMap<String, SessionRuntimeMetadata>,
     encoding: encoding::SessionEncodingState,
@@ -182,22 +180,16 @@ impl SessionFeatureState {
                 startup_command_action: StartupCommandAction::Duplicate,
                 startup_command_draft: String::new(),
                 startup_command_delay_ms: DEFAULT_DUPLICATE_STARTUP_DELAY_MS,
-                temporary_ssh_link_open: false,
-                temporary_link_protocol: TemporaryLinkProtocol::Ssh,
-                temporary_ssh_link_draft: String::new(),
-                temporary_serial_port_name: String::new(),
-                temporary_serial_baud_rate: "115200".to_string(),
-                temporary_ssh_link_error: None,
+                temporary_link: None,
                 serial_connect_prompt: None,
             },
             command_history: HashMap::new(),
-            command_history_search_draft: String::new(),
             active_search_draft: String::new(),
             active_list_scroll: ListState::new(0, ListAlignment::Top, px(48.)).measure_all(),
             active_list_ids: Vec::new(),
             busy_actions: HashMap::new(),
             notices: SessionNoticeState::default(),
-            active: ActiveSessionState::default(),
+            active: Activation::default(),
             order: Vec::new(),
             metadata: HashMap::new(),
             encoding: encoding::SessionEncodingState::default(),

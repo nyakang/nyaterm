@@ -73,7 +73,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(editor) = self.connection_state.active_editor_draft() else {
+        let Some(editor) = self.connection_state.editor_draft_ref() else {
             return;
         };
         if editor.defaults_mode || !connection_kind_supports_test(editor.kind) {
@@ -89,13 +89,13 @@ impl NyaTermApp {
             return;
         }
 
-        let built = match build_saved_connection_from_editor(&editor).and_then(|built| {
-            validate_editor_account(&editor, self.security.passwords()).map(|()| built)
+        let built = match build_saved_connection_from_editor(editor).and_then(|built| {
+            validate_editor_account(editor, self.security.passwords()).map(|()| built)
         }) {
             Ok(connection) => connection,
             Err(error) => {
                 let message = self.connection_editor_validation_message(&error);
-                let location = error.location(&editor);
+                let location = error.location(editor);
                 self.reveal_connection_editor_validation(location, message, window, cx);
                 cx.notify();
                 return;
@@ -122,9 +122,6 @@ impl NyaTermApp {
         if let Some(component) = needed_native_component(&built)
             && !helper_available_beside_exe(component)
         {
-            let built = built.clone();
-            let context = context.clone();
-            let attempt_for_start = attempt.clone();
             let valid_attempt = attempt.clone();
             self.ensure_native_component(
                 component,
@@ -136,7 +133,7 @@ impl NyaTermApp {
                         generation,
                         built,
                         context,
-                        attempt_for_start,
+                        attempt,
                         Some(launch),
                         cx,
                     ),

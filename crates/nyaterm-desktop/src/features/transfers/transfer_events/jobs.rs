@@ -143,17 +143,6 @@ impl NyaTermApp {
                 if matches!(job.kind, TransferJobKind::ResolveHome) {
                     self.transfer.browser.home_dir_pending = false;
                 }
-                let property_remote_path = match &job.kind {
-                    TransferJobKind::LoadProperties { remote_path }
-                    | TransferJobKind::UpdateProperties { remote_path, .. }
-                    | TransferJobKind::LoadEditor { remote_path, .. }
-                    | TransferJobKind::SaveEditor { remote_path, .. }
-                    | TransferJobKind::OpenExternal { remote_path, .. }
-                    | TransferJobKind::AiFileAction { remote_path, .. } => {
-                        Some(remote_path.clone())
-                    }
-                    _ => None,
-                };
                 if let TransferJobKind::ListChildren { remote_path } = &job.kind
                     && job_session_id.as_deref() == self.session.active_id()
                     && let Some(TransferBrowserPathMenuState {
@@ -194,14 +183,16 @@ impl NyaTermApp {
                         .is_empty()
                         .then_some(error.clone());
                 }
-                if let Some(remote_path) = property_remote_path.as_ref() {
-                    self.transfer.fail_properties_operation(
-                        job_session_id.as_deref(),
-                        remote_path,
-                        error.clone(),
-                    );
-                }
                 match &job.kind {
+                    TransferJobKind::LoadProperties { remote_path }
+                    | TransferJobKind::UpdateProperties { remote_path, .. } => {
+                        self.transfer.fail_properties_operation(
+                            event_id,
+                            job_session_id.as_deref(),
+                            remote_path,
+                            error.clone(),
+                        );
+                    }
                     TransferJobKind::LoadEditor {
                         tab_id, generation, ..
                     }
@@ -215,7 +206,7 @@ impl NyaTermApp {
                         tab_id, generation, ..
                     } => {
                         if self.transfer.fail_preview_tab(tab_id, *generation, error) {
-                            effects.notify_app = true;
+                            effects.preview_updated(&self.transfer, tab_id);
                         }
                     }
                     TransferJobKind::RasterizePdfPage {

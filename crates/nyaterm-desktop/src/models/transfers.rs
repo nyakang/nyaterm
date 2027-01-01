@@ -162,16 +162,7 @@ pub(crate) enum TransferJobKind {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TransferJobStatus {
-    Queued,
-    Running,
-    Paused,
-    Cancelling,
-    Cancelled,
-    Completed,
-    Failed,
-}
+pub(crate) use nyaterm_files::transfer_admission::TransferJobStatus;
 
 #[derive(Debug, Clone)]
 pub(crate) struct TransferJobState {
@@ -656,7 +647,6 @@ pub(crate) enum TransferJobOutput {
     PropertiesUpdated {
         remote_path: String,
         parent_path: String,
-        properties: SftpFileProperties,
         entries: Vec<SftpFileEntry>,
     },
     EditorLoaded {

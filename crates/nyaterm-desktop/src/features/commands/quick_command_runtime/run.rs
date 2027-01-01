@@ -11,9 +11,9 @@ use crate::features::commands::staged::{
     StagedCommandDelay, StagedCommandHistory, StagedQuickCommandTarget,
 };
 use crate::features::commands::terminal_scripts::{ScriptBindings, ScriptTarget};
-use crate::models::QuickCommandVariablePromptState;
 use crate::models::{CredentialAutofillTarget, OtpPromptTarget};
 use crate::send_command::{SendCommandLineEnding, SendCommandMode, target_line_ending};
+use nyaterm_commands_gpui::variables::QuickCommandVariablePromptState;
 
 use super::escapes::{
     QuickCommandChunk, QuickCommandTextMode, plan_quick_command_text, quick_command_needs_staging,
@@ -280,8 +280,8 @@ impl NyaTermApp {
             Vec::new()
         };
         if !variables.is_empty() {
-            self.commands
-                .request_quick_variable_prompt(QuickCommandVariablePromptState {
+            self.open_quick_variables(
+                QuickCommandVariablePromptState {
                     command_id: command.id,
                     label: command.label,
                     command: command_text,
@@ -289,13 +289,11 @@ impl NyaTermApp {
                     send_to_all: options.send_to_all,
                     segmented_send: options.segmented_send,
                     variables,
-                });
-            // The dialog reuses its retained input fields, so their text must
-            // become prompt state before preview and submission read it.
-            self.adopt_retained_quick_command_variable_values(cx);
+                },
+                cx,
+            );
             self.shell
                 .set_status("fill quick command variables".to_string());
-            cx.notify();
             return;
         }
         self.send_resolved_quick_command_with_segmented(

@@ -20,6 +20,7 @@ use nyaterm_ui::{
 
 use crate::features::NyaTermApp;
 use crate::features::networktools::common::target_error_message;
+use crate::features::networktools::state::DiagnosticChange;
 use crate::features::view_widgets::{
     ChildWindowChrome, ChildWindowCloseHandler, child_window_header, child_window_options,
     child_window_root, focus_child_window_shell_if_idle,
@@ -100,22 +101,24 @@ pub struct PingWindow {
     /// input component to mount.
     focus_drawer_on_next_frame: bool,
     /// Newest target request already copied into the drawer draft, so a
-    /// repeated app notification cannot overwrite targets typed afterwards.
+    /// repeated control notification cannot overwrite targets typed afterwards.
     applied_target_request: u64,
     grid: PingGridState,
     /// Locale the drawer's placeholder was built for, so a live language switch
     /// can refresh text that lives inside input state.
     locale: String,
-    /// The sweep runs on the app entity, so this window has to repaint on its
-    /// notifications; without it the grid would stay frozen at its first frame.
-    _app_subscription: Subscription,
+    _updates: Subscription,
 }
 
 impl PingWindow {
     pub fn new(app: Entity<NyaTermApp>, chrome: ChildWindowChrome, cx: &mut Context<Self>) -> Self {
-        let app_subscription = cx.observe(&app, |this, _, cx| {
-            this.sync_locale(cx);
-            this.apply_target_request(cx);
+        let events = app.update(cx, |app, cx| app.networktools.ping.updates.attach(cx));
+        let updates = cx.subscribe(&events, |this, _, change: &DiagnosticChange, cx| {
+            match change {
+                DiagnosticChange::Appearance => this.sync_locale(cx),
+                DiagnosticChange::Controls => this.apply_target_request(cx),
+                DiagnosticChange::Connections => {}
+            }
             cx.notify();
         });
         // A request that opened this window is already reflected by the seed
@@ -137,8 +140,8 @@ impl PingWindow {
             focus_drawer_on_next_frame: false,
             applied_target_request,
             grid: PingGridState::new(),
-            locale: rust_i18n::locale().to_string(),
-            _app_subscription: app_subscription,
+            locale: nyaterm_i18n::current_locale(),
+            _updates: updates,
         }
     }
 
@@ -147,14 +150,15 @@ impl PingWindow {
     /// The generation keeps a repeated notification from overwriting targets
     /// the user typed after the request was applied.
     fn apply_target_request(&mut self, cx: &mut Context<Self>) {
-        let request = self.app.read(cx).networktools.ping.target_request.clone();
+        let request = &self.app.read(cx).networktools.ping.target_request;
         let Some((id, target)) = request else {
             return;
         };
-        if id == self.applied_target_request {
+        if *id == self.applied_target_request {
             return;
         }
-        self.applied_target_request = id;
+        self.applied_target_request = *id;
+        let target = target.clone();
         self.ensure_drawer(cx);
         if let Some(form) = self.drawer.as_ref().map(|drawer| drawer.form.clone()) {
             form.update(cx, |state, cx| state.set_content(&target, cx));
@@ -165,7 +169,7 @@ impl PingWindow {
     /// follow a locale change on their own. Refresh them when the app-wide
     /// locale moves.
     fn sync_locale(&mut self, cx: &mut Context<Self>) {
-        let locale = rust_i18n::locale().to_string();
+        let locale = nyaterm_i18n::current_locale();
         if self.locale == locale {
             return;
         }
@@ -523,7 +527,7 @@ impl Render for PingWindow {
                 let cur = ae_sw.read(cx).networktools.ping.continuous;
                 ae_sw.update(cx, |app, cx| {
                     app.networktools.ping.continuous = !cur;
-                    cx.notify();
+                    app.networktools.ping.updates.controls(cx);
                 });
             });
 

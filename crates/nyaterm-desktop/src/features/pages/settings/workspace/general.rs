@@ -118,7 +118,7 @@ impl SettingsPanel {
                 .into_any_element(),
             quake: self.quake_mode_row(recording_quake, cx).into_any_element(),
             connection_types: self.connection_types_preference_row(cx).into_any_element(),
-            startup: self.startup_settings_section(cx).into_any_element(),
+            startup: self.startup_settings_section(cx),
             data_directory: self.data_directory_section(cx).into_any_element(),
             launch_supported: crate::platform::launch_at_login_supported(),
         };

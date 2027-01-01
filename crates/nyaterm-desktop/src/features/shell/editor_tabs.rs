@@ -60,14 +60,14 @@ impl NyaTermApp {
     }
 
     fn approve_editor_close(&mut self, id: &str) {
-        if let Some(document) = self.transfer.editor_tab_snapshot(id)
+        if let Some(document) = self.transfer.editor_tab(id)
             && let Some(close) = self.shell.workspace.editor_close.as_mut()
         {
             close.approved.insert(
                 id.to_string(),
                 EditorCloseApproval {
                     generation: document.generation,
-                    content: document.content,
+                    content: document.content.clone(),
                 },
             );
         }
@@ -75,14 +75,9 @@ impl NyaTermApp {
 
     pub(in crate::features) fn workspace_tab_ids(&self) -> Vec<String> {
         self.shell
-            .terminal_window_tree()
+            .terminal_window_tree_ref()
             .map(|tree| tree.collect_tab_ids())
-            .unwrap_or_else(|| {
-                self.ordered_tab_sessions()
-                    .into_iter()
-                    .map(|session| session.id)
-                    .collect()
-            })
+            .unwrap_or_else(|| self.owned_tab_session_ids())
     }
 
     pub(in crate::features) fn active_workspace_tab(&self) -> Option<String> {
@@ -108,7 +103,7 @@ impl NyaTermApp {
     pub(in crate::features) fn workspace_tab_session(&self, key: &str) -> Option<String> {
         match WorkspaceTabId::from_layout_key(key) {
             WorkspaceTabId::Session(id) => Some(id),
-            WorkspaceTabId::Editor(id) => self.transfer.editor_tab_snapshot(&id)?.session_id,
+            WorkspaceTabId::Editor(id) => self.transfer.editor_tab(&id)?.session_id.clone(),
             WorkspaceTabId::FileManager(_)
             | WorkspaceTabId::Settings
             | WorkspaceTabId::Assets
@@ -136,7 +131,7 @@ impl NyaTermApp {
                 self.select_session(id, cx);
             }
             WorkspaceTabId::Editor(id) => {
-                let Some(document) = self.transfer.editor_tab_snapshot(&id) else {
+                let Some(document) = self.transfer.editor_tab(&id) else {
                     return;
                 };
                 if document.display == InternalEditorDisplay::Window {
@@ -152,7 +147,8 @@ impl NyaTermApp {
                 {
                     let tree = self.shell.terminal_window_tree();
                     let focused = self.shell.workspace.focused_group.clone();
-                    self.activate_session_id(session, cx);
+                    let session = session.clone();
+                    self.activate_session_id(&session, cx);
                     self.shell.restore_terminal_window_tree(tree);
                     self.shell.workspace.focused_group = focused;
                 }
@@ -184,7 +180,7 @@ impl NyaTermApp {
         id: &str,
         cx: &mut Context<Self>,
     ) {
-        let Some(document) = self.transfer.editor_tab_snapshot(id) else {
+        let Some(document) = self.transfer.editor_tab(id) else {
             return;
         };
         let key = WorkspaceTabId::Editor(id.to_string()).layout_key();
@@ -298,16 +294,14 @@ impl NyaTermApp {
             .any(|key| match WorkspaceTabId::from_layout_key(key) {
                 WorkspaceTabId::Note(id) => self.notes.is_close_pending(&id, cx),
                 WorkspaceTabId::Editor(id) => {
-                    self.transfer
-                        .editor_tab_snapshot(&id)
-                        .is_some_and(|document| {
-                            document.saving
-                                || (document.dirty
-                                    && !close
-                                        .approved
-                                        .get(&id)
-                                        .is_some_and(|approval| approval.matches(&document)))
-                        })
+                    self.transfer.editor_tab(&id).is_some_and(|document| {
+                        document.saving
+                            || (document.dirty
+                                && !close
+                                    .approved
+                                    .get(&id)
+                                    .is_some_and(|approval| approval.matches(document)))
+                    })
                 }
                 _ => false,
             })
@@ -351,7 +345,7 @@ impl NyaTermApp {
             return;
         }
         if let Some(id) = close.waiting.take() {
-            if let Some(document) = self.transfer.editor_tab_snapshot(&id) {
+            if let Some(document) = self.transfer.editor_tab(&id) {
                 if document.saving {
                     close.waiting = Some(id);
                     self.shell.workspace.editor_close = Some(close);
@@ -368,12 +362,12 @@ impl NyaTermApp {
                     return;
                 }
             }
-            if let Some(document) = self.transfer.editor_tab_snapshot(&id) {
+            if let Some(document) = self.transfer.editor_tab(&id) {
                 close.approved.insert(
                     id,
                     EditorCloseApproval {
                         generation: document.generation,
-                        content: document.content,
+                        content: document.content.clone(),
                     },
                 );
             }
@@ -385,7 +379,7 @@ impl NyaTermApp {
                 .find_map(|key| match WorkspaceTabId::from_layout_key(key) {
                     WorkspaceTabId::Editor(id) => self
                         .transfer
-                        .editor_tab_snapshot(&id)
+                        .editor_tab(&id)
                         .filter(|document| {
                             document.saving
                                 || (document.dirty
@@ -401,7 +395,7 @@ impl NyaTermApp {
         if let Some(id) = next {
             if self
                 .transfer
-                .editor_tab_snapshot(&id)
+                .editor_tab(&id)
                 .is_some_and(|document| document.saving)
             {
                 if let Some(close) = self.shell.workspace.editor_close.as_mut() {
@@ -437,9 +431,14 @@ impl NyaTermApp {
             .expect("close transaction retained");
         // No layout is removed until every document has been accepted.
         if close.exit_session_count.is_none() {
+            let mut window_changed = false;
             for key in &close.targets {
                 match WorkspaceTabId::from_layout_key(key) {
                     WorkspaceTabId::Editor(id) => {
+                        window_changed |= self
+                            .transfer
+                            .editor_tab(&id)
+                            .is_some_and(|tab| tab.display == InternalEditorDisplay::Window);
                         self.remove_workspace_editor_tab(&id, cx);
                         self.transfer.remove_editor_document(&id);
                     }
@@ -457,6 +456,9 @@ impl NyaTermApp {
                     WorkspaceTabId::Note(id) => self.remove_note_editor(&id, cx),
                     WorkspaceTabId::Browser(id) => self.close_browser_tab(&id, cx),
                 }
+            }
+            if window_changed {
+                cx.emit(crate::features::transfers::EditorWindowChanged);
             }
             self.release_unreferenced_editor_sessions(cx);
             self.reconcile_terminal_windows();
@@ -491,11 +493,13 @@ impl NyaTermApp {
             return;
         }
         window.activate_window();
-        let Some(document) = self.transfer.editor_tab_snapshot(&id) else {
+        let Some(document) = self.transfer.editor_tab(&id) else {
             self.continue_workspace_tabs_close(cx);
             return;
         };
         let app = cx.weak_entity();
+        let path = document.remote_path.clone();
+        let saving = document.saving;
         let handled = std::rc::Rc::new(std::cell::Cell::new(false));
         window.open_nya_dialog(cx, move |dialog, _, _| {
             let save_app = app.clone();
@@ -514,7 +518,7 @@ impl NyaTermApp {
                         .flex()
                         .flex_col()
                         .gap_3()
-                        .child(document.remote_path.clone())
+                        .child(path.clone())
                         .child(t!("fileEditor.unsavedDesc").to_string())
                         .child(
                             div()
@@ -541,7 +545,7 @@ impl NyaTermApp {
                                         "editor-close-discard",
                                         t!("fileEditor.discard").to_string(),
                                     )
-                                    .disabled(document.saving)
+                                    .disabled(saving)
                                     .on_click(
                                         move |_, window, cx| {
                                             discarded.set(true);
@@ -814,14 +818,14 @@ mod tests {
             });
             app.read_with(cx, |app, _| {
                 assert!(app.shell.workspace.editor_close.is_some());
-                assert!(app.transfer.editor_tab_snapshot(&id).unwrap().dirty);
+                assert!(app.transfer.editor_tab(&id).unwrap().dirty);
             });
             cx.simulate_keystrokes("escape");
             cx.run_until_parked();
             cx.update(|window, cx| assert!(!window.has_active_nya_dialog(cx)));
             app.read_with(cx, |app, _| {
                 assert!(app.shell.workspace.editor_close.is_none());
-                let document = app.transfer.editor_tab_snapshot(&id).unwrap();
+                let document = app.transfer.editor_tab(&id).unwrap();
                 assert!(document.dirty);
                 assert_eq!(document.content.as_str(), "unsaved editor content");
             });
@@ -860,7 +864,7 @@ mod tests {
             app.activate_workspace_tab(&second_key, cx);
             app.request_workspace_tabs_close(vec![second_key], None, cx);
             assert_eq!(app.active_workspace_tab(), Some(first_key));
-            assert!(app.transfer.editor_tab_snapshot(&second_id).is_none());
+            assert!(app.transfer.editor_tab(&second_id).is_none());
         });
     }
 
@@ -943,31 +947,22 @@ mod tests {
             app.transfer
                 .sync_editor_content(&workspace_id, "workspace changes");
             assert_eq!(app.transfer.active_editor_tab().unwrap().id, window_id);
-            assert_eq!(
-                app.transfer.window_editor_workspace().unwrap().tabs.len(),
-                1
-            );
+            assert_eq!(app.transfer.window_editor_tabs().count(), 1);
+            assert!(std::ptr::eq(
+                app.transfer.window_editor_tabs().next().unwrap(),
+                app.transfer.editor_tab(&window_id).unwrap(),
+            ));
             app.transfer.begin_editor_tab_save(&workspace_id);
             app.transfer.complete_editor_save_tab(
                 &workspace_id,
                 generation,
                 RemoteTextWriteResult::Conflict,
             );
-            assert!(
-                app.transfer
-                    .editor_tab_snapshot(&workspace_id)
-                    .unwrap()
-                    .conflict
-            );
-            assert!(
-                !app.transfer
-                    .editor_tab_snapshot(&window_id)
-                    .unwrap()
-                    .conflict
-            );
+            assert!(app.transfer.editor_tab(&workspace_id).unwrap().conflict);
+            assert!(!app.transfer.editor_tab(&window_id).unwrap().conflict);
             assert_eq!(
                 app.transfer
-                    .editor_tab_snapshot(&window_id)
+                    .editor_tab(&window_id)
                     .unwrap()
                     .content
                     .as_str(),
@@ -1046,7 +1041,7 @@ mod tests {
             assert!(!app.has_unconfirmed_editor_changes(cx));
             assert_eq!(app.shell.terminal_window_tree(), tree);
             assert!(app.session.has_session("local"));
-            assert!(app.transfer.editor_tab_snapshot(&id).unwrap().dirty);
+            assert!(app.transfer.editor_tab(&id).unwrap().dirty);
             app.transfer.sync_editor_content(&id, "later edit");
             assert!(app.has_unconfirmed_editor_changes(cx));
             app.cancel_editor_exit_approval(cx);
@@ -1076,7 +1071,7 @@ mod tests {
             app.continue_workspace_tabs_close(cx);
             assert!(app.shell.workspace.editor_close.is_none());
             assert_eq!(app.shell.terminal_window_tree(), tree);
-            assert!(app.transfer.editor_tab_snapshot(&id).unwrap().dirty);
+            assert!(app.transfer.editor_tab(&id).unwrap().dirty);
         });
     }
 
@@ -1207,7 +1202,7 @@ mod tests {
             app.transfer.open_editor_tab(file);
             app.close_tab_active_pane("local", cx);
             assert!(app.session.has_session("local"));
-            assert!(app.transfer.editor_tab_snapshot(&id).is_some());
+            assert!(app.transfer.editor_tab(&id).is_some());
             assert!(app.shell.session_tab_is_hidden("local"));
             assert_eq!(
                 app.ordered_tab_sessions()

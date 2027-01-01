@@ -1,4 +1,5 @@
 use crate::models::ConnectionEditorFocusTarget;
+use nyaterm_core::models::sessions::post_login_editor::Field as LoginField;
 use std::collections::HashMap;
 
 use gpui::{
@@ -54,7 +55,7 @@ pub(in crate::features) use nyaterm_connections_gpui::forms::{
 };
 
 pub(super) struct PostLoginControls {
-    pub(super) fields: HashMap<String, Entity<NyaInputState>>,
+    pub(super) fields: HashMap<LoginField, Entity<NyaInputState>>,
     pub(super) selects: HashMap<String, Entity<NyaSelectState>>,
 }
 
@@ -139,8 +140,8 @@ impl ConnectionEditorFields {
             .expect("forwarding endpoint field registered before rendering")
     }
 
-    pub(super) fn post_login_field(&self, key: &str) -> Option<Entity<NyaInputState>> {
-        self.post_login.fields.get(key).cloned()
+    pub(super) fn post_login_field(&self, key: LoginField) -> Option<Entity<NyaInputState>> {
+        self.post_login.fields.get(&key).cloned()
     }
 
     pub(super) fn post_login_select(&self, key: &str) -> Option<Entity<NyaSelectState>> {

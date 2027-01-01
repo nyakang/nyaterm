@@ -960,7 +960,7 @@ impl NyaTermApp {
             connection_editor_open: self.connection_state.inline_editor_panel_draft().is_some(),
             quick_editor_open: self.commands.quick_editor_is_inline(),
             quick_details_open: self.commands.quick_details().is_some(),
-            quick_variable_open: self.commands.quick_variable_prompt().is_some(),
+            quick_variable_open: self.commands.quick_variables_open(cx),
             activity_menu_open: self.shell.activity_bar_context_menu().is_some(),
             modal_child_open: self.modal_child_window_is_open_or_pending(),
             tab_dock_drop_open: self.shell.terminal_window_drop_active(),
@@ -1261,7 +1261,6 @@ impl NyaTermApp {
                 ))
             })
             .when(overlay.quick_variable_open, |this| {
-                self.schedule_quick_command_variable_autofocus(window, cx);
                 this.child(full_window_overlay_layer(
                     "quick-command-variable-input-layer",
                     self.quick_command_variable_prompt_overlay(cx),

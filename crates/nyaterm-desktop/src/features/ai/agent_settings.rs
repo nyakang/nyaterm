@@ -74,6 +74,16 @@ impl AgentSettingsEditor {
         }
     }
 
+    // Form fields never consume the permissions merged at save time.
+    pub(super) fn form_profiles<'a>(
+        &'a self,
+        settings: &'a AiSettings,
+    ) -> &'a [ExternalAgentProfile] {
+        self.profiles
+            .as_deref()
+            .unwrap_or_else(|| profiles(settings))
+    }
+
     pub fn project(&self, settings: &mut AiSettings) {
         if let Some(profiles) = &self.profiles {
             // A toolbar change can land while an unrelated profile draft is open.
@@ -422,6 +432,23 @@ mod tests {
         let mut pending = original.clone();
         editor.project(&mut pending);
         assert!(pending.external_agents.unwrap()[0].name.is_empty());
+    }
+
+    #[test]
+    fn form_profiles_borrow_the_applied_or_edited_rows() {
+        let original = settings();
+        let mut editor = AgentSettingsEditor::default();
+        let saved = original.external_agents.as_deref().unwrap();
+        assert!(std::ptr::eq(editor.form_profiles(&original), saved));
+        editor
+            .edit(&original, "agent", "executable", "edited".into())
+            .unwrap();
+        let rows = editor.form_profiles(&original);
+        assert_eq!(rows[0].executable, "edited");
+        assert!(!std::ptr::eq(rows, saved));
+        assert!(std::ptr::eq(rows, editor.form_profiles(&original)));
+        editor.clear();
+        assert!(std::ptr::eq(editor.form_profiles(&original), saved));
     }
 
     #[test]

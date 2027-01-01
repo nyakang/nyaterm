@@ -166,6 +166,9 @@ impl NyaTermApp {
         let Some(pending) = self.session.start.close_pending(&request_id) else {
             return;
         };
+        if pending.kind == SessionKind::Serial {
+            self.sync_serial_dialogs(cx);
+        }
         self.shell.set_status(format!(
             "cancelled connection {}",
             pending_session_start_display_name(&pending)
@@ -274,6 +277,9 @@ impl NyaTermApp {
                 reconnect_session_id,
             },
         );
+        if kind == SessionKind::Serial {
+            self.sync_serial_dialogs(cx);
+        }
         if !reconnecting {
             self.shell.clear_last_connect_failure();
         }
@@ -1346,6 +1352,9 @@ impl NyaTermApp {
             }
         }
 
+        if kind == SessionKind::Serial {
+            self.sync_serial_dialogs(cx);
+        }
         self.settle_session_start_tab_placements_if_idle();
     }
 

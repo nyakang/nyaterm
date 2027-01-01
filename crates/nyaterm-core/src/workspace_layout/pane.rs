@@ -97,6 +97,16 @@ impl WorkspacePaneNode {
         }
     }
 
+    /// Search in layout order without materializing all leaf IDs.
+    pub fn find_session(&self, matches: &impl Fn(&str) -> bool) -> Option<&str> {
+        match self {
+            Self::Leaf { session_id } => matches(session_id).then_some(session_id),
+            Self::Split { first, second, .. } => first
+                .find_session(matches)
+                .or_else(|| second.find_session(matches)),
+        }
+    }
+
     pub fn session_ids(&self) -> Vec<String> {
         let mut ids = Vec::new();
         self.collect_session_ids(&mut ids);
@@ -556,5 +566,8 @@ mod tests {
         assert!(!tree.replace_tmux_subtree("host", tmux_tree()));
         assert!(!tree.collapse_tmux_subtree("host"));
         assert_eq!(tree.session_ids(), vec!["a".to_string(), "b".to_string()]);
+        assert_eq!(tree.find_session(&|_| true), Some("a"));
+        assert_eq!(tree.find_session(&|id| id != "a"), Some("b"));
+        assert_eq!(tree.find_session(&|_| false), None);
     }
 }

@@ -21,22 +21,16 @@ impl NyaTermApp {
         let Some(index) = self.settings.search_engine_presentation().expanded_index else {
             return;
         };
-        let Some(engine) = self
-            .settings
-            .summary()
-            .search_custom_engines
-            .get(index)
-            .cloned()
-        else {
+        let Some(engine) = self.settings.summary().search_custom_engines.get(index) else {
             return;
         };
-        self.ensure_text_input(
+        self.text_inputs.settings_text_input(
             format!("settings.search-engine.{index}.name"),
             &engine.name,
             TextInputSetup::placeholder(t!("settings.engineName")),
             cx,
         );
-        self.ensure_text_input(
+        self.text_inputs.settings_text_input(
             format!("settings.search-engine.{index}.url"),
             &engine.url_template,
             TextInputSetup::default(),

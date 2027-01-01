@@ -12,14 +12,14 @@
 //! edits arrive as one event with the id attached.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use gpui::{
-    App, AppContext, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    prelude::FluentBuilder as _, px, rgb,
+    App, AppContext, Context, Entity, IntoElement, ParentElement as _, SharedString, Styled as _,
+    Subscription, Window, div, prelude::FluentBuilder as _, rgb,
 };
 use nyaterm_ui::{
-    NyaInput, NyaInputEvent, NyaInputKind, NyaInputShell, NyaInputState, NyaNumberInputEvent,
+    NyaInputEvent, NyaInputKind, NyaInputShell, NyaInputState, NyaNumberInputEvent,
     NyaNumberInputOptions, NyaNumberInputState, NyaSearchInput,
 };
 
@@ -151,13 +151,194 @@ pub(in crate::features) fn secret_input_setup(secret: bool) -> TextInputSetup {
     }
 }
 
+/// Each handle has exactly one home. Settings snapshots share the settings
+/// partition, so unrelated prompts neither invalidate nor outlive a snapshot.
+struct InputHandles<T: 'static> {
+    workspace: HashMap<SharedString, Entity<T>>,
+    settings: Rc<HashMap<SharedString, Entity<T>>>,
+}
+
+impl<T: 'static> Default for InputHandles<T> {
+    fn default() -> Self {
+        Self {
+            workspace: HashMap::new(),
+            settings: Rc::default(),
+        }
+    }
+}
+
+impl<T: 'static> InputHandles<T> {
+    fn get(&self, id: &str) -> Option<&Entity<T>> {
+        self.workspace.get(id).or_else(|| self.settings.get(id))
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (&SharedString, &Entity<T>)> {
+        self.workspace.iter().chain(self.settings.iter())
+    }
+
+    fn values(&self) -> impl Iterator<Item = &Entity<T>> {
+        self.workspace.values().chain(self.settings.values())
+    }
+
+    fn include_in_settings(&mut self, id: SharedString) {
+        if let Some(handle) = self.workspace.remove(&id) {
+            Rc::make_mut(&mut self.settings).insert(id, handle);
+        }
+    }
+
+    fn retain(&mut self, keep: impl Fn(&SharedString) -> bool) {
+        self.workspace.retain(|id, _| keep(id));
+        if self.settings.keys().any(|id| !keep(id)) {
+            Rc::make_mut(&mut self.settings).retain(|id, _| keep(id));
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::features) struct TextInputRegistry {
-    fields: HashMap<SharedString, Entity<NyaInputState>>,
-    number_fields: HashMap<SharedString, Entity<NyaNumberInputState>>,
+    fields: InputHandles<NyaInputState>,
+    number_fields: InputHandles<NyaNumberInputState>,
     /// Kept alive alongside its field, so edits keep arriving.
     subscriptions: HashMap<SharedString, Subscription>,
     number_subscriptions: HashMap<SharedString, Subscription>,
+}
+
+impl TextInputRegistry {
+    // Tab activation registers existing controls without resetting edits or
+    // changing the options captured at first creation.
+    pub(in crate::features) fn ensure_settings_number_input(
+        &mut self,
+        id: impl Into<SharedString>,
+        seed: &str,
+        setup: NyaNumberInputOptions,
+        cx: &mut Context<NyaTermApp>,
+    ) {
+        let id = id.into();
+        self.number_input(id.clone(), seed, setup, cx);
+        self.number_fields.include_in_settings(id);
+    }
+
+    pub(in crate::features) fn settings_text_input(
+        &mut self,
+        id: impl Into<SharedString>,
+        seed: &str,
+        setup: TextInputSetup,
+        cx: &mut Context<NyaTermApp>,
+    ) -> Entity<NyaInputState> {
+        let id = id.into();
+        let input = self.text_input(id.clone(), seed, setup, cx);
+        self.fields.include_in_settings(id);
+        input
+    }
+
+    fn text_input(
+        &mut self,
+        id: impl Into<SharedString>,
+        seed: &str,
+        setup: TextInputSetup,
+        cx: &mut Context<NyaTermApp>,
+    ) -> Entity<NyaInputState> {
+        let id = id.into();
+        if let Some(field) = self.fields.get(&id) {
+            return field.clone();
+        }
+
+        let entity = setup.create(seed, None, cx);
+        let subscription_id = id.clone();
+        let subscription =
+            cx.subscribe(
+                &entity,
+                move |app: &mut NyaTermApp, _, event, cx| match event {
+                    NyaInputEvent::Changed(text) => {
+                        app.on_text_input_changed(subscription_id.clone(), text.clone(), cx);
+                    }
+                    // Enter can deliver Submitted after the dialog validated the field.
+                    // Only an edit should clear the snapshot password error.
+                    NyaInputEvent::Submitted(_)
+                        if subscription_id.as_ref() == "snapshot-password.value" => {}
+                    NyaInputEvent::Submitted(text) => {
+                        app.on_text_input_changed(subscription_id.clone(), text.clone(), cx);
+                        if let Some(host) = subscription_id.strip_prefix("tmux.command.") {
+                            app.submit_tmux_command_input(host, text.as_str(), cx);
+                        } else if subscription_id.as_ref() == "ai.chat.prompt" {
+                            if app.ai.chat_mention_is_open() {
+                                app.select_ai_mention_candidate(cx);
+                            } else if !app.ai.chat_or_agent_is_running()
+                                && !app.pick_note(None, cx)
+                                && !app.pick_skill(cx)
+                            {
+                                // The draft stays editable during a run; Enter
+                                // must neither start nor queue a second request.
+                                app.start_ai_ask(cx);
+                            }
+                        }
+                    }
+                    NyaInputEvent::Blurred(_) => {
+                        if subscription_id.as_ref() == "transfer.browser.path" {
+                            app.transfer.path_completion_mut().hide();
+                            app.defer_transfer_panel_snapshot_flush(cx);
+                        }
+                        if let Some(host) = subscription_id.strip_prefix("tmux.command.") {
+                            app.on_tmux_command_blurred(host, cx);
+                        }
+                    }
+                },
+            );
+        self.fields.workspace.insert(id.clone(), entity.clone());
+        self.subscriptions.insert(id, subscription);
+        entity
+    }
+
+    fn number_input(
+        &mut self,
+        id: impl Into<SharedString>,
+        seed: &str,
+        setup: NyaNumberInputOptions,
+        cx: &mut Context<NyaTermApp>,
+    ) -> Entity<NyaNumberInputState> {
+        let id = id.into();
+        if let Some(field) = self.number_fields.get(&id) {
+            return field.clone();
+        }
+
+        let entity = cx.new(|cx| NyaNumberInputState::new(cx, seed.to_string(), setup));
+        let subscription_id = id.clone();
+        let subscription =
+            cx.subscribe(
+                &entity,
+                move |app: &mut NyaTermApp, _, event, cx| match event {
+                    NyaNumberInputEvent::Changed(text) | NyaNumberInputEvent::Submitted(text) => {
+                        app.on_text_input_changed(subscription_id.clone(), text.clone(), cx);
+                    }
+                    NyaNumberInputEvent::Stepped(_) => {}
+                },
+            );
+        self.number_fields
+            .workspace
+            .insert(id.clone(), entity.clone());
+        self.number_subscriptions.insert(id, subscription);
+        entity
+    }
+
+    pub(super) fn settings_text_fields(&self) -> Rc<HashMap<SharedString, Entity<NyaInputState>>> {
+        self.fields.settings.clone()
+    }
+
+    pub(super) fn settings_number_fields(
+        &self,
+    ) -> Rc<HashMap<SharedString, Entity<NyaNumberInputState>>> {
+        self.number_fields.settings.clone()
+    }
+
+    pub(super) fn number_field(&self, id: &str) -> Option<&Entity<NyaNumberInputState>> {
+        self.number_fields.get(id)
+    }
+
+    pub(super) fn text_fields(
+        &self,
+    ) -> impl Iterator<Item = (&SharedString, &Entity<NyaInputState>)> {
+        self.fields.iter()
+    }
 }
 
 impl NyaTermApp {
@@ -167,7 +348,7 @@ impl NyaTermApp {
     ) {
         self.text_inputs
             .fields
-            .retain(|id, _| !id.starts_with("ai.agent.") || valid.contains(id.as_ref()));
+            .retain(|id| !id.starts_with("ai.agent.") || valid.contains(id.as_ref()));
         self.text_inputs
             .subscriptions
             .retain(|id, _| !id.starts_with("ai.agent.") || valid.contains(id.as_ref()));
@@ -181,6 +362,7 @@ impl NyaTermApp {
         }
         self.connection_state.hide_editor_secrets(cx);
         self.mask_networktool_inputs(cx);
+        self.tunnel_state.hide_profile_secrets(cx);
         if let Some(panel) = self.start_workspace.batch_panel() {
             panel.update(cx, |panel, cx| panel.controls.hide_secrets(cx));
         }
@@ -231,16 +413,26 @@ impl NyaTermApp {
         self.text_inputs.fields.get(id.as_ref()).cloned()
     }
 
+    #[cfg(test)]
     pub(in crate::features) fn text_input_fields_snapshot(
         &self,
     ) -> HashMap<SharedString, Entity<NyaInputState>> {
-        self.text_inputs.fields.clone()
+        self.text_inputs
+            .fields
+            .iter()
+            .map(|(id, field)| (id.clone(), field.clone()))
+            .collect()
     }
 
+    #[cfg(test)]
     pub(in crate::features) fn number_input_fields_snapshot(
         &self,
     ) -> HashMap<SharedString, Entity<NyaNumberInputState>> {
-        self.text_inputs.number_fields.clone()
+        self.text_inputs
+            .number_fields
+            .iter()
+            .map(|(id, field)| (id.clone(), field.clone()))
+            .collect()
     }
 
     /// The input for `id`, created on first use and seeded with `seed`.
@@ -256,55 +448,7 @@ impl NyaTermApp {
         setup: TextInputSetup,
         cx: &mut Context<Self>,
     ) -> Entity<NyaInputState> {
-        let id = id.into();
-        if let Some(field) = self.text_inputs.fields.get(&id) {
-            return field.clone();
-        }
-
-        let entity = setup.create(seed, None, cx);
-        let subscription_id = id.clone();
-        let subscription =
-            cx.subscribe(
-                &entity,
-                move |app: &mut NyaTermApp, _, event, cx| match event {
-                    NyaInputEvent::Changed(text) => {
-                        app.on_text_input_changed(subscription_id.clone(), text.clone(), cx);
-                    }
-                    // Enter can deliver Submitted after the dialog validated the field.
-                    // Only an edit should clear the snapshot password error.
-                    NyaInputEvent::Submitted(_)
-                        if subscription_id.as_ref() == "snapshot-password.value" => {}
-                    NyaInputEvent::Submitted(text) => {
-                        app.on_text_input_changed(subscription_id.clone(), text.clone(), cx);
-                        if let Some(host) = subscription_id.strip_prefix("tmux.command.") {
-                            app.submit_tmux_command_input(host, text.as_str(), cx);
-                        } else if subscription_id.as_ref() == "ai.chat.prompt" {
-                            if app.ai.chat_mention_is_open() {
-                                app.select_ai_mention_candidate(cx);
-                            } else if !app.ai.chat_or_agent_is_running()
-                                && !app.pick_note(None, cx)
-                                && !app.pick_skill(cx)
-                            {
-                                // The draft stays editable during a run; Enter
-                                // must neither start nor queue a second request.
-                                app.start_ai_ask(cx);
-                            }
-                        }
-                    }
-                    NyaInputEvent::Blurred(_) => {
-                        if subscription_id.as_ref() == "transfer.browser.path" {
-                            app.transfer.path_completion_mut().hide();
-                            app.defer_transfer_panel_snapshot_flush(cx);
-                        }
-                        if let Some(host) = subscription_id.strip_prefix("tmux.command.") {
-                            app.on_tmux_command_blurred(host, cx);
-                        }
-                    }
-                },
-            );
-        self.text_inputs.fields.insert(id.clone(), entity.clone());
-        self.text_inputs.subscriptions.insert(id, subscription);
-        entity
+        self.text_inputs.text_input(id, seed, setup, cx)
     }
 
     /// A bordered box hosting the input for `id`.
@@ -379,52 +523,7 @@ impl NyaTermApp {
         setup: NyaNumberInputOptions,
         cx: &mut Context<Self>,
     ) -> Entity<NyaNumberInputState> {
-        let id = id.into();
-        if let Some(field) = self.text_inputs.number_fields.get(&id) {
-            return field.clone();
-        }
-
-        let entity = cx.new(|cx| NyaNumberInputState::new(cx, seed.to_string(), setup));
-        let subscription_id = id.clone();
-        let subscription =
-            cx.subscribe(
-                &entity,
-                move |app: &mut NyaTermApp, _, event, cx| match event {
-                    NyaNumberInputEvent::Changed(text) | NyaNumberInputEvent::Submitted(text) => {
-                        app.on_text_input_changed(subscription_id.clone(), text.clone(), cx);
-                    }
-                    NyaNumberInputEvent::Stepped(_) => {}
-                },
-            );
-        self.text_inputs
-            .number_fields
-            .insert(id.clone(), entity.clone());
-        self.text_inputs
-            .number_subscriptions
-            .insert(id, subscription);
-        entity
-    }
-
-    /// Build an input for `id` if it does not exist yet, discarding the handle.
-    ///
-    /// The counterpart to the `SettingsPanel::existing_*` lookups. Creating an input is
-    /// a mutation -- it builds the entity and its change subscription -- so a render
-    /// that calls `text_input` or `number_input` writes to authoritative state on the
-    /// first frame that shows the field. These let the boundary that reveals a field
-    /// build it, and leave render able only to look one up.
-    ///
-    /// Note that the options are only ever honoured here: `number_input` returns early
-    /// for an id it already has, so a range or a disabled flag derived from state was
-    /// already frozen at first creation. Moving creation to an activation boundary
-    /// keeps that behaviour rather than changing it.
-    pub(in crate::features) fn ensure_number_input(
-        &mut self,
-        id: impl Into<SharedString>,
-        seed: &str,
-        setup: NyaNumberInputOptions,
-        cx: &mut Context<Self>,
-    ) {
-        let _ = self.number_input(id, seed, setup, cx);
+        self.text_inputs.number_input(id, seed, setup, cx)
     }
 
     pub(in crate::features) fn ensure_text_input(
@@ -499,14 +598,6 @@ impl NyaTermApp {
     /// ignored rather than panicking — a field can outlive one frame of the
     /// panel that made it.
     fn on_text_input_changed(&mut self, id: SharedString, text: String, cx: &mut Context<Self>) {
-        if let Some(field) = id.strip_prefix("trigger.") {
-            self.apply_trigger_input(field, text, cx);
-            return;
-        }
-        if let Some(field) = id.strip_prefix("script.") {
-            self.apply_script_input(field, text, cx);
-            return;
-        }
         // Remote panels render cached snapshots, so their input subscriptions need the
         // same deferred flush boundary as panel event handlers.
         if let Some(field) = id.strip_prefix("macro.") {
@@ -535,47 +626,12 @@ impl NyaTermApp {
             self.apply_session_number_input(rest, &text, cx);
         } else if let Some(rest) = id.strip_prefix("settings.search-engine.") {
             self.apply_search_engine_input(rest, text, cx);
-        } else if let Some(field) = id.strip_prefix("network.tunnel-editor.") {
-            self.apply_network_tunnel_editor_input(field, text, cx);
-        } else if let Some(field) = id.strip_prefix("network.proxy-editor.") {
-            self.apply_network_proxy_editor_input(field, text, cx);
-        } else if id.as_ref() == "network.group-editor.name" {
-            self.apply_network_group_editor_name(text, cx);
-        } else if id.as_ref() == "transfer.new-folder.name" {
-            self.apply_transfer_new_folder_name(text, cx);
-        } else if id.as_ref() == "transfer.new-file.name" {
-            self.apply_transfer_new_file_name(text, cx);
-        } else if id.as_ref() == "transfer.new-symlink.name" {
-            self.apply_transfer_new_symlink_input(
-                crate::models::TransferSymlinkField::Name,
-                text,
-                cx,
-            );
-        } else if id.as_ref() == "transfer.new-symlink.target" {
-            self.apply_transfer_new_symlink_input(
-                crate::models::TransferSymlinkField::Target,
-                text,
-                cx,
-            );
-        } else if id.as_ref() == "transfer.move.path" {
-            self.apply_transfer_move_path(text, cx);
         } else if id.as_ref() == "transfer.browser.path" {
             self.apply_transfer_browser_path_input(text, cx);
         } else if id.as_ref() == "transfer.browser.search" {
             self.apply_transfer_browser_search_input(text, cx);
-        } else if let Some(field) = id.strip_prefix("transfer.properties.") {
-            self.apply_transfer_properties_input(field, text, cx);
         } else if id.starts_with("transfer.rename.") {
             self.apply_transfer_rename_input(text, cx);
-        } else if let Some(index) = id
-            .strip_prefix("quick-command.variable.")
-            .and_then(|index| index.parse::<usize>().ok())
-        {
-            self.apply_quick_command_variable(index, text, cx);
-        } else if id.as_ref() == "quick-command.category-rename" {
-            self.apply_quick_command_category_rename(text, cx);
-        } else if id.as_ref() == "quick-command.category-create" {
-            self.apply_quick_command_category_create(text, cx);
         } else if let Some((tab_id, control)) =
             crate::features::panels::SendCommandTabId::parse_input(&id)
         {
@@ -598,26 +654,10 @@ impl NyaTermApp {
             self.apply_ai_model_search(text, cx);
         } else if id.as_ref() == "ai.history-search" {
             self.apply_ai_history_search(text, cx);
-        } else if id.as_ref() == "quick-command.search" {
-            self.apply_quick_command_search(text, cx);
-        } else if id.as_ref() == "command-history.search" {
-            self.apply_command_history_search(text, cx);
         } else if id.as_ref() == "quick-command.ai-prompt" {
             self.apply_quick_command_ai_prompt(text, cx);
-        } else if id.as_ref() == "recording.search" {
-            self.apply_recording_search(text, cx);
         } else if id.as_ref() == "settings.keybindings.search" {
             self.apply_keybinding_search(text, cx);
-        } else if id.as_ref() == "temporary-ssh.link" {
-            self.apply_temporary_ssh_link(text, cx);
-        } else if id.as_ref() == "temporary-ssh.serial-port" {
-            self.apply_temporary_serial_port_name(text, cx);
-        } else if id.as_ref() == "temporary-ssh.baud-rate" {
-            self.apply_temporary_serial_baud_rate(text, cx);
-        } else if id.as_ref() == "serial-prompt.port-path" {
-            self.apply_serial_prompt_port(text, cx);
-        } else if id.as_ref() == "serial-prompt.baud" {
-            self.apply_serial_prompt_baud_rate(text, cx);
         } else if let Some(field) = id.strip_prefix("session.") {
             self.apply_session_text_input(field, text, cx);
         } else if id.as_ref() == "lock-screen.password" {
@@ -636,8 +676,6 @@ impl NyaTermApp {
             self.apply_terminal_search_query(text, cx);
         } else if id.as_ref() == "terminal.command-notes.search" {
             self.apply_terminal_command_notes_query(text, cx);
-        } else if let Some(field_id) = id.strip_prefix("keyword.highlight.") {
-            self.apply_keyword_highlight_input(field_id, text, cx);
         } else if let Some(field_id) = id.strip_prefix("ai.settings.action.") {
             self.apply_ai_action_input(field_id, text, cx);
         } else if let Some(group_key) = id.strip_prefix("ai.settings.manual-model.") {
@@ -797,63 +835,17 @@ impl NyaTermApp {
     /// Called when the thing being edited closes, so reopening it seeds fresh
     /// values rather than showing what was typed into the previous one.
     pub(in crate::features) fn forget_text_inputs(&mut self, prefix: &str) {
-        self.text_inputs
-            .fields
-            .retain(|id, _| !id.starts_with(prefix));
+        self.text_inputs.fields.retain(|id| !id.starts_with(prefix));
         self.text_inputs
             .subscriptions
             .retain(|id, _| !id.starts_with(prefix));
         self.text_inputs
             .number_fields
-            .retain(|id, _| !id.starts_with(prefix));
+            .retain(|id| !id.starts_with(prefix));
         self.text_inputs
             .number_subscriptions
             .retain(|id, _| !id.starts_with(prefix));
     }
-}
-
-/// The bordered box used by ordinary single-line form fields.
-///
-/// Same shell as the connection editor: the box is the hit target, the inner
-/// input only paints the text line.
-pub(in crate::features) fn ordinary_input_box(
-    palette: crate::theme::ThemePalette,
-    metrics: nyaterm_ui::sizing::UiMetrics,
-    id: impl Into<SharedString>,
-    field: Entity<NyaInputState>,
-    cx: &Context<NyaTermApp>,
-) -> impl IntoElement {
-    let handle = field.read(cx).focus_handle();
-    let focused = field.read(cx).has_focus();
-    let id = id.into();
-    let debug_selector = id.to_string();
-    div()
-        .id(id)
-        .debug_selector(move || debug_selector)
-        .h(px(metrics.form_control_height()))
-        .min_w_0()
-        .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
-        .flex()
-        .items_center()
-        .rounded_sm()
-        .border_1()
-        .border_color(ordinary_input_shell_border_color(palette, focused))
-        .when(focused, |this| {
-            this.shadow(ordinary_input_focus_ring(palette))
-        })
-        .bg(rgb(palette.input_surface()))
-        .cursor_text()
-        .on_click(move |_, window, cx| {
-            window.focus(&handle, cx);
-        })
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .text_xs()
-                .text_color(rgb(palette.text))
-                .child(NyaInput::new(&field)),
-        )
 }
 
 fn parse_u16_input(text: &str) -> Option<u16> {

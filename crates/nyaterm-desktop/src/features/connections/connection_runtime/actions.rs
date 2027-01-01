@@ -87,12 +87,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(connection) = self
-            .connection_state
-            .connections()
-            .iter()
-            .find(|connection| connection.id == connection_id)
-        else {
+        let Some(connection) = self.connection_state.connection_by_id(&connection_id) else {
             self.shell
                 .set_status("connection is no longer available".to_string());
             cx.notify();
@@ -335,13 +330,7 @@ impl NyaTermApp {
         else {
             return false;
         };
-        let Some(connection) = self
-            .connection_state
-            .connections()
-            .iter()
-            .find(|connection| connection.id == target)
-            .cloned()
-        else {
+        let Some(connection) = self.connection_state.connection_by_id(&target).cloned() else {
             return false;
         };
         self.start_saved_connection(connection, window, cx);

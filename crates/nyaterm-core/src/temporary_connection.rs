@@ -1,3 +1,5 @@
+pub mod draft;
+
 use crate::models::android::AdbDeviceSelector;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

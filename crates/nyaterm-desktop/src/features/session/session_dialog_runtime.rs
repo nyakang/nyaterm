@@ -393,6 +393,7 @@ impl NyaTermApp {
         self.ftp.remove_session(session_id);
         self.clear_zmodem_session(session_id, cx);
         self.session.remove_session_catalog(session_id);
+        self.sync_serial_dialogs(cx);
         self.session.clear_event_bridge_session(session_id);
         self.cleanup_trigger_session(session_id);
         self.terminal.remove_frame_session(session_id);
@@ -401,11 +402,16 @@ impl NyaTermApp {
         self.terminal.remove_session_surface_bounds(session_id);
         self.transfer.remove_browser_session_cache(session_id);
         self.transfer.clear_file_clipboard_for_session(session_id);
-        self.transfer.clear_external_sync_for_session(session_id);
+        self.transfer
+            .close_external_sync_for_session(session_id, cx);
         self.transfer
             .close_properties_dialog_for_session(session_id);
-        self.transfer.remove_editor_tabs_for_session(session_id);
-        self.transfer.remove_preview_tabs_for_session(session_id);
+        if self.transfer.remove_editor_tabs_for_session(session_id) > 0 {
+            cx.emit(crate::features::transfers::EditorWindowChanged);
+        }
+        if self.transfer.remove_preview_tabs_for_session(session_id) > 0 {
+            cx.emit(crate::features::transfers::preview::PreviewChanged);
+        }
         self.sync_input.purge_session(session_id);
         self.reconcile_terminal_windows();
         if self.session.restore_is_complete() && !crate::models::is_playback_session_id(session_id)
@@ -413,6 +419,6 @@ impl NyaTermApp {
             self.persist_open_tabs();
         }
         // The closed session may have been the last discovery consumer.
-        self.sync_android_discovery();
+        self.sync_android_discovery(cx);
     }
 }

@@ -6,6 +6,7 @@
 //! and the event drain applies it under the tab's generation guard.
 
 use crate::features::NyaTermApp;
+use crate::features::transfers::preview::PreviewChanged;
 use crate::features::transfers::preview::decode::{decode_binary_content, decode_text_content};
 use crate::models::{
     PreviewContent, PreviewViewport, TransferJobEvent, TransferJobKind, TransferJobOutput,
@@ -38,7 +39,7 @@ impl NyaTermApp {
 
         // Already open: focus it, and re-run the load so a stale preview is
         // refreshed rather than shown as-is.
-        if let Some(previous) = self.transfer.preview_tab_snapshot(&tab_id) {
+        if let Some(previous) = self.transfer.preview_tab(&tab_id) {
             if previous.category != category {
                 self.transfer.close_preview_tab(&tab_id);
             } else {
@@ -81,6 +82,7 @@ impl NyaTermApp {
             viewport: PreviewViewport::default(),
         };
         self.transfer.open_preview_tab(tab);
+        cx.emit(PreviewChanged);
         self.shell
             .set_status(t!("filePreview.statusPreviewing", path = entry.path.clone()).to_string());
         self.open_remote_file_preview_window(cx);
@@ -120,23 +122,27 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(snapshot) = self.transfer.preview_tab_snapshot(tab_id) else {
+        let Some(snapshot) = self.transfer.preview_tab(tab_id) else {
             return;
         };
         // Unsupported files are terminal; refresh re-shows the message without
         // a network read.
         if !snapshot.category.is_fetchable() {
-            cx.notify();
+            cx.emit(PreviewChanged);
             return;
         }
+        let session = snapshot.session_id.clone();
+        let path = snapshot.remote_file_path();
+        let category = snapshot.category;
         let Some(generation) = self.transfer.begin_preview_tab_reload(tab_id) else {
             return;
         };
+        cx.emit(PreviewChanged);
         self.start_sftp_preview_load_job(
-            snapshot.session_id.clone(),
+            session,
             tab_id.to_string(),
-            snapshot.remote_file_path(),
-            snapshot.category,
+            path,
+            category,
             generation,
             window,
             cx,
@@ -154,6 +160,7 @@ impl NyaTermApp {
             self.transfer.close_preview_tab(tab_id),
             crate::features::transfers::TransferPreviewCloseOutcome::Closed
         ) {
+            cx.emit(PreviewChanged);
             self.shell
                 .set_status(t!("filePreview.statusTabClosed").to_string());
         }
@@ -165,6 +172,7 @@ impl NyaTermApp {
             self.transfer.close_preview(),
             crate::features::transfers::TransferPreviewCloseOutcome::Closed
         ) {
+            cx.emit(PreviewChanged);
             self.shell
                 .set_status(t!("filePreview.statusClosed").to_string());
         }
@@ -177,7 +185,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if self.transfer.activate_preview_tab(tab_id) {
-            cx.notify();
+            cx.emit(PreviewChanged);
         }
     }
 
@@ -191,29 +199,29 @@ impl NyaTermApp {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(tab) = self.transfer.active_preview_tab().cloned() else {
+        let Some(tab) = self.transfer.active_preview_tab() else {
             return;
         };
         let entry = SftpFileEntry {
             mtp_object: None,
-            name: tab.name,
-            path: tab.remote_path,
+            name: tab.name.clone(),
+            path: tab.remote_path.clone(),
             file_type: nyaterm_files::sftp::SftpFileType::File,
             size: tab.size,
             permissions: None,
             owner: String::new(),
             group: String::new(),
             modified_at: tab.modified_at,
-            raw_path_token: tab.raw_path_token,
+            raw_path_token: tab.raw_path_token.clone(),
             symlink_target_is_directory: false,
         };
         if tab.session_id.as_deref().is_some_and(|id| {
             self.session.file_browser_backend_support_for_session(id)
                 == Some(nyaterm_files::file_browser::FileBrowserBackendKind::Remote)
         }) {
-            self.open_transfer_system_for_session(entry, tab.session_id, cx);
+            self.open_transfer_system_for_session(entry, tab.session_id.clone(), cx);
         } else {
-            self.open_transfer_external_for_session(entry, tab.session_id, cx);
+            self.open_transfer_external_for_session(entry, tab.session_id.clone(), cx);
         }
     }
 
@@ -242,7 +250,7 @@ impl NyaTermApp {
         };
         let selection = self
             .transfer
-            .preview_tab_snapshot(&tab_id)
+            .preview_tab(&tab_id)
             .map(|tab| tab.text_encoding.read)
             .unwrap_or_default();
         let max_bytes = category.max_bytes();

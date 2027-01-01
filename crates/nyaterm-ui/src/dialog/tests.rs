@@ -317,3 +317,51 @@ fn default_action_focus_is_once_per_mount_and_ignores_an_opening_key_release(
     );
     assert_eq!(cancellations.get(), 1);
 }
+
+#[gpui::test]
+fn late_save_cannot_close_a_replacement_dialog(cx: &mut TestAppContext) {
+    use super::async_form::{AsyncForm, FormSaveCompletion};
+    use std::cell::RefCell;
+
+    cx.update(|cx| {
+        init_components(cx);
+        cx.set_reduce_motion(true);
+    });
+    let (_, ref mut cx) = cx.add_window_view(|window, cx| {
+        let host = cx.new(|_| Host);
+        nya_root(host, window, cx)
+    });
+    let done = Rc::new(RefCell::new(None::<FormSaveCompletion>));
+    cx.update(|window, cx| {
+        let done = done.clone();
+        AsyncForm {
+            title: "First".into(),
+            width: 300.,
+            action: "Save".into(),
+            cancel: "Cancel".into(),
+            content: cx.new(|_| Host).into(),
+        }
+        .open(
+            window,
+            cx,
+            move |completion, _| {
+                assert!(done.borrow_mut().replace(completion).is_none());
+                true
+            },
+            |_| panic!("pending form cancelled"),
+        );
+    });
+    draw(cx);
+    let button = cx.debug_bounds("nya-dialog-action-button").unwrap();
+    cx.simulate_click(button.center(), gpui::Modifiers::default());
+    assert!(done.borrow().is_some());
+    press(cx, "enter");
+    press(cx, "escape");
+    let replacement = cx.update(|window, cx| {
+        window.close_nya_dialog(cx);
+        window.open_tracked_nya_dialog(cx, |dialog, _, _| dialog.title("Second"))
+    });
+    cx.update(|_, cx| done.borrow_mut().take().unwrap()(true, cx));
+    draw(cx);
+    cx.update(|window, cx| assert!(replacement.is_top(window, cx)));
+}

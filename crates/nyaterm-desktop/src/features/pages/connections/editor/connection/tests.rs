@@ -1,3 +1,4 @@
+use nyaterm_core::models::sessions::post_login_editor::{Edit as LoginEdit, Field as LoginField};
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 use gpui::TestBackgroundExecutorExt as _;
@@ -577,7 +578,6 @@ fn editor(group_id: Option<&str>, pending_group_name: Option<&str>) -> Connectio
         agent_endpoint: Default::default(),
         agent_forwarding_config: Default::default(),
         agent_allow_all_confirmed: false,
-        agent_forwarding_endpoint_index: 0,
         agent_auth_policy: Default::default(),
         agent_picker_purpose: Default::default(),
         agent_preview: None,
@@ -3609,7 +3609,7 @@ fn interactive_post_login_pipeline_seeds_reorders_guards_and_updates_selects(
             app.connection_state.begin_editor(draft);
             app.connection_state.build_editor_fields(cx);
             app.set_connection_editor_section(ConnectionEditorSection::PostLogin, cx);
-            app.set_connection_editor_post_login_interactive(true, cx);
+            app.edit_post_login(LoginEdit::Interactive(true), cx);
         });
     });
     draw_editor(&app, vcx);
@@ -3618,8 +3618,8 @@ fn interactive_post_login_pipeline_seeds_reorders_guards_and_updates_selects(
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
             // Single step and single branch cannot be removed into an empty invalid shell.
-            app.remove_connection_editor_post_login_step(0, cx);
-            app.remove_connection_editor_post_login_candidate(0, 0, cx);
+            app.edit_post_login(LoginEdit::RemoveStep(0), cx);
+            app.edit_post_login(LoginEdit::RemoveCandidate(0, 0), cx);
             assert_eq!(
                 app.connection_state
                     .active_editor_draft()
@@ -3629,26 +3629,27 @@ fn interactive_post_login_pipeline_seeds_reorders_guards_and_updates_selects(
                 1
             );
 
-            // Inline toggles and select routing update the underlying candidate.
-            app.on_select_changed(
-                "connection-editor-post-login-step-0-candidate-0-match",
-                Some("regex"),
+            // The mounted selector delivers an actual event through the row subscription.
+            let field = app
+                .selects
+                .field(&"connection-editor-post-login-step-0-candidate-0-match".into())
+                .unwrap();
+            field.update(cx, |_, cx| {
+                cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some("regex".into())))
+            });
+        });
+    });
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.edit_post_login(LoginEdit::ToggleEscapes(0, 0), cx);
+            app.edit_post_login(LoginEdit::ToggleEnter(0, 0), cx);
+            app.edit_post_login(
+                LoginEdit::Text(LoginField::Pattern(0, 0), "(?i)password:\\s*$".into()),
                 cx,
             );
-            app.toggle_connection_editor_post_login_interpret_escapes(0, 0, cx);
-            app.toggle_connection_editor_post_login_append_enter(0, 0, cx);
-            app.apply_connection_editor_post_login_field(
-                "post-login-step-0-candidate-0-pattern",
-                "(?i)password:\\s*$".into(),
-                cx,
-            );
-            app.add_connection_editor_post_login_step(cx);
-            app.apply_connection_editor_post_login_field(
-                "post-login-step-1-candidate-0-pattern",
-                "$ ".into(),
-                cx,
-            );
-            app.move_connection_editor_post_login_step(1, -1, cx);
+            app.edit_post_login(LoginEdit::AddStep, cx);
+            app.edit_post_login(LoginEdit::Text(LoginField::Pattern(1, 0), "$ ".into()), cx);
+            app.edit_post_login(LoginEdit::MoveStep(1, -1), cx);
         });
     });
     draw_editor(&app, vcx);
@@ -3663,11 +3664,153 @@ fn interactive_post_login_pipeline_seeds_reorders_guards_and_updates_selects(
         assert!(draft.post_login_steps[1].candidates[0].interpret_escapes);
         assert!(!draft.post_login_steps[1].candidates[0].append_enter);
         assert_eq!(
-            app.read(cx).connection_state.editor_post_login_fields()
-                ["post-login-step-0-candidate-0-pattern"]
+            app.read(cx).connection_state.editor_post_login_fields()[&LoginField::Pattern(0, 0)]
                 .read(cx)
                 .value(cx),
             "$ "
+        );
+    });
+}
+
+#[gpui::test]
+fn post_login_controls_preserve_focus_identity_and_expire_on_close(cx: &mut TestAppContext) {
+    let dir = TestConfigDir::new("nyaterm-login-field-lifetime");
+    let (app, ref mut vcx) = hosted_editor(cx, dir.path(), 860., 720., 12.);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let mut draft = editor(None, None);
+            draft.post_login_enabled = true;
+            app.connection_state.begin_editor(draft);
+            app.connection_state.build_editor_fields(cx);
+            app.set_connection_editor_section(
+                crate::models::ConnectionEditorSection::PostLogin,
+                cx,
+            );
+            app.edit_post_login(LoginEdit::Interactive(true), cx);
+        });
+    });
+    draw_editor(&app, vcx);
+    let field = vcx.update(|_, cx| {
+        app.read(cx).connection_state.editor_post_login_fields()[&LoginField::Pattern(0, 0)].clone()
+    });
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            assert_eq!(
+                app.connection_state.editor_post_login_fields()[&LoginField::Pattern(0, 0)],
+                field
+            );
+            let save = app.connection_state.begin_editor_save().unwrap();
+            app.edit_post_login(LoginEdit::AddStep, cx);
+            assert_eq!(
+                app.connection_state
+                    .editor_draft_ref()
+                    .unwrap()
+                    .post_login_steps
+                    .len(),
+                1
+            );
+            assert!(app.connection_state.finish_editor_save_request(save));
+            app.change_login_send_kind(0, 0, "otp", cx);
+            assert!(
+                !app.connection_state
+                    .editor_post_login_fields()
+                    .contains_key(&LoginField::Literal(0, 0))
+            );
+            app.close_connection_editor(cx);
+            assert!(app.connection_state.editor_number_fields().is_empty());
+            assert!(app.connection_state.editor_post_login_fields().is_empty());
+            assert!(
+                app.selects
+                    .field(&"connection-editor-post-login-step-0-candidate-0-match".into())
+                    .is_none()
+            );
+        });
+    });
+}
+
+#[gpui::test]
+fn forwarding_controls_are_indexed_and_old_events_expire_on_move(cx: &mut TestAppContext) {
+    use crate::models::{ConnectionEditorField as Field, ConnectionEditorSection};
+    use nyaterm_core::{SshAgentEndpoint as Endpoint, models::connection::agent_endpoints::Edit};
+    let dir = TestConfigDir::new("nyaterm-forwarding-rows");
+    let (app, ref mut vcx) = hosted_editor(cx, dir.path(), 860., 720., 12.);
+    let field = Field::AgentForwardingEnvironmentVariable;
+    let id = "connection-editor-ssh-agent-forwarding-endpoint-0";
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let mut draft = editor(None, None);
+            draft.agent_forwarding_config.enabled = true;
+            draft.agent_forwarding_config.sources.external_agent = true;
+            draft
+                .agent_forwarding_config
+                .sources
+                .external_agent_endpoints = vec![
+                Endpoint::Environment {
+                    variable: "FIRST".into(),
+                },
+                Endpoint::Environment {
+                    variable: "SECOND".into(),
+                },
+            ];
+            app.connection_state.begin_editor(draft);
+            app.connection_state.build_editor_fields(cx);
+            app.set_connection_editor_section(ConnectionEditorSection::Forwarding, cx);
+            app.set_connection_editor_forwarding_tab(false, cx);
+        });
+    });
+    draw_editor(&app, vcx);
+    let (old, select) = vcx.update(|_, cx| {
+        let app = app.read(cx);
+        assert!(!app.connection_state.editor_fields().contains_key(&field));
+        assert!(
+            !app.connection_state
+                .editor_fields()
+                .contains_key(&Field::AgentForwardingSocketPath)
+        );
+        (
+            app.connection_state.editor_forwarding_endpoint_fields()[&(0, field)].clone(),
+            app.selects.field(&id.into()).unwrap(),
+        )
+    });
+    vcx.update(|_, cx| {
+        old.update(cx, |_, cx| {
+            cx.emit(nyaterm_ui::NyaInputEvent::Changed("UPDATED".into()))
+        });
+    });
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.edit_forwarding_endpoint(Edit::Move(0, 1), cx);
+            assert_ne!(
+                app.connection_state.editor_forwarding_endpoint_fields()[&(0, field)],
+                old
+            );
+        });
+    });
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        old.update(cx, |_, cx| {
+            cx.emit(nyaterm_ui::NyaInputEvent::Changed("STALE".into()))
+        });
+        select.update(cx, |_, cx| {
+            cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some("auto".into())))
+        });
+    });
+    vcx.update(|_, cx| {
+        let draft = app.read(cx).connection_state.editor_draft_ref().unwrap();
+        assert_eq!(
+            draft
+                .agent_forwarding_config
+                .sources
+                .external_agent_endpoints,
+            [
+                Endpoint::Environment {
+                    variable: "SECOND".into()
+                },
+                Endpoint::Environment {
+                    variable: "UPDATED".into()
+                }
+            ]
         );
     });
 }

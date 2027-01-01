@@ -30,12 +30,7 @@ impl NyaTermApp {
             .pending
             .source_connection_id
             .as_ref()
-            .and_then(|id| {
-                self.connection_state
-                    .connections()
-                    .iter()
-                    .find(|connection| &connection.id == id)
-            })
+            .and_then(|id| self.connection_state.connection_by_id(id))
             .cloned();
         if failed.pending.source_connection_id.is_some() && connection.is_none() {
             self.session.start.set_failed_error(

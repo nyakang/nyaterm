@@ -18,7 +18,7 @@ struct AutomationWindow {
     app: Entity<NyaTermApp>,
     focus: FocusHandle,
     chrome: ChildWindowChrome,
-    rendered_page: Option<AutomationPage>,
+    rendered_page: Option<(AutomationPage, Option<gpui::EntityId>)>,
     _subscription: Subscription,
 }
 
@@ -42,10 +42,61 @@ impl Render for AutomationWindow {
                 app.commands.automation.page,
             )
         });
-        let changed_page = self.rendered_page != Some(page);
+        // Replacing a pending run can change the field while keeping the same page.
+        let parameters = if page == AutomationPage::MacroVariables {
+            self.app
+                .read(cx)
+                .commands
+                .macros
+                .pending_run
+                .as_ref()
+                .and_then(|run| run.panel())
+                .cloned()
+        } else {
+            None
+        };
+        let trigger = self
+            .app
+            .read(cx)
+            .commands
+            .triggers
+            .editor
+            .as_ref()
+            .filter(|_| page == AutomationPage::TriggerEditor)
+            .map(|mount| mount.panel.clone());
+        let script = self
+            .app
+            .read(cx)
+            .commands
+            .scripts
+            .ui
+            .editor
+            .as_ref()
+            .filter(|_| page == AutomationPage::ScriptEditor)
+            .map(|mount| mount.panel.clone());
+        let bindings = self
+            .app
+            .read(cx)
+            .commands
+            .scripts
+            .ui
+            .pending
+            .as_ref()
+            .filter(|_| page == AutomationPage::ScriptBindings)
+            .map(|mount| mount.panel.clone());
+        let surface = (
+            page,
+            parameters
+                .as_ref()
+                .map(|panel| panel.entity_id())
+                .or_else(|| trigger.as_ref().map(|panel| panel.entity_id()))
+                .or_else(|| script.as_ref().map(|panel| panel.entity_id()))
+                .or_else(|| bindings.as_ref().map(|panel| panel.entity_id())),
+        );
+        let changed_page = self.rendered_page != Some(surface);
         if changed_page {
             window.focus(&self.focus, cx);
-            self.rendered_page = Some(page);
+            self.rendered_page = Some(surface);
         }
         let content = self.app.update(cx, |app, cx| match page {
             AutomationPage::Library => app.macro_library_view(cx),
@@ -53,34 +104,59 @@ impl Render for AutomationWindow {
                 app.macro_editor_view(cx)
             }
             AutomationPage::ScriptEditor if app.commands.scripts.ui.editor.is_some() => {
-                app.mount_script_editor(window, cx);
-                app.script_editor_view(window, cx)
+                let mount = app.commands.scripts.ui.editor.as_ref().unwrap();
+                mount.sync(app, window, cx);
+                mount.panel.clone().into_any_element()
             }
             AutomationPage::TriggerEditor if app.commands.triggers.editor.is_some() => {
-                app.trigger_editor_view(cx)
+                let mount = app.commands.triggers.editor.as_ref().unwrap();
+                mount.sync(app, cx);
+                mount.panel.clone().into_any_element()
             }
-            AutomationPage::MacroVariables if app.commands.macros.pending_run.is_some() => {
-                app.macro_variables_view(cx)
+            AutomationPage::MacroVariables => {
+                let Some(panel) = parameters.as_ref() else {
+                    return app.macro_library_view(cx);
+                };
+                panel.update(cx, |panel, cx| {
+                    panel.sync(
+                        app.theme_palette(),
+                        app.effective_ui_metrics(),
+                        &app.commands.macros.status,
+                        &app.settings.summary().language,
+                        cx,
+                    )
+                });
+                panel.clone().into_any_element()
             }
             AutomationPage::MacroInput if app.macro_prompt_identity().is_some() => {
                 app.macro_input_view(cx)
             }
             AutomationPage::ScriptBindings if app.commands.scripts.ui.pending.is_some() => {
-                app.script_bindings_view(cx)
+                let panel = bindings.as_ref().unwrap();
+                let appearance = crate::features::local_form::FormAppearance::from_app(app);
+                panel.update(cx, |panel, cx| {
+                    panel.sync(appearance, &app.commands.scripts.ui.status, cx)
+                });
+                panel.clone().into_any_element()
             }
             AutomationPage::Runs => app.script_runs_view(cx),
             _ => app.macro_library_view(cx),
         });
         if changed_page {
             self.app.update(cx, |app, cx| {
-                if page == AutomationPage::ScriptEditor {
-                    app.focus_script_editor(window, cx);
+                if let Some(panel) = &script {
+                    panel.update(cx, |panel, cx| panel.focus(window, cx));
+                } else if let Some(panel) = &trigger {
+                    let field = panel.update(cx, |panel, cx| panel.mount_name(cx));
+                    window.focus(&field.read(cx).focus_handle(), cx);
+                } else if let Some(panel) = &parameters {
+                    if let Some(field) = panel.read(cx).first_field() {
+                        window.focus(&field.read(cx).focus_handle(), cx);
+                    }
                 } else {
                     let field = match page {
                         AutomationPage::MacroEditor => Some("macro.name"),
-                        AutomationPage::TriggerEditor => Some("trigger.name"),
                         AutomationPage::MacroInput => Some("macro.input"),
-                        AutomationPage::MacroVariables => Some("macro.variable.0"),
                         AutomationPage::Library => Some("macro.search"),
                         _ => None,
                     }
@@ -186,9 +262,7 @@ pub(super) fn open_window(app: Entity<NyaTermApp>, cx: &mut App) {
             Err(_) => {
                 app.commands.automation.window.fail_open();
                 app.commands.automation.failed_prompt = app.macro_prompt_identity();
-                app.commands.macros.pending_run = None;
-                app.commands.macros.pending_target = None;
-                app.commands.macros.variables.clear();
+                app.commands.macros.take_pending(cx);
                 app.commands.scripts.ui.pending = None;
                 app.commands.scripts.ui.generation += 1;
                 app.commands.scripts.ui.busy = false;

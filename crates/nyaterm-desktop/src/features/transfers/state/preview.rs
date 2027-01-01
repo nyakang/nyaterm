@@ -46,6 +46,7 @@ impl TransferFeatureState {
             .iter_mut()
             .find(|tab| tab.id == workspace.active_tab_id)
         {
+            let tab = Arc::make_mut(tab);
             tab.text_encoding.read = selection;
             tab.text_encoding.format = None;
         }
@@ -67,7 +68,7 @@ impl TransferFeatureState {
             .as_mut()
             .and_then(|workspace| workspace.tabs.iter_mut().find(|tab| tab.id == id))
         {
-            tab.text_encoding.format = format;
+            Arc::make_mut(tab).text_encoding.format = format;
         }
         true
     }
@@ -91,17 +92,14 @@ impl TransferFeatureState {
             .and_then(TransferPreviewWorkspaceState::active_tab)
     }
 
-    pub(in crate::features) fn preview_tab_snapshot(
-        &self,
-        tab_id: &str,
-    ) -> Option<TransferPreviewState> {
+    pub(in crate::features) fn preview_tab(&self, tab_id: &str) -> Option<&TransferPreviewState> {
         self.preview
             .workspace
             .as_ref()?
             .tabs
             .iter()
             .find(|tab| tab.id == tab_id)
-            .cloned()
+            .map(Arc::as_ref)
     }
 
     /// Open `tab`, or focus it and return `true` if a tab with the same id is
@@ -125,7 +123,7 @@ impl TransferFeatureState {
                             .rposition(|current| current.session_id == tab.session_id)
                     });
                 let index = insert_after.map_or(workspace.tabs.len(), |index| index + 1);
-                workspace.tabs.insert(index, tab);
+                workspace.tabs.insert(index, Arc::new(tab));
             }
             workspace.active_tab_id = tab_id;
             already_open
@@ -186,6 +184,7 @@ impl TransferFeatureState {
             .tabs
             .iter_mut()
             .find(|tab| tab.id == tab_id)?;
+        let tab = Arc::make_mut(tab);
         let generation = RemoteTextGeneration::next();
         tab.generation = generation;
         tab.content = PreviewContent::Loading;
@@ -212,7 +211,7 @@ impl TransferFeatureState {
         if tab.generation != generation {
             return false;
         }
-        tab.content = content;
+        Arc::make_mut(tab).content = content;
         true
     }
 
@@ -454,7 +453,7 @@ impl TransferFeatureState {
             return false;
         }
         let turns = tab.viewport.rotation_quarter_turns;
-        let PreviewContent::Pdf(document) = &mut tab.content else {
+        let PreviewContent::Pdf(document) = &mut Arc::make_mut(tab).content else {
             return false;
         };
         let mut page = page;
@@ -482,7 +481,7 @@ impl TransferFeatureState {
         if tab.generation != generation {
             return false;
         }
-        if let PreviewContent::Pdf(document) = &mut tab.content {
+        if let PreviewContent::Pdf(document) = &mut Arc::make_mut(tab).content {
             document.pending.retain(|pending| *pending != page_index);
             true
         } else {

@@ -87,7 +87,7 @@ fn fixed_http_mcp_token_is_masked_and_follows_settings_apply_and_cancel() {
         assert_ne!(first, token);
         assert!(validate_http_token(token.expose_secret()).is_ok());
         assert_eq!(
-            app.build_settings_snapshot()
+            app.build_settings_snapshot(cx)
                 .ai
                 .config
                 .external_mcp

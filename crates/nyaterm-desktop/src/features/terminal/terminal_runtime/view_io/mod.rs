@@ -853,6 +853,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn refresh_terminal_keyword_sources(&self, cx: &mut Context<Self>) {
+        self.terminal.keyword_appearance_changed();
         for (id, surface) in &self.terminal.view.surfaces {
             self.sync_terminal_keyword_source(id, surface, cx);
         }

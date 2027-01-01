@@ -4,6 +4,57 @@ use std::collections::{HashMap, HashSet};
 use crate::connection_search::{ConnectionSearch, ConnectionSearchRank};
 use crate::{Group, SavedConnection, natural_compare};
 
+/// Keeps the original catalog order and indexes only positions. The records
+/// and index cannot be replaced independently or mutated through a slice.
+pub struct IndexedConnections {
+    records: Vec<SavedConnection>,
+    by_id: Box<[usize]>,
+}
+
+impl IndexedConnections {
+    pub fn new(records: Vec<SavedConnection>) -> Self {
+        // For short lists a scan costs less than building and searching an index.
+        let by_id = if records.len() < 64 {
+            Box::default()
+        } else {
+            let mut order = (0..records.len()).collect::<Vec<_>>();
+            // Preserve the first matching record even for duplicate legacy IDs.
+            order.sort_unstable_by(|&a, &b| records[a].id.cmp(&records[b].id).then(a.cmp(&b)));
+            order.into_boxed_slice()
+        };
+        Self { records, by_id }
+    }
+
+    pub fn as_slice(&self) -> &[SavedConnection] {
+        &self.records
+    }
+
+    fn position(&self, id: &str) -> Option<usize> {
+        if self.by_id.is_empty() {
+            return self.records.iter().position(|record| record.id == id);
+        }
+        let offset = self
+            .by_id
+            .partition_point(|&i| self.records[i].id.as_str() < id);
+        self.by_id
+            .get(offset)
+            .copied()
+            .filter(|&i| self.records[i].id == id)
+    }
+
+    pub fn get(&self, id: &str) -> Option<&SavedConnection> {
+        self.position(id).map(|i| &self.records[i])
+    }
+
+    pub fn update(&mut self, replacement: SavedConnection) -> bool {
+        let Some(i) = self.position(&replacement.id) else {
+            return false;
+        };
+        self.records[i] = replacement;
+        true
+    }
+}
+
 #[derive(Clone)]
 pub enum ConnectionListRow {
     Separator,
@@ -676,6 +727,50 @@ mod tests {
     };
     use crate::{Group, SavedConnection};
     use std::collections::HashSet;
+
+    #[test]
+    fn indexed_lookups_match_the_first_record_and_updates_preserve_source_order() {
+        use super::IndexedConnections;
+
+        for count in [0, 1, 16, 63, 64, 65, 1024] {
+            let mut records = (0..count)
+                .rev()
+                .map(|n| connection(&format!("host-{n}"), "initial", None, n))
+                .collect::<Vec<_>>();
+            if count > 1 {
+                records.last_mut().unwrap().id = "host-1".into();
+            }
+            let mut catalog = IndexedConnections::new(records);
+            assert_eq!(
+                catalog.by_id.len(),
+                if count < 64 { 0 } else { count as usize }
+            );
+            for n in 0..=count {
+                let id = format!("host-{n}");
+                let expected = catalog.as_slice().iter().find(|row| row.id == id);
+                assert_eq!(
+                    catalog.get(&id).map(|row| row.sort_order),
+                    expected.map(|row| row.sort_order)
+                );
+            }
+            for missing in ["", "host-11a", "zzz"] {
+                assert!(catalog.get(missing).is_none());
+                assert!(!catalog.update(connection(missing, "stale", None, 0)));
+            }
+            if count > 1 {
+                assert!(catalog.update(connection("host-1", "new", None, 1)));
+                assert_eq!(catalog.get("host-1").unwrap().name, "new");
+                assert_eq!(catalog.as_slice().last().unwrap().name, "initial");
+            }
+            assert!(
+                catalog
+                    .as_slice()
+                    .iter()
+                    .map(|row| row.sort_order)
+                    .eq((0..count).rev())
+            );
+        }
+    }
 
     #[test]
     fn group_search_includes_the_whole_subtree_and_unions_connection_hits() {

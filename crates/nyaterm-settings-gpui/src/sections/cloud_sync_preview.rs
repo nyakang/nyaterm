@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+mod panel;
+pub use panel::{CloudSyncPreviewPanel, PreviewCommand, PreviewRequest, PreviewSnapshot};
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -50,13 +53,13 @@ pub struct SyncPreviewView {
     pub conflicts: Vec<SyncConflictView>,
 }
 
-pub struct ConflictGroup {
-    pub choices: Vec<String>,
-    pub candidate_ids: Vec<String>,
-    pub conflicts: Vec<SyncConflictView>,
+struct ConflictGroup<'a> {
+    choices: &'a [String],
+    candidate_ids: &'a [String],
+    conflicts: Vec<&'a SyncConflictView>,
 }
 
-pub enum CloudSyncPreviewAction {
+enum CloudSyncPreviewAction {
     RunPreview,
     Cancel,
     SelectAll(bool, usize),
@@ -68,16 +71,16 @@ pub enum CloudSyncPreviewAction {
     ApplyGroupChoice(Vec<(usize, usize)>),
     ToggleRow(usize, bool),
     ToggleRowChoice(usize, usize),
-    ApplyStaged(Vec<(usize, usize)>),
+    ApplyStaged,
     ApplyPreview,
 }
 
-pub type CloudSyncPreviewHandler = Rc<dyn Fn(CloudSyncPreviewAction, &mut Window, &mut App)>;
+type CloudSyncPreviewHandler = Rc<dyn Fn(CloudSyncPreviewAction, &mut Window, &mut App)>;
 
 /// Stable fingerprint of a conflict summary. Staged selections and choices are
 /// dropped whenever it changes: a new preview or an applied batch re-derives
 /// the conflict list, so old indices would point at different fields.
-pub fn conflict_signature(conflicts: &[SyncConflictView]) -> u64 {
+fn conflict_signature(conflicts: &[SyncConflictView]) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for conflict in conflicts {
         conflict.field.hash(&mut hasher);
@@ -90,23 +93,25 @@ pub fn conflict_signature(conflicts: &[SyncConflictView]) -> u64 {
 
 /// Conflicts whose candidate sets are identical collapse into one group. In a
 /// large sync this routinely reduces hundreds of fields to a few cards.
-fn candidate_set(ids: &[String]) -> BTreeSet<&str> {
-    ids.iter().map(String::as_str).collect()
-}
-
-pub fn group_conflicts(conflicts: &[SyncConflictView]) -> Vec<ConflictGroup> {
-    let mut groups: Vec<ConflictGroup> = Vec::new();
+fn group_conflicts(conflicts: &[SyncConflictView]) -> Vec<ConflictGroup<'_>> {
+    let mut groups = Vec::new();
+    // Hash only the identity set. Encounter order determines both card order
+    // and the order of labels inside each card.
+    let mut positions = HashMap::new();
     for conflict in conflicts {
-        match groups.iter_mut().find(|group| {
-            candidate_set(&group.candidate_ids) == candidate_set(&conflict.candidate_ids)
-        }) {
-            Some(group) => group.conflicts.push(conflict.clone()),
-            None => groups.push(ConflictGroup {
-                choices: conflict.choices.clone(),
-                candidate_ids: conflict.candidate_ids.clone(),
-                conflicts: vec![conflict.clone()],
-            }),
-        }
+        let mut ids: Vec<_> = conflict.candidate_ids.iter().map(String::as_str).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let position = positions.entry(ids).or_insert_with(|| {
+            let position = groups.len();
+            groups.push(ConflictGroup {
+                choices: &conflict.choices,
+                candidate_ids: &conflict.candidate_ids,
+                conflicts: Vec::new(),
+            });
+            position
+        });
+        groups[*position].conflicts.push(conflict);
     }
     groups
 }
@@ -148,18 +153,23 @@ fn full_text_tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView 
     }
 }
 
-pub fn group_tooltip_fields(fields: &[String]) -> (Vec<String>, usize) {
-    let listed: Vec<String> = fields.iter().take(GROUP_TOOLTIP_FIELDS).cloned().collect();
-    let remaining = fields.len().saturating_sub(listed.len());
-    (listed, remaining)
+fn group_tooltip_fields<'a>(
+    fields: impl IntoIterator<Item = &'a String, IntoIter: ExactSizeIterator>,
+) -> (Vec<String>, usize) {
+    let fields = fields.into_iter();
+    let remaining = fields.len().saturating_sub(GROUP_TOOLTIP_FIELDS);
+    (
+        fields.take(GROUP_TOOLTIP_FIELDS).cloned().collect(),
+        remaining,
+    )
 }
 
 fn group_fields_tooltip(
-    fields: Vec<String>,
+    fields: (Vec<String>, usize),
     code_font_family: SharedString,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     move |window, cx| {
-        let (listed, remaining) = group_tooltip_fields(&fields);
+        let (listed, remaining) = fields.clone();
         let code_font_family = code_font_family.clone();
         NyaTooltip::element(move |_, _| {
             let mut column = div().flex().flex_col().gap_1().max_w(px(TOOLTIP_MAX_WIDTH));
@@ -182,7 +192,7 @@ fn group_fields_tooltip(
     }
 }
 
-pub struct CloudSyncPreviewProps<'a> {
+struct CloudSyncPreviewProps<'a> {
     pub palette: ThemePalette,
     pub pane_height: f32,
     pub actions_enabled: bool,
@@ -194,7 +204,7 @@ pub struct CloudSyncPreviewProps<'a> {
     pub on_action: CloudSyncPreviewHandler,
 }
 
-pub fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
+fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
     let conflicts = &props.summary.conflicts;
     let groups = group_conflicts(conflicts);
     let list_max_height = px((props.pane_height - 320.).clamp(240., 760.));
@@ -284,18 +294,12 @@ pub fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement
 
         let staged_count = props.choices.len();
         if props.actions_enabled && staged_count > 0 {
-            let decisions: Vec<(usize, usize)> =
-                props.choices.iter().map(|(c, v)| (*c, *v)).collect();
             let on_apply_staged = props.on_action.clone();
             content = content.child(settings_button(
                 "sync-conflict-apply-staged",
                 t!("settings.syncConflictApplyStaged", count = staged_count),
                 move |_, window, cx| {
-                    on_apply_staged(
-                        CloudSyncPreviewAction::ApplyStaged(decisions.clone()),
-                        window,
-                        cx,
-                    )
+                    on_apply_staged(CloudSyncPreviewAction::ApplyStaged, window, cx)
                 },
             ));
         }
@@ -395,15 +399,14 @@ fn render_conflict_toolbar(props: &CloudSyncPreviewProps<'_>, total: usize) -> g
 
 fn render_conflict_groups(
     props: &CloudSyncPreviewProps<'_>,
-    groups: &[ConflictGroup],
+    groups: &[ConflictGroup<'_>],
 ) -> gpui::Div {
     let palette = props.palette;
     let mut group_section = div().flex().flex_col().gap_2();
     for (group_index, group) in groups.iter().enumerate() {
         let member_indices: Vec<usize> = group.conflicts.iter().map(|c| c.index).collect();
-        let member_fields: Vec<String> = group.conflicts.iter().map(|c| c.field.clone()).collect();
+        let member_fields = group_tooltip_fields(group.conflicts.iter().map(|c| &c.field));
         let member_count = member_indices.len();
-        let checkbox_members = member_indices.clone();
         let all_members = member_indices
             .iter()
             .all(|index| props.selection.contains(index));
@@ -428,7 +431,7 @@ fn render_conflict_groups(
                             .on_click(move |checked: &bool, window, cx| {
                                 on_toggle_group(
                                     CloudSyncPreviewAction::ToggleGroup(
-                                        checkbox_members.clone(),
+                                        member_indices.clone(),
                                         *checked,
                                     ),
                                     window,
@@ -646,7 +649,8 @@ mod tests {
     fn reordered_candidates_group_by_value_and_stale_operations_reset_selection() {
         let first = conflict(0, "first", &["one", "two"]);
         let mut second = conflict(1, "second", &["two", "one"]);
-        let groups = group_conflicts(&[first.clone(), second.clone()]);
+        let conflicts = [first.clone(), second.clone()];
+        let groups = group_conflicts(&conflicts);
         assert_eq!(groups.len(), 1);
         assert_eq!(
             groups[0].conflicts[1]
@@ -658,6 +662,25 @@ mod tests {
         let signature = conflict_signature(&[first.clone(), second.clone()]);
         second.operation_ids[0] = "new operation for the same value".into();
         assert_ne!(signature, conflict_signature(&[first, second]));
+    }
+
+    #[test]
+    fn many_distinct_groups_borrow_rows_and_keep_first_seen_order() {
+        let mut conflicts: Vec<_> = (0..256)
+            .map(|index| conflict(index, "field", &["shared", &index.to_string()]))
+            .collect();
+        conflicts.push(conflict(256, "last", &["7", "shared", "7"]));
+        let groups = group_conflicts(&conflicts);
+        assert_eq!(groups.len(), 256);
+        for (index, group) in groups.iter().enumerate() {
+            assert!(std::ptr::eq(group.conflicts[0], &conflicts[index]));
+            assert!(std::ptr::eq(
+                group.choices,
+                conflicts[index].choices.as_slice()
+            ));
+            assert_eq!(group.candidate_ids[0], "shared");
+        }
+        assert!(std::ptr::eq(groups[7].conflicts[1], &conflicts[256]));
     }
 
     #[test]

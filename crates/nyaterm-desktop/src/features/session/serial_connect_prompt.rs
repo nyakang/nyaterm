@@ -6,23 +6,23 @@
 //! baud rates. The saved values stay untouched — the answer becomes
 //! `SerialConnectSelection` on the pending start.
 
-use gpui::{Context, Window};
+mod panel;
+use crate::features::local_form::FormAppearance;
+use gpui::{App, AppContext as _, Context, Window};
 use nyaterm_core::SavedConnection;
 use nyaterm_core::models::connection::SerialConnectPrompt;
+use nyaterm_core::models::connection::serial_prompt::Draft;
 use nyaterm_i18n::t;
 use nyaterm_ui::NyaDialogWindowExt as _;
+use nyaterm_ui::{NyaConfirmDialog, NyaDialogFooter};
+pub(super) use panel::SerialPromptPanel;
+use panel::Snapshot;
 
 use crate::features::NyaTermApp;
 use crate::features::session::SessionStartFocusTarget;
 use crate::features::session::state::SerialConnectContinuation;
-use crate::features::session::{
-    SavedConnectionStartOptions, SerialConnectPromptState, SerialConnectSelection,
-};
+use crate::features::session::{SavedConnectionStartOptions, SerialConnectPromptState};
 use crate::models::SessionLaunchConfig;
-
-/// Every text field owned by the dialog; resetting the prefix re-seeds them from
-/// the prompt state.
-const SERIAL_PROMPT_TEXT_PREFIX: &str = "serial-prompt.";
 
 /// Dropdown value that stands for "I will type the device myself" instead of a
 /// port name. It only reveals the free-text field and is never used as a device.
@@ -73,12 +73,7 @@ impl NyaTermApp {
             return false;
         };
         if let Some(id) = metadata.source_connection_id.as_ref() {
-            let Some(connection) = self
-                .connection_state
-                .connections()
-                .iter()
-                .find(|connection| &connection.id == id)
-            else {
+            let Some(connection) = self.connection_state.connection_by_id(id) else {
                 self.shell.set_status(t!("terminal.savedConnectionDeleted"));
                 cx.notify();
                 return false;
@@ -153,40 +148,26 @@ impl NyaTermApp {
             continuation.reconnect_session_id(),
             continuation.request_id(),
         );
-        let port_name = if port_hint.trim().is_empty() {
+        let draft = Draft::new(
+            prompt,
+            port_hint,
+            baud_hint,
             self.connection_state
                 .serial_ports()
                 .iter()
-                .find(|port| !in_use.contains(&port.port_name))
-                .map(|port| port.port_name.clone())
-                .unwrap_or_default()
-        } else {
-            port_hint
-        };
-        // A saved device that is not enumerated any more (or a hand-written path)
-        // opens straight into the free-text field instead of an empty dropdown.
-        let custom_port = !self
-            .connection_state
-            .serial_ports()
-            .iter()
-            .any(|port| port.port_name == port_name);
+                .map(|port| port.port_name.as_str()),
+            &in_use,
+        );
+        let panel = cx.new(|_| {
+            SerialPromptPanel::new(draft, connection_name, FormAppearance::from_app(self))
+        });
+        let origin = panel.entity_id();
         self.session
             .dialogs
             .begin_serial_connect_prompt(SerialConnectPromptState {
-                connection_name,
-                default_baud_rate: baud_hint,
+                panel,
                 continuation,
-                port_name,
-                baud_rate: baud_hint.to_string(),
-                custom_port,
-                device_edited: false,
-                ask_port: prompt.port,
-                ask_baud_rate: prompt.baud_rate,
-                error: None,
             });
-        self.forget_text_inputs(SERIAL_PROMPT_TEXT_PREFIX);
-        cx.notify();
-
         // Dialogs need a window, and this entry point may run from a store
         // callback. Present on the next cycle through the main window.
         if self.shell.main_window().is_none() {
@@ -197,10 +178,18 @@ impl NyaTermApp {
             return false;
         }
         self.request_connection_serial_ports_refresh(cx);
+        self.sync_serial_connect_prompt(cx);
         let app = cx.weak_entity();
         cx.defer(move |cx| {
             let _ = NyaTermApp::update_in_main_window(&app, cx, |app, window, cx| {
-                app.show_serial_connect_prompt(window, cx)
+                if app
+                    .session
+                    .dialogs
+                    .serial_connect_prompt()
+                    .is_some_and(|prompt| prompt.panel.entity_id() == origin)
+                {
+                    app.show_serial_connect_prompt(window, cx);
+                }
             });
         });
         false
@@ -215,31 +204,64 @@ impl NyaTermApp {
                 || self.session.start_reconnect_is_pending(session_id))
         {
             self.session.dialogs.take_serial_connect_prompt();
-            self.forget_text_inputs(SERIAL_PROMPT_TEXT_PREFIX);
             return;
         }
-        self.open_form_dialog(
-            (
-                t!("serialPrompt.title").to_string(),
-                460.,
-                t!("serialPrompt.connect").to_string(),
-                |app, _, cx| app.serial_connect_prompt_content(cx),
-                |app, window, cx| app.submit_serial_connect_prompt(window, cx),
-                |app, cx| app.cancel_serial_connect_prompt(cx),
-            ),
-            window,
-            cx,
-        );
+        let panel = state.panel.clone();
+        let owner = cx.weak_entity();
+        window.open_nya_dialog(cx, move |dialog, _, _| {
+            let submit = owner.clone();
+            let cancel = owner.clone();
+            let origin = panel.entity_id();
+            NyaConfirmDialog::new(
+                dialog
+                    .title(t!("serialPrompt.title").to_string())
+                    .width(460.),
+                NyaDialogFooter::new(
+                    t!("common.cancel").to_string(),
+                    t!("serialPrompt.connect").to_string(),
+                ),
+            )
+            .content(panel.clone())
+            .on_confirm(move |_, window, cx| {
+                submit
+                    .update(cx, |app, cx| {
+                        if app
+                            .session
+                            .dialogs
+                            .serial_connect_prompt()
+                            .is_none_or(|prompt| prompt.panel.entity_id() != origin)
+                        {
+                            return true;
+                        }
+                        app.submit_serial_connect_prompt(window, cx)
+                    })
+                    .unwrap_or(true)
+            })
+            .on_cancel(move |_, _, cx| {
+                let _ = cancel.update(cx, |app, cx| {
+                    if app
+                        .session
+                        .dialogs
+                        .serial_connect_prompt()
+                        .is_some_and(|prompt| prompt.panel.entity_id() == origin)
+                    {
+                        app.cancel_serial_connect_prompt(cx);
+                    }
+                });
+                true
+            })
+            .into_dialog()
+        });
         cx.notify();
     }
 
     fn cancel_serial_connect_prompt(&mut self, cx: &mut Context<Self>) {
-        if self.session.dialogs.take_serial_connect_prompt().is_some() {
-            self.forget_text_inputs(SERIAL_PROMPT_TEXT_PREFIX);
+        if let Some(state) = self.session.dialogs.take_serial_connect_prompt() {
+            state.panel.update(cx, |panel, cx| panel.discard(cx));
             self.shell
                 .set_status(t!("serialPrompt.cancelled").to_string());
+            cx.notify();
         }
-        cx.notify();
     }
 
     /// Validate and start. Returning `false` keeps the dialog open.
@@ -251,46 +273,24 @@ impl NyaTermApp {
         let Some(state) = self.session.dialogs.serial_connect_prompt() else {
             return true;
         };
-        let port_name = state.port_name.trim().to_string();
-        let baud_text = state.baud_rate.trim().to_string();
-        let port_missing = state.ask_port && port_name.is_empty();
-        let baud_rate = baud_text.parse::<u32>().ok();
-        // Only a field the dialog actually asked about can be wrong.
-        let baud_invalid =
-            state.ask_baud_rate && !baud_rate.is_some_and(|value| (1..=4_000_000).contains(&value));
-        if port_missing || baud_invalid {
-            let key = if port_missing {
-                "serialPrompt.portRequired"
-            } else {
-                "serialPrompt.baudRateInvalid"
-            };
-            if let Some(state) = self.session.dialogs.serial_connect_prompt_mut() {
-                state.error = Some(key);
-            }
-            cx.notify();
+        if self.security.screen_locked() {
             return false;
         }
         let in_use = self.session.serial_ports_in_use(
             state.continuation.reconnect_session_id(),
             state.continuation.request_id(),
         );
-        if in_use.contains(&port_name) {
-            if let Some(state) = self.session.dialogs.serial_connect_prompt_mut() {
-                state.error = Some("dialog.serialPortInUse");
-            }
-            cx.notify();
+        let Some(selection) = state
+            .panel
+            .update(cx, |panel, cx| panel.validate(&in_use, cx))
+        else {
+            self.sync_serial_connect_prompt(cx);
             return false;
-        }
+        };
         let Some(state) = self.session.dialogs.take_serial_connect_prompt() else {
             return true;
         };
-        self.forget_text_inputs(SERIAL_PROMPT_TEXT_PREFIX);
-        // Text survives even for the field the dialog did not ask about, but the
-        // saved value is the safer answer when it cannot be parsed.
-        let selection = SerialConnectSelection {
-            port_name,
-            baud_rate: baud_rate.unwrap_or(state.default_baud_rate),
-        };
+        state.panel.update(cx, |panel, cx| panel.discard(cx));
         match state.continuation {
             SerialConnectContinuation::Start {
                 connection,
@@ -323,62 +323,21 @@ impl NyaTermApp {
         true
     }
 
-    pub(in crate::features) fn seed_serial_connect_prompt_device(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) {
+    pub(in crate::features) fn sync_serial_connect_prompt(&self, cx: &mut App) {
         let Some(state) = self.session.dialogs.serial_connect_prompt() else {
             return;
         };
-        let in_use = self.session.serial_ports_in_use(
-            state.continuation.reconnect_session_id(),
-            state.continuation.request_id(),
-        );
-        let ports = self.connection_state.serial_ports();
-        if let Some(state) = self.session.dialogs.serial_connect_prompt_mut()
-            && state.seed_device(ports, &in_use)
-        {
-            self.forget_text_inputs("serial-prompt.port-path");
-            cx.notify();
-        }
-    }
-
-    pub(in crate::features) fn apply_serial_prompt_port(
-        &mut self,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(state) = self.session.dialogs.serial_connect_prompt_mut() {
-            state.set_port_text(text);
-        }
-        cx.notify();
-    }
-
-    /// Selection from the device dropdown, including the "custom" entry.
-    ///
-    /// Picking a device hides the text field; picking "custom" reveals it and
-    /// leaves the current value in place as the starting point to edit.
-    pub(in crate::features) fn select_serial_prompt_port(
-        &mut self,
-        value: String,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(state) = self.session.dialogs.serial_connect_prompt_mut() {
-            let port = (value != SERIAL_PROMPT_CUSTOM_PORT).then_some(value);
-            state.select_port(port);
-        }
-        self.forget_text_inputs("serial-prompt.port-path");
-        cx.notify();
-    }
-
-    pub(in crate::features) fn apply_serial_prompt_baud_rate(
-        &mut self,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(state) = self.session.dialogs.serial_connect_prompt_mut() {
-            state.set_baud_text(text);
-        }
-        cx.notify();
+        let session = state.continuation.reconnect_session_id();
+        let snapshot = Snapshot {
+            appearance: FormAppearance::from_app(self),
+            ports: self.connection_state.serial_ports(),
+            in_use: self
+                .session
+                .serial_ports_in_use(session, state.continuation.request_id()),
+            loading: self.connection_state.serial_ports_loading(),
+            load_error: self.connection_state.serial_ports_error(),
+            reconnect_error: session.and_then(|id| self.session.start_reconnect_failure(id)),
+        };
+        state.panel.update(cx, |panel, cx| panel.sync(snapshot, cx));
     }
 }

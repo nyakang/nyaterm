@@ -1,10 +1,16 @@
 use crate::{NyaColorPickerEvent, NyaColorPickerState};
 use gpui::{AppContext as _, Context, Entity, Hsla, Subscription, Window, rgba};
 use nyaterm_core::{KeywordHighlightRule, keyword_editor::KeywordHighlightEditorField};
-use std::collections::HashMap;
+
+struct Picker {
+    state: Entity<NyaColorPickerState>,
+    _subscription: Subscription,
+    value: String,
+}
+
 #[derive(Default)]
 pub struct KeywordColorPickerControls {
-    fields: HashMap<String, (Entity<NyaColorPickerState>, Subscription, String)>,
+    active: Option<(String, [Picker; 4])>,
 }
 
 impl KeywordColorPickerControls {
@@ -14,10 +20,6 @@ impl KeywordColorPickerControls {
         KeywordHighlightEditorField::ColorLight,
         KeywordHighlightEditorField::BgLight,
     ];
-
-    fn control_key(rule_id: &str, field: KeywordHighlightEditorField) -> String {
-        format!("{}:{}", rule_id, field.input_key())
-    }
 
     pub fn color_of(rule: &KeywordHighlightRule, field: KeywordHighlightEditorField) -> &str {
         match field {
@@ -37,64 +39,65 @@ impl KeywordColorPickerControls {
             .collect()
     }
 
-    /// Create/update/discard picker states for the supplied rules.
+    /// Only the current detail view owns pickers. Changing the selection
+    /// drops the old subscriptions even if the picker popup is still closing.
     pub fn sync<T: 'static>(
         &mut self,
-        rules: &[KeywordHighlightRule],
+        rule: Option<&KeywordHighlightRule>,
         on_change: fn(&mut T, &str, KeywordHighlightEditorField, String, &mut Context<T>),
         window: &mut Window,
         cx: &mut Context<T>,
     ) {
-        let mut live = std::collections::HashSet::new();
-        for rule in rules {
-            for field in Self::FIELDS {
-                let key = Self::control_key(&rule.id, field);
-                live.insert(key.clone());
-                let value = Self::color_of(rule, field).to_string();
-                if let Some((picker, _, previous)) = self.fields.get_mut(&key) {
-                    if *previous != value {
-                        Self::apply_value(picker, &value, window, cx);
-                        *previous = value;
-                    }
-                    continue;
+        let Some(rule) = rule else {
+            self.active = None;
+            return;
+        };
+        if let Some((id, fields)) = &mut self.active
+            && *id == rule.id
+        {
+            for (field, picker) in Self::FIELDS.into_iter().zip(fields) {
+                let value = Self::color_of(rule, field);
+                if picker.value != value {
+                    Self::apply_value(&picker.state, value, window, cx);
+                    value.clone_into(&mut picker.value);
                 }
-                let picker = cx.new(|cx| {
-                    let mut state = NyaColorPickerState::new(window, cx);
-                    if let Some(bytes) = nyaterm_core::themes::parse_color(&value) {
-                        state = state.default_value(rgba(u32::from_be_bytes(bytes)));
-                    }
-                    state
-                });
-                let rule_id = rule.id.clone();
-                let subscription = cx.subscribe(&picker, move |this, _, event, cx| {
-                    let NyaColorPickerEvent::Change(color) = event;
-                    let value = match color {
-                        Some(color) => {
-                            let c = gpui::Rgba::from(*color);
-                            let channel = |v: f32| (v * 255.).round().clamp(0., 255.) as u8;
-                            format!(
-                                "#{:02x}{:02x}{:02x}",
-                                channel(c.r),
-                                channel(c.g),
-                                channel(c.b)
-                            )
-                        }
-                        None => String::new(),
-                    };
-                    on_change(this, &rule_id, field, value, cx);
-                });
-                self.fields.insert(key, (picker, subscription, value));
             }
+            return;
         }
-        let stale: Vec<String> = self
-            .fields
-            .keys()
-            .filter(|key| !live.contains(*key))
-            .cloned()
-            .collect();
-        for key in stale {
-            self.fields.remove(&key);
-        }
+        let fields = Self::FIELDS.map(|field| {
+            let value = Self::color_of(rule, field);
+            let picker = cx.new(|cx| {
+                let mut state = NyaColorPickerState::new(window, cx);
+                if let Some(bytes) = nyaterm_core::themes::parse_color(value) {
+                    state = state.default_value(rgba(u32::from_be_bytes(bytes)));
+                }
+                state
+            });
+            let rule_id = rule.id.clone();
+            let subscription = cx.subscribe(&picker, move |this, _, event, cx| {
+                let NyaColorPickerEvent::Change(color) = event;
+                let value = match color {
+                    Some(color) => {
+                        let c = gpui::Rgba::from(*color);
+                        let channel = |v: f32| (v * 255.).round().clamp(0., 255.) as u8;
+                        format!(
+                            "#{:02x}{:02x}{:02x}",
+                            channel(c.r),
+                            channel(c.g),
+                            channel(c.b)
+                        )
+                    }
+                    None => String::new(),
+                };
+                on_change(this, &rule_id, field, value, cx);
+            });
+            Picker {
+                state: picker,
+                _subscription: subscription,
+                value: value.to_owned(),
+            }
+        });
+        self.active = Some((rule.id.clone(), fields));
     }
 
     fn apply_value<T: 'static>(
@@ -117,9 +120,12 @@ impl KeywordColorPickerControls {
         rule_id: &str,
         field: KeywordHighlightEditorField,
     ) -> Option<&Entity<NyaColorPickerState>> {
-        self.fields
-            .get(&Self::control_key(rule_id, field))
-            .map(|(picker, _, _)| picker)
+        let (id, fields) = self.active.as_ref()?;
+        if id != rule_id {
+            return None;
+        }
+        let index = Self::FIELDS.iter().position(|f| *f == field)?;
+        Some(&fields[index].state)
     }
 
     pub fn set_cached_value(
@@ -128,8 +134,11 @@ impl KeywordColorPickerControls {
         field: KeywordHighlightEditorField,
         value: &str,
     ) {
-        if let Some((_, _, previous)) = self.fields.get_mut(&Self::control_key(rule_id, field)) {
-            *previous = value.to_string();
+        if let Some((id, fields)) = &mut self.active
+            && id == rule_id
+            && let Some(index) = Self::FIELDS.iter().position(|f| *f == field)
+        {
+            value.clone_into(&mut fields[index].value);
         }
     }
 }

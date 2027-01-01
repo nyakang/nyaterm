@@ -68,12 +68,9 @@ impl NyaTermApp {
             None => name,
         });
         let mut secondary = Vec::new();
-        if let Some(source) = source.filter(|id| {
-            self.connection_state
-                .connections()
-                .iter()
-                .any(|connection| &connection.id == id)
-        }) {
+        if let Some(source) =
+            source.filter(|id| self.connection_state.connection_by_id(id).is_some())
+        {
             secondary.push(
                 compact_button(format!("{id}-edit"), t!("dialog.editConnection"))
                     .variant(NyaButtonVariant::Ghost)

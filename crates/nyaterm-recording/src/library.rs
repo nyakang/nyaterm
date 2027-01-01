@@ -1,4 +1,5 @@
 //! Background-friendly recording library operations.
+pub mod index;
 
 use crate::asciicast::{AsciicastError, AsciicastHeader, AsciicastMetadata, AsciicastReader};
 use std::collections::{HashMap, HashSet};
@@ -311,6 +312,29 @@ impl RecordingLibrary {
         Ok(result)
     }
 
+    /// Preserve the source format when completing a display name. Callers
+    /// supplying exact file names can use `rename` without normalization.
+    pub fn rename_from_display_name(
+        &self,
+        source: &Path,
+        requested: &str,
+        active_paths: impl IntoIterator<Item = impl AsRef<Path>>,
+    ) -> Result<PathBuf, RecordingLibraryError> {
+        let suffix = cast_extension(source).ok_or(RecordingLibraryError::InvalidFile)?;
+        if requested.trim().is_empty() {
+            return Err(RecordingLibraryError::InvalidFile);
+        }
+        let mut name = crate::recording::safe_recording_name(requested.trim());
+        if !name.ends_with(suffix) {
+            if suffix == ".cast.zst" && name.ends_with(".cast") {
+                name.push_str(".zst");
+            } else {
+                name.push_str(suffix);
+            }
+        }
+        self.rename(source, &name, active_paths)
+    }
+
     pub fn rename(
         &self,
         source: impl AsRef<Path>,
@@ -496,6 +520,41 @@ mod tests {
                 .iter()
                 .any(|f| f.state == super::IndexState::InvalidHeader)
         );
+    }
+
+    #[test]
+    fn display_names_preserve_the_source_encoding_and_library_guards() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = RecordingLibrary::new(dir.path());
+        for (source, requested, expected) in [
+            ("a.cast", "  新 记录/one  ", "新_记录_one.cast"),
+            ("b.cast", "two.cast", "two.cast"),
+            ("c.cast.zst", "three", "three.cast.zst"),
+            ("d.cast.zst", "four.cast", "four.cast.zst"),
+            ("e.cast.zst", "five.cast.zst", "five.cast.zst"),
+            ("f.cast", "six.cast.zst", "six.cast.zst.cast"),
+        ] {
+            let path = dir.path().join(source);
+            fs::write(&path, "fixture").unwrap();
+            let rename =
+                |name| library.rename_from_display_name(&path, name, std::iter::empty::<&Path>());
+            assert!(matches!(
+                rename(" "),
+                Err(RecordingLibraryError::InvalidFile)
+            ));
+            assert!(matches!(
+                library.rename_from_display_name(&path, requested, [&path]),
+                Err(RecordingLibraryError::Active(_))
+            ));
+            let target = dir.path().join(expected);
+            fs::write(&target, "other").unwrap();
+            assert!(rename(requested).is_err());
+            assert_eq!(fs::read(&target).unwrap(), b"other");
+            fs::remove_file(&target).unwrap();
+            assert_eq!(rename(requested).unwrap(), target);
+            assert_eq!(fs::read(target).unwrap(), b"fixture");
+            assert!(!path.exists());
+        }
     }
 
     #[test]

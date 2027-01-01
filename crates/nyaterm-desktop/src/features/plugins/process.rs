@@ -18,7 +18,7 @@ pub(crate) struct PluginProcess {
     pub(super) jobs: std::collections::BTreeMap<String, super::management::ManagementJob>,
     pub(super) batch_summary: Option<(usize, usize)>,
     pub(in crate::features) service: Option<Arc<PluginService>>,
-    pub(in crate::features) snapshot: CatalogSnapshot,
+    pub(in crate::features) snapshot: Arc<CatalogSnapshot>,
 }
 
 impl PluginProcess {
@@ -49,7 +49,7 @@ impl PluginProcess {
                     #[cfg(test)]
                     batch_fixture: None,
                     service: Some(service),
-                    snapshot: CatalogSnapshot::default(),
+                    snapshot: Arc::default(),
                 }
             }
             Err(error) => Self {
@@ -62,10 +62,10 @@ impl PluginProcess {
                 #[cfg(test)]
                 batch_fixture: None,
                 service: None,
-                snapshot: CatalogSnapshot {
+                snapshot: Arc::new(CatalogSnapshot {
                     startup_error: Some(error),
                     ..CatalogSnapshot::default()
-                },
+                }),
             },
         }
     }
@@ -82,7 +82,7 @@ impl PluginProcess {
             #[cfg(test)]
             batch_fixture: None,
             service: None,
-            snapshot: CatalogSnapshot::default(),
+            snapshot: Arc::default(),
         }
     }
 
@@ -171,6 +171,9 @@ mod tests {
                 .unwrap()
         });
         assert!(Arc::ptr_eq(&one, &two));
+        let first_catalog = cx.read(|cx| first.read(cx).plugins.panel.read(cx).catalog(cx));
+        let second_catalog = cx.read(|cx| second.read(cx).plugins.panel.read(cx).catalog(cx));
+        assert!(Arc::ptr_eq(&first_catalog, &second_catalog));
         let source =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../nyaterm-plugin-host/tests/fixtures");
         let package = root.join("example");
@@ -195,6 +198,11 @@ mod tests {
         )
         .unwrap()
         .unwrap();
+        process.update(&mut cx, |process, _| process.refresh());
+        let installed = cx.read(|cx| second.read(cx).plugins.panel.read(cx).catalog(cx));
+        assert!(Arc::ptr_eq(&installed, &one.snapshot()));
+        assert!(!Arc::ptr_eq(&first_catalog, &installed));
+        assert!(first_catalog.contributions.is_empty());
         let invoke = |service: &std::sync::Arc<nyaterm_plugin_host::service::PluginService>| {
             let reply = block_on(
                 service

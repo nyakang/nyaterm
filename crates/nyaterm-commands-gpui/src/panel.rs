@@ -163,7 +163,7 @@ pub fn command_execution_badge_mode(command: &QuickCommand) -> QuickCommandCardE
 impl QuickCommandPanelProps {
     pub fn quick_command_items(
         &self,
-        commands: &[QuickCommand],
+        commands: &[&QuickCommand],
         palette: nyaterm_ui::ThemePalette,
         context_target: &Rc<RefCell<Option<String>>>,
         card_surface: gpui::Rgba,
@@ -173,7 +173,7 @@ impl QuickCommandPanelProps {
         // Hover cards use the same wallpaper-aware surface as the detail popover.
 
         let mut items = Vec::with_capacity(commands.len());
-        for command in commands.iter().cloned() {
+        for &command in commands {
             let command_id = command.id.clone();
             let run_command_id = command.id.clone();
             let compact_click_command_id = command.id.clone();
@@ -264,7 +264,7 @@ impl QuickCommandPanelProps {
                         quick_command_hover_card(
                             palette,
                             card_surface,
-                            &command,
+                            command,
                             badge_mode.clone(),
                             self.copy(),
                         ),
@@ -578,7 +578,7 @@ impl QuickCommandPanelProps {
 impl QuickCommandPanelProps {
     pub fn quick_command_bar_chips(
         &self,
-        commands: &[QuickCommand],
+        commands: &[&QuickCommand],
         trailing_max_width: Option<f32>,
         palette: nyaterm_ui::ThemePalette,
         card_surface: gpui::Rgba,
@@ -586,7 +586,7 @@ impl QuickCommandPanelProps {
     ) -> Vec<AnyElement> {
         let total = commands.len();
         let mut items = Vec::with_capacity(total);
-        for (index, command) in commands.iter().cloned().enumerate() {
+        for (index, command) in commands.iter().copied().enumerate() {
             let is_last = index + 1 == total;
             let chip_max_width = if is_last {
                 trailing_max_width.unwrap_or(COMMAND_BAR_CHIP_MAX_WIDTH_PX)
@@ -595,7 +595,7 @@ impl QuickCommandPanelProps {
             };
             let command_id = command.id.clone();
             let run_command_id = command.id.clone();
-            let badge_mode = command_execution_badge_mode(&command);
+            let badge_mode = command_execution_badge_mode(command);
 
             let drop_pos = self
                 .drop_target
@@ -670,7 +670,7 @@ impl QuickCommandPanelProps {
             let hover_wrapped = NyaHoverCard::new(
                 format!("quick-command-bar-hover-{command_id}"),
                 chip_trigger,
-                quick_command_hover_card(palette, card_surface, &command, badge_mode, self.copy()),
+                quick_command_hover_card(palette, card_surface, command, badge_mode, self.copy()),
             )
             .placement(NyaPopoverPlacement::Top)
             .appearance(false)
@@ -726,7 +726,7 @@ impl QuickCommandPanelProps {
     #[allow(clippy::too_many_arguments)]
     pub fn render_sidebar_command_row(
         &self,
-        command: QuickCommand,
+        command: &QuickCommand,
         section_prefix: &str,
         left_indent_px: f32,
         guide_x_px: f32,
@@ -889,7 +889,7 @@ impl QuickCommandPanelProps {
         let hover_wrapped = NyaHoverCard::new(
             format!("quick-command-sidebar-hover-{section_prefix}-{command_id}"),
             inner_row,
-            quick_command_hover_card(palette, card_surface, &command, badge_mode, self.copy()),
+            quick_command_hover_card(palette, card_surface, command, badge_mode, self.copy()),
         )
         .flexible_trigger()
         .horizontal_viewport(sidebar_scroll)

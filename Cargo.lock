@@ -7856,7 +7856,6 @@ dependencies = [
  "nyaterm-i18n",
  "nyaterm-mcp-protocol",
  "nyaterm-ui",
- "rust-i18n",
  "serde_json",
  "similar",
 ]
@@ -7998,7 +7997,6 @@ dependencies = [
  "nyaterm-core",
  "nyaterm-i18n",
  "nyaterm-ui",
- "rust-i18n",
  "serde_json",
 ]
 
@@ -8126,10 +8124,8 @@ dependencies = [
  "redb",
  "regex",
  "russh",
- "rust-i18n",
  "rust_xlsxwriter",
  "same-file",
- "semver",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -8181,7 +8177,6 @@ dependencies = [
  "nyaterm-i18n",
  "nyaterm-preview",
  "nyaterm-ui",
- "rust-i18n",
  "time",
 ]
 
@@ -8231,7 +8226,6 @@ dependencies = [
  "nyaterm-i18n",
  "nyaterm-remote-ops",
  "nyaterm-ui",
- "rust-i18n",
  "tempfile",
 ]
 
@@ -8354,7 +8348,6 @@ dependencies = [
  "nyaterm-core",
  "nyaterm-i18n",
  "nyaterm-ui",
- "rust-i18n",
 ]
 
 [[package]]
@@ -8458,7 +8451,6 @@ dependencies = [
  "nyaterm-i18n",
  "nyaterm-remote-ops",
  "nyaterm-ui",
- "rust-i18n",
 ]
 
 [[package]]

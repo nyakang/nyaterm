@@ -8,6 +8,7 @@ pub mod parser;
 pub mod path;
 pub mod privacy;
 pub mod query;
+pub mod session_history;
 pub mod types;
 pub mod whole_history;
 

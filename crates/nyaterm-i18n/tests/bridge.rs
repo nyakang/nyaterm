@@ -15,6 +15,8 @@ fn shared_backend_preserves_caller_macros_fallback_interpolation_and_global_loca
     let _ = rust_i18n::available_locales!();
     let previous = rust_i18n::locale().to_string();
     apply_locale("zh_Hans");
+    let initial = nyaterm_i18n::active_locale();
+    assert_eq!(&*initial, "zh-CN");
     assert_eq!(rust_i18n::t!("language.name"), "中文 (简体)");
     assert_eq!(rust_i18n::t!("language.name", locale = "ja"), "日本語");
     assert_eq!(
@@ -29,6 +31,9 @@ fn shared_backend_preserves_caller_macros_fallback_interpolation_and_global_loca
         nyaterm_i18n::available_locales().len()
     );
     apply_locale("ru_RU.UTF-8");
+    assert_eq!(&*initial, "zh-CN");
+    assert_eq!(&*nyaterm_i18n::active_locale(), "ru");
+    assert_eq!(nyaterm_i18n::current_locale(), "ru");
     assert_eq!(rust_i18n::t!(key), "Русский");
     assert_eq!(
         rust_i18n::t!(
@@ -55,6 +60,18 @@ fn shared_backend_preserves_caller_macros_fallback_interpolation_and_global_loca
         "2026-11-15"
     );
     rust_i18n::set_locale(&previous);
+}
+
+#[test]
+fn catalog_checks_require_a_real_entry_in_the_requested_language() {
+    use nyaterm_i18n::catalog_entry;
+    let key = "language.name";
+    assert_eq!(catalog_entry("fr", key), Some("Français"));
+    assert_eq!(catalog_entry("fr-FR", key), None);
+    assert_eq!(catalog_entry("unsupported", key), None);
+    assert_eq!(catalog_entry("en", "missing.declarative.key"), None);
+    assert_eq!(nyaterm_i18n::tr_locale("fr-FR", key), "Français");
+    assert_eq!(nyaterm_i18n::tr_locale("unsupported", key), "English");
 }
 
 #[test]

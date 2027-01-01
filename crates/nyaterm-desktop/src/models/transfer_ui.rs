@@ -119,70 +119,11 @@ pub(crate) struct TransferRenameState {
     pub(crate) value: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TransferMoveState {
-    pub(crate) old_path: String,
-    pub(crate) raw_path_token: Option<String>,
-    pub(crate) name: String,
-    pub(crate) value: String,
-    /// Additional selected entries when moving more than one item at once.
-    ///
-    /// Empty for a single-item move, where `value` is the full destination path
-    /// (rename-style). When non-empty, `value` is a destination *directory* and
-    /// every entry (including `old_path`) is moved into it, matching the Tauri
-    /// `openMoveDialog(getContextMenuEntries)` batch behavior.
-    pub(crate) additional_entries: Vec<TransferMoveEntry>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TransferMoveEntry {
-    pub(crate) old_path: String,
-    pub(crate) raw_path_token: Option<String>,
-    pub(crate) name: String,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TransferJobMenuState {
     pub(crate) job_id: String,
     pub(crate) x: Pixels,
     pub(crate) y: Pixels,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TransferNewFolderState {
-    pub(crate) parent_path: String,
-    pub(crate) value: String,
-    pub(crate) mode: u32,
-    pub(crate) open_after_create: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TransferNewFileState {
-    pub(crate) parent_path: String,
-    pub(crate) value: String,
-    pub(crate) mode: u32,
-    pub(crate) open_after_create: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TransferPermissionTarget {
-    NewFolder,
-    NewFile,
-    Properties,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TransferSymlinkField {
-    Name,
-    Target,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TransferNewSymlinkState {
-    pub(crate) parent_path: String,
-    pub(crate) name: String,
-    pub(crate) target: String,
-    pub(crate) focused_field: TransferSymlinkField,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

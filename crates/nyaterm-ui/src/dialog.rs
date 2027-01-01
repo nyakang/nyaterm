@@ -13,6 +13,7 @@ use gpui_kit::component::{
     dialog::{Confirm, Dialog, DialogButtonProps, DialogClose, DialogFooter},
 };
 
+pub mod async_form;
 pub mod confirmation;
 
 #[cfg(test)]

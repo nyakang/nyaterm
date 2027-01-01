@@ -553,7 +553,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
         let input = build_agent_capture_command(profile, &marker, "echo fixture")
             .unwrap_or_else(|| "echo fixture\r".into());
         cx.update_entity(&app, |app, cx| {
-            use crate::features::session::state::command_history::CommandHistorySource;
+            use nyaterm_core::completion::session_history::CommandHistorySource;
             let history = app.session.session_history_snapshot(&id);
             assert_eq!(history.len(), usize::from(!sensitive));
             if let Some(entry) = history.first() {
@@ -1976,7 +1976,7 @@ fn mcp_local_bash_waits_through_silence_and_records_automatic_history(
             );
             assert_eq!(history[0].command, command);
             assert!(history.iter().all(|entry| entry.source
-                == crate::features::session::state::command_history::CommandHistorySource::Mcp));
+                == nyaterm_core::completion::session_history::CommandHistorySource::Mcp));
             assert!(app.commands.command_history().is_empty());
         });
         assert_eq!(result["exitCode"], 0, "{command}");

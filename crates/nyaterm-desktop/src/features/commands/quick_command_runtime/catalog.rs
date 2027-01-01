@@ -409,13 +409,18 @@ impl NyaTermApp {
         self.queue_settings_save(SettingsSaveKind::QuickCommands, cx);
     }
 
-    pub(in crate::features) fn apply_quick_command_search(
+    pub(in crate::features) fn quick_command_search_input(
         &mut self,
-        text: String,
         cx: &mut Context<Self>,
-    ) {
-        self.commands.set_quick_search_draft(text);
-        cx.notify();
+    ) -> gpui::Entity<nyaterm_ui::NyaInputState> {
+        self.commands.mount_quick_search(
+            |app: &mut Self, text, cx| {
+                if app.commands.update_quick_search(text) {
+                    cx.notify();
+                }
+            },
+            cx,
+        )
     }
 
     pub(in crate::features) fn toggle_quick_command_ai_popover(

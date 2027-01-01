@@ -7,7 +7,7 @@ use crate::features::{NyaTermApp, session::SavedConnectionStartOptions};
 use crate::models::{SessionLaunchConfig, StartupCommandRequest};
 
 use super::session_runtime::{MultiplexSshStartRequest, SessionStartFocusTarget};
-use super::state::SerialConnectSelection;
+use nyaterm_core::models::connection::serial_prompt::SerialConnectSelection;
 
 const RECONNECTING_BANNER: &str = "\r\n\x1b[36m[Reconnecting…]\x1b[0m\r\n";
 
@@ -458,8 +458,9 @@ impl NyaTermApp {
         if update.already_disconnected {
             return;
         }
+        self.sync_serial_dialogs(cx);
         if self.android.kind(session_id).is_some() {
-            self.sync_android_discovery();
+            self.sync_android_discovery(cx);
         }
         self.close_terminal_executions_for_session(session_id, cx);
         if self
@@ -554,13 +555,7 @@ impl NyaTermApp {
             return;
         }
         let saved = if let Some(id) = metadata.source_connection_id.as_ref() {
-            let Some(connection) = self
-                .connection_state
-                .connections()
-                .iter()
-                .find(|connection| &connection.id == id)
-                .cloned()
-            else {
+            let Some(connection) = self.connection_state.connection_by_id(id).cloned() else {
                 self.shell
                     .set_status(nyaterm_i18n::t!("terminal.savedConnectionDeleted"));
                 cx.notify();

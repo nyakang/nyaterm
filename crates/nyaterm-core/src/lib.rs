@@ -52,6 +52,7 @@ pub mod secret;
 pub mod send_command;
 pub mod session_export;
 pub mod session_import;
+pub mod session_order;
 pub mod spice;
 pub mod sql_cli_prompt;
 pub mod ssh_keys;

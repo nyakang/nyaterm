@@ -3,17 +3,15 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
-use nyaterm_core::terminal_macro::TerminalMacro;
-use nyaterm_core::terminal_macro::trigger::{TriggerDocument, TriggerValidationError};
+use gpui::{App, Entity, Subscription};
+use panel::TriggerEditorPanel;
 
 mod dispatch;
 mod editor;
+mod panel;
 mod runtime;
 #[cfg(test)]
 mod tests;
-mod view;
-
-pub(in crate::features) use view::trigger_action_summary as view_action_summary;
 
 pub(super) const TRIGGER_LOOP_WINDOW: Duration = Duration::from_secs(5);
 pub(super) const TRIGGER_LOOP_MAX_FIRES: usize = 30;
@@ -59,42 +57,35 @@ pub(super) struct TriggerSessionRuntime {
     pub recent_fires: VecDeque<Instant>,
 }
 
-pub(in crate::features) struct TriggerEditorState {
-    pub document: TerminalMacro,
-    pub baseline: TerminalMacro,
-    pub expected: Option<TerminalMacro>,
-    pub draft: TriggerDocument,
-    pub cooldown_input: String,
-    pub connection_query: String,
-    pub validation_error: Option<TriggerValidationError>,
+pub(in crate::features) struct TriggerMount {
+    pub(in crate::features) panel: Entity<TriggerEditorPanel>,
+    _events: Subscription,
 }
 
-impl TriggerEditorState {
-    pub(super) fn from_document(
-        document: TerminalMacro,
-        expected: Option<TerminalMacro>,
-    ) -> Option<Self> {
-        let draft = document.trigger_document().ok()?;
-        let cooldown_input = draft.cooldown_ms.to_string();
-        let validation_error = draft.validate().err();
-        Some(Self {
-            baseline: document.clone(),
-            document,
-            expected,
-            draft,
-            cooldown_input,
-            connection_query: String::new(),
-            validation_error,
-        })
+impl TriggerFeatureState {
+    pub(in crate::features) fn dirty(&self, cx: &App) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|mount| mount.panel.read(cx).dirty())
     }
 
-    pub(super) fn sync_document_from_draft(&mut self) {
-        let _ = self.document.set_trigger_document(self.draft.clone());
-        self.validation_error = self.draft.validate().err();
+    pub(in crate::features) fn editor_id<'a>(&'a self, cx: &'a App) -> Option<&'a str> {
+        self.editor.as_ref().map(|mount| mount.panel.read(cx).id())
     }
 
-    pub(super) fn is_dirty(&self) -> bool {
-        self.expected.is_none() || self.document != self.baseline
+    pub(in crate::features) fn feedback<'a>(&'a self, cx: &'a App) -> &'a str {
+        if !self.status.is_empty() {
+            return &self.status;
+        }
+        self.editor
+            .as_ref()
+            .map_or("", |mount| mount.panel.read(cx).status.as_ref())
+    }
+
+    pub(in crate::features) fn discard_controls(&self, cx: &mut App) {
+        if let Some(mount) = &self.editor {
+            mount.panel.update(cx, TriggerEditorPanel::discard_controls);
+        }
     }
 }
 
@@ -105,7 +96,7 @@ pub(in crate::features) struct TriggerFeatureState {
     pub(super) muted_sessions: HashSet<String>,
     pub(super) tripped_sessions: HashMap<String, TriggerTripInfo>,
     pub(in crate::features) events: VecDeque<TriggerActivityEntry>,
-    pub(in crate::features) editor: Option<TriggerEditorState>,
+    pub(in crate::features) editor: Option<TriggerMount>,
     pub(in crate::features) status: String,
 }
 

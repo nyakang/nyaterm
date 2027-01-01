@@ -41,7 +41,7 @@ impl NyaTermApp {
                         .is_focused(window)
                     && app
                         .connection_state
-                        .active_editor_draft()
+                        .editor_draft_ref()
                         .is_some_and(|draft| {
                             draft.section == crate::models::ConnectionEditorSection::Network
                                 && draft.route_mode() == mode

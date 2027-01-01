@@ -10,7 +10,7 @@ use crate::forms::{
     settings_preference_rows, settings_preference_section, settings_preference_toggle_row,
     settings_switch,
 };
-use crate::models::SettingsControlHost;
+use crate::models::{SettingsControlHost, SettingsSelect};
 
 pub enum TransferSectionAction {
     BrowseDownloadPath,
@@ -35,7 +35,7 @@ pub fn render_transfer_settings_section(
 ) -> AnyElement {
     let download_path_input = host.text_input_box("settings.transfer.download-path", false);
     let duplicate_select = settings_input_control(host.form_select_control(
-        "settings.transfer.duplicate-strategy",
+        SettingsSelect::TransferDuplicates,
         vec![
             NyaSelectOption::new("overwrite", t!("settings.strategyOverwrite")),
             NyaSelectOption::new("skip", t!("settings.strategySkip")),
@@ -238,7 +238,7 @@ fn render_transfer_editor_rows(
         "external"
     };
     let editor_type_select = settings_input_control(host.form_select_control(
-        "settings.transfer.editor-type",
+        SettingsSelect::TransferEditor,
         vec![
             NyaSelectOption::new("external", t!("settings.editorTypeExternal")),
             NyaSelectOption::new("internal", t!("settings.editorTypeInternal")),
@@ -248,7 +248,7 @@ fn render_transfer_editor_rows(
     ));
     let internal_controls = (editor_type == "internal").then(|| {
         let display = settings_input_control(host.form_select_control(
-            "settings.transfer.internal-editor-display",
+            SettingsSelect::InternalEditorDisplay,
             vec![
                 NyaSelectOption::new("workspace", t!("settings.internalEditorWorkspace")),
                 NyaSelectOption::new("window", t!("settings.internalEditorWindow")),

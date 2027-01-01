@@ -475,7 +475,7 @@ fn settings_owner_reconciles_keyword_highlight_edit_lifecycle() {
 
     assert_eq!(
         state.toggle_keyword_highlight_expanded("second".to_string()),
-        vec!["first".to_string()]
+        Some("first".to_string())
     );
     let interaction = state.keyword_highlight_presentation();
     assert_eq!(interaction.expanded_id.as_deref(), Some("second"));
@@ -731,7 +731,7 @@ fn keyword_master_switch_retains_output_and_rule_preferences_while_disabled() {
     for line_roles in [false, true] {
         let mut state = settings_state();
         state.summary.ui_highlight_line_roles = line_roles;
-        state.keyword_config.enabled = true;
+        std::sync::Arc::make_mut(&mut state.keyword_config).enabled = true;
         state.toggle_keyword_highlight_builtin("builtin-variable".to_string());
         state.toggle_keyword_highlight_builtin("builtin-net-address".to_string());
         let original = state.keyword_config().clone();
@@ -875,4 +875,21 @@ fn directory_inheritance_toggle_is_independent_and_can_be_reverted_with_the_sett
     );
     state.replace_summary(baseline);
     assert!(!state.summary().terminal_duplicate_inherit_cwd);
+}
+
+#[test]
+fn keyword_snapshots_share_rules_until_an_edit_and_retain_the_previous_values() {
+    let mut state = settings_state();
+    let before = state.keyword_config_snapshot();
+    assert!(std::sync::Arc::ptr_eq(
+        &before,
+        &state.keyword_config_snapshot()
+    ));
+    state.toggle_keyword_highlights();
+    let after = state.keyword_config_snapshot();
+    assert_ne!(before.enabled, after.enabled);
+    assert!(std::sync::Arc::ptr_eq(
+        &after,
+        &state.keyword_config_snapshot()
+    ));
 }

@@ -209,15 +209,15 @@ impl NyaTermApp {
                 match event.outcome {
                     Ok(catalog) => {
                         this.replace_terminal_macro_catalog(catalog);
-                        if let Some(editor) = &mut this.commands.triggers.editor
-                            && editor.document.id == submitted.id
+                        if let Some(mount) = &this.commands.triggers.editor
+                            && mount.panel.read(cx).id() == submitted.id
                         {
-                            editor.expected = Some(submitted.clone());
-                            editor.baseline = submitted.clone();
-                            if let Ok(doc) = submitted.trigger_document() {
-                                editor.draft.enabled = doc.enabled;
-                                editor.sync_document_from_draft();
-                            }
+                            mount.panel.update(cx, |panel, cx| {
+                                panel
+                                    .editor
+                                    .library_toggle_saved(std::sync::Arc::new(submitted));
+                                cx.notify();
+                            });
                         }
                     }
                     Err(_) => {

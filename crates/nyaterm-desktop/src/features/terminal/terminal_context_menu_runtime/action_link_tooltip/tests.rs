@@ -145,7 +145,6 @@ fn tooltip_verbs_follow_targets_and_unknown_actions_keep_their_labels() {
 #[test]
 fn every_catalog_translates_tooltip_titles_and_both_modifier_hints() {
     crate::preload_i18n().unwrap();
-    use rust_i18n::Backend as _;
     for locale in nyaterm_i18n::available_locales() {
         let locale = locale.as_ref();
         for value in [
@@ -166,9 +165,7 @@ fn every_catalog_translates_tooltip_titles_and_both_modifier_hints() {
                     .unwrap();
                 assert_eq!(
                     presentation.title(&default, locale),
-                    nyaterm_i18n::SharedCatalogBackend
-                        .translate(locale, &format!("terminal.{title_key}"))
-                        .unwrap()
+                    nyaterm_i18n::catalog_entry(locale, &format!("terminal.{title_key}")).unwrap()
                 );
                 for is_macos in [false, true] {
                     let hint = presentation.hint(true, is_macos, locale);
@@ -180,10 +177,8 @@ fn every_catalog_translates_tooltip_titles_and_both_modifier_hints() {
                         .unwrap();
                     assert!(
                         hint.contains(
-                            nyaterm_i18n::SharedCatalogBackend
-                                .translate(locale, &format!("terminal.{verb_key}"))
+                            nyaterm_i18n::catalog_entry(locale, &format!("terminal.{verb_key}"))
                                 .unwrap()
-                                .as_ref()
                         )
                     );
                     assert!(hint.contains(if is_macos { "Option" } else { "Alt" }));

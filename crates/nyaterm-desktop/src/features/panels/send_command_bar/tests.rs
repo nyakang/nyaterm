@@ -421,7 +421,7 @@ fn command_send_target_picker_native_preview() {
         }
     }
     crate::preload_i18n().unwrap();
-    rust_i18n::set_locale("zh-CN");
+    nyaterm_i18n::apply_locale("zh-CN");
     let output = std::env::var("NYATERM_TARGET_PREVIEW_OUTPUT").expect("PNG output path");
     let width = std::env::var("NYATERM_TARGET_PREVIEW_WIDTH")
         .ok()
@@ -478,7 +478,7 @@ fn command_send_target_picker_native_preview() {
             let app = cx.new(|cx| NyaTermApp::new(runtime, stores, cx));
             app.update(cx, |app, cx| {
                 app.sync_component_theme(cx);
-                rust_i18n::set_locale("zh-CN");
+                nyaterm_i18n::apply_locale("zh-CN");
                 for (id, name) in [
                     ("first", "开发环境"),
                     ("second", "串口设备 COM3"),

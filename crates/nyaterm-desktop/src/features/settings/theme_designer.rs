@@ -184,26 +184,29 @@ impl NyaTermApp {
         if !self.settings.theme_designer().open || !self.settings.theme_designer().editable() {
             return;
         }
-        let Some(theme) = self.settings.theme_designer().draft.clone() else {
+        let Some(theme) = self.settings.theme_designer().draft.as_ref() else {
             return;
         };
-        let mut fields = vec![
+        let fields = [
             ("name", theme.name.as_str()),
             ("label", theme.label.as_str()),
             ("swatch", theme.swatch.as_str()),
-        ];
-        fields.extend(COLOR_FIELDS.iter().map(|f| (f.path(), theme.color(*f))));
+        ]
+        .into_iter()
+        .chain(COLOR_FIELDS.iter().map(|f| (f.path(), theme.color(*f))));
         for (field, value) in fields {
-            let id = format!("theme.designer.{field}");
-            self.ensure_text_input(id.clone(), value, TextInputSetup::default(), cx);
-            if let Some(input) = self.existing_text_input(id) {
-                let needs_sync = {
-                    let input = input.read(cx);
-                    (!preserve_focus || !input.has_focus()) && input.value(cx) != value
-                };
-                if needs_sync {
-                    input.update(cx, |input, cx| input.set_content_silent(value, cx));
-                }
+            let input = self.text_inputs.settings_text_input(
+                format!("theme.designer.{field}"),
+                value,
+                TextInputSetup::default(),
+                cx,
+            );
+            let needs_sync = {
+                let input = input.read(cx);
+                (!preserve_focus || !input.has_focus()) && input.value(cx) != value
+            };
+            if needs_sync {
+                input.update(cx, |input, cx| input.set_content_silent(value, cx));
             }
         }
     }

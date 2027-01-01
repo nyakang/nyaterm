@@ -1,7 +1,7 @@
 use crate::features::FontCatalogLoadState;
 use crate::features::normalize_font_family;
+use crate::features::selects::SelectOptions;
 use gpui::AnyElement;
-use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
 use gpui::InteractiveElement as _;
@@ -13,6 +13,10 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::rgb;
+use nyaterm_core::{ExistingFileBehavior, RecordingMode};
+use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
+use nyaterm_settings_gpui::models::SettingsSelect;
+use nyaterm_settings_gpui::sections::recording::rotation_from_choice;
 use nyaterm_ui::NyaInputShell;
 use nyaterm_ui::NyaSelect;
 use nyaterm_ui::NyaSelectOption;
@@ -87,11 +91,86 @@ impl SettingsPanel {
         let id = id.into();
         let select = self.select_entity(id.clone(), options, selected_value, disabled, cx);
 
+        self.form_select_shell(id, &select)
+    }
+
+    fn form_select_shell(
+        &self,
+        id: SharedString,
+        select: &Entity<NyaSelectState>,
+    ) -> impl IntoElement + use<> {
         div()
             .id(id)
             .w_full()
             .h(px(self.ui_metrics().form_control_height()))
-            .child(NyaSelect::new(&select).metrics(self.ui_metrics()))
+            .child(NyaSelect::new(select).metrics(self.ui_metrics()))
+    }
+
+    fn change_section_select(&self, field: SettingsSelect, value: &str, cx: &mut Context<Self>) {
+        self.with_app(cx, |app, cx| match field {
+            SettingsSelect::WrapMode => app.set_terminal_wrap_mode(
+                nyaterm_core::models::settings::TerminalWrapMode::from_compat_value(value),
+                cx,
+            ),
+            SettingsSelect::X11Mode => {
+                app.set_x11_mode(nyaterm_core::x11::X11Mode::parse(value), cx)
+            }
+            SettingsSelect::KeepAlive => match value {
+                "strict" => app.set_terminal_keep_alive_mode("strict", cx),
+                "disabled" => app.set_terminal_keep_alive_mode("disabled", cx),
+                _ => app.set_terminal_keep_alive_mode("compatible", cx),
+            },
+            SettingsSelect::Encoding => {
+                match nyaterm_core::character_encoding::CharacterEncoding::parse(value) {
+                    Ok(encoding) => app.set_interaction_encoding(encoding.label(), cx),
+                    Err(error) => {
+                        app.shell
+                            .set_status(crate::features::terminal::encoding_error_text(error));
+                        cx.notify();
+                    }
+                }
+            }
+            SettingsSelect::TransferDuplicates => {
+                app.update_transfer_duplicate_policy(
+                    SftpDuplicatePolicy::from_legacy_value(value),
+                    cx,
+                );
+            }
+            SettingsSelect::TransferEditor => match value {
+                "internal" => app.update_transfer_editor_type("internal", cx),
+                _ => app.update_transfer_editor_type("external", cx),
+            },
+            SettingsSelect::InternalEditorDisplay => app.update_internal_editor_display(
+                nyaterm_core::InternalEditorDisplay::from_compat_value(value),
+                cx,
+            ),
+            SettingsSelect::RecordingMode => match value {
+                "raw" => app.set_recording_default_mode(RecordingMode::Raw, cx),
+                "asciicast" => app.set_recording_default_mode(RecordingMode::Asciicast, cx),
+                _ => app.set_recording_default_mode(RecordingMode::Transcript, cx),
+            },
+            SettingsSelect::RecordingRotation => {
+                let rotation =
+                    rotation_from_choice(value, &app.settings.summary().recording_rotation);
+                app.set_recording_rotation(rotation, cx);
+            }
+            SettingsSelect::RecordingExistingFile => match value {
+                "append" => {
+                    app.set_recording_existing_file_behavior(ExistingFileBehavior::Append, cx)
+                }
+                "overwrite" => {
+                    app.set_recording_existing_file_behavior(ExistingFileBehavior::Overwrite, cx)
+                }
+                _ => {
+                    app.set_recording_existing_file_behavior(ExistingFileBehavior::Unique, cx);
+                }
+            },
+            SettingsSelect::HostKeyPolicy => match value {
+                "strict" => app.update_host_key_policy("strict", cx),
+                "accept" => app.update_host_key_policy("accept", cx),
+                _ => app.update_host_key_policy("prompt", cx),
+            },
+        });
     }
 
     pub(in crate::features::pages::settings) fn font_select_option_catalog(
@@ -152,7 +231,13 @@ impl SettingsPanel {
     {
         let id = id.into();
         let placeholder = selected_value.clone().unwrap_or_default();
-        let select = self.select_entity_shared(id.clone(), options, selected_value, disabled, cx);
+        let select = self.settings_select(
+            id.clone(),
+            SelectOptions::Shared(options),
+            selected_value,
+            disabled,
+            cx,
+        );
         select.update(cx, |state, cx| state.set_placeholder(placeholder, cx));
         let mut select_element = NyaSelect::new(&select)
             .metrics(self.ui_metrics())
@@ -172,6 +257,7 @@ impl SettingsPanel {
         id: &'static str,
         options: Vec<NyaSelectOption>,
         selected: &str,
+        changed: fn(&mut Self, &str, &mut Context<Self>),
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let selected_index = options.iter().position(|option| option.value() == selected);
@@ -179,11 +265,16 @@ impl SettingsPanel {
             .iter()
             .map(|option| nyaterm_ui::NyaTabItem::new(option.label().clone()))
             .collect::<Vec<_>>();
-        let select = self.select_entity(
+        let select = self.selects.get_or_create(
             id.into(),
-            options.clone(),
+            SelectOptions::Owned(options.clone()),
             Some(selected.to_owned()),
             false,
+            move |panel, _, _, value, cx| {
+                if let Some(value) = value {
+                    changed(panel, value, cx);
+                }
+            },
             cx,
         );
         let available = (self.content_width
@@ -206,9 +297,7 @@ impl SettingsPanel {
                     )
                     .on_select(cx.listener(move |panel, index: &usize, _, cx| {
                         if let Some(option) = options.get(*index) {
-                            panel.with_app(cx, |app, cx| {
-                                app.on_select_changed(id, Some(option.value()), cx)
-                            });
+                            changed(panel, option.value(), cx);
                         }
                     })),
             )
@@ -268,7 +357,7 @@ impl SettingsPanel {
         &self,
         id: impl AsRef<str>,
     ) -> Option<Entity<nyaterm_ui::NyaInputState>> {
-        self.text_inputs.get(id.as_ref()).cloned()
+        self.snapshot()?.text_inputs.get(id.as_ref()).cloned()
     }
 
     /// The text input for `id`, which an activation boundary must already have built.
@@ -361,7 +450,11 @@ impl SettingsPanel {
     ) -> AnyElement {
         let id = id.into();
         let palette = self.theme_palette();
-        match self.number_inputs.get(id.as_ref()).cloned() {
+        match self
+            .snapshot()
+            .and_then(|snapshot| snapshot.number_inputs.get(id.as_ref()))
+            .cloned()
+        {
             Some(field) => {
                 number_input_box_from_state_with_metrics(id, palette, field, self.ui_metrics())
                     .into_any_element()
@@ -381,101 +474,98 @@ impl SettingsPanel {
         disabled: bool,
         cx: &mut Context<Self>,
     ) -> Entity<NyaSelectState> {
-        let select = if let Some(select) = self.selects.field(&id) {
-            select
-        } else {
-            self.create_select_entity(
-                id.clone(),
-                options.clone(),
-                selected_value.clone(),
-                disabled,
-                cx,
-            )
-        };
-
-        select.update(cx, |select, cx| {
-            select.set_options(options, cx);
-            select.set_selected_value(selected_value, cx);
-            select.set_disabled(disabled, cx);
-        });
-        select
+        self.settings_select(
+            id,
+            SelectOptions::Owned(options),
+            selected_value,
+            disabled,
+            cx,
+        )
     }
 
-    fn select_entity_shared(
+    pub(in crate::features::pages::settings) fn cloud_sync_provider_select(
         &mut self,
-        id: SharedString,
+        provider: &str,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = SharedString::from("cloud-provider-select");
+        let select = self.selects.get_or_create(
+            id.clone(),
+            SelectOptions::Shared(nyaterm_settings_gpui::cloud_sync::provider_options()),
+            Some(provider.to_owned()),
+            !enabled,
+            |panel, id, field, value, cx| {
+                if let Some(value) = value
+                    && panel.selects.owns(id, field)
+                {
+                    panel.with_app(cx, |app, cx| {
+                        if app.settings.has_settings_draft()
+                            && app.shell.settings_active_tab()
+                                == crate::models::SettingsTab::SyncBackup
+                        {
+                            app.update_cloud_sync_provider(value, cx);
+                        }
+                    });
+                }
+            },
+            cx,
+        );
+        self.form_select_shell(id, &select).into_any_element()
+    }
+
+    pub(in crate::features::pages::settings) fn startup_select(
+        &mut self,
+        index: usize,
         options: Arc<[NyaSelectOption]>,
-        selected_value: Option<String>,
-        disabled: bool,
+        selected: Option<String>,
         cx: &mut Context<Self>,
     ) -> Entity<NyaSelectState> {
-        let select = if let Some(select) = self.selects.field(&id) {
-            select
-        } else {
-            self.create_select_entity_shared(
-                id.clone(),
-                Arc::clone(&options),
-                selected_value.clone(),
-                disabled,
-                cx,
-            )
-        };
-
-        select.update(cx, |select, cx| {
-            select.set_options_shared(options, cx);
-            select.set_selected_value(selected_value, cx);
-            select.set_disabled(disabled, cx);
-        });
+        let select = self.selects.get_or_create(
+            format!("settings.startup.target.{index}").into(),
+            SelectOptions::Shared(options),
+            selected,
+            false,
+            move |panel, id, field, value, cx| {
+                if let Some(value) = value
+                    && panel.selects.owns(id, field)
+                {
+                    panel.with_app(cx, |app, cx| {
+                        if app.settings.has_settings_draft()
+                            && app.shell.settings_active_tab()
+                                == crate::models::SettingsTab::General
+                            && app.settings.summary().startup_mode
+                                == nyaterm_core::models::startup::StartupMode::Specified
+                        {
+                            app.set_startup_target(index, value, cx);
+                        }
+                    });
+                }
+            },
+            cx,
+        );
+        select.update(cx, |select, cx| select.set_searchable(true, cx));
         select
     }
 
-    fn create_select_entity(
+    fn settings_select(
         &mut self,
         id: SharedString,
-        options: Vec<NyaSelectOption>,
+        options: SelectOptions,
         selected_value: Option<String>,
         disabled: bool,
         cx: &mut Context<Self>,
     ) -> Entity<NyaSelectState> {
-        let select =
-            cx.new(|cx| NyaSelectState::new(cx, options, selected_value).disabled(disabled));
-        self.register_select_entity(id, select, cx)
-    }
-
-    fn create_select_entity_shared(
-        &mut self,
-        id: SharedString,
-        options: Arc<[NyaSelectOption]>,
-        selected_value: Option<String>,
-        disabled: bool,
-        cx: &mut Context<Self>,
-    ) -> Entity<NyaSelectState> {
-        let select =
-            cx.new(|cx| NyaSelectState::new_shared(cx, options, selected_value).disabled(disabled));
-        self.register_select_entity(id, select, cx)
-    }
-
-    fn register_select_entity(
-        &mut self,
-        id: SharedString,
-        select: Entity<NyaSelectState>,
-        cx: &mut Context<Self>,
-    ) -> Entity<NyaSelectState> {
-        let subscription_id = id.clone();
-        let subscription =
-            cx.subscribe(
-                &select,
-                move |panel: &mut SettingsPanel, _, event, cx| match event {
-                    nyaterm_ui::NyaSelectEvent::Changed(value) => {
-                        panel.with_app(cx, |app, cx| {
-                            app.on_select_changed(&subscription_id, value.as_deref(), cx);
-                        });
-                    }
-                },
-            );
-        self.selects.insert_field(id, select.clone());
-        self.select_subscriptions.push(subscription);
-        select
+        self.selects.get_or_create(
+            id,
+            options,
+            selected_value,
+            disabled,
+            |panel, id, _, value, cx| {
+                panel.with_app(cx, |app, cx| app.on_select_changed(id, value, cx));
+            },
+            cx,
+        )
     }
 }
 
@@ -506,20 +596,25 @@ impl nyaterm_settings_gpui::SettingsControlHost for DesktopSettingsHost<'_, '_> 
 
     fn form_select_control(
         &mut self,
-        id: &str,
+        field: SettingsSelect,
         options: Vec<NyaSelectOption>,
         selected: &str,
         disabled: bool,
     ) -> AnyElement {
-        self.panel
-            .form_select_control(
-                id.to_owned(),
-                options,
-                Some(selected.to_owned()),
-                disabled,
-                self.cx,
-            )
-            .into_any_element()
+        let id = SharedString::from(field.id());
+        let select = self.panel.selects.get_or_create(
+            id.clone(),
+            SelectOptions::Owned(options),
+            Some(selected.to_owned()),
+            disabled,
+            move |panel, _, _, value, cx| {
+                if let Some(value) = value {
+                    panel.change_section_select(field, value, cx);
+                }
+            },
+            self.cx,
+        );
+        self.panel.form_select_shell(id, &select).into_any_element()
     }
 
     fn wrap_search_item(&self, key: &'static str, content: AnyElement) -> AnyElement {

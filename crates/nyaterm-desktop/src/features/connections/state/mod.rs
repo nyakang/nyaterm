@@ -1,3 +1,5 @@
+use nyaterm_core::models::connection::agent_endpoints::Edit as EndpointEdit;
+use nyaterm_core::models::sessions::post_login_editor::{Edit as LoginEdit, Field as LoginField};
 use nyaterm_i18n::t;
 use std::borrow::Cow;
 
@@ -11,7 +13,7 @@ use gpui::{
 pub(in crate::features) use nyaterm_core::connection_list::ConnectionListRowsKey;
 use nyaterm_core::connection_list::ConnectionListSectionKey;
 use nyaterm_core::connection_search::normalize_connection_search_query;
-use nyaterm_core::{AppSettingsSummary, ConnectionType, Group, SavedConnection};
+use nyaterm_core::{AppSettingsSummary, Group, SavedConnection};
 use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
 
 #[cfg(test)]
@@ -30,9 +32,7 @@ use crate::models::{
     ConnectionEditorCredentialOverlay, ConnectionEditorField, ConnectionEditorForwardingTab,
     ConnectionEditorPasswordSource, ConnectionEditorSelect, ConnectionEditorSshAlgorithmTab,
     ConnectionEditorState, ConnectionGroupEditorMode, ConnectionGroupEditorState,
-    ConnectionKindTab, ConnectionListContextTarget, ConnectionSortMode, NetworkGroupEditorState,
-    NetworkProxyEditorField, NetworkProxyEditorState, NetworkTab, NetworkTunnelEditorField,
-    NetworkTunnelEditorState,
+    ConnectionKindTab, ConnectionListContextTarget, ConnectionSortMode,
 };
 use nyaterm_ui::{
     NyaInputEvent, NyaInputState, NyaNumberInputEvent, NyaNumberInputOptions, NyaNumberInputState,
@@ -46,36 +46,25 @@ pub(in crate::features) mod import;
 pub(in crate::features) mod import_wizard;
 mod list_logic;
 pub(in crate::features) mod list_model;
-mod network_logic;
+
 mod password;
 mod rename;
 
 use self::password::EditorPasswordState;
 
 use self::editor_logic::{
-    ConnectionEditorPlaceholder, add_connection_editor_agent_endpoint,
-    add_connection_editor_post_login_candidate, add_connection_editor_post_login_step,
-    apply_connection_editor_custom_drive_path, apply_connection_editor_shell_path,
-    apply_connection_editor_working_dir, clear_connection_editor_runtime_state,
-    commit_connection_editor_new_group, connection_editor_inline_panel_draft, editor_field_seeds,
-    forwarding_endpoint_field_seeds, insert_connection_editor_description_newline,
-    move_connection_editor_agent_endpoint, move_connection_editor_post_login_candidate,
-    move_connection_editor_post_login_step, move_connection_editor_ssh_algorithm,
-    post_login_field_seeds, post_login_timeout_for_key, remove_connection_editor_agent_endpoint,
-    remove_connection_editor_post_login_candidate, remove_connection_editor_post_login_step,
-    select_connection_editor_agent_endpoint, select_saved_connection_after_editor_save,
-    set_connection_editor_agent_endpoint_type, set_connection_editor_error,
-    set_connection_editor_field_text, set_connection_editor_forwarding_endpoint_field,
-    set_connection_editor_icon, set_connection_editor_icon_auto_detect, set_connection_editor_kind,
-    set_connection_editor_password_source, set_connection_editor_post_login_candidate_mode,
-    set_connection_editor_post_login_credential, set_connection_editor_post_login_field,
-    set_connection_editor_post_login_interactive, set_connection_editor_post_login_optional,
-    set_connection_editor_post_login_send_kind, set_connection_editor_select_value,
+    ConnectionEditorPlaceholder, apply_connection_editor_custom_drive_path,
+    apply_connection_editor_shell_path, apply_connection_editor_working_dir,
+    clear_connection_editor_runtime_state, commit_connection_editor_new_group,
+    connection_editor_inline_panel_draft, editor_field_seeds,
+    insert_connection_editor_description_newline, move_connection_editor_ssh_algorithm,
+    select_saved_connection_after_editor_save, set_connection_editor_error,
+    set_connection_editor_field_text, set_connection_editor_icon,
+    set_connection_editor_icon_auto_detect, set_connection_editor_kind,
+    set_connection_editor_password_source, set_connection_editor_select_value,
     set_connection_editor_serial_prompt_baud_rate, set_connection_editor_ssh_algorithm_enabled,
     set_connection_editor_ssh_algorithm_tab, set_connection_group_editor_error,
     toggle_connection_editor_agent_allowlist_fingerprint, toggle_connection_editor_flag,
-    toggle_connection_editor_post_login_append_enter,
-    toggle_connection_editor_post_login_interpret_escapes,
 };
 use self::import::ConnectionImportState;
 use self::list_logic::{
@@ -86,15 +75,6 @@ use self::list_logic::{
     selected_connections_for_list_state, set_connection_group_hover,
     sync_connection_search_expansion,
 };
-use self::network_logic::{
-    clear_network_proxy_editor, clear_network_tunnel_editor, remove_network_group_references,
-    remove_network_item_references, set_network_group_editor_error, set_network_group_editor_name,
-    set_network_proxy_editor_error, set_network_proxy_editor_field, set_network_proxy_group,
-    set_network_proxy_protocol, set_network_tunnel_connection, set_network_tunnel_editor_error,
-    set_network_tunnel_editor_field, set_network_tunnel_group, set_network_tunnel_type,
-    toggle_network_tunnel_auto_open,
-};
-
 pub(in crate::features) struct ConnectionFeatureState {
     pub(in crate::features) custom_icons: super::custom_icons::CustomIconState,
     pub(super) export: Option<super::session_export::SessionExport>,
@@ -106,7 +86,6 @@ pub(in crate::features) struct ConnectionFeatureState {
     editor: ConnectionEditorFeatureState,
     rename: Option<rename::ConnectionRename>,
     group_editor: ConnectionGroupEditorFeatureState,
-    network: NetworkFeatureState,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -197,10 +176,10 @@ struct ConnectionEditorFeatureState {
     /// subscriptions. Keeping them out of `ConnectionEditorState` keeps that
     /// model a plain value the runtime can clone.
     fields: HashMap<ConnectionEditorField, Entity<NyaInputState>>,
-    post_login_fields: HashMap<String, Entity<NyaInputState>>,
+    post_login_fields: HashMap<LoginField, Entity<NyaInputState>>,
     number_fields: HashMap<ConnectionEditorField, Entity<NyaNumberInputState>>,
     field_subscriptions: Vec<Subscription>,
-    post_login_field_subscriptions: Vec<Subscription>,
+    post_login_field_subscriptions: HashMap<LoginField, Subscription>,
     number_field_subscriptions: Vec<Subscription>,
     forwarding_endpoint_fields: HashMap<(usize, ConnectionEditorField), Entity<NyaInputState>>,
     forwarding_endpoint_field_subscriptions: Vec<Subscription>,
@@ -234,14 +213,6 @@ struct ConnectionGroupEditorFeatureState {
     field: Option<Entity<NyaInputState>>,
     field_subscription: Option<Subscription>,
     revision: u64,
-}
-
-struct NetworkFeatureState {
-    tab: NetworkTab,
-    group_editor: Option<NetworkGroupEditorState>,
-    expanded_sections: HashSet<String>,
-    tunnel_editor: Option<NetworkTunnelEditorState>,
-    proxy_editor: Option<NetworkProxyEditorState>,
 }
 
 impl ConnectionEditorPlaceholder {
@@ -319,7 +290,7 @@ impl ConnectionFeatureState {
                 post_login_fields: HashMap::new(),
                 number_fields: HashMap::new(),
                 field_subscriptions: Vec::new(),
-                post_login_field_subscriptions: Vec::new(),
+                post_login_field_subscriptions: HashMap::new(),
                 number_field_subscriptions: Vec::new(),
                 forwarding_endpoint_fields: HashMap::new(),
                 forwarding_endpoint_field_subscriptions: Vec::new(),
@@ -348,13 +319,6 @@ impl ConnectionFeatureState {
                 field: None,
                 field_subscription: None,
                 revision: 0,
-            },
-            network: NetworkFeatureState {
-                tab: NetworkTab::Tunnels,
-                group_editor: None,
-                expanded_sections: HashSet::new(),
-                tunnel_editor: None,
-                proxy_editor: None,
             },
         }
     }
@@ -416,10 +380,7 @@ impl ConnectionFeatureState {
     }
 
     pub fn connection_by_id(&self, connection_id: &str) -> Option<&SavedConnection> {
-        self.catalog
-            .connections()
-            .iter()
-            .find(|connection| connection.id == connection_id)
+        self.catalog.connection_by_id(connection_id)
     }
 
     pub fn serial_ports(&self) -> &[nyaterm_transport::SerialPortInfo] {
@@ -766,7 +727,7 @@ impl ConnectionFeatureState {
         &self.editor.fields
     }
 
-    pub fn editor_post_login_fields(&self) -> &HashMap<String, Entity<NyaInputState>> {
+    pub fn editor_post_login_fields(&self) -> &HashMap<LoginField, Entity<NyaInputState>> {
         &self.editor.post_login_fields
     }
 
@@ -787,14 +748,7 @@ impl ConnectionFeatureState {
     /// Called when the editor opens, so the entities live exactly as long as the
     /// draft they mirror and never leak between edits.
     pub fn build_editor_fields(&mut self, cx: &mut Context<NyaTermApp>) {
-        self.editor.fields.clear();
-        self.editor.post_login_fields.clear();
-        self.editor.number_fields.clear();
-        self.editor.field_subscriptions.clear();
-        self.editor.post_login_field_subscriptions.clear();
-        self.editor.number_field_subscriptions.clear();
-        self.editor.forwarding_endpoint_fields.clear();
-        self.editor.forwarding_endpoint_field_subscriptions.clear();
+        self.clear_editor_fields();
         let Some(draft) = self.editor.draft.as_ref() else {
             return;
         };
@@ -864,18 +818,52 @@ impl ConnectionFeatureState {
     }
 
     pub fn ensure_editor_post_login_fields(&mut self, cx: &mut Context<NyaTermApp>) {
-        let seeds = self
-            .editor
-            .draft
-            .as_ref()
-            .map(post_login_field_seeds)
-            .unwrap_or_default();
+        use ConnectionEditorPlaceholder::{I18n, Literal};
+        let Some(draft) = self.editor.draft.as_ref() else {
+            return;
+        };
+        // Borrow the strings from the draft. Only new controls need owned text.
+        let seeds = draft
+            .post_login_steps
+            .iter()
+            .enumerate()
+            .flat_map(|(i, step)| {
+                let timeout = (
+                    LoginField::Timeout(i),
+                    Cow::Owned(step.timeout_ms.to_string()),
+                    Literal("30000"),
+                );
+                std::iter::once(timeout).chain(step.candidates.iter().enumerate().flat_map(
+                    move |(j, candidate)| {
+                        let placeholder = match candidate.match_mode {
+                            nyaterm_core::PostLoginMatchMode::Regex => {
+                                I18n("dialog.postLoginRegexPlaceholder")
+                            }
+                            _ => I18n("dialog.postLoginPatternPlaceholder"),
+                        };
+                        let pattern = (
+                            LoginField::Pattern(i, j),
+                            Cow::Borrowed(candidate.pattern.as_str()),
+                            placeholder,
+                        );
+                        let literal = match &candidate.send {
+                            nyaterm_core::PostLoginSend::Literal(value) => Some((
+                                LoginField::Literal(i, j),
+                                Cow::Borrowed(value.as_str()),
+                                I18n("dialog.postLoginSendPlaceholder"),
+                            )),
+                            _ => None,
+                        };
+                        std::iter::once(pattern).chain(literal)
+                    },
+                ))
+            });
         for (key, value, placeholder) in seeds {
             let placeholder = placeholder.resolve();
             if let Some(entity) = self.editor.post_login_fields.get(&key) {
                 let needs_sync = {
                     let current = entity.read(cx);
-                    !current.has_focus() && current.value(cx) != value
+                    !current.has_focus() && current.value(cx) != value.as_ref()
                 };
                 entity.update(cx, |entity, cx| {
                     entity.set_placeholder(placeholder, cx);
@@ -885,102 +873,107 @@ impl ConnectionFeatureState {
                 });
                 continue;
             }
-            let entity = cx.new(|cx| NyaInputState::new(cx, value).placeholder(placeholder));
-            let subscription = cx.subscribe(&entity, {
-                let key = key.clone();
-                move |app: &mut NyaTermApp, _, event, cx| match event {
-                    NyaInputEvent::Changed(text) | NyaInputEvent::Submitted(text) => {
-                        app.apply_connection_editor_post_login_field(&key, text.clone(), cx);
+            let entity =
+                cx.new(|cx| NyaInputState::new(cx, value.into_owned()).placeholder(placeholder));
+            let subscription =
+                cx.subscribe(&entity, move |app: &mut NyaTermApp, input, event, cx| {
+                    if app.connection_state.editor_post_login_fields().get(&key) != Some(&input) {
+                        return;
                     }
-                    NyaInputEvent::Blurred(_) => {
-                        app.normalize_connection_editor_post_login_field(&key, cx);
+                    match event {
+                        NyaInputEvent::Changed(text) | NyaInputEvent::Submitted(text) => {
+                            app.edit_post_login(LoginEdit::Text(key, text.clone()), cx);
+                        }
+                        NyaInputEvent::Blurred(_) => {
+                            if let LoginField::Timeout(i) = key
+                                && let Some(step) = app
+                                    .connection_state
+                                    .editor
+                                    .draft
+                                    .as_ref()
+                                    .and_then(|d| d.post_login_steps.get(i))
+                            {
+                                let expected = step.timeout_ms.to_string();
+                                if input.read(cx).value(cx) != expected {
+                                    input.update(cx, |input, cx| input.set_content(&expected, cx));
+                                }
+                            }
+                        }
                     }
-                }
-            });
+                });
             self.editor.post_login_fields.insert(key, entity);
             self.editor
                 .post_login_field_subscriptions
-                .push(subscription);
+                .insert(key, subscription);
         }
     }
 
-    pub fn rebuild_editor_post_login_fields(&mut self, cx: &mut Context<NyaTermApp>) {
-        self.editor.post_login_fields.clear();
-        self.editor.post_login_field_subscriptions.clear();
-        self.ensure_editor_post_login_fields(cx);
-    }
-
-    pub fn normalize_editor_post_login_field(&mut self, key: &str, cx: &mut App) -> bool {
-        let Some(draft) = self.editor.draft.as_ref() else {
-            return false;
-        };
-        let Some(expected) = post_login_timeout_for_key(draft, key) else {
-            return false;
-        };
-        let Some(entity) = self.editor.post_login_fields.get(key) else {
-            return false;
-        };
-        if entity.read(cx).value(cx) == expected {
-            return false;
-        }
-        entity.update(cx, |entity, cx| entity.set_content(&expected, cx));
-        true
-    }
-
-    /// Keep one independent input entity for every endpoint value.
-    ///
-    /// The endpoint list is editable at runtime, so these entities are created
-    /// lazily and refreshed from the draft whenever the editor renders.
+    /// A row owns its input until a type change or reorder invalidates its address.
     pub fn ensure_editor_forwarding_endpoint_fields(&mut self, cx: &mut Context<NyaTermApp>) {
-        let seeds = self
-            .editor
-            .draft
-            .as_ref()
-            .map(forwarding_endpoint_field_seeds)
-            .unwrap_or_default();
-        for (index, field, value, placeholder) in seeds {
+        let Some(draft) = self.editor.draft.as_ref() else {
+            return;
+        };
+        for (index, endpoint) in draft
+            .agent_forwarding_config
+            .sources
+            .external_agent_endpoints
+            .iter()
+            .enumerate()
+        {
+            use nyaterm_core::SshAgentEndpoint;
+            let (field, value, placeholder) = match endpoint {
+                SshAgentEndpoint::Environment { variable } => (
+                    ConnectionEditorField::AgentForwardingEnvironmentVariable,
+                    variable,
+                    "SSH_AUTH_SOCK",
+                ),
+                SshAgentEndpoint::UnixSocket { path } => (
+                    ConnectionEditorField::AgentForwardingSocketPath,
+                    path,
+                    "/path/to/agent.sock",
+                ),
+                _ => continue,
+            };
             let key = (index, field);
             if let Some(entity) = self.editor.forwarding_endpoint_fields.get(&key) {
-                // The field owns its text while focused, including an IME
-                // preedit the draft has not seen yet. Value changes that come
-                // from the editor rebuild these entities instead.
-                let needs_sync = {
-                    let current = entity.read(cx);
-                    !current.has_focus() && current.value(cx) != value
-                };
-                if needs_sync {
-                    entity.update(cx, |entity, cx| entity.set_content(&value, cx));
+                let current = entity.read(cx);
+                if !current.has_focus() && current.value(cx) != *value {
+                    entity.update(cx, |input, cx| input.set_content(value, cx));
                 }
                 continue;
             }
-            let seed = value.clone();
-            let entity = cx.new(|cx| NyaInputState::new(cx, seed).placeholder(placeholder));
+            let entity =
+                cx.new(|cx| NyaInputState::new(cx, value.clone()).placeholder(placeholder));
             let subscription =
-                cx.subscribe(
-                    &entity,
-                    move |app: &mut NyaTermApp, _, event, cx| match event {
-                        NyaInputEvent::Changed(text) | NyaInputEvent::Submitted(text) => {
-                            app.set_connection_editor_agent_endpoint_field(
-                                index,
-                                field,
-                                text.clone(),
-                                cx,
-                            );
+                cx.subscribe(&entity, move |app: &mut NyaTermApp, input, event, cx| {
+                    let (NyaInputEvent::Changed(text) | NyaInputEvent::Submitted(text)) = event
+                    else {
+                        return;
+                    };
+                    if app
+                        .connection_state
+                        .editor_forwarding_endpoint_fields()
+                        .get(&key)
+                        != Some(&input)
+                    {
+                        return;
+                    }
+                    let edit = match field {
+                        ConnectionEditorField::AgentForwardingEnvironmentVariable => {
+                            EndpointEdit::Environment(index, text.clone())
                         }
-                        NyaInputEvent::Blurred(_) => {}
-                    },
-                );
+                        ConnectionEditorField::AgentForwardingSocketPath => {
+                            EndpointEdit::Socket(index, text.clone())
+                        }
+                        _ => return,
+                    };
+                    app.edit_forwarding_endpoint(edit, cx);
+                });
             self.editor.forwarding_endpoint_fields.insert(key, entity);
             self.editor
                 .forwarding_endpoint_field_subscriptions
                 .push(subscription);
         }
-    }
-
-    pub fn rebuild_editor_forwarding_endpoint_fields(&mut self, cx: &mut Context<NyaTermApp>) {
-        self.editor.forwarding_endpoint_fields.clear();
-        self.editor.forwarding_endpoint_field_subscriptions.clear();
-        self.ensure_editor_forwarding_endpoint_fields(cx);
     }
 
     /// Push a value the runtime changed back down into its field.
@@ -1082,182 +1075,89 @@ impl ConnectionFeatureState {
         }
     }
 
-    pub fn set_editor_post_login_interactive(&mut self, interactive: bool) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        set_connection_editor_post_login_interactive(&mut self.editor.draft, interactive)
-    }
-
-    pub fn set_editor_post_login_field(&mut self, key: &str, text: String) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        set_connection_editor_post_login_field(&mut self.editor.draft, key, text)
-    }
-
-    pub fn add_editor_post_login_step(&mut self) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        add_connection_editor_post_login_step(&mut self.editor.draft)
-    }
-
-    pub fn move_editor_post_login_step(&mut self, index: usize, direction: i8) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        move_connection_editor_post_login_step(&mut self.editor.draft, index, direction)
-    }
-
-    pub fn remove_editor_post_login_step(&mut self, index: usize) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        remove_connection_editor_post_login_step(&mut self.editor.draft, index)
-    }
-
-    pub fn add_editor_post_login_candidate(&mut self, step_index: usize) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        add_connection_editor_post_login_candidate(&mut self.editor.draft, step_index)
-    }
-
-    pub fn move_editor_post_login_candidate(
+    pub(in crate::features) fn edit_post_login(
         &mut self,
-        step_index: usize,
-        candidate_index: usize,
-        direction: i8,
+        edit: LoginEdit,
+        cx: &mut Context<NyaTermApp>,
     ) -> bool {
         if self.editor_save_in_flight() {
             return false;
         }
-        move_connection_editor_post_login_candidate(
-            &mut self.editor.draft,
-            step_index,
-            candidate_index,
-            direction,
-        )
+        let Some(draft) = self.editor.draft.as_mut() else {
+            return false;
+        };
+        let reset = edit.changes_row_indices();
+        let refresh = reset
+            || matches!(
+                edit,
+                LoginEdit::AddStep
+                    | LoginEdit::AddCandidate(_)
+                    | LoginEdit::Interactive(true)
+                    | LoginEdit::Match(..)
+                    | LoginEdit::Send(..)
+            );
+        let discard = match &edit {
+            LoginEdit::Send(i, j, send)
+                if !matches!(send, nyaterm_core::PostLoginSend::Literal(_)) =>
+            {
+                Some(LoginField::Literal(*i, *j))
+            }
+            _ => None,
+        };
+        if !edit.apply(
+            &mut draft.post_login_interactive_enabled,
+            &mut draft.post_login_steps,
+        ) {
+            return false;
+        }
+        draft.error = None;
+        draft.field_errors.clear();
+        if reset {
+            // A reordered row must never inherit another row's focus or undo stack.
+            self.editor.post_login_field_subscriptions.clear();
+            self.editor.post_login_fields.clear();
+        } else if let Some(key) = discard {
+            self.editor.post_login_field_subscriptions.remove(&key);
+            if let Some(field) = self.editor.post_login_fields.remove(&key) {
+                field.update(cx, |input, cx| input.discard_content(cx));
+            }
+        }
+        if refresh {
+            self.ensure_editor_post_login_fields(cx);
+        }
+        true
     }
 
-    pub fn remove_editor_post_login_candidate(
+    pub(in crate::features) fn editor_draft_ref(&self) -> Option<&ConnectionEditorState> {
+        self.editor.draft.as_ref()
+    }
+
+    pub(in crate::features) fn edit_forwarding_endpoint(
         &mut self,
-        step_index: usize,
-        candidate_index: usize,
+        edit: EndpointEdit,
+        cx: &mut Context<NyaTermApp>,
     ) -> bool {
         if self.editor_save_in_flight() {
             return false;
         }
-        remove_connection_editor_post_login_candidate(
-            &mut self.editor.draft,
-            step_index,
-            candidate_index,
-        )
-    }
-
-    pub fn set_editor_post_login_candidate_mode(
-        &mut self,
-        step_index: usize,
-        candidate_index: usize,
-        mode: nyaterm_core::PostLoginMatchMode,
-    ) -> bool {
-        if self.editor_save_in_flight() {
+        let Some(draft) = self.editor.draft.as_mut() else {
+            return false;
+        };
+        let rebuild = matches!(
+            edit,
+            EndpointEdit::Remove(_) | EndpointEdit::Move(..) | EndpointEdit::Replace(..)
+        );
+        if !edit.apply(&mut draft.agent_forwarding_config.sources) {
             return false;
         }
-        set_connection_editor_post_login_candidate_mode(
-            &mut self.editor.draft,
-            step_index,
-            candidate_index,
-            mode,
-        )
-    }
-
-    pub fn set_editor_post_login_credential(
-        &mut self,
-        step_index: usize,
-        candidate_index: usize,
-        value: &str,
-    ) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
+        draft.error = None;
+        draft.field_errors.clear();
+        if rebuild {
+            self.editor.forwarding_endpoint_field_subscriptions.clear();
+            self.editor.forwarding_endpoint_fields.clear();
+            self.ensure_editor_forwarding_endpoint_fields(cx);
         }
-        set_connection_editor_post_login_credential(
-            &mut self.editor.draft,
-            step_index,
-            candidate_index,
-            value,
-        )
-    }
-
-    pub fn set_editor_post_login_send_kind(
-        &mut self,
-        step_index: usize,
-        candidate_index: usize,
-        kind: &str,
-        default_password: Option<(String, Option<String>)>,
-        default_otp: Option<String>,
-    ) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        set_connection_editor_post_login_send_kind(
-            &mut self.editor.draft,
-            step_index,
-            candidate_index,
-            kind,
-            default_password,
-            default_otp,
-        )
-    }
-
-    pub fn toggle_editor_post_login_append_enter(
-        &mut self,
-        step_index: usize,
-        candidate_index: usize,
-    ) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        toggle_connection_editor_post_login_append_enter(
-            &mut self.editor.draft,
-            step_index,
-            candidate_index,
-        )
-    }
-
-    pub fn toggle_editor_post_login_interpret_escapes(
-        &mut self,
-        step_index: usize,
-        candidate_index: usize,
-    ) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        toggle_connection_editor_post_login_interpret_escapes(
-            &mut self.editor.draft,
-            step_index,
-            candidate_index,
-        )
-    }
-
-    pub fn toggle_editor_post_login_optional(&mut self, step_index: usize) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        set_connection_editor_post_login_optional(&mut self.editor.draft, step_index)
-    }
-
-    pub fn set_editor_agent_endpoint_field(
-        &mut self,
-        index: usize,
-        field: ConnectionEditorField,
-        text: String,
-    ) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        set_connection_editor_forwarding_endpoint_field(&mut self.editor.draft, index, field, text)
+        true
     }
 
     pub fn begin_editor(&mut self, mut draft: ConnectionEditorState) {
@@ -1268,6 +1168,7 @@ impl ConnectionFeatureState {
         self.editor.begin_edit(draft);
     }
 
+    #[cfg(test)]
     pub fn active_editor_draft(&self) -> Option<ConnectionEditorState> {
         self.editor.active_draft()
     }
@@ -1829,38 +1730,6 @@ impl ConnectionFeatureState {
         self.editor.move_ssh_algorithm(tab, id, direction)
     }
 
-    pub fn add_editor_agent_endpoint(&mut self) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        self.editor.add_editor_agent_endpoint()
-    }
-
-    pub fn remove_editor_agent_endpoint(&mut self, index: usize) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        self.editor.remove_editor_agent_endpoint(index)
-    }
-
-    pub fn select_editor_agent_endpoint(&mut self, index: usize) -> bool {
-        self.editor.select_editor_agent_endpoint(index)
-    }
-
-    pub fn set_editor_agent_endpoint_type(&mut self, index: usize, value: &str) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        self.editor.set_editor_agent_endpoint_type(index, value)
-    }
-
-    pub fn move_editor_agent_endpoint(&mut self, index: usize, direction: i8) -> bool {
-        if self.editor_save_in_flight() {
-            return false;
-        }
-        self.editor.move_editor_agent_endpoint(index, direction)
-    }
-
     pub fn toggle_editor_agent_allowlist_fingerprint(&mut self, fingerprint: &str) -> bool {
         if self.editor_save_in_flight() {
             return false;
@@ -1920,9 +1789,14 @@ impl ConnectionFeatureState {
         .collect()
     }
 
-    pub fn remember_editor_kind(&mut self) {
-        if let Some(draft) = self.editor.draft.clone() {
-            self.editor.kind_drafts.insert(draft.kind, draft);
+    /// Only inactive protocol drafts belong in the cache. Move the old draft
+    /// after the new one has inherited any shared identity fields.
+    pub fn switch_editor_kind(&mut self, next: ConnectionEditorState) {
+        self.cancel_editor_test();
+        self.invalidate_editor_password_request();
+        self.clear_editor_rows();
+        if let Some(previous) = self.editor.draft.replace(next) {
+            self.editor.kind_drafts.insert(previous.kind, previous);
         }
     }
 
@@ -1930,6 +1804,7 @@ impl ConnectionFeatureState {
         self.editor.kind_drafts.remove(&kind)
     }
 
+    #[cfg(test)]
     pub fn replace_editor_kind(&mut self, draft: ConnectionEditorState) {
         self.cancel_editor_test();
         self.invalidate_editor_password_request();
@@ -1985,6 +1860,7 @@ impl ConnectionFeatureState {
 
     pub fn close_editor(&mut self) {
         self.editor.close();
+        self.clear_editor_fields();
     }
 
     /// Claim the right to open the editor window; false when one already exists.
@@ -2104,138 +1980,19 @@ impl ConnectionFeatureState {
         self.group_editor.bump_revision();
     }
 
-    pub fn network_active_tab(&self) -> NetworkTab {
-        self.network.active_tab()
+    fn clear_editor_rows(&mut self) {
+        self.editor.post_login_field_subscriptions.clear();
+        self.editor.post_login_fields.clear();
+        self.editor.forwarding_endpoint_field_subscriptions.clear();
+        self.editor.forwarding_endpoint_fields.clear();
     }
 
-    pub fn network_section_is_expanded(&self, section_key: &str) -> bool {
-        self.network.section_is_expanded(section_key)
-    }
-
-    pub fn active_network_group_editor(&self) -> Option<NetworkGroupEditorState> {
-        self.network.active_group_editor()
-    }
-
-    pub fn active_network_tunnel_editor(&self) -> Option<NetworkTunnelEditorState> {
-        self.network.active_tunnel_editor()
-    }
-
-    pub fn active_network_proxy_editor(&self) -> Option<NetworkProxyEditorState> {
-        self.network.active_proxy_editor()
-    }
-
-    pub fn set_network_tab(&mut self, tab: NetworkTab) {
-        self.network.set_tab(tab);
-    }
-
-    pub fn toggle_network_section(&mut self, section_key: String) -> bool {
-        self.network.toggle_section(section_key)
-    }
-
-    pub fn begin_network_group_edit(&mut self, draft: NetworkGroupEditorState) {
-        self.network.begin_group_edit(draft);
-    }
-
-    pub fn set_network_group_editor_name(&mut self, text: String) -> bool {
-        self.network.set_group_editor_name(text)
-    }
-
-    pub fn set_network_group_editor_error(&mut self, error: String) -> bool {
-        self.network.set_group_editor_error(error)
-    }
-
-    pub fn close_network_group_editor(&mut self) {
-        self.network.close_group_editor();
-    }
-
-    pub fn begin_network_tunnel_edit(&mut self, draft: NetworkTunnelEditorState) {
-        self.network.begin_tunnel_edit(draft);
-    }
-
-    pub fn close_network_tunnel_editor(&mut self) {
-        self.network.close_tunnel_editor();
-    }
-
-    pub fn set_network_tunnel_editor_field(
-        &mut self,
-        field: NetworkTunnelEditorField,
-        text: String,
-    ) -> bool {
-        self.network.set_tunnel_editor_field(field, text)
-    }
-
-    pub fn set_network_tunnel_type(&mut self, tunnel_type: &str) -> Option<String> {
-        self.network.set_tunnel_type(tunnel_type)
-    }
-
-    pub fn set_network_tunnel_connection(&mut self, connection_id: Option<String>) -> bool {
-        let connection_id = connection_id.filter(|id| {
-            self.catalog.connections().iter().any(|connection| {
-                connection.id == *id && matches!(&connection.config, ConnectionType::Ssh { .. })
-            })
-        });
-        self.network.set_tunnel_connection(connection_id)
-    }
-
-    pub fn set_network_tunnel_group(&mut self, group_id: Option<String>) -> bool {
-        self.network.set_tunnel_group(group_id)
-    }
-
-    pub fn toggle_network_tunnel_auto_open(&mut self) -> Option<bool> {
-        self.network.toggle_tunnel_auto_open()
-    }
-
-    pub fn set_network_tunnel_editor_error(&mut self, error: String) -> bool {
-        self.network.set_tunnel_editor_error(error)
-    }
-
-    pub fn begin_network_proxy_edit(&mut self, draft: NetworkProxyEditorState) {
-        self.network.begin_proxy_edit(draft);
-    }
-
-    pub fn close_network_proxy_editor(&mut self) {
-        self.network.close_proxy_editor();
-    }
-
-    pub fn set_network_proxy_editor_field(
-        &mut self,
-        field: NetworkProxyEditorField,
-        text: String,
-    ) -> bool {
-        self.network.set_proxy_editor_field(field, text)
-    }
-
-    pub fn set_network_proxy_protocol(&mut self, protocol: &str) -> Option<String> {
-        self.network.set_proxy_protocol(protocol)
-    }
-
-    pub fn set_network_proxy_group(&mut self, group_id: Option<String>) -> bool {
-        self.network.set_proxy_group(group_id)
-    }
-
-    pub fn set_network_proxy_editor_error(&mut self, error: String) -> bool {
-        self.network.set_proxy_editor_error(error)
-    }
-
-    pub fn remove_network_item_references(&mut self, tab: NetworkTab, id: &str) {
-        self.network.remove_item_references(tab, id);
-    }
-
-    pub fn remove_network_group_references(
-        &mut self,
-        tab: NetworkTab,
-        group_id: &str,
-        deleted_item_ids: &[String],
-    ) {
-        self.network
-            .remove_group_references(tab, group_id, deleted_item_ids);
-    }
-
-    pub fn clear_editor_fields(&mut self) {
+    fn clear_editor_fields(&mut self) {
+        self.clear_editor_rows();
+        self.editor.number_field_subscriptions.clear();
+        self.editor.number_fields.clear();
         self.editor.fields.clear();
         self.editor.field_subscriptions.clear();
-        self.editor.forwarding_endpoint_fields.clear();
-        self.editor.forwarding_endpoint_field_subscriptions.clear();
     }
 
     /// Claim the editor's single test slot; `None` while a test is already running.
@@ -2285,6 +2042,7 @@ impl ConnectionFeatureState {
     }
 
     pub fn finish_editor_save(&mut self, connection_id: String, group_id: Option<String>) {
+        self.clear_editor_fields();
         self.editor.cancel_test_request();
         self.editor.save_in_flight = None;
         self.editor.agent_identity_picker_open = false;
@@ -2625,6 +2383,7 @@ impl ConnectionEditorFeatureState {
         self.cancel_test();
     }
 
+    #[cfg(test)]
     pub fn active_draft(&self) -> Option<ConnectionEditorState> {
         self.draft.clone()
     }
@@ -2828,26 +2587,6 @@ impl ConnectionEditorFeatureState {
         move_connection_editor_ssh_algorithm(&mut self.draft, tab, id, direction)
     }
 
-    pub fn add_editor_agent_endpoint(&mut self) -> bool {
-        add_connection_editor_agent_endpoint(&mut self.draft)
-    }
-
-    pub fn remove_editor_agent_endpoint(&mut self, index: usize) -> bool {
-        remove_connection_editor_agent_endpoint(&mut self.draft, index)
-    }
-
-    pub fn select_editor_agent_endpoint(&mut self, index: usize) -> bool {
-        select_connection_editor_agent_endpoint(&mut self.draft, index)
-    }
-
-    pub fn set_editor_agent_endpoint_type(&mut self, index: usize, value: &str) -> bool {
-        set_connection_editor_agent_endpoint_type(&mut self.draft, index, value)
-    }
-
-    pub fn move_editor_agent_endpoint(&mut self, index: usize, direction: i8) -> bool {
-        move_connection_editor_agent_endpoint(&mut self.draft, index, direction)
-    }
-
     pub fn toggle_editor_agent_allowlist_fingerprint(&mut self, fingerprint: &str) -> bool {
         toggle_connection_editor_agent_allowlist_fingerprint(&mut self.draft, fingerprint)
     }
@@ -3035,142 +2774,6 @@ fn connection_editor_number_options(field: ConnectionEditorField) -> Option<NyaN
                 .step(1.0),
         ),
         _ => None,
-    }
-}
-
-impl NetworkFeatureState {
-    pub fn active_tab(&self) -> NetworkTab {
-        self.tab
-    }
-
-    pub fn section_is_expanded(&self, section_key: &str) -> bool {
-        self.expanded_sections.contains(section_key)
-    }
-
-    pub fn active_group_editor(&self) -> Option<NetworkGroupEditorState> {
-        self.group_editor.clone()
-    }
-
-    pub fn active_tunnel_editor(&self) -> Option<NetworkTunnelEditorState> {
-        self.tunnel_editor.clone()
-    }
-
-    pub fn active_proxy_editor(&self) -> Option<NetworkProxyEditorState> {
-        self.proxy_editor.clone()
-    }
-
-    pub fn set_tab(&mut self, tab: NetworkTab) {
-        self.tab = tab;
-    }
-
-    pub fn toggle_section(&mut self, section_key: String) -> bool {
-        if self.expanded_sections.remove(&section_key) {
-            return false;
-        }
-        self.expanded_sections.insert(section_key);
-        true
-    }
-
-    pub fn begin_group_edit(&mut self, draft: NetworkGroupEditorState) {
-        self.group_editor = Some(draft);
-    }
-
-    /// Write the group draft's name, clearing any stale validation.
-    pub fn set_group_editor_name(&mut self, text: String) -> bool {
-        set_network_group_editor_name(&mut self.group_editor, text)
-    }
-
-    pub fn set_group_editor_error(&mut self, error: String) -> bool {
-        set_network_group_editor_error(&mut self.group_editor, error)
-    }
-
-    pub fn close_group_editor(&mut self) {
-        self.group_editor = None;
-    }
-
-    pub fn begin_tunnel_edit(&mut self, draft: NetworkTunnelEditorState) {
-        self.tab = NetworkTab::Tunnels;
-        self.tunnel_editor = Some(draft);
-    }
-
-    pub fn close_tunnel_editor(&mut self) {
-        clear_network_tunnel_editor(&mut self.tunnel_editor);
-    }
-
-    /// Write one field of the tunnel draft, clearing any stale validation.
-    pub fn set_tunnel_editor_field(
-        &mut self,
-        field: NetworkTunnelEditorField,
-        text: String,
-    ) -> bool {
-        set_network_tunnel_editor_field(&mut self.tunnel_editor, field, text)
-    }
-
-    pub fn set_tunnel_type(&mut self, tunnel_type: &str) -> Option<String> {
-        set_network_tunnel_type(&mut self.tunnel_editor, tunnel_type)
-    }
-
-    pub fn set_tunnel_connection(&mut self, connection_id: Option<String>) -> bool {
-        set_network_tunnel_connection(&mut self.tunnel_editor, connection_id)
-    }
-
-    pub fn set_tunnel_group(&mut self, group_id: Option<String>) -> bool {
-        set_network_tunnel_group(&mut self.tunnel_editor, group_id)
-    }
-
-    pub fn toggle_tunnel_auto_open(&mut self) -> Option<bool> {
-        toggle_network_tunnel_auto_open(&mut self.tunnel_editor)
-    }
-
-    pub fn set_tunnel_editor_error(&mut self, error: String) -> bool {
-        set_network_tunnel_editor_error(&mut self.tunnel_editor, error)
-    }
-
-    pub fn begin_proxy_edit(&mut self, draft: NetworkProxyEditorState) {
-        self.tab = NetworkTab::Proxies;
-        self.proxy_editor = Some(draft);
-    }
-
-    pub fn close_proxy_editor(&mut self) {
-        clear_network_proxy_editor(&mut self.proxy_editor);
-    }
-
-    /// Write one field of the proxy draft, clearing any stale validation.
-    pub fn set_proxy_editor_field(&mut self, field: NetworkProxyEditorField, text: String) -> bool {
-        set_network_proxy_editor_field(&mut self.proxy_editor, field, text)
-    }
-
-    pub fn set_proxy_protocol(&mut self, protocol: &str) -> Option<String> {
-        set_network_proxy_protocol(&mut self.proxy_editor, protocol)
-    }
-
-    pub fn set_proxy_group(&mut self, group_id: Option<String>) -> bool {
-        set_network_proxy_group(&mut self.proxy_editor, group_id)
-    }
-
-    pub fn set_proxy_editor_error(&mut self, error: String) -> bool {
-        set_network_proxy_editor_error(&mut self.proxy_editor, error)
-    }
-
-    pub fn remove_item_references(&mut self, tab: NetworkTab, id: &str) {
-        remove_network_item_references(&mut self.tunnel_editor, &mut self.proxy_editor, tab, id);
-    }
-
-    pub fn remove_group_references(
-        &mut self,
-        tab: NetworkTab,
-        group_id: &str,
-        deleted_item_ids: &[String],
-    ) {
-        remove_network_group_references(
-            &mut self.group_editor,
-            &mut self.expanded_sections,
-            tab,
-            group_id,
-        );
-        for item_id in deleted_item_ids {
-            self.remove_item_references(tab, item_id);
-        }
     }
 }
 

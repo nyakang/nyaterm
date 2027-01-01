@@ -1,59 +1,5 @@
-use nyaterm_core::CloudSyncHistoryEntry;
 use nyaterm_i18n::t;
 use time::{OffsetDateTime, UtcOffset};
-
-pub(in crate::features) fn cloud_sync_history_trigger(trigger: &str) -> String {
-    t!(match trigger {
-        "manual_sync" => "settings.syncNow",
-        "manual_push" | "manual_provider_push" => "settings.syncHistory.push",
-        "manual_pull" | "manual_provider_pull" => "settings.syncHistory.pull",
-        "manual_force_push" | "manual_provider_force_push" => "settings.syncHistory.forcePush",
-        "manual_force_pull" | "manual_provider_force_pull" => "settings.syncHistory.forcePull",
-        "recover_current_remote" => "settings.syncHistory.recover",
-        "auto_startup" => "settings.syncHistory.startup",
-        "auto_periodic" => "settings.syncHistory.periodic",
-        "auto_focus" => "settings.syncHistory.focus",
-        "auto_settings" => "settings.syncHistory.settings",
-        "auto_change" => "settings.syncHistory.change",
-        "auto_deferred_pull" => "settings.syncHistory.deferredPull",
-        "auto_retry" => "settings.syncHistory.retry",
-        _ => "settings.syncHistory.other",
-    })
-    .to_string()
-}
-
-pub(in crate::features) fn cloud_sync_history_summary(entry: &CloudSyncHistoryEntry) -> String {
-    // Stored messages can be technical, long, or in a previous UI language.
-    // Preserve them verbatim in details and use stable semantic summaries here.
-    if entry.kind == "sync" && entry.status == "success" {
-        // A successful push may be UpToDate. The trigger alone cannot prove
-        // that bytes were uploaded or downloaded. Recognize only exact outcome
-        // messages emitted by supported UI languages, otherwise stay neutral.
-        for key in [
-            "settings.syncUpToDate",
-            "settings.syncPushSuccess",
-            "settings.syncPullSuccess",
-            "settings.syncRecoverCurrentSuccess",
-        ] {
-            if crate::i18n::available_locales()
-                .iter()
-                .any(|locale| entry.message.trim() == t!(key, locale = locale.as_ref()).as_ref())
-            {
-                return t!(key).to_string();
-            }
-        }
-    }
-    t!(match entry.status.as_str() {
-        "conflict" => "settings.syncHistory.conflict",
-        "failed" => "settings.syncHistory.failed",
-        "cancelled" | "canceled" => "settings.syncHistory.cancelled",
-        "running" => "settings.syncState.running",
-        "success" if entry.kind == "backup" => "settings.syncHistory.backup",
-        "success" => "settings.syncHistory.completed",
-        _ => "settings.syncHistory.recorded",
-    })
-    .to_string()
-}
 
 pub(in crate::features) struct SyncHistoryTimeFormatter {
     now: OffsetDateTime,
@@ -112,34 +58,8 @@ impl SyncHistoryTimeFormatter {
 
 #[cfg(test)]
 mod tests {
-    use super::{SyncHistoryTimeFormatter, cloud_sync_history_summary};
-    use nyaterm_core::CloudSyncHistoryEntry;
+    use super::SyncHistoryTimeFormatter;
     use time::{Date, Month, UtcOffset};
-
-    #[test]
-    fn successful_push_does_not_imply_an_upload_and_old_language_outcomes_are_localized() {
-        let mut entry = CloudSyncHistoryEntry::sync(
-            "success",
-            "manual_provider_push",
-            None,
-            None,
-            nyaterm_i18n::t!("settings.syncUpToDate", locale = "en").to_string(),
-        );
-        assert_eq!(
-            cloud_sync_history_summary(&entry),
-            nyaterm_i18n::t!("settings.syncUpToDate")
-        );
-        entry.message = "unknown technical result".to_string();
-        assert_eq!(
-            cloud_sync_history_summary(&entry),
-            nyaterm_i18n::t!("settings.syncHistory.completed")
-        );
-        entry.status = "conflict".to_string();
-        assert_eq!(
-            cloud_sync_history_summary(&entry),
-            nyaterm_i18n::t!("settings.syncHistory.conflict")
-        );
-    }
 
     #[test]
     fn history_groups_use_local_calendar_days_across_year_boundaries() {

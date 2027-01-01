@@ -90,7 +90,7 @@ fn selecting_modes_is_immediate_idempotent_and_does_not_dirty_settings() {
         app.enter_workspace_focus(cx);
         assert!(app.workspace_focus_active());
         assert!(!app.settings_draft_dirty());
-        let snapshot = app.build_settings_snapshot();
+        let snapshot = app.build_settings_snapshot(cx);
         assert!(snapshot.settings.workspace_focus_active);
         assert_eq!(
             snapshot.settings.workspace_layout_mode,
@@ -102,7 +102,7 @@ fn selecting_modes_is_immediate_idempotent_and_does_not_dirty_settings() {
         app.set_workspace_layout_mode(BaseLayoutMode::Standard, cx);
         assert!(!app.workspace_focus_active());
         assert!(!app.settings_draft_dirty());
-        let snapshot = app.build_settings_snapshot();
+        let snapshot = app.build_settings_snapshot(cx);
         assert!(!snapshot.settings.workspace_focus_active);
         assert_eq!(
             snapshot.settings.workspace_layout_mode,

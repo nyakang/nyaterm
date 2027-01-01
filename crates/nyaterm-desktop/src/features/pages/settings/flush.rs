@@ -24,13 +24,14 @@ impl NyaTermApp {
     pub(in crate::features) fn flush_settings_panel_snapshots(&mut self, cx: &mut Context<Self>) {
         self.reconcile_mcp_activity_visibility(cx);
         self.settings.clear_panel_refresh_request();
-        let main = self.build_settings_snapshot();
+        self.ensure_keyword_highlight_inputs(cx);
+        let main = self.build_settings_snapshot(cx);
         self.settings_panel
             .clone()
             .update(cx, |panel, cx| panel.set_snapshot(main, cx));
     }
 
-    pub(in crate::features) fn build_settings_snapshot(&self) -> SettingsSnapshot {
+    pub(in crate::features) fn build_settings_snapshot(&self, cx: &gpui::App) -> SettingsSnapshot {
         let active_tab = self.shell.settings_active_tab();
         let backup_prompt = self.settings.snapshot_password_prompt();
         let draft_dirty = self.settings_draft_dirty() || self.settings.theme_designer().dirty();
@@ -56,17 +57,30 @@ impl NyaTermApp {
                 ),
                 workspace_layout_mode: self.workspace_layout_mode(),
                 workspace_focus_active: self.workspace_focus_active(),
-                startup_options: super::workspace::startup::startup_options(
-                    self.connection_state.groups(),
-                    self.connection_state.connections(),
-                )
-                .into(),
+                startup_options: (self.settings.has_settings_draft()
+                    && active_tab == SettingsTab::General
+                    && self.settings.summary().startup_mode
+                        == nyaterm_core::models::startup::StartupMode::Specified)
+                    .then(|| {
+                        let previous = self
+                            .settings_panel
+                            .read(cx)
+                            .settings
+                            .startup_options
+                            .as_ref();
+                        nyaterm_settings_gpui::sections::startup::StartupOptions::project(
+                            previous,
+                            self.connection_state.catalog_revisions(),
+                            self.connection_state.groups(),
+                            self.connection_state.connections(),
+                        )
+                    }),
                 theme_options: self.settings.theme_options(),
                 system_appearance: self.settings.system_appearance(),
                 effective_theme: self.settings.effective_theme_id().to_owned().into(),
                 theme_diagnostics: self.settings.theme_diagnostics(),
                 theme_designer: self.settings.theme_designer().clone(),
-                keyword_config: Arc::new(self.settings.keyword_config().clone()),
+                keyword_config: self.settings.keyword_config_snapshot(),
                 search_engine_presentation: self.settings.search_engine_presentation(),
                 keyword_highlight_presentation: self.settings.keyword_highlight_presentation(),
                 keybinding_presentation: self.settings.keybinding_presentation(),
@@ -90,6 +104,7 @@ impl NyaTermApp {
                 config_path_prompt_active: self.settings.config_path_prompt_active(),
                 terminal_theme_is_dark: self.terminal_theme_is_dark(),
                 terminal_ansi: self.terminal_theme_palette().terminal_ansi,
+                terminal_background: self.terminal_theme_palette().terminal_bg,
                 data_directory: self.runtime.data_dir().display().to_string().into(),
                 data_directory_custom: self.runtime.data_dir_custom(),
                 data_directory_editable: self.runtime.mode() != nyaterm_core::RuntimeMode::Portable,
@@ -118,25 +133,11 @@ impl NyaTermApp {
                 agent_editor: self.ai.agent_editor_view().clone(),
                 mcp_activity: self.mcp.activity.view.clone(),
             },
-            cloud_sync: CloudSyncPresentation {
-                v4_preview: self.cloud_sync.v4_summary().cloned(),
-                settings: Arc::new(self.cloud_sync.settings().clone()),
-                state: self.cloud_sync.state().clone(),
-                pending_settings: self.cloud_sync.pending_settings(),
-                secret_draft: self.cloud_sync.secret_draft().clone(),
-                status: self.cloud_sync.status().to_string(),
-                job_running: self.cloud_sync.job_running(),
-                live_state: self
-                    .cloud_sync
-                    .display_state(self.cloud_sync_form_enabled()),
-                preview_generation: self.cloud_sync.preview_generation(),
-                conflict: self.cloud_sync.conflict().cloned(),
-                github_auth: self.cloud_sync.github_auth().clone(),
-                compatibility_repair_candidates: self
-                    .cloud_sync
-                    .compatibility_repair_candidates()
-                    .map(|candidates| candidates.to_vec()),
-            },
+            cloud_sync: std::rc::Rc::new(CloudSyncPresentation::for_tab(
+                &self.cloud_sync,
+                active_tab,
+                self.cloud_sync_form_enabled(),
+            )),
             translation: self.translation.settings_view(
                 self.settings
                     .settings_draft_snapshot()
@@ -145,8 +146,11 @@ impl NyaTermApp {
             transfer: TransferSettingsPresentation {
                 duplicate_policy: self.transfer.duplicate_policy(),
             },
-            text_inputs: self.text_input_fields_snapshot(),
-            number_inputs: self.number_input_fields_snapshot(),
+            text_inputs: super::panel::SettingsTextInputs {
+                registered: self.text_inputs.settings_text_fields(),
+                row: self.settings.keyword_inputs().input_handles().collect(),
+            },
+            number_inputs: self.text_inputs.settings_number_fields(),
             draft_open: self.settings.has_settings_draft(),
             draft_dirty,
             validation_error: draft_dirty

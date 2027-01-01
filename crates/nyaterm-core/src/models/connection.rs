@@ -1,4 +1,6 @@
 pub mod agent_auth;
+pub mod agent_endpoints;
+pub mod serial_prompt;
 pub mod validation;
 
 use self::agent_auth::SshAgentAuthPolicy;

@@ -16,11 +16,11 @@ struct RecordingPanelHost {
 impl Render for RecordingPanelHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.app.update(cx, |app, cx| {
-            let model = app.recording_sessions_panel_model(cx);
+            let (_, panel) = app.recording_panel(cx);
             div()
                 .w(px(self.width))
                 .h(px(420.))
-                .child(app.recording_panel(model, cx))
+                .child(panel)
                 .into_any_element()
         })
     }
@@ -197,4 +197,183 @@ fn recording_panel_keeps_long_names_paths_errors_and_actions_inside_narrow_rows(
                 .is_none()
         );
     }
+}
+
+#[gpui::test]
+fn recording_clock_and_search_update_only_the_panel_and_its_count(cx: &mut TestAppContext) {
+    use super::SEARCH;
+    use nyaterm_ui::NyaInputEvent;
+
+    let root = TestTempDir::new("nyaterm-recording-local-search");
+    let app = app_with_visible_local_session(cx, root.path(), "fixture");
+    let panel = app.update(cx, |app, cx| {
+        app.recording.seed_library_scan_for_test();
+        app.sync_component_theme(cx);
+        app.recording.apply_status(RecordingStatus {
+            include_input: false,
+            session_id: "fixture".into(),
+            state: RecordingStatusState::Recording,
+            mode: RecordingMode::Transcript,
+            file_path: Some(root.join("session.log")),
+            input_file_path: None,
+            started_at: Some(time::OffsetDateTime::now_utc()),
+            written_bytes: 1024,
+            queued_bytes: 0,
+            dropped_bytes: 0,
+            last_error: None,
+        });
+        let _ = app.recording_panel(cx);
+        assert!(app.existing_text_input(SEARCH).is_none());
+        app.recording.panel.as_ref().unwrap().0.clone()
+    });
+    let body = panel.clone();
+    let (_, ref mut cx) =
+        cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(body, window, cx));
+    cx.run_until_parked_with_frame();
+    let (field, rows) = panel.read_with(cx, |panel, cx| {
+        assert_eq!(panel.count.read(cx).0.as_ref(), "1");
+        assert!(panel.timer_pending);
+        (
+            panel.controls.field(SEARCH).unwrap(),
+            panel.model.rows.clone(),
+        )
+    });
+    let _observe =
+        cx.update(|_, cx| cx.observe(&app, |_, _| panic!("recording panel notified workspace")));
+    cx.advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked_with_frame();
+    panel.read_with(cx, |panel, _| {
+        assert!(std::sync::Arc::ptr_eq(&rows, &panel.model.rows));
+    });
+    for (query, label) in [
+        ("no matching recording", "0/1"),
+        (" FIXTURE ", "1/1"),
+        ("", "1"),
+    ] {
+        field.update(cx, |field, cx| {
+            field.set_content_silent(query, cx);
+            cx.emit(NyaInputEvent::Changed(query.into()));
+        });
+        cx.run_until_parked_with_frame();
+        panel.read_with(cx, |panel, cx| {
+            assert_eq!(panel.count.read(cx).0.as_ref(), label);
+            assert_eq!(panel.model.rows.is_empty(), label == "0/1");
+            assert_eq!(panel.controls.field(SEARCH).unwrap(), field);
+        });
+    }
+}
+
+#[gpui::test]
+fn recording_confirmations_are_single_use_and_bound_to_the_original_library(
+    cx: &mut TestAppContext,
+) {
+    use super::LibraryTarget;
+
+    let root = TestTempDir::new("nyaterm-recording-edit-origin");
+    let app = app_with_visible_local_session(cx, root.path(), "fixture");
+    app.update(cx, |app, _| {
+        let origin = root.join("first");
+        let path = origin.join("source.cast");
+        let generation = app.recording.begin_library_scan(origin.clone()).unwrap();
+        app.recording
+            .finish_library_scan(generation, Ok((origin.clone(), vec![])))
+            .unwrap();
+        let first = LibraryTarget::new(app, path.clone()).unwrap();
+        let stale = LibraryTarget::new(app, path.clone()).unwrap();
+        assert_eq!(first.take(app), Some((origin, path)));
+        assert!(first.take(app).is_none());
+        let next = root.join("next");
+        let generation = app.recording.begin_library_scan(next.clone()).unwrap();
+        app.recording
+            .finish_library_scan(generation, Ok((next, vec![])))
+            .unwrap();
+        assert!(stale.take(app).is_none());
+    });
+}
+
+#[gpui::test]
+fn recording_rename_typing_and_cancellation_stay_local(cx: &mut TestAppContext) {
+    use nyaterm_ui::{NyaDialogWindowExt as _, init_components, nya_root};
+
+    cx.update(init_components);
+    let root = TestTempDir::new("nyaterm-recording-rename");
+    let app = app_with_visible_local_session(cx, root.path(), "fixture");
+    let body = app.update(cx, |app, cx| {
+        app.recording.seed_library_scan_for_test();
+        app.sync_component_theme(cx);
+        let _ = app.recording_panel(cx);
+        app.recording.panel.as_ref().unwrap().0.clone()
+    });
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(body, window, cx));
+    cx.run_until_parked_with_frame();
+    let _observe =
+        cx.update(|_, cx| cx.observe(&app, |_, _| panic!("rename input notified workspace")));
+    for name in ["first.cast", "second.cast.zst"] {
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.open_recording_rename_dialog(root.join(name), window, cx)
+            });
+        });
+        cx.run_until_parked_with_frame();
+        cx.simulate_input("草稿");
+        cx.run_until_parked_with_frame();
+        cx.update(|window, cx| {
+            assert!(window.has_active_nya_dialog(cx));
+            assert!(
+                app.read(cx)
+                    .existing_text_input("recording.rename")
+                    .is_none()
+            );
+        });
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked_with_frame();
+        cx.update(|window, cx| assert!(!window.has_active_nya_dialog(cx)));
+    }
+}
+
+#[gpui::test]
+fn recording_rows_render_without_an_app_callback_and_emit_scoped_actions(cx: &mut TestAppContext) {
+    use super::{RecordingPanel, RecordingRequest};
+    use nyaterm_ui::{init_components, nya_root};
+
+    cx.update(init_components);
+    let root = TestTempDir::new("nyaterm-recording-local-actions");
+    let app = app_with_visible_local_session(cx, root.path(), "fixture");
+    let model = app.update(cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.recording_sessions_panel_model("")
+    });
+    let panel = cx.new(|cx| {
+        RecordingPanel::new(
+            model,
+            Box::new(|_, _, _| panic!("building the row must not open a menu")),
+            Box::new(|_, _| panic!("building the row must not resolve start settings")),
+            cx,
+        )
+    });
+    let events = cx.new(|cx: &mut Context<Vec<String>>| {
+        cx.subscribe(
+            &panel,
+            |events, _, request: &RecordingRequest, _| match request {
+                RecordingRequest::Select(id) => events.push(format!("select-{id}")),
+                RecordingRequest::Toggle(id) => events.push(format!("toggle-{id}")),
+                _ => panic!("unexpected row request"),
+            },
+        )
+        .detach();
+        Vec::new()
+    });
+    let (_, ref mut cx) = cx.add_window_view(move |window, cx| nya_root(panel, window, cx));
+    cx.run_until_parked_with_frame();
+    for selector in [
+        "recording-session-name-fixture",
+        "recording-session-toggle-fixture",
+    ] {
+        let bounds = cx.debug_bounds(selector).unwrap();
+        cx.simulate_click(bounds.center(), Default::default());
+        cx.run_until_parked_with_frame();
+    }
+    events.read_with(cx, |events, _| {
+        assert_eq!(events, &["select-fixture", "toggle-fixture"]);
+    });
 }

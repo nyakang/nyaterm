@@ -45,7 +45,13 @@ impl ConnectionEditorWindow {
 
 impl Render for ConnectionEditorWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(editor) = self.app.read(cx).connection_state.active_editor_draft() else {
+        let Some(editor) = self
+            .app
+            .read(cx)
+            .connection_state
+            .editor_draft_ref()
+            .cloned()
+        else {
             self.app.update(cx, |app, cx| {
                 app.connection_state.clear_editor_window();
                 cx.notify();
@@ -66,12 +72,7 @@ impl Render for ConnectionEditorWindow {
         if !self.focused_initial_field {
             self.focused_initial_field = true;
             // Defaults mode has no basic tab, so there is no name to preselect.
-            let defaults_mode = self
-                .app
-                .read(cx)
-                .connection_state
-                .active_editor_draft()
-                .is_some_and(|editor| editor.defaults_mode);
+            let defaults_mode = editor.defaults_mode;
             let field = (!defaults_mode)
                 .then(|| {
                     self.app
@@ -151,7 +152,7 @@ impl NyaTermApp {
     pub(in crate::features) fn connection_editor_title(&self) -> Cow<'static, str> {
         if self
             .connection_state
-            .active_editor_draft()
+            .editor_draft_ref()
             .is_some_and(|editor| editor.defaults_mode)
         {
             t!("menu.defaultSessionSettings")
@@ -237,6 +238,8 @@ fn open_connection_editor_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut 
             window.on_window_should_close(cx, move |_, cx| {
                 close_app.update(cx, |app, cx| {
                     app.connection_state.close_editor();
+                    app.selects.forget_editor_rows();
+                    app.sync_android_discovery(cx);
                     app.shell
                         .set_status(t!("dialog.connectionEditorClosed").to_string());
                     cx.notify();

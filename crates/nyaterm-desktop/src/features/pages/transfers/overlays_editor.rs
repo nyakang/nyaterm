@@ -1,22 +1,8 @@
+use crate::features::NyaTermApp;
+use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px, rgb};
 use nyaterm_i18n::t;
-
-use gpui::{
-    AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent, SharedString,
-    Window, div, prelude::*, px, rgb, rgba,
-};
-use nyaterm_core::truncate_preview;
 use nyaterm_ui::tab_close::NyaTabCloseButton;
 use nyaterm_ui::{NyaScrollable, NyaTooltip};
-
-use crate::features::NyaTermApp;
-use crate::models::TransferExternalSyncPromptState;
-
-#[derive(Clone, Copy)]
-enum ExternalSyncButtonStyle {
-    Ghost,
-    Outline,
-    Primary,
-}
 
 #[cfg(test)]
 fn editor_surface_shell(standalone: bool) -> gpui::Stateful<gpui::Div> {
@@ -35,219 +21,12 @@ fn editor_dialog_shell() -> gpui::Stateful<gpui::Div> {
         .on_click(|_, _, cx| cx.stop_propagation())
 }
 
-fn external_sync_button(
-    palette: crate::theme::ThemePalette,
-    id: &'static str,
-    label: impl Into<SharedString>,
-    style: ExternalSyncButtonStyle,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let label: SharedString = label.into();
-    let transparent = rgba(0x00000000);
-    let (background, border, text) = match style {
-        ExternalSyncButtonStyle::Ghost => (transparent, transparent, rgb(palette.text_muted)),
-        ExternalSyncButtonStyle::Outline => {
-            (rgb(palette.bg), rgb(palette.border), rgb(palette.text))
-        }
-        ExternalSyncButtonStyle::Primary => (rgb(palette.link), rgb(palette.link), rgb(palette.bg)),
-    };
-    div()
-        .id(SharedString::from(id))
-        .h(px(28.))
-        .px_3()
-        .flex()
-        .items_center()
-        .rounded_sm()
-        .border_1()
-        .border_color(border)
-        .bg(background)
-        .text_color(text)
-        .text_xs()
-        .cursor_pointer()
-        .hover(move |this| match style {
-            ExternalSyncButtonStyle::Primary => this.bg(rgba((palette.link << 8) | 0xe8)),
-            ExternalSyncButtonStyle::Ghost | ExternalSyncButtonStyle::Outline => {
-                this.bg(rgb(palette.hover)).text_color(rgb(palette.text))
-            }
-        })
-        .child(label)
-        .on_click(on_click)
-}
-
 impl NyaTermApp {
-    pub(in crate::features) fn transfer_external_sync_prompt_overlay(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some((prompt_id, prompt)) = self.active_external_editor_sync_prompt() else {
-            return div().into_any_element();
-        };
-        self.transfer_external_sync_prompt_surface(prompt_id, prompt, false, cx)
-    }
-
-    pub(in crate::features) fn transfer_external_sync_window_view(
-        &mut self,
-        prompt_id: String,
-        prompt: TransferExternalSyncPromptState,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.transfer_external_sync_prompt_surface(prompt_id, prompt, true, cx)
-    }
-
-    fn transfer_external_sync_prompt_surface(
-        &mut self,
-        prompt_id: String,
-        prompt: TransferExternalSyncPromptState,
-        standalone: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let palette = self.theme_palette();
-        let title = t!("fileExplorer.fileModified");
-        let conflict = self
-            .transfer
-            .external_edit_target(&prompt.job_id)
-            .is_some_and(|target| target.has_conflict());
-        let prompt_label = if conflict {
-            t!("fileTransfer.externalConflict")
-        } else {
-            t!("fileExplorer.uploadPrompt")
-        };
-        let cancel_label = t!("common.cancel");
-        let always_label = t!("fileExplorer.alwaysUpload");
-        let upload_once_label = t!("fileExplorer.uploadOnce");
-        let ignore_prompt_id = prompt_id.clone();
-        let always_prompt_id = prompt_id.clone();
-        let upload_prompt_id = prompt_id.clone();
-
-        div()
-            .id(SharedString::from("transfer-external-sync-overlay"))
-            .when(!standalone, |this| {
-                this.absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
-                    .bg(rgba(0x00000080))
-                    .p_3()
-            })
-            .when(standalone, |this| this.size_full().bg(rgb(palette.bg)))
-            .flex()
-            .items_center()
-            .justify_center()
-            .track_focus(self.transfer.external_sync_focus())
-            .on_click(cx.listener(|this, _, window, cx| {
-                window.focus(this.transfer.external_sync_focus(), cx);
-                cx.notify();
-            }))
-            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                cx.stop_propagation();
-                if event.keystroke.key.as_str() == "escape" {
-                    this.ignore_external_editor_sync_prompt(&ignore_prompt_id, cx);
-                }
-            }))
-            .child(
-                div()
-                    .w_full()
-                    .when(standalone, |this| this.size_full())
-                    .when(!standalone, |this| {
-                        this.max_w(px(440.))
-                            .rounded_md()
-                            .border_1()
-                            .border_color(rgb(palette.border))
-                            .shadow_lg()
-                    })
-                    .bg(if standalone {
-                        rgb(palette.bg)
-                    } else {
-                        self.shell_surface_color(palette.bg)
-                    })
-                    .p_4()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .when(!standalone, |this| {
-                        this.child(div().text_sm().font_weight(FontWeight(700.)).child(title))
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                                    .text_color(rgb(palette.text))
-                                    .child(prompt_label),
-                            )
-                            .child(
-                                div()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(rgb(palette.border))
-                                    .bg(rgb(palette.input))
-                                    .px_3()
-                                    .py_2()
-                                    .font_family(crate::features::shell::gpui_code_font_family())
-                                    .text_xs()
-                                    .text_color(rgb(palette.text_muted))
-                                    .child(truncate_preview(&prompt.remote_path, 120)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .pt_3()
-                            .border_t_1()
-                            .border_color(rgb(palette.border))
-                            .flex()
-                            .justify_end()
-                            .gap_2()
-                            .child(external_sync_button(
-                                palette,
-                                "transfer-external-sync-ignore",
-                                cancel_label,
-                                ExternalSyncButtonStyle::Ghost,
-                                cx.listener(move |this, _, _, cx| {
-                                    this.ignore_external_editor_sync_prompt(&prompt_id, cx);
-                                }),
-                            ))
-                            .child(external_sync_button(
-                                palette,
-                                "transfer-external-sync-always",
-                                always_label,
-                                ExternalSyncButtonStyle::Outline,
-                                cx.listener(move |this, _, _, cx| {
-                                    this.upload_external_editor_sync_prompt(
-                                        &always_prompt_id,
-                                        true,
-                                        cx,
-                                    );
-                                }),
-                            ))
-                            .child(external_sync_button(
-                                palette,
-                                "transfer-external-sync-upload",
-                                upload_once_label,
-                                ExternalSyncButtonStyle::Primary,
-                                cx.listener(move |this, _, _, cx| {
-                                    this.upload_external_editor_sync_prompt(
-                                        &upload_prompt_id,
-                                        false,
-                                        cx,
-                                    );
-                                }),
-                            )),
-                    ),
-            )
-            .into_any_element()
-    }
-
     pub(in crate::features) fn transfer_editor_window_view(
         &mut self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(workspace) = self.transfer.window_editor_workspace() else {
+        let Some(active_id) = self.transfer.active_editor_tab().map(|tab| tab.id.clone()) else {
             return div().into_any_element();
         };
         let palette = self.theme_palette();
@@ -258,10 +37,10 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .overflow_x_scrollbar();
-        for document in &workspace.tabs {
+        for document in self.transfer.window_editor_tabs() {
             let id = document.id.clone();
             let close_id = id.clone();
-            let active = id == workspace.active_tab_id;
+            let active = id == active_id;
             let tab_group = SharedString::from(format!("editor-window-tab-group-{id}"));
             let path = document.remote_path.clone();
             tabs = tabs.child(
@@ -314,7 +93,7 @@ impl NyaTermApp {
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
-                    .child(self.workspace_editor_content(&workspace.active_tab_id, cx)),
+                    .child(self.workspace_editor_content(&active_id, cx)),
             )
             .into_any_element()
     }

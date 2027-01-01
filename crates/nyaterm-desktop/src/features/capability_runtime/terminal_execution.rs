@@ -1360,9 +1360,9 @@ impl NyaTermApp {
         }
         let track_insertion = request.track_insertion;
         let history_source = if request.mcp_owned {
-            crate::features::session::state::command_history::CommandHistorySource::Mcp
+            nyaterm_core::completion::session_history::CommandHistorySource::Mcp
         } else {
-            crate::features::session::state::command_history::CommandHistorySource::Ai
+            nyaterm_core::completion::session_history::CommandHistorySource::Ai
         };
         self.mcp
             .capabilities

@@ -5,6 +5,7 @@ use crate::features::runtime_jobs::SessionStartResult;
 use crate::models::{SessionLaunchConfig, StartupCommandRequest, WorkspaceSplitDirection};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use nyaterm_core::models::android::AndroidViewKind;
+use nyaterm_core::models::connection::serial_prompt::SerialConnectSelection;
 use nyaterm_core::{AiExecutionProfile, ConnectionType, SavedConnection, uuid};
 use nyaterm_transport::SessionKind;
 use std::collections::{HashMap, HashSet};
@@ -155,13 +156,6 @@ pub(in crate::features) struct SavedConnectionStartOptions {
     /// otherwise the start fails before opening a device.
     pub suppress_serial_prompt: bool,
     pub request_id: Option<String>,
-}
-
-/// The runtime serial parameters chosen at connect time.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::features) struct SerialConnectSelection {
-    pub port_name: String,
-    pub baud_rate: u32,
 }
 
 impl SessionStartFeatureState {

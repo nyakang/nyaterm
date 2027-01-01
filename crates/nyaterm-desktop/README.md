@@ -1,5 +1,7 @@
 # Desktop composition and extraction boundaries
 
+See [architecture progress](ARCHITECTURE_PROGRESS.md) for metrics, ownership and upcoming work.
+
 Desktop owns application composition, authoritative feature state, credentials,
 persistence, job scheduling, cancellation, approvals, and session/window lifetime.
 Presentation crates consume projections, caller-owned input/text entities and typed

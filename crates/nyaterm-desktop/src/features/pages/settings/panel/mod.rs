@@ -20,19 +20,16 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::FocusHandle;
 use gpui::Focusable;
-use gpui::SharedString;
 use gpui::Subscription;
 use gpui::WeakEntity;
-use nyaterm_ui::NyaNumberInputState;
+use nyaterm_settings_gpui::sections::cloud_sync_preview::CloudSyncPreviewPanel;
 use nyaterm_ui::NyaSliderState;
 use nyaterm_ui::NyaSliderValue;
 pub(in crate::features) use snapshot::{
     AiSettingsPresentation, CloudSyncPresentation, MasterPasswordPresentation, SettingsChrome,
-    SettingsPresentation, SettingsSectionPresentation, SettingsSnapshot,
+    SettingsPresentation, SettingsSectionPresentation, SettingsSnapshot, SettingsTextInputs,
     TransferSettingsPresentation,
 };
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 use std::collections::HashMap;
 
 pub(in crate::features) struct SettingsPanel {
@@ -43,30 +40,18 @@ pub(in crate::features) struct SettingsPanel {
     pub(in crate::features::pages::settings) agent_disclosure_focus:
         HashMap<(String, &'static str), FocusHandle>,
     pub(in crate::features::pages::settings) pane_width: f32,
-    pub(in crate::features::pages::settings) pane_height: f32,
     pub(in crate::features::pages::settings) content_width: f32,
-    /// Staged V4 conflict selections and candidate choices. They survive
-    /// presentation refreshes and are reset whenever the conflict summary
-    /// changes (a new preview or an applied batch).
-    pub(in crate::features::pages::settings) cloud_sync_conflict_selection: BTreeSet<usize>,
-    pub(in crate::features::pages::settings) cloud_sync_conflict_choices: BTreeMap<usize, usize>,
-    pub(in crate::features::pages::settings) cloud_sync_conflict_signature: u64,
-    /// Whether the per-field conflict rows are expanded below the group cards.
-    /// Off by default: the grouped cards are the primary surface.
+    pub(super) sync_preview: Entity<CloudSyncPreviewPanel>,
+    _sync_preview_subscription: Subscription,
     pub(in crate::features::pages::settings) sync_advanced_open: bool,
-    pub(in crate::features::pages::settings) sync_preview_generation: u64,
-    pub(in crate::features::pages::settings) cloud_sync_conflict_rows_visible: bool,
     app: WeakEntity<NyaTermApp>,
     snapshot: Option<SettingsSnapshot>,
     pub(in crate::features) settings: SettingsPresentation,
     pub(in crate::features) ai: AiSettingsPresentation,
-    pub(in crate::features) cloud_sync: CloudSyncPresentation,
     pub(in crate::features) translation: TranslationSettingsView,
     pub(super) ai_rule_focus: super::ai::rules::AiRuleFocus,
     pub(super) translation_focus: super::translation::TranslationPanelFocus,
     pub(in crate::features) transfer: TransferSettingsPresentation,
-    text_inputs: HashMap<SharedString, Entity<nyaterm_ui::NyaInputState>>,
-    number_inputs: HashMap<SharedString, Entity<NyaNumberInputState>>,
     pub(in crate::features::pages::settings) image_opacity_slider: Entity<NyaSliderState>,
     pub(in crate::features::pages::settings) content_opacity_slider: Entity<NyaSliderState>,
     pub(in crate::features::pages::settings) window_opacity_slider: Entity<NyaSliderState>,
@@ -97,7 +82,6 @@ pub(in crate::features) struct SettingsPanel {
     pub(in crate::features::pages::settings) appearance_font_drag:
         Option<super::workspace::appearance::AppearanceFontReorderPreview>,
     selects: SelectRegistry,
-    select_subscriptions: Vec<Subscription>,
     ui_font_select_options: FontSelectOptionCache,
     terminal_font_select_options: FontSelectOptionCache,
     #[cfg(test)]
@@ -108,6 +92,7 @@ pub(in crate::features) struct SettingsPanel {
 
 impl SettingsPanel {
     pub(in crate::features) fn new(app: WeakEntity<NyaTermApp>, cx: &mut Context<Self>) -> Self {
+        let (sync_preview, sync_preview_subscription) = Self::create_sync_preview(cx);
         let mut spacing_subscriptions = Vec::new();
         let spacing_sliders = TerminalSpacing::ALL.map(|field| {
             let options = field.options();
@@ -162,14 +147,10 @@ impl SettingsPanel {
             search: super::global_search::SettingsSearchState::new(cx),
             content_scroll_handles: HashMap::new(),
             pane_width: 0.,
-            pane_height: 0.,
             content_width: 0.,
-            cloud_sync_conflict_selection: BTreeSet::new(),
-            cloud_sync_conflict_choices: BTreeMap::new(),
-            cloud_sync_conflict_signature: 0,
+            sync_preview,
+            _sync_preview_subscription: sync_preview_subscription,
             sync_advanced_open: false,
-            sync_preview_generation: 0,
-            cloud_sync_conflict_rows_visible: false,
             app,
             focus: cx.focus_handle(),
             quake_focus: cx.focus_handle(),
@@ -177,13 +158,10 @@ impl SettingsPanel {
             snapshot: None,
             settings: SettingsPresentation::empty(cx),
             ai: AiSettingsPresentation::empty(cx),
-            cloud_sync: CloudSyncPresentation::default(),
             translation: TranslationSettingsView::default(),
             ai_rule_focus: Default::default(),
             translation_focus: super::translation::TranslationPanelFocus::default(),
             transfer: TransferSettingsPresentation::default(),
-            text_inputs: HashMap::new(),
-            number_inputs: HashMap::new(),
             image_opacity_slider,
             content_opacity_slider,
             window_opacity_slider,
@@ -213,7 +191,6 @@ impl SettingsPanel {
             connection_type_drop_clock_armed: false,
             appearance_font_drag: None,
             selects: SelectRegistry::default(),
-            select_subscriptions: Vec::new(),
             ui_font_select_options: FontSelectOptionCache::empty(),
             terminal_font_select_options: FontSelectOptionCache::empty(),
             #[cfg(test)]
@@ -223,9 +200,15 @@ impl SettingsPanel {
         }
     }
 
-    #[cfg(test)]
     pub(in crate::features) fn snapshot(&self) -> Option<&SettingsSnapshot> {
         self.snapshot.as_ref()
+    }
+
+    pub(super) fn cloud_sync_view(&self) -> std::rc::Rc<CloudSyncPresentation> {
+        self.snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.cloud_sync.clone())
+            .unwrap_or_default()
     }
 
     #[cfg(test)]
@@ -310,14 +293,24 @@ impl SettingsPanel {
                     }
                 });
         }
+        if self.settings.startup_options.is_some() {
+            if snapshot.settings.startup_options.is_none() {
+                self.selects.forget_prefix("settings.startup.target.");
+            } else {
+                // The add selector occupies the slot immediately after the final row.
+                let remaining = snapshot.settings.summary.startup_targets.len();
+                for index in remaining + 1..=self.settings.summary.startup_targets.len() {
+                    self.selects
+                        .forget(&format!("settings.startup.target.{index}"));
+                }
+            }
+        }
         self.settings = snapshot.settings.clone();
         self.ai = snapshot.ai.clone();
-        self.cloud_sync = snapshot.cloud_sync.clone();
         self.translation = snapshot.translation.clone();
         self.transfer = snapshot.transfer.clone();
-        self.text_inputs = snapshot.text_inputs.clone();
-        self.number_inputs = snapshot.number_inputs.clone();
         self.snapshot = Some(snapshot);
+        self.deliver_sync_preview(cx);
         cx.spawn(async move |this, cx| {
             let _ = this.update_in(cx, |panel, window, cx| {
                 for (field, slider) in TerminalSpacing::ALL.into_iter().zip(&panel.spacing_sliders)
@@ -328,9 +321,24 @@ impl SettingsPanel {
                     }
                 }
                 panel.sync_theme_picker_controls(window, cx);
-                let rules = panel.settings.keyword_config().rules.clone();
+                let config = panel.settings.keyword_config();
+                let expanded = panel
+                    .settings
+                    .keyword_highlight_presentation
+                    .expanded_id
+                    .as_deref();
+                let rule = expanded
+                    .filter(|_| {
+                        config.enabled
+                            && panel.snapshot.as_ref().is_some_and(|snapshot| {
+                                snapshot.draft_open
+                                    && snapshot.active_tab
+                                        == crate::models::SettingsTab::TerminalGeneral
+                            })
+                    })
+                    .and_then(|id| config.rules.iter().find(|rule| rule.id == id));
                 panel.keyword_color_pickers.sync(
-                    &rules,
+                    rule,
                     |panel, rule_id, field, value, cx| {
                         panel.with_app(cx, |app, cx| {
                             app.set_keyword_highlight_rule_color_field(
@@ -392,15 +400,6 @@ impl SettingsPanel {
     ///
     /// The keyword preview paints its sample text over the terminal, so it
     /// needs the same background the rule editor uses.
-    pub(in crate::features::pages::settings) fn terminal_background(
-        &self,
-        cx: &gpui::App,
-    ) -> Option<u32> {
-        self.app
-            .upgrade()
-            .map(|app| app.read(cx).terminal_theme_palette().terminal_bg)
-    }
-
     pub(in crate::features::pages::settings) fn http_mcp_view(
         &self,
         cx: &gpui::App,

@@ -55,6 +55,16 @@ fn serial(port_name: &str, baud_rate: u32, prompt: serde_json::Value) -> SavedCo
     .unwrap()
 }
 
+pub(super) fn prompt_panel(
+    app: &NyaTermApp,
+) -> &Entity<crate::features::session::serial_connect_prompt::SerialPromptPanel> {
+    &app.session
+        .dialogs
+        .serial_connect_prompt()
+        .expect("active prompt")
+        .panel
+}
+
 fn open_dialog(
     cx: &mut TestAppContext,
     app: &Entity<NyaTermApp>,
@@ -89,7 +99,7 @@ fn deferring_the_device_waits_in_a_dialog_without_registering_a_start() {
     );
     cx.update(|window, cx| {
         assert!(window.has_active_nya_dialog(cx));
-        app.read_with(cx, |app, _| {
+        app.read_with(cx, |app, cx| {
             let prompt = app
                 .session
                 .dialogs
@@ -103,11 +113,11 @@ fn deferring_the_device_waits_in_a_dialog_without_registering_a_start() {
                 panic!("expected saved start");
             };
             assert_eq!(connection.id, "board");
-            assert!(prompt.ask_port);
-            assert!(!prompt.ask_baud_rate);
+            assert!(prompt.panel.read(cx).draft.questions.port);
+            assert!(!prompt.panel.read(cx).draft.questions.baud_rate);
             // Saved values only seed the fields; they are not a decision yet.
-            assert_eq!(prompt.port_name, "COM7");
-            assert_eq!(prompt.baud_rate, "115200");
+            assert_eq!(prompt.panel.read(cx).draft.port_name(), "COM7");
+            assert_eq!(prompt.panel.read(cx).draft.baud_rate(), "115200");
             assert_eq!(app.session.start.pending_count(), 0);
             assert_eq!(app.session_strip_tabs(&None).len(), tabs_before);
         });
@@ -137,8 +147,8 @@ fn answering_the_dialog_starts_the_saved_connection_on_the_chosen_device() {
     );
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
-            app.apply_serial_prompt_port("COM9".into(), cx);
-            app.apply_serial_prompt_baud_rate("57600".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_port("COM9", cx));
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_baud("57600", cx));
             assert!(app.submit_serial_connect_prompt(window, cx));
             assert!(app.session.dialogs.serial_connect_prompt().is_none());
             assert_eq!(app.session.start.pending_count(), 1);
@@ -167,22 +177,27 @@ fn an_empty_device_keeps_the_dialog_open_with_a_readable_error() {
     );
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
-            app.apply_serial_prompt_port("  ".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_port("  ", cx));
             assert!(!app.submit_serial_connect_prompt(window, cx));
             let prompt = app
                 .session
                 .dialogs
                 .serial_connect_prompt()
                 .expect("a rejected answer keeps the dialog");
-            assert_eq!(prompt.error, Some("serialPrompt.portRequired"));
+            assert_eq!(
+                prompt.panel.read(cx).error,
+                Some("serialPrompt.portRequired")
+            );
             assert_eq!(app.session.start.pending_count(), 0);
             // Editing clears the complaint instead of leaving a stale one.
-            app.apply_serial_prompt_port("/dev/ttyUSB0".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_port("/dev/ttyUSB0", cx));
             assert!(
                 app.session
                     .dialogs
                     .serial_connect_prompt()
                     .unwrap()
+                    .panel
+                    .read(cx)
                     .error
                     .is_none()
             );
@@ -263,7 +278,7 @@ fn a_second_prompt_request_keeps_the_open_dialog() {
     );
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
-            app.apply_serial_prompt_port("COM5".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_port("COM5", cx));
             assert!(!app.continue_saved_connection_start(
                 serial("COM8", 9600, serde_json::json!({"port": true})),
                 Default::default(),
@@ -274,7 +289,7 @@ fn a_second_prompt_request_keeps_the_open_dialog() {
                 .dialogs
                 .serial_connect_prompt()
                 .expect("the first prompt survives");
-            assert_eq!(prompt.port_name, "COM5");
+            assert_eq!(prompt.panel.read(cx).draft.port_name(), "COM5");
             let crate::features::session::state::SerialConnectContinuation::Start {
                 connection,
                 ..
@@ -307,17 +322,23 @@ fn choosing_custom_reveals_the_field_without_inventing_a_device() {
     );
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
-            app.select_serial_prompt_port(SERIAL_PROMPT_CUSTOM_PORT.into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| {
+                panel.select_port(SERIAL_PROMPT_CUSTOM_PORT, cx)
+            });
             let prompt = app
                 .session
                 .dialogs
                 .serial_connect_prompt()
                 .expect("the dialog stays open");
-            assert!(prompt.custom_port);
-            assert_eq!(prompt.port_name, "COM7", "the field starts from the hint");
+            assert!(prompt.panel.read(cx).draft.custom_port());
+            assert_eq!(
+                prompt.panel.read(cx).draft.port_name(),
+                "COM7",
+                "the field starts from the hint"
+            );
 
             // Typing is the answer while custom is chosen.
-            app.apply_serial_prompt_port("/dev/ttyACM0".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_port("/dev/ttyACM0", cx));
             assert!(app.submit_serial_connect_prompt(window, cx));
             let (_, pending) = app.session.start.pending_entries().next().unwrap();
             let Some(SessionLaunchConfig::Serial(config)) = pending.launch_config.as_ref() else {
@@ -342,7 +363,7 @@ fn the_tab_is_titled_after_the_device_the_dialog_answered_with() {
     let mut cx = open_dialog(&mut cx, &app, connection, Default::default());
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
-            app.select_serial_prompt_port("COM9".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.select_port("COM9", cx));
             assert!(app.submit_serial_connect_prompt(window, cx));
             let (_, pending) = app.session.start.pending_entries().next().unwrap();
             assert_eq!(pending.connection_name, "COM9 @ 115200");
@@ -373,7 +394,7 @@ fn a_named_connection_keeps_its_tab_title_across_devices() {
     );
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
-            app.select_serial_prompt_port("COM9".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.select_port("COM9", cx));
             assert!(app.submit_serial_connect_prompt(window, cx));
             let (_, pending) = app.session.start.pending_entries().next().unwrap();
             assert_eq!(pending.connection_name, "Board");
@@ -398,7 +419,7 @@ fn a_deviceless_serial_connection_is_titled_after_the_answered_device() {
     let mut cx = open_dialog(&mut cx, &app, connection, Default::default());
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
-            app.select_serial_prompt_port("COM9".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.select_port("COM9", cx));
             assert!(app.submit_serial_connect_prompt(window, cx));
             let (_, pending) = app.session.start.pending_entries().next().unwrap();
             assert_eq!(pending.connection_name, "COM9 @ 115200");
@@ -426,11 +447,13 @@ fn picking_a_listed_device_leaves_the_custom_field_behind() {
     );
     cx.update(|_, cx| {
         app.update(cx, |app, cx| {
-            app.select_serial_prompt_port(SERIAL_PROMPT_CUSTOM_PORT.into(), cx);
-            app.select_serial_prompt_port("COM5".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| {
+                panel.select_port(SERIAL_PROMPT_CUSTOM_PORT, cx)
+            });
+            prompt_panel(app).update(cx, |panel, cx| panel.select_port("COM5", cx));
             let prompt = app.session.dialogs.serial_connect_prompt().unwrap();
-            assert!(!prompt.custom_port);
-            assert_eq!(prompt.port_name, "COM5");
+            assert!(!prompt.panel.read(cx).draft.custom_port());
+            assert_eq!(prompt.panel.read(cx).draft.port_name(), "COM5");
         });
     });
 }
@@ -481,11 +504,11 @@ fn a_failed_automatic_serial_reconnect_offers_another_device() {
     cx.update(|_, cx| {
         app.update(cx, |app, cx| {
             let state = app.session.dialogs.serial_connect_prompt().unwrap();
-            assert_eq!(state.port_name, "COM9");
-            assert_eq!(state.baud_rate, "57600");
-            assert!(state.custom_port);
+            assert_eq!(state.panel.read(cx).draft.port_name(), "COM9");
+            assert_eq!(state.panel.read(cx).draft.baud_rate(), "57600");
+            assert!(state.panel.read(cx).draft.custom_port());
             assert_eq!(state.continuation.reconnect_session_id(), Some("existing"));
-            app.apply_serial_prompt_port("COM7".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_port("COM7", cx));
         })
     });
     cx.run_until_parked_with_frame();
@@ -816,11 +839,19 @@ fn concurrent_serial_starts_reserve_the_port_before_the_worker_finishes() {
                 cx,
             );
             assert_eq!(app.session.start.pending_count(), 1);
-            app.select_serial_prompt_port(SERIAL_PROMPT_CUSTOM_PORT.into(), cx);
-            app.apply_serial_prompt_port(" COM9 ".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| {
+                panel.select_port(SERIAL_PROMPT_CUSTOM_PORT, cx)
+            });
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_port(" COM9 ", cx));
             assert!(!app.submit_serial_connect_prompt(window, cx));
             assert_eq!(
-                app.session.dialogs.serial_connect_prompt().unwrap().error,
+                app.session
+                    .dialogs
+                    .serial_connect_prompt()
+                    .unwrap()
+                    .panel
+                    .read(cx)
+                    .error,
                 Some("dialog.serialPortInUse")
             );
             app.begin_background_session_start(
@@ -880,14 +911,17 @@ fn serial_discovery_seeds_empty_fields_without_overwriting_user_input() {
         serial("", 115200, serde_json::json!({"port": true})),
         Default::default(),
     );
-    app.read_with(&cx, |app, _| {
+    app.read_with(&cx, |app, cx| {
         assert!(app.connection_state.serial_ports_loading());
         assert!(
             app.session
                 .dialogs
                 .serial_connect_prompt()
                 .unwrap()
-                .port_name
+                .panel
+                .read(cx)
+                .draft
+                .port_name()
                 .is_empty()
         );
     });
@@ -905,32 +939,41 @@ fn serial_discovery_seeds_empty_fields_without_overwriting_user_input() {
                     .dialogs
                     .serial_connect_prompt()
                     .unwrap()
-                    .port_name,
+                    .panel
+                    .read(cx)
+                    .draft
+                    .port_name(),
                 "COM9"
             );
-            app.apply_serial_prompt_port("/dev/custom-board".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_port("/dev/custom-board", cx));
             app.connection_state
                 .replace_serial_ports(vec![nyaterm_transport::SerialPortInfo {
                     port_name: "COM10".into(),
                     ..Default::default()
                 }]);
-            app.seed_serial_connect_prompt_device(cx);
+            app.sync_serial_connect_prompt(cx);
             assert_eq!(
                 app.session
                     .dialogs
                     .serial_connect_prompt()
                     .unwrap()
-                    .port_name,
+                    .panel
+                    .read(cx)
+                    .draft
+                    .port_name(),
                 "/dev/custom-board"
             );
-            app.apply_serial_prompt_port("".into(), cx);
-            app.seed_serial_connect_prompt_device(cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_port("", cx));
+            app.sync_serial_connect_prompt(cx);
             assert!(
                 app.session
                     .dialogs
                     .serial_connect_prompt()
                     .unwrap()
-                    .port_name
+                    .panel
+                    .read(cx)
+                    .draft
+                    .port_name()
                     .is_empty()
             );
         })
@@ -978,11 +1021,28 @@ fn slow_serial_discovery_allows_editing_and_cancel_without_duplicate_enumeration
             Default::default(),
         );
         started_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let observation = cx.update(|window, cx| {
+            let _ = window.draw(cx);
+            let input = app.read_with(cx, |app, cx| {
+                assert!(app.existing_text_input("serial-prompt.port-path").is_none());
+                prompt_panel(app).read(cx).manual_field()
+            });
+            window.focus(&input.read(cx).focus_handle(), cx);
+            cx.observe(&app, |_, _| {
+                panic!("local serial edit notified the workspace")
+            })
+        });
+        cx.simulate_input("/dev/custom-board");
+        cx.run_until_parked();
+        drop(observation);
         cx.update(|window, cx| {
             assert!(window.has_active_nya_dialog(cx));
             app.update(cx, |app, cx| {
                 assert!(app.connection_state.serial_ports_loading());
-                app.apply_serial_prompt_port("/dev/custom-board".into(), cx);
+                assert_eq!(
+                    prompt_panel(app).read(cx).draft.port_name(),
+                    "/dev/custom-board"
+                );
                 let calls = calls.clone();
                 app.request_connection_serial_ports_refresh_with_loader(
                     move || {
@@ -1010,7 +1070,7 @@ fn slow_serial_discovery_allows_editing_and_cancel_without_duplicate_enumeration
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         cx.update(|window, cx| {
             assert_eq!(window.has_active_nya_dialog(cx), !cancel);
-            app.read_with(cx, |app, _| {
+            app.read_with(cx, |app, cx| {
                 assert_eq!(app.connection_state.serial_ports()[0].port_name, "COM9");
                 if cancel {
                     assert!(app.session.dialogs.serial_connect_prompt().is_none());
@@ -1020,7 +1080,10 @@ fn slow_serial_discovery_allows_editing_and_cancel_without_duplicate_enumeration
                             .dialogs
                             .serial_connect_prompt()
                             .unwrap()
-                            .port_name,
+                            .panel
+                            .read(cx)
+                            .draft
+                            .port_name(),
                         "/dev/custom-board"
                     );
                 }
@@ -1080,7 +1143,7 @@ fn failed_serial_discovery_keeps_the_manual_device_input_usable() {
                 app.connection_state.serial_ports_error(),
                 Some("enumeration failed")
             );
-            app.apply_serial_prompt_port("/dev/custom-board".into(), cx);
+            prompt_panel(app).update(cx, |panel, cx| panel.edit_port("/dev/custom-board", cx));
             assert!(app.submit_serial_connect_prompt(window, cx));
             assert_eq!(app.session.start.pending_count(), 1);
         })
@@ -1124,8 +1187,10 @@ fn serial_failed_retry_keeps_the_selected_device_rate_and_resolved_framing() {
         );
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
-                app.apply_serial_prompt_port("/nyaterm-missing-selected-device".into(), cx);
-                app.apply_serial_prompt_baud_rate("57600".into(), cx);
+                prompt_panel(app).update(cx, |panel, cx| {
+                    panel.edit_port("/nyaterm-missing-selected-device", cx)
+                });
+                prompt_panel(app).update(cx, |panel, cx| panel.edit_baud("57600", cx));
                 assert!(app.submit_serial_connect_prompt(window, cx));
                 let request_id = app
                     .session
@@ -1230,10 +1295,12 @@ fn an_explicit_serial_selection_allows_an_unattended_start_without_using_hints()
             connection,
             SavedConnectionStartOptions {
                 suppress_serial_prompt: true,
-                serial_selection: Some(crate::features::session::SerialConnectSelection {
-                    port_name: "/nyaterm-missing-selected-device".into(),
-                    baud_rate: 57600,
-                }),
+                serial_selection: Some(
+                    nyaterm_core::models::connection::serial_prompt::SerialConnectSelection {
+                        port_name: "/nyaterm-missing-selected-device".into(),
+                        baud_rate: 57600,
+                    }
+                ),
                 ..Default::default()
             },
             cx

@@ -1,3 +1,7 @@
+use super::group_panel::NetworkGroupPanel;
+use super::profile_panel::NetworkProfilePanel;
+use gpui::WeakEntity;
+use nyaterm_tunnels_gpui::{NetworkTab, editor::NetworkPageState};
 use std::sync::Arc;
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -5,12 +9,12 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use nyaterm_core::{ProxyConfig, ProxyGroup, TunnelConfig, TunnelGroup, uuid};
 use nyaterm_transport::{SshTunnelInfo, SshTunnelManager, SshTunnelStatus};
 
-use super::batch::{
+use crate::features::formatting::tunnel_name;
+use crate::features::runtime_jobs::TunnelEvent;
+use nyaterm_transport::tunnel_batch::{
     TunnelBatchAction, TunnelBatchBegin, TunnelBatchCoordinator, TunnelBatchDispatch,
     TunnelBatchMember, TunnelBatchProgress, TunnelBatchReport, TunnelRuntimeState,
 };
-use crate::features::formatting::tunnel_name;
-use crate::features::runtime_jobs::TunnelEvent;
 
 pub(in crate::features) struct TunnelFeatureState {
     catalog: TunnelCatalogState,
@@ -21,6 +25,9 @@ pub(in crate::features) struct TunnelFeatureState {
     rx: Option<UnboundedReceiver<TunnelEvent>>,
     pending: Vec<String>,
     batches: TunnelBatchCoordinator,
+    pub(in crate::features) page: NetworkPageState,
+    pub(super) profile_panel: Option<WeakEntity<NetworkProfilePanel>>,
+    pub(super) group_panel: Option<WeakEntity<NetworkGroupPanel>>,
 }
 
 pub(in crate::features) struct TunnelCatalogState {
@@ -88,7 +95,50 @@ impl TunnelFeatureState {
             rx: Some(rx),
             pending: Vec::new(),
             batches: TunnelBatchCoordinator::default(),
+            page: NetworkPageState::default(),
+            profile_panel: None,
+            group_panel: None,
         }
+    }
+
+    pub(in crate::features) fn sync_editor_appearance(
+        &self,
+        palette: crate::theme::ThemePalette,
+        metrics: nyaterm_ui::sizing::UiMetrics,
+        cx: &mut gpui::App,
+    ) {
+        if let Some(panel) = &self.profile_panel {
+            let _ = panel.update(cx, |panel, cx| panel.sync_appearance(palette, metrics, cx));
+        }
+        if let Some(panel) = &self.group_panel {
+            let _ = panel.update(cx, |panel, cx| panel.sync_appearance(palette, metrics, cx));
+        }
+    }
+
+    pub(in crate::features) fn hide_profile_secrets(&self, cx: &mut gpui::App) {
+        if let Some(panel) = &self.profile_panel {
+            let _ = panel.update(cx, |panel, cx| panel.controls.hide_secrets(cx));
+        }
+    }
+
+    pub(super) fn invalidate_profiles(&self, tab: NetworkTab, ids: &[String], cx: &mut gpui::App) {
+        if let Some(panel) = &self.profile_panel {
+            let _ = panel.update(cx, |panel, cx| panel.invalidate(tab, ids, cx));
+        }
+    }
+
+    pub(super) fn remove_group_references(
+        &mut self,
+        tab: NetworkTab,
+        id: &str,
+        ids: &[String],
+        cx: &mut gpui::App,
+    ) {
+        self.page.remove_group(tab, id);
+        if let Some(panel) = &self.group_panel {
+            let _ = panel.update(cx, |panel, cx| panel.invalidate(tab, id, cx));
+        }
+        self.invalidate_profiles(tab, ids, cx);
     }
 
     pub(in crate::features) fn job_sender(&self) -> UnboundedSender<TunnelEvent> {
@@ -122,10 +172,14 @@ impl TunnelFeatureState {
     }
 
     pub(in crate::features) fn has_tunnel_group(&self, group_id: &str) -> bool {
-        self.catalog
-            .tunnel_groups
+        self.tunnel_group_name(group_id).is_some()
+    }
+
+    pub(in crate::features) fn tunnel_group_name(&self, group_id: &str) -> Option<&str> {
+        self.tunnel_groups()
             .iter()
-            .any(|group| group.id == group_id)
+            .find(|group| group.id == group_id)
+            .map(|group| group.name.as_str())
     }
 
     pub(in crate::features) fn has_proxy_group(&self, group_id: &str) -> bool {
@@ -431,8 +485,7 @@ impl TunnelFeatureState {
             .map(|tunnel| TunnelBatchMember {
                 id: tunnel.id.clone(),
                 name: tunnel_name(tunnel),
-            })
-            .collect();
+            });
         let Self {
             batches,
             manager,
@@ -614,7 +667,7 @@ mod tests {
 
     #[test]
     fn group_batch_matches_only_target_group_even_when_sharing_ssh_connection() {
-        use crate::features::tunnels::batch::{TunnelBatchAction, TunnelBatchBegin};
+        use nyaterm_transport::tunnel_batch::{TunnelBatchAction, TunnelBatchBegin};
 
         let mut tunnels = TunnelFeatureState::new(TunnelCatalogState::new(
             vec![
@@ -664,5 +717,18 @@ mod tests {
         assert_eq!(dispatches.len(), 1);
         assert_eq!(dispatches[0].tunnel_id, "branch-a-db");
         assert!(tunnels.batch_progress("group-b").is_none());
+        assert!(tunnels.begin_job(dispatches[0].tunnel_id.clone()));
+        assert!(tunnels.cancel_group_batch("group-a"));
+        assert_eq!(
+            tunnels.begin_group_batch("group-a", TunnelBatchAction::Stop),
+            TunnelBatchBegin::Started
+        );
+        assert!(tunnels.next_batch_dispatches().is_empty());
+        tunnels.finish_job("branch-a-db");
+        assert!(!tunnels.record_batch_job_finished("branch-a-db", Err("open failed")));
+        let reports = tunnels.take_completed_batches();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].skipped, 1);
+        assert!(reports[0].failures.is_empty());
     }
 }

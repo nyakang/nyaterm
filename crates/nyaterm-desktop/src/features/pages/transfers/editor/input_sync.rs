@@ -90,7 +90,7 @@ impl NyaTermApp {
 
     pub(in crate::features) fn active_external_editor_sync_prompt(
         &self,
-    ) -> Option<(String, TransferExternalSyncPromptState)> {
+    ) -> Option<(&str, &TransferExternalSyncPromptState)> {
         let active_session_id = self.session.active_id()?;
         self.transfer.active_external_sync_prompt(active_session_id)
     }
@@ -144,7 +144,9 @@ impl NyaTermApp {
         prompt_id: &str,
         cx: &mut Context<Self>,
     ) {
-        self.transfer.dismiss_external_sync_prompt(prompt_id);
+        if !self.transfer.dismiss_external_sync_prompt(prompt_id) {
+            return;
+        }
         self.shell
             .set_status("external edit sync skipped".to_string());
         cx.notify();

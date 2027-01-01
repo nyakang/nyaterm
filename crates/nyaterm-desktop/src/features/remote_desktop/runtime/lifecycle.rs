@@ -8,10 +8,12 @@ use nyaterm_remote_desktop::RdpErrorKind;
 use nyaterm_remote_desktop::RemoteDesktopViewState;
 use nyaterm_remote_desktop::VncError;
 use nyaterm_remote_desktop::VncSessionConfig;
+use nyaterm_remote_desktop::recovery_policy::{
+    rdp_error_is_retryable, rdp_reconnect_delay, vnc_retry_requires_password,
+};
 use nyaterm_remote_desktop::{RdpBackend, RdpError};
 use nyaterm_store::StoreDomain;
 use nyaterm_store::store_request;
-use std::time::Duration;
 use std::time::Instant;
 
 /// Explicit user recovery changes only the next launch, never the saved connection.
@@ -292,12 +294,7 @@ impl NyaTermApp {
         let Some(id) = metadata.source_connection_id.as_ref() else {
             return false;
         };
-        let connection = self
-            .connection_state
-            .connections()
-            .iter()
-            .find(|connection| &connection.id == id)
-            .cloned();
+        let connection = self.connection_state.connection_by_id(id).cloned();
         let result = match connection.as_ref() {
             None => Err(nyaterm_i18n::t!("terminal.savedConnectionDeleted").to_string()),
             Some(connection)
@@ -577,11 +574,7 @@ impl NyaTermApp {
         if config.session.backend == RdpBackend::Builtin
             && config.session.password.is_none()
             && let Some(connection_id) = metadata.source_connection_id.as_deref()
-            && let Some(connection) = self
-                .connection_state
-                .connections()
-                .iter()
-                .find(|connection| connection.id == connection_id)
+            && let Some(connection) = self.connection_state.connection_by_id(connection_id)
         {
             authentication_disabled =
                 remote_desktop_authentication_disabled(connection.auth.as_ref());
@@ -1173,53 +1166,6 @@ impl NyaTermApp {
         }
         !due.is_empty()
     }
-}
-
-/// Only a connection that was lost may be retried automatically.
-///
-/// A session the server ended -- most often because another connection took it over --
-/// ends its replacement for the same reason, so two NyaTerm clients chasing each other
-/// never settles and neither side gets a usable desktop. Those arrive as
-/// [`RdpErrorKind::Session`] and wait for the view's manual retry instead.
-pub(super) fn rdp_error_is_retryable(kind: RdpErrorKind) -> bool {
-    matches!(
-        kind,
-        RdpErrorKind::Timeout
-            | RdpErrorKind::ConnectionRefused
-            | RdpErrorKind::Tls
-            | RdpErrorKind::Transport
-    )
-}
-
-/// Whether a retry has to ask for a VNC password before it can start.
-///
-/// `auto` without a password is a working configuration, not a missing one: the
-/// helper lets the server select the `None` security type, which is exactly how a
-/// passwordless first connection succeeds. Only an explicit `vnc-auth` connection
-/// needs a password up front; an `auto` connection asks for one when the server's
-/// security selection actually demands credentials, which the helper reports as a
-/// fatal authentication error with `password_required` set (see
-/// `events::apply_vnc_control_event`).
-pub(super) fn vnc_retry_requires_password(config: &VncSessionConfig) -> bool {
-    config.password.is_none()
-        && config.security.mode == nyaterm_remote_desktop::VncSecurityMode::VncAuth
-}
-
-/// Whether prompting for a password can resolve a VNC authentication failure.
-///
-/// `none` is excluded: a password could never satisfy that policy. A session that
-/// already holds a password is also excluded, so a rejected password reports the
-/// failure instead of asking for the same credential again.
-pub(super) fn vnc_auth_failure_accepts_password_prompt(config: &VncSessionConfig) -> bool {
-    config.password.is_none()
-        && config.security.mode != nyaterm_remote_desktop::VncSecurityMode::None
-}
-
-pub(super) fn rdp_reconnect_delay(attempt: u32, jitter_ms: u64) -> Duration {
-    const BACKOFF_SECONDS: [u64; 6] = [1, 2, 4, 8, 15, 30];
-    let index = attempt.saturating_sub(1) as usize;
-    Duration::from_secs(BACKOFF_SECONDS[index.min(BACKOFF_SECONDS.len() - 1)])
-        + Duration::from_millis(jitter_ms.min(249))
 }
 
 pub(super) fn cancel_rdp_reconnect_schedule(

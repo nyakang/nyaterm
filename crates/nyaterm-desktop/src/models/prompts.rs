@@ -214,36 +214,11 @@ impl TranslateInputField {
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
-pub(crate) struct CloudSyncSecretDraft {
-    pub(crate) webdav_password: nyaterm_core::SecretString,
-    pub(crate) s3_access_key_id: nyaterm_core::SecretString,
-    pub(crate) s3_secret_access_key: nyaterm_core::SecretString,
-    pub(crate) s3_session_token: nyaterm_core::SecretString,
-    pub(crate) google_drive_access_token: nyaterm_core::SecretString,
-    pub(crate) google_drive_refresh_token: nyaterm_core::SecretString,
-    pub(crate) google_drive_client_secret: nyaterm_core::SecretString,
-    pub(crate) onedrive_access_token: nyaterm_core::SecretString,
-    pub(crate) onedrive_refresh_token: nyaterm_core::SecretString,
-    pub(crate) onedrive_client_secret: nyaterm_core::SecretString,
-    pub(crate) aliyun_drive_access_token: nyaterm_core::SecretString,
-    pub(crate) aliyun_drive_refresh_token: nyaterm_core::SecretString,
-    pub(crate) aliyun_drive_client_secret: nyaterm_core::SecretString,
-    pub(crate) gitee_token: nyaterm_core::SecretString,
-    pub(crate) github_token: nyaterm_core::SecretString,
-}
-
-#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct TranslationSecretDraft {
     pub(crate) deepl_api_key: nyaterm_core::SecretString,
     pub(crate) baidu_app_key: nyaterm_core::SecretString,
     pub(crate) ali_app_key: nyaterm_core::SecretString,
     pub(crate) youdao_app_key: nyaterm_core::SecretString,
-}
-
-impl std::fmt::Debug for CloudSyncSecretDraft {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("CloudSyncSecretDraft(<redacted>)")
-    }
 }
 
 impl std::fmt::Debug for TranslationSecretDraft {
@@ -388,10 +363,8 @@ pub(crate) enum QuickCommandImportPathPromptResult {
 
 #[cfg(test)]
 mod snapshot_password_prompt_tests {
-    use super::{
-        CloudSyncSecretDraft, SnapshotPasswordPromptKind, SnapshotPasswordPromptState,
-        TranslationSecretDraft,
-    };
+    use super::{SnapshotPasswordPromptKind, SnapshotPasswordPromptState, TranslationSecretDraft};
+    use nyaterm_core::cloud_sync::provider_config::CloudSyncSecretDraft;
 
     #[test]
     fn snapshot_password_prompt_debug_redacts_the_password() {

@@ -24,9 +24,9 @@ use std::{
     time::Duration,
 };
 
-pub struct OverflowProps {
+pub struct OverflowProps<'a> {
     pub section_title: String,
-    pub popup_commands: Vec<QuickCommand>,
+    pub popup_commands: &'a [&'a QuickCommand],
     pub trigger_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub highlight: usize,
     pub popup_scroll: ScrollHandle,
@@ -38,7 +38,7 @@ pub struct OverflowProps {
 impl QuickCommandPanelProps {
     pub fn overflow_popup(
         &self,
-        props: OverflowProps,
+        props: OverflowProps<'_>,
         menu: impl Fn(Option<String>, &mut App) -> Vec<NyaMenuItem> + 'static,
     ) -> AnyElement {
         let OverflowProps {
@@ -57,13 +57,13 @@ impl QuickCommandPanelProps {
         let popup_context_for_reset = popup_context_target.clone();
 
         let mut list_rows = Vec::with_capacity(popup_len);
-        for (index, command) in popup_commands.into_iter().enumerate() {
+        for (index, command) in popup_commands.iter().copied().enumerate() {
             let command_id = command.id.clone();
             let run_id = command.id.clone();
             let row_context_id = command.id.clone();
             let row_context_target = popup_context_for_rows.clone();
             let is_highlighted = index == highlight;
-            let badge_mode = command_execution_badge_mode(&command);
+            let badge_mode = command_execution_badge_mode(command);
 
             // Keep every icon and label strictly left-aligned on the same vertical
             // column; pinned status sits quietly at the trailing edge, and full
@@ -144,7 +144,7 @@ impl QuickCommandPanelProps {
             let hover_row = NyaHoverCard::new(
                 format!("quick-command-bar-popup-hover-{command_id}"),
                 row_trigger,
-                quick_command_hover_card(palette, popover_bg, &command, badge_mode, self.copy()),
+                quick_command_hover_card(palette, popover_bg, command, badge_mode, self.copy()),
             )
             .flexible_trigger()
             .placement(NyaPopoverPlacement::Left)

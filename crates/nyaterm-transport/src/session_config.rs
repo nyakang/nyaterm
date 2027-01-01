@@ -234,6 +234,40 @@ pub struct SerialPortInfo {
 }
 
 impl SerialPortInfo {
+    /// Everything a user might recognise a device by, whether or not the label has
+    /// room to show it: name, USB strings, ids in both hex and decimal, serial
+    /// number, and the bus. The dropdown's search box matches this text.
+    pub fn search_text(&self) -> String {
+        let mut parts = vec![self.port_name.clone()];
+        if let Some(product) = &self.product {
+            parts.push(product.clone());
+        }
+        if let Some(manufacturer) = &self.manufacturer {
+            parts.push(manufacturer.clone());
+        }
+        if let (Some(vid), Some(pid)) = (self.usb_vid, self.usb_pid) {
+            parts.push(format!("{vid:04x}:{pid:04x}"));
+        }
+        if let Some(vid) = self.usb_vid {
+            parts.push(format!("{vid:04x}"));
+            parts.push(vid.to_string());
+        }
+        if let Some(pid) = self.usb_pid {
+            parts.push(format!("{pid:04x}"));
+            parts.push(pid.to_string());
+        }
+        if let Some(serial) = &self.usb_serial {
+            parts.push(serial.clone());
+        }
+        match self.transport {
+            SerialPortTransport::Usb => parts.push("USB".to_string()),
+            SerialPortTransport::Pci => parts.push("PCI".to_string()),
+            SerialPortTransport::Bluetooth => parts.push("Bluetooth".to_string()),
+            SerialPortTransport::Unknown => {}
+        }
+        parts.join(" ")
+    }
+
     /// Human-facing identity of the device, without the port name itself.
     ///
     /// Preferred order: product → manufacturer → vendor/product id. The USB
@@ -1126,6 +1160,42 @@ mod tests {
                     original.ensure_shell_available().is_ok()
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod serial_search_tests {
+    use super::{SerialPortInfo, SerialPortTransport};
+    fn ftdi_port() -> SerialPortInfo {
+        SerialPortInfo {
+            port_name: "COM3".into(),
+            product: Some("FTDI Serial".into()),
+            manufacturer: Some("FTDI".into()),
+            usb_vid: Some(0x0403),
+            usb_pid: Some(0x6001),
+            usb_serial: Some("A1B2".into()),
+            transport: SerialPortTransport::Usb,
+        }
+    }
+
+    /// Searching a long list should reach the identifiers the label leaves out.
+    #[test]
+    fn a_ports_search_text_carries_all_its_identifiers() {
+        let text = ftdi_port().search_text();
+        for needle in [
+            "COM3",
+            "FTDI Serial",
+            "FTDI",
+            "0403:6001",
+            "0403",
+            "1027",
+            "6001",
+            "24577",
+            "A1B2",
+            "USB",
+        ] {
+            assert!(text.contains(needle), "missing {needle} in {text}");
         }
     }
 }

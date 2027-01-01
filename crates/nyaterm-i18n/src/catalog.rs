@@ -43,6 +43,13 @@ pub fn preload() -> Result<(), String> {
     translations().map(|_| ()).map_err(Clone::clone)
 }
 
+/// Inspect a canonical catalog directly for coverage checks. Aliases,
+/// missing messages and unknown locales never fall back to English here.
+pub fn catalog_entry(locale: &str, key: &str) -> Option<&'static str> {
+    let index = CANONICAL_LOCALES.iter().position(|&id| id == locale)?;
+    translations().ok()?.get(key)?[index].as_deref()
+}
+
 fn column(language: &str) -> usize {
     // The active UI language is already canonical. Only aliases need normalization.
     let find = |id: &str| CANONICAL_LOCALES.iter().position(|&item| item == id);

@@ -329,7 +329,7 @@ impl Render for ConnectionPanel {
     }
 }
 
-pub const SAVED_CONNECTIONS_KEY_CONTEXT: &str = "SavedConnections";
+pub use nyaterm_ui::key_context::SAVED_CONNECTIONS_KEY_CONTEXT;
 
 #[cfg(any(test, feature = "test-support"))]
 impl ConnectionPanel {

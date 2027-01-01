@@ -2,10 +2,8 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, Context, IntoElement};
 use nyaterm_i18n::t;
-pub(in crate::features::pages::tunnels) use nyaterm_tunnels_gpui::proxy::{
-    ProxySection, proxy_sections,
-};
 use nyaterm_tunnels_gpui::proxy::{ProxySectionFrameProps, render_proxy_section_frame};
+use nyaterm_tunnels_gpui::sections::ProxySection;
 
 use super::super::common::{NetworkItemMenuConfig, network_item_overflow_menu};
 use super::rows::proxy_network_row;
@@ -14,18 +12,15 @@ use crate::models::NetworkTab;
 
 pub(in crate::features::pages::tunnels) fn proxy_section(
     palette: crate::theme::ThemePalette,
-    section: ProxySection,
+    section: ProxySection<'_>,
     app: &NyaTermApp,
     cx: &mut Context<NyaTermApp>,
 ) -> AnyElement {
-    let item_count = section.proxies.len();
-    let section_key = format!("proxy:{}", section.id);
-    let collapsed = !app
-        .connection_state
-        .network_section_is_expanded(&section_key);
+    let item_count = section.item_count;
+    let collapsed = section.collapsed;
     let rows = section
-        .proxies
-        .iter()
+        .visible
+        .into_iter()
         .map(|proxy| proxy_network_row(proxy, app, cx))
         .collect();
     let group_menu = section.group.map(|group| {

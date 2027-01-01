@@ -1,27 +1,29 @@
-use super::{format_permissions_symbolic, parse_transfer_mode, remote_parent_path};
-use crate::features::{NyaTermApp, shell::gpui_code_font_family, text_inputs::TextInputSetup};
-use crate::models::{TransferPermissionTarget, TransferPropertiesField};
-use crate::theme::ThemePalette;
-use gpui::{AnyElement, Context, IntoElement, MouseButton, div, prelude::*, px, rgb, svg};
-use nyaterm_files::sftp::SftpFileType;
-use nyaterm_i18n::t;
-use nyaterm_ui::{
-    NyaIconButton, NyaInputShell, NyaPopover, NyaPopoverAlign, NyaPopoverGroup,
-    NyaPopoverPlacement, NyaScrollable,
+use super::{
+    format_permissions_octal, format_permissions_symbolic, parse_transfer_mode, remote_parent_path,
 };
+use crate::features::{NyaTermApp, shell::gpui_code_font_family};
+use crate::models::TransferPropertiesField;
+use crate::theme::ThemePalette;
+use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
+use nyaterm_file_browser_gpui::transfer_view::properties::{identity, permissions};
+use nyaterm_files::sftp::SftpFileType;
+use nyaterm_ui::NyaInputShell;
 
 impl NyaTermApp {
-    pub(in crate::features) fn transfer_properties_dialog_content(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn transfer_properties_dialog_content(&self, cx: &mut Context<Self>) -> AnyElement {
         let palette = self.theme_palette();
-        let Some(state) = self.transfer.properties_dialog().cloned() else {
+        let Some(state) = self.transfer.properties_dialog() else {
             return div().into_any_element();
         };
-        let entry = state.entry.clone();
-        let properties = state.properties.clone();
-
+        let entry = &state.entry;
+        let input = |field: TransferPropertiesField| {
+            let id = field.input_id();
+            let control = self
+                .transfer
+                .properties_input(id)
+                .expect("property form was mounted before rendering");
+            NyaInputShell::new(id, &control).metrics(self.effective_ui_metrics())
+        };
         let manager_properties = self.transfer.properties_target().is_some();
         let location = self
             .transfer
@@ -45,40 +47,26 @@ impl NyaTermApp {
         let property_mode = parse_transfer_mode(&state.mode_value)
             .or(entry.permissions)
             .unwrap_or(0o644);
-        let owner_input = self.text_input_box(
-            "transfer.properties.owner",
-            &state.owner_value,
-            TextInputSetup::placeholder(t!("fileExplorer.owner")),
-            cx,
-        );
-        let group_input = self.text_input_box(
-            "transfer.properties.group",
-            &state.group_value,
-            TextInputSetup::placeholder(t!("fileExplorer.group")),
-            cx,
-        );
+        let symlink = state
+            .properties
+            .as_ref()
+            .is_some_and(|properties| properties.file_type == SftpFileType::Symlink);
         let owner_input = self.transfer_identity_picker(
             TransferPropertiesField::Owner,
-            owner_input,
+            input(TransferPropertiesField::Owner),
             &state.owner_value,
             palette,
             cx,
         );
         let group_input = self.transfer_identity_picker(
             TransferPropertiesField::Group,
-            group_input,
+            input(TransferPropertiesField::Group),
             &state.group_value,
             palette,
             cx,
         );
         let symbolic_mode = format_permissions_symbolic(property_mode);
-        let mode_input = self
-            .text_input_box(
-                "transfer.properties.mode",
-                &state.mode_value,
-                TextInputSetup::placeholder("0644"),
-                cx,
-            )
+        let mode_input = input(TransferPropertiesField::Mode)
             .trailing(
                 div()
                     .flex_none()
@@ -93,42 +81,32 @@ impl NyaTermApp {
                     .child(symbolic_mode),
             )
             .into_any_element();
-        let symlink = properties
-            .as_ref()
-            .is_some_and(|properties| properties.file_type == SftpFileType::Symlink);
-        let link_input = self
-            .text_input_box(
-                "transfer.properties.symlink-target",
-                &state.symlink_target_value,
-                TextInputSetup::placeholder(t!("fileExplorer.symlinkTarget")),
-                cx,
-            )
-            .into_any_element();
+        let link_input = input(TransferPropertiesField::SymlinkTarget).into_any_element();
         let app = cx.weak_entity();
 
         use nyaterm_file_browser_gpui::transfer_view::properties::{
             PropertiesPresentation, PropertyControls, dialog_content,
         };
-        let permissions = if properties.is_some() {
-            self.transfer_permission_grid(
-                palette,
-                property_mode,
-                TransferPermissionTarget::Properties,
-                cx,
-            )
-            .into_any_element()
-        } else {
-            div().into_any_element()
-        };
+        let permissions =
+            if state.properties.is_some() && !symlink && (!manager_properties || editable) {
+                let toggle = app.clone();
+                permissions::grid(palette, property_mode, move |mask, cx| {
+                    let _ =
+                        toggle.update(cx, |app, cx| app.toggle_transfer_permission_bit(mask, cx));
+                })
+                .into_any_element()
+            } else {
+                div().into_any_element()
+            };
         dialog_content(
             palette,
             PropertiesPresentation {
-                entry: state.entry,
-                symlink_target_value: state.symlink_target_value,
+                entry: &state.entry,
+                symlink_target_value: &state.symlink_target_value,
                 recursive: state.recursive,
                 saving: state.saving,
-                error: state.error,
-                properties,
+                error: state.error.as_deref(),
+                properties: state.properties.as_ref(),
                 location,
                 editable,
                 manager_properties,
@@ -151,7 +129,7 @@ impl NyaTermApp {
     }
 
     fn transfer_identity_picker(
-        &mut self,
+        &self,
         field: TransferPropertiesField,
         input: NyaInputShell,
         value: &str,
@@ -161,14 +139,16 @@ impl NyaTermApp {
         let Some(state) = self.transfer.properties_dialog() else {
             return input.into_any_element();
         };
-        let (open, filtering, loading, candidates) = match field {
+        let (kind, open, filtering, loading, candidates) = match field {
             TransferPropertiesField::Owner => (
+                identity::Field::Owner,
                 state.owner_picker_open,
                 state.owner_picker_filtering,
                 state.owner_catalog_loading,
                 &state.owner_candidates,
             ),
             TransferPropertiesField::Group => (
+                identity::Field::Group,
                 state.group_picker_open,
                 state.group_picker_filtering,
                 state.group_catalog_loading,
@@ -177,231 +157,52 @@ impl NyaTermApp {
             _ => return input.into_any_element(),
         };
         let saving = state.saving;
-        let query = value.trim().to_ascii_lowercase();
-        let mut visible = candidates
-            .iter()
-            .filter(|identity| {
-                !filtering
-                    || query.is_empty()
-                    || identity.name.to_ascii_lowercase().contains(&query)
-                    || identity.id.to_string().contains(&query)
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        visible.truncate(200);
 
-        let row_height = self.effective_ui_metrics().menu_row_height();
-        let max_visible_rows = 8usize;
-        let needs_scrollbar = visible.len() > max_visible_rows;
-        let app = cx.weak_entity();
-        let trimmed_value = value.trim();
-        let rows = visible
-            .into_iter()
-            .map(|identity| {
-                let id = format!(
-                    "transfer-properties-identity-{}-{}",
-                    field_name(field),
-                    identity.id
-                );
-                let selector = id.clone();
-                let selected =
-                    trimmed_value == identity.name || trimmed_value == identity.id.to_string();
-                let row_app = app.clone();
-                let name = identity.name.clone();
-                let numeric_id = identity.id.to_string();
-                div()
-                    .id(id)
-                    .debug_selector(move || selector.clone())
-                    .w_full()
-                    .h(px(row_height))
-                    .flex_none()
-                    .px(px(10.))
-                    .rounded(px(5.))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .cursor_pointer()
-                    .when(selected, |row| row.bg(rgb(palette.surface_elevated)))
-                    .hover(|style| style.bg(rgb(palette.hover)))
-                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    })
-                    .on_click(move |_, _, cx| {
-                        cx.stop_propagation();
-                        let identity = identity.clone();
-                        let _ = row_app.update(cx, |app, cx| {
-                            app.select_transfer_properties_identity(field, identity, cx);
-                        });
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                            .text_color(rgb(if selected {
-                                palette.accent
-                            } else {
-                                palette.text
-                            }))
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_family(gpui_code_font_family())
-                            .text_xs()
-                            .text_color(rgb(palette.text_muted))
-                            .child(numeric_id),
-                    )
-                    .child(
-                        div()
-                            .w(px(14.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(selected, |slot| {
-                                slot.child(
-                                    svg()
-                                        .path("icons/check.svg")
-                                        .size(px(14.))
-                                        .text_color(rgb(palette.accent)),
-                                )
-                            }),
-                    )
-            })
-            .collect::<Vec<_>>();
-        let empty = rows.is_empty();
-        let list = div()
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .pl(px(4.))
-            .pr(px(if needs_scrollbar { 14. } else { 4. }))
-            .when(loading, |this| {
-                this.child(
-                    div()
-                        .px(px(10.))
-                        .py_2()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("fileExplorer.loading")),
-                )
-            })
-            .when(!loading && empty, |this| {
-                this.child(
-                    div()
-                        .px(px(10.))
-                        .py_2()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("credentialManager.noMatchingAccounts")),
-                )
-            })
-            .children(rows)
-            .max_h(px(row_height * max_visible_rows as f32 + 14.))
-            .overflow_y_scrollbar();
-        let menu_selector = format!("transfer-properties-{}-menu", field_name(field));
-        let content = div()
-            .key_context("TransferPropertiesIdentityPicker")
-            .debug_selector(move || menu_selector.clone())
-            .w(px(328.))
-            .py(px(4.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(rgb(palette.border))
-            .bg(rgb(palette.surface))
-            .shadow_md()
-            .child(list);
-
-        let picker_app = cx.weak_entity();
-        let trigger_app = cx.weak_entity();
-        let escape_app = cx.weak_entity();
-        let trigger_id = format!("transfer-properties-{}-picker", field_name(field));
-        let trigger_selector = trigger_id.clone();
-        let trigger_label = match field {
-            TransferPropertiesField::Owner => t!("fileExplorer.owner").to_string(),
-            TransferPropertiesField::Group => t!("fileExplorer.group").to_string(),
-            _ => String::new(),
-        };
-        let trigger = div()
-            .debug_selector(move || trigger_selector.clone())
-            .flex()
-            .items_center()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                cx.stop_propagation();
-            })
-            .child(
-                NyaIconButton::new(
-                    trigger_id,
-                    if open {
-                        "icons/chevron-up.svg"
-                    } else {
-                        "icons/chevron-down.svg"
-                    },
-                )
-                .size(px(22.))
-                .icon_size(px(14.))
-                .radius(px(4.))
-                .color(rgb(if open {
-                    palette.text
-                } else {
-                    palette.text_muted
-                }))
-                .toggled(open)
-                .disabled(saving)
-                .tab_stop(false)
-                .tooltip(trigger_label)
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    let _ = trigger_app.update(cx, |app, cx| {
-                        app.toggle_transfer_properties_identity_picker(field, window, cx);
-                    });
-                }),
-            );
-        let combobox = input.trailing(trigger).when(open, |shell| {
-            shell.on_escape(move |_, cx| {
-                let _ = escape_app.update(cx, |app, cx| {
-                    if app.transfer.set_properties_picker_open(field, false) {
-                        cx.notify();
+        let toggle = cx.weak_entity();
+        let owner = cx.weak_entity();
+        identity::Picker {
+            field: kind,
+            open,
+            filtering,
+            loading,
+            saving,
+            value,
+            candidates,
+        }
+        .render(
+            input,
+            palette,
+            self.effective_ui_metrics().menu_row_height(),
+            move |window, cx| {
+                let _ = toggle.update(cx, |app, cx| {
+                    app.toggle_transfer_properties_identity_picker(field, window, cx)
+                });
+            },
+            move |action, cx| {
+                let _ = owner.update(cx, |app, cx| match action {
+                    identity::Action::Select(value) => {
+                        app.select_transfer_properties_identity(field, value, cx)
+                    }
+                    identity::Action::Dismiss => {
+                        if app.transfer.set_properties_picker_open(field, false) {
+                            cx.notify();
+                        }
                     }
                 });
-            })
-        });
-        let dismissal_group = NyaPopoverGroup::default();
-        NyaPopover::new(
-            format!("transfer-properties-{}-popover", field_name(field)),
-            combobox,
-            content,
+            },
         )
-        .placement(NyaPopoverPlacement::Bottom)
-        .align(NyaPopoverAlign::Start)
-        .offset(px(4.))
-        .appearance(false)
-        .trigger_click(false)
-        .dismissal_group_root(&dismissal_group)
-        .open(open)
-        .on_open_change(move |open, _, cx| {
-            if !*open {
-                let _ = picker_app.update(cx, |app, cx| {
-                    if app.transfer.set_properties_picker_open(field, false) {
-                        cx.notify();
-                    }
-                });
-            }
-        })
-        .into_any_element()
     }
-}
 
-fn field_name(field: TransferPropertiesField) -> &'static str {
-    match field {
-        TransferPropertiesField::Owner => "owner",
-        TransferPropertiesField::Group => "group",
-        TransferPropertiesField::SymlinkTarget => "symlink-target",
-        TransferPropertiesField::Mode => "mode",
+    fn toggle_transfer_permission_bit(&mut self, bit: u32, cx: &mut Context<Self>) {
+        if let Some(state) = self.transfer.properties_dialog() {
+            let current = parse_transfer_mode(&state.mode_value)
+                .or(state.entry.permissions)
+                .unwrap_or(0o644);
+            self.transfer
+                .set_properties_mode_value(format_permissions_octal(current ^ bit));
+        }
+        self.sync_transfer_properties_inputs(cx);
+        cx.notify();
     }
 }
 
@@ -520,13 +321,89 @@ mod tests {
     ) {
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
-                app.forget_text_inputs("transfer.properties.");
                 app.transfer
                     .open_properties_dialog(sample_properties_state("ssh-props", owner_candidates));
                 app.open_transfer_properties_component_dialog(window, cx);
             });
         });
         draw(cx);
+    }
+
+    #[test]
+    fn reopening_the_same_path_rejects_the_original_load_save_and_failure() {
+        use nyaterm_ui::NyaDialogWindowExt as _;
+
+        let root = TestConfigDir::new("nyaterm-properties-reopen");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        cx.update(init_components);
+        let app = app_with_visible_ssh_session(&mut cx, root.path(), "ssh-props");
+        app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+        let host = cx.new(|cx| Host {
+            focus: cx.focus_handle(),
+        });
+        let (_, mut cx) = cx.add_window_view(move |window, cx| nya_root(host, window, cx));
+        open_populated_properties_dialog(&app, Vec::new(), &mut cx);
+        let previous = cx.update(|window, cx| {
+            let previous = app.update(cx, |app, _| {
+                app.transfer.track_properties_job("original");
+                app.transfer
+                    .properties_input("transfer.properties.mode")
+                    .unwrap()
+            });
+            window.close_nya_dialog(cx);
+            previous
+        });
+        draw(&mut cx);
+        open_populated_properties_dialog(&app, Vec::new(), &mut cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let transfer = &mut app.transfer;
+                let session = Some("ssh-props");
+                let mut loaded = sample_properties_state("ssh-props", Vec::new())
+                    .properties
+                    .unwrap();
+                let path = loaded.path.clone();
+                loaded.owner = "fresh".into();
+                assert_ne!(
+                    previous,
+                    transfer
+                        .properties_input("transfer.properties.mode")
+                        .unwrap()
+                );
+                transfer.track_properties_job("replacement");
+                assert!(!transfer.complete_properties_load(
+                    "original",
+                    session,
+                    &path,
+                    loaded.clone()
+                ));
+                assert!(!transfer.fail_properties_operation(
+                    "original",
+                    session,
+                    &path,
+                    "late".into()
+                ));
+                assert!(!transfer.complete_properties_update("original", session, &path));
+                assert!(
+                    transfer
+                        .sidebar_properties_handle()
+                        .unwrap()
+                        .is_top(window, cx)
+                );
+                let current = transfer.properties_dialog().unwrap();
+                assert!(current.error.is_none());
+                assert_eq!(current.owner_value, "root");
+                assert!(transfer.complete_properties_load(
+                    "replacement",
+                    session,
+                    &path,
+                    loaded.clone()
+                ));
+                assert_eq!(transfer.properties_dialog().unwrap().owner_value, "fresh");
+                assert!(!transfer.complete_properties_load("replacement", session, &path, loaded));
+            })
+        });
     }
 
     #[test]
@@ -617,8 +494,13 @@ mod tests {
         cx.simulate_click(owner_trigger.center(), Default::default());
         draw(&mut cx);
         cx.update(|_, cx| {
-            app.update(cx, |app, cx| {
-                app.apply_transfer_properties_input("owner", "ubu".into(), cx);
+            let input = app
+                .read(cx)
+                .transfer
+                .properties_input("transfer.properties.owner")
+                .unwrap();
+            input.update(cx, |_, cx| {
+                cx.emit(nyaterm_ui::NyaInputEvent::Changed("ubu".into()))
             });
         });
         draw(&mut cx);
@@ -671,6 +553,22 @@ mod tests {
             .collect::<Vec<_>>();
         open_populated_properties_dialog(&app, candidates, &mut cx);
 
+        let original = cx.read(|cx| {
+            app.read(cx)
+                .transfer
+                .properties_input("transfer.properties.mode")
+                .unwrap()
+        });
+        draw(&mut cx);
+        cx.read(|cx| {
+            assert_eq!(
+                original,
+                app.read(cx)
+                    .transfer
+                    .properties_input("transfer.properties.mode")
+                    .unwrap()
+            )
+        });
         let dialog = cx.debug_bounds("dialog-0").unwrap();
         let content = cx
             .debug_bounds("transfer-properties-dialog-content")

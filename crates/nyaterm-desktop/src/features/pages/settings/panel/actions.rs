@@ -55,39 +55,6 @@ impl SettingsPanel {
         });
     }
 
-    pub(in crate::features) fn prompt_cloud_sync_force_push(
-        &mut self,
-        provider_action: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.with_app(cx, |app, cx| {
-            app.prompt_cloud_sync_force_push(provider_action, window, cx);
-        });
-    }
-
-    pub(in crate::features) fn prompt_cloud_sync_force_pull(
-        &mut self,
-        provider_action: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.with_app(cx, |app, cx| {
-            app.prompt_cloud_sync_force_pull(provider_action, window, cx);
-        });
-    }
-
-    pub(in crate::features) fn prompt_cloud_sync_recover_current(
-        &mut self,
-        provider_action: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.with_app(cx, |app, cx| {
-            app.prompt_cloud_sync_recover_current(provider_action, window, cx);
-        });
-    }
-
     pub(in crate::features) fn toggle_terminal_action_links_matcher(
         &mut self,
         matcher: &'static str,
@@ -175,13 +142,6 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) {
         self.with_app(cx, |app, cx| app.expand_keyword_highlight_rule(rule_id, cx));
-    }
-
-    pub(in crate::features) fn keyword_highlight_text_input_id(
-        rule_id: &str,
-        field: KeywordHighlightEditorField,
-    ) -> String {
-        format!("keyword.highlight.{rule_id}.{}", field.input_key())
     }
 
     pub(in crate::features) fn toggle_ai_model_enabled(
@@ -491,7 +451,6 @@ forward_app_action!(
     toggle_idle_lock_enabled,
     toggle_settings_master_password,
     toggle_remote_stats_show_users,
-    toggle_startup_restore_window_layout,
     toggle_terminal_action_links,
     toggle_terminal_action_links_insert_commands,
     toggle_terminal_reconnect_restore_cwd,

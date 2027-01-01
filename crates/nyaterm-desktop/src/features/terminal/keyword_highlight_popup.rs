@@ -1,14 +1,12 @@
 //! Session-scoped editor. Drafts and input widgets belong to the child entity;
 //! the application only owns its lifetime and applies validated changes.
-mod draft;
 mod list;
-mod session_draft;
 
-use self::session_draft::{MatchInput, SessionValidation};
+use nyaterm_terminal_gpui::keywords::draft::{MatchInput, SessionValidation, changed_match_inputs};
 
-use self::draft::RuleDraftIndex;
 use self::list::{DropPosition, KeywordListDelegate};
 use crate::features::NyaTermApp;
+use crate::features::local_form::FormAppearance;
 use crate::features::view_widgets::{
     ChildWindowChrome, ChildWindowCloseHandler, ChildWindowSpec, child_window_header,
     child_window_options, child_window_root, focus_child_window_shell_if_idle,
@@ -23,6 +21,7 @@ use gpui::{
     px, rgb, rgba,
 };
 use nyaterm_core::KeywordHighlightRule;
+use nyaterm_core::keyword_editor::RuleChanges;
 use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_i18n::t;
 use nyaterm_terminal_gpui::keywords::validation::KeywordPatternDiagnostic;
@@ -34,11 +33,48 @@ use nyaterm_ui::{
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
+use tokio::sync::watch;
 
 #[derive(Default)]
 pub(super) struct KeywordHighlightPopupState {
     window: ChildWindowSlot,
-    editor: Option<Entity<KeywordHighlightWindow>>,
+    updates: Option<EditorUpdates>,
+}
+
+struct EditorUpdates {
+    session_id: String,
+    owner: gpui::EntityId,
+    changed: watch::Sender<()>,
+}
+
+impl KeywordHighlightPopupState {
+    pub(super) fn session_changed(&self, session_id: &str) {
+        if let Some(updates) = &self.updates
+            && updates.session_id == session_id
+        {
+            let _ = updates.changed.send(());
+        }
+    }
+
+    fn owns(&self, owner: gpui::EntityId) -> bool {
+        self.updates
+            .as_ref()
+            .is_some_and(|updates| updates.owner == owner)
+    }
+
+    fn release(&mut self, owner: gpui::EntityId) {
+        if self.owns(owner) {
+            *self = Self::default();
+        }
+    }
+}
+
+impl super::state::TerminalFeatureState {
+    pub(in crate::features) fn keyword_appearance_changed(&self) {
+        if let Some(updates) = &self.keyword_popup.updates {
+            let _ = updates.changed.send(());
+        }
+    }
 }
 
 /// The group a rule belongs to. The editor shows both groups at once, so the
@@ -52,8 +88,6 @@ pub(super) enum RuleScope {
 use nyaterm_core::keyword_editor::{
     merge_rules, normalize_popup_color, parse_popup_swatch, prefill_rule_from_text, reorder_merged,
 };
-/// Colour-select controls owned by the popup window. Keyed by
-/// `{rule_id}:{field}` so a control survives refreshes for the same rule.
 use nyaterm_ui::keyword_editor::KeywordColorPickerControls as PopupColorPickerControls;
 impl NyaTermApp {
     /// Open the keyword highlight editor, or focus the window that is already
@@ -107,9 +141,6 @@ fn open_editor(app: Entity<NyaTermApp>, session_id: String, prefill: String, cx:
                     cx,
                 )
             });
-            view_app.update(cx, |app, _| {
-                app.terminal.keyword_popup.editor = Some(editor.clone())
-            });
             let weak = editor.downgrade();
             window.on_window_should_close(cx, move |_, cx| {
                 weak.update(cx, |editor, cx| editor.request_close(cx))
@@ -121,7 +152,7 @@ fn open_editor(app: Entity<NyaTermApp>, session_id: String, prefill: String, cx:
         Ok(handle) => app.terminal.keyword_popup.window.finish_open(handle),
         Err(_) => {
             app.terminal.keyword_popup.window.fail_open();
-            app.terminal.keyword_popup.editor = None;
+            app.terminal.keyword_popup.updates = None;
         }
     });
 }
@@ -155,15 +186,18 @@ struct KeywordHighlightWindow {
     list_synced: Option<ListSnapshotIdentity>,
     list: Option<Entity<ListState<KeywordListDelegate>>>,
     selected: Option<String>,
-    indexes: [RuleDraftIndex; 2],
+    global_changes: RuleChanges,
     inputs: Vec<Entity<NyaInputState>>,
     color_pickers: PopupColorPickerControls,
     detail_scroll: ScrollHandle,
     focus: FocusHandle,
     chrome: ChildWindowChrome,
-    palette: ThemePalette,
     session_alive: bool,
-    appearance: (String, u16),
+    appearance: FormAppearance,
+    terminal_background: (bool, u32),
+    _updates: Task<()>,
+    #[cfg(test)]
+    refresh_count: usize,
     detail: bool,
     error: Option<String>,
     confirm_close: bool,
@@ -192,9 +226,10 @@ impl KeywordHighlightWindow {
             .to_vec();
         let palette = root.theme_palette();
         let session_alive = root.terminal.view.views.contains_key(&session_id);
-        let appearance = (
-            root.settings.summary().ui_font_family.clone(),
-            root.settings.summary().ui_font_size,
+        let appearance = FormAppearance::from_app(root);
+        let terminal_background = (
+            root.terminal_theme_is_dark(),
+            root.terminal_theme_palette().terminal_bg,
         );
         let inputs = (0..2)
             .map(|index| {
@@ -216,43 +251,27 @@ impl KeywordHighlightWindow {
                 }
             }));
         }
-        // The root owns appearance/session lifetime. Project only those values;
-        // unrelated root notifications never invalidate this window.
-        subscriptions.push(cx.observe(&app, |this, app, cx| {
-            let root = app.read(cx);
-            let palette = root.theme_palette();
-            let alive = root.terminal.view.views.contains_key(&this.session_id);
-            let appearance = (
-                root.settings.summary().ui_font_family.clone(),
-                root.settings.summary().ui_font_size,
-            );
-            if this.engine_policy != root.settings.keyword_config().engine_policy {
-                this.engine_policy = root.settings.keyword_config().engine_policy;
-                this.refresh_engine_badge(cx);
-                if alive && !this.closed {
-                    this.session_validation.invalidate_unapplied();
-                    for (id, generation, input) in this.session_validation.reconcile(&this.session)
-                    {
-                        this.start_session_validation(id, generation, input, Duration::ZERO, cx);
-                    }
+        // A transfer and its rollback can occur in the same update. Reconcile
+        // once against the final view map, without retaining the child in the app.
+        let (changed, mut pending) = watch::channel(());
+        let owner = cx.entity_id();
+        app.update(cx, |app, _| {
+            app.terminal.keyword_popup.updates = Some(EditorUpdates {
+                session_id: session_id.clone(),
+                owner,
+                changed,
+            });
+        });
+        let updates = cx.spawn(async move |editor, cx| {
+            while pending.changed().await.is_ok() {
+                if editor
+                    .update(cx, |editor, cx| editor.refresh_from_workspace(cx))
+                    .is_err()
+                {
+                    break;
                 }
-                cx.notify();
             }
-            if this.palette != palette
-                || this.session_alive != alive
-                || this.appearance != appearance
-            {
-                this.palette = palette;
-                this.session_alive = alive;
-                if !alive {
-                    this.session_tasks.clear();
-                    this.pending_save = None;
-                    this.saving = false;
-                }
-                this.appearance = appearance;
-                cx.notify();
-            }
-        }));
+        });
 
         // The list needs a window for its search field, which is only
         // available once the child window exists.
@@ -278,15 +297,18 @@ impl KeywordHighlightWindow {
             list_synced: None,
             list,
             selected: None,
-            indexes: Default::default(),
+            global_changes: RuleChanges::default(),
             inputs,
             color_pickers: PopupColorPickerControls::default(),
             detail_scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
             chrome,
-            palette,
             session_alive,
             appearance,
+            terminal_background,
+            _updates: updates,
+            #[cfg(test)]
+            refresh_count: 0,
             detail: false,
             error: None,
             confirm_close: false,
@@ -316,16 +338,61 @@ impl KeywordHighlightWindow {
             }
         }
         if this.selected.is_none()
-            && let Some(first) = this.session.first().cloned()
+            && let Some(first) = this.session.first()
         {
-            this.selected = Some(first.id);
+            this.selected = Some(first.id.clone());
             this.detail = true;
         }
-        this.indexes[0].rebuild(&[], &this.session);
-        this.indexes[1].rebuild(&this.base_global, &this.global);
+        this.global_changes.rebuild(&this.base_global, &this.global);
         this.commit_session(cx);
         this.seed_inputs(cx);
         this
+    }
+
+    fn refresh_from_workspace(&mut self, cx: &mut Context<Self>) {
+        let app = self.app.read(cx);
+        if self.closed || !app.terminal.keyword_popup.owns(cx.entity_id()) {
+            return;
+        }
+        #[cfg(test)]
+        {
+            self.refresh_count += 1;
+        }
+        let alive = app.terminal.view.views.contains_key(&self.session_id);
+        let policy = app.settings.keyword_config().engine_policy;
+        let appearance = FormAppearance::from_app(app);
+        let background = (
+            app.terminal_theme_is_dark(),
+            app.terminal_theme_palette().terminal_bg,
+        );
+        let policy_changed = self.engine_policy != policy;
+        let session_changed = self.session_alive != alive;
+        if !policy_changed
+            && !session_changed
+            && self.appearance == appearance
+            && self.terminal_background == background
+        {
+            return;
+        }
+        self.appearance = appearance;
+        self.terminal_background = background;
+        self.session_alive = alive;
+        self.engine_policy = policy;
+        if !alive {
+            self.session_tasks.clear();
+            self.pending_save = None;
+            self.saving = false;
+            self.validation_generation = self.validation_generation.wrapping_add(1);
+        } else if policy_changed || session_changed {
+            self.session_validation.invalidate_unapplied();
+            for (id, generation, input) in self.session_validation.reconcile(&self.session) {
+                self.start_session_validation(id, generation, input, Duration::ZERO, cx);
+            }
+        }
+        if policy_changed {
+            self.refresh_engine_badge(cx);
+        }
+        cx.notify();
     }
 
     fn rules(&self, scope: RuleScope) -> &Vec<KeywordHighlightRule> {
@@ -401,11 +468,11 @@ impl KeywordHighlightWindow {
     /// Global edits and session inputs still awaiting acceptance need a close guard.
     /// Valid session edits have already been applied and are not rolled back.
     fn dirty(&self) -> bool {
-        self.indexes[1].dirty() || self.session_validation.has_unapplied()
+        self.global_changes.dirty() || self.session_validation.has_unapplied()
     }
 
     fn dirty_ids(&self) -> HashSet<String> {
-        self.indexes[1]
+        self.global_changes
             .changed_ids()
             .iter()
             .cloned()
@@ -420,12 +487,11 @@ impl KeywordHighlightWindow {
 
     fn seed_inputs(&mut self, cx: &mut Context<Self>) {
         self.refresh_engine_badge(cx);
-        let rule = self
-            .selected_rule()
-            .cloned()
-            .unwrap_or_else(empty_popup_rule);
-        let values = [rule.name, rule.patterns.join("\n")];
-        let disabled = self.selected_rule().is_none() || self.saving;
+        let selected = self.selected_rule();
+        let values = selected
+            .map(|rule| [rule.name.clone(), rule.patterns.join("\n")])
+            .unwrap_or_default();
+        let disabled = selected.is_none() || self.saving;
         for (input, value) in self.inputs.iter().zip(values) {
             input.update(cx, |state, cx| {
                 state.set_content_silent(&value, cx);
@@ -444,28 +510,26 @@ impl KeywordHighlightWindow {
             selected: self.selected.clone(),
             saving: self.saving,
             session_alive: self.session_alive,
-            palette: self.palette,
+            palette: self.appearance.palette,
         };
         if self.list_synced.as_ref() == Some(&identity) {
             return;
         }
-        self.list_synced = Some(identity);
-        let session = self.session.clone();
-        let global = self.global.clone();
-        let dirty = self.dirty_ids();
-        let selected = self.selected.clone();
-        let palette = self.palette;
-        let controls_enabled = !self.saving && self.session_alive;
+        let revision_changed = self
+            .list_synced
+            .as_ref()
+            .is_none_or(|old| old.revision != identity.revision);
+        let selected = identity.selected.clone();
         list.update(cx, |list, cx| {
             let index = {
                 let delegate = list.delegate_mut();
-                delegate.set_snapshot(
-                    session,
-                    global,
-                    dirty,
+                if revision_changed {
+                    delegate.set_rules(&self.session, &self.global, self.dirty_ids());
+                }
+                delegate.set_presentation(
                     selected.clone(),
-                    palette,
-                    controls_enabled,
+                    self.appearance.palette,
+                    !self.saving && self.session_alive,
                 );
                 selected.as_ref().and_then(|id| delegate.index_of(id))
             };
@@ -478,6 +542,7 @@ impl KeywordHighlightWindow {
                 }
             }
         });
+        self.list_synced = Some(identity);
     }
 
     fn select_rule(&mut self, id: String, cx: &mut Context<Self>) {
@@ -498,41 +563,36 @@ impl KeywordHighlightWindow {
         cx.notify();
     }
 
-    /// The rules in the order the list shows them: session group first.
-    fn flattened_rules(&self) -> Vec<String> {
-        self.session
-            .iter()
-            .chain(self.global.iter())
-            .map(|rule| rule.id.clone())
-            .collect()
-    }
-
+    /// Keyboard navigation follows session rules, then global rules.
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let order = self.flattened_rules();
-        if order.is_empty() {
+        let count = self.session.len() + self.global.len();
+        if count == 0 {
             return;
         }
+        let mut order = self.session.iter().chain(&self.global);
         let current = self
             .selected
-            .as_ref()
-            .and_then(|id| order.iter().position(|rule| rule == id))
+            .as_deref()
+            .and_then(|id| order.clone().position(|rule| rule.id == id))
             .unwrap_or(0);
-        let next = (current as isize + delta).clamp(0, order.len() as isize - 1) as usize;
-        if next == current {
-            return;
+        let next = current.saturating_add_signed(delta).min(count - 1);
+        if next != current
+            && let Some(rule) = order.nth(next)
+        {
+            self.select_rule(rule.id.clone(), cx);
         }
-        let id = order[next].clone();
-        self.select_rule(id, cx);
     }
 
     fn move_selection_to_edge(&mut self, last: bool, cx: &mut Context<Self>) {
-        let order = self.flattened_rules();
-        let target = if last { order.last() } else { order.first() };
-        let Some(id) = target else {
-            return;
+        let mut order = self.session.iter().chain(&self.global);
+        let target = if last {
+            order.next_back()
+        } else {
+            order.next()
         };
-        let id = id.clone();
-        self.select_rule(id, cx);
+        if let Some(rule) = target {
+            self.select_rule(rule.id.clone(), cx);
+        }
     }
 
     /// Move the selected rule one slot up or down inside its own group.
@@ -566,7 +626,7 @@ impl KeywordHighlightWindow {
             RuleScope::Global => {
                 // Rebuild instead of a single-id update: adding or removing a
                 // rule changes the id set, and the draft marker has to follow.
-                self.indexes[1].rebuild(&self.base_global, &self.global);
+                self.global_changes.rebuild(&self.base_global, &self.global);
                 self.error = None;
             }
         }
@@ -613,6 +673,7 @@ impl KeywordHighlightWindow {
             let _ = this.update(cx, |this, cx| {
                 if this.closed
                     || !this.session_alive
+                    || this.app.read(cx).settings.keyword_config().engine_policy != engine_policy
                     || !this.session_validation.finish(&id, generation, error)
                 {
                     return;
@@ -638,34 +699,19 @@ impl KeywordHighlightWindow {
             return;
         }
         let jobs = self.session_validation.reconcile(&self.session);
-        let ids: HashSet<_> = self.session.iter().map(|rule| rule.id.as_str()).collect();
-        self.session_tasks.retain(|id, _| ids.contains(id.as_str()));
+        self.session_tasks
+            .retain(|id, _| self.session_validation.contains(id));
         for (id, generation, input) in jobs {
             self.start_session_validation(id, generation, input, Duration::from_millis(200), cx);
         }
-        let applied = self
-            .app
-            .read(cx)
-            .session_keyword_rules(&self.session_id)
-            .unwrap_or_default();
-        let applied_by_id: HashMap<_, _> = applied
-            .iter()
-            .map(|rule| (rule.id.as_str(), rule))
-            .collect();
-        let rules: Vec<_> = self
-            .session
-            .iter()
-            .filter_map(|rule| {
-                if self.session_validation.valid(&rule.id) {
-                    Some(rule.clone())
-                } else {
-                    applied_by_id
-                        .get(rule.id.as_str())
-                        .map(|rule| (*rule).clone())
-                }
-            })
-            .collect();
-        if rules != applied {
+        let app = self.app.read(cx);
+        if !app.terminal.keyword_popup.owns(cx.entity_id()) {
+            return;
+        }
+        let Some(applied) = app.session_keyword_rules(&self.session_id) else {
+            return;
+        };
+        if let Some(rules) = self.session_validation.publication(&self.session, applied) {
             let owner = self.session_id.clone();
             self.app.update(cx, |app, cx| {
                 app.set_session_keyword_rules(&owner, rules, cx);
@@ -870,12 +916,11 @@ impl KeywordHighlightWindow {
             .map(|view| view.keyword_highlights.rules().to_vec())
             .unwrap_or_default();
         self.session_tasks.clear();
-        self.session_validation = SessionValidation::from_applied(&self.session);
+        self.session_validation.reset(&self.session);
         self.list_revision = self.list_revision.wrapping_add(1);
         self.base_global = self.global.clone();
         self.error = None;
-        self.indexes[0].rebuild(&[], &self.session);
-        self.indexes[1].rebuild(&self.base_global, &self.global);
+        self.global_changes.rebuild(&self.base_global, &self.global);
         self.seed_inputs(cx);
         cx.notify();
     }
@@ -892,7 +937,7 @@ impl KeywordHighlightWindow {
                 && let Some(id) = self
                     .global
                     .iter()
-                    .find(|rule| self.indexes[1].changed_ids().contains(&rule.id))
+                    .find(|rule| self.global_changes.changed_ids().contains(&rule.id))
                     .map(|rule| rule.id.clone())
             {
                 self.selected = Some(id);
@@ -910,10 +955,9 @@ impl KeywordHighlightWindow {
         self.closed = true;
         self.session_tasks.clear();
         self.pending_save = None;
-        self.app.update(cx, |app, cx| {
-            app.terminal.keyword_popup = KeywordHighlightPopupState::default();
-            cx.notify();
-        });
+        let owner = cx.entity_id();
+        self.app
+            .update(cx, |app, _| app.terminal.keyword_popup.release(owner));
         cx.notify();
     }
 
@@ -933,7 +977,16 @@ impl KeywordHighlightWindow {
     /// `close_after` tells the editor whether the window closes once the store
     /// accepted the change.
     fn persist_global(&mut self, close_after: bool, cx: &mut Context<Self>) {
-        if self.saving || self.closed {
+        if self.saving
+            || self.closed
+            || !self.session_alive
+            || !self
+                .app
+                .read(cx)
+                .terminal
+                .keyword_popup
+                .owns(cx.entity_id())
+        {
             return;
         }
         if let Some((rule, _)) = self.session_validation.error(&self.session) {
@@ -954,32 +1007,7 @@ impl KeywordHighlightWindow {
             cx.notify();
             return;
         }
-        let before: HashMap<_, _> = self
-            .base_global
-            .iter()
-            .map(|rule| (rule.id.as_str(), rule))
-            .collect();
-        let mut pending = Vec::new();
-        for rule in &self.global {
-            // The match options decide how a pattern is compiled, so a rule
-            // that only switched them still has to be validated: a literal
-            // pattern becomes an invalid regex the moment "use regex" is on.
-            if before.get(rule.id.as_str()).is_none_or(|old| {
-                old.patterns != rule.patterns
-                    || old.case_sensitive != rule.case_sensitive
-                    || old.whole_word != rule.whole_word
-                    || old.use_regex != rule.use_regex
-            }) {
-                pending.push((
-                    rule.id.clone(),
-                    rule.name.clone(),
-                    rule.patterns.clone(),
-                    rule.case_sensitive,
-                    rule.whole_word,
-                    rule.use_regex,
-                ));
-            }
-        }
+        let pending = changed_match_inputs(&self.base_global, &self.global);
         self.saving = true;
         self.validation_generation = self.validation_generation.wrapping_add(1);
         let generation = self.validation_generation;
@@ -991,20 +1019,9 @@ impl KeywordHighlightWindow {
         cx.spawn(async move |this, cx| {
             let error = cx
                 .background_spawn(async move {
-                    pending.into_iter().find_map(
-                        |(id, name, patterns, case_sensitive, whole_word, use_regex)| {
-                            nyaterm_terminal_gpui::keywords::validation::validate_keyword_highlight_patterns(
-                                &patterns,
-                                case_sensitive,
-                                whole_word,
-                                use_regex,
-                                engine_policy,
-                            )
-                            .into_iter()
-                            .next()
-                            .map(|error| (id, name, error))
-                        },
-                    )
+                    pending.into_iter().find_map(|(id, name, input)| {
+                        input.validate(engine_policy).map(|error| (id, name, error))
+                    })
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -1012,6 +1029,9 @@ impl KeywordHighlightWindow {
                     return;
                 }
                 this.saving = false;
+                if this.app.read(cx).settings.keyword_config().engine_policy != this.engine_policy {
+                    this.refresh_from_workspace(cx);
+                }
                 if this.engine_policy != engine_policy {
                     this.persist_global(close_after, cx);
                     return;
@@ -1069,6 +1089,11 @@ impl KeywordHighlightWindow {
             }
         }
         let root = self.app.read(cx);
+        if !root.terminal.keyword_popup.owns(cx.entity_id())
+            || root.session_keyword_rules(&self.session_id).is_none()
+        {
+            return;
+        }
         let merged = merge_rules(
             &self.base_global,
             &self.global,
@@ -1082,11 +1107,11 @@ impl KeywordHighlightWindow {
                 return;
             }
         };
-        if self.indexes[1].order_changed() {
+        if self.global_changes.order_changed() {
             global = reorder_merged(global, &self.global);
         }
-        let mut config = root.settings.keyword_config().clone();
-        let submission_base = config.clone();
+        let submission_base = root.settings.keyword_config_snapshot();
+        let mut config = (*submission_base).clone();
         let changed = config.rules != global;
         config.rules = global;
         let weak = cx.entity().downgrade();
@@ -1109,7 +1134,7 @@ impl KeywordHighlightWindow {
                 move |app, event, cx| {
                     match event.outcome {
                         Ok(config) => {
-                            if app.settings.keyword_config() != &submission_base {
+                            if app.settings.keyword_config() != submission_base.as_ref() {
                                 // A concurrent settings save owns the new configuration.
                                 // Restore that value on disk rather than publishing this stale completion.
                                 app.save_keyword_highlights(cx);
@@ -1127,7 +1152,7 @@ impl KeywordHighlightWindow {
                             app.invalidate_paint_theme_caches();
                             app.refresh_visible_terminal_surfaces(cx);
                             if close_after {
-                                app.terminal.keyword_popup = KeywordHighlightPopupState::default();
+                                app.terminal.keyword_popup.release(weak.entity_id());
                             }
                             let _ = weak.update(cx, |editor, cx| {
                                 if close_after {
@@ -1165,7 +1190,7 @@ impl KeywordHighlightWindow {
     fn adopt_applied_rules(&mut self, applied: Vec<KeywordHighlightRule>, cx: &mut Context<Self>) {
         self.global = applied.clone();
         self.base_global = applied;
-        self.indexes[1].rebuild(&self.base_global, &self.global);
+        self.global_changes.rebuild(&self.base_global, &self.global);
         self.error = None;
         self.confirm_close = false;
         self.saving = false;
@@ -1182,7 +1207,7 @@ impl KeywordHighlightWindow {
         is_dark: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.palette;
+        let palette = self.appearance.palette;
         let is_background = matches!(
             field,
             KeywordHighlightEditorField::BgDark | KeywordHighlightEditorField::BgLight
@@ -1271,16 +1296,10 @@ impl KeywordHighlightWindow {
     /// The preview lives inside the theme block it belongs to, so the light
     /// palette is previewed on a light terminal and the dark palette on a dark
     /// terminal, even when the editor itself uses the other theme.
-    fn preview_panel(
-        &self,
-        rule: &KeywordHighlightRule,
-        is_dark: bool,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let palette = self.palette;
-        let app = self.app.read(cx);
-        let terminal_background = if app.terminal_theme_is_dark() == is_dark {
-            app.terminal_theme_palette().terminal_bg
+    fn preview_panel(&self, rule: &KeywordHighlightRule, is_dark: bool) -> AnyElement {
+        let palette = self.appearance.palette;
+        let terminal_background = if self.terminal_background.0 == is_dark {
+            self.terminal_background.1
         } else {
             crate::theme::theme_palette(if is_dark {
                 "github-dark"
@@ -1332,7 +1351,7 @@ impl KeywordHighlightWindow {
                 .child(t!("terminalCtx.keywordHighlightSelectHint"))
                 .into_any_element();
         };
-        let palette = self.palette;
+        let palette = self.appearance.palette;
         let mut form = div()
             .id("keyword-details")
             .w_full()
@@ -1456,7 +1475,7 @@ impl KeywordHighlightWindow {
                         is_dark,
                         cx,
                     ))
-                    .child(self.preview_panel(rule, is_dark, cx)),
+                    .child(self.preview_panel(rule, is_dark)),
             );
         }
         form = form.child(palettes);
@@ -1533,7 +1552,7 @@ impl Render for KeywordHighlightWindow {
             }
         });
         let header_close = on_close.clone();
-        let palette = self.palette;
+        let palette = self.appearance.palette;
         focus_child_window_shell_if_idle(&self.focus, window, cx);
         if std::mem::take(&mut self.focus_pattern) {
             let focus = self.inputs[1].read(cx).focus_handle();
@@ -1547,17 +1566,17 @@ impl Render for KeywordHighlightWindow {
                 let _ = editor.update(cx, |_, cx| cx.notify());
             });
         }
-        let selected_for_pickers = self.selected_rule().cloned();
-        self.color_pickers.sync(
-            selected_for_pickers.as_slice(),
-            Self::set_color_value,
-            window,
-            cx,
-        );
+        let selected = self.selected.as_ref().and_then(|id| {
+            self.session
+                .iter()
+                .chain(&self.global)
+                .find(|rule| rule.id == *id)
+        });
+        self.color_pickers
+            .sync(selected, Self::set_color_value, window, cx);
         self.sync_list(window, cx);
-        let root = self.app.read(cx);
-        let font = root.gpui_ui_font().font();
-        let font_size = root.settings.summary().ui_font_size.clamp(12, 24) as f32;
+        let font = self.appearance.font.clone();
+        let font_size = self.appearance.size;
         let wide = f32::from(window.viewport_size().width) >= 760.;
         let mut body = div().flex().gap_3().flex_1().min_h_0();
         if wide || !self.detail {
@@ -1709,7 +1728,7 @@ impl KeywordHighlightWindow {
         let Some(list) = self.list.as_ref() else {
             return div().into_any_element();
         };
-        let palette = self.palette;
+        let palette = self.appearance.palette;
         NyaList::new(list)
             .search_placeholder(t!("terminalCtx.ruleSearch"))
             .h_full()
@@ -1726,22 +1745,6 @@ fn new_popup_rule() -> KeywordHighlightRule {
     KeywordHighlightRule {
         id: format!("kh-{}", uuid::Uuid::new_v4()),
         name: t!("settings.keywordHighlightNewRule").to_string(),
-        patterns: Vec::new(),
-        color_dark: "#79c0ff".into(),
-        color_light: "#0969da".into(),
-        bg_color_dark: String::new(),
-        bg_color_light: String::new(),
-        enabled: true,
-        case_sensitive: false,
-        whole_word: false,
-        use_regex: true,
-    }
-}
-
-fn empty_popup_rule() -> KeywordHighlightRule {
-    KeywordHighlightRule {
-        id: String::new(),
-        name: String::new(),
         patterns: Vec::new(),
         color_dark: "#79c0ff".into(),
         color_light: "#0969da".into(),
@@ -1990,7 +1993,7 @@ mod tests {
 
     /// Build an editor without a child window. The list needs a window for its
     /// search field, so the tests drive the model directly.
-    fn editor_for(
+    pub(super) fn editor_for(
         cx: &mut TestAppContext,
         app: gpui::Entity<NyaTermApp>,
         session_id: &str,
@@ -2029,6 +2032,91 @@ mod tests {
         cx.run_until_parked();
         cx.advance_clock(std::time::Duration::from_millis(200));
         cx.run_until_parked();
+    }
+
+    #[test]
+    fn keyword_window_coalesces_session_changes_and_ignores_unrelated_updates() {
+        use nyaterm_core::regex_engine::RegexEnginePolicy;
+        preload_catalog();
+        let dir = TestConfigDir::new("nyaterm-keyword-wakes");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
+        let editor = editor_for(&mut cx, app.clone(), "local", "");
+        let count = editor.read_with(&cx, |editor, _| editor.refresh_count);
+        cx.update_entity(&app, |app, cx| {
+            app.terminal.remove_frame_session("unrelated");
+            cx.notify();
+        });
+        cx.run_until_parked();
+        editor.read_with(&cx, |editor, _| assert_eq!(editor.refresh_count, count));
+        cx.update_entity(&app, |app, _| {
+            let frames = app
+                .terminal
+                .prepare_sessions_for_transfer(&["local".into()])
+                .unwrap();
+            let bundle = app.terminal.detach_sessions_for_transfer(frames);
+            assert!(app.terminal.attach_sessions_from_transfer(bundle).is_ok());
+        });
+        cx.run_until_parked();
+        editor.read_with(&cx, |editor, _| {
+            assert!(editor.session_alive);
+            assert_eq!(editor.refresh_count, count + 1);
+        });
+        cx.update_entity(&app, |app, cx| {
+            app.settings
+                .set_keyword_engine_policy(RegexEnginePolicy::LinearOnly);
+            app.refresh_terminal_keyword_sources(cx);
+            app.sync_component_theme(cx);
+        });
+        cx.run_until_parked();
+        editor.read_with(&cx, |editor, _| {
+            assert_eq!(editor.engine_policy, RegexEnginePolicy::LinearOnly);
+            assert_eq!(editor.refresh_count, count + 2);
+        });
+        cx.update_entity(&app, |app, _| {
+            app.terminal.rekey_session_view("local", "new", "UTF-8")
+        });
+        cx.run_until_parked();
+        editor.read_with(&cx, |editor, _| assert!(!editor.session_alive));
+        cx.update_entity(&app, |app, _| {
+            app.terminal.rekey_session_view("new", "local", "UTF-8")
+        });
+        cx.run_until_parked();
+        cx.update_entity(&editor, |editor, cx| {
+            assert!(editor.session_alive);
+            editor.add_rule(RuleScope::Session, cx);
+            editor.edit_field(1, "pending".into(), cx);
+            assert!(!editor.session_tasks.is_empty());
+        });
+        cx.update_entity(&app, |app, _| app.terminal.remove_frame_session("local"));
+        cx.run_until_parked();
+        editor.read_with(&cx, |editor, _| {
+            assert!(!editor.session_alive);
+            assert!(editor.session_tasks.is_empty());
+        });
+    }
+
+    #[test]
+    fn obsolete_keyword_window_cannot_close_its_replacement_or_retain_the_child() {
+        preload_catalog();
+        let dir = TestConfigDir::new("nyaterm-keyword-reopen");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
+        let old = editor_for(&mut cx, app.clone(), "local", "");
+        let current = editor_for(&mut cx, app.clone(), "local", "");
+        cx.update_entity(&old, |editor, cx| editor.close(cx));
+        cx.update_entity(&app, |app, _| {
+            assert!(app.terminal.keyword_popup.owns(current.entity_id()));
+            app.terminal.remove_frame_session("local");
+        });
+        cx.run_until_parked();
+        current.read_with(&cx, |editor, _| assert!(!editor.session_alive));
+        let weak = current.downgrade();
+        drop(current);
+        cx.run_until_parked();
+        assert!(weak.upgrade().is_none());
     }
 
     #[test]
@@ -2115,6 +2203,32 @@ mod tests {
         editor.read_with(&cx, |editor, _| {
             // Once validation accepts a session edit, there is no pending draft.
             assert!(!editor.dirty());
+        });
+    }
+
+    #[test]
+    fn reloading_the_popup_rejects_validation_from_before_the_reload() {
+        preload_catalog();
+        let dir = TestConfigDir::new("nyaterm-highlight-session-reload");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
+        let editor = editor_for(&mut cx, app.clone(), "local", "ERROR");
+        settle_session(&mut cx);
+        editor.update(&mut cx, |editor, cx| {
+            editor.edit_field(1, "first".into(), cx);
+            let (id, stale, _) = editor.session_validation.pending().pop().unwrap();
+            editor.reload(cx);
+            editor.edit_field(1, "second".into(), cx);
+            assert!(!editor.session_validation.finish(&id, stale, None));
+            assert!(editor.session_validation.has_pending());
+        });
+        settle_session(&mut cx);
+        app.read_with(&cx, |app, _| {
+            assert_eq!(
+                app.session_keyword_rules("local").unwrap()[0].patterns,
+                ["second"]
+            );
         });
     }
 
@@ -2576,14 +2690,8 @@ mod tests {
         let editor = editor_for(&mut cx, app.clone(), "local", "");
         let palette = app.read_with(&cx, |app, _| app.theme_palette());
         let mut delegate = super::list::KeywordListDelegate::new(editor.downgrade(), palette);
-        delegate.set_snapshot(
-            Vec::new(),
-            Vec::new(),
-            std::collections::HashSet::new(),
-            None,
-            palette,
-            true,
-        );
+        delegate.set_rules(&[], &[], std::collections::HashSet::new());
+        delegate.set_presentation(None, palette, true);
 
         let ix = nyaterm_ui::NyaIndexPath::new(0).section(super::list::SESSION_SECTION);
         // Nothing is being dragged, so there is no pending drop.
@@ -2651,7 +2759,7 @@ mod tests {
 
     #[test]
     fn order_changes_are_detected_only_for_shared_rules() {
-        use super::draft::RuleDraftIndex;
+        use nyaterm_core::keyword_editor::RuleChanges;
         preload_catalog();
         let mut a = new_popup_rule();
         a.id = "a".into();
@@ -2660,7 +2768,7 @@ mod tests {
         let order_changed =
             |base: &[nyaterm_core::KeywordHighlightRule],
              draft: &[nyaterm_core::KeywordHighlightRule]| {
-                let mut index = RuleDraftIndex::default();
+                let mut index = RuleChanges::default();
                 index.rebuild(base, draft);
                 index.order_changed()
             };

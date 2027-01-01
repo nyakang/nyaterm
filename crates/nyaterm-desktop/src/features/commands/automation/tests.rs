@@ -159,15 +159,18 @@ fn macro_metadata_and_invalid_step_text_survive_close_and_reopen(cx: &mut TestAp
     cx.run_until_parked();
     app.update(cx, |app, _| {
         let editor = app.commands.macros.editor.as_ref().unwrap();
-        assert_eq!(editor.document.name, "Renamed draft");
-        assert_eq!(editor.document.description, "Description kept in memory");
-        assert_eq!(editor.number, "invalid duration");
-        assert!(editor.step_draft.is_some());
+        assert_eq!(editor.document().name, "Renamed draft");
+        assert_eq!(editor.document().description, "Description kept in memory");
         assert_eq!(
-            editor.document.steps,
+            editor.displayed_number(editor.displayed_step().as_ref()),
+            "invalid duration"
+        );
+        assert!(editor.step_draft().is_some());
+        assert_eq!(
+            editor.document().steps,
             [MacroStep::Delay { milliseconds: 1000 }.value()]
         );
-        assert!(app.macro_editor_is_dirty());
+        assert!(app.commands.macros.editor_is_dirty());
         assert!(app.existing_text_input("macro.name").is_none());
         assert!(
             !app.number_input_fields_snapshot()
@@ -235,7 +238,20 @@ fn script_source_becomes_a_snapshot_and_reopens_in_a_new_editor_entity(cx: &mut 
         app.edit_terminal_script(document.clone(), Some(document), cx)
     });
     let mut visual = child_window(cx, &app);
-    let first = app.read_with(cx, |app, _| app.script_editor_entity_for_test().unwrap());
+    let first = app.read_with(cx, |app, cx| {
+        app.commands
+            .scripts
+            .ui
+            .editor
+            .as_ref()
+            .unwrap()
+            .panel
+            .read(cx)
+            .source_entity()
+            .unwrap()
+    });
+    let observation =
+        visual.update(|_, cx| cx.observe(&app, |_, _| panic!("script typing notified workspace")));
     visual.update(|window, cx| {
         first.update(cx, |editor, cx| {
             editor.move_cursor_to_end(cx);
@@ -243,10 +259,21 @@ fn script_source_becomes_a_snapshot_and_reopens_in_a_new_editor_entity(cx: &mut 
         });
     });
     draw(&mut visual);
+    cx.advance_clock(std::time::Duration::from_millis(500));
+    draw(&mut visual);
+    drop(observation);
     app.update(cx, |app, cx| {
-        assert!(app.script_editor_is_dirty(cx));
+        assert!(app.commands.scripts.ui.editor_is_dirty(cx));
         assert_eq!(
-            app.script_editor_snapshot(cx)
+            app.commands
+                .scripts
+                .ui
+                .editor
+                .as_ref()
+                .unwrap()
+                .panel
+                .read(cx)
+                .snapshot(cx)
                 .unwrap()
                 .script_source()
                 .unwrap()
@@ -257,24 +284,68 @@ fn script_source_becomes_a_snapshot_and_reopens_in_a_new_editor_entity(cx: &mut 
     visual.simulate_keystrokes("ctrl-w");
     cx.run_until_parked();
     app.update(cx, |app, cx| {
-        assert!(app.script_editor_entity_for_test().is_none());
+        assert!(
+            app.commands
+                .scripts
+                .ui
+                .editor
+                .as_ref()
+                .unwrap()
+                .panel
+                .read(cx)
+                .source_entity()
+                .is_none()
+        );
         assert_eq!(
-            app.script_editor_snapshot(cx)
+            app.commands
+                .scripts
+                .ui
+                .editor
+                .as_ref()
+                .unwrap()
+                .panel
+                .read(cx)
+                .snapshot(cx)
                 .unwrap()
                 .script_source()
                 .unwrap()
                 .source,
             expected
         );
-        assert!(app.script_editor_is_dirty(cx));
+        assert!(app.commands.scripts.ui.editor_is_dirty(cx));
         app.open_automation_window(cx);
     });
     visual = child_window(cx, &app);
-    let reopened = app.read_with(cx, |app, _| app.script_editor_entity_for_test().unwrap());
+    let reopened = app.read_with(cx, |app, cx| {
+        app.commands
+            .scripts
+            .ui
+            .editor
+            .as_ref()
+            .unwrap()
+            .panel
+            .read(cx)
+            .source_entity()
+            .unwrap()
+    });
     assert_ne!(first.entity_id(), reopened.entity_id());
     visual.update(|window, cx| {
         assert_eq!(reopened.read(cx).value(cx), expected);
         assert!(reopened.read(cx).focus_handle(cx).is_focused(window));
+    });
+}
+
+// First activation writes the sync selection and asynchronously refreshes the
+// workspace. Observe typing in a workspace where commands are already enabled.
+fn enable_commands(app: &Entity<NyaTermApp>, cx: &mut TestAppContext) {
+    app.update(cx, |app, _| {
+        let mut settings = app.cloud_sync.settings().clone();
+        settings.selection.set(
+            nyaterm_core::sync_schema::selection::CloudSyncCategory::Commands,
+            true,
+        );
+        app.cloud_sync
+            .replace_settings(settings, Default::default());
     });
 }
 
@@ -285,6 +356,7 @@ fn cancelling_run_parameters_returns_to_editor_without_starting_a_macro(cx: &mut
     let _cleanup = crate::test_support::TestAppCleanup::new(cx);
     let dir = TestTempDir::new("nyaterm-automation-cancel-parameters");
     let app = app_with_visible_local_session(cx, dir.path(), "session");
+    enable_commands(&app, cx);
     parent_window(cx, &app);
     let mut document = TerminalMacro::new("parameters".into(), "Parameters".into());
     document.steps.push(
@@ -301,17 +373,40 @@ fn cancelling_run_parameters_returns_to_editor_without_starting_a_macro(cx: &mut
     let mut visual = child_window(cx, &app);
     app.update(cx, |app, cx| app.request_macro_run(document, cx));
     draw(&mut visual);
-    app.update(cx, |app, cx| {
+    let (panel, field) = app.read_with(cx, |app, cx| {
         assert!(app.commands.automation.page == AutomationPage::MacroVariables);
-        assert!(app.commands.macros.pending_run.is_some());
-        assert!(app.commands.macros.pending_target.is_some());
-        app.apply_macro_input("variable.0", "do not send".into(), cx);
+        assert!(app.existing_text_input("macro.variable.0").is_none());
+        let pending = app
+            .commands
+            .macros
+            .pending_run
+            .as_ref()
+            .expect("pending document and target");
+        let panel = pending.panel().unwrap().clone();
+        let field = panel.read(cx).first_field().unwrap();
+        (panel, field)
+    });
+    let observation = visual.update(|window, cx| {
+        assert!(field.read(cx).component_focus_handle(cx).is_focused(window));
+        cx.observe(&app, |_, _| panic!("macro parameters notified workspace"))
+    });
+    visual.simulate_input("do not send");
+    draw(&mut visual);
+    assert_eq!(
+        field.read_with(cx, |field, cx| field.value(cx)),
+        "do not send"
+    );
+    drop(observation);
+    app.update(cx, |app, cx| {
+        let pending = app.commands.macros.pending_run.as_ref().unwrap();
+        assert_eq!(pending.panel(), Some(&panel));
+        assert_eq!(panel.read(cx).first_field().as_ref(), Some(&field));
         app.cancel_automation_prompt(cx);
         assert!(app.commands.automation.page == AutomationPage::MacroEditor);
         assert!(app.commands.macros.editor.is_some());
         assert!(app.commands.macros.pending_run.is_none());
-        assert!(app.commands.macros.pending_target.is_none());
-        assert!(app.commands.macros.variables.is_empty());
+        assert!(panel.read(cx).first_field().is_none());
+        assert!(field.read(cx).value(cx).is_empty());
         assert!(app.commands.macros.running.is_none());
         assert!(!app.commands.staged.has_owner("session"));
     });
@@ -429,8 +524,11 @@ fn replacing_a_dirty_draft_requires_cancel_discard_or_successful_save(cx: &mut T
     app.update(cx, |app, _| {
         assert!(app.commands.automation.pending_action.is_none());
         let editor = app.commands.macros.editor.as_ref().unwrap();
-        assert_eq!(editor.document.id, "first");
-        assert_eq!(editor.number, "invalid duration");
+        assert_eq!(editor.document().id, "first");
+        assert_eq!(
+            editor.displayed_number(editor.displayed_step().as_ref()),
+            "invalid duration"
+        );
     });
 
     app.update(cx, |app, cx| {
@@ -442,7 +540,7 @@ fn replacing_a_dirty_draft_requires_cancel_discard_or_successful_save(cx: &mut T
     app.update(cx, |app, _| {
         assert!(!app.commands.macros.busy);
         assert_eq!(
-            app.commands.macros.editor.as_ref().unwrap().document.id,
+            app.commands.macros.editor.as_ref().unwrap().document().id,
             "first"
         );
         assert!(app.commands.automation.pending_action.is_some());
@@ -451,7 +549,7 @@ fn replacing_a_dirty_draft_requires_cancel_discard_or_successful_save(cx: &mut T
     app.update(cx, |app, _| {
         assert!(app.commands.automation.pending_action.is_none());
         assert_eq!(
-            app.commands.macros.editor.as_ref().unwrap().document.id,
+            app.commands.macros.editor.as_ref().unwrap().document().id,
             "next"
         );
         assert!(
@@ -460,7 +558,7 @@ fn replacing_a_dirty_draft_requires_cancel_discard_or_successful_save(cx: &mut T
                 .editor
                 .as_ref()
                 .unwrap()
-                .step_draft
+                .step_draft()
                 .is_none()
         );
     });
@@ -490,7 +588,7 @@ fn replacing_a_dirty_draft_requires_cancel_discard_or_successful_save(cx: &mut T
                 .any(|document| document.id == "next")
         );
         assert_eq!(
-            app.commands.macros.editor.as_ref().unwrap().document.id,
+            app.commands.macros.editor.as_ref().unwrap().document().id,
             "last"
         );
         assert!(app.commands.automation.pending_action.is_none());
@@ -559,9 +657,9 @@ fn recording_releases_the_modal_and_stopping_opens_its_recorded_draft(cx: &mut T
         assert!(app.commands.macros.recording.is_none());
         assert!(app.commands.automation.page == AutomationPage::MacroEditor);
         let editor = app.commands.macros.editor.as_ref().unwrap();
-        assert!(editor.expected.is_none());
-        assert!(!editor.document.steps.is_empty());
-        assert!(app.macro_editor_is_dirty());
+        assert!(editor.expected().is_none());
+        assert!(!editor.document().steps.is_empty());
+        assert!(app.commands.macros.editor_is_dirty());
     });
 }
 
@@ -619,7 +717,7 @@ fn macro_steps_scroll_with_metadata_and_footer_fixed_at_default_and_minimum_size
                     .editor
                     .as_ref()
                     .unwrap()
-                    .selected),
+                    .selected()),
                 39
             );
         }
@@ -655,4 +753,65 @@ fn page_navigation_moves_focus_out_of_the_hidden_editor(cx: &mut TestAppContext)
     assert!(!app.read_with(cx, |app, _| {
         app.commands.automation.window.is_open_or_pending()
     }));
+}
+
+#[gpui::test]
+fn trigger_edits_stay_local_and_reopen_with_fresh_controls(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let _cleanup = crate::test_support::TestAppCleanup::new(cx);
+    let dir = TestTempDir::new("nyaterm-automation-trigger-editor");
+    let app = app_with_visible_local_session(cx, dir.path(), "session");
+    enable_commands(&app, cx);
+    parent_window(cx, &app);
+    let rule = nyaterm_core::terminal_macro::trigger::TriggerDocument::new(
+        "Next".into(),
+        nyaterm_core::terminal_macro::trigger::TriggerAction::SendKey {
+            key: nyaterm_core::terminal_macro::trigger::TriggerKey::Space,
+        },
+    );
+    let document = TerminalMacro::new_trigger("rule".into(), "Original".into(), rule);
+    app.update(cx, |app, cx| {
+        app.edit_terminal_trigger(document.clone(), Some(document), cx)
+    });
+    let mut visual = child_window(cx, &app);
+    let panel = app.read_with(cx, |app, cx| {
+        assert!(!app.commands.triggers.dirty(cx));
+        assert!(app.existing_text_input("trigger.name").is_none());
+        assert!(
+            !app.number_input_fields_snapshot()
+                .contains_key("trigger.cooldown")
+        );
+        app.commands.triggers.editor.as_ref().unwrap().panel.clone()
+    });
+    let name = panel.update(cx, |panel, cx| panel.mount_name(cx));
+    let observation = visual.update(|window, cx| {
+        assert!(name.read(cx).component_focus_handle(cx).is_focused(window));
+        cx.observe(&app, |_, _| panic!("trigger input notified workspace"))
+    });
+    visual.simulate_input("changed");
+    draw(&mut visual);
+    drop(observation);
+    let edited = name.read_with(cx, |input, cx| input.value(cx).to_string());
+    assert!(edited.contains("changed"));
+    assert!(panel.read_with(cx, |panel, _| panel.dirty()));
+    visual.simulate_keystrokes("ctrl-w");
+    cx.run_until_parked();
+    assert!(name.read_with(cx, |input, cx| input.value(cx).is_empty()));
+    app.update(cx, |app, cx| app.open_automation_window(cx));
+    let mut visual = child_window(cx, &app);
+    let reopened = panel.update(cx, |panel, cx| panel.mount_name(cx));
+    assert_ne!(name.entity_id(), reopened.entity_id());
+    assert_eq!(
+        reopened.read_with(cx, |input, cx| input.value(cx).to_string()),
+        edited
+    );
+    app.update(cx, |app, cx| app.new_terminal_macro(cx));
+    draw(&mut visual);
+    visual.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
+    click(&mut visual, "automation-draft-discard");
+    assert!(
+        app.read_with(cx, |app, _| app.commands.triggers.editor.is_none()
+            && app.commands.macros.editor.is_some())
+    );
+    assert!(reopened.read_with(cx, |input, cx| input.value(cx).is_empty()));
 }

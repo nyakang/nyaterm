@@ -85,7 +85,6 @@ pub(super) fn restore(editor: &mut ConnectionEditorState, config: ConnectionType
                     editor.agent_forwarding_config.policy,
                     nyaterm_core::SshAgentForwardingPolicy::All
                 );
-            editor.agent_forwarding_endpoint_index = 0;
             editor.encoding = encoding_to_editor_value(&encoding);
         }
         ConnectionType::Sftp {

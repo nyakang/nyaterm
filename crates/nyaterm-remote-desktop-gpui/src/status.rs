@@ -7,8 +7,8 @@ use nyaterm_ui::{ThemePalette, small_button};
 pub fn certificate(
     palette: ThemePalette,
     session_id: &str,
-    request: RdpCertificateRequest,
-    reason: CertificatePromptReason,
+    request: &RdpCertificateRequest,
+    reason: &CertificatePromptReason,
     listener: impl Fn(&RdpCertificateResponse, &mut Window, &mut App) + 'static,
 ) -> gpui::Div {
     let listener = std::rc::Rc::new(listener);
@@ -27,7 +27,7 @@ pub fn certificate(
     } else {
         t!("remoteDesktop.trustAndRemember")
     };
-    let risk_detail = match &reason {
+    let risk_detail = match reason {
         CertificatePromptReason::FirstUse => String::new(),
         CertificatePromptReason::Changed {
             previous_fingerprint,
@@ -135,4 +135,99 @@ pub fn status(
                 .text_color(rgb(palette.text_dimmed))
                 .child(detail),
         )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServerKeyAction {
+    Reject,
+    TrustOnce,
+    Remember,
+}
+
+impl ServerKeyAction {
+    fn choices(changed: bool) -> &'static [Self] {
+        if changed {
+            &[Self::Reject, Self::Remember]
+        } else {
+            &[Self::Reject, Self::TrustOnce, Self::Remember]
+        }
+    }
+}
+
+pub fn server_key(
+    palette: ThemePalette,
+    session_id: &str,
+    request: &nyaterm_remote_desktop::VncServerKeyRequest,
+    previous: Option<&str>,
+    listener: impl Fn(&ServerKeyAction, &mut Window, &mut App) + 'static,
+) -> gpui::AnyElement {
+    let listener = std::rc::Rc::new(listener);
+    let changed = previous.is_some();
+    let detail = format!(
+        "{}:{}\nRSA {} bits\n{}\n{}",
+        request.host,
+        request.port,
+        request.key_bits,
+        request.sha256_fingerprint,
+        previous
+            .map(|key| format!("{}: {key}", t!("remoteDesktop.previousFingerprint")))
+            .unwrap_or_default()
+    );
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .px_6()
+        .bg(rgb(palette.surface))
+        .child(div().text_color(rgb(palette.warning)).child(if changed {
+            t!("remoteDesktop.certificateChangedWarning")
+        } else {
+            t!("remoteDesktop.vncServerKeyVerify")
+        }))
+        .child(
+            div()
+                .max_w(px(620.))
+                .text_color(rgb(palette.text_dimmed))
+                .child(detail),
+        )
+        .child(
+            div()
+                .flex()
+                .gap_2()
+                .children(ServerKeyAction::choices(changed).iter().map(|action| {
+                    let (suffix, label) = match action {
+                        ServerKeyAction::Reject => ("reject", t!("remoteDesktop.reject")),
+                        ServerKeyAction::TrustOnce => ("once", t!("remoteDesktop.trustOnce")),
+                        ServerKeyAction::Remember => {
+                            ("remember", t!("remoteDesktop.vncTrustAndRemember"))
+                        }
+                    };
+                    let listener = listener.clone();
+                    let id = format!("vnc-key-{suffix}-{session_id}");
+                    div().debug_selector(|| id.clone()).child(small_button(
+                        palette,
+                        id,
+                        label,
+                        move |_, window, cx| listener(action, window, cx),
+                    ))
+                })),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ServerKeyAction::{self, Reject, Remember, TrustOnce};
+
+    #[test]
+    fn changed_vnc_keys_require_explicit_replacement_or_rejection() {
+        assert_eq!(
+            ServerKeyAction::choices(false),
+            &[Reject, TrustOnce, Remember]
+        );
+        assert_eq!(ServerKeyAction::choices(true), &[Reject, Remember]);
+    }
 }

@@ -866,3 +866,59 @@ fn standard_security_error_event_fails_without_nla_restart() {
         });
     });
 }
+
+#[test]
+fn vnc_key_controls_hide_one_time_trust_after_a_change_and_reject_stale_clicks() {
+    crate::preload_i18n().unwrap();
+    let root = TestConfigDir::new("nyaterm-vnc-trust-controls");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    let request = nyaterm_remote_desktop::VncServerKeyRequest {
+        session_id: "rdp".into(),
+        generation: 1,
+        request_id: "first".into(),
+        host: "localhost".into(),
+        port: 5900,
+        key_bits: 2048,
+        sha256_fingerprint: "first".into(),
+    };
+    app.update(&mut cx, |app, _| {
+        install(app, saved("builtin", "password"), "fixture");
+        app.remote_desktop
+            .sessions
+            .get_mut("rdp")
+            .unwrap()
+            .vnc_key_request = Some((request.clone(), None));
+    });
+    let first = &mut window(&mut cx, &app);
+    let button = first.debug_bounds("vnc-key-once-rdp").unwrap();
+    let mut replacement = request;
+    replacement.generation += 1;
+    replacement.request_id = "second".into();
+    replacement.sha256_fingerprint = "second".into();
+    app.update(first, |app, _| {
+        app.remote_desktop
+            .sessions
+            .get_mut("rdp")
+            .unwrap()
+            .vnc_key_request = Some((replacement.clone(), Some("first".into())));
+    });
+    first.simulate_click(button.center(), Modifiers::default());
+    first.run_until_parked();
+    app.read_with(first, |app, _| {
+        let pending = app.remote_desktop.sessions["rdp"]
+            .vnc_key_request
+            .as_ref()
+            .unwrap();
+        assert!(pending.0 == replacement);
+    });
+    let changed = &mut window(&mut cx, &app);
+    assert!(changed.debug_bounds("vnc-key-once-rdp").is_none());
+    let reject = changed.debug_bounds("vnc-key-reject-rdp").unwrap();
+    changed.simulate_click(reject.center(), Modifiers::default());
+    changed.run_until_parked();
+    app.read_with(changed, |app, _| {
+        assert!(app.remote_desktop.sessions["rdp"].vnc_key_request.is_none());
+    });
+}

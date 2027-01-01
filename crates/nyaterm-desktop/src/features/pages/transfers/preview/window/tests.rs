@@ -2,7 +2,7 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 use nyaterm_core::{AppRuntime, PreviewCategory, RuntimeMode};
 use nyaterm_files::remote_file::RemoteTextGeneration;
 
-use super::RemoteFilePreviewWindow;
+use super::{PreviewChanged, RemoteFilePreviewWindow};
 use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
 use crate::features::{NyaTermApp, view_widgets::ChildWindowSpec};
 use crate::models::{PreviewContent, PreviewViewport, TransferPreviewState};
@@ -65,15 +65,21 @@ fn markdown_preview_notifications_preserve_selection_but_tab_switches_retire_it(
         view.markdown_preview.as_ref().unwrap().text.clone()
     });
     cx.update(|cx| first.select_all(cx));
+    let redraws = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counts = redraws.clone();
+    let _subscription = cx.update(|cx| cx.observe(&view, move |_, _| counts.set(counts.get() + 1)));
+    cx.run_until_parked();
+    let initial = redraws.get();
     app.update(&mut cx, |_, cx| cx.notify());
     cx.run_until_parked();
+    assert_eq!(redraws.get(), initial);
     cx.update(|cx| assert_eq!(first.selected_text(cx), "Shared content"));
 
     // Equal contents still represent different documents and must not share a selection.
     app.update(&mut cx, |app, cx| {
         app.transfer
             .open_preview_tab(tab("second", "# Shared content"));
-        cx.notify();
+        cx.emit(PreviewChanged);
     });
     cx.run_until_parked();
     cx.update(|cx| {
@@ -84,8 +90,7 @@ fn markdown_preview_notifications_preserve_selection_but_tab_switches_retire_it(
         assert_eq!(preview.text.selected_text(cx), "");
     });
     app.update(&mut cx, |app, cx| {
-        app.transfer.activate_preview_tab("first");
-        cx.notify();
+        app.activate_transfer_preview_tab("first", cx);
     });
     cx.run_until_parked();
     view.read_with(&cx, |view, cx| {
@@ -97,7 +102,7 @@ fn markdown_preview_notifications_preserve_selection_but_tab_switches_retire_it(
         let mut plain = tab("plain", "");
         plain.content = PreviewContent::Text("plain".into());
         app.transfer.open_preview_tab(plain);
-        cx.notify();
+        cx.emit(PreviewChanged);
     });
     cx.run_until_parked();
     view.read_with(&cx, |view, _| assert!(view.markdown_preview.is_none()));

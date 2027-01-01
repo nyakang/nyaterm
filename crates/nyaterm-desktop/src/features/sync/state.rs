@@ -8,13 +8,13 @@ use std::sync::{
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
+use nyaterm_core::cloud_sync::provider_config::{CloudSyncSecretDraft, ProviderIssue};
 use nyaterm_i18n::t;
 
 use nyaterm_core::{CloudSyncError, CloudSyncHistoryEntry, CloudSyncSettings, CloudSyncState};
 
 use crate::models::{
-    CloudSyncConflictState, CloudSyncInputField, CloudSyncSecretDraft, GithubGistAuthJobEvent,
-    GithubGistAuthState,
+    CloudSyncConflictState, CloudSyncInputField, GithubGistAuthJobEvent, GithubGistAuthState,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -62,92 +62,25 @@ impl CloudSyncLiveState {
 pub(in crate::features) fn cloud_sync_validation_key(
     settings: &CloudSyncSettings,
 ) -> Option<&'static str> {
-    match settings.provider.as_str() {
-        "webdav" if settings.webdav.endpoint.trim().is_empty() => {
-            Some("settings.webdavEndpointRequired")
-        }
-        "s3" if settings.s3.endpoint.trim().is_empty() => Some("settings.s3EndpointRequired"),
-        "s3" if settings.s3.bucket.trim().is_empty() => Some("settings.s3BucketRequired"),
-        "s3" if settings
-            .s3
-            .access_key_id
-            .as_deref()
-            .unwrap_or_default()
-            .trim()
-            .is_empty()
-            != settings
-                .s3
-                .secret_access_key
-                .as_deref()
-                .unwrap_or_default()
-                .trim()
-                .is_empty() =>
-        {
-            Some("settings.s3CredentialsIncomplete")
-        }
-        "gitee_snippet" if settings.gitee_snippet.api_endpoint.trim().is_empty() => {
-            Some("settings.giteeSnippetEndpointRequired")
-        }
-        "gitee_snippet" if settings.gitee_snippet.gist_id.trim().is_empty() => {
-            Some("settings.giteeSnippetIdRequired")
-        }
-        "gitee_snippet"
-            if settings
-                .gitee_snippet
-                .access_token
-                .as_deref()
-                .unwrap_or_default()
-                .trim()
-                .is_empty() =>
-        {
-            Some("settings.giteeSnippetTokenRequired")
-        }
-        "google_drive" => cloud_sync_drive_validation_key(
-            settings.google_drive.refresh_token.as_deref(),
-            settings.google_drive.client_id.as_deref(),
-            settings.google_drive.client_secret.as_deref(),
-        ),
-        "onedrive" => cloud_sync_drive_validation_key(
-            settings.onedrive.refresh_token.as_deref(),
-            settings.onedrive.client_id.as_deref(),
-            settings.onedrive.client_secret.as_deref(),
-        ),
-        "aliyun_drive" => cloud_sync_drive_validation_key(
-            settings.aliyun_drive.refresh_token.as_deref(),
-            settings.aliyun_drive.client_id.as_deref(),
-            settings.aliyun_drive.client_secret.as_deref(),
-        ),
-        "github_gist" if settings.github_gist.gist_id.trim().is_empty() => {
-            Some("settings.githubGistRequired")
-        }
-        "github_gist"
-            if settings
-                .github_gist
-                .access_token
-                .as_deref()
-                .unwrap_or_default()
-                .trim()
-                .is_empty() =>
-        {
-            Some("settings.githubGistTokenRequired")
-        }
-        _ => None,
-    }
+    CloudSyncSecretDraft::default()
+        .provider_issue(settings)
+        .map(issue_key)
 }
 
-fn cloud_sync_drive_validation_key(
-    refresh_token: Option<&str>,
-    client_id: Option<&str>,
-    client_secret: Option<&str>,
-) -> Option<&'static str> {
-    if refresh_token.unwrap_or_default().trim().is_empty() {
-        Some("settings.driveRefreshTokenRequired")
-    } else if client_id.unwrap_or_default().trim().is_empty() {
-        Some("settings.driveClientIdRequired")
-    } else if client_secret.unwrap_or_default().trim().is_empty() {
-        Some("settings.driveClientSecretRequired")
-    } else {
-        None
+fn issue_key(issue: ProviderIssue) -> &'static str {
+    match issue {
+        ProviderIssue::WebdavEndpointRequired => "settings.webdavEndpointRequired",
+        ProviderIssue::S3EndpointRequired => "settings.s3EndpointRequired",
+        ProviderIssue::S3BucketRequired => "settings.s3BucketRequired",
+        ProviderIssue::S3CredentialsIncomplete => "settings.s3CredentialsIncomplete",
+        ProviderIssue::GiteeSnippetEndpointRequired => "settings.giteeSnippetEndpointRequired",
+        ProviderIssue::GiteeSnippetIdRequired => "settings.giteeSnippetIdRequired",
+        ProviderIssue::GiteeSnippetTokenRequired => "settings.giteeSnippetTokenRequired",
+        ProviderIssue::DriveRefreshTokenRequired => "settings.driveRefreshTokenRequired",
+        ProviderIssue::DriveClientIdRequired => "settings.driveClientIdRequired",
+        ProviderIssue::DriveClientSecretRequired => "settings.driveClientSecretRequired",
+        ProviderIssue::GithubGistRequired => "settings.githubGistRequired",
+        ProviderIssue::GithubGistTokenRequired => "settings.githubGistTokenRequired",
     }
 }
 
@@ -173,15 +106,21 @@ impl SyncHistoryFilter {
 
 const HISTORY_PAGE_SIZE: usize = 20;
 
+// Keep the existing tie order and pin the displayed entry for copy actions.
+fn ordered_history(mut entries: Vec<CloudSyncHistoryEntry>) -> Arc<[CloudSyncHistoryEntry]> {
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.timestamp_ms));
+    entries.into()
+}
+
 pub(in crate::features) struct CloudSyncFeatureState {
     pub(crate) operations: super::operation::CloudSyncOperationRegistry,
     settings: CloudSyncSettings,
     state: CloudSyncState,
-    history: Vec<CloudSyncHistoryEntry>,
+    history: Arc<[CloudSyncHistoryEntry]>,
     history_expanded: HashSet<String>,
     history_filter: SyncHistoryFilter,
     history_visible_limit: usize,
-    conflict: Option<CloudSyncConflictState>,
+    conflict: Option<Arc<CloudSyncConflictState>>,
     pending_resolution: Option<nyaterm_core::cloud_sync::conflict::CloudResolutionRequest>,
     secret_draft: CloudSyncSecretDraft,
     status: String,
@@ -242,7 +181,7 @@ impl CloudSyncFeatureState {
             operations: Default::default(),
             settings,
             state,
-            history,
+            history: ordered_history(history),
             history_expanded: HashSet::new(),
             history_filter: SyncHistoryFilter::All,
             history_visible_limit: HISTORY_PAGE_SIZE,
@@ -285,7 +224,7 @@ impl CloudSyncFeatureState {
         &self.state
     }
 
-    pub(in crate::features) fn history(&self) -> &[CloudSyncHistoryEntry] {
+    pub(in crate::features) fn history(&self) -> &Arc<[CloudSyncHistoryEntry]> {
         &self.history
     }
 
@@ -354,8 +293,15 @@ impl CloudSyncFeatureState {
         }
     }
 
-    pub(in crate::features) fn conflict(&self) -> Option<&CloudSyncConflictState> {
+    pub(in crate::features) fn conflict(&self) -> Option<&Arc<CloudSyncConflictState>> {
         self.conflict.as_ref()
+    }
+
+    pub(in crate::features) fn accepts_conflict_action(
+        &self,
+        reviewed: &Arc<CloudSyncConflictState>,
+    ) -> bool {
+        !self.job_running() && self.conflict.as_ref() == Some(reviewed)
     }
 
     pub(in crate::features) fn secret_draft(&self) -> &CloudSyncSecretDraft {
@@ -551,54 +497,13 @@ impl CloudSyncFeatureState {
     }
 
     pub(in crate::features) fn pending_settings(&self) -> CloudSyncSettings {
-        let mut next = self.settings.clone();
-        let draft = &self.secret_draft;
-        if !draft.webdav_password.is_empty() {
-            next.webdav.password = Some(draft.webdav_password.clone());
-        }
-        if !draft.s3_access_key_id.is_empty() {
-            next.s3.access_key_id = Some(draft.s3_access_key_id.clone());
-        }
-        if !draft.s3_secret_access_key.is_empty() {
-            next.s3.secret_access_key = Some(draft.s3_secret_access_key.clone());
-        }
-        if !draft.s3_session_token.is_empty() {
-            next.s3.session_token = Some(draft.s3_session_token.clone());
-        }
-        if !draft.google_drive_access_token.is_empty() {
-            next.google_drive.access_token = Some(draft.google_drive_access_token.clone());
-        }
-        if !draft.google_drive_refresh_token.is_empty() {
-            next.google_drive.refresh_token = Some(draft.google_drive_refresh_token.clone());
-        }
-        if !draft.google_drive_client_secret.is_empty() {
-            next.google_drive.client_secret = Some(draft.google_drive_client_secret.clone());
-        }
-        if !draft.onedrive_access_token.is_empty() {
-            next.onedrive.access_token = Some(draft.onedrive_access_token.clone());
-        }
-        if !draft.onedrive_refresh_token.is_empty() {
-            next.onedrive.refresh_token = Some(draft.onedrive_refresh_token.clone());
-        }
-        if !draft.onedrive_client_secret.is_empty() {
-            next.onedrive.client_secret = Some(draft.onedrive_client_secret.clone());
-        }
-        if !draft.aliyun_drive_access_token.is_empty() {
-            next.aliyun_drive.access_token = Some(draft.aliyun_drive_access_token.clone());
-        }
-        if !draft.aliyun_drive_refresh_token.is_empty() {
-            next.aliyun_drive.refresh_token = Some(draft.aliyun_drive_refresh_token.clone());
-        }
-        if !draft.aliyun_drive_client_secret.is_empty() {
-            next.aliyun_drive.client_secret = Some(draft.aliyun_drive_client_secret.clone());
-        }
-        if !draft.gitee_token.is_empty() {
-            next.gitee_snippet.access_token = Some(draft.gitee_token.clone());
-        }
-        if !draft.github_token.is_empty() {
-            next.github_gist.access_token = Some(draft.github_token.clone());
-        }
-        next
+        self.secret_draft.resolve(&self.settings)
+    }
+
+    pub(in crate::features) fn pending_validation_key(&self) -> Option<&'static str> {
+        self.secret_draft
+            .provider_issue(&self.settings)
+            .map(issue_key)
     }
 
     pub(in crate::features) fn set_status(&mut self, status: impl Into<String>) {
@@ -724,7 +629,7 @@ impl CloudSyncFeatureState {
     pub(super) fn replace_history(&mut self, history: Vec<CloudSyncHistoryEntry>) {
         self.history_expanded
             .retain(|id| history.iter().any(|entry| &entry.id == id));
-        self.history = history;
+        self.history = ordered_history(history);
     }
 
     pub(super) fn toggle_history_details(&mut self, entry_id: &str) {
@@ -742,26 +647,27 @@ impl CloudSyncFeatureState {
         provider_action: bool,
     ) {
         if let CloudSyncError::Conflict(preview) = error {
-            self.conflict = Some(CloudSyncConflictState {
+            self.conflict = Some(Arc::new(CloudSyncConflictState {
                 selected_revision: {
                     let readable: Vec<_> = preview.branches.iter().filter(|b| b.readable).collect();
                     (readable.len() == 1).then(|| readable[0].revision.clone())
                 },
                 preview: preview.as_ref().clone(),
                 provider_action,
-            });
+            }));
         }
     }
 
     pub(in crate::features) fn select_conflict_branch(&mut self, revision: &str) {
         if let Some(conflict) = &mut self.conflict
+            && conflict.selected_revision.as_deref() != Some(revision)
             && conflict
                 .preview
                 .branches
                 .iter()
                 .any(|branch| branch.readable && branch.revision == revision)
         {
-            conflict.selected_revision = Some(revision.to_string());
+            Arc::make_mut(conflict).selected_revision = Some(revision.to_string());
         }
     }
 
@@ -905,105 +811,82 @@ impl CloudSyncFeatureState {
     /// The mutable twin below drives editing; this one seeds an input when the tab
     /// that draws it is activated, so the two cannot disagree about where a field
     /// lives.
-    pub(in crate::features) fn input_value(&self, field: CloudSyncInputField) -> String {
+    pub(in crate::features) fn input_value(&self, field: CloudSyncInputField) -> &str {
         match field {
-            CloudSyncInputField::RemoteRoot => self.settings.remote_root.clone(),
-            CloudSyncInputField::DeviceName => self.settings.device_name.clone(),
-            CloudSyncInputField::WebdavEndpoint => self.settings.webdav.endpoint.clone(),
-            CloudSyncInputField::WebdavRoot => self.settings.webdav.root.clone(),
-            CloudSyncInputField::WebdavUsername => self.settings.webdav.username.clone(),
+            CloudSyncInputField::RemoteRoot => self.settings.remote_root.as_str(),
+            CloudSyncInputField::DeviceName => self.settings.device_name.as_str(),
+            CloudSyncInputField::WebdavEndpoint => self.settings.webdav.endpoint.as_str(),
+            CloudSyncInputField::WebdavRoot => self.settings.webdav.root.as_str(),
+            CloudSyncInputField::WebdavUsername => self.settings.webdav.username.as_str(),
             CloudSyncInputField::WebdavPassword => {
-                self.secret_draft.webdav_password.expose_secret().to_owned()
+                self.secret_draft.webdav_password.expose_secret()
             }
-            CloudSyncInputField::S3Endpoint => self.settings.s3.endpoint.clone(),
-            CloudSyncInputField::S3Bucket => self.settings.s3.bucket.clone(),
-            CloudSyncInputField::S3Region => self.settings.s3.region.clone(),
-            CloudSyncInputField::S3Root => self.settings.s3.root.clone(),
-            CloudSyncInputField::S3AccessKeyId => self
-                .secret_draft
-                .s3_access_key_id
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::S3SecretAccessKey => self
-                .secret_draft
-                .s3_secret_access_key
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::S3SessionToken => self
-                .secret_draft
-                .s3_session_token
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::GoogleDriveRoot => self.settings.google_drive.root.clone(),
-            CloudSyncInputField::GoogleDriveAccessToken => self
-                .secret_draft
-                .google_drive_access_token
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::GoogleDriveRefreshToken => self
-                .secret_draft
-                .google_drive_refresh_token
-                .expose_secret()
-                .to_owned(),
+            CloudSyncInputField::S3Endpoint => self.settings.s3.endpoint.as_str(),
+            CloudSyncInputField::S3Bucket => self.settings.s3.bucket.as_str(),
+            CloudSyncInputField::S3Region => self.settings.s3.region.as_str(),
+            CloudSyncInputField::S3Root => self.settings.s3.root.as_str(),
+            CloudSyncInputField::S3AccessKeyId => {
+                self.secret_draft.s3_access_key_id.expose_secret()
+            }
+            CloudSyncInputField::S3SecretAccessKey => {
+                self.secret_draft.s3_secret_access_key.expose_secret()
+            }
+            CloudSyncInputField::S3SessionToken => {
+                self.secret_draft.s3_session_token.expose_secret()
+            }
+            CloudSyncInputField::GoogleDriveRoot => self.settings.google_drive.root.as_str(),
+            CloudSyncInputField::GoogleDriveAccessToken => {
+                self.secret_draft.google_drive_access_token.expose_secret()
+            }
+            CloudSyncInputField::GoogleDriveRefreshToken => {
+                self.secret_draft.google_drive_refresh_token.expose_secret()
+            }
             CloudSyncInputField::GoogleDriveClientId => self
                 .settings
                 .google_drive
                 .client_id
-                .clone()
+                .as_deref()
                 .unwrap_or_default(),
-            CloudSyncInputField::GoogleDriveClientSecret => self
-                .secret_draft
-                .google_drive_client_secret
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::OneDriveRoot => self.settings.onedrive.root.clone(),
-            CloudSyncInputField::OneDriveAccessToken => self
-                .secret_draft
-                .onedrive_access_token
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::OneDriveRefreshToken => self
-                .secret_draft
-                .onedrive_refresh_token
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::OneDriveClientId => {
-                self.settings.onedrive.client_id.clone().unwrap_or_default()
+            CloudSyncInputField::GoogleDriveClientSecret => {
+                self.secret_draft.google_drive_client_secret.expose_secret()
             }
-            CloudSyncInputField::OneDriveClientSecret => self
-                .secret_draft
-                .onedrive_client_secret
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::AliyunDriveRoot => self.settings.aliyun_drive.root.clone(),
-            CloudSyncInputField::AliyunDriveType => self.settings.aliyun_drive.drive_type.clone(),
-            CloudSyncInputField::AliyunDriveAccessToken => self
-                .secret_draft
-                .aliyun_drive_access_token
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::AliyunDriveRefreshToken => self
-                .secret_draft
-                .aliyun_drive_refresh_token
-                .expose_secret()
-                .to_owned(),
+            CloudSyncInputField::OneDriveRoot => self.settings.onedrive.root.as_str(),
+            CloudSyncInputField::OneDriveAccessToken => {
+                self.secret_draft.onedrive_access_token.expose_secret()
+            }
+            CloudSyncInputField::OneDriveRefreshToken => {
+                self.secret_draft.onedrive_refresh_token.expose_secret()
+            }
+            CloudSyncInputField::OneDriveClientId => self
+                .settings
+                .onedrive
+                .client_id
+                .as_deref()
+                .unwrap_or_default(),
+            CloudSyncInputField::OneDriveClientSecret => {
+                self.secret_draft.onedrive_client_secret.expose_secret()
+            }
+            CloudSyncInputField::AliyunDriveRoot => self.settings.aliyun_drive.root.as_str(),
+            CloudSyncInputField::AliyunDriveType => self.settings.aliyun_drive.drive_type.as_str(),
+            CloudSyncInputField::AliyunDriveAccessToken => {
+                self.secret_draft.aliyun_drive_access_token.expose_secret()
+            }
+            CloudSyncInputField::AliyunDriveRefreshToken => {
+                self.secret_draft.aliyun_drive_refresh_token.expose_secret()
+            }
             CloudSyncInputField::AliyunDriveClientId => self
                 .settings
                 .aliyun_drive
                 .client_id
-                .clone()
+                .as_deref()
                 .unwrap_or_default(),
-            CloudSyncInputField::AliyunDriveClientSecret => self
-                .secret_draft
-                .aliyun_drive_client_secret
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::GiteeEndpoint => self.settings.gitee_snippet.api_endpoint.clone(),
-            CloudSyncInputField::GiteeGistId => self.settings.gitee_snippet.gist_id.clone(),
-            CloudSyncInputField::GiteeToken => {
-                self.secret_draft.gitee_token.expose_secret().to_owned()
+            CloudSyncInputField::AliyunDriveClientSecret => {
+                self.secret_draft.aliyun_drive_client_secret.expose_secret()
             }
-            CloudSyncInputField::GithubGistId => self.settings.github_gist.gist_id.clone(),
+            CloudSyncInputField::GiteeEndpoint => self.settings.gitee_snippet.api_endpoint.as_str(),
+            CloudSyncInputField::GiteeGistId => self.settings.gitee_snippet.gist_id.as_str(),
+            CloudSyncInputField::GiteeToken => self.secret_draft.gitee_token.expose_secret(),
+            CloudSyncInputField::GithubGistId => self.settings.github_gist.gist_id.as_str(),
         }
     }
 
@@ -1099,11 +982,36 @@ mod tests {
         CloudSyncSettings, CloudSyncState,
     };
 
-    use crate::models::{
-        CloudSyncInputField, CloudSyncSecretDraft, GithubGistAuthEvent, GithubGistAuthJobEvent,
-    };
+    use crate::models::{CloudSyncInputField, GithubGistAuthEvent, GithubGistAuthJobEvent};
 
     use super::{CloudSyncFeatureState, CloudSyncLiveState, SyncHistoryFilter};
+    use nyaterm_core::cloud_sync::provider_config::CloudSyncSecretDraft;
+
+    #[test]
+    fn draft_validation_uses_replacements_without_changing_live_provider_status() {
+        let mut settings = CloudSyncSettings {
+            provider: "s3".into(),
+            enabled: true,
+            ..Default::default()
+        };
+        settings.s3.endpoint = "https://storage.example".into();
+        settings.s3.bucket = "test".into();
+        settings.s3.access_key_id = Some("test".into());
+        let mut state = CloudSyncFeatureState::new(settings, Default::default(), vec![]);
+        assert_eq!(
+            state.pending_validation_key(),
+            Some("settings.s3CredentialsIncomplete")
+        );
+        assert!(state.apply_input(CloudSyncInputField::S3SecretAccessKey, "replacement".into()));
+        assert_eq!(state.pending_validation_key(), None);
+        assert_eq!(state.display_state(true), CloudSyncLiveState::Incomplete);
+        assert!(state.settings().s3.secret_access_key.is_none());
+        assert!(state.apply_input(CloudSyncInputField::S3SecretAccessKey, String::new()));
+        assert_eq!(
+            state.pending_validation_key(),
+            Some("settings.s3CredentialsIncomplete")
+        );
+    }
 
     #[test]
     fn mixed_automatic_settings_are_preserved_until_the_switch_is_changed() {
@@ -1149,6 +1057,34 @@ mod tests {
         assert_eq!(cloud_sync.status(), "cancelled");
         assert!(cloud_sync.begin_job());
         assert_eq!(cloud_sync.activity_status(), "running");
+    }
+
+    #[test]
+    fn history_updates_sort_stably_and_keep_the_original_copy_target() {
+        let entry = |timestamp, message| {
+            let mut entry =
+                CloudSyncHistoryEntry::sync("success", "manual_sync", None, None, message);
+            entry.timestamp_ms = timestamp;
+            entry
+        };
+        let mut state = CloudSyncFeatureState::new(
+            Default::default(),
+            Default::default(),
+            vec![entry(1, "older"), entry(2, "first"), entry(2, "second")],
+        );
+        let displayed = state.history().clone();
+        assert_eq!(
+            displayed
+                .iter()
+                .map(|e| e.message.as_str())
+                .collect::<Vec<_>>(),
+            ["first", "second", "older"]
+        );
+        state.filter_history(SyncHistoryFilter::Success);
+        assert!(std::sync::Arc::ptr_eq(&displayed, state.history()));
+        state.replace_history(vec![entry(3, "third"), entry(4, "latest")]);
+        assert_eq!(state.history()[0].message, "latest");
+        assert_eq!(displayed[0].message, "first");
     }
 
     #[test]
@@ -1436,9 +1372,18 @@ mod tests {
         );
         assert!(state.conflict().unwrap().selected_revision.is_none());
         assert!(!state.prepare_resolution(true));
+        let review = state.conflict().unwrap().clone();
         state.select_conflict_branch("c");
         assert!(!state.prepare_resolution(true));
+        assert!(std::sync::Arc::ptr_eq(&review, state.conflict().unwrap()));
+        assert!(state.accepts_conflict_action(&review));
         state.select_conflict_branch("b");
+        assert!(!state.accepts_conflict_action(&review));
+        assert!(review.selected_revision.is_none());
+        let current = state.conflict().unwrap().clone();
+        assert!(state.accepts_conflict_action(&current));
+        state.select_conflict_branch("b");
+        assert!(std::sync::Arc::ptr_eq(&current, state.conflict().unwrap()));
         assert!(state.prepare_resolution(true));
         let request = state.take_resolution().unwrap();
         assert_eq!(request.selected_revision.as_deref(), Some("b"));
@@ -1453,6 +1398,7 @@ mod tests {
             "test".into(),
             true,
         );
+        assert!(!state.accepts_conflict_action(&current));
         assert_eq!(
             state.conflict().unwrap().selected_revision.as_deref(),
             Some("a")

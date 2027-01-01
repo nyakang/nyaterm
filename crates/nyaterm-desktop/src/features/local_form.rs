@@ -1,10 +1,15 @@
 //! Entity-local form controls. A stable id owns one subscription until the form is dropped.
 mod window;
-use super::{NyaTermApp, selects::SelectRegistry, text_inputs::TextInputSetup};
+use super::{
+    NyaTermApp,
+    selects::{SelectOptions, SelectRegistry},
+    text_inputs::TextInputSetup,
+};
 use crate::theme::ThemePalette;
-use gpui::{App, Context, Entity, Font, SharedString, Subscription};
+use gpui::{App, AppContext as _, Context, Entity, Font, SharedString, Subscription};
 use nyaterm_ui::{
-    NyaInputEvent, NyaInputState, NyaSelectOption, NyaSelectState, sizing::UiMetrics,
+    NyaInputEvent, NyaInputState, NyaNumberInputEvent, NyaNumberInputOptions, NyaNumberInputState,
+    NyaSelectOption, NyaSelectState, sizing::UiMetrics,
 };
 use std::collections::HashMap;
 pub(super) use window::{FormPanel, FormWindow};
@@ -35,6 +40,7 @@ impl FormAppearance {
 #[derive(Default)]
 pub(super) struct LocalForm {
     inputs: HashMap<SharedString, (Entity<NyaInputState>, Subscription)>,
+    numbers: HashMap<SharedString, (Entity<NyaNumberInputState>, Subscription)>,
     pub(super) selects: SelectRegistry,
 }
 
@@ -73,14 +79,83 @@ impl LocalForm {
         input
     }
 
+    pub(super) fn input_handles(
+        &self,
+    ) -> impl Iterator<Item = (SharedString, Entity<NyaInputState>)> + '_ {
+        self.inputs
+            .iter()
+            .map(|(id, (field, _))| (id.clone(), field.clone()))
+    }
+
     pub(super) fn field(&self, id: &str) -> Option<Entity<NyaInputState>> {
         self.inputs.get(id).map(|(field, _)| field.clone())
     }
 
+    pub(super) fn number<T: 'static>(
+        &mut self,
+        id: SharedString,
+        seed: &str,
+        options: NyaNumberInputOptions,
+        changed: impl Fn(&mut T, &str, &mut Context<T>) + 'static,
+        cx: &mut Context<T>,
+    ) -> Entity<NyaNumberInputState> {
+        let (field, _) = self.numbers.entry(id).or_insert_with(|| {
+            let field = cx.new(|cx| NyaNumberInputState::new(cx, seed.to_owned(), options));
+            let subscription = cx.subscribe(&field, move |owner, _, event, cx| {
+                if let NyaNumberInputEvent::Changed(text) | NyaNumberInputEvent::Submitted(text) =
+                    event
+                {
+                    changed(owner, text, cx);
+                }
+            });
+            (field, subscription)
+        });
+        field.clone()
+    }
+    pub(super) fn number_field(&self, id: &str) -> Option<Entity<NyaNumberInputState>> {
+        self.numbers.get(id).map(|(field, _)| field.clone())
+    }
     pub(super) fn select<T: 'static>(
         &mut self,
         id: SharedString,
         options: Vec<NyaSelectOption>,
+        selected: Option<String>,
+        disabled: bool,
+        changed: impl Fn(&mut T, &str, &mut Context<T>) + 'static,
+        cx: &mut Context<T>,
+    ) -> Entity<NyaSelectState> {
+        self.select_with_options(
+            id,
+            SelectOptions::Owned(options),
+            selected,
+            disabled,
+            changed,
+            cx,
+        )
+    }
+
+    pub(super) fn select_shared<T: 'static>(
+        &mut self,
+        id: SharedString,
+        options: std::sync::Arc<[NyaSelectOption]>,
+        selected: Option<String>,
+        changed: impl Fn(&mut T, &str, &mut Context<T>) + 'static,
+        cx: &mut Context<T>,
+    ) -> Entity<NyaSelectState> {
+        self.select_with_options(
+            id,
+            SelectOptions::Shared(options),
+            selected,
+            false,
+            changed,
+            cx,
+        )
+    }
+
+    fn select_with_options<T: 'static>(
+        &mut self,
+        id: SharedString,
+        options: SelectOptions,
         selected: Option<String>,
         disabled: bool,
         changed: impl Fn(&mut T, &str, &mut Context<T>) + 'static,
@@ -117,6 +192,7 @@ impl LocalForm {
         for (_, (field, _)) in self.inputs.drain() {
             field.update(cx, |state, cx| state.discard_content(cx));
         }
+        self.numbers.clear();
         self.selects = SelectRegistry::default();
     }
 }

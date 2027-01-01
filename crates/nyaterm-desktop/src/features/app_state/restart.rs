@@ -69,7 +69,7 @@ impl NyaTermApp {
     }
 
     pub(crate) fn has_external_editors_blocking_restart(&self) -> bool {
-        self.connection_state.active_editor_draft().is_some()
+        self.connection_state.editor_has_draft()
             || self.notes.has_open_editor_windows()
             || self
                 .transfer

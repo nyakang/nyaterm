@@ -1,6 +1,6 @@
 use gpui::Pixels;
 use nyaterm_core::quick_command_script::QuickCommandTextMode;
-use nyaterm_core::quick_command_script::variables::QuickCommandVariableDef;
+
 use nyaterm_core::{AiAction, AiContext, QuickCommand, QuickCommandCategory};
 
 pub(crate) use nyaterm_workspace_gpui::header::HeaderStatusMode;
@@ -88,34 +88,6 @@ pub(crate) struct AiDetectedErrorState {
 pub(crate) struct QuickCommandCategoryDeleteState {
     pub(crate) id: String,
     pub(crate) name: String,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct QuickCommandCategoryRenameState {
-    pub(crate) id: String,
-    pub(crate) original_name: String,
-    pub(crate) draft: String,
-    pub(crate) error: Option<String>,
-}
-
-/// Draft for the "add category" dialog. `parent_id` is `None` when the menu was
-/// opened from a pseudo-row, which creates a root category.
-#[derive(Debug, Clone)]
-pub(crate) struct QuickCommandCategoryCreateState {
-    pub(crate) parent_id: Option<String>,
-    pub(crate) draft: String,
-    pub(crate) error: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct QuickCommandVariablePromptState {
-    pub(crate) command_id: String,
-    pub(crate) label: String,
-    pub(crate) command: String,
-    pub(crate) execute: bool,
-    pub(crate) send_to_all: bool,
-    pub(crate) segmented_send: Option<nyaterm_core::QuickCommandSegmentedSend>,
-    pub(crate) variables: Vec<QuickCommandVariableDef>,
 }
 
 impl QuickCommandEditorState {

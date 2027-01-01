@@ -17,6 +17,7 @@ pub(in crate::features) use helpers::{
 };
 
 mod catalog;
+mod categories;
 mod dialogs;
 mod editor;
 mod run;
