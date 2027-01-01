@@ -364,7 +364,8 @@ pub(in crate::features) struct CloudSyncPresentation {
     pub last_checked_at_ms: Option<u64>,
     pub last_synced_at_ms: Option<u64>,
     pub preview_generation: u64,
-    pub v4_preview: Option<Rc<crate::features::sync::V4PreviewSummary>>,
+    pub v4_preview:
+        Option<Rc<nyaterm_settings_gpui::sections::cloud_sync_preview::SyncPreviewView>>,
     pub status: String,
     pub job_running: bool,
     pub live_state: CloudSyncLiveState,
@@ -410,7 +411,10 @@ impl CloudSyncPresentation {
             last_checked_at_ms: sync.state().last_checked_at_ms,
             last_synced_at_ms: sync.state().last_synced_at_ms,
             preview_generation: sync.preview_generation(),
-            v4_preview: sync.v4_summary().cloned().map(Rc::new),
+            v4_preview: sync
+                .v4_summary()
+                .map(super::SettingsPanel::preview_view)
+                .map(Rc::new),
             status: sync.status().to_string(),
             job_running: sync.job_running(),
             live_state: sync.display_state(form_enabled),

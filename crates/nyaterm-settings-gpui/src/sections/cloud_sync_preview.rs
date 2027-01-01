@@ -1,3 +1,6 @@
+mod panel;
+pub use panel::{CloudSyncPreviewPanel, PreviewCommand, PreviewRequest, PreviewSnapshot};
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -56,7 +59,7 @@ struct ConflictGroup<'a> {
     conflicts: Vec<&'a SyncConflictView>,
 }
 
-pub enum CloudSyncPreviewAction {
+enum CloudSyncPreviewAction {
     RunPreview,
     Cancel,
     SelectAll(bool, usize),
@@ -68,18 +71,19 @@ pub enum CloudSyncPreviewAction {
     ApplyGroupChoice(Vec<(usize, usize)>),
     ToggleRow(usize, bool),
     ToggleRowChoice(usize, usize),
-    ApplyStaged(Vec<(usize, usize)>),
+    ApplyStaged,
     ApplyPreview,
 }
 
-pub type CloudSyncPreviewHandler = Rc<dyn Fn(CloudSyncPreviewAction, &mut Window, &mut App)>;
+type CloudSyncPreviewHandler = Rc<dyn Fn(CloudSyncPreviewAction, &mut Window, &mut App)>;
 
 /// Stable fingerprint of a conflict summary. Staged selections and choices are
 /// dropped whenever it changes: a new preview or an applied batch re-derives
 /// the conflict list, so old indices would point at different fields.
-pub fn conflict_signature(conflicts: &[SyncConflictView]) -> u64 {
+fn conflict_signature(conflicts: &[SyncConflictView]) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for conflict in conflicts {
+        conflict.index.hash(&mut hasher);
         conflict.field.hash(&mut hasher);
         conflict.candidate_ids.hash(&mut hasher);
         conflict.operation_ids.hash(&mut hasher);
@@ -189,7 +193,7 @@ fn group_fields_tooltip(
     }
 }
 
-pub struct CloudSyncPreviewProps<'a> {
+struct CloudSyncPreviewProps<'a> {
     pub palette: ThemePalette,
     pub pane_height: f32,
     pub actions_enabled: bool,
@@ -201,7 +205,7 @@ pub struct CloudSyncPreviewProps<'a> {
     pub on_action: CloudSyncPreviewHandler,
 }
 
-pub fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
+fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
     let conflicts = &props.summary.conflicts;
     let groups = group_conflicts(conflicts);
     let list_max_height = px((props.pane_height - 320.).clamp(240., 760.));
@@ -291,18 +295,12 @@ pub fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement
 
         let staged_count = props.choices.len();
         if props.actions_enabled && staged_count > 0 {
-            let decisions: Vec<(usize, usize)> =
-                props.choices.iter().map(|(c, v)| (*c, *v)).collect();
             let on_apply_staged = props.on_action.clone();
             content = content.child(settings_button(
                 "sync-conflict-apply-staged",
                 t!("settings.syncConflictApplyStaged", count = staged_count),
                 move |_, window, cx| {
-                    on_apply_staged(
-                        CloudSyncPreviewAction::ApplyStaged(decisions.clone()),
-                        window,
-                        cx,
-                    )
+                    on_apply_staged(CloudSyncPreviewAction::ApplyStaged, window, cx)
                 },
             ));
         }

@@ -138,6 +138,13 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check("group.conflicts.push(conflict.clone());"))
         self.assertFalse(check("groups[*position].conflicts.push(conflict);"))
 
+    def test_sync_preview_edits_stay_in_the_preview_panel(self):
+        check = check_architecture.cloud_form_errors
+        self.assertTrue(check("pages/settings/panel/mod.rs", "cloud_sync_conflict_choices: BTreeMap"))
+        path = "pages/settings/sync_backup/cloud_sync/preview.rs"
+        self.assertTrue(check(path, "CloudSyncPreviewAction::ToggleRow(i, checked)"))
+        self.assertFalse(check(path, "PreviewCommand::Resolve(decisions)"))
+
     def test_cloud_panel_receives_display_fields_only(self):
         check = check_architecture.cloud_form_errors
         path = "pages/settings/panel/snapshot.rs"

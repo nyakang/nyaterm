@@ -383,6 +383,10 @@ def sync_preview_errors(source: str) -> list[str]:
 
 
 def cloud_form_errors(path: str, source: str) -> list[str]:
+    if path in {"pages/settings/panel/mod.rs", "pages/settings/sync_backup/cloud_sync/preview.rs"} and re.search(
+        r"\b(?:cloud_sync_conflict_(?:selection|choices|signature|rows_visible)|CloudSyncPreviewAction|StagedChoices)\b", source
+    ):
+        return ["cloud settings: keep staged decisions in the preview entity"]
     if path == "pages/settings/panel/snapshot.rs" and re.search(
         r"\b(?:CloudSyncSettings|CloudSyncState|CloudSyncSecretDraft)\b", source
     ):

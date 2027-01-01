@@ -24,7 +24,6 @@ impl Render for SettingsPanel {
         {
             self.paint_count += 1;
         }
-        self.pane_height = f32::from(window.viewport_size().height);
 
         let Some(snapshot) = self.snapshot.clone() else {
             return div()
