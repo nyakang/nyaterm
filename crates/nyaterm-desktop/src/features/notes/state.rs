@@ -52,6 +52,12 @@ impl NotesFeatureState {
         &self.folders
     }
 
+    pub(in crate::features) fn appearance_changed(&self, cx: &mut App) {
+        for view in self.editor_views.values() {
+            cx.notify(view.entity_id());
+        }
+    }
+
     pub(super) fn register_editor_view(&mut self, id: String, view: Entity<NoteEditor>) {
         self.editor_views.insert(id, view);
     }

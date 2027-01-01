@@ -70,6 +70,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 sync preview panel | 353847 / 197373 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 conflict cards | 353395 / 197383 | 1345 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 sync history rows | 353114 / 197385 | 1344 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
+| P5 note refresh | 353158 / 197432 | 1344 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -1018,3 +1019,20 @@ the local calendar, filter controls, clipboard access and history jobs.
 Tests cover stable ties, old snapshots, language changes and formatting.
 CI guards against per-render copies, sorting and eager serialization.
 Next work targets the remaining settings controls and observers.
+
+## P5 note refresh
+
+Plain notes skip terminal enumeration and no longer subscribe to every
+workspace change. Editors receive explicit appearance updates and retain
+the typed note catalog subscription. A runbook subscribes while executable
+code or an existing terminal context needs live availability, dialect,
+locking and paste status. This conditional observation still counts as
+one observer file. A future session event must cover all those changes
+before it can replace this subscription.
+
+After the first body edit, repeated typing keeps the debounce and edit
+generation local. Title changes still update workspace tabs. An edit
+after close approval invalidates that approval and alerts the workspace.
+Tests cover notification counts, appearance and entering and leaving
+runbook mode. CI checks the editor constructor for broad observations.
+Next work covers remaining editor and window refresh paths.

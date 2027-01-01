@@ -56,6 +56,10 @@ fn markdown_preview_follows_edits_and_survives_note_view_mode_changes() {
     });
     let editor = editor.unwrap();
     vcx.run_until_parked();
+    editor.read_with(vcx, |editor, cx| {
+        assert!(editor.target_observation.is_none());
+        assert!(editor.runbook_view(cx).command_groups.is_none());
+    });
     let text = editor.read_with(vcx, |editor, _| editor.markdown_preview.clone());
     let surface = editor.read_with(vcx, |editor, _| editor.editor.clone());
     surface.update(vcx, |surface, cx| {
@@ -101,6 +105,10 @@ fn markdown_preview_follows_edits_and_survives_note_view_mode_changes() {
         editor.layout.mode = NoteViewMode::Preview;
         cx.notify();
     });
+    editor.read_with(vcx, |editor, cx| {
+        assert!(editor.target_observation.is_some());
+        assert!(editor.runbook_view(cx).command_groups.is_some());
+    });
     for width in [320., 640., 900., 1400.] {
         vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.)));
         // The first frame measures the editor, the next applies its toolbar layout.
@@ -123,6 +131,7 @@ fn markdown_preview_follows_edits_and_survives_note_view_mode_changes() {
     });
     vcx.run_until_parked_with_frame();
     assert!(vcx.debug_bounds("note-target-selector").is_none());
+    assert!(editor.read_with(vcx, |editor, _| editor.target_observation.is_none()));
 }
 
 struct MovingNoteHost(gpui::Entity<NoteEditor>);
@@ -142,17 +151,17 @@ impl gpui::Render for MovingNoteHost {
     }
 }
 
-#[test]
-fn note_moves_between_workspace_and_window_without_replacing_editor_state() {
-    let mut cx = TestAppContext::single();
-    let _cleanup = TestAppCleanup::new(&cx);
-    let root = TestConfigDir::new("nyaterm-note-host-migration");
-    let app = crate::features::test_support::app_with_visible_local_session(
-        &mut cx,
-        root.path(),
-        "fixture",
-    );
-    app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+fn workspace_note(
+    cx: &mut TestAppContext,
+    root: &TestConfigDir,
+) -> (
+    gpui::Entity<NyaTermApp>,
+    gpui::Entity<NoteEditor>,
+    gpui::VisualTestContext,
+) {
+    let app =
+        crate::features::test_support::app_with_visible_local_session(cx, root.path(), "fixture");
+    app.update(cx, |app, cx| app.sync_component_theme(cx));
     let note = NoteDocument {
         id: "moving-note".into(),
         parent_id: None,
@@ -165,7 +174,7 @@ fn note_moves_between_workspace_and_window_without_replacing_editor_state() {
         extra: Default::default(),
     };
     let mut view = None;
-    let (_, ref mut vcx) = cx.add_window_view(|window, cx| {
+    let (_, mut vcx) = cx.add_window_view(|window, cx| {
         let editor = cx.new(|cx| {
             NoteEditor::new(
                 app.clone(),
@@ -185,11 +194,49 @@ fn note_moves_between_workspace_and_window_without_replacing_editor_state() {
     });
     let view = view.unwrap();
     let handle = vcx.update(|window, _| window.window_handle().downcast().unwrap());
-    app.update(vcx, |app, _| {
+    app.update(&mut vcx, |app, _| {
         app.shell.remember_main_window(handle);
         app.notes
             .register_editor_view("moving-note".into(), view.clone());
     });
+    (app, view, vcx)
+}
+
+#[test]
+fn note_body_only_invalidates_the_workspace_when_dirty_state_changes() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let root = TestConfigDir::new("nyaterm-note-dirty-notifications");
+    let (app, view, ref mut vcx) = workspace_note(&mut cx, &root);
+    vcx.run_until_parked();
+    let changes = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = changes.clone();
+    let _subscription = vcx.update(|_, cx| cx.observe(&app, move |_, _| seen.set(seen.get() + 1)));
+    view.update(vcx, |view, cx| view.mark_dirty(cx));
+    assert_eq!(changes.get(), 1);
+    view.update(vcx, |view, cx| view.mark_dirty(cx));
+    assert_eq!(changes.get(), 1);
+    let title = view.read_with(vcx, |view, _| view.title.clone());
+    title.update(vcx, |_, cx| {
+        cx.emit(nyaterm_ui::NyaInputEvent::Changed("new title".into()))
+    });
+    assert_eq!(changes.get(), 2);
+    let renders = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = renders.clone();
+    let _editor_subscription =
+        vcx.update(|_, cx| cx.observe(&view, move |_, _| seen.set(seen.get() + 1)));
+    app.update(vcx, |_, cx| cx.notify());
+    assert_eq!(renders.get(), 0);
+    app.update(vcx, |app, cx| app.notes.appearance_changed(cx));
+    assert_eq!(renders.get(), 1);
+}
+
+#[test]
+fn note_moves_between_workspace_and_window_without_replacing_editor_state() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let root = TestConfigDir::new("nyaterm-note-host-migration");
+    let (app, view, ref mut vcx) = workspace_note(&mut cx, &root);
     let surface = view.read_with(vcx, |view, _| view.editor.clone());
     vcx.update(|window, cx| {
         surface.update(cx, |surface, cx| {
