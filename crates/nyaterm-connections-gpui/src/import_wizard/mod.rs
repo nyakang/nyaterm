@@ -37,6 +37,10 @@ pub enum ImportWizardAction {
     Filter(WizardFilter),
     Bucket(ResultBucket),
     Outcome(ResultBucket, WizardOutcomeKind),
+    /// Tick or untick one written session on the result page, by record id.
+    ToggleResultRow(String, bool),
+    /// Tick or clear every selectable row currently shown on the result page.
+    ToggleResultAll(bool),
 }
 
 pub type WizardHandler = std::rc::Rc<dyn Fn(ImportWizardAction, &mut gpui::App)>;

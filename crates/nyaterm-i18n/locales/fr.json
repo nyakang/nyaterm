@@ -4164,6 +4164,7 @@
     "importWizardColumnUsername": "Nom d'utilisateur",
     "importWizardCopied": "Copié",
     "importWizardCopyReport": "Copier le rapport",
+    "importWizardOpenInAssets": "Voir dans les ressources",
     "importWizardCredentialsSummary": "%{accounts} comptes · %{keys} clés SSH · %{duplicates} doublons",
     "importWizardAutofillHint": "%{count} identifiants de saisie automatique seront créés, avec leurs motifs d'invite de nom d'utilisateur et de mot de passe ; sans compte à suivre, l'identifiant est rempli de façon autonome",
     "importWizardAutofillSection": "Identifiants d'auto-remplissage · %{count}",

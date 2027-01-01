@@ -308,6 +308,9 @@ pub(in crate::features) struct ImportWizard {
     /// `prepared.credentials`. They are dropped from the commit input.
     autofill_skipped: BTreeSet<usize>,
     outcomes: Vec<ImportOutcome>,
+    /// Written-session record ids ticked on the result page, for the
+    /// "open in assets" follow-up. Keyed by record id, not row index.
+    result_selection: BTreeSet<String>,
     /// Autofill credentials the last commit wrote next to the accounts.
     selection: BTreeSet<usize>,
     credential_selection: BTreeSet<usize>,
@@ -365,6 +368,7 @@ impl ImportWizard {
             password_rejected: false,
             autofill_skipped: BTreeSet::new(),
             outcomes: Vec::new(),
+            result_selection: BTreeSet::new(),
             selection: BTreeSet::new(),
             credential_selection: BTreeSet::new(),
             session_rows: None,
@@ -1889,6 +1893,37 @@ impl ImportWizard {
         self.result_outcome = None;
     }
 
+    /// Tick or untick one written session on the result page.
+    pub(in crate::features) fn toggle_result_row(&mut self, record_id: &str, selected: bool) {
+        if selected {
+            self.result_selection.insert(record_id.to_string());
+        } else {
+            self.result_selection.remove(record_id);
+        }
+    }
+
+    /// Tick every selectable row in `visible`, or clear the whole selection.
+    pub(in crate::features) fn set_result_all(
+        &mut self,
+        selected: bool,
+        visible: &[WizardResultRow],
+    ) {
+        self.result_selection.clear();
+        if selected {
+            self.result_selection.extend(
+                visible
+                    .iter()
+                    .filter(|row| row.is_selectable())
+                    .filter_map(|row| row.record_id.clone()),
+            );
+        }
+    }
+
+    /// Record ids ticked on the result page, ready to hand to the asset list.
+    pub(in crate::features) fn result_selected_ids(&self) -> Vec<String> {
+        self.result_selection.iter().cloned().collect()
+    }
+
     /// Remember what the last copy/export did so the wizard window can say it.
     pub(in crate::features) fn set_report_feedback(&mut self, message: Option<String>) {
         self.report_feedback = message;
@@ -1968,6 +2003,7 @@ impl ImportWizard {
         self.step = WizardStep::Result;
         self.phase = WizardPhase::Committing;
         self.outcomes.clear();
+        self.result_selection.clear();
         self.report_feedback = None;
         self.progress = ImportProgress {
             phase: ImportProgressPhase::Preparing,
@@ -2051,19 +2087,24 @@ impl ImportWizard {
                 outcome.name.clone()
             };
             let skip_reason = self.skip_reason_for(outcome.target, outcome.index);
-            let (outcome_kind, detail, reason) = match &outcome.result {
-                ImportOutcomeResult::Created { .. } => {
-                    (WizardOutcomeKind::Written, None, WizardResultReason::None)
-                }
+            let (outcome_kind, detail, reason, record_id) = match &outcome.result {
+                ImportOutcomeResult::Created { id } => (
+                    WizardOutcomeKind::Written,
+                    None,
+                    WizardResultReason::None,
+                    Some(id.clone()),
+                ),
                 ImportOutcomeResult::Merged { id } => (
                     WizardOutcomeKind::Written,
                     self.existing_name_by_id(id),
                     WizardResultReason::None,
+                    Some(id.clone()),
                 ),
                 ImportOutcomeResult::Replaced { id } => (
                     WizardOutcomeKind::Written,
                     self.existing_name_by_id(id),
                     WizardResultReason::None,
+                    Some(id.clone()),
                 ),
                 // A reused credential writes nothing: the stored record was kept
                 // as it is, so it belongs with the ignored rows and must not be
@@ -2072,16 +2113,19 @@ impl ImportWizard {
                     WizardOutcomeKind::Ignored,
                     self.existing_name_by_id(id),
                     WizardResultReason::ReusedExisting,
+                    Some(id.clone()),
                 ),
                 ImportOutcomeResult::Skipped => (
                     WizardOutcomeKind::Ignored,
                     None,
                     skip_reason.unwrap_or(WizardResultReason::UserSkipped),
+                    None,
                 ),
                 ImportOutcomeResult::Failed { message } => (
                     WizardOutcomeKind::Failed,
                     None,
                     WizardResultReason::Failed(message.clone()),
+                    None,
                 ),
             };
             rows.push(WizardResultRow {
@@ -2091,6 +2135,7 @@ impl ImportWizard {
                 detail,
                 reason,
                 autofill: false,
+                record_id,
             });
         }
         for notice in &self.notices {
@@ -2104,6 +2149,7 @@ impl ImportWizard {
                 detail: None,
                 reason: WizardResultReason::ParsingNotice(notice.kind),
                 autofill: false,
+                record_id: None,
             });
         }
         rows
@@ -2137,6 +2183,7 @@ impl ImportWizard {
                 detail: row.duplicate_of,
                 reason,
                 autofill: true,
+                record_id: None,
             });
         }
         rows

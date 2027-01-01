@@ -308,6 +308,15 @@ impl StartWorkspaceFeatureState {
         true
     }
 
+    /// Replace the whole asset selection with an explicit set of ids at once.
+    /// Used when jumping in from another flow (e.g. the import wizard) rather
+    /// than by clicking rows one at a time.
+    pub fn select_assets_only(&mut self, connection_ids: &[String]) {
+        self.asset_selection.clear();
+        self.asset_selection.extend(connection_ids.iter().cloned());
+        self.asset_selection_anchor = connection_ids.last().cloned();
+    }
+
     /// Shift range selection over the currently visible order.
     pub fn select_asset_range(
         &mut self,

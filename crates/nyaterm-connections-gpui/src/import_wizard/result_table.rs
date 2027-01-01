@@ -3,13 +3,16 @@
 //! scrolling, so a thousand outcomes stay readable.
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
 
 use nyaterm_i18n::t;
 
 use super::models::ResultTarget;
 use gpui::{
-    App, Context, Div, IntoElement, SharedString, Stateful, Window, div,
-    prelude::{InteractiveElement as _, ParentElement as _, Styled as _},
+    AnyElement, App, Context, Div, IntoElement, SharedString, Stateful, Window, div,
+    prelude::{
+        InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    },
     px, rgb,
 };
 use nyaterm_ui::table::{
@@ -22,14 +25,15 @@ use super::{ImportWizardAction, WizardHandler};
 use nyaterm_ui::ThemePalette;
 
 use super::result::{outcome_color, outcome_label, reason_text, type_label, type_tone};
-use super::rows::{stripe_fill, toolbar_button, type_badge};
+use super::rows::{check_box, stripe_fill, toolbar_button, type_badge};
 
-const COL_NAME: usize = 0;
-const COL_KIND: usize = 1;
-const COL_STATUS: usize = 2;
-const COL_REASON: usize = 3;
-const COL_ACTION: usize = 4;
-const COLUMNS: usize = 5;
+const COL_SELECT: usize = 0;
+const COL_NAME: usize = 1;
+const COL_KIND: usize = 2;
+const COL_STATUS: usize = 3;
+const COL_REASON: usize = 4;
+const COL_ACTION: usize = 5;
+const COLUMNS: usize = 6;
 
 /// Rank used when the status column sorts: failures first, then what was
 /// ignored, so the rows that need attention float to the top.
@@ -68,6 +72,8 @@ pub struct ResultTableDelegate {
     handler: WizardHandler,
     palette: ThemePalette,
     rows: Vec<WizardResultRow>,
+    /// Ticked written-session record ids, mirrored from the wizard state.
+    selected: HashSet<String>,
     sort: Option<(usize, ColumnSort)>,
     /// Width left for the columns, so the reason column can take the slack of a
     /// wide window instead of leaving a blank strip right of the table.
@@ -80,6 +86,7 @@ impl ResultTableDelegate {
             handler,
             palette,
             rows: Vec::new(),
+            selected: HashSet::new(),
             sort: None,
             fill: 0.,
         }
@@ -93,12 +100,34 @@ impl ResultTableDelegate {
 
     /// Returns true when the row count changed, which is when the table rebuilds
     /// its layout.
-    pub fn set_rows(&mut self, rows: Vec<WizardResultRow>, palette: ThemePalette) -> bool {
+    pub fn set_rows(
+        &mut self,
+        rows: Vec<WizardResultRow>,
+        selected: &HashSet<String>,
+        palette: ThemePalette,
+    ) -> bool {
         let changed = rows.len() != self.rows.len();
         self.rows = rows;
+        self.selected = selected.clone();
         self.palette = palette;
         self.apply_sort();
         changed
+    }
+
+    fn all_selected(&self) -> bool {
+        let selectable = self
+            .rows
+            .iter()
+            .filter(|row| row.is_selectable())
+            .filter_map(|row| row.record_id.as_deref());
+        let mut any = false;
+        for id in selectable {
+            any = true;
+            if !self.selected.contains(id) {
+                return false;
+            }
+        }
+        any
     }
 
     fn apply_sort(&mut self) {
@@ -144,12 +173,20 @@ impl TableDelegate for ResultTableDelegate {
             _ => ColumnSort::Default,
         };
         match col_ix {
+            COL_SELECT => Column::new("select", "")
+                .width(px(40.))
+                .min_width(px(40.))
+                .max_width(px(40.))
+                .fixed_left()
+                .resizable(false)
+                .movable(false)
+                .selectable(false),
             COL_NAME => Column::new("name", t!("savedConnections.importWizardColumnName"))
-                .width(px(340.))
+                .width(px(320.))
                 .min_width(px(160.))
                 .sort(sort),
             COL_KIND => Column::new("kind", t!("savedConnections.importWizardColumnKind"))
-                .width(px(130.))
+                .width(px(120.))
                 .min_width(px(90.))
                 .sort(sort),
             COL_STATUS => Column::new("status", t!("savedConnections.importWizardColumnStatus"))
@@ -188,7 +225,30 @@ impl TableDelegate for ResultTableDelegate {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        div().w_full().child(self.column(col_ix, cx).name)
+        let palette = self.palette;
+        let content: AnyElement = if col_ix == COL_SELECT {
+            let all = self.all_selected();
+            let handler = self.handler.clone();
+            div()
+                .id("import-wizard.result.select-all")
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .child(check_box(palette, all))
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    handler(ImportWizardAction::ToggleResultAll(!all), cx);
+                })
+                .into_any_element()
+        } else {
+            div()
+                .w_full()
+                .child(self.column(col_ix, cx).name)
+                .into_any_element()
+        };
+        div().w_full().child(content)
     }
 
     fn render_tr(
@@ -217,6 +277,34 @@ impl TableDelegate for ResultTableDelegate {
         let palette = self.palette;
         let handler = self.handler.clone();
         match col_ix {
+            COL_SELECT => {
+                let Some(record_id) = row.record_id.clone() else {
+                    return div().into_any_element();
+                };
+                let selectable = row.is_selectable();
+                let selected = self.selected.contains(&record_id);
+                let mut cell = div()
+                    .id(SharedString::from(format!(
+                        "import-wizard.result.select.{row_ix}"
+                    )))
+                    .w_full()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(check_box(palette, selected));
+                if selectable {
+                    let handler = handler.clone();
+                    cell = cell.cursor_pointer().on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        handler(
+                            ImportWizardAction::ToggleResultRow(record_id.clone(), !selected),
+                            cx,
+                        );
+                    });
+                }
+                cell.into_any_element()
+            }
             COL_NAME => {
                 let detail = row.detail.clone();
                 div()
@@ -331,6 +419,7 @@ mod tests {
         ResultBucket, ResultTarget, WizardOutcomeKind, WizardResultReason, WizardResultRow,
     };
     use nyaterm_ui::table::NyaColumnSort;
+    use std::collections::HashSet;
     use std::rc::Rc;
 
     #[test]
@@ -347,13 +436,14 @@ mod tests {
             name: String::new(),
             detail: None,
             reason: WizardResultReason::None,
+            record_id: None,
         };
         let rows = vec![
             row(ResultTarget::SshKey, WizardOutcomeKind::Failed, true),
             row(ResultTarget::Connection, WizardOutcomeKind::Written, false),
             row(ResultTarget::Account, WizardOutcomeKind::Ignored, false),
         ];
-        assert!(table.set_rows(rows.clone(), palette));
+        assert!(table.set_rows(rows.clone(), &HashSet::new(), palette));
         assert_eq!(
             table
                 .rows
@@ -367,7 +457,7 @@ mod tests {
             ]
         );
         table.sort = Some((COL_STATUS, NyaColumnSort::Ascending));
-        assert!(!table.set_rows(rows, palette));
+        assert!(!table.set_rows(rows, &HashSet::new(), palette));
         assert_eq!(table.rows[0].outcome, WizardOutcomeKind::Failed);
         assert_eq!(table.rows[0].bucket(), ResultBucket::Credentials);
         assert!(table.rows[0].autofill);

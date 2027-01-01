@@ -7,6 +7,8 @@
 
 use nyaterm_i18n::t;
 
+use std::collections::HashSet;
+
 use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, SharedString, Window, div,
     prelude::{FluentBuilder as _, InteractiveElement as _, ParentElement as _, Styled as _},
@@ -148,6 +150,8 @@ impl ImportWizardPanel {
         let feedback = wizard.report_feedback.clone();
         let filtered = wizard.result_bucket.is_some() || wizard.result_outcome.is_some();
         let rows = wizard.result_view_rows();
+        let selected: HashSet<String> = wizard.result_selected_ids().into_iter().collect();
+        let selected_count = selected.len();
         let shown = rows.len();
         let read = wizard.result_display_rows().len();
         let stats = self.import_wizard_completion_stats(palette, cx);
@@ -205,6 +209,17 @@ impl ImportWizardPanel {
                     }))
                     .child(
                         toolbar_button(
+                            "import-wizard.open-in-assets",
+                            t!("savedConnections.importWizardOpenInAssets").to_string(),
+                            true,
+                        )
+                        .disabled(selected_count == 0)
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.emit(super::ImportWizardEvent::OpenInAssets);
+                        })),
+                    )
+                    .child(
+                        toolbar_button(
                             "import-wizard.copy-report",
                             t!("savedConnections.importWizardCopyReport").to_string(),
                             false,
@@ -256,7 +271,7 @@ impl ImportWizardPanel {
             return body.into_any_element();
         }
 
-        body.child(self.import_result_table_element(rows, window, cx))
+        body.child(self.import_result_table_element(rows, &selected, window, cx))
             .into_any_element()
     }
 
@@ -265,6 +280,7 @@ impl ImportWizardPanel {
     fn import_result_table_element(
         &mut self,
         rows: Vec<WizardResultRow>,
+        selected: &HashSet<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -288,7 +304,9 @@ impl ImportWizardPanel {
         let bounds: f32 = window.bounds().size.width.into();
         let fill = viewport.max(bounds) - 56.;
         state.update(cx, |state, cx| {
-            if state.delegate_mut().set_rows(rows, palette) || state.delegate_mut().set_fill(fill) {
+            if state.delegate_mut().set_rows(rows, selected, palette)
+                || state.delegate_mut().set_fill(fill)
+            {
                 state.refresh(cx);
             } else {
                 cx.notify();
