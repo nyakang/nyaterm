@@ -26,9 +26,6 @@ pub(in crate::features) use inspector_widgets::{
 mod keyword_match_options;
 pub(in crate::features) use keyword_match_options::keyword_match_option_toggles;
 
-mod rows;
-pub(in crate::features) use rows::cloud_sync_history_row;
-
 pub(in crate::features) use nyaterm_ui::icons::{
     activity_icon, color_icon, connection_spinner, connection_type_icon, mono_icon,
     nyaterm_app_icon, themed_icon,

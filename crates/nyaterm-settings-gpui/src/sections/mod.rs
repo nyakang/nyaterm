@@ -1,5 +1,6 @@
 pub mod appearance;
 pub mod cloud_conflict;
+pub mod cloud_history;
 pub mod cloud_sync_preview;
 pub mod keyword_controls;
 pub mod keyword_rules;

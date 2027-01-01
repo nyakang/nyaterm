@@ -6,11 +6,12 @@ use nyaterm_core::truncate_preview;
 
 use crate::features::NyaTermApp;
 use crate::features::formatting::{
-    SyncHistoryTimeFormatter, cloud_sync_status_dot_color, configured_cloud_sync_provider,
-    format_cloud_provider, format_history_timestamp_ms,
+    SyncHistoryTimeFormatter, configured_cloud_sync_provider, format_history_timestamp_ms,
 };
 use crate::features::sync::{CloudSyncLiveState, SyncHistoryFilter, uses_causal_sync};
-use crate::features::view_widgets::cloud_sync_history_row;
+use nyaterm_settings_gpui::sections::cloud_history::{
+    cloud_sync_history_row, cloud_sync_status_dot_color, format_cloud_provider,
+};
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable, NyaTabItem, NyaTabs, NyaTabsVariant};
 
 impl NyaTermApp {
@@ -45,13 +46,12 @@ impl NyaTermApp {
             .cloud_sync
             .history()
             .iter()
-            .filter(|entry| {
+            .find(|entry| {
                 entry.kind == "sync"
                     && entry.status == "success"
                     && entry.provider.as_deref() == Some(provider.as_str())
             })
             .map(|entry| entry.timestamp_ms)
-            .max()
             .map(|timestamp| {
                 format!(
                     "{} {}",
@@ -59,8 +59,6 @@ impl NyaTermApp {
                     formatter.clock(timestamp)
                 )
             });
-        let history = self.cloud_sync.history().to_vec();
-        let expanded = self.cloud_sync.history_expanded().clone();
         let conflict = self.cloud_sync.conflict().cloned().map(|conflict| {
             let reviewed = conflict.clone();
             let on_action = cx.listener(move |this, action, window, cx| {
@@ -95,9 +93,12 @@ impl NyaTermApp {
 
         let filter = self.cloud_sync.history_filter();
         let limit = self.cloud_sync.history_visible_limit();
-        let mut history = history;
-        history.sort_by_key(|entry| std::cmp::Reverse(entry.timestamp_ms));
-        let matching_count = history.iter().filter(|entry| filter.matches(entry)).count();
+        let history = self.cloud_sync.history();
+        let mut matching = history
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| filter.matches(entry))
+            .peekable();
         let filter_options = [
             (SyncHistoryFilter::All, t!("settings.historyAll")),
             (
@@ -158,7 +159,7 @@ impl NyaTermApp {
                     })),
             );
         let mut rows = div().flex().flex_col();
-        if matching_count == 0 {
+        if matching.peek().is_none() {
             rows = rows.child(
                 div()
                     .py_6()
@@ -174,11 +175,7 @@ impl NyaTermApp {
             );
         } else {
             let mut previous_day = None;
-            for entry in history
-                .into_iter()
-                .filter(|entry| filter.matches(entry))
-                .take(limit)
-            {
+            for (index, entry) in matching.by_ref().take(limit) {
                 let day = formatter.day(entry.timestamp_ms);
                 if previous_day.as_ref() != Some(&day) {
                     rows = rows.child(
@@ -194,24 +191,26 @@ impl NyaTermApp {
                     previous_day = Some(day);
                 }
                 let entry_id = entry.id.clone();
-                let is_open = expanded.contains(&entry_id);
-                // Copy all original fields, including full revisions and messages.
-                let diagnostics = serde_json::to_string_pretty(&entry).unwrap_or_default();
+                let is_open = self.cloud_sync.history_expanded().contains(&entry_id);
+                let displayed = history.clone();
                 rows = rows.child(cloud_sync_history_row(
                     palette,
                     entry,
-                    &formatter,
-                    is_open,
+                    formatter.clock(entry.timestamp_ms),
+                    is_open.then(|| formatter.full(entry.timestamp_ms)),
                     cx.listener(move |this, _, _, cx| {
                         this.toggle_cloud_sync_history_details(&entry_id, cx);
                     }),
                     cx.listener(move |this, _, _, cx| {
-                        this.copy_text_with_feedback("copy-sync-history", diagnostics.clone(), cx);
+                        // Copy all original fields from the snapshot that supplied the button.
+                        let diagnostics =
+                            serde_json::to_string_pretty(&displayed[index]).unwrap_or_default();
+                        this.copy_text_with_feedback("copy-sync-history", diagnostics, cx);
                         cx.notify();
                     }),
                 ));
             }
-            if matching_count > limit {
+            if matching.next().is_some() {
                 rows = rows.child(
                     div().p_2().child(
                         NyaButton::new(

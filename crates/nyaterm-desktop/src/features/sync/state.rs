@@ -106,11 +106,17 @@ impl SyncHistoryFilter {
 
 const HISTORY_PAGE_SIZE: usize = 20;
 
+// Keep the existing tie order and pin the displayed entry for copy actions.
+fn ordered_history(mut entries: Vec<CloudSyncHistoryEntry>) -> Arc<[CloudSyncHistoryEntry]> {
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.timestamp_ms));
+    entries.into()
+}
+
 pub(in crate::features) struct CloudSyncFeatureState {
     pub(crate) operations: super::operation::CloudSyncOperationRegistry,
     settings: CloudSyncSettings,
     state: CloudSyncState,
-    history: Vec<CloudSyncHistoryEntry>,
+    history: Arc<[CloudSyncHistoryEntry]>,
     history_expanded: HashSet<String>,
     history_filter: SyncHistoryFilter,
     history_visible_limit: usize,
@@ -175,7 +181,7 @@ impl CloudSyncFeatureState {
             operations: Default::default(),
             settings,
             state,
-            history,
+            history: ordered_history(history),
             history_expanded: HashSet::new(),
             history_filter: SyncHistoryFilter::All,
             history_visible_limit: HISTORY_PAGE_SIZE,
@@ -218,7 +224,7 @@ impl CloudSyncFeatureState {
         &self.state
     }
 
-    pub(in crate::features) fn history(&self) -> &[CloudSyncHistoryEntry] {
+    pub(in crate::features) fn history(&self) -> &Arc<[CloudSyncHistoryEntry]> {
         &self.history
     }
 
@@ -623,7 +629,7 @@ impl CloudSyncFeatureState {
     pub(super) fn replace_history(&mut self, history: Vec<CloudSyncHistoryEntry>) {
         self.history_expanded
             .retain(|id| history.iter().any(|entry| &entry.id == id));
-        self.history = history;
+        self.history = ordered_history(history);
     }
 
     pub(super) fn toggle_history_details(&mut self, entry_id: &str) {
@@ -1051,6 +1057,34 @@ mod tests {
         assert_eq!(cloud_sync.status(), "cancelled");
         assert!(cloud_sync.begin_job());
         assert_eq!(cloud_sync.activity_status(), "running");
+    }
+
+    #[test]
+    fn history_updates_sort_stably_and_keep_the_original_copy_target() {
+        let entry = |timestamp, message| {
+            let mut entry =
+                CloudSyncHistoryEntry::sync("success", "manual_sync", None, None, message);
+            entry.timestamp_ms = timestamp;
+            entry
+        };
+        let mut state = CloudSyncFeatureState::new(
+            Default::default(),
+            Default::default(),
+            vec![entry(1, "older"), entry(2, "first"), entry(2, "second")],
+        );
+        let displayed = state.history().clone();
+        assert_eq!(
+            displayed
+                .iter()
+                .map(|e| e.message.as_str())
+                .collect::<Vec<_>>(),
+            ["first", "second", "older"]
+        );
+        state.filter_history(SyncHistoryFilter::Success);
+        assert!(std::sync::Arc::ptr_eq(&displayed, state.history()));
+        state.replace_history(vec![entry(3, "third"), entry(4, "latest")]);
+        assert_eq!(state.history()[0].message, "latest");
+        assert_eq!(displayed[0].message, "first");
     }
 
     #[test]
