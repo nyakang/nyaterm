@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import io
 import plistlib
-import os
 import os
 import platform
 import shutil
