@@ -797,105 +797,82 @@ impl CloudSyncFeatureState {
     /// The mutable twin below drives editing; this one seeds an input when the tab
     /// that draws it is activated, so the two cannot disagree about where a field
     /// lives.
-    pub(in crate::features) fn input_value(&self, field: CloudSyncInputField) -> String {
+    pub(in crate::features) fn input_value(&self, field: CloudSyncInputField) -> &str {
         match field {
-            CloudSyncInputField::RemoteRoot => self.settings.remote_root.clone(),
-            CloudSyncInputField::DeviceName => self.settings.device_name.clone(),
-            CloudSyncInputField::WebdavEndpoint => self.settings.webdav.endpoint.clone(),
-            CloudSyncInputField::WebdavRoot => self.settings.webdav.root.clone(),
-            CloudSyncInputField::WebdavUsername => self.settings.webdav.username.clone(),
+            CloudSyncInputField::RemoteRoot => self.settings.remote_root.as_str(),
+            CloudSyncInputField::DeviceName => self.settings.device_name.as_str(),
+            CloudSyncInputField::WebdavEndpoint => self.settings.webdav.endpoint.as_str(),
+            CloudSyncInputField::WebdavRoot => self.settings.webdav.root.as_str(),
+            CloudSyncInputField::WebdavUsername => self.settings.webdav.username.as_str(),
             CloudSyncInputField::WebdavPassword => {
-                self.secret_draft.webdav_password.expose_secret().to_owned()
+                self.secret_draft.webdav_password.expose_secret()
             }
-            CloudSyncInputField::S3Endpoint => self.settings.s3.endpoint.clone(),
-            CloudSyncInputField::S3Bucket => self.settings.s3.bucket.clone(),
-            CloudSyncInputField::S3Region => self.settings.s3.region.clone(),
-            CloudSyncInputField::S3Root => self.settings.s3.root.clone(),
-            CloudSyncInputField::S3AccessKeyId => self
-                .secret_draft
-                .s3_access_key_id
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::S3SecretAccessKey => self
-                .secret_draft
-                .s3_secret_access_key
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::S3SessionToken => self
-                .secret_draft
-                .s3_session_token
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::GoogleDriveRoot => self.settings.google_drive.root.clone(),
-            CloudSyncInputField::GoogleDriveAccessToken => self
-                .secret_draft
-                .google_drive_access_token
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::GoogleDriveRefreshToken => self
-                .secret_draft
-                .google_drive_refresh_token
-                .expose_secret()
-                .to_owned(),
+            CloudSyncInputField::S3Endpoint => self.settings.s3.endpoint.as_str(),
+            CloudSyncInputField::S3Bucket => self.settings.s3.bucket.as_str(),
+            CloudSyncInputField::S3Region => self.settings.s3.region.as_str(),
+            CloudSyncInputField::S3Root => self.settings.s3.root.as_str(),
+            CloudSyncInputField::S3AccessKeyId => {
+                self.secret_draft.s3_access_key_id.expose_secret()
+            }
+            CloudSyncInputField::S3SecretAccessKey => {
+                self.secret_draft.s3_secret_access_key.expose_secret()
+            }
+            CloudSyncInputField::S3SessionToken => {
+                self.secret_draft.s3_session_token.expose_secret()
+            }
+            CloudSyncInputField::GoogleDriveRoot => self.settings.google_drive.root.as_str(),
+            CloudSyncInputField::GoogleDriveAccessToken => {
+                self.secret_draft.google_drive_access_token.expose_secret()
+            }
+            CloudSyncInputField::GoogleDriveRefreshToken => {
+                self.secret_draft.google_drive_refresh_token.expose_secret()
+            }
             CloudSyncInputField::GoogleDriveClientId => self
                 .settings
                 .google_drive
                 .client_id
-                .clone()
+                .as_deref()
                 .unwrap_or_default(),
-            CloudSyncInputField::GoogleDriveClientSecret => self
-                .secret_draft
-                .google_drive_client_secret
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::OneDriveRoot => self.settings.onedrive.root.clone(),
-            CloudSyncInputField::OneDriveAccessToken => self
-                .secret_draft
-                .onedrive_access_token
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::OneDriveRefreshToken => self
-                .secret_draft
-                .onedrive_refresh_token
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::OneDriveClientId => {
-                self.settings.onedrive.client_id.clone().unwrap_or_default()
+            CloudSyncInputField::GoogleDriveClientSecret => {
+                self.secret_draft.google_drive_client_secret.expose_secret()
             }
-            CloudSyncInputField::OneDriveClientSecret => self
-                .secret_draft
-                .onedrive_client_secret
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::AliyunDriveRoot => self.settings.aliyun_drive.root.clone(),
-            CloudSyncInputField::AliyunDriveType => self.settings.aliyun_drive.drive_type.clone(),
-            CloudSyncInputField::AliyunDriveAccessToken => self
-                .secret_draft
-                .aliyun_drive_access_token
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::AliyunDriveRefreshToken => self
-                .secret_draft
-                .aliyun_drive_refresh_token
-                .expose_secret()
-                .to_owned(),
+            CloudSyncInputField::OneDriveRoot => self.settings.onedrive.root.as_str(),
+            CloudSyncInputField::OneDriveAccessToken => {
+                self.secret_draft.onedrive_access_token.expose_secret()
+            }
+            CloudSyncInputField::OneDriveRefreshToken => {
+                self.secret_draft.onedrive_refresh_token.expose_secret()
+            }
+            CloudSyncInputField::OneDriveClientId => self
+                .settings
+                .onedrive
+                .client_id
+                .as_deref()
+                .unwrap_or_default(),
+            CloudSyncInputField::OneDriveClientSecret => {
+                self.secret_draft.onedrive_client_secret.expose_secret()
+            }
+            CloudSyncInputField::AliyunDriveRoot => self.settings.aliyun_drive.root.as_str(),
+            CloudSyncInputField::AliyunDriveType => self.settings.aliyun_drive.drive_type.as_str(),
+            CloudSyncInputField::AliyunDriveAccessToken => {
+                self.secret_draft.aliyun_drive_access_token.expose_secret()
+            }
+            CloudSyncInputField::AliyunDriveRefreshToken => {
+                self.secret_draft.aliyun_drive_refresh_token.expose_secret()
+            }
             CloudSyncInputField::AliyunDriveClientId => self
                 .settings
                 .aliyun_drive
                 .client_id
-                .clone()
+                .as_deref()
                 .unwrap_or_default(),
-            CloudSyncInputField::AliyunDriveClientSecret => self
-                .secret_draft
-                .aliyun_drive_client_secret
-                .expose_secret()
-                .to_owned(),
-            CloudSyncInputField::GiteeEndpoint => self.settings.gitee_snippet.api_endpoint.clone(),
-            CloudSyncInputField::GiteeGistId => self.settings.gitee_snippet.gist_id.clone(),
-            CloudSyncInputField::GiteeToken => {
-                self.secret_draft.gitee_token.expose_secret().to_owned()
+            CloudSyncInputField::AliyunDriveClientSecret => {
+                self.secret_draft.aliyun_drive_client_secret.expose_secret()
             }
-            CloudSyncInputField::GithubGistId => self.settings.github_gist.gist_id.clone(),
+            CloudSyncInputField::GiteeEndpoint => self.settings.gitee_snippet.api_endpoint.as_str(),
+            CloudSyncInputField::GiteeGistId => self.settings.gitee_snippet.gist_id.as_str(),
+            CloudSyncInputField::GiteeToken => self.secret_draft.gitee_token.expose_secret(),
+            CloudSyncInputField::GithubGistId => self.settings.github_gist.gist_id.as_str(),
         }
     }
 

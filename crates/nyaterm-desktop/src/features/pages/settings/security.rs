@@ -16,7 +16,7 @@ impl SettingsPanel {
         let content_width = self.content_width;
         let summary = self.settings.summary.clone();
         let master_password = self.settings.master_password().clone();
-        let cloud_sync_enabled = self.cloud_sync.settings().enabled;
+        let cloud_sync_enabled = self.cloud_sync_view().enabled;
         let panel = cx.entity().downgrade();
         let on_action = Rc::new(
             move |action: SecuritySectionAction, _: &mut gpui::Window, cx: &mut gpui::App| {

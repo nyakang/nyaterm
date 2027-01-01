@@ -377,6 +377,18 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
 
 
 def cloud_form_errors(path: str, source: str) -> list[str]:
+    if path == "pages/settings/panel/snapshot.rs" and re.search(
+        r"\b(?:CloudSyncSettings|CloudSyncState|CloudSyncSecretDraft)\b", source
+    ):
+        return ["cloud settings: project only fields needed by the active section"]
+    if path == "pages/settings/flush.rs" and re.search(
+        r"\bcloud_sync\.(?:pending_settings|secret_draft)\(", source
+    ):
+        return ["cloud settings: keep credential drafts out of snapshots"]
+    if path == "pages/settings/sync_backup/cloud_sync/preview.rs" and re.search(
+        r"\b(?:summary\.conflicts|conflicts_for_actions)\.clone\(", source
+    ):
+        return ["cloud settings: share conflicts with preview actions"]
     if path == "settings/settings_runtime/draft/validation.rs" and re.search(
         r"cloud_sync\.pending_settings\(|settings\.(?:s3CredentialsIncomplete|driveRefreshTokenRequired)", source
     ):

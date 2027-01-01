@@ -66,6 +66,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 form initialization | 354396 / 197148 | 1346 | 572 / 479 / 499 / 3715 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
 | P5 startup settings | 354248 / 197246 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 provider checks | 354029 / 197269 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
+| P5 sync snapshot | 353991 / 197327 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -941,3 +942,16 @@ settings and unsupported provider names. Desktop tests verify that
 editing the draft leaves live status unchanged. CI guards against adding
 a separate provider policy to settings. Next work reduces the data sent
 to the sync settings page.
+
+## P5 sync snapshot
+
+The sync settings projection contains display flags, timestamps, the
+validation key and visible job details. The panel reads this projection
+directly from its retained snapshot. It receives no provider configuration,
+secret draft or sync clock. Security tracks whether sync is enabled.
+Other tabs omit provider details entirely. Seeding controls now borrows
+input strings, and preview actions borrow the shared conflict list.
+
+Tests cover draft and stored connection indicators, validation and
+navigation to Security and General. CI guards the projection types and
+preview callback. Next work covers sync preview interactions and layout.

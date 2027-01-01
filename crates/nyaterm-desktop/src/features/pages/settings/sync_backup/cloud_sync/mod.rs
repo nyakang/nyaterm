@@ -13,11 +13,10 @@ use nyaterm_core::CloudConflictKind;
 use nyaterm_ui::NyaSelectOption;
 
 use crate::features::pages::settings::settings_button;
-use crate::features::sync::cloud_sync_validation_key;
 use crate::features::{
-    formatting::compact_id, formatting::configured_cloud_sync_provider,
-    formatting::format_cloud_provider, formatting::format_history_timestamp_ms,
-    pages::settings::panel::SettingsPanel, view_widgets::dialog_action_button,
+    formatting::compact_id, formatting::format_cloud_provider,
+    formatting::format_history_timestamp_ms, pages::settings::panel::SettingsPanel,
+    view_widgets::dialog_action_button,
 };
 use crate::models::{CloudSyncConflictState, CloudSyncInputField, SettingsTab};
 use crate::theme::ThemePalette;
@@ -95,27 +94,27 @@ impl SettingsPanel {
 
     pub(in crate::features) fn cloud_sync_conflict_banner(
         &mut self,
-        conflict: CloudSyncConflictState,
+        conflict: &CloudSyncConflictState,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
         let provider_action = conflict.provider_action;
         let selected_revision = conflict.selected_revision.clone();
-        let preview = conflict.preview.clone();
+        let preview = &conflict.preview;
         let can_resolve = preview.local_content_hash.is_some();
         let can_pull = can_resolve && selected_revision.is_some();
-        let options = crate::features::view_widgets::cloud_sync_conflict::branch_options(&conflict);
+        let options = crate::features::view_widgets::cloud_sync_conflict::branch_options(conflict);
         let branch_select = self
             .select_control(
                 "cloud-conflict-branch",
                 options,
-                selected_revision.clone(),
-                self.cloud_sync.job_running(),
+                selected_revision,
+                self.cloud_sync_view().job_running,
                 cx,
             )
             .into_any_element();
         let branches = crate::features::view_widgets::cloud_sync_conflict::branch_details(
-            &conflict,
+            conflict,
             branch_select,
         );
         let remote_inconsistent = preview.kind == CloudConflictKind::RemoteInconsistent;
@@ -271,13 +270,14 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
-        let cloud_conflict = self.cloud_sync.conflict().cloned();
-        let active_cloud_provider = configured_cloud_sync_provider(self.cloud_sync.settings());
+        let cloud = self.cloud_sync_view();
+        let cloud_conflict = cloud.conflict.as_ref();
+        let active_cloud_provider = cloud.provider_label_id.as_str();
         let form_enabled = self.cloud_sync_form_enabled();
-        let cloud_sync_toggle_enabled = self.cloud_sync.settings().enabled || form_enabled;
-        let auto_sync_enabled = form_enabled && self.cloud_sync.settings().enabled;
-        let validation_key = cloud_sync_validation_key(&self.cloud_sync.pending_settings());
-        let empty = self.cloud_sync.settings().selection.is_empty();
+        let cloud_sync_toggle_enabled = cloud.enabled || form_enabled;
+        let auto_sync_enabled = form_enabled && cloud.enabled;
+        let validation_key = cloud.validation_key;
+        let empty = cloud.selection.is_empty();
         let settings_dirty = self.settings_draft_dirty();
         let action_block_message = if !form_enabled {
             None
@@ -285,40 +285,35 @@ impl SettingsPanel {
             Some(t!("settings.applySettingsFirst"))
         } else {
             validation_key
-                .filter(|_| self.cloud_sync.settings().enabled)
+                .filter(|_| cloud.enabled)
                 .map(|key| t!(key))
                 .or_else(|| empty.then(|| t!("settings.syncSelectAtLeastOne")))
         };
         let prompt_busy = self.settings.snapshot_password_prompt_active()
             || self.settings.config_path_prompt_active();
-        let actions_busy = prompt_busy || self.cloud_sync.job_running();
+        let actions_busy = prompt_busy || cloud.job_running;
         let can_run_actions =
             form_enabled && !settings_dirty && validation_key.is_none() && !actions_busy;
-        let can_run_enabled_actions = can_run_actions
-            && self.cloud_sync.settings().enabled
-            && !self.cloud_sync.settings().selection.is_empty();
-        let causal = crate::features::sync::uses_causal_sync(self.cloud_sync.settings());
-        let sync_state_key = self.cloud_sync.live_state().label_key();
-        let sync_running = self.cloud_sync.job_running();
+        let can_run_enabled_actions =
+            can_run_actions && cloud.enabled && !cloud.selection.is_empty();
+        let causal = cloud.causal;
+        let sync_state_key = cloud.live_state.label_key();
+        let sync_running = cloud.job_running;
         let current_operation = if sync_running {
-            self.cloud_sync.status().to_string()
+            cloud.status.clone()
         } else {
             t!("settings.none").to_string()
         };
-        let provider_label = cloud_sync_provider_label(&active_cloud_provider).to_string();
-        let last_checked = self
-            .cloud_sync
-            .state()
+        let provider_label = cloud_sync_provider_label(active_cloud_provider).to_string();
+        let last_checked = cloud
             .last_checked_at_ms
             .map(format_history_timestamp_ms)
             .unwrap_or_else(|| t!("settings.never").to_string());
-        let last_synced = self
-            .cloud_sync
-            .state()
+        let last_synced = cloud
             .last_synced_at_ms
             .map(format_history_timestamp_ms)
             .unwrap_or_else(|| t!("settings.never").to_string());
-        let provider_fields = self.cloud_sync_provider_fields(&active_cloud_provider, cx);
+        let provider_fields = self.cloud_sync_provider_fields(active_cloud_provider, cx);
 
         div()
             .flex()
@@ -346,7 +341,7 @@ impl SettingsPanel {
                                     .child(settings_switch_with_enabled(
                                         palette,
                                         "cloud-sync-enabled",
-                                        self.cloud_sync.settings().enabled,
+                                        cloud.enabled,
                                         cloud_sync_toggle_enabled,
                                         cx.listener(|this, _, _, cx| {
                                             this.toggle_cloud_sync_enabled(cx);
@@ -436,7 +431,7 @@ impl SettingsPanel {
                                     current_operation,
                                 )),
                         )
-                        .when(!self.cloud_sync.status().is_empty(), |this| {
+                        .when(!cloud.status.is_empty(), |this| {
                             this.child(
                                 div()
                                     .min_w_0()
@@ -448,7 +443,7 @@ impl SettingsPanel {
                                     .py_2()
                                     .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb(palette.text_muted))
-                                    .child(self.cloud_sync.status().to_string()),
+                                    .child(cloud.status.clone()),
                             )
                         })
                         .when(!causal, |section| {
@@ -468,8 +463,8 @@ impl SettingsPanel {
                                     ))
                                     .when(
                                         nyaterm_core::cloud_sync::needs_gist_capacity_recovery(
-                                            &self.cloud_sync.settings().provider,
-                                            self.cloud_sync.status(),
+                                            &cloud.provider,
+                                            cloud.status.as_str(),
                                         ),
                                         |row| {
                                             row.child(cloud_sync_action_button(
@@ -544,7 +539,7 @@ impl SettingsPanel {
                                 t!("settings.syncProvider"),
                                 None,
                                 self.cloud_sync_provider_select(
-                                    &active_cloud_provider,
+                                    active_cloud_provider,
                                     form_enabled,
                                     cx,
                                 ),
@@ -612,7 +607,7 @@ impl SettingsPanel {
                                 settings_switch_with_enabled(
                                     palette,
                                     "cloud-auto-check",
-                                    self.cloud_sync.settings().auto_check_on_startup,
+                                    cloud.auto_check_on_startup,
                                     auto_sync_enabled,
                                     cx.listener(|this, _, _, cx| {
                                         this.toggle_cloud_sync_auto_check(cx);
@@ -623,7 +618,7 @@ impl SettingsPanel {
                             cx,
                         ))
                         .when(causal, |rows| {
-                            let settings = self.cloud_sync.settings();
+                            let settings = &cloud;
                             let checked =
                                 settings.auto_push_on_change && settings.auto_pull_remote_changes;
                             let mixed =
@@ -667,7 +662,7 @@ impl SettingsPanel {
                                     settings_switch_with_enabled(
                                         palette,
                                         "cloud-auto-push",
-                                        self.cloud_sync.settings().auto_push_on_change,
+                                        cloud.auto_push_on_change,
                                         auto_sync_enabled,
                                         cx.listener(|this, _, _, cx| {
                                             this.toggle_cloud_sync_auto_push(cx);
@@ -687,7 +682,7 @@ impl SettingsPanel {
                                     settings_switch_with_enabled(
                                         palette,
                                         "cloud-auto-pull-remote-changes",
-                                        self.cloud_sync.settings().auto_pull_remote_changes,
+                                        cloud.auto_pull_remote_changes,
                                         auto_sync_enabled,
                                         cx.listener(|this, _, _, cx| {
                                             this.toggle_cloud_sync_auto_pull_remote_changes(cx);
@@ -730,7 +725,7 @@ impl SettingsPanel {
                     .when(
                         self.sync_advanced_open
                             || matches!(
-                                self.cloud_sync.live_state(),
+                                cloud.live_state,
                                 crate::features::sync::CloudSyncLiveState::Failed
                                     | crate::features::sync::CloudSyncLiveState::Unpublished
                             ),
@@ -750,7 +745,7 @@ impl SettingsPanel {
                     ),
             )
             .when_some(
-                self.cloud_sync.compatibility_repair_candidates.clone(),
+                cloud.compatibility_repair_candidates.as_ref(),
                 |page, candidates| {
                     page.child(settings_search_item(
                         "settings.syncPointerRepairCandidates",
@@ -766,7 +761,7 @@ impl SettingsPanel {
                                 .flex_col()
                                 .gap_2()
                                 .children(candidates.iter().map(|candidate| {
-                                    let pointer = candidate.pointer.clone();
+                                    let pointer = &candidate.pointer;
                                     let revision = pointer.revision_id.clone();
                                     let label = format!(
                                         "{} · {} · {} · {} · {} bytes",

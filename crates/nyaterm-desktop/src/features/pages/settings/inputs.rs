@@ -241,7 +241,7 @@ impl NyaTermApp {
             let value = self.cloud_sync.input_value(field);
             self.text_inputs.settings_text_input(
                 format!("cloud-sync.input.{}", field.input_key()),
-                &value,
+                value,
                 if field == CloudSyncInputField::WebdavPassword {
                     TextInputSetup::masked()
                 } else {
@@ -1942,7 +1942,7 @@ mod tests {
                 !presentation.job_running,
                 "the panel must not stay stuck in a running state"
             );
-            assert_eq!(presentation.live_state(), CloudSyncLiveState::Failed);
+            assert_eq!(presentation.live_state, CloudSyncLiveState::Failed);
         });
     }
 
