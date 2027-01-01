@@ -1,5 +1,8 @@
 use gpui::{AnyElement, SharedString, div, prelude::*};
 use nyaterm_i18n::t;
+use nyaterm_ui::NyaSelectOption;
+use std::sync::{Arc, OnceLock};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloudSyncInputField {
     RemoteRoot,
@@ -198,9 +201,40 @@ pub fn provider_fields(
         _ => grid.into_any_element(),
     }
 }
+
+const PROVIDERS: [(&str, &str); 7] = [
+    ("webdav", "WebDAV"),
+    ("s3", "S3 Compatible"),
+    ("gitee_snippet", "Gitee Snippet"),
+    ("github_gist", "GitHub Gist"),
+    ("google_drive", "Google Drive"),
+    ("onedrive", "OneDrive"),
+    ("aliyun_drive", "AliyunDrive"),
+];
+
+/// These product names do not depend on locale or on the active draft.
+pub fn provider_options() -> Arc<[NyaSelectOption]> {
+    static OPTIONS: OnceLock<Arc<[NyaSelectOption]>> = OnceLock::new();
+    OPTIONS
+        .get_or_init(|| {
+            PROVIDERS
+                .into_iter()
+                .map(|(id, label)| NyaSelectOption::new(id, label))
+                .collect()
+        })
+        .clone()
+}
+
+pub fn provider_label(provider: &str) -> &'static str {
+    PROVIDERS
+        .into_iter()
+        .find_map(|(id, label)| (provider == id).then_some(label))
+        .unwrap_or("-")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CloudSyncInputField, provider_fields};
+    use super::{CloudSyncInputField, provider_fields, provider_label, provider_options};
     use gpui::{IntoElement, div};
     #[test]
     fn every_provider_control_keeps_a_unique_reversible_input_id() {
@@ -232,5 +266,28 @@ mod tests {
                 .count(),
             14
         );
+    }
+
+    #[test]
+    fn provider_catalog_keeps_stable_order_and_fallback_label() {
+        let options = provider_options();
+        assert!(std::sync::Arc::ptr_eq(&options, &provider_options()));
+        assert_eq!(
+            options.iter().map(|o| o.value()).collect::<Vec<_>>(),
+            [
+                "webdav",
+                "s3",
+                "gitee_snippet",
+                "github_gist",
+                "google_drive",
+                "onedrive",
+                "aliyun_drive"
+            ]
+        );
+        for option in options.iter() {
+            assert_eq!(provider_label(option.value()), option.label().as_ref());
+        }
+        assert_eq!(provider_label("github_gist"), "GitHub Gist");
+        assert_eq!(provider_label("future-provider"), "-");
     }
 }

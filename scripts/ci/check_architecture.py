@@ -391,6 +391,12 @@ def note_editor_errors(path: str, source: str) -> list[str]:
 
 
 def cloud_form_errors(path: str, source: str) -> list[str]:
+    if path == "selects.rs" and '"cloud-provider-select"' in source:
+        return ["cloud settings: bind provider selection in the settings panel"]
+    if path == "pages/settings/sync_backup/cloud_sync/mod.rs" and re.search(
+        r"fn cloud_sync_provider_label\(|\(\"webdav\", \"WebDAV\"\)", source
+    ):
+        return ["cloud settings: keep provider catalog and labels in settings presentation"]
     if path == "layout/sync_history_panel.rs" and re.search(
         r"\bhistory\(\)\.to_vec\(|history_expanded\(\)\.clone\(|history\.sort|to_string_pretty\(&entry\)",
         source.split("#[cfg(test)]")[0],

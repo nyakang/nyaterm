@@ -160,6 +160,14 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check("sync/state.rs", "conflict: Option<CloudSyncConflictState>"))
         self.assertFalse(check("sync/state.rs", "conflict: Option<Arc<CloudSyncConflictState>>"))
 
+    def test_cloud_provider_catalog_stays_in_settings_presentation(self):
+        check = check_architecture.cloud_form_errors
+        path = "pages/settings/sync_backup/cloud_sync/mod.rs"
+        self.assertTrue(check(path, 'fn cloud_sync_provider_label(provider: &str)'))
+        self.assertTrue(check(path, '("webdav", "WebDAV")'))
+        self.assertFalse(check(path, "provider_options()"))
+        self.assertTrue(check("selects.rs", '"cloud-provider-select" => {}'))
+
     def test_sync_preview_edits_stay_in_the_preview_panel(self):
         check = check_architecture.cloud_form_errors
         self.assertTrue(check("pages/settings/panel/mod.rs", "cloud_sync_conflict_choices: BTreeMap"))

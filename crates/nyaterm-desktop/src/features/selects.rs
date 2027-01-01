@@ -456,7 +456,6 @@ impl NyaTermApp {
                 self.translation.select_target_language(value);
                 self.save_translation_settings(cx);
             }
-            "cloud-provider-select" => self.update_cloud_sync_provider(value, cx),
             "cloud-conflict-branch" => {
                 self.cloud_sync.select_conflict_branch(value);
                 self.request_settings_panel_refresh(cx);

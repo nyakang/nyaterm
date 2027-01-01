@@ -5,13 +5,14 @@ use crate::features::pages::settings::{
 };
 use nyaterm_i18n::t;
 use nyaterm_settings_gpui::sections::cloud_conflict::{ConflictCard, ConflictLayout};
-use nyaterm_settings_gpui::sections::cloud_history::format_cloud_provider;
+use nyaterm_settings_gpui::{
+    cloud_sync::provider_label, sections::cloud_history::format_cloud_provider,
+};
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div,
     prelude::*, rgb, rgba,
 };
-use nyaterm_ui::NyaSelectOption;
 
 use crate::features::pages::settings::settings_button;
 use crate::features::{
@@ -28,34 +29,6 @@ mod preview;
 mod providers;
 mod selection;
 impl SettingsPanel {
-    fn cloud_sync_provider_select(
-        &mut self,
-        active_provider: &str,
-        enabled: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let options = [
-            ("webdav", "WebDAV"),
-            ("s3", "S3 Compatible"),
-            ("gitee_snippet", "Gitee Snippet"),
-            ("github_gist", "GitHub Gist"),
-            ("google_drive", "Google Drive"),
-            ("onedrive", "OneDrive"),
-            ("aliyun_drive", "AliyunDrive"),
-        ]
-        .into_iter()
-        .map(|(provider, label)| NyaSelectOption::new(provider, label))
-        .collect();
-        self.select_control(
-            "cloud-provider-select",
-            options,
-            Some(active_provider.to_string()),
-            !enabled,
-            cx,
-        )
-        .into_any_element()
-    }
-
     fn cloud_sync_input(
         &mut self,
         label: impl Into<SharedString>,
@@ -160,7 +133,7 @@ impl SettingsPanel {
         } else {
             t!("settings.none").to_string()
         };
-        let provider_label = cloud_sync_provider_label(active_cloud_provider).to_string();
+        let provider_label = provider_label(active_cloud_provider).to_string();
         let last_checked = cloud
             .last_checked_at_ms
             .map(format_history_timestamp_ms)
@@ -644,19 +617,6 @@ impl SettingsPanel {
                     ))
                 },
             )
-    }
-}
-
-fn cloud_sync_provider_label(provider: &str) -> &'static str {
-    match provider {
-        "webdav" => "WebDAV",
-        "s3" => "S3 Compatible",
-        "gitee_snippet" => "Gitee Snippet",
-        "github_gist" => "GitHub Gist",
-        "google_drive" => "Google Drive",
-        "onedrive" => "OneDrive",
-        "aliyun_drive" => "AliyunDrive",
-        _ => "-",
     }
 }
 
