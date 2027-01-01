@@ -189,12 +189,14 @@ pub(crate) fn app_with_visible_ssh_session(
     )
 }
 
-fn app_with_visible_session(
+/// A test application with no session at all.
+///
+/// Workspace fixtures that only care about tabs (browser, notes, editors) start
+/// here and add exactly the tabs they need, so no session tab is implied by the
+/// fixture itself.
+pub(crate) fn app_without_sessions(
     cx: &mut gpui::TestAppContext,
     root: &Path,
-    session_id: &str,
-    launch_config: SessionLaunchConfig,
-    ssh_config: Option<SshSessionConfig>,
 ) -> gpui::Entity<NyaTermApp> {
     let runtime = AppRuntime::from_parts_for_test(
         RuntimeMode::Portable,
@@ -220,6 +222,20 @@ fn app_with_visible_session(
         let mut summary = app.settings.summary().clone();
         summary.cursor_blink = true;
         app.settings.replace_summary(summary);
+        app.shell.show_workspace();
+    });
+    app
+}
+
+fn app_with_visible_session(
+    cx: &mut gpui::TestAppContext,
+    root: &Path,
+    session_id: &str,
+    launch_config: SessionLaunchConfig,
+    ssh_config: Option<SshSessionConfig>,
+) -> gpui::Entity<NyaTermApp> {
+    let app = app_without_sessions(cx, root);
+    cx.update_entity(&app, |app, _| {
         app.session.register_session_metadata(
             session_id,
             SessionRuntimeMetadata {
