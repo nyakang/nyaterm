@@ -72,6 +72,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 sync history rows | 353114 / 197385 | 1344 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 note refresh | 353158 / 197432 | 1344 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 provider selection | 353148 / 197473 | 1344 | 572 / 479 / 499 / 3716 | 56 / 51 | 12 | 14 | 83 / 42 / 45 |
+| P3 remote trust prompts | 353088 / 197529 | 1344 | 572 / 479 / 499 / 3715 | 56 / 51 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -1050,3 +1051,16 @@ pending GitHub authentication when switching away.
 Tests cover option reuse, labels, unknown providers, selection, leaving the
 tab and canceling the draft. CI guards the catalog and global dispatcher.
 The next batch covers remote desktop recovery and trust prompt presentation.
+
+## P3 remote trust prompts
+
+The remote desktop presentation crate renders the VNC server key prompt and
+offers one-time trust only on first use. A single reviewed request feeds the
+typed actions, replacing four request copies and a previous fingerprint copy.
+The RDP prompt borrows the certificate and retains just the request and session
+IDs. Desktop verifies the pending request and submits the decision.
+
+Tests exercise the first-use and changed-key choices, stale button clicks
+after a request replacement and rejection of the current key. CI checks
+that desktop does not construct the prompt buttons or clone whole prompts.
+Next work covers recovery policy and error presentation.

@@ -382,6 +382,14 @@ def sync_preview_errors(source: str) -> list[str]:
     return []
 
 
+def remote_status_errors(path: str, source: str) -> list[str]:
+    if path == "remote_desktop/view.rs" and re.search(
+        r'"(?:vnc-key-|rdp-cert-)|(?:certificate_request|vnc_key_request)\.clone\(', source
+    ):
+        return ["remote desktop: keep trust controls in remote desktop presentation"]
+    return []
+
+
 def note_editor_errors(path: str, source: str) -> list[str]:
     if path == "notes/editor.rs":
         constructor = source.partition("fn new(")[2].partition("fn sync_target_observation(")[0]
@@ -578,6 +586,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         errors.extend(transfer_state_errors(feature_path, source))
         errors.extend(keyword_editor_errors(feature_path, source))
         errors.extend(settings_choice_errors(feature_path, source))
+        errors.extend(remote_status_errors(feature_path, source))
         errors.extend(note_editor_errors(feature_path, source))
         errors.extend(cloud_form_errors(feature_path, source))
         errors.extend(docker_details_errors(feature_path, source))

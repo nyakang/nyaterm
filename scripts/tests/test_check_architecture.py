@@ -138,6 +138,13 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check("group.conflicts.push(conflict.clone());"))
         self.assertFalse(check("groups[*position].conflicts.push(conflict);"))
 
+    def test_remote_status_cards_stay_in_presentation(self):
+        check = check_architecture.remote_status_errors
+        for control in ["vnc-key-once", "rdp-cert-reject"]:
+            self.assertTrue(check("remote_desktop/view.rs", f'format!("{control}-{{session_id}}")'))
+        self.assertTrue(check("remote_desktop/view.rs", "session.vnc_key_request.clone()"))
+        self.assertFalse(check("remote_desktop/view.rs", "status::server_key(palette, request)"))
+
     def test_notes_observe_terminal_context_only_for_runbooks(self):
         check = check_architecture.note_editor_errors
         self.assertTrue(check("notes/editor.rs", "fn new() { cx.observe(&app, |_, _, cx| cx.notify()) }"))
