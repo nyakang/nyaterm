@@ -138,6 +138,14 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check("group.conflicts.push(conflict.clone());"))
         self.assertFalse(check("groups[*position].conflicts.push(conflict);"))
 
+    def test_sync_cards_share_conflict_presentation(self):
+        check = check_architecture.cloud_form_errors
+        for path in ["layout/sync_history_panel.rs", "pages/settings/sync_backup/cloud_sync/mod.rs"]:
+            self.assertTrue(check(path, "CloudConflictKind::RemoteInconsistent"))
+            self.assertFalse(check(path, "ConflictCard { layout, preview }"))
+        self.assertTrue(check("sync/state.rs", "conflict: Option<CloudSyncConflictState>"))
+        self.assertFalse(check("sync/state.rs", "conflict: Option<Arc<CloudSyncConflictState>>"))
+
     def test_sync_preview_edits_stay_in_the_preview_panel(self):
         check = check_architecture.cloud_form_errors
         self.assertTrue(check("pages/settings/panel/mod.rs", "cloud_sync_conflict_choices: BTreeMap"))

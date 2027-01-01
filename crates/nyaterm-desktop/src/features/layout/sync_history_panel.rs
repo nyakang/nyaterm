@@ -1,16 +1,16 @@
 use nyaterm_i18n::t;
+use nyaterm_settings_gpui::sections::cloud_conflict::{ConflictCard, ConflictLayout};
 
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
-use nyaterm_core::{CloudConflictKind, truncate_preview};
+use nyaterm_core::truncate_preview;
 
 use crate::features::NyaTermApp;
 use crate::features::formatting::{
     SyncHistoryTimeFormatter, cloud_sync_status_dot_color, configured_cloud_sync_provider,
-    format_cloud_provider,
+    format_cloud_provider, format_history_timestamp_ms,
 };
 use crate::features::sync::{CloudSyncLiveState, SyncHistoryFilter, uses_causal_sync};
-use crate::features::view_widgets::{cloud_sync_history_row, dialog_action_button};
-use crate::widgets::small_button;
+use crate::features::view_widgets::cloud_sync_history_row;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable, NyaTabItem, NyaTabs, NyaTabsVariant};
 
 impl NyaTermApp {
@@ -61,23 +61,35 @@ impl NyaTermApp {
             });
         let history = self.cloud_sync.history().to_vec();
         let expanded = self.cloud_sync.history_expanded().clone();
-        let conflict = self.cloud_sync.conflict().cloned();
-        let branch_view = conflict.as_ref().map(|conflict| {
-            let options =
-                crate::features::view_widgets::cloud_sync_conflict::branch_options(conflict);
-            let select = self.select_entity(
-                "cloud-conflict-branch",
-                options,
-                conflict.selected_revision.clone(),
-                self.cloud_sync.job_running(),
-                cx,
-            );
-            crate::features::view_widgets::cloud_sync_conflict::branch_details(
-                conflict,
-                div()
-                    .w_full()
-                    .h(px(self.effective_ui_metrics().form_control_height()))
-                    .child(nyaterm_ui::NyaSelect::new(&select)),
+        let conflict = self.cloud_sync.conflict().cloned().map(|conflict| {
+            let reviewed = conflict.clone();
+            let on_action = cx.listener(move |this, action, window, cx| {
+                this.request_conflict_action(&reviewed, action, window, cx)
+            });
+            ConflictCard {
+                palette,
+                layout: ConflictLayout::History,
+                preview: &conflict.preview,
+                selected_revision: conflict.selected_revision.as_deref(),
+                provider_label: format_cloud_provider(&conflict.preview.provider),
+            }
+            .render(
+                format_history_timestamp_ms,
+                |options| {
+                    let select = self.select_entity(
+                        "cloud-conflict-branch",
+                        options,
+                        conflict.selected_revision.clone(),
+                        self.cloud_sync.job_running(),
+                        cx,
+                    );
+                    div()
+                        .w_full()
+                        .h(px(self.effective_ui_metrics().form_control_height()))
+                        .child(nyaterm_ui::NyaSelect::new(&select))
+                        .into_any_element()
+                },
+                on_action,
             )
         });
 
@@ -337,196 +349,16 @@ impl NyaTermApp {
             .bg(self.shell_transparent_color(palette.surface))
             .child(header)
             .children(review)
-            .when_some(conflict, |this, conflict| {
-                let can_resolve = conflict.preview.local_content_hash.is_some();
-                let can_pull = can_resolve && conflict.selected_revision.is_some();
-                let preview = conflict.preview;
-                let remote_inconsistent = preview.kind == CloudConflictKind::RemoteInconsistent;
-                let overwrite_blocked = preview.overwrite_blocked;
-                let recovery_revision = preview.recovery_revision.clone();
-                let has_recovery_candidate = recovery_revision.is_some();
-                this.child(
-                    div()
-                        .flex_none()
-                        .m_2()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(rgb(palette.warning))
-                        .bg(rgb(palette.input))
-                        .when_some(branch_view, |card, view| card.child(div().p_3().child(view)))
-                        .child(
-                            div()
-                                .px_3()
-                                .py_2()
-                                .border_b_1()
-                                .border_color(rgb(palette.warning))
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(rgb(palette.warning))
-                                        .child(if remote_inconsistent {
-                                            t!("settings.syncRemoteIncompleteTitle")
-                                        } else {
-                                            t!("settings.syncConflictTitle")
-                                        }),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .px_3()
-                                .py_2()
-                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                .text_color(rgb(palette.text))
-                                .child(if remote_inconsistent {
-                                    t!("settings.syncHistory.incompleteHint")
-                                } else {
-                                    t!("settings.syncHistory.conflictExplanation")
-                                }),
-                        )
-                        .child(
-                            div()
-                                .px_3()
-                                .pb_2()
-                                .grid()
-                                .grid_cols(1)
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(rgb(palette.border))
-                                        .bg(rgb(palette.input))
-                                        .px_2()
-                                        .py_1()
-                                        .child(
-                                            div()
-                                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                                                .text_color(rgb(palette.text_muted))
-                                                .child(t!("settings.providerLabel")),
-                                        )
-                                        .child(
-                                            div()
-                                                .mt_0()
-                                                .font_family(
-                                                    crate::features::shell::gpui_code_font_family(),
-                                                )
-                                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                                .text_color(rgb(palette.text))
-                                                .child(format_cloud_provider(&preview.provider)),
-                                        ),
-                                )
-                                .when_some(recovery_revision, |this, revision| {
-                                    this.child(
-                                        div()
-                                            .rounded_md()
-                                            .border_1()
-                                            .border_color(rgb(palette.border))
-                                            .bg(rgb(palette.input))
-                                            .px_2()
-                                            .py_1()
-                                            .child(
-                                                div()
-                                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                                                    .text_color(rgb(palette.text_muted))
-                                                    .child(
-                                                        t!("settings.currentRemoteSnapshot"),
-                                                    ),
-                                            )
-                                            .child(
-                                                div()
-                                                    .font_family(
-                                                        crate::features::shell::gpui_code_font_family(),
-                                                    )
-                                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                                    .text_color(rgb(palette.text))
-                                                    .child(truncate_preview(&revision, 16)),
-                                            ),
-                                    )
-                                }),
-                        )
-                        .child(
-                            div()
-                                .px_3()
-                                .pb_3()
-                                .flex()
-                                .gap_2()
-                                .child(if remote_inconsistent && has_recovery_candidate && !can_pull {
-                                    small_button(
-                                        palette,
-                                        "sync-panel-recover-current",
-                                        t!("settings.useCurrentRemoteSnapshot"),
-                                        cx.listener({
-                                            let provider_action = conflict.provider_action;
-                                            move |this, _, window, cx| {
-                                                this.prompt_cloud_sync_recover_current(
-                                                    provider_action,
-                                                    window,
-                                                    cx,
-                                                );
-                                            }
-                                        }),
-                                    )
-                                    .into_any_element()
-                                } else if remote_inconsistent && !can_pull {
-                                    // Nothing on the remote can be recovered:
-                                    // pulling would download the same unreadable
-                                    // payload, so only the explicit overwrite is
-                                    // offered.
-                                    div().into_any_element()
-                                } else if can_pull {
-                                    small_button(
-                                        palette,
-                                        "sync-panel-force-pull",
-                                        t!("settings.downloadRemoteVersion"),
-                                        cx.listener({
-                                            let provider_action = conflict.provider_action;
-                                            move |this, _, window, cx| {
-                                                this.prompt_cloud_sync_force_pull(
-                                                    provider_action,
-                                                    window,
-                                                    cx,
-                                                );
-                                            }
-                                        }),
-                                    )
-                                    .into_any_element()
-                                } else { div().text_xs().child(t!("settings.syncChooseBranch")).into_any_element() })
-                                .when(!overwrite_blocked && can_resolve, |this| {
-                                    this.child(dialog_action_button(
-                                        palette,
-                                        "sync-panel-force-push",
-                                        t!("settings.uploadLocalVersion"),
-                                        false,
-                                        cx.listener({
-                                            let provider_action = conflict.provider_action;
-                                            move |this, _, window, cx| {
-                                                this.prompt_cloud_sync_force_push(
-                                                    provider_action,
-                                                    window,
-                                                    cx,
-                                                );
-                                            }
-                                        }),
-                                    ))
-                                })
-                                .when(overwrite_blocked, |this| {
-                                    this.child(
-                                        div()
-                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                            .line_height(gpui::rems(1.0))
-                                            .text_color(rgb(palette.warning))
-                                            .child(t!("settings.overwriteBlockedNotice")),
-                                    )
-                                }),
-                        ),
-                )
-            })
-            .child(div().px_3().pt_3().text_size(nyaterm_ui::typography::UI_COMPACT_REMS).font_weight(FontWeight(600.))
-                .text_color(rgb(palette.text)).child(t!("settings.syncHistory.title")))
+            .children(conflict)
+            .child(
+                div()
+                    .px_3()
+                    .pt_3()
+                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                    .font_weight(FontWeight(600.))
+                    .text_color(rgb(palette.text))
+                    .child(t!("settings.syncHistory.title")),
+            )
             .child(filters)
             .child(
                 div()

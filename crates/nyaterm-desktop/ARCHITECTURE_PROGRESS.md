@@ -68,6 +68,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 provider checks | 354029 / 197269 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 sync snapshot | 353991 / 197327 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 sync preview panel | 353847 / 197373 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
+| P5 conflict cards | 353395 / 197383 | 1345 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -982,3 +983,19 @@ The event panel count above covers desktop only.
 Tests cover ambiguous remote candidates, batch ordering, stale controls,
 tab changes, generation changes and draft validation. CI rejects desktop
 ownership of staged choices. Next work covers provider and category rows.
+
+## P5 conflict cards
+
+Settings and the history sidebar use one conflict card in the settings
+presentation crate. It builds branch labels and readable choices together
+and formats each branch time once. Both layouts keep their original
+control IDs, focus handling, scroll bounds and recovery and overwrite
+conditions. The sync state shares an immutable conflict with both views.
+Selecting a different readable revision detaches it from retained cards.
+Desktop checks the reviewed conflict and job state before invoking the
+existing resolution and session guards.
+
+Tests cover readable choices, timestamp calls, retained snapshots and
+stale requests alongside the sidebar keyboard and resolution scenarios.
+CI checks ownership of the card and snapshot. Next work covers history
+sorting, presentation and the cost of preparing copy actions.

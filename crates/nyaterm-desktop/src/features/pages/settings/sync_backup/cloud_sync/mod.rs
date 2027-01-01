@@ -4,19 +4,18 @@ use crate::features::pages::settings::{
     settings_preference_row, settings_preference_rows, settings_preference_section,
 };
 use nyaterm_i18n::t;
+use nyaterm_settings_gpui::sections::cloud_conflict::{ConflictCard, ConflictLayout};
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div,
     prelude::*, rgb, rgba,
 };
-use nyaterm_core::CloudConflictKind;
 use nyaterm_ui::NyaSelectOption;
 
 use crate::features::pages::settings::settings_button;
 use crate::features::{
-    formatting::compact_id, formatting::format_cloud_provider,
-    formatting::format_history_timestamp_ms, pages::settings::panel::SettingsPanel,
-    view_widgets::dialog_action_button,
+    formatting::format_cloud_provider, formatting::format_history_timestamp_ms,
+    pages::settings::panel::SettingsPanel,
 };
 use crate::models::{CloudSyncConflictState, CloudSyncInputField, SettingsTab};
 use crate::theme::ThemePalette;
@@ -92,177 +91,38 @@ impl SettingsPanel {
             .into_any_element()
     }
 
-    pub(in crate::features) fn cloud_sync_conflict_banner(
+    fn cloud_sync_conflict_banner(
         &mut self,
-        conflict: &CloudSyncConflictState,
+        conflict: &std::sync::Arc<CloudSyncConflictState>,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let palette = self.theme_palette();
-        let provider_action = conflict.provider_action;
-        let selected_revision = conflict.selected_revision.clone();
-        let preview = &conflict.preview;
-        let can_resolve = preview.local_content_hash.is_some();
-        let can_pull = can_resolve && selected_revision.is_some();
-        let options = crate::features::view_widgets::cloud_sync_conflict::branch_options(conflict);
-        let branch_select = self
-            .select_control(
-                "cloud-conflict-branch",
-                options,
-                selected_revision,
-                self.cloud_sync_view().job_running,
-                cx,
-            )
-            .into_any_element();
-        let branches = crate::features::view_widgets::cloud_sync_conflict::branch_details(
-            conflict,
-            branch_select,
-        );
-        let remote_inconsistent = preview.kind == CloudConflictKind::RemoteInconsistent;
-        let overwrite_blocked = preview.overwrite_blocked;
-        let has_recovery_candidate = preview.recovery_revision.is_some();
-        let local_hash = compact_id(&preview.local_payload_hash);
-        let remote_revision = format!(
-            "{} / {}",
-            compact_id(&preview.remote_revision),
-            format_history_timestamp_ms(preview.remote_created_at_ms)
-        );
-        let recovery_candidate = preview.recovery_revision.as_deref().map(|revision| {
-            let hash = preview
-                .recovery_payload_hash
-                .as_deref()
-                .map(compact_id)
-                .unwrap_or_else(|| "unknown".to_string());
-            let timestamp = preview
-                .recovery_created_at_ms
-                .map(format_history_timestamp_ms)
-                .unwrap_or_else(|| "unknown".to_string());
-            format!("{} / {hash} / {timestamp}", compact_id(revision))
+    ) -> AnyElement {
+        let reviewed = conflict.clone();
+        let on_action = cx.listener(move |this, action, window, cx| {
+            this.with_app(cx, |app, cx| {
+                app.request_conflict_action(&reviewed, action, window, cx)
+            });
         });
-
-        div()
-            .rounded_md()
-            .border_1()
-            .border_color(rgba((palette.warning << 8) | 0x4d))
-            .bg(rgba((palette.warning << 8) | 0x1a))
-            .p_4()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(branches)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight(700.))
-                            .text_color(rgb(palette.text))
-                            .child(if remote_inconsistent {
-                                t!("settings.syncRemoteIncompleteTitle")
-                            } else {
-                                t!("settings.syncConflictTitle")
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .line_height(gpui::rems(1.125))
-                            .text_color(rgb(palette.text_muted))
-                            .child(preview.message.clone()),
-                    ),
-            )
-            .child(
-                div()
-                    .grid()
-                    .grid_cols(2)
-                    .gap_2()
-                    .child(cloud_sync_conflict_stat(
-                        palette,
-                        t!("settings.localSnapshot"),
-                        local_hash,
-                    ))
-                    .child(cloud_sync_conflict_stat(
-                        palette,
-                        t!("settings.remoteSnapshot"),
-                        remote_revision,
-                    ))
-                    .when_some(recovery_candidate, |this, recovery_candidate| {
-                        this.child(cloud_sync_conflict_stat(
-                            palette,
-                            t!("settings.currentRemoteSnapshot"),
-                            recovery_candidate,
-                        ))
-                    }),
-            )
-            .child(
-                div()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.text_muted))
-                    .child(format_cloud_provider(&preview.provider)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        if remote_inconsistent && has_recovery_candidate && !can_pull {
-                            settings_button(
-                                "cloud-conflict-recover-current",
-                                t!("settings.useCurrentRemoteSnapshot"),
-                                cx.listener(move |this, _, window, cx| {
-                                    this.prompt_cloud_sync_recover_current(
-                                        provider_action,
-                                        window,
-                                        cx,
-                                    );
-                                }),
-                            )
-                            .into_any_element()
-                        } else if remote_inconsistent && !can_pull {
-                            // Nothing on the remote can be recovered: pulling would
-                            // download the same unreadable payload, so the explicit
-                            // overwrite below is the only action offered.
-                            div().into_any_element()
-                        } else if can_pull {
-                            settings_button(
-                                "cloud-conflict-force-pull",
-                                t!("settings.downloadRemoteVersion"),
-                                cx.listener(move |this, _, window, cx| {
-                                    this.prompt_cloud_sync_force_pull(provider_action, window, cx);
-                                }),
-                            )
-                            .into_any_element()
-                        } else {
-                            div()
-                                .text_xs()
-                                .child(t!("settings.syncChooseBranch"))
-                                .into_any_element()
-                        },
-                    )
-                    .when(!overwrite_blocked && can_resolve, |this| {
-                        this.child(dialog_action_button(
-                            palette,
-                            "cloud-conflict-force-push",
-                            t!("settings.uploadLocalVersion"),
-                            false,
-                            cx.listener(move |this, _, window, cx| {
-                                this.prompt_cloud_sync_force_push(provider_action, window, cx);
-                            }),
-                        ))
-                    }),
-            )
-            .when(overwrite_blocked, |this| {
-                this.child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .line_height(gpui::rems(1.0))
-                        .text_color(rgb(palette.warning))
-                        .child(t!("settings.overwriteBlockedNotice")),
+        ConflictCard {
+            palette: self.theme_palette(),
+            layout: ConflictLayout::Settings,
+            preview: &conflict.preview,
+            selected_revision: conflict.selected_revision.as_deref(),
+            provider_label: format_cloud_provider(&conflict.preview.provider),
+        }
+        .render(
+            format_history_timestamp_ms,
+            |options| {
+                self.select_control(
+                    "cloud-conflict-branch",
+                    options,
+                    conflict.selected_revision.clone(),
+                    self.cloud_sync_view().job_running,
+                    cx,
                 )
-            })
+                .into_any_element()
+            },
+            on_action,
+        )
     }
 
     pub(in crate::features) fn cloud_sync_settings_section(
@@ -785,35 +645,6 @@ impl SettingsPanel {
                 },
             )
     }
-}
-
-fn cloud_sync_conflict_stat(
-    palette: crate::theme::ThemePalette,
-    label: impl Into<SharedString>,
-    value: String,
-) -> impl IntoElement {
-    let label: SharedString = label.into();
-    div()
-        .min_w_0()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.surface))
-        .p_3()
-        .child(
-            div()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(label),
-        )
-        .child(
-            div()
-                .mt_2()
-                .font_family(crate::features::shell::gpui_code_font_family())
-                .text_xs()
-                .text_color(rgb(palette.text))
-                .child(value),
-        )
 }
 
 fn cloud_sync_provider_label(provider: &str) -> &'static str {

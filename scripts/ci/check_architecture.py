@@ -383,6 +383,12 @@ def sync_preview_errors(source: str) -> list[str]:
 
 
 def cloud_form_errors(path: str, source: str) -> list[str]:
+    if path in {"pages/settings/sync_backup/cloud_sync/mod.rs", "layout/sync_history_panel.rs"} and re.search(
+        r"\b(?:CloudConflictKind::RemoteInconsistent|cloud_sync_conflict_stat|branch_details)\b", source.split("#[cfg(test)]")[0]
+    ):
+        return ["cloud sync: share branch details and conflict actions across settings and history"]
+    if path in {"sync/state.rs", "pages/settings/panel/snapshot.rs"} and "conflict: Option<CloudSyncConflictState>" in source:
+        return ["cloud sync: share immutable conflict data with both surfaces"]
     if path in {"pages/settings/panel/mod.rs", "pages/settings/sync_backup/cloud_sync/preview.rs"} and re.search(
         r"\b(?:cloud_sync_conflict_(?:selection|choices|signature|rows_visible)|CloudSyncPreviewAction|StagedChoices)\b", source
     ):
