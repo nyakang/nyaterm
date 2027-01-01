@@ -24,6 +24,7 @@ impl NyaTermApp {
     pub(in crate::features) fn flush_settings_panel_snapshots(&mut self, cx: &mut Context<Self>) {
         self.reconcile_mcp_activity_visibility(cx);
         self.settings.clear_panel_refresh_request();
+        self.ensure_keyword_highlight_inputs(cx);
         let main = self.build_settings_snapshot();
         self.settings_panel
             .clone()
@@ -145,7 +146,11 @@ impl NyaTermApp {
             transfer: TransferSettingsPresentation {
                 duplicate_policy: self.transfer.duplicate_policy(),
             },
-            text_inputs: self.text_input_fields_snapshot(),
+            text_inputs: {
+                let mut fields = self.text_input_fields_snapshot();
+                fields.extend(self.settings.keyword_inputs().input_handles());
+                fields
+            },
             number_inputs: self.number_input_fields_snapshot(),
             draft_open: self.settings.has_settings_draft(),
             draft_dirty,

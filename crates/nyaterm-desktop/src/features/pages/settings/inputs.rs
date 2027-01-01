@@ -959,6 +959,7 @@ mod tests {
 
     use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
     use crate::features::NyaTermApp;
+    use crate::features::settings::KeywordHighlightPresentationState;
     use crate::features::sync::CloudSyncLiveState;
     use crate::models::{
         AiActionEditorField, AiActionListKind, KeywordHighlightEditorField, NavItem, SettingsTab,
@@ -1164,16 +1165,8 @@ mod tests {
 
     /// Static tab inputs outlive the page; only the row-scoped ones are released.
     ///
-    /// `finish_settings_page` forgets exactly three prefixes -- `ai.settings.action.`,
-    /// `ai.settings.manual-model.` and `keyword.highlight.` -- and nothing else, so a
-    /// number or text input belonging to a tab lives for as long as the app does. That
-    /// predates this change: they used to be created by the first render of their tab
-    /// and were never forgotten either. Pinning it here so the panel batch, which will
-    /// carry these handles in a snapshot, does not mistake it for a leak.
-    ///
-    /// The release half of the lifecycle is proven by these tests reaching teardown at
-    /// all: `TestAppContext` fails on any entity still reachable when it drops, so a
-    /// clean exit is the assertion that nothing but the app retains them.
+    /// Keyword controls belong to the expanded row. Their handles join the
+    /// settings snapshot without entering the workspace registry.
     #[test]
     fn cancelling_ai_settings_restores_existing_text_and_number_buffers() {
         let test_dir = TestConfigDir::new("nyaterm-ai-input-rollback");
@@ -1335,6 +1328,79 @@ mod tests {
         });
     }
 
+    #[test]
+    fn keyword_inputs_follow_the_rule_and_ignore_edits_after_replacement_or_cancel() {
+        use nyaterm_ui::NyaInputEvent;
+
+        let dir = TestConfigDir::new("nyaterm-keyword-row-inputs");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = hosted(&mut cx, dir.path());
+        let id = "keyword.highlight.custom.rule.patterns";
+        let old = cx.update_entity(&app, |app, cx| {
+            app.focus_settings_tab(SettingsTab::TerminalGeneral, cx);
+            let mut config = app.settings.keyword_config().clone();
+            config.enabled = true;
+            config.rules = ["custom", "custom.rule"]
+                .map(|id| nyaterm_core::KeywordHighlightRule {
+                    id: id.to_owned(),
+                    ..Default::default()
+                })
+                .into();
+            app.settings.replace_keyword_config(config);
+            app.rebase_open_settings_draft(cx);
+            app.expand_keyword_highlight_rule("custom.rule".into(), cx);
+            app.flush_settings_panel_snapshots(cx);
+            assert!(app.existing_text_input(id).is_none());
+            app.settings.keyword_inputs().field(id).unwrap()
+        });
+        cx.update_entity(&old, |_, cx| {
+            cx.emit(NyaInputEvent::Changed("one\ntwo".into()))
+        });
+        let current = cx.update_entity(&app, |app, cx| {
+            assert_eq!(
+                app.settings.keyword_config().rules[1].patterns,
+                ["one", "two"]
+            );
+            app.flush_settings_panel_snapshots(cx);
+            assert_eq!(app.settings.keyword_inputs().field(id).as_ref(), Some(&old));
+            app.expand_keyword_highlight_rule("custom".into(), cx);
+            assert!(app.settings.keyword_inputs().field(id).is_none());
+            app.remove_keyword_highlight_rule("custom".into(), cx);
+            assert_eq!(app.settings.keyword_inputs().input_handles().count(), 0);
+            app.expand_keyword_highlight_rule("custom.rule".into(), cx);
+            let input = app.settings.keyword_inputs().field(id).unwrap();
+            assert_ne!(input, old);
+            input
+        });
+        cx.update_entity(&old, |_, cx| {
+            cx.emit(NyaInputEvent::Changed("stale".into()))
+        });
+        cx.update_entity(&app, |app, cx| {
+            assert_eq!(
+                app.settings.keyword_config().rules[0].patterns,
+                ["one", "two"]
+            );
+            app.cancel_settings(cx);
+            app.flush_settings_panel_snapshots(cx);
+            assert!(
+                !app.settings_panel
+                    .read(cx)
+                    .snapshot()
+                    .unwrap()
+                    .text_inputs
+                    .contains_key(id)
+            );
+        });
+        cx.update_entity(&current, |_, cx| {
+            cx.emit(NyaInputEvent::Changed("late".into()))
+        });
+        cx.update_entity(&app, |app, _| {
+            assert!(app.settings.keyword_config().rules[1].patterns.is_empty());
+            assert!(app.settings.active_keyword_rule_id().is_none());
+        });
+    }
+
     /// Every boundary that reveals a row must build the inputs that row draws.
     ///
     /// The tab-level list is covered by `ensure_settings_tab_inputs`; these are the
@@ -1406,19 +1472,19 @@ mod tests {
             &app,
             vcx,
             &[
-                &NyaTermApp::keyword_highlight_text_input_id(
+                &KeywordHighlightPresentationState::input_id(
                     &rule_id,
                     KeywordHighlightEditorField::Name,
                 ),
-                &NyaTermApp::keyword_highlight_text_input_id(
+                &KeywordHighlightPresentationState::input_id(
                     &rule_id,
                     KeywordHighlightEditorField::Patterns,
                 ),
-                &NyaTermApp::keyword_highlight_text_input_id(
+                &KeywordHighlightPresentationState::input_id(
                     &rule_id,
                     KeywordHighlightEditorField::ColorDark,
                 ),
-                &NyaTermApp::keyword_highlight_text_input_id(
+                &KeywordHighlightPresentationState::input_id(
                     &rule_id,
                     KeywordHighlightEditorField::ColorLight,
                 ),

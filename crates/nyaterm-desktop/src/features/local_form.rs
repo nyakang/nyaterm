@@ -79,6 +79,14 @@ impl LocalForm {
         input
     }
 
+    pub(super) fn input_handles(
+        &self,
+    ) -> impl Iterator<Item = (SharedString, Entity<NyaInputState>)> + '_ {
+        self.inputs
+            .iter()
+            .map(|(id, (field, _))| (id.clone(), field.clone()))
+    }
+
     pub(super) fn field(&self, id: &str) -> Option<Entity<NyaInputState>> {
         self.inputs.get(id).map(|(field, _)| field.clone())
     }

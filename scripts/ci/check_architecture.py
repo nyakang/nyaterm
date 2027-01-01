@@ -377,6 +377,8 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
 
 
 def keyword_editor_errors(path: str, source: str) -> list[str]:
+    if path == "text_inputs.rs" and '"keyword.highlight.' in source:
+        return ["keyword settings: keep row subscriptions in the local form"]
     if path.startswith("pages/settings/") and re.search(
         r"\.keyword_config\(\)\s*\.(?:rules\s*\.)?clone\(", source
     ) and path in {"pages/settings/panel/mod.rs", "pages/settings/terminal/keywords.rs", "pages/settings/flush.rs"}:

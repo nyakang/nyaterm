@@ -255,10 +255,9 @@ impl NyaTermApp {
         self.hide_ai_provider_secret(cx);
         self.ai.close_settings_editors();
         self.forget_text_inputs("ai.credential.");
-        self.settings.clear_keyword_highlight_edit();
+        self.settings.close_keyword_row();
         self.forget_text_inputs("ai.settings.action.");
         self.forget_text_inputs("ai.settings.manual-model.");
-        self.forget_text_inputs("keyword.highlight.");
         self.close_settings_workspace_tab(cx);
         self.transfer_browser_visibility_changed(browser_was_visible, cx);
         self.shell

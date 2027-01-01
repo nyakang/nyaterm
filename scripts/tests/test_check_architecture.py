@@ -132,6 +132,11 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check(path, "validation::validate_keyword_highlight_patterns(&patterns)"))
         self.assertFalse(check(path, "input.validate(policy)"))
 
+    def test_keyword_input_is_local_to_the_row(self):
+        check = check_architecture.keyword_editor_errors
+        self.assertTrue(check("text_inputs.rs", 'id.strip_prefix("keyword.highlight.")'))
+        self.assertFalse(check("text_inputs.rs", 'id.strip_prefix("remote.")'))
+
     def test_keyword_settings_share_the_configuration(self):
         check = check_architecture.keyword_editor_errors
         self.assertTrue(check("pages/settings/flush.rs", "self.settings.keyword_config().clone()"))

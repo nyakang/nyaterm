@@ -1,4 +1,5 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
+use crate::features::settings::KeywordHighlightPresentationState;
 use nyaterm_i18n::t;
 
 use gpui::{
@@ -438,7 +439,7 @@ impl SettingsPanel {
                                     )
                                     .when(is_open, |this| {
                                         let name_control = if keyword_highlighting_enabled {
-                                            let input = self.existing_text_input_box(Self::keyword_highlight_text_input_id(
+                                            let input = self.existing_text_input_box(KeywordHighlightPresentationState::input_id(
                                                     &rule.id,
                                                     KeywordHighlightEditorField::Name,
                                                 ), false);
@@ -474,7 +475,7 @@ impl SettingsPanel {
                                             let toggle_rule_id = rule.id.clone();
                                             let panel = cx.entity().downgrade();
                                             let input = self.existing_text_input_box_with(
-                                                Self::keyword_highlight_text_input_id(
+                                                KeywordHighlightPresentationState::input_id(
                                                     &rule.id,
                                                     KeywordHighlightEditorField::Patterns,
                                                 ),

@@ -1,14 +1,19 @@
 //! settings keyword_highlights state and transitions.
 
 use super::SettingsFeatureState;
+use crate::features::local_form::LocalForm;
+use crate::features::text_inputs::TextInputSetup;
 use crate::models::KeywordHighlightEditorField;
 use crate::models::KeywordMatchOption;
-use gpui::FocusHandle;
+use gpui::{Context, Entity, FocusHandle};
 use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_core::{KeywordHighlightConfig, KeywordHighlightRule};
+use nyaterm_i18n::t;
+use nyaterm_ui::NyaInputState;
 use std::sync::Arc;
 
 pub(super) struct KeywordHighlightSettingsState {
+    pub(super) inputs: LocalForm,
     pub(super) expanded_id: Option<String>,
     pub(super) edit_id: Option<String>,
     pub(super) edit_field: KeywordHighlightEditorField,
@@ -22,7 +27,82 @@ pub(in crate::features) struct KeywordHighlightPresentationState {
     pub edit_field: KeywordHighlightEditorField,
 }
 
+impl KeywordHighlightPresentationState {
+    pub(in crate::features) fn input_id(
+        rule_id: &str,
+        field: KeywordHighlightEditorField,
+    ) -> String {
+        format!("keyword.highlight.{rule_id}.{}", field.input_key())
+    }
+}
+
 impl SettingsFeatureState {
+    pub(in crate::features) fn active_keyword_rule_id(&self) -> Option<&str> {
+        // Adding a row starts an explicit edit even before highlighting is enabled.
+        // Disabling highlighting ends that edit and releases the form.
+        self.keyword_highlights
+            .expanded_id
+            .as_deref()
+            .filter(|_| self.keyword_config.enabled || self.keyword_highlights.edit_id.is_some())
+    }
+
+    pub(in crate::features) fn keyword_inputs(&self) -> &LocalForm {
+        &self.keyword_highlights.inputs
+    }
+
+    pub(in crate::features) fn close_keyword_row(&mut self) {
+        self.keyword_highlights.inputs = LocalForm::default();
+        self.keyword_highlights.expanded_id = None;
+        self.keyword_highlights.edit_id = None;
+    }
+
+    pub(in crate::features) fn keyword_input<T: 'static>(
+        &mut self,
+        rule_id: &str,
+        field: KeywordHighlightEditorField,
+        changed: fn(&mut T, &str, KeywordHighlightEditorField, &str, &mut Context<T>),
+        cx: &mut Context<T>,
+    ) -> Option<Entity<NyaInputState>> {
+        use KeywordHighlightEditorField as Field;
+        if self.active_keyword_rule_id() != Some(rule_id) {
+            return None;
+        }
+        let id = KeywordHighlightPresentationState::input_id(rule_id, field);
+        if let Some(input) = self.keyword_highlights.inputs.field(&id) {
+            return Some(input);
+        }
+        let rule = self
+            .keyword_config
+            .rules
+            .iter()
+            .find(|rule| rule.id == rule_id)?;
+        let patterns;
+        let (seed, setup) = match field {
+            Field::Name => (
+                rule.name.as_str(),
+                TextInputSetup::placeholder(t!("settings.keywordHighlightNewRule")),
+            ),
+            Field::Patterns => {
+                patterns = rule.patterns.join("\n");
+                (patterns.as_str(), TextInputSetup::multi_line(""))
+            }
+            _ => (
+                nyaterm_ui::keyword_editor::KeywordColorPickerControls::color_of(rule, field),
+                TextInputSetup::placeholder("#rrggbb"),
+            ),
+        };
+        let rule_id = rule_id.to_owned();
+        Some(self.keyword_highlights.inputs.input(
+            id.into(),
+            seed,
+            setup,
+            move |owner, value, cx| {
+                changed(owner, &rule_id, field, value, cx);
+            },
+            cx,
+        ))
+    }
+
     pub(in crate::features) fn keyword_config(&self) -> &KeywordHighlightConfig {
         &self.keyword_config
     }
@@ -30,10 +110,29 @@ impl SettingsFeatureState {
         self.keyword_config.clone()
     }
     pub(in crate::features) fn replace_keyword_config(&mut self, config: KeywordHighlightConfig) {
+        self.reconcile_keyword_inputs(&config.rules, config.enabled);
         self.keyword_config = Arc::new(config);
     }
+    fn reconcile_keyword_inputs(&mut self, rules: &[KeywordHighlightRule], enabled: bool) {
+        let Some(id) = self.keyword_highlights.expanded_id.as_ref() else {
+            return;
+        };
+        let Some(next) = rules.iter().find(|rule| rule.id == *id) else {
+            self.close_keyword_row();
+            return;
+        };
+        if !enabled || self.keyword_config.rules.iter().find(|rule| rule.id == *id) != Some(next) {
+            self.keyword_highlights.inputs = LocalForm::default();
+            self.clear_keyword_highlight_edit();
+        }
+    }
+
     pub(in crate::features) fn toggle_keyword_highlights(&mut self) -> bool {
         Arc::make_mut(&mut self.keyword_config).enabled = !self.keyword_config.enabled;
+        if !self.keyword_config.enabled {
+            self.keyword_highlights.inputs = LocalForm::default();
+            self.clear_keyword_highlight_edit();
+        }
         self.keyword_config.enabled
     }
 
@@ -158,39 +257,32 @@ impl SettingsFeatureState {
     pub(in crate::features) fn clear_keyword_highlight_edit(&mut self) {
         self.keyword_highlights.edit_id = None;
     }
-    /// Returns ids whose registry-backed inputs should be discarded.
     pub(in crate::features) fn toggle_keyword_highlight_expanded(
         &mut self,
         rule_id: String,
-    ) -> Vec<String> {
-        let mut forgotten = Vec::new();
-        if self.keyword_highlights.expanded_id.as_deref() == Some(rule_id.as_str()) {
-            self.keyword_highlights.expanded_id = None;
-            self.keyword_highlights.edit_id = None;
-            forgotten.push(rule_id);
-        } else {
-            if let Some(previous_id) = self.keyword_highlights.expanded_id.replace(rule_id) {
-                forgotten.push(previous_id);
-            }
-            self.keyword_highlights.edit_id = None;
+    ) -> Option<String> {
+        let previous = self.keyword_highlights.expanded_id.take();
+        self.close_keyword_row();
+        if previous.as_ref() != Some(&rule_id) {
+            self.keyword_highlights.expanded_id = Some(rule_id);
         }
-        forgotten
+        previous
     }
     pub(in crate::features) fn begin_keyword_highlight_edit(
         &mut self,
         rule_id: String,
         field: KeywordHighlightEditorField,
     ) {
-        self.keyword_highlights.expanded_id = Some(rule_id.clone());
+        if self.keyword_highlights.expanded_id.as_ref() != Some(&rule_id) {
+            self.close_keyword_row();
+            self.keyword_highlights.expanded_id = Some(rule_id.clone());
+        }
         self.keyword_highlights.edit_id = Some(rule_id);
         self.keyword_highlights.edit_field = field;
     }
     pub(super) fn remove_keyword_highlight_rule_reference(&mut self, rule_id: &str) {
         if self.keyword_highlights.expanded_id.as_deref() == Some(rule_id) {
-            self.keyword_highlights.expanded_id = None;
-        }
-        if self.keyword_highlights.edit_id.as_deref() == Some(rule_id) {
-            self.keyword_highlights.edit_id = None;
+            self.close_keyword_row();
         }
     }
     pub(in crate::features) fn remove_keyword_highlight_rule(&mut self, rule_id: &str) -> bool {
@@ -214,6 +306,7 @@ impl SettingsFeatureState {
         &mut self,
         rules: Vec<KeywordHighlightRule>,
     ) {
+        self.reconcile_keyword_inputs(&rules, self.keyword_config.enabled);
         Arc::make_mut(&mut self.keyword_config).rules = rules;
     }
 }

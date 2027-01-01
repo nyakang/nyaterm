@@ -57,6 +57,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 keyword validation | 354797 / 196658 | 1348 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword list | 354713 / 196612 | 1347 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword pickers | 354732 / 196700 | 1347 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
+| P5 keyword inputs | 354750 / 196781 | 1347 | 572 / 479 / 499 / 3719 | 56 / 68 | 13 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -807,3 +808,17 @@ Tests cover snapshot identity, previous values, switching rules, releasing
 old pickers, collapsing, tab navigation and disabling highlighting. CI
 guards the snapshot and rendering paths against deep copies. Next work
 covers text inputs and the regex engine choice.
+
+## P5 keyword inputs
+
+The expanded rule owns its LocalForm. Only its input handles enter settings
+snapshots. Switching, closing, disabling, removing or replacing a rule drops
+its subscriptions. Reopening seeds from the current draft. The control ID
+still supports dotted rule IDs, but edits now carry a rule ID and field
+directly. Keyboard navigation can still focus background fields on demand.
+Explicitly adding a rule prepares its fields even with highlighting off.
+The change handler continues to reject edits while disabled.
+
+Tests retain old handles across switching, removing, reopening and cancelling
+and check multiline edits and snapshot membership. CI checks the workspace
+text dispatcher. Next work covers the settings select registry.

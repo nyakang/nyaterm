@@ -177,13 +177,6 @@ impl SettingsPanel {
         self.with_app(cx, |app, cx| app.expand_keyword_highlight_rule(rule_id, cx));
     }
 
-    pub(in crate::features) fn keyword_highlight_text_input_id(
-        rule_id: &str,
-        field: KeywordHighlightEditorField,
-    ) -> String {
-        format!("keyword.highlight.{rule_id}.{}", field.input_key())
-    }
-
     pub(in crate::features) fn toggle_ai_model_enabled(
         &mut self,
         model_id: String,
