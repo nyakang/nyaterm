@@ -25,13 +25,13 @@ impl NyaTermApp {
         self.reconcile_mcp_activity_visibility(cx);
         self.settings.clear_panel_refresh_request();
         self.ensure_keyword_highlight_inputs(cx);
-        let main = self.build_settings_snapshot();
+        let main = self.build_settings_snapshot(cx);
         self.settings_panel
             .clone()
             .update(cx, |panel, cx| panel.set_snapshot(main, cx));
     }
 
-    pub(in crate::features) fn build_settings_snapshot(&self) -> SettingsSnapshot {
+    pub(in crate::features) fn build_settings_snapshot(&self, cx: &gpui::App) -> SettingsSnapshot {
         let active_tab = self.shell.settings_active_tab();
         let backup_prompt = self.settings.snapshot_password_prompt();
         let draft_dirty = self.settings_draft_dirty() || self.settings.theme_designer().dirty();
@@ -57,11 +57,24 @@ impl NyaTermApp {
                 ),
                 workspace_layout_mode: self.workspace_layout_mode(),
                 workspace_focus_active: self.workspace_focus_active(),
-                startup_options: super::workspace::startup::startup_options(
-                    self.connection_state.groups(),
-                    self.connection_state.connections(),
-                )
-                .into(),
+                startup_options: (self.settings.has_settings_draft()
+                    && active_tab == SettingsTab::General
+                    && self.settings.summary().startup_mode
+                        == nyaterm_core::models::startup::StartupMode::Specified)
+                    .then(|| {
+                        let previous = self
+                            .settings_panel
+                            .read(cx)
+                            .settings
+                            .startup_options
+                            .as_ref();
+                        nyaterm_settings_gpui::sections::startup::StartupOptions::project(
+                            previous,
+                            self.connection_state.catalog_revisions(),
+                            self.connection_state.groups(),
+                            self.connection_state.connections(),
+                        )
+                    }),
                 theme_options: self.settings.theme_options(),
                 system_appearance: self.settings.system_appearance(),
                 effective_theme: self.settings.effective_theme_id().to_owned().into(),

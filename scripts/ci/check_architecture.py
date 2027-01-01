@@ -377,6 +377,13 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
 
 
 def settings_choice_errors(path: str, source: str) -> list[str]:
+    if path == "selects.rs" and '"settings.startup.target.' in source:
+        return ["startup: bind target indexes at the settings panel"]
+    if path == "pages/settings/workspace/startup.rs" and re.search(
+        r"\bstartup_options\.to_vec\(|\bbuild_group_path\(|\bNyaRadioGroup::new\(", source
+    ):
+        return ["startup: share catalog options and render the list in settings presentation"]
+
     if path == "pages/settings/inputs.rs" and re.search(
         r"\bself\.ai\.pending_settings\s*\(|\bself\.ai\.settings_config\(\)\.clone\("
         r"|\b(?:terminal|file)_ai_actions\.clone\(|\bself\.settings\.summary\(\)\.clone\(",

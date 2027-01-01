@@ -99,6 +99,11 @@ impl SelectRegistry {
         self.forget_prefix("connection-editor-ssh-agent-forwarding-endpoint-");
     }
 
+    pub(super) fn forget(&mut self, id: &str) {
+        self.fields.remove(id);
+        self.subscriptions.remove(id);
+    }
+
     pub(in crate::features) fn forget_prefix(&mut self, prefix: &str) {
         self.subscriptions.retain(|id, _| !id.starts_with(prefix));
         self.fields.retain(|id, _| !id.starts_with(prefix));
@@ -327,12 +332,6 @@ impl NyaTermApp {
 
         if let Some(profile_id) = id.strip_prefix("ai-agent-strategy-") {
             self.edit_acp_profile(profile_id, "strategy", value.to_owned(), cx);
-            return;
-        }
-        if let Some(index) = id.strip_prefix("settings.startup.target.") {
-            if let Ok(index) = index.parse::<usize>() {
-                self.set_startup_target(index, value, cx);
-            }
             return;
         }
         if id == "connection-editor-kind" {

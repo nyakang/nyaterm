@@ -1738,6 +1738,104 @@ fn panel_lease_callback_does_not_double_lease() {
 }
 
 #[test]
+fn startup_catalog_is_shared_only_while_the_target_list_is_visible() {
+    use nyaterm_core::models::startup::StartupMode;
+    use nyaterm_ui::NyaSelectEvent;
+    use std::sync::Arc;
+
+    let root = TestConfigDir::new("nyaterm-startup-catalog");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, root.path());
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.focus_settings_tab(SettingsTab::General, cx);
+            app.set_startup_mode(StartupMode::None, cx);
+            assert!(
+                app.build_settings_snapshot(cx)
+                    .settings
+                    .startup_options
+                    .is_none()
+            );
+            app.connection_state.replace_loaded(
+                Vec::new(),
+                vec![nyaterm_core::Group {
+                    id: "first".into(),
+                    name: "First".into(),
+                    ..Default::default()
+                }],
+            );
+            app.set_startup_mode(StartupMode::Specified, cx);
+            app.flush_settings_panel_snapshots(cx);
+            let panel = app.settings_panel.read(cx);
+            let first = panel.settings.startup_options.clone().unwrap();
+            let next = app
+                .build_settings_snapshot(cx)
+                .settings
+                .startup_options
+                .unwrap();
+            assert!(Arc::ptr_eq(&first, &next));
+            app.connection_state.replace_loaded(
+                Vec::new(),
+                vec![nyaterm_core::Group {
+                    id: "first".into(),
+                    name: "Renamed".into(),
+                    ..Default::default()
+                }],
+            );
+            let updated = app
+                .build_settings_snapshot(cx)
+                .settings
+                .startup_options
+                .unwrap();
+            assert!(!Arc::ptr_eq(&first, &updated));
+            assert!(updated.choices(0, None).0[0].label().contains("Renamed"));
+            app.flush_settings_panel_snapshots(cx);
+        });
+    });
+    draw(&app, vcx);
+    let select = vcx.update(|_, cx| {
+        let select = main_panel(&app, cx)
+            .read(cx)
+            .selects
+            .field(&"settings.startup.target.0".into())
+            .unwrap();
+        select.update(cx, |_, cx| {
+            cx.emit(NyaSelectEvent::Changed(Some("group:first".into())))
+        });
+        select
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            assert_eq!(app.settings.summary().startup_targets.len(), 1);
+            app.focus_settings_tab(SettingsTab::Appearance, cx);
+            app.flush_settings_panel_snapshots(cx);
+            let panel = app.settings_panel.read(cx);
+            assert!(panel.settings.startup_options.is_none());
+            assert!(
+                panel
+                    .selects
+                    .field(&"settings.startup.target.0".into())
+                    .is_none()
+            );
+        });
+        select.update(cx, |_, cx| {
+            cx.emit(NyaSelectEvent::Changed(Some("group:stale".into())))
+        });
+    });
+    vcx.update(|_, cx| {
+        assert_eq!(
+            app.read(cx).settings.summary().startup_targets[0]
+                .reference()
+                .unwrap()
+                .1,
+            "first"
+        );
+    });
+}
+
+#[test]
 fn startup_settings_render_long_lists_and_publish_reordered_selections() {
     use nyaterm_core::models::startup::StartupMode;
     let root = TestConfigDir::new("nyaterm-startup-settings-view");
@@ -2756,14 +2854,14 @@ fn settings_snapshots_share_registered_handles_and_exclude_workspace_prompts() {
         app.open_page(NavItem::Settings, cx);
         app.focus_settings_tab(SettingsTab::TerminalGeneral, cx);
         app.flush_settings_panel_snapshots(cx);
-        let previous = app.build_settings_snapshot();
+        let previous = app.build_settings_snapshot(cx);
         let builds = app.settings_panel.read(cx).rebuild_count;
         let field = app.text_input("unrelated.prompt", "", TextInputSetup::default(), cx);
         app.number_input("unrelated.number", "5", Default::default(), cx);
         app.flush_settings_panel_snapshots(cx);
         let panel = app.settings_panel.read(cx);
         assert_eq!(panel.rebuild_count, builds);
-        let current = app.build_settings_snapshot();
+        let current = app.build_settings_snapshot(cx);
         assert!(Rc::ptr_eq(
             &previous.text_inputs.registered,
             &current.text_inputs.registered
@@ -2776,11 +2874,11 @@ fn settings_snapshots_share_registered_handles_and_exclude_workspace_prompts() {
     });
     cx.run_until_parked();
     assert!(weak.upgrade().is_none());
-    cx.update_entity(&app, |app, _| {
+    cx.update_entity(&app, |app, cx| {
         let id = "settings.terminal.local-shell";
         assert!(previous.text_inputs.contains_key(id));
         app.forget_text_inputs(id);
-        let next = app.build_settings_snapshot();
+        let next = app.build_settings_snapshot(cx);
         assert!(!next.text_inputs.contains_key(id));
         assert!(previous.text_inputs.contains_key(id));
         assert!(Rc::ptr_eq(&previous.number_inputs, &next.number_inputs));
