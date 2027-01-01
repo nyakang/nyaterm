@@ -118,6 +118,7 @@ use telnet_codec::{DO, IAC, OPT_SUPPRESS_GO_AHEAD, WILL};
 use telnet_prompts::{has_password_prompt, has_username_prompt};
 mod ssh_shell_integration;
 mod tunnel;
+pub mod tunnel_batch;
 mod x11;
 
 pub use tunnel::{

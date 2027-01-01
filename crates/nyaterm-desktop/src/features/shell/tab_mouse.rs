@@ -79,12 +79,7 @@ impl NyaTermApp {
             .session
             .metadata(session_id)
             .and_then(|metadata| metadata.source_connection_id.as_deref())
-            .and_then(|connection_id| {
-                self.connection_state
-                    .connections()
-                    .iter()
-                    .find(|connection| connection.id == connection_id)
-            });
+            .and_then(|connection_id| self.connection_state.connection_by_id(connection_id));
         let ungrouped = t!("savedConnections.ungroupedConnections").to_string();
         let group = connection.map_or_else(
             || ungrouped.clone(),
@@ -307,14 +302,14 @@ impl NyaTermApp {
             self.clear_session_tab_drag(cx);
             return;
         }
-        let tabs = self.ordered_tab_sessions();
-        if !tabs.iter().any(|session| session.id == target_session_id) {
+        let tabs = self.ordered_tab_ids();
+        if !tabs.contains(&target_session_id.as_str()) {
             self.shell
                 .set_status("drop target session no longer exists".to_string());
             self.clear_session_tab_drag(cx);
             return;
         }
-        if !tabs.iter().any(|session| session.id == dragged_session_id) {
+        if !tabs.contains(&dragged_session_id.as_str()) {
             self.shell
                 .set_status("dragged session no longer exists".to_string());
             self.clear_session_tab_drag(cx);
@@ -358,11 +353,8 @@ impl NyaTermApp {
             }
             return;
         }
-        let sessions = self.ordered_tab_sessions();
-        let Some(source_index) = sessions
-            .iter()
-            .position(|session| session.id == dragged_session_id)
-        else {
+        let sessions = self.ordered_tab_ids();
+        let Some(source_index) = sessions.iter().position(|id| *id == dragged_session_id) else {
             self.shell
                 .set_status("dragged session no longer exists".to_string());
             self.session.clear_tab_drag();

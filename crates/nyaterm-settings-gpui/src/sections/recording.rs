@@ -13,7 +13,7 @@ use crate::forms::{
     settings_preference_rows, settings_preference_section, settings_preference_toggle_row,
     settings_switch,
 };
-use crate::models::SettingsControlHost;
+use crate::models::{SettingsControlHost, SettingsSelect};
 
 pub enum RecordingSectionAction {
     BrowsePath,
@@ -55,7 +55,7 @@ pub fn render_recording_settings_section(
     };
 
     let mode_select = settings_input_control(host.form_select_control(
-        "settings.recording.default-mode",
+        SettingsSelect::RecordingMode,
         vec![
             NyaSelectOption::new("transcript", t!("settings.recordingModeTranscript")),
             NyaSelectOption::new("raw", t!("settings.recordingModeRaw")),
@@ -65,7 +65,7 @@ pub fn render_recording_settings_section(
         false,
     ));
     let rotation_select = settings_input_control(host.form_select_control(
-        "settings.recording.rotation",
+        SettingsSelect::RecordingRotation,
         vec![
             NyaSelectOption::new("session", t!("settings.recordingRotationSession")),
             NyaSelectOption::new("daily", t!("settings.recordingRotationDaily")),
@@ -80,7 +80,7 @@ pub fn render_recording_settings_section(
     )
     .then(|| host.number_input_box("settings.number.recording-rotation-size"));
     let existing_select = settings_input_control(host.form_select_control(
-        "settings.recording.existing-file",
+        SettingsSelect::RecordingExistingFile,
         vec![
             NyaSelectOption::new("unique", t!("settings.recordingExistingUnique")),
             NyaSelectOption::new("append", t!("settings.recordingExistingAppend")),
@@ -448,4 +448,44 @@ pub fn render_recording_settings_section(
             ),
         )
         .into_any_element()
+}
+
+/// Choosing size again must retain the latest value from the live draft.
+pub fn rotation_from_choice(
+    value: &str,
+    current: &RecordingRotationPolicy,
+) -> RecordingRotationPolicy {
+    match value {
+        "daily" => RecordingRotationPolicy::Daily,
+        "size" => match current {
+            RecordingRotationPolicy::Size { .. } => current.clone(),
+            _ => RecordingRotationPolicy::Size {
+                max_bytes: 50 * 1024 * 1024,
+            },
+        },
+        _ => RecordingRotationPolicy::Session,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rotation_from_choice;
+    use nyaterm_core::RecordingRotationPolicy::{Daily, Session, Size};
+
+    #[test]
+    fn recording_rotation_uses_the_current_limit_before_the_initial_default() {
+        let custom = Size {
+            max_bytes: 73 * 1024 * 1024,
+        };
+        assert_eq!(rotation_from_choice("size", &custom), custom);
+        assert_eq!(
+            rotation_from_choice("size", &Daily),
+            Size {
+                max_bytes: 50 * 1024 * 1024
+            }
+        );
+        assert_eq!(rotation_from_choice("daily", &custom), Daily);
+        assert_eq!(rotation_from_choice("session", &custom), Session);
+        assert_eq!(rotation_from_choice("unknown", &custom), Session);
+    }
 }

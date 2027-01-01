@@ -24,6 +24,8 @@ pub(in crate::features) use self::preview::{PdfPageRequest, TransferPreviewClose
 
 use super::external_sync_runtime::ExternalEditorWatcher;
 use crate::features::file_manager::properties::FileManagerPropertiesTarget;
+use crate::features::local_form::LocalForm;
+use crate::features::pages::transfers::forms::{create::CreatePanel, move_prompt::MovePrompt};
 use crate::models::{
     TransferBrowserColumnResizeState, TransferBrowserColumnWidths, TransferBrowserContextTarget,
     TransferBrowserDragSelectionState, TransferBrowserFavoritesMenuState,
@@ -31,8 +33,7 @@ use crate::models::{
     TransferBrowserPendingRenameState, TransferBrowserSessionCacheState,
     TransferBrowserUploadMenuState, TransferEditorWorkspaceState, TransferExternalSyncPromptState,
     TransferHeightResizeState, TransferJobMenuState, TransferJobResult, TransferJobState,
-    TransferJobStatus, TransferMoveState, TransferNewFileState, TransferNewFolderState,
-    TransferNewSymlinkState, TransferPathPromptKind, TransferPreviewWorkspaceState,
+    TransferJobStatus, TransferPathPromptKind, TransferPreviewWorkspaceState,
     TransferPropertiesState, TransferRenameState, TransferUnknownFileState,
 };
 use crate::thread_owner::BackgroundCleanup;
@@ -43,7 +44,7 @@ use nyaterm_files::sftp::{
     SftpFileEntry, SftpFileProperties, SftpRemoteIdentity, SftpTransferControl,
 };
 use nyaterm_files::sftp_transfer_types::{SftpDuplicatePolicy, SftpPathTransferOptions};
-use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
+use nyaterm_ui::{ChildWindowSlot, NyaDialogHandle, NyaWindowHandle};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
@@ -238,15 +239,46 @@ struct TransferFileOpsState {
     delete_refresh_pending: HashSet<String>,
     rename: Option<TransferRenameState>,
     rename_focus_pending: bool,
-    move_to: Option<TransferMoveState>,
-    new_folder: Option<TransferNewFolderState>,
-    new_file: Option<TransferNewFileState>,
-    new_symlink: Option<TransferNewSymlinkState>,
-    properties: Option<TransferPropertiesState>,
-    properties_target: Option<FileManagerPropertiesTarget>,
+    move_to: Option<gpui::WeakEntity<MovePrompt>>,
+    creation: Option<gpui::WeakEntity<CreatePanel>>,
+    properties: Option<Box<PropertiesDialog>>,
     identity_request: u64,
     unknown_file: Option<TransferUnknownFileState>,
     file_probes: HashMap<(String, String), SftpTransferControl>,
+}
+
+struct PropertiesDialog {
+    draft: TransferPropertiesState,
+    form: LocalForm,
+    origin: PropertiesOrigin,
+}
+
+enum PropertiesOrigin {
+    Sidebar {
+        job: Option<String>,
+        dialog: Option<NyaDialogHandle>,
+    },
+    Manager(Box<FileManagerPropertiesTarget>),
+}
+
+impl TransferPropertiesState {
+    fn loaded(&mut self, properties: SftpFileProperties) {
+        let identity = |name: &str, id: Option<u32>| {
+            if name.is_empty() {
+                id.map(|value| value.to_string()).unwrap_or_default()
+            } else {
+                name.to_owned()
+            }
+        };
+        self.symlink_target_value = properties.symlink_target.clone().unwrap_or_default();
+        self.mode_value = crate::features::formatting::format_permissions_octal(
+            properties.permissions.unwrap_or(0o644),
+        );
+        self.owner_value = identity(&properties.owner, properties.uid);
+        self.group_value = identity(&properties.group, properties.gid);
+        self.properties = Some(properties);
+        self.error = None;
+    }
 }
 
 /// Built-in remote file editor workspace.
@@ -302,6 +334,12 @@ pub(in crate::features) enum TransferEditorCloseAfterSave {
     All,
 }
 
+#[derive(Default)]
+struct ExternalSyncMount {
+    slot: ChildWindowSlot,
+    view: Option<gpui::WeakEntity<super::external_sync_window::TransferExternalSyncWindow>>,
+}
+
 /// Handing a remote file to an external editor and syncing it back.
 struct TransferExternalSyncState {
     uploading: HashSet<String>,
@@ -313,7 +351,7 @@ struct TransferExternalSyncState {
     prompts: HashMap<String, TransferExternalSyncPromptState>,
     /// One slot per prompt id: several files can be modified at once, so
     /// several prompt windows can be open at once.
-    windows: HashMap<String, ChildWindowSlot>,
+    windows: HashMap<String, ExternalSyncMount>,
     always_uploads: HashSet<String>,
     watchers: HashMap<String, ExternalEditorWatcherEntry>,
     // Parent control also covers overlapping uploads whose queue row has finished.
@@ -1007,149 +1045,101 @@ impl TransferFeatureState {
         self.file_ops.rename_focus_pending = false;
     }
 
-    pub(in crate::features) fn move_dialog(&self) -> Option<&TransferMoveState> {
-        self.file_ops.move_to.as_ref()
+    pub(in crate::features) fn move_prompt(&self) -> Option<gpui::Entity<MovePrompt>> {
+        self.file_ops.move_to.as_ref()?.upgrade()
     }
 
-    pub(in crate::features) fn open_move_dialog(&mut self, state: TransferMoveState) {
-        self.file_ops.move_to = Some(state);
-    }
-
-    pub(in crate::features) fn close_move_dialog(&mut self) {
-        self.file_ops.move_to = None;
-    }
-
-    pub(in crate::features) fn set_move_value(&mut self, value: String) -> bool {
-        let Some(state) = self.file_ops.move_to.as_mut() else {
-            return false;
-        };
-        state.value = value;
-        true
-    }
-
-    pub(in crate::features) fn new_folder_dialog(&self) -> Option<&TransferNewFolderState> {
-        self.file_ops.new_folder.as_ref()
-    }
-
-    pub(in crate::features) fn open_new_folder_dialog(&mut self, state: TransferNewFolderState) {
-        self.file_ops.new_folder = Some(state);
-    }
-
-    pub(in crate::features) fn close_new_folder_dialog(&mut self) {
-        self.file_ops.new_folder = None;
-    }
-
-    pub(in crate::features) fn set_new_folder_name(&mut self, value: String) -> bool {
-        let Some(state) = self.file_ops.new_folder.as_mut() else {
-            return false;
-        };
-        state.value = value;
-        true
-    }
-
-    pub(in crate::features) fn toggle_new_folder_open_after_create(&mut self) -> bool {
-        let Some(state) = self.file_ops.new_folder.as_mut() else {
-            return false;
-        };
-        state.open_after_create = !state.open_after_create;
-        true
-    }
-
-    pub(in crate::features) fn toggle_new_folder_mode_bit(&mut self, bit: u32) -> bool {
-        let Some(state) = self.file_ops.new_folder.as_mut() else {
-            return false;
-        };
-        state.mode ^= bit;
-        true
-    }
-
-    pub(in crate::features) fn new_file_dialog(&self) -> Option<&TransferNewFileState> {
-        self.file_ops.new_file.as_ref()
-    }
-
-    pub(in crate::features) fn open_new_file_dialog(&mut self, state: TransferNewFileState) {
-        self.file_ops.new_file = Some(state);
-    }
-
-    pub(in crate::features) fn close_new_file_dialog(&mut self) {
-        self.file_ops.new_file = None;
-    }
-
-    pub(in crate::features) fn set_new_file_name(&mut self, value: String) -> bool {
-        let Some(state) = self.file_ops.new_file.as_mut() else {
-            return false;
-        };
-        state.value = value;
-        true
-    }
-
-    pub(in crate::features) fn toggle_new_file_open_after_create(&mut self) -> bool {
-        let Some(state) = self.file_ops.new_file.as_mut() else {
-            return false;
-        };
-        state.open_after_create = !state.open_after_create;
-        true
-    }
-
-    pub(in crate::features) fn toggle_new_file_mode_bit(&mut self, bit: u32) -> bool {
-        let Some(state) = self.file_ops.new_file.as_mut() else {
-            return false;
-        };
-        state.mode ^= bit;
-        true
-    }
-
-    pub(in crate::features) fn new_symlink_dialog(&self) -> Option<&TransferNewSymlinkState> {
-        self.file_ops.new_symlink.as_ref()
-    }
-
-    pub(in crate::features) fn open_new_symlink_dialog(&mut self, state: TransferNewSymlinkState) {
-        self.file_ops.new_symlink = Some(state);
-    }
-
-    pub(in crate::features) fn close_new_symlink_dialog(&mut self) {
-        self.file_ops.new_symlink = None;
-    }
-
-    pub(in crate::features) fn set_new_symlink_input(
+    pub(in crate::features) fn set_move_prompt(
         &mut self,
-        field: crate::models::TransferSymlinkField,
-        value: String,
-    ) -> bool {
-        let Some(state) = self.file_ops.new_symlink.as_mut() else {
-            return false;
-        };
-        state.focused_field = field;
-        match field {
-            crate::models::TransferSymlinkField::Name => state.name = value,
-            crate::models::TransferSymlinkField::Target => state.target = value,
-        }
-        true
+        prompt: Option<gpui::WeakEntity<MovePrompt>>,
+    ) {
+        self.file_ops.move_to = prompt;
+    }
+
+    pub(in crate::features) fn creation_panel(&self) -> Option<gpui::Entity<CreatePanel>> {
+        self.file_ops.creation.as_ref()?.upgrade()
+    }
+
+    pub(in crate::features) fn set_creation_panel(
+        &mut self,
+        panel: Option<gpui::WeakEntity<CreatePanel>>,
+    ) {
+        self.file_ops.creation = panel;
     }
 
     pub(in crate::features) fn properties_dialog(&self) -> Option<&TransferPropertiesState> {
-        self.file_ops.properties.as_ref()
+        Some(&self.file_ops.properties.as_ref()?.draft)
     }
 
-    pub(in crate::features) fn open_properties_dialog(&mut self, state: TransferPropertiesState) {
-        self.file_ops.properties_target = None;
-        self.file_ops.properties = Some(state);
+    fn properties_draft_mut(&mut self) -> Option<&mut TransferPropertiesState> {
+        Some(&mut self.file_ops.properties.as_mut()?.draft)
+    }
+
+    pub(in crate::features) fn open_properties_dialog(&mut self, draft: TransferPropertiesState) {
+        self.file_ops.properties = Some(Box::new(PropertiesDialog {
+            draft,
+            form: LocalForm::default(),
+            origin: PropertiesOrigin::Sidebar {
+                job: None,
+                dialog: None,
+            },
+        }));
     }
 
     pub(in crate::features) fn properties_target(&self) -> Option<&FileManagerPropertiesTarget> {
-        self.file_ops.properties_target.as_ref()
+        match &self.file_ops.properties.as_ref()?.origin {
+            PropertiesOrigin::Manager(target) => Some(target),
+            PropertiesOrigin::Sidebar { .. } => None,
+        }
     }
 
     pub(in crate::features) fn set_properties_target(
         &mut self,
         target: FileManagerPropertiesTarget,
     ) {
-        self.file_ops.properties_target = Some(target);
+        if let Some(state) = self.file_ops.properties.as_mut() {
+            state.origin = PropertiesOrigin::Manager(Box::new(target));
+        }
+    }
+
+    pub(in crate::features) fn mount_properties_form(
+        &mut self,
+        form: LocalForm,
+        handle: NyaDialogHandle,
+    ) {
+        if let Some(state) = self.file_ops.properties.as_mut() {
+            state.form = form;
+            match &mut state.origin {
+                PropertiesOrigin::Manager(target) => target.dialog = Some(handle),
+                PropertiesOrigin::Sidebar { dialog, .. } => *dialog = Some(handle),
+            }
+        }
+    }
+
+    pub(in crate::features) fn properties_input(
+        &self,
+        id: &str,
+    ) -> Option<gpui::Entity<nyaterm_ui::NyaInputState>> {
+        self.file_ops.properties.as_ref()?.form.field(id)
     }
 
     pub(in crate::features) fn close_properties_dialog(&mut self) {
         self.file_ops.properties = None;
-        self.file_ops.properties_target = None;
+    }
+
+    pub(in crate::features) fn track_properties_job(&mut self, id: &str) {
+        if let Some(state) = self.file_ops.properties.as_mut()
+            && let PropertiesOrigin::Sidebar { job, .. } = &mut state.origin
+        {
+            *job = Some(id.to_owned());
+        }
+    }
+
+    pub(in crate::features) fn sidebar_properties_handle(&self) -> Option<&NyaDialogHandle> {
+        match &self.file_ops.properties.as_ref()?.origin {
+            PropertiesOrigin::Sidebar { dialog, .. } => dialog.as_ref(),
+            PropertiesOrigin::Manager(_) => None,
+        }
     }
 
     pub(in crate::features) fn set_properties_picker_open(
@@ -1157,7 +1147,7 @@ impl TransferFeatureState {
         field: crate::models::TransferPropertiesField,
         open: bool,
     ) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         match field {
@@ -1186,7 +1176,7 @@ impl TransferFeatureState {
         &mut self,
         field: crate::models::TransferPropertiesField,
     ) -> Option<u64> {
-        let state = self.file_ops.properties.as_mut()?;
+        let state = &mut self.file_ops.properties.as_mut()?.draft;
         let (loaded, loading, generation) = match field {
             crate::models::TransferPropertiesField::Owner => (
                 state.owner_catalog_loaded,
@@ -1216,7 +1206,7 @@ impl TransferFeatureState {
         generation: u64,
         candidates: Vec<SftpRemoteIdentity>,
     ) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         let (current_generation, loading) = match field {
@@ -1278,7 +1268,7 @@ impl TransferFeatureState {
         field: crate::models::TransferPropertiesField,
         generation: u64,
     ) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         let (current_generation, loading) = match field {
@@ -1304,7 +1294,7 @@ impl TransferFeatureState {
         field: crate::models::TransferPropertiesField,
         identity: &SftpRemoteIdentity,
     ) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         let value = identity.name.clone();
@@ -1331,7 +1321,11 @@ impl TransferFeatureState {
         &mut self,
         session_id: &str,
     ) -> bool {
-        if !self.file_ops.properties_matches(Some(session_id), None) {
+        if self
+            .properties_dialog()
+            .and_then(|state| state.session_id.as_deref())
+            != Some(session_id)
+        {
             return false;
         }
         self.close_properties_dialog();
@@ -1343,7 +1337,7 @@ impl TransferFeatureState {
         field: crate::models::TransferPropertiesField,
         value: String,
     ) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         match field {
@@ -1370,18 +1364,8 @@ impl TransferFeatureState {
         true
     }
 
-    pub(in crate::features) fn properties_input_values(&self) -> Option<(String, String, String)> {
-        self.file_ops.properties.as_ref().map(|state| {
-            (
-                state.mode_value.clone(),
-                state.owner_value.clone(),
-                state.group_value.clone(),
-            )
-        })
-    }
-
     pub(in crate::features) fn set_properties_mode_value(&mut self, value: String) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         state.mode_value = value;
@@ -1389,7 +1373,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn toggle_properties_recursive(&mut self) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         state.recursive = !state.recursive;
@@ -1397,7 +1381,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn set_properties_error(&mut self, error: String) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         state.saving = false;
@@ -1406,7 +1390,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn begin_properties_save(&mut self) -> bool {
-        let Some(state) = self.file_ops.properties.as_mut() else {
+        let Some(state) = self.properties_draft_mut() else {
             return false;
         };
         state.saving = true;
@@ -1416,56 +1400,66 @@ impl TransferFeatureState {
 
     pub(in crate::features) fn complete_properties_load(
         &mut self,
+        job_id: &str,
         session_id: Option<&str>,
         remote_path: &str,
         properties: SftpFileProperties,
-        mode_value: String,
-        owner_value: String,
-        group_value: String,
     ) -> bool {
         let Some(state) = self
             .file_ops
-            .matching_properties_mut(session_id, remote_path)
+            .take_properties_request(job_id, session_id, remote_path)
         else {
             return false;
         };
-        state.symlink_target_value = properties.symlink_target.clone().unwrap_or_default();
-        state.mode_value = mode_value;
-        state.owner_value = owner_value;
-        state.group_value = group_value;
-        state.properties = Some(properties);
-        state.error = None;
+        state.loaded(properties);
+        true
+    }
+
+    pub(in crate::features) fn complete_manager_properties_load(
+        &mut self,
+        request_id: &str,
+        properties: SftpFileProperties,
+    ) -> bool {
+        if self
+            .properties_target()
+            .is_none_or(|target| target.request_id != request_id)
+        {
+            return false;
+        }
+        let Some(state) = self.properties_draft_mut() else {
+            return false;
+        };
+        state.loaded(properties);
         true
     }
 
     pub(in crate::features) fn complete_properties_update(
         &mut self,
+        job_id: &str,
         session_id: Option<&str>,
         remote_path: &str,
-        properties: SftpFileProperties,
     ) -> bool {
-        let Some(state) = self
+        if self
             .file_ops
-            .matching_properties_mut(session_id, remote_path)
-        else {
+            .take_properties_request(job_id, session_id, remote_path)
+            .is_none()
+        {
             return false;
-        };
-        state.properties = Some(properties);
-        state.saving = false;
-        state.error = None;
-        self.file_ops.properties = None;
+        }
+        self.close_properties_dialog();
         true
     }
 
     pub(in crate::features) fn fail_properties_operation(
         &mut self,
+        job_id: &str,
         session_id: Option<&str>,
         remote_path: &str,
         error: String,
     ) -> bool {
         let Some(state) = self
             .file_ops
-            .matching_properties_mut(session_id, remote_path)
+            .take_properties_request(job_id, session_id, remote_path)
         else {
             return false;
         };
@@ -1517,7 +1511,7 @@ impl TransferFeatureState {
     pub(in crate::features) fn active_external_sync_prompt(
         &self,
         session_id: &str,
-    ) -> Option<(String, TransferExternalSyncPromptState)> {
+    ) -> Option<(&str, &TransferExternalSyncPromptState)> {
         self.external_sync
             .prompts
             .iter()
@@ -1525,7 +1519,49 @@ impl TransferFeatureState {
                 prompt.session_id.as_deref() == Some(session_id)
                     && !self.external_sync.windows.contains_key(*prompt_id)
             })
-            .map(|(prompt_id, prompt)| (prompt_id.clone(), prompt.clone()))
+            .map(|(prompt_id, prompt)| (prompt_id.as_str(), prompt))
+    }
+
+    pub(super) fn external_sync_origin_matches(
+        &self,
+        prompt_id: &str,
+        origin: Option<gpui::AnyWindowHandle>,
+    ) -> bool {
+        if !self.external_sync.prompts.contains_key(prompt_id) {
+            return false;
+        }
+        match origin {
+            Some(window) => {
+                self.external_sync_window(prompt_id)
+                    .map(gpui::AnyWindowHandle::from)
+                    == Some(window)
+            }
+            None => !self.external_sync.windows.contains_key(prompt_id),
+        }
+    }
+
+    pub(super) fn mount_external_sync_view(
+        &mut self,
+        id: &str,
+        view: gpui::WeakEntity<super::external_sync_window::TransferExternalSyncWindow>,
+    ) {
+        if let Some(mount) = self.external_sync.windows.get_mut(id) {
+            mount.view = Some(view);
+        }
+    }
+
+    pub(super) fn external_sync_view(
+        &self,
+        id: &str,
+    ) -> Option<gpui::Entity<super::external_sync_window::TransferExternalSyncWindow>> {
+        self.external_sync.windows.get(id)?.view.as_ref()?.upgrade()
+    }
+
+    pub(super) fn external_sync_windows(&self) -> impl Iterator<Item = (&str, NyaWindowHandle)> {
+        self.external_sync
+            .windows
+            .iter()
+            .filter_map(|(id, mount)| Some((id.as_str(), mount.slot.handle()?)))
     }
 
     pub(in crate::features) fn external_sync_always_uploads(&self, watch_key: &str) -> bool {
@@ -1663,14 +1699,17 @@ impl TransferFeatureState {
         &mut self,
         prompt_id: &str,
     ) -> Option<&mut ChildWindowSlot> {
-        self.external_sync.windows.get_mut(prompt_id)
+        self.external_sync
+            .windows
+            .get_mut(prompt_id)
+            .map(|mount| &mut mount.slot)
     }
 
     pub(in crate::features::transfers) fn external_sync_window(
         &self,
         prompt_id: &str,
     ) -> Option<NyaWindowHandle> {
-        self.external_sync.windows.get(prompt_id)?.handle()
+        self.external_sync.windows.get(prompt_id)?.slot.handle()
     }
 
     #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
@@ -1678,8 +1717,10 @@ impl TransferFeatureState {
         &self,
         handle: gpui::AnyWindowHandle,
     ) -> bool {
-        self.external_sync.windows.values().any(|slot| {
-            slot.handle()
+        self.external_sync.windows.values().any(|mount| {
+            mount
+                .slot
+                .handle()
                 .is_some_and(|window| gpui::AnyWindowHandle::from(window) == handle)
         })
     }
@@ -1691,7 +1732,7 @@ impl TransferFeatureState {
         self.external_sync
             .windows
             .get(prompt_id)
-            .is_some_and(ChildWindowSlot::is_pending)
+            .is_some_and(|mount| mount.slot.is_pending())
     }
 
     pub(in crate::features) fn begin_external_sync_window_open(&mut self, prompt_id: &str) -> bool {
@@ -1702,6 +1743,7 @@ impl TransferFeatureState {
             .windows
             .entry(prompt_id.to_string())
             .or_default()
+            .slot
             .begin_open()
     }
 
@@ -1714,6 +1756,7 @@ impl TransferFeatureState {
             .windows
             .entry(prompt_id)
             .or_default()
+            .slot
             .finish_open(handle);
     }
 
@@ -1724,7 +1767,7 @@ impl TransferFeatureState {
         self.external_sync
             .windows
             .remove(prompt_id)
-            .is_some_and(|slot| slot.is_open_or_pending())
+            .is_some_and(|mount| mount.slot.is_open_or_pending())
     }
 
     pub(in crate::features) fn remote_path(&self) -> &str {
@@ -1868,11 +1911,8 @@ impl TransferFileOpsState {
             rename: None,
             rename_focus_pending: false,
             move_to: None,
-            new_folder: None,
-            new_file: None,
-            new_symlink: None,
+            creation: None,
             properties: None,
-            properties_target: None,
             identity_request: 0,
             unknown_file: None,
             file_probes: HashMap::new(),
@@ -1921,24 +1961,27 @@ impl TransferFileOpsState {
             })
     }
 
-    fn properties_matches(&self, session_id: Option<&str>, remote_path: Option<&str>) -> bool {
-        self.properties.as_ref().is_some_and(|state| {
-            state.session_id.as_deref() == session_id
-                && remote_path.is_none_or(|path| state.entry.path == path)
-        })
-    }
-
-    fn matching_properties_mut(
+    /// Paths may be reopened while an earlier load or save is in flight.
+    /// Consume only the exact job belonging to the live sidebar dialog.
+    fn take_properties_request(
         &mut self,
+        job_id: &str,
         session_id: Option<&str>,
         remote_path: &str,
     ) -> Option<&mut TransferPropertiesState> {
-        if self.properties_target.is_some() {
+        let state = self.properties.as_mut()?;
+        let PropertiesOrigin::Sidebar { job, dialog } = &mut state.origin else {
+            return None;
+        };
+        if job.as_deref() != Some(job_id)
+            || state.draft.session_id.as_deref() != session_id
+            || state.draft.entry.path != remote_path
+            || dialog.as_ref().is_some_and(|handle| !handle.is_active())
+        {
             return None;
         }
-        self.properties.as_mut().filter(|state| {
-            state.session_id.as_deref() == session_id && state.entry.path == remote_path
-        })
+        *job = None;
+        Some(&mut state.draft)
     }
 }
 

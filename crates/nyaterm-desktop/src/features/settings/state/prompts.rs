@@ -6,11 +6,13 @@ use crate::models::{
     SnapshotPasswordPromptKind, SnapshotPasswordPromptState,
 };
 use nyaterm_executor::blocking::JobCancellationHandle;
+use nyaterm_settings_gpui::about::AboutDialog;
 use nyaterm_ui::NyaDialogHandle;
 use std::path::PathBuf;
 
 #[derive(Default)]
 pub(super) struct SettingsPromptState {
+    about: Option<gpui::WeakEntity<AboutDialog>>,
     pub(super) config_path: Option<ConfigPathPromptKind>,
     pub(super) diagnostics_path: Option<DiagnosticsPathPromptKind>,
     pub(super) keyword_highlight_path: Option<KeywordHighlightPathPromptKind>,
@@ -24,6 +26,14 @@ pub(super) struct SettingsPromptState {
 }
 
 impl SettingsFeatureState {
+    pub(in crate::features) fn track_about(&mut self, dialog: &gpui::Entity<AboutDialog>) {
+        self.prompts.about = Some(dialog.downgrade());
+    }
+
+    pub(in crate::features) fn about(&self) -> Option<gpui::Entity<AboutDialog>> {
+        self.prompts.about.as_ref()?.upgrade()
+    }
+
     pub(in crate::features) fn begin_quit_confirmation(&mut self, count: usize) -> bool {
         if self.prompts.quit_session_count.is_some() {
             return false;

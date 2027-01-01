@@ -1,73 +1,19 @@
+use crate::{editor::controls::Controls, models::NetworkProxyEditorField as Field};
+use gpui::Entity;
+use nyaterm_ui::{NyaInputState, NyaNumberInputState, NyaSelectState, sizing::UiMetrics};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
 
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, FontWeight, IntoElement, SharedString, Window, div, px, rgb, rgba,
     svg,
 };
-use nyaterm_core::{ProxyConfig, ProxyGroup, truncate_preview};
+use nyaterm_core::{ProxyConfig, truncate_preview};
 use nyaterm_i18n::t;
 use nyaterm_ui::ThemePalette;
 
 use crate::common::{NetworkAction, NetworkItemMenuConfig, network_item_overflow_menu};
 use crate::models::{NetworkProxyEditorState, proxy_protocol_label};
-
-#[derive(Debug, Clone)]
-pub struct ProxySection {
-    pub id: String,
-    pub label: String,
-    pub group: Option<ProxyGroup>,
-    pub proxies: Vec<ProxyConfig>,
-}
-
-pub fn proxy_sections(
-    proxies: &[ProxyConfig],
-    groups: &[ProxyGroup],
-    ungrouped_label: impl Into<SharedString>,
-) -> Vec<ProxySection> {
-    let ungrouped_label: SharedString = ungrouped_label.into();
-    let valid_group_ids = groups
-        .iter()
-        .map(|group| group.id.as_str())
-        .collect::<HashSet<_>>();
-    let mut by_group = HashMap::<String, Vec<ProxyConfig>>::new();
-    let mut ungrouped = Vec::<ProxyConfig>::new();
-
-    for proxy in proxies {
-        match proxy.group_id.as_deref() {
-            Some(group_id) if valid_group_ids.contains(group_id) => {
-                by_group
-                    .entry(group_id.to_string())
-                    .or_default()
-                    .push(proxy.clone());
-            }
-            _ => ungrouped.push(proxy.clone()),
-        }
-    }
-
-    let mut sections = groups
-        .iter()
-        .cloned()
-        .map(|group| ProxySection {
-            id: group.id.clone(),
-            label: group.name.clone(),
-            proxies: by_group.remove(&group.id).unwrap_or_default(),
-            group: Some(group),
-        })
-        .collect::<Vec<_>>();
-
-    if !ungrouped.is_empty() || sections.is_empty() {
-        sections.push(ProxySection {
-            id: "__ungrouped__".to_string(),
-            label: ungrouped_label.to_string(),
-            group: None,
-            proxies: ungrouped,
-        });
-    }
-
-    sections
-}
 
 pub fn render_proxy_row(
     proxy: &ProxyConfig,
@@ -146,32 +92,6 @@ pub struct ProxySectionFrameProps {
 
 pub fn render_proxy_section_frame(props: ProxySectionFrameProps) -> AnyElement {
     let palette = props.palette;
-    let mut rows = div().flex().flex_col();
-    if props.rows.is_empty() {
-        rows = rows.child(
-            div()
-                .border_t_1()
-                .border_color(rgb(palette.border))
-                .px_2()
-                .py_2()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(t!("network.groupEmpty")),
-        );
-    } else {
-        let count = props.rows.len();
-        for (index, row) in props.rows.into_iter().enumerate() {
-            rows = rows.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .when(index + 1 < count, |this| {
-                        this.border_b_1().border_color(rgb(palette.border))
-                    })
-                    .child(row),
-            );
-        }
-    }
     let on_toggle = props.on_toggle;
 
     div()
@@ -231,19 +151,22 @@ pub fn render_proxy_section_frame(props: ProxySectionFrameProps) -> AnyElement {
                 )
                 .when_some(props.group_menu, |this, menu| this.child(menu)),
         )
-        .when(!props.collapsed, |this| this.child(rows))
+        .when(!props.collapsed, |this| {
+            this.child(crate::common::section_rows(palette, props.rows))
+        })
         .into_any_element()
 }
 
 pub struct ProxyEditorInputs {
-    pub protocol_selector: AnyElement,
-    pub name_input: AnyElement,
-    pub group_selector: AnyElement,
-    pub command_input: Option<AnyElement>,
-    pub host_input: Option<AnyElement>,
-    pub port_input: Option<AnyElement>,
-    pub username_input: Option<AnyElement>,
-    pub password_input: Option<AnyElement>,
+    pub metrics: UiMetrics,
+    pub protocol_selector: Entity<NyaSelectState>,
+    pub name_input: Entity<NyaInputState>,
+    pub group_selector: Entity<NyaSelectState>,
+    pub command_input: Entity<NyaInputState>,
+    pub host_input: Entity<NyaInputState>,
+    pub port_input: Entity<NyaNumberInputState>,
+    pub username_input: Entity<NyaInputState>,
+    pub password_input: Entity<NyaInputState>,
 }
 
 pub fn render_proxy_editor(
@@ -251,6 +174,7 @@ pub fn render_proxy_editor(
     editor: &NetworkProxyEditorState,
     inputs: ProxyEditorInputs,
 ) -> AnyElement {
+    let controls = Controls(palette, inputs.metrics);
     div()
         .flex()
         .flex_col()
@@ -259,23 +183,34 @@ pub fn render_proxy_editor(
             div()
                 .flex()
                 .gap_3()
-                .child(
-                    div()
-                        .w(px(144.))
-                        .flex_none()
-                        .child(inputs.protocol_selector),
-                )
-                .child(div().flex_1().min_w_0().child(inputs.name_input)),
+                .child(div().w(px(144.)).flex_none().child(controls.select(
+                    "network-proxy-editor-protocol",
+                    t!("settings.proxyProtocol"),
+                    &inputs.protocol_selector,
+                )))
+                .child(div().flex_1().min_w_0().child(controls.input(
+                    Field::Name.id(),
+                    t!("network.proxyName"),
+                    &inputs.name_input,
+                ))),
         )
-        .child(inputs.group_selector)
+        .child(controls.select(
+            "network-proxy-editor-group",
+            t!("network.group"),
+            &inputs.group_selector,
+        ))
         .when(editor.is_proxy_command(), |this| {
-            this.child(div().min_h(px(104.)).children(inputs.command_input))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("network.proxyCommandHint")),
-                )
+            this.child(div().min_h(px(104.)).child(controls.input(
+                Field::Command.id(),
+                t!("network.proxyCommand"),
+                &inputs.command_input,
+            )))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("network.proxyCommandHint")),
+            )
         })
         .when(!editor.is_proxy_command(), |this| {
             this.child(
@@ -283,16 +218,32 @@ pub fn render_proxy_editor(
                     .grid()
                     .grid_cols(2)
                     .gap_2()
-                    .children(inputs.host_input)
-                    .children(inputs.port_input),
+                    .child(controls.input(
+                        Field::Host.id(),
+                        t!("settings.proxyHost"),
+                        &inputs.host_input,
+                    ))
+                    .child(controls.port(
+                        Field::Port.id(),
+                        t!("settings.proxyPort"),
+                        &inputs.port_input,
+                    )),
             )
             .child(
                 div()
                     .grid()
                     .grid_cols(2)
                     .gap_2()
-                    .children(inputs.username_input)
-                    .children(inputs.password_input),
+                    .child(controls.input(
+                        Field::Username.id(),
+                        t!("network.proxyUsername"),
+                        &inputs.username_input,
+                    ))
+                    .child(controls.input(
+                        Field::Password.id(),
+                        t!("network.proxyPassword"),
+                        &inputs.password_input,
+                    )),
             )
         })
         .when_some(editor.error.clone(), |this, error| {

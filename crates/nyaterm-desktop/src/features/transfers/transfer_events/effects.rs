@@ -39,6 +39,7 @@ pub(super) struct ZmodemUploadStart {
 pub(super) struct TransferEventEffects {
     pub dirty: bool,
     pub notify_app: bool,
+    pub notify_preview: bool,
     pub external_sync_to_start: Option<ExternalUploadStart>,
     pub external_target_to_store: Option<(String, Arc<ExternalEditTarget>)>,
     pub external_watch_to_start: Option<ExternalWatchStart>,
@@ -49,5 +50,17 @@ pub(super) struct TransferEventEffects {
     pub browser_listing_completed: bool,
     pub remote_path_to_set: Option<String>,
     pub sync_properties_inputs: bool,
-    pub forget_properties_inputs: bool,
+}
+
+impl TransferEventEffects {
+    pub(super) fn preview_updated(
+        &mut self,
+        transfer: &super::super::state::TransferFeatureState,
+        id: &str,
+    ) {
+        self.notify_app = true;
+        self.notify_preview = transfer
+            .active_preview_tab()
+            .is_some_and(|tab| tab.id == id);
+    }
 }

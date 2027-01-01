@@ -109,11 +109,7 @@ impl NyaTermApp {
         let settings = self.settings.summary().clone();
         let sessions = if settings.startup_mode.restores_last_session() {
             let open_tabs = self.serialize_open_tabs();
-            let ordered = self
-                .ordered_tab_sessions()
-                .into_iter()
-                .map(|session| session.id)
-                .collect::<Vec<_>>();
+            let ordered = self.owned_tab_session_ids();
             let terminal_window_layout = settings
                 .startup_restore_window_layout
                 .then(|| self.shell.serialize_terminal_window_layout(&ordered))

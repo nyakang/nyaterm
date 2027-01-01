@@ -63,7 +63,7 @@ impl NyaTermApp {
         {
             return;
         }
-        let Some(draft) = self.connection_state.active_editor_draft() else {
+        let Some(draft) = self.connection_state.editor_draft_ref() else {
             return;
         };
         let account_id = self
@@ -80,13 +80,13 @@ impl NyaTermApp {
         {
             self.connection_state.complete_editor_password_reveal(
                 token,
-                Ok(Some(draft.password)),
+                Ok(Some(draft.password.clone())),
                 cx,
             );
             cx.notify();
             return;
         }
-        let connection_id = draft.id;
+        let connection_id = draft.id.clone();
         self.submit_store_request(
             0,
             store_request(StoreDomain::Security, move |store| {

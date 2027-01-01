@@ -60,17 +60,9 @@ use lifecycle::clear_rdp_reconnect_after_frame;
 #[cfg(test)]
 use lifecycle::inline_remote_desktop_password;
 #[cfg(test)]
-use lifecycle::rdp_error_is_retryable;
-#[cfg(test)]
-use lifecycle::rdp_reconnect_delay;
-#[cfg(test)]
 use lifecycle::remote_desktop_authentication_disabled;
 #[cfg(test)]
 use lifecycle::remote_desktop_password_id;
-#[cfg(test)]
-use lifecycle::vnc_auth_failure_accepts_password_prompt;
-#[cfg(test)]
-use lifecycle::vnc_retry_requires_password;
 #[cfg(windows)]
 pub(super) use resize::fit_window_display_metrics;
 pub(in crate::features) use spice::spice_error_message;

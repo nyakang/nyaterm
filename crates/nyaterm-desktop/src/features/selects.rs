@@ -7,20 +7,16 @@
 use super::NyaTermApp;
 use super::ai::AiFullAccessSetting;
 use crate::features::shell::TabMouseActionTarget;
-use crate::models::terminal::keyword_highlights::KEYWORD_REGEX_ENGINE_SELECT_ID;
 use crate::models::{ConnectionEditorSelect, HeaderStatusMode};
 use crate::send_command::{SendCommandLineEnding, SendCommandMode};
-use crate::temporary_ssh_link::TemporaryLinkProtocol;
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Subscription, Window, div, px,
 };
-use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_core::{
-    AiAgentKind, AiPermissionMode, CodexThreadMode, ExistingFileBehavior, ExternalMcpSessionScope,
-    McpTerminalDisplayMode, RecordingMode, RecordingRotationPolicy, RiskLevel,
+    AiAgentKind, AiPermissionMode, CodexThreadMode, ExternalMcpSessionScope,
+    McpTerminalDisplayMode, RiskLevel,
 };
-use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
 use nyaterm_ui::{NyaSelect, NyaSelectEvent, NyaSelectOption, NyaSelectState};
 use std::collections::HashMap;
 
@@ -45,42 +41,67 @@ pub(in crate::features) struct SelectRegistry {
     subscriptions: HashMap<SharedString, Subscription>,
 }
 
+pub(super) enum SelectOptions {
+    Owned(Vec<NyaSelectOption>),
+    Shared(std::sync::Arc<[NyaSelectOption]>),
+}
+
 impl SelectRegistry {
     // An id owns one subscription for its entire lifetime. Bind only stable
     // identities here and read current state when the event arrives.
     pub(super) fn get_or_create<T: 'static>(
         &mut self,
         id: SharedString,
-        options: Vec<NyaSelectOption>,
+        options: SelectOptions,
         selected_value: Option<String>,
         disabled: bool,
         changed: impl Fn(&mut T, &str, &Entity<NyaSelectState>, Option<&str>, &mut Context<T>) + 'static,
         cx: &mut Context<T>,
     ) -> Entity<NyaSelectState> {
-        let select = if let Some(select) = self.fields.get(&id) {
-            select.clone()
-        } else {
-            let select = cx.new(|cx| {
-                NyaSelectState::new(cx, options.clone(), selected_value.clone()).disabled(disabled)
+        if let Some(select) = self.fields.get(&id) {
+            select.update(cx, |select, cx| {
+                match options {
+                    SelectOptions::Owned(options) => select.set_options(options, cx),
+                    SelectOptions::Shared(options) => select.set_options_shared(options, cx),
+                }
+                select.set_selected_value(selected_value, cx);
+                select.set_disabled(disabled, cx);
             });
-            let subscription_id = id.clone();
-            let subscription =
-                cx.subscribe(&select, move |app: &mut T, field, event, cx| match event {
-                    NyaSelectEvent::Changed(value) => {
-                        changed(app, &subscription_id, &field, value.as_deref(), cx);
-                    }
-                });
-            self.fields.insert(id.clone(), select.clone());
-            self.subscriptions.insert(id, subscription);
-            select
-        };
-
-        select.update(cx, |select, cx| {
-            select.set_options(options, cx);
-            select.set_selected_value(selected_value, cx);
-            select.set_disabled(disabled, cx);
+            return select.clone();
+        }
+        let select = cx.new(|cx| {
+            match options {
+                SelectOptions::Owned(options) => NyaSelectState::new(cx, options, selected_value),
+                SelectOptions::Shared(options) => {
+                    NyaSelectState::new_shared(cx, options, selected_value)
+                }
+            }
+            .disabled(disabled)
         });
+        let subscription_id = id.clone();
+        let subscription =
+            cx.subscribe(&select, move |app: &mut T, field, event, cx| match event {
+                NyaSelectEvent::Changed(value) => {
+                    changed(app, &subscription_id, &field, value.as_deref(), cx);
+                }
+            });
+        self.fields.insert(id.clone(), select.clone());
+        self.subscriptions.insert(id, subscription);
         select
+    }
+
+    pub(in crate::features) fn owns(&self, id: &str, field: &Entity<NyaSelectState>) -> bool {
+        self.fields.get(id) == Some(field)
+    }
+
+    pub(in crate::features) fn forget_editor_rows(&mut self) {
+        self.forget_prefix("connection-editor-post-login-step-");
+        self.forget_prefix("connection-editor-ssh-agent-forwarding-endpoint-");
+    }
+
+    pub(super) fn forget(&mut self, id: &str) {
+        self.fields.remove(id);
+        self.subscriptions.remove(id);
     }
 
     pub(in crate::features) fn forget_prefix(&mut self, prefix: &str) {
@@ -90,14 +111,6 @@ impl SelectRegistry {
 
     pub(in crate::features) fn field(&self, id: &SharedString) -> Option<Entity<NyaSelectState>> {
         self.fields.get(id).cloned()
-    }
-
-    pub(in crate::features) fn insert_field(
-        &mut self,
-        id: SharedString,
-        field: Entity<NyaSelectState>,
-    ) {
-        self.fields.insert(id, field);
     }
 }
 
@@ -146,11 +159,11 @@ impl NyaTermApp {
         let id = id.into();
         self.selects.get_or_create(
             id,
-            options,
+            SelectOptions::Owned(options),
             selected_value,
             disabled,
             |app, id, field, value, cx| {
-                if app.selects.fields.get(id) == Some(field) {
+                if app.selects.owns(id, field) {
                     app.on_select_changed(id, value, cx);
                 }
             },
@@ -278,14 +291,6 @@ impl NyaTermApp {
             return;
         };
 
-        if let Some(field) = id.strip_prefix("trigger.") {
-            self.apply_trigger_select(field, value, cx);
-            return;
-        }
-        if let Some(field) = id.strip_prefix("script.") {
-            self.apply_script_select(field, value, cx);
-            return;
-        }
         if let Some(field) = id.strip_prefix("macro.") {
             self.apply_macro_select(field, value, cx);
             return;
@@ -317,15 +322,6 @@ impl NyaTermApp {
             return;
         }
 
-        if id == KEYWORD_REGEX_ENGINE_SELECT_ID {
-            let policy = match value {
-                "linear_only" => RegexEnginePolicy::LinearOnly,
-                _ => RegexEnginePolicy::Auto,
-            };
-            self.set_keyword_engine_policy(policy, cx);
-            return;
-        }
-
         if self.change_android_screen_select(id, value, cx) {
             return;
         }
@@ -338,12 +334,6 @@ impl NyaTermApp {
             self.edit_acp_profile(profile_id, "strategy", value.to_owned(), cx);
             return;
         }
-        if let Some(index) = id.strip_prefix("settings.startup.target.") {
-            if let Ok(index) = index.parse::<usize>() {
-                self.set_startup_target(index, value, cx);
-            }
-            return;
-        }
         if id == "connection-editor-kind" {
             if let Some(kind) = crate::models::ConnectionKindTab::ALL
                 .into_iter()
@@ -351,58 +341,6 @@ impl NyaTermApp {
             {
                 self.set_connection_editor_kind(kind, cx);
             }
-            return;
-        }
-
-        if let Some(rest) = id.strip_prefix("connection-editor-post-login-step-") {
-            let mut parts = rest.split('-');
-            if let (Ok(step_index), Some("candidate"), Ok(candidate_index), Some(target)) = (
-                parts.next().unwrap_or_default().parse::<usize>(),
-                parts.next(),
-                parts.next().unwrap_or_default().parse::<usize>(),
-                parts.next(),
-            ) {
-                match target {
-                    "match" => {
-                        let mode = match value {
-                            "regex" => nyaterm_core::PostLoginMatchMode::Regex,
-                            "immediate" => nyaterm_core::PostLoginMatchMode::Immediate,
-                            _ => nyaterm_core::PostLoginMatchMode::Text,
-                        };
-                        self.set_connection_editor_post_login_candidate_mode(
-                            step_index,
-                            candidate_index,
-                            mode,
-                            cx,
-                        );
-                    }
-                    "kind" => {
-                        self.set_connection_editor_post_login_send_kind(
-                            step_index,
-                            candidate_index,
-                            value,
-                            cx,
-                        );
-                    }
-                    "credential" => {
-                        self.set_connection_editor_post_login_credential(
-                            step_index,
-                            candidate_index,
-                            value,
-                            cx,
-                        );
-                    }
-                    _ => {}
-                }
-            }
-            return;
-        }
-
-        if let Some(index) = id
-            .strip_prefix("connection-editor-ssh-agent-forwarding-endpoint-")
-            .and_then(|index| index.parse::<usize>().ok())
-        {
-            self.set_connection_editor_agent_endpoint_type(index, value, cx);
             return;
         }
 
@@ -481,16 +419,6 @@ impl NyaTermApp {
                     self.set_terminal_font_weight_bold(weight, cx);
                 }
             }
-            "appearance-theme-mode" => {
-                match value {
-                    "manual" => self
-                        .update_theme_mode(nyaterm_core::themes::appearance::ThemeMode::Manual, cx),
-                    "system" => self
-                        .update_theme_mode(nyaterm_core::themes::appearance::ThemeMode::System, cx),
-                    _ => {}
-                }
-            }
-            "appearance-cursor-style" => self.set_cursor_style(value, cx),
             "settings.general.language" => self.update_ui_language(value, cx),
             "settings.general.header-status" => {
                 if value == "hidden" {
@@ -514,29 +442,7 @@ impl NyaTermApp {
                     self.set_diagnostics_log_shard_bytes(bytes, cx);
                 }
             }
-            "settings.terminal.wrap-mode" => self.set_terminal_wrap_mode(
-                nyaterm_core::models::settings::TerminalWrapMode::from_compat_value(value),
-                cx,
-            ),
             "settings.terminal.local-shell-preset" => self.select_default_local_shell(value, cx),
-            "settings.terminal.x11-mode" => {
-                self.set_x11_mode(nyaterm_core::x11::X11Mode::parse(value), cx)
-            }
-            "settings.terminal.keep-alive-mode" => match value {
-                "strict" => self.set_terminal_keep_alive_mode("strict", cx),
-                "disabled" => self.set_terminal_keep_alive_mode("disabled", cx),
-                _ => self.set_terminal_keep_alive_mode("compatible", cx),
-            },
-            "settings.interaction.default-encoding" => {
-                match nyaterm_core::character_encoding::CharacterEncoding::parse(value) {
-                    Ok(encoding) => self.set_interaction_encoding(encoding.label(), cx),
-                    Err(error) => {
-                        self.shell
-                            .set_status(crate::features::terminal::encoding_error_text(error));
-                        cx.notify();
-                    }
-                }
-            }
             "settings.interaction.tab-double" => {
                 self.set_tab_mouse_action(TabMouseActionTarget::Double, value, cx);
             }
@@ -546,100 +452,10 @@ impl NyaTermApp {
             "settings.interaction.tab-right" => {
                 self.set_tab_mouse_action(TabMouseActionTarget::Right, value, cx);
             }
-            "settings.transfer.duplicate-strategy" => {
-                self.update_transfer_duplicate_policy(
-                    SftpDuplicatePolicy::from_legacy_value(value),
-                    cx,
-                );
-            }
-            "settings.transfer.editor-type" => match value {
-                "internal" => self.update_transfer_editor_type("internal", cx),
-                _ => self.update_transfer_editor_type("external", cx),
-            },
-            "settings.transfer.internal-editor-display" => self.update_internal_editor_display(
-                nyaterm_core::InternalEditorDisplay::from_compat_value(value),
-                cx,
-            ),
-            "settings.interaction.terminal-right-click-action" => self
-                .set_terminal_right_click_action(
-                    nyaterm_core::TerminalRightClickAction::from_compat_value(value),
-                    cx,
-                ),
-            "settings.recording.default-mode" => match value {
-                "raw" => self.set_recording_default_mode(RecordingMode::Raw, cx),
-                "asciicast" => self.set_recording_default_mode(RecordingMode::Asciicast, cx),
-                _ => self.set_recording_default_mode(RecordingMode::Transcript, cx),
-            },
-            "settings.recording.rotation" => match value {
-                "daily" => self.set_recording_rotation(RecordingRotationPolicy::Daily, cx),
-                "size" => {
-                    let bytes = match self.settings.summary().recording_rotation {
-                        RecordingRotationPolicy::Size { max_bytes } => max_bytes,
-                        _ => 50 * 1024 * 1024,
-                    };
-                    self.set_recording_rotation(
-                        RecordingRotationPolicy::Size { max_bytes: bytes },
-                        cx,
-                    );
-                }
-                _ => self.set_recording_rotation(RecordingRotationPolicy::Session, cx),
-            },
-            "settings.recording.existing-file" => match value {
-                "append" => {
-                    self.set_recording_existing_file_behavior(ExistingFileBehavior::Append, cx)
-                }
-                "overwrite" => {
-                    self.set_recording_existing_file_behavior(ExistingFileBehavior::Overwrite, cx)
-                }
-                _ => {
-                    self.set_recording_existing_file_behavior(ExistingFileBehavior::Unique, cx);
-                }
-            },
-            "settings.security.host-key-policy" => match value {
-                "strict" => self.update_host_key_policy("strict", cx),
-                "accept" => self.update_host_key_policy("accept", cx),
-                _ => self.update_host_key_policy("prompt", cx),
-            },
             "settings.translation.target-language" => {
                 self.translation.select_target_language(value);
                 self.save_translation_settings(cx);
             }
-            "network-tunnel-editor-type" => self.set_network_tunnel_type(value, cx),
-            "network-tunnel-editor-connection" => self.set_network_tunnel_connection(
-                (value != NO_SELECTION_VALUE).then(|| value.to_string()),
-                cx,
-            ),
-            "network-tunnel-editor-group" => self.set_network_tunnel_group(
-                (value != NO_SELECTION_VALUE).then(|| value.to_string()),
-                cx,
-            ),
-            "network-proxy-editor-protocol" => self.set_network_proxy_protocol(value, cx),
-            "network-proxy-editor-group" => self.set_network_proxy_group(
-                (value != NO_SELECTION_VALUE).then(|| value.to_string()),
-                cx,
-            ),
-            "temporary-link-protocol" => {
-                let protocol = match value {
-                    "telnet" => TemporaryLinkProtocol::Telnet,
-                    "serial" => TemporaryLinkProtocol::Serial,
-                    "adb" => TemporaryLinkProtocol::Adb,
-                    "et" => TemporaryLinkProtocol::Et,
-                    "mosh" => TemporaryLinkProtocol::Mosh,
-                    _ => TemporaryLinkProtocol::Ssh,
-                };
-                self.set_temporary_link_protocol(protocol, cx);
-            }
-            "temporary-link-serial-port" => {
-                self.apply_temporary_serial_port_name(value.to_string(), cx);
-            }
-            "temporary-link-adb-device" => {
-                self.forget_text_inputs("temporary-ssh.link");
-                self.apply_temporary_ssh_link(value.to_string(), cx);
-            }
-            "serial-prompt.port" => {
-                self.select_serial_prompt_port(value.to_string(), cx);
-            }
-            "cloud-provider-select" => self.update_cloud_sync_provider(value, cx),
             "cloud-conflict-branch" => {
                 self.cloud_sync.select_conflict_branch(value);
                 self.request_settings_panel_refresh(cx);
@@ -744,14 +560,6 @@ impl NyaTermApp {
                 }
                 _ => {}
             },
-            id if id.starts_with("quick-command.variable.") => {
-                if let Some(index) = id
-                    .strip_prefix("quick-command.variable.")
-                    .and_then(|index| index.parse::<usize>().ok())
-                {
-                    self.apply_quick_command_variable(index, value.to_string(), cx);
-                }
-            }
             id if id.starts_with("connection-editor-") => {
                 let select = match id {
                     "connection-editor-group-select" => ConnectionEditorSelect::Group,

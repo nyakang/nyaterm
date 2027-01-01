@@ -5,14 +5,42 @@ use super::{
 use crate::features::NyaTermApp;
 use crate::features::file_manager::properties::FileManagerPropertiesTarget;
 use crate::features::runtime_jobs::await_blocking_result;
+use crate::features::{local_form::LocalForm, text_inputs::TextInputSetup};
 use crate::models::{
     TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobState,
     TransferJobStatus, TransferPropertiesField,
 };
-use gpui::{Context, Window};
+use gpui::{Context, IntoElement as _, Window};
 use nyaterm_core::truncate_preview;
 use nyaterm_files::sftp::{RemoteFilePath, SftpAttributeUpdate, SftpFileEntry, SftpFileType};
 use nyaterm_i18n::t;
+
+impl TransferPropertiesField {
+    pub(super) fn input_id(self) -> &'static str {
+        match self {
+            Self::Owner => "transfer.properties.owner",
+            Self::Group => "transfer.properties.group",
+            Self::Mode => "transfer.properties.mode",
+            Self::SymlinkTarget => "transfer.properties.symlink-target",
+        }
+    }
+
+    fn value(self, state: &crate::models::TransferPropertiesState) -> &str {
+        match self {
+            Self::Owner => &state.owner_value,
+            Self::Group => &state.group_value,
+            Self::Mode => &state.mode_value,
+            Self::SymlinkTarget => &state.symlink_target_value,
+        }
+    }
+}
+
+const FIELDS: [TransferPropertiesField; 4] = [
+    TransferPropertiesField::Owner,
+    TransferPropertiesField::Group,
+    TransferPropertiesField::Mode,
+    TransferPropertiesField::SymlinkTarget,
+];
 
 impl NyaTermApp {
     pub(in crate::features) fn open_file_manager_properties_dialog(
@@ -22,7 +50,6 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.forget_text_inputs("transfer.properties.");
         self.transfer
             .open_properties_dialog(transfer_properties_state_from_entry(
                 entry,
@@ -76,7 +103,6 @@ impl NyaTermApp {
             cx.notify();
             return;
         };
-        self.forget_text_inputs("transfer.properties.");
         self.transfer
             .open_properties_dialog(transfer_properties_state_from_entry(
                 entry.clone(),
@@ -97,7 +123,6 @@ impl NyaTermApp {
     ) {
         self.transfer.select_browser_path(entry.path.clone());
         self.transfer.set_remote_path(entry.path.clone());
-        self.forget_text_inputs("transfer.properties.");
         self.transfer
             .open_properties_dialog(transfer_properties_state_from_entry(
                 entry.clone(),
@@ -112,7 +137,6 @@ impl NyaTermApp {
 
     pub(super) fn close_transfer_properties(&mut self, cx: &mut Context<Self>) {
         self.transfer.close_properties_dialog();
-        self.forget_text_inputs("transfer.properties.");
         self.shell
             .set_status("remote properties closed".to_string());
         cx.notify();
@@ -145,47 +169,72 @@ impl NyaTermApp {
         } else {
             t!("common.save").to_string()
         };
+        let mut form = LocalForm::default();
+        for field in FIELDS {
+            let placeholder = match field {
+                TransferPropertiesField::Owner => t!("fileExplorer.owner").to_string(),
+                TransferPropertiesField::Group => t!("fileExplorer.group").to_string(),
+                TransferPropertiesField::Mode => "0644".into(),
+                TransferPropertiesField::SymlinkTarget => {
+                    t!("fileExplorer.symlinkTarget").to_string()
+                }
+            };
+            form.input(
+                field.input_id().into(),
+                field.value(state),
+                TextInputSetup::placeholder(placeholder),
+                move |app, text, cx| app.apply_transfer_properties_input(field, text, cx),
+                cx,
+            );
+        }
+        // Older dialogs can remain in the window stack after a replacement.
+        let key = TransferPropertiesField::Mode.input_id();
+        let id = form.field(key).expect("mode is always mounted").entity_id();
+        let current = move |app: &NyaTermApp| {
+            app.transfer
+                .properties_input(key)
+                .is_some_and(|field| field.entity_id() == id)
+        };
         let dialog = self.open_tracked_form_dialog(
             (
                 title,
                 460.,
                 primary_label,
-                |app, _, cx| app.transfer_properties_dialog_content(cx),
-                |app, window, cx| app.submit_transfer_properties(window, cx),
-                |app, cx| app.close_transfer_properties(cx),
+                move |app, _, cx| {
+                    if current(app) {
+                        app.transfer_properties_dialog_content(cx)
+                    } else {
+                        gpui::div().into_any_element()
+                    }
+                },
+                move |app, window, cx| !current(app) || app.submit_transfer_properties(window, cx),
+                move |app, cx| {
+                    if current(app) {
+                        app.close_transfer_properties(cx)
+                    }
+                },
             ),
             window,
             cx,
         );
-        if let Some(mut target) = self.transfer.properties_target().cloned() {
-            target.dialog = Some(dialog);
-            self.transfer.set_properties_target(target);
-        }
+        self.transfer.mount_properties_form(form, dialog);
     }
 
-    pub(in crate::features) fn apply_transfer_properties_input(
+    fn apply_transfer_properties_input(
         &mut self,
-        field_id: &str,
-        text: String,
+        field: TransferPropertiesField,
+        text: &str,
         cx: &mut Context<Self>,
     ) {
-        let Some(field) = (match field_id {
-            "symlink-target" => Some(TransferPropertiesField::SymlinkTarget),
-            "mode" => Some(TransferPropertiesField::Mode),
-            "owner" => Some(TransferPropertiesField::Owner),
-            "group" => Some(TransferPropertiesField::Group),
-            _ => None,
-        }) else {
-            return;
-        };
-        let filtered = normalize_transfer_properties_input(field, &text);
-        if !self.transfer.set_properties_input(field, filtered.clone()) {
-            return;
+        let filtered = normalize_transfer_properties_input(field, text);
+        if filtered != text
+            && let Some(input) = self.transfer.properties_input(field.input_id())
+        {
+            input.update(cx, |input, cx| input.set_content(&filtered, cx));
         }
-        if filtered != text {
-            self.reset_text_input(&format!("transfer.properties.{field_id}"), &filtered, cx);
+        if self.transfer.set_properties_input(field, filtered) {
+            cx.notify();
         }
-        cx.notify();
     }
 
     pub(super) fn toggle_transfer_properties_identity_picker(
@@ -204,12 +253,9 @@ impl NyaTermApp {
         };
         self.transfer.set_properties_picker_open(field, open);
         if open {
-            let input_id = match field {
-                TransferPropertiesField::Owner => "transfer.properties.owner",
-                TransferPropertiesField::Group => "transfer.properties.group",
-                _ => "",
-            };
-            let _ = self.focus_text_input_if_present(input_id, window, cx);
+            if let Some(input) = self.transfer.properties_input(field.input_id()) {
+                window.focus(&input.read(cx).focus_handle(), cx);
+            }
         } else {
             cx.notify();
             return;
@@ -222,7 +268,11 @@ impl NyaTermApp {
             self.file_browser_service_for_endpoint(&target.endpoint)
                 .ok()
         } else {
-            self.active_file_browser_service().ok()
+            let session_id = self
+                .transfer
+                .properties_dialog()
+                .and_then(|state| state.session_id.clone());
+            session_id.and_then(|id| self.file_browser_service_for_session(&id).ok())
         };
         let database = match field {
             TransferPropertiesField::Owner => "passwd",
@@ -274,15 +324,13 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn sync_transfer_properties_inputs(&mut self, cx: &mut Context<Self>) {
-        let Some((mode, owner, group)) = self.transfer.properties_input_values() else {
+        let Some(state) = self.transfer.properties_dialog() else {
             return;
         };
-        self.reset_text_input("transfer.properties.mode", &mode, cx);
-        self.reset_text_input("transfer.properties.owner", &owner, cx);
-        self.reset_text_input("transfer.properties.group", &group, cx);
-        if let Some(state) = self.transfer.properties_dialog() {
-            let value = state.symlink_target_value.clone();
-            self.reset_text_input("transfer.properties.symlink-target", &value, cx);
+        for field in FIELDS {
+            if let Some(input) = self.transfer.properties_input(field.input_id()) {
+                input.update(cx, |input, cx| input.set_content(field.value(state), cx));
+            }
         }
     }
 
@@ -295,6 +343,7 @@ impl NyaTermApp {
         let service = match self.active_file_browser_service() {
             Ok(service) => service,
             Err(error) => {
+                self.transfer.set_properties_error(error.to_string());
                 self.shell.set_status(error.to_string());
                 cx.notify();
                 return;
@@ -302,6 +351,7 @@ impl NyaTermApp {
         };
         let remote_display_path = remote_path.display_path.clone();
         let id = self.transfer.next_transfer_job_id("sftp-properties");
+        self.transfer.track_properties_job(&id);
         self.transfer.enqueue_transfer_job(TransferJobState {
             source_type: None,
             id: id.clone(),
@@ -348,7 +398,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(state) = self.transfer.properties_dialog().cloned() else {
+        let Some(state) = self.transfer.properties_dialog() else {
             self.shell
                 .set_status("no remote properties dialog is active".to_string());
             cx.notify();
@@ -370,6 +420,13 @@ impl NyaTermApp {
                 self.close_transfer_properties(cx);
                 return true;
             }
+        } else if state.session_id.is_none()
+            || state.session_id.as_deref() != self.session.active_id()
+        {
+            self.transfer
+                .set_properties_error(t!("fileManager.sourceUnavailable").to_string());
+            cx.notify();
+            return false;
         }
         if state
             .session_id
@@ -380,7 +437,7 @@ impl NyaTermApp {
             self.close_transfer_properties(cx);
             return true;
         }
-        let Some(properties) = state.properties.clone() else {
+        let Some(properties) = state.properties.as_ref() else {
             self.shell
                 .set_status("remote properties are still loading".to_string());
             cx.notify();
@@ -397,16 +454,19 @@ impl NyaTermApp {
                 self.close_transfer_properties(cx);
                 return true;
             }
+            let path = RemoteFilePath {
+                mtp_object: None,
+                display_path: properties.path.clone(),
+                raw_path_token: state.entry.raw_path_token.clone(),
+            };
+            let parent = remote_parent_path(&state.entry.path);
+            let link = state.symlink_target_value.clone();
             self.transfer.begin_properties_save();
             self.start_sftp_properties_update_job(
-                RemoteFilePath {
-                    mtp_object: None,
-                    display_path: properties.path,
-                    raw_path_token: state.entry.raw_path_token,
-                },
-                remote_parent_path(&state.entry.path),
+                path,
+                parent,
                 SftpAttributeUpdate {
-                    symlink_target: Some(state.symlink_target_value),
+                    symlink_target: Some(link),
                     ..Default::default()
                 },
                 window,
@@ -448,18 +508,14 @@ impl NyaTermApp {
             self.close_transfer_properties(cx);
             return true;
         }
+        let path = RemoteFilePath {
+            mtp_object: None,
+            display_path: properties.path.clone(),
+            raw_path_token: state.entry.raw_path_token.clone(),
+        };
+        let parent = remote_parent_path(&state.entry.path);
         self.transfer.begin_properties_save();
-        self.start_sftp_properties_update_job(
-            RemoteFilePath {
-                mtp_object: None,
-                display_path: properties.path,
-                raw_path_token: state.entry.raw_path_token,
-            },
-            remote_parent_path(&state.entry.path),
-            update,
-            window,
-            cx,
-        );
+        self.start_sftp_properties_update_job(path, parent, update, window, cx);
         false
     }
 
@@ -478,6 +534,7 @@ impl NyaTermApp {
         let service = match self.active_file_browser_service() {
             Ok(service) => service,
             Err(error) => {
+                self.transfer.set_properties_error(error.to_string());
                 self.shell.set_status(error.to_string());
                 cx.notify();
                 return;
@@ -485,6 +542,7 @@ impl NyaTermApp {
         };
         let remote_display_path = remote_path.display_path.clone();
         let id = self.transfer.next_transfer_job_id("sftp-update-properties");
+        self.transfer.track_properties_job(&id);
         self.transfer.enqueue_transfer_job(TransferJobState {
             source_type: None,
             id: id.clone(),
@@ -513,12 +571,12 @@ impl NyaTermApp {
             move || {
                 let result = (|| {
                     service.update_remote_path_attributes(&remote_path, update)?;
-                    let properties = service.remote_file_properties(&remote_path)?;
+                    // Keep read-back errors visible even though the dialog closes on success.
+                    service.remote_file_properties(&remote_path)?;
                     let entries = service.list_dir(&parent_path)?;
                     Ok(TransferJobOutput::PropertiesUpdated {
                         remote_path: remote_display_path,
                         parent_path,
-                        properties,
                         entries,
                     })
                 })()

@@ -91,7 +91,7 @@ impl NyaTermApp {
             .handle()
             .filter(|_| remove_native);
         self.commands.automation.window.clear();
-        self.unmount_script_editor(cx);
+        self.commands.scripts.ui.unmount_editor(cx);
         self.commands.automation.pending_action = None;
         self.commands.automation.saving_for_action = false;
         if let Some(input) = self.commands.automation.input.take() {
@@ -100,9 +100,7 @@ impl NyaTermApp {
                 self.stop_macro_run(cx);
             }
         }
-        self.commands.macros.pending_run = None;
-        self.commands.macros.pending_target = None;
-        self.commands.macros.variables.clear();
+        self.commands.macros.take_pending(cx);
         self.commands.scripts.ui.pending = None;
         self.commands.scripts.ui.generation += 1;
         self.commands.scripts.ui.busy = false;
@@ -114,10 +112,9 @@ impl NyaTermApp {
         } else if self.commands.automation.page == AutomationPage::MacroInput {
             self.commands.automation.page = AutomationPage::Library;
         }
-        for prefix in ["macro.", "script.", "trigger."] {
-            self.forget_text_inputs(prefix);
-            self.forget_send_command_selects(prefix);
-        }
+        self.commands.triggers.discard_controls(cx);
+        self.forget_text_inputs("macro.");
+        self.forget_send_command_selects("macro.");
         let restore = self.commands.automation.restore_focus.take();
         let parent = self.shell.main_window();
         let app = cx.weak_entity();
@@ -156,15 +153,10 @@ impl NyaTermApp {
             self.cancel_macro_input(identity, cx);
             return;
         }
-        self.commands.macros.pending_run = None;
-        self.commands.macros.pending_target = None;
-        self.commands.macros.variables.clear();
+        self.commands.macros.take_pending(cx);
         self.commands.scripts.ui.pending = None;
         self.commands.scripts.ui.generation += 1;
         self.commands.scripts.ui.busy = false;
-        self.forget_text_inputs("macro.variable.");
-        self.forget_text_inputs("script.concurrency");
-        self.forget_send_command_selects("script.binding.");
         self.commands.automation.page = self.commands.automation.return_page;
         cx.notify();
     }

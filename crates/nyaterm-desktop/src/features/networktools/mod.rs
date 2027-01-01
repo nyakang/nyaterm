@@ -263,14 +263,14 @@ impl NyaTermApp {
         self.networktools
             .ping
             .start(targets, config, continuous, cleanup);
-        cx.notify();
+        self.networktools.ping.updates.controls(cx);
     }
 
     /// Stop a running ping sweep.
     pub(in crate::features) fn stop_ping_sweep(&mut self, cx: &mut Context<Self>) {
         let state = &mut self.networktools.ping;
         state.stop_runner();
-        cx.notify();
+        self.networktools.ping.updates.controls(cx);
     }
 
     /// Open the network scan child window; raise it if it is already open.
@@ -301,12 +301,12 @@ impl NyaTermApp {
             Ok(()) => self.networktools.host_scan.last_error = None,
             Err(error) => self.networktools.host_scan.last_error = Some(error),
         }
-        cx.notify();
+        self.networktools.host_scan.updates.controls(cx);
     }
 
     pub(in crate::features) fn stop_host_scan(&mut self, cx: &mut Context<Self>) {
         self.networktools.host_scan.stop();
-        cx.notify();
+        self.networktools.host_scan.updates.controls(cx);
     }
 
     /// Open the port scan child window; raise it if it is already open.
@@ -363,7 +363,7 @@ impl NyaTermApp {
         self.open_port_scan_window(cx);
         // Wake an already-open window so it applies the request; a window that
         // opens later seeds its field from the saved host instead.
-        cx.notify();
+        self.networktools.port_scan.updates.controls(cx);
     }
 
     /// Start the port scan the window is configured for. The host, group and
@@ -380,12 +380,12 @@ impl NyaTermApp {
             }
             Err(error) => self.networktools.port_scan.last_error = Some(error),
         }
-        cx.notify();
+        self.networktools.port_scan.updates.controls(cx);
     }
 
     pub(in crate::features) fn stop_port_scan(&mut self, cx: &mut Context<Self>) {
         self.networktools.port_scan.stop();
-        cx.notify();
+        self.networktools.port_scan.updates.controls(cx);
     }
 
     /// Persist the catalogue edits and the scan parameters.
@@ -406,7 +406,7 @@ impl NyaTermApp {
         if !queued {
             self.networktools.port_scan.last_error =
                 Some(t!("networktools.common.status.saveFailed").to_string());
-            cx.notify();
+            self.networktools.port_scan.updates.controls(cx);
         }
     }
 
@@ -431,7 +431,7 @@ impl NyaTermApp {
                 ));
             }
         }
-        cx.notify();
+        self.networktools.port_scan.updates.controls(cx);
     }
 
     fn apply_networktools_event(
@@ -743,6 +743,65 @@ pub(in crate::features) fn ping_link_targets(target: &str) -> Option<Vec<String>
 mod descriptor_tests {
     use nyaterm_i18n::t;
     use nyaterm_transport::networktools::NetworkToolKind;
+
+    #[gpui::test]
+    fn diagnostic_windows_ignore_unrelated_notifications_and_detach_on_close(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::{
+            host_scan::view::HostScanWindow, ping::view::PingWindow,
+            port_scan::view::PortScanWindow,
+        };
+        use crate::features::test_support::app_with_visible_local_session;
+        use gpui::AppContext as _;
+        use nyaterm_core::test_support::TestTempDir;
+        use nyaterm_ui::child_window::shell::ChildWindowChrome;
+        use std::{cell::Cell, rc::Rc};
+
+        let root = TestTempDir::new("nyaterm-diagnostic-windows");
+        let app = app_with_visible_local_session(cx, root.path(), "local");
+        app.update(cx, |app, cx| app.sync_component_theme(cx));
+        let ping = cx.new(|cx| PingWindow::new(app.clone(), ChildWindowChrome::Window, cx));
+        let host = cx.new(|cx| HostScanWindow::new(app.clone(), ChildWindowChrome::Window, cx));
+        let ports = cx.new(|cx| PortScanWindow::new(app.clone(), ChildWindowChrome::Window, cx));
+        cx.run_until_parked();
+        let calls = Rc::new(Cell::new(0));
+        let seen = calls.clone();
+        let _ports = cx.update(|cx| cx.observe(&ports, move |_, _| seen.set(seen.get() + 1)));
+        let ping_guard =
+            cx.update(|cx| cx.observe(&ping, |_, _| panic!("unexpected ping refresh")));
+        let host_guard =
+            cx.update(|cx| cx.observe(&host, |_, _| panic!("unexpected host refresh")));
+        app.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(calls.get(), 0);
+        let _workspace =
+            cx.update(|cx| cx.observe(&app, |_, _| panic!("control change refreshed workspace")));
+        app.update(cx, |app, cx| {
+            app.networktools.port_scan.updates.controls(cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(calls.get(), 1);
+        drop((ping_guard, host_guard));
+        app.update(cx, |app, cx| app.sync_networktool_appearance(cx));
+        cx.run_until_parked();
+        assert_eq!(calls.get(), 2);
+        app.update(cx, |app, cx| {
+            app.networktools.port_scan.close();
+            app.networktools.sync_connection_labels(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(calls.get(), 2);
+        drop(_workspace);
+        let reopened = cx.new(|cx| PortScanWindow::new(app.clone(), ChildWindowChrome::Window, cx));
+        let seen = calls.clone();
+        let _reopened = cx.update(|cx| cx.observe(&reopened, move |_, _| seen.set(seen.get() + 1)));
+        app.update(cx, |app, cx| {
+            app.apply_loaded_sessions(Default::default(), cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(calls.get(), 3);
+    }
 
     #[test]
     fn every_service_descriptor_resolves_in_the_catalog() {

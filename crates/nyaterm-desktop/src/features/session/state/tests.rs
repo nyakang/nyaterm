@@ -17,10 +17,12 @@ use crate::models::{
     FtpSessionConfig, SessionEventBridge, SessionLaunchConfig, SessionRuntimeMetadata,
     StartupCommandAction, TabActionsSubmenu, TerminalFramePipeline, WorkspaceSplitDirection,
 };
-use crate::temporary_ssh_link::TemporaryLinkProtocol;
 use crate::test_support::{TestConfigDir, blocking_test_store};
 use gpui::{AppContext as _, TestAppContext};
 use nyaterm_core::AiExecutionProfile;
+use nyaterm_core::completion::session_history::{
+    CommandHistoryFilter, CommandHistoryLearning, CommandHistorySource,
+};
 use nyaterm_files::remote_file::{RemoteFileBackendPreference, RemoteFileBackendPreferenceStore};
 use nyaterm_transport::{
     LocalSessionConfig, SessionEvent, SessionKind, SessionManager, SshAgentPrompt,
@@ -1625,42 +1627,6 @@ fn session_state_owns_live_runtime_and_initializes_transient_state() {
         RenameSessionSubmission::Ready { target: crate::features::shell::tab_mouse::TabActionTarget::Session(session_id), name }
             if session_id == "session-a" && name == "renamed"
     ));
-
-    sessions.dialogs.open_temporary_ssh_link();
-    sessions
-        .dialogs
-        .apply_temporary_ssh_link("user@example.test".to_string());
-    sessions
-        .dialogs
-        .reject_temporary_ssh_link("temporarySsh.invalid");
-    assert_eq!(
-        sessions.dialogs.temporary_ssh_link_error(),
-        Some("temporarySsh.invalid")
-    );
-    sessions
-        .dialogs
-        .set_temporary_link_protocol(TemporaryLinkProtocol::Serial);
-    assert_eq!(
-        sessions.dialogs.temporary_link_protocol(),
-        TemporaryLinkProtocol::Serial
-    );
-    assert_eq!(sessions.dialogs.temporary_ssh_link_error(), None);
-    sessions
-        .dialogs
-        .apply_temporary_serial_port_name("COM7".to_string());
-    sessions
-        .dialogs
-        .apply_temporary_serial_baud_rate("115200x".to_string());
-    assert_eq!(sessions.dialogs.temporary_serial_port_name(), "COM7");
-    assert_eq!(sessions.dialogs.temporary_serial_baud_rate(), "115200");
-    sessions.dialogs.close_temporary_ssh_link();
-    assert_eq!(
-        sessions.dialogs.temporary_link_protocol(),
-        TemporaryLinkProtocol::Ssh
-    );
-    assert!(sessions.dialogs.temporary_ssh_link_draft().is_empty());
-    assert!(sessions.dialogs.temporary_serial_port_name().is_empty());
-    assert_eq!(sessions.dialogs.temporary_serial_baud_rate(), "115200");
 }
 
 #[test]
@@ -1717,13 +1683,10 @@ fn transferring_split_session_catalog_preserves_order_metadata_and_pending_event
         "transfer-execution",
         "pwd",
         "__DF_CMD_START_transfer-execution__",
-        super::command_history::CommandHistorySource::Mcp,
+        CommandHistorySource::Mcp,
         false,
     );
-    source.set_command_history_filter(
-        "root",
-        super::command_history::CommandHistoryFilter::Automatic,
-    );
+    source.set_command_history_filter("root", CommandHistoryFilter::Automatic);
 
     source.notices.push(
         "root",
@@ -1763,14 +1726,8 @@ fn transferring_split_session_catalog_preserves_order_metadata_and_pending_event
         .session_history_entry("root", "transfer-execution")
         .unwrap();
     assert_eq!(automatic.command, "pwd");
-    assert_eq!(
-        automatic.source,
-        super::command_history::CommandHistorySource::Mcp
-    );
-    assert!(
-        target.command_history_filter("root")
-            == super::command_history::CommandHistoryFilter::Automatic
-    );
+    assert_eq!(automatic.source, CommandHistorySource::Mcp);
+    assert!(target.command_history_filter("root") == CommandHistoryFilter::Automatic);
     assert!(
         source
             .session_history_entry("root", "transfer-execution")
@@ -1778,7 +1735,7 @@ fn transferring_split_session_catalog_preserves_order_metadata_and_pending_event
     );
     assert_eq!(
         target.take_recorded_command_submission("root", "__DF_CMD_START_transfer-execution__"),
-        Some(super::CommandHistoryLearning::Automatic)
+        Some(CommandHistoryLearning::Automatic)
     );
 
     for _ in 0..2 {
@@ -1858,8 +1815,6 @@ fn command_history_pending_submissions_are_session_local_and_reset_on_reconnect(
 
 #[test]
 fn deleting_history_keeps_late_reports_from_restoring_the_command() {
-    use super::CommandHistoryLearning;
-
     let dir = TestConfigDir::new("nyaterm-history-delete-pending");
     let cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -2027,13 +1982,10 @@ fn command_history_search_is_case_insensitive_and_respects_source_filter() {
         "automatic-search",
         "Git log --oneline",
         "Git log --oneline",
-        super::command_history::CommandHistorySource::Ai,
+        CommandHistorySource::Ai,
         false,
     );
-    sessions.set_command_history_filter(
-        "session-a",
-        super::command_history::CommandHistoryFilter::Automatic,
-    );
+    sessions.set_command_history_filter("session-a", CommandHistoryFilter::Automatic);
 
     let matches = sessions.session_history_search_snapshot("session-a", "  GIT ");
     assert_eq!(
@@ -2049,22 +2001,6 @@ fn command_history_search_is_case_insensitive_and_respects_source_filter() {
             .len(),
         1
     );
-}
-
-#[test]
-fn command_history_search_draft_survives_session_selection_changes() {
-    let test_dir = TestConfigDir::new("nyaterm-command-history-search-draft-test");
-    let cx = TestAppContext::single();
-    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-    let mut sessions = session_state(&cx, test_dir.path());
-    sessions.register_session_metadata("first", session_metadata("first", None));
-    sessions.register_session_metadata("second", session_metadata("second", None));
-
-    sessions.set_command_history_search_draft("docker".to_string());
-    sessions.select_active_session("first");
-    sessions.select_active_session("second");
-
-    assert_eq!(sessions.command_history_search_draft(), "docker");
 }
 
 #[test]
@@ -2412,6 +2348,22 @@ fn closing_a_split_root_can_migrate_logical_tab_presentation() {
     assert!(sessions.custom_name("root").is_none());
     assert!(sessions.tab_color("root").is_none());
     assert!(!sessions.tab_is_locked("root"));
+}
+
+#[test]
+fn catalog_count_includes_provisional_reconnects_without_a_tab() {
+    let dir = TestConfigDir::new("nyaterm-catalog-count");
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut sessions = session_state(&cx, dir.path());
+    sessions.register_session_metadata("a", session_metadata("a", None));
+    sessions.prepare_provisional_reconnect("b", session_metadata("b", None));
+    assert_eq!(sessions.catalog_len(), 2);
+    assert_eq!(sessions.catalog_len(), sessions.ordered_sessions().len());
+    assert_eq!(sessions.session_order(), ["a"]);
+    assert_eq!(sessions.next_session_after("a").as_deref(), Some("b"));
+    sessions.remove_session_catalog("a");
+    assert_eq!(sessions.next_live_session().as_deref(), Some("b"));
 }
 
 #[test]
@@ -3261,7 +3213,6 @@ fn et_auxiliary_candidates_and_metadata_follow_terminal_lifetime() {
 
 #[test]
 fn deleted_automatic_history_is_not_restored_by_delayed_original_or_wrapper_reports() {
-    use super::command_history::{CommandHistoryLearning, CommandHistorySource};
     let dir = TestConfigDir::new("nyaterm-automatic-history-delete");
     let cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);

@@ -68,7 +68,6 @@ pub(in crate::features::connections::connection_runtime) fn apply_session_defaul
     editor.agent_forwarding_config = defaults.agent_forwarding_config.clone();
     // A persisted policy never substitutes for consent in this draft.
     editor.agent_allow_all_confirmed = false;
-    editor.agent_forwarding_endpoint_index = 0;
     editor.backspace_mode = defaults.backspace_mode.clone();
     editor.encoding = defaults.encoding.clone();
     editor.local_ai_execution_profile = defaults.local_ai_execution_profile;

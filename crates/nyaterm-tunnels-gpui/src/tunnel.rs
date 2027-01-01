@@ -1,14 +1,15 @@
+use crate::{editor::controls::Controls, models::NetworkTunnelEditorField as Field};
+use gpui::Entity;
+use nyaterm_ui::{NyaInputState, NyaNumberInputState, NyaSelectState, sizing::UiMetrics};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, FontWeight, IntoElement, SharedString, Window, div, px, rgb, rgba,
     svg,
 };
-use nyaterm_core::{
-    ConnectionType, Group, SavedConnection, TunnelConfig, TunnelGroup, truncate_preview,
-};
+use nyaterm_core::{ConnectionType, Group, SavedConnection, TunnelConfig, truncate_preview};
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaSelectOption, NyaSwitch, ThemePalette, status_pill};
 
@@ -17,62 +18,6 @@ use crate::models::{
     NetworkTunnelEditorState, TunnelBatchProgressView, TunnelHealthStatus, TunnelRuntimeSnapshot,
     tunnel_endpoint, tunnel_is_supported, tunnel_name,
 };
-
-#[derive(Debug, Clone)]
-pub struct TunnelSection {
-    pub id: String,
-    pub label: String,
-    pub group: Option<TunnelGroup>,
-    pub tunnels: Vec<TunnelConfig>,
-}
-
-pub fn tunnel_sections(
-    tunnels: &[TunnelConfig],
-    groups: &[TunnelGroup],
-    ungrouped_label: impl Into<SharedString>,
-) -> Vec<TunnelSection> {
-    let ungrouped_label: SharedString = ungrouped_label.into();
-    let valid_group_ids = groups
-        .iter()
-        .map(|group| group.id.as_str())
-        .collect::<HashSet<_>>();
-    let mut by_group = HashMap::<String, Vec<TunnelConfig>>::new();
-    let mut ungrouped = Vec::<TunnelConfig>::new();
-
-    for tunnel in tunnels {
-        match tunnel.group_id.as_deref() {
-            Some(group_id) if valid_group_ids.contains(group_id) => {
-                by_group
-                    .entry(group_id.to_string())
-                    .or_default()
-                    .push(tunnel.clone());
-            }
-            _ => ungrouped.push(tunnel.clone()),
-        }
-    }
-
-    let mut sections = groups
-        .iter()
-        .cloned()
-        .map(|group| TunnelSection {
-            id: group.id.clone(),
-            label: group.name.clone(),
-            tunnels: by_group.remove(&group.id).unwrap_or_default(),
-            group: Some(group),
-        })
-        .collect::<Vec<_>>();
-
-    if !ungrouped.is_empty() || sections.is_empty() {
-        sections.push(TunnelSection {
-            id: "__ungrouped__".to_string(),
-            label: ungrouped_label.to_string(),
-            group: None,
-            tunnels: ungrouped,
-        });
-    }
-
-    sections
-}
 
 pub struct TunnelNetworkRow<'a> {
     pub tunnel: &'a TunnelConfig,
@@ -228,32 +173,6 @@ pub struct TunnelSectionFrameProps {
 
 pub fn render_tunnel_section_frame(props: TunnelSectionFrameProps) -> AnyElement {
     let palette = props.palette;
-    let mut rows = div().flex().flex_col();
-    if props.rows.is_empty() {
-        rows = rows.child(
-            div()
-                .border_t_1()
-                .border_color(rgb(palette.border))
-                .px_2()
-                .py_2()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_muted))
-                .child(t!("network.groupEmpty")),
-        );
-    } else {
-        let count = props.rows.len();
-        for (index, row) in props.rows.into_iter().enumerate() {
-            rows = rows.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .when(index + 1 < count, |this| {
-                        this.border_b_1().border_color(rgb(palette.border))
-                    })
-                    .child(row),
-            );
-        }
-    }
     let on_toggle = props.on_toggle;
 
     div()
@@ -327,19 +246,22 @@ pub fn render_tunnel_section_frame(props: TunnelSectionFrameProps) -> AnyElement
                 })
                 .when_some(props.group_menu, |this, menu| this.child(menu)),
         )
-        .when(!props.collapsed, |this| this.child(rows))
+        .when(!props.collapsed, |this| {
+            this.child(crate::common::section_rows(palette, props.rows))
+        })
         .into_any_element()
 }
 
 pub struct TunnelEditorInputs {
-    pub name_input: AnyElement,
-    pub type_selector: AnyElement,
-    pub group_selector: AnyElement,
-    pub connection_selector: AnyElement,
-    pub bind_address_input: AnyElement,
-    pub listen_port_input: AnyElement,
-    pub target_port_input: Option<AnyElement>,
-    pub target_host_input: Option<AnyElement>,
+    pub metrics: UiMetrics,
+    pub name_input: Entity<NyaInputState>,
+    pub type_selector: Entity<NyaSelectState>,
+    pub group_selector: Entity<NyaSelectState>,
+    pub connection_selector: Entity<NyaSelectState>,
+    pub bind_address_input: Entity<NyaInputState>,
+    pub listen_port_input: Entity<NyaNumberInputState>,
+    pub target_port_input: Entity<NyaNumberInputState>,
+    pub target_host_input: Entity<NyaInputState>,
 }
 
 pub struct TunnelEditorProps<'a> {
@@ -357,6 +279,7 @@ pub fn render_tunnel_editor(props: TunnelEditorProps<'_>) -> AnyElement {
     let preview = tunnel_editor_preview(editor);
     let on_toggle_auto = props.on_toggle_auto_open;
 
+    let controls = Controls(palette, inputs.metrics);
     div()
         .flex()
         .flex_col()
@@ -366,20 +289,56 @@ pub fn render_tunnel_editor(props: TunnelEditorProps<'_>) -> AnyElement {
                 .flex()
                 .flex_wrap()
                 .gap_3()
-                .child(div().min_w(px(220.)).flex_1().child(inputs.name_input))
-                .child(div().w(px(132.)).flex_none().child(inputs.type_selector))
-                .child(div().w(px(132.)).flex_none().child(inputs.group_selector)),
+                .child(div().min_w(px(220.)).flex_1().child(controls.input(
+                    Field::Name.id(),
+                    t!("network.tunnelName"),
+                    &inputs.name_input,
+                )))
+                .child(div().w(px(132.)).flex_none().child(controls.select(
+                    "network-tunnel-editor-type",
+                    t!("network.tunnelType"),
+                    &inputs.type_selector,
+                )))
+                .child(div().w(px(132.)).flex_none().child(controls.select(
+                    "network-tunnel-editor-group",
+                    t!("network.group"),
+                    &inputs.group_selector,
+                ))),
         )
-        .child(inputs.connection_selector)
-        .child(inputs.bind_address_input)
+        .child(controls.select(
+            "network-tunnel-editor-connection",
+            t!("network.selectedConnection"),
+            &inputs.connection_selector,
+        ))
+        .child(controls.input(
+            Field::BindAddress.id(),
+            t!("network.bindAddress"),
+            &inputs.bind_address_input,
+        ))
         .child(
             div()
                 .grid()
                 .grid_cols(2)
                 .gap_2()
-                .child(inputs.listen_port_input)
+                .child(controls.port(
+                    Field::ListenPort.id(),
+                    match editor.tunnel_type.as_str() {
+                        "remote" => t!("network.listenPortRemote"),
+                        "dynamic" => t!("network.listenPortDynamic"),
+                        _ => t!("network.listenPortLocal"),
+                    },
+                    &inputs.listen_port_input,
+                ))
                 .when(!editor.is_dynamic(), |this| {
-                    this.children(inputs.target_port_input)
+                    this.child(controls.port(
+                        Field::TargetPort.id(),
+                        if editor.tunnel_type == "remote" {
+                            t!("network.targetPortRemote")
+                        } else {
+                            t!("network.targetPortLocal")
+                        },
+                        &inputs.target_port_input,
+                    ))
                 }),
         )
         .when(editor.is_copy, |this| {
@@ -391,7 +350,15 @@ pub fn render_tunnel_editor(props: TunnelEditorProps<'_>) -> AnyElement {
             )
         })
         .when(!editor.is_dynamic(), |this| {
-            this.children(inputs.target_host_input)
+            this.child(controls.input(
+                Field::TargetHost.id(),
+                if editor.tunnel_type == "remote" {
+                    t!("network.targetHostRemote")
+                } else {
+                    t!("network.targetHostLocal")
+                },
+                &inputs.target_host_input,
+            ))
         })
         .child(tunnel_editor_option(
             palette,

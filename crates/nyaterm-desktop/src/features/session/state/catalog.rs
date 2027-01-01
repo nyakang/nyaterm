@@ -1,7 +1,6 @@
 //! session catalog state and transitions.
 
 use super::SessionFeatureState;
-use super::command_history::SessionCommandHistory;
 use super::start::SessionStartTabPlacement;
 use crate::app_shell::session_hub::ssh_connections::SshConnectionLease;
 use crate::features::session::notices::SessionNotices;
@@ -11,6 +10,8 @@ use crate::features::session::zmodem_runtime::ZmodemSessionState;
 use crate::models::{SessionLaunchConfig, SessionRuntimeMetadata};
 use gpui::ListState;
 use nyaterm_core::AiExecutionProfile;
+use nyaterm_core::completion::session_history::SessionCommandHistory;
+use nyaterm_core::session_order::{Destination, move_group};
 use nyaterm_files::file_browser::FileBrowserBackendKind;
 use nyaterm_transport::{SessionEvent, SessionInfo, SessionKind, SessionManager, SshSessionConfig};
 use std::collections::{HashSet, VecDeque};
@@ -44,17 +45,6 @@ pub(super) struct SessionCatalogTransferEntry {
     pub(super) xymodem: Option<crate::features::session::xymodem_runtime::XymodemSessionState>,
     pub(super) zmodem: Option<ZmodemSessionState>,
     pub(super) trzsz: Option<TrzszSessionState>,
-}
-
-#[derive(Default)]
-pub(super) struct ActiveSessionState {
-    pub(super) id: Option<String>,
-    // Detect switching away and back while a secret-send authorization is pending.
-    selection_generation: u64,
-    /// Previously activated sessions, least recent first, never containing `id`.
-    /// Closing the active tab hands over to the last live entry so focus returns
-    /// to where the user came from instead of the leftmost tab.
-    pub(super) history: Vec<String>,
 }
 
 pub(super) fn session_info_from_metadata(
@@ -180,11 +170,6 @@ pub(super) fn session_info_from_metadata(
     }
 }
 
-/// Safety net for the activation stack. Entries are deduplicated and pruned when
-/// their session leaves the catalog, so the stack normally stays at or below the
-/// live session count; this only bounds ids activated before registration.
-pub(super) const ACTIVE_HISTORY_LIMIT: usize = 64;
-
 impl SessionFeatureState {
     fn renew_input_instance(&mut self, id: &str) {
         self.clear_encoding_change(id);
@@ -295,13 +280,8 @@ impl SessionFeatureState {
             });
         }
         self.order.retain(|id| !selected.contains(id));
-        self.active.history.retain(|id| !selected.contains(id));
-        if self
-            .active
-            .id
-            .as_ref()
-            .is_some_and(|id| selected.contains(id))
-        {
+        self.active.retain_history(|id| !selected.contains(id));
+        if self.active_id().is_some_and(|id| selected.contains(id)) {
             self.clear_active_session();
         }
         let mut pending_events = VecDeque::new();
@@ -473,15 +453,13 @@ impl SessionFeatureState {
             .retain(|id, _| self.metadata.contains_key(id));
     }
     pub(in crate::features) fn active_id(&self) -> Option<&str> {
-        self.active.id.as_deref()
+        self.active.current()
     }
     pub(in crate::features) fn active_id_owned(&self) -> Option<String> {
-        self.active.id.clone()
+        self.active_id().map(str::to_owned)
     }
     pub(in crate::features) fn active_ssh_config(&self) -> Option<&SshSessionConfig> {
-        self.active
-            .id
-            .as_deref()
+        self.active_id()
             .and_then(|session_id| self.metadata.get(session_id))
             .and_then(|metadata| metadata.ssh_config.as_ref())
     }
@@ -517,9 +495,7 @@ impl SessionFeatureState {
                 })
     }
     pub(in crate::features) fn active_is_local_pty(&self) -> bool {
-        self.active
-            .id
-            .as_deref()
+        self.active_id()
             .is_some_and(|id| self.is_local_pty(id) && !self.is_disconnected(id))
     }
     pub(in crate::features) fn active_ssh_config_owned(&self) -> Option<SshSessionConfig> {
@@ -568,9 +544,7 @@ impl SessionFeatureState {
             .and_then(|session_id| self.file_browser_backend_for_session(session_id))
     }
     pub(in crate::features) fn active_ai_execution_profile(&self) -> AiExecutionProfile {
-        self.active
-            .id
-            .as_deref()
+        self.active_id()
             .and_then(|session_id| self.metadata.get(session_id))
             .map(|metadata| metadata.ai_execution_profile)
             .unwrap_or(AiExecutionProfile::SendOnly)
@@ -580,53 +554,35 @@ impl SessionFeatureState {
         session_id: impl Into<String>,
     ) -> Option<String> {
         let session_id = session_id.into();
-        if self.active.id.as_deref() != Some(session_id.as_str()) {
+        if self.active.current() != Some(session_id.as_str()) {
             self.invalidate_session_list();
-            self.active.selection_generation = self
-                .active
-                .selection_generation
-                .checked_add(1)
-                .expect("session selection generation exhausted");
         }
-        let previous = self.active.id.replace(session_id.clone());
-        // Keep the stack free of the session that just became active, then record
-        // the one it replaced as the newest fallback.
-        self.active.history.retain(|id| *id != session_id);
-        if let Some(previous) = previous.as_deref()
-            && previous != session_id
-        {
-            self.active.history.push(previous.to_string());
-            if self.active.history.len() > ACTIVE_HISTORY_LIMIT {
-                let overflow = self.active.history.len() - ACTIVE_HISTORY_LIMIT;
-                self.active.history.drain(..overflow);
-            }
-        }
-        previous
+        self.active.select(Some(session_id))
     }
     pub(in crate::features) fn select_active_session_if_none(
         &mut self,
         session_id: impl Into<String>,
     ) -> bool {
-        if self.active.id.is_some() {
+        if self.active_id().is_some() {
             return false;
         }
         self.select_active_session(session_id);
         true
     }
     pub(in crate::features) fn clear_active_session(&mut self) -> Option<String> {
-        if self.active.id.is_some() {
+        if self.active_id().is_some() {
             self.invalidate_session_list();
-            self.active.selection_generation = self
-                .active
-                .selection_generation
-                .checked_add(1)
-                .expect("session selection generation exhausted");
         }
-        self.active.id.take()
+        self.active.select(None)
     }
 
     pub(in crate::features) fn selection_generation(&self) -> u64 {
-        self.active.selection_generation
+        self.active.generation()
+    }
+
+    /// Includes disconnected sessions and provisional reconnects without a tab slot.
+    pub(in crate::features) fn catalog_len(&self) -> usize {
+        self.metadata.len()
     }
 
     pub(in crate::features) fn session_order(&self) -> &[String] {
@@ -823,98 +779,38 @@ impl SessionFeatureState {
         target_ids: &[String],
         insert_after: bool,
     ) -> bool {
-        let source_ids = source_ids
-            .iter()
-            .map(String::as_str)
-            .collect::<HashSet<_>>();
-        let target_ids = target_ids
-            .iter()
-            .map(String::as_str)
-            .collect::<HashSet<_>>();
-        if source_ids.is_empty() || target_ids.is_empty() || !source_ids.is_disjoint(&target_ids) {
-            return false;
-        }
-        let source_block = self
-            .order
-            .iter()
-            .filter(|id| source_ids.contains(id.as_str()))
-            .cloned()
-            .collect::<Vec<_>>();
-        if source_block.is_empty() {
-            return false;
-        }
-        let mut remaining = self
-            .order
-            .iter()
-            .filter(|id| !source_ids.contains(id.as_str()))
-            .cloned()
-            .collect::<Vec<_>>();
-        let target_positions = remaining
-            .iter()
-            .enumerate()
-            .filter_map(|(index, id)| target_ids.contains(id.as_str()).then_some(index))
-            .collect::<Vec<_>>();
-        let Some(first_target) = target_positions.first().copied() else {
-            return false;
-        };
-        let insert_index = if insert_after {
-            target_positions.last().copied().unwrap_or(first_target) + 1
+        let destination = if insert_after {
+            Destination::After(target_ids)
         } else {
-            first_target
+            Destination::Before(target_ids)
         };
-        remaining.splice(insert_index..insert_index, source_block);
-        if remaining == self.order {
-            return false;
-        }
-        self.order = remaining;
-        self.invalidate_session_list();
-        true
+        self.move_group(source_ids, destination)
     }
     pub(in crate::features) fn move_session_group_to_end(&mut self, source_ids: &[String]) -> bool {
-        let source_ids = source_ids
-            .iter()
-            .map(String::as_str)
-            .collect::<HashSet<_>>();
-        let source_block = self
-            .order
-            .iter()
-            .filter(|id| source_ids.contains(id.as_str()))
-            .cloned()
-            .collect::<Vec<_>>();
-        if source_block.is_empty() {
-            return false;
-        }
-        let mut next = self
-            .order
-            .iter()
-            .filter(|id| !source_ids.contains(id.as_str()))
-            .cloned()
-            .collect::<Vec<_>>();
-        next.extend(source_block);
-        if next == self.order {
-            return false;
-        }
-        self.order = next;
-        self.invalidate_session_list();
-        true
+        self.move_group(source_ids, Destination::End)
     }
+    fn move_group(&mut self, sources: &[String], destination: Destination<'_>) -> bool {
+        let moved = move_group(&mut self.order, sources, destination);
+        if moved {
+            self.invalidate_session_list();
+        }
+        moved
+    }
+    /// During reconnect, metadata can arrive before an order slot is assigned.
+    pub(in crate::features) fn ordered_session_ids(&self) -> impl Iterator<Item = &str> {
+        let mut seen = HashSet::with_capacity(self.metadata.len());
+        self.order
+            .iter()
+            .filter(|id| self.metadata.contains_key(*id))
+            .chain(self.metadata.keys())
+            .map(String::as_str)
+            .filter(move |id| seen.insert(*id))
+    }
+
     pub(in crate::features) fn ordered_sessions(&self) -> Vec<SessionInfo> {
-        let mut ordered = Vec::with_capacity(self.order.len());
-        let mut seen = HashSet::with_capacity(self.order.len());
-        for session_id in &self.order {
-            if !seen.insert(session_id.as_str()) {
-                continue;
-            }
-            if let Some(metadata) = self.metadata.get(session_id) {
-                ordered.push(session_info_from_metadata(session_id, metadata));
-            }
-        }
-        for (session_id, metadata) in &self.metadata {
-            if seen.insert(session_id.as_str()) {
-                ordered.push(session_info_from_metadata(session_id, metadata));
-            }
-        }
-        ordered
+        self.ordered_session_ids()
+            .filter_map(|id| self.session_info(id))
+            .collect()
     }
     pub(in crate::features) fn session_info(&self, session_id: &str) -> Option<SessionInfo> {
         self.metadata
@@ -1089,16 +985,9 @@ impl SessionFeatureState {
         self.next_live_session_excluding(None)
     }
     pub(super) fn next_live_session_excluding(&self, skip: Option<&str>) -> Option<String> {
-        let known_ids = self.session_ids().collect::<HashSet<_>>();
         self.active
-            .history
-            .iter()
-            .rev()
-            .chain(self.order.iter())
-            .map(String::as_str)
-            .chain(known_ids.iter().copied())
-            .find(|candidate| Some(*candidate) != skip && known_ids.contains(*candidate))
-            .map(ToOwned::to_owned)
+            .successor(&self.order, &self.metadata, skip)
+            .map(str::to_owned)
     }
     /// Inverse for sessions revived in place: a tmux pane session adopted
     /// again when the control client reattaches. Returns whether it had been

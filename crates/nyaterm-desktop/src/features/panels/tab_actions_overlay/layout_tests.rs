@@ -58,7 +58,7 @@ fn with_menu(
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, config.path(), "target");
-    rust_i18n::set_locale(locale);
+    nyaterm_i18n::apply_locale(locale);
     app.update(&mut cx, |app, cx| {
         app.sync_component_theme(cx);
         app.shell.set_viewport_size_for_test((viewport_width, 720.));

@@ -1,3 +1,5 @@
+pub mod identity;
+pub mod permissions;
 use crate::formatting::format_sftp_modified;
 use gpui::InteractiveElement as _;
 use gpui::{
@@ -194,13 +196,13 @@ pub fn property_input(
 
 use gpui::Hsla;
 use nyaterm_ui::NyaCheckbox;
-pub struct PropertiesPresentation {
-    pub entry: SftpFileEntry,
-    pub symlink_target_value: String,
+pub struct PropertiesPresentation<'a> {
+    pub entry: &'a SftpFileEntry,
+    pub symlink_target_value: &'a str,
     pub recursive: bool,
     pub saving: bool,
-    pub error: Option<String>,
-    pub properties: Option<SftpFileProperties>,
+    pub error: Option<&'a str>,
+    pub properties: Option<&'a SftpFileProperties>,
     pub location: String,
     pub editable: bool,
     pub manager_properties: bool,
@@ -215,7 +217,7 @@ pub struct PropertyControls {
 }
 pub fn dialog_content(
     palette: ThemePalette,
-    state: PropertiesPresentation,
+    state: PropertiesPresentation<'_>,
     controls: PropertyControls,
     on_recursive: impl Fn(&bool, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
@@ -243,8 +245,8 @@ pub fn dialog_content(
         .when_some(properties, |this, properties| {
             this.child(properties_summary(
                 palette,
-                &state.entry,
-                &properties,
+                state.entry,
+                properties,
                 location,
             ))
             .when(symlink && (!manager_properties || editable), |this| {
@@ -258,7 +260,7 @@ pub fn dialog_content(
                 this.child(property_row(
                     palette,
                     t!("fileExplorer.symlinkTarget"),
-                    state.symlink_target_value.clone(),
+                    state.symlink_target_value.to_owned(),
                 ))
             })
             .when(editable, |this| {
@@ -344,7 +346,7 @@ pub fn dialog_content(
                     .py_2()
                     .text_xs()
                     .text_color(rgb(palette.danger))
-                    .child(error),
+                    .child(error.to_owned()),
             )
         })
         .when(state.saving, |this| {

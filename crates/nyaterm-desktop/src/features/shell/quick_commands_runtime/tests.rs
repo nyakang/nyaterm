@@ -135,7 +135,8 @@ fn quick_commands_shortcut_toggles_once_from_search_and_preserves_filters_and_fo
                     BottomPanelMode::QuickCommands
                 );
                 assert!(app.settings.summary().ui_quick_cmd_visible);
-                app.existing_text_input("quick-command.search").unwrap()
+                assert!(app.existing_text_input("quick-command.search").is_none());
+                app.commands.quick_search_field().unwrap()
             });
             cx.update(|window, cx| {
                 assert!(
@@ -150,6 +151,14 @@ fn quick_commands_shortcut_toggles_once_from_search_and_preserves_filters_and_fo
             cx.simulate_input(" -ef");
             draw(cx);
             let query = app.read_with(cx, |app, _| app.commands.quick_search_draft().to_string());
+            let watch = cx.update(|_, cx| {
+                cx.observe(&app, |_, _| panic!("duplicate search notified workspace"))
+            });
+            search.update(cx, |_, cx| {
+                cx.emit(nyaterm_ui::NyaInputEvent::Submitted(query.clone()))
+            });
+            draw(cx);
+            drop(watch);
             assert!(query.contains(" -ef"));
             cx.simulate_keystrokes(shortcut);
             draw(cx);
@@ -178,10 +187,7 @@ fn quick_commands_shortcut_toggles_once_from_search_and_preserves_filters_and_fo
                 assert_eq!(app.commands.quick_selected_category(), "uncategorized");
                 assert_eq!(app.commands.quick_sort_mode(), QuickCommandSortMode::Name);
                 assert_eq!(app.shell.quick_commands_height(), 200.);
-                assert_eq!(
-                    app.existing_text_input("quick-command.search").unwrap(),
-                    search
-                );
+                assert_eq!(app.commands.quick_search_field().unwrap(), search);
             });
             assert_eq!(search.read_with(cx, |input, cx| input.value(cx)), query);
 
@@ -233,10 +239,7 @@ fn welcome_quick_commands_action_keeps_the_panel_open_on_repeated_clicks() {
             );
         });
         cx.update(|window, cx| {
-            let search = app
-                .read(cx)
-                .existing_text_input("quick-command.search")
-                .unwrap();
+            let search = app.read(cx).commands.quick_search_field().unwrap();
             assert!(
                 search
                     .read(cx)
@@ -806,9 +809,7 @@ fn workspace_layout_shortcuts_move_focus_out_of_the_hidden_panel_search() {
             let cx = &mut window(&mut cx, &app, false, intercept, overrides);
             cx.simulate_keystrokes("ctrl-alt-f7");
             draw(cx);
-            let search = app.read_with(cx, |app, _| {
-                app.existing_text_input("quick-command.search").unwrap()
-            });
+            let search = app.read_with(cx, |app, _| app.commands.quick_search_field().unwrap());
             cx.update(|window, cx| {
                 assert!(
                     search

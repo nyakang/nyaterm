@@ -3,18 +3,14 @@ mod helpers;
 pub(in crate::features) mod import_wizard;
 mod lock_screen_overlay;
 mod multi_line_paste_overlay;
-mod quick_command_category_overlays;
 mod quick_command_details_overlay;
 pub(in crate::features) mod quick_command_editor_overlay;
 mod quick_command_import_overlay;
-mod quick_command_variable_overlay;
 mod quick_commands_panel;
 mod quick_switch_overlay;
-mod recording_panel;
-mod serial_connect_prompt;
+pub(in crate::features) mod recording_panel;
 mod session_overlays;
 mod tab_actions_overlay;
-mod temporary_ssh_link_overlay;
 mod terminal_actions_overlay;
 mod terminal_command_notes_overlay;
 mod update_overlay;
@@ -34,8 +30,7 @@ const TAB_PRESET_COLORS: [(&str, u32); 11] = [
 ];
 
 pub(in crate::features::panels) use helpers::{
-    QuickCommandCategoryOption, filtered_quick_commands, quick_command_category_options,
-    terminal_action_prompt_text,
+    QuickCommandCategoryOption, quick_command_category_options, terminal_action_prompt_text,
 };
 
 mod send_command_helpers;

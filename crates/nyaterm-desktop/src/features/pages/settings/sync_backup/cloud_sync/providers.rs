@@ -42,7 +42,7 @@ impl SettingsPanel {
                     settings_switch_with_enabled(
                         palette,
                         "cloud-s3-url-style",
-                        self.cloud_sync.settings().s3.virtual_host_style,
+                        self.cloud_sync_view().s3_virtual_host_style,
                         self.cloud_sync_form_enabled(),
                         cx.listener(|this, _, _, cx| {
                             this.toggle_s3_virtual_host_style(cx);
@@ -57,26 +57,20 @@ impl SettingsPanel {
 
     fn cloud_sync_github_provider_fields(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let palette = self.theme_palette();
-        let pending = self.cloud_sync.github_auth().pending;
+        let cloud = self.cloud_sync_view();
+        let pending = cloud.github_auth.pending;
         let form_enabled = self.cloud_sync_form_enabled();
-        let connected = !self.cloud_sync.secret_draft().github_token.is_empty()
-            || self
-                .cloud_sync
-                .settings()
-                .github_gist
-                .access_token
-                .as_deref()
-                .is_some_and(|token| !token.trim().is_empty());
+        let connected = cloud.github_connected;
         let auth_label = if connected {
             t!("settings.githubGistReconnect")
         } else {
             t!("settings.githubGistConnect")
         };
-        let gist_id = self.cloud_sync.settings().github_gist.gist_id.clone();
-        let user_code = self.cloud_sync.github_auth().user_code.clone();
-        let verification_uri = self.cloud_sync.github_auth().verification_uri.clone();
-        let login = self.cloud_sync.github_auth().login.clone();
-        let message = self.cloud_sync.github_auth().message.clone();
+        let gist_id = cloud.gist_id.clone();
+        let user_code = cloud.github_auth.user_code.clone();
+        let verification_uri = cloud.github_auth.verification_uri.clone();
+        let login = cloud.github_auth.login.clone();
+        let message = cloud.github_auth.message.clone();
 
         div()
             .flex()

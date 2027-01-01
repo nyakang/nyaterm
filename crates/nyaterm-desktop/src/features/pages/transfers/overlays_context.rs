@@ -2,6 +2,7 @@ use super::TransferPathPart;
 use crate::features::NyaTermApp;
 use crate::models::{TransferBrowserContextTarget, TransferPathPromptKind};
 use gpui::Context;
+use nyaterm_files::file_browser::creation::Kind as CreateKind;
 use nyaterm_files::sftp::SftpFileEntry;
 use nyaterm_i18n::t;
 use nyaterm_ui::NyaMenuItem;
@@ -171,20 +172,20 @@ impl NyaTermApp {
                 Node::Action(Action::NewFile) => NyaMenuItem::action(t!("fileExplorer.newFile"))
                     .icon("icons/fe/new-file.svg")
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_transfer_new_file_dialog(window, cx);
+                        this.open_transfer_creation(CreateKind::File, None, window, cx);
                     })),
                 Node::Action(Action::NewFolder) => {
                     NyaMenuItem::action(t!("fileExplorer.newFolder"))
                         .icon("icons/fe/new-folder.svg")
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_transfer_new_folder_dialog(window, cx);
+                            this.open_transfer_creation(CreateKind::Folder, None, window, cx);
                         }))
                 }
                 Node::Action(Action::NewSymlink) => {
                     NyaMenuItem::action(t!("fileExplorer.newSymlink"))
                         .icon("icons/conn/symlink.svg")
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_transfer_new_symlink_dialog(window, cx);
+                            this.open_transfer_creation(CreateKind::Symlink, None, window, cx);
                         }))
                 }
                 Node::Action(Action::CopyDirectoryPath) => {
@@ -604,8 +605,9 @@ impl NyaTermApp {
                     NyaMenuItem::action(t!("fileExplorer.newFile"))
                         .icon("icons/fe/new-file.svg")
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_transfer_new_file_dialog_at(
-                                target_directory.clone(),
+                            this.open_transfer_creation(
+                                CreateKind::File,
+                                Some(target_directory.clone()),
                                 window,
                                 cx,
                             );
@@ -616,8 +618,9 @@ impl NyaTermApp {
                     NyaMenuItem::action(t!("fileExplorer.newFolder"))
                         .icon("icons/fe/new-folder.svg")
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_transfer_new_folder_dialog_at(
-                                target_directory.clone(),
+                            this.open_transfer_creation(
+                                CreateKind::Folder,
+                                Some(target_directory.clone()),
                                 window,
                                 cx,
                             );
@@ -628,8 +631,9 @@ impl NyaTermApp {
                     NyaMenuItem::action(t!("fileExplorer.newSymlink"))
                         .icon("icons/conn/symlink.svg")
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_transfer_new_symlink_dialog_at(
-                                target_directory.clone(),
+                            this.open_transfer_creation(
+                                CreateKind::Symlink,
+                                Some(target_directory.clone()),
                                 window,
                                 cx,
                             );

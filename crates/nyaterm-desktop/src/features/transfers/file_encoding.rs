@@ -45,7 +45,7 @@ pub(super) fn editor_encoding_menu(
         .label(label)
         .disabled(document.loading || document.saving)
         .items_dynamic(move |_, cx| {
-            let Some(document) = app.read(cx).transfer.editor_tab_snapshot(&id) else {
+            let Some(document) = app.read(cx).transfer.editor_tab(&id) else {
                 return Vec::new();
             };
             let selections = std::iter::once(FileReadEncoding::Auto).chain(
@@ -84,6 +84,13 @@ pub(super) fn editor_encoding_menu(
                         .on_click(move |_, _, cx| {
                             app.update(cx, |app, cx| {
                                 app.transfer.set_editor_save_format(&id, format);
+                                if app
+                                    .transfer
+                                    .active_editor_tab()
+                                    .is_some_and(|tab| tab.id == id)
+                                {
+                                    cx.emit(super::EditorWindowChanged);
+                                }
                                 cx.notify();
                             });
                         })
@@ -105,7 +112,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(document) = self.transfer.editor_tab_snapshot(id) else {
+        let Some(document) = self.transfer.editor_tab(id) else {
             return;
         };
         if document.loading || document.saving {

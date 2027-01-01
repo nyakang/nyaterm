@@ -169,11 +169,7 @@ impl NyaTermApp {
             return true;
         }
         let active = self.active_workspace_tab();
-        let ordered = self
-            .ordered_tab_sessions()
-            .into_iter()
-            .map(|s| s.id)
-            .collect::<Vec<_>>();
+        let ordered = self.owned_tab_session_ids();
         let mut root = self
             .shell
             .terminal_window_tree()

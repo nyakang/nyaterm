@@ -1,5 +1,6 @@
 //! Settings presentation components; application state, persistence, and effects remain with the caller.
 
+pub mod about;
 pub mod ai;
 pub mod cloud_sync;
 pub mod connection_types;

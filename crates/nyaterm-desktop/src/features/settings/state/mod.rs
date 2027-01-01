@@ -12,6 +12,7 @@ use crate::models::KeywordHighlightEditorField;
 use gpui::FocusHandle;
 use nyaterm_core::{AppSettingsSummary, KeywordHighlightConfig};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 mod appearance;
 mod draft;
@@ -36,7 +37,7 @@ pub(in crate::features) use workspace_layout::{
 pub(in crate::features) struct SettingsFeatureState {
     /// Compatibility-sensitive values loaded and persisted through `nyaterm-core`.
     summary: AppSettingsSummary,
-    keyword_config: KeywordHighlightConfig,
+    keyword_config: Arc<KeywordHighlightConfig>,
     keyword_persistence_dirty: bool,
     master_password: SettingsMasterPasswordState,
     store_status: StoreStatus,
@@ -135,7 +136,7 @@ impl SettingsFeatureState {
         let theme_diagnostics = summary.custom_themes.diagnostics().into();
         Self {
             summary,
-            keyword_config,
+            keyword_config: Arc::new(keyword_config),
             keyword_persistence_dirty: false,
             master_password,
             store_status: StoreStatus {
@@ -149,6 +150,7 @@ impl SettingsFeatureState {
                 focus: focus.search_engine,
             },
             keyword_highlights: KeywordHighlightSettingsState {
+                inputs: Default::default(),
                 expanded_id: None,
                 edit_id: None,
                 edit_field: KeywordHighlightEditorField::Name,

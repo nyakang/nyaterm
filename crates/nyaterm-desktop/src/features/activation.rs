@@ -16,7 +16,7 @@ use nyaterm_ui::NyaDialogWindowExt as _;
 
 use super::NyaTermApp;
 use super::session::{SavedConnectionStartOptions, SessionStartFocusTarget};
-use crate::temporary_ssh_link::{TemporarySshLinkConfig, TemporaryTelnetLinkConfig};
+use nyaterm_core::temporary_connection::{TemporarySshLinkConfig, TemporaryTelnetLinkConfig};
 
 pub(in crate::features) use state::ActivationFeatureState;
 use state::ExternalDialog;

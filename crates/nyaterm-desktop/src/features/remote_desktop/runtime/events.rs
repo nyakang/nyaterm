@@ -574,7 +574,7 @@ impl NyaTermApp {
             matches!(
                 &metadata.launch_config,
                 crate::models::SessionLaunchConfig::Vnc(config)
-                    if super::lifecycle::vnc_auth_failure_accepts_password_prompt(config)
+                    if nyaterm_remote_desktop::recovery_policy::vnc_auth_failure_accepts_password_prompt(config)
             )
         })
     }

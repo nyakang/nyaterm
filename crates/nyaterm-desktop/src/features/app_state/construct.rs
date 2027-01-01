@@ -6,8 +6,8 @@ use crate::features::ai::{
 use crate::features::assets::StartWorkspaceFeatureState;
 use crate::features::browser::BrowserFeature;
 use crate::features::commands::{
-    CommandFeatureInit, CommandFeatureState, QuickCommandFeatureFocus,
-    quick_command_sort_mode_from_setting, quick_command_view_mode_from_setting,
+    CommandFeatureInit, CommandFeatureState, quick_command_sort_mode_from_setting,
+    quick_command_view_mode_from_setting,
 };
 use crate::features::connections::{ConnectionFeatureFocus, ConnectionFeatureState};
 use crate::features::file_manager::FileManagerFeatureState;
@@ -394,10 +394,7 @@ impl NyaTermApp {
                 sidebar_expanded_category_ids: settings
                     .ui_quick_cmd_sidebar_expanded_category_ids
                     .clone(),
-                focus: QuickCommandFeatureFocus {
-                    details: cx.focus_handle(),
-                    variable: cx.focus_handle(),
-                },
+                details_focus: cx.focus_handle(),
                 store: command_store,
                 scheduler: blocking_jobs,
                 completion_specs_dir,

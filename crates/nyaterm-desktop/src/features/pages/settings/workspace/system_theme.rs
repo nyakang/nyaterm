@@ -26,6 +26,14 @@ impl SettingsPanel {
                     NyaSelectOption::new("system", t!("settings.themeModeSystem")),
                 ],
                 if system { "system" } else { "manual" },
+                |panel, value, cx| {
+                    let mode = match value {
+                        "manual" => ThemeMode::Manual,
+                        "system" => ThemeMode::System,
+                        _ => return,
+                    };
+                    panel.with_app(cx, |app, cx| app.update_theme_mode(mode, cx));
+                },
                 cx,
             ));
         let mut content = settings_preference_rows(palette).child(settings_search_item(

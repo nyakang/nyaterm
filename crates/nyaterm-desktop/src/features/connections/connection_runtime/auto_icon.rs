@@ -84,12 +84,7 @@ impl NyaTermApp {
             return;
         };
 
-        let Some(connection) = self
-            .connection_state
-            .connections()
-            .iter()
-            .find(|connection| connection.id == connection_id)
-        else {
+        let Some(connection) = self.connection_state.connection_by_id(&connection_id) else {
             return;
         };
 

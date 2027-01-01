@@ -131,7 +131,7 @@ pub(super) struct NoteEditor {
     chrome: ChildWindowChrome,
     pub(super) in_workspace: bool,
     pub(super) focus_requested: bool,
-    _observation: Subscription,
+    target_observation: Option<Subscription>,
     _editor_subscription: Subscription,
     _title_subscription: Subscription,
     _app_subscription: Subscription,
@@ -140,6 +140,7 @@ pub(super) struct NoteEditor {
 impl NoteEditor {
     pub(super) fn shutdown(&mut self) {
         self.debounce = None;
+        self.target_observation = None;
         self.save_again = false;
         self.close_requested = false;
         self.close_prompt_open = false;
@@ -274,6 +275,9 @@ impl NoteEditor {
         let title_subscription =
             cx.subscribe(&title, |this, _, event: &NyaInputEvent, cx| match event {
                 NyaInputEvent::Changed(value) => {
+                    if this.in_workspace && this.dirty && this.note.title != *value {
+                        this.notify_workspace(cx);
+                    }
                     this.note.title = value.clone();
                     this.mark_dirty(cx);
                 }
@@ -305,15 +309,14 @@ impl NoteEditor {
                 ExternalNoteAction::None => {}
             }
         });
-        let observation = cx.observe(&app, |_, _, cx| cx.notify());
-        Self {
+        let mut view = Self {
             app: app.downgrade(),
             run: Default::default(),
             toolbar_layout: ToolbarLayout::default(),
             has_executable_code: nyaterm_notes_gpui::runbook::has_executable_code(&note.markdown),
             in_workspace: false,
             focus_requested: true,
-            _observation: observation,
+            target_observation: None,
             note,
             editor,
             title,
@@ -345,6 +348,20 @@ impl NoteEditor {
             _editor_subscription: editor_subscription,
             _title_subscription: title_subscription,
             _app_subscription: app_subscription,
+        };
+        view.sync_target_observation(cx);
+        view
+    }
+
+    // Terminal availability, input mode and shell dialect can change independently
+    // of the note catalog. Only runbooks need to track these workspace changes.
+    fn sync_target_observation(&mut self, cx: &mut Context<Self>) {
+        if !self.has_executable_code && !self.run.needs_terminal_context() {
+            self.target_observation = None;
+        } else if self.target_observation.is_none()
+            && let Some(app) = self.app.upgrade()
+        {
+            self.target_observation = Some(cx.observe(&app, |_, _, cx| cx.notify()));
         }
     }
 
@@ -352,6 +369,7 @@ impl NoteEditor {
         if !self.markdown_preview.matches_source(&self.note.markdown) {
             self.has_executable_code =
                 nyaterm_notes_gpui::runbook::has_executable_code(&self.note.markdown);
+            self.sync_target_observation(cx);
             self.navigation.invalidate_document();
             self.markdown_preview.set_text(&self.note.markdown, cx);
         }
@@ -374,14 +392,22 @@ impl NoteEditor {
         }
     }
 
-    fn mark_dirty(&mut self, cx: &mut Context<Self>) {
-        if self.status == SaveStatus::Deleted {
-            return;
-        }
+    fn notify_workspace(&self, cx: &mut Context<Self>) {
         let app = self.app.clone();
         cx.defer(move |cx| {
             let _ = app.update(cx, |_, cx| cx.notify());
         });
+    }
+
+    fn mark_dirty(&mut self, cx: &mut Context<Self>) {
+        if self.status == SaveStatus::Deleted {
+            return;
+        }
+        // After the first edit, typing in the body changes neither the tab
+        // label nor the close guard unless a prior close was approved.
+        if !self.dirty || self.close_approved.is_some() {
+            self.notify_workspace(cx);
+        }
         self.mark_dirty_without_debounce();
         let generation = self.edit_generation;
         self.debounce = Some(cx.spawn(async move |this: WeakEntity<Self>, cx| {

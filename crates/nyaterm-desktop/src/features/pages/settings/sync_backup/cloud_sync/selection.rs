@@ -36,6 +36,7 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.theme_palette();
+        let cloud = self.cloud_sync_view();
         let mut rows = settings_preference_rows(palette);
         for category in CloudSyncCategory::ALL {
             rows = rows.child(settings_search_item(
@@ -48,7 +49,7 @@ impl SettingsPanel {
                     settings_switch_with_enabled(
                         palette,
                         format!("sync-category-{}", category.key()),
-                        self.cloud_sync.settings().selection.enabled(category),
+                        cloud.selection.enabled(category),
                         enabled,
                         cx.listener(move |this, _, _, cx| {
                             this.with_app(cx, |app, cx| {

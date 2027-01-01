@@ -61,7 +61,12 @@ fn agent_executable_picker_updates_draft_and_input_and_ignores_cancelled_or_stal
             app.flush_settings_panel_snapshots(cx);
             let panel = app.settings_panel.read(cx);
             assert_eq!(
-                panel.text_inputs["ai.agent.builtin-codex.executable"]
+                panel
+                    .snapshot()
+                    .unwrap()
+                    .text_inputs
+                    .get("ai.agent.builtin-codex.executable")
+                    .unwrap()
                     .read(cx)
                     .value(cx),
                 selected.to_str().unwrap()
@@ -403,7 +408,13 @@ fn agent_cards_keep_switches_independent_and_restore_focus_when_collapsing_input
             .is_some()
     );
     let input = panel.read_with(vcx, |panel, _| {
-        panel.text_inputs["ai.agent.builtin-codex.name"].clone()
+        panel
+            .snapshot()
+            .unwrap()
+            .text_inputs
+            .get("ai.agent.builtin-codex.name")
+            .unwrap()
+            .clone()
     });
     vcx.update(|window, cx| {
         input.update(cx, |input, cx| input.focus_with_cursor_at_end(window, cx));
@@ -748,7 +759,8 @@ fn terminal_spacing_controls_resize_the_grid_and_cancel_restores_both_dimensions
     let (slider, input) = panel.read_with(&cx, |panel, _| {
         (
             panel.spacing_sliders[0].clone(),
-            panel.number_inputs[TerminalSpacing::LetterSpacing.input_id()].clone(),
+            panel.snapshot().unwrap().number_inputs[TerminalSpacing::LetterSpacing.input_id()]
+                .clone(),
         )
     });
     slider.update(&mut cx, |_, cx| {
@@ -1396,6 +1408,34 @@ fn keyword_pattern_box_exposes_the_three_matching_options() {
     vcx.simulate_resize(gpui::size(px(720.), px(1800.)));
     draw(&app, vcx);
 
+    let engine = vcx.update(|_, cx| {
+        app.read(cx)
+            .settings_panel
+            .read(cx)
+            .selects
+            .field(&"settings-keyword-regex-engine".into())
+            .unwrap()
+    });
+    engine.update(vcx, |_, cx| {
+        cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some(
+            "linear_only".into(),
+        )));
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| {
+        let app = app.read(cx);
+        assert_eq!(
+            app.settings.keyword_config().engine_policy,
+            nyaterm_core::regex_engine::RegexEnginePolicy::LinearOnly
+        );
+        assert!(
+            app.settings_panel
+                .read(cx)
+                .selects
+                .owns("settings-keyword-regex-engine", &engine)
+        );
+    });
+
     // The options only show up once the rule is expanded.
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {
@@ -1698,6 +1738,104 @@ fn panel_lease_callback_does_not_double_lease() {
 }
 
 #[test]
+fn startup_catalog_is_shared_only_while_the_target_list_is_visible() {
+    use nyaterm_core::models::startup::StartupMode;
+    use nyaterm_ui::NyaSelectEvent;
+    use std::sync::Arc;
+
+    let root = TestConfigDir::new("nyaterm-startup-catalog");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, root.path());
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.focus_settings_tab(SettingsTab::General, cx);
+            app.set_startup_mode(StartupMode::None, cx);
+            assert!(
+                app.build_settings_snapshot(cx)
+                    .settings
+                    .startup_options
+                    .is_none()
+            );
+            app.connection_state.replace_loaded(
+                Vec::new(),
+                vec![nyaterm_core::Group {
+                    id: "first".into(),
+                    name: "First".into(),
+                    ..Default::default()
+                }],
+            );
+            app.set_startup_mode(StartupMode::Specified, cx);
+            app.flush_settings_panel_snapshots(cx);
+            let panel = app.settings_panel.read(cx);
+            let first = panel.settings.startup_options.clone().unwrap();
+            let next = app
+                .build_settings_snapshot(cx)
+                .settings
+                .startup_options
+                .unwrap();
+            assert!(Arc::ptr_eq(&first, &next));
+            app.connection_state.replace_loaded(
+                Vec::new(),
+                vec![nyaterm_core::Group {
+                    id: "first".into(),
+                    name: "Renamed".into(),
+                    ..Default::default()
+                }],
+            );
+            let updated = app
+                .build_settings_snapshot(cx)
+                .settings
+                .startup_options
+                .unwrap();
+            assert!(!Arc::ptr_eq(&first, &updated));
+            assert!(updated.choices(0, None).0[0].label().contains("Renamed"));
+            app.flush_settings_panel_snapshots(cx);
+        });
+    });
+    draw(&app, vcx);
+    let select = vcx.update(|_, cx| {
+        let select = main_panel(&app, cx)
+            .read(cx)
+            .selects
+            .field(&"settings.startup.target.0".into())
+            .unwrap();
+        select.update(cx, |_, cx| {
+            cx.emit(NyaSelectEvent::Changed(Some("group:first".into())))
+        });
+        select
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            assert_eq!(app.settings.summary().startup_targets.len(), 1);
+            app.focus_settings_tab(SettingsTab::Appearance, cx);
+            app.flush_settings_panel_snapshots(cx);
+            let panel = app.settings_panel.read(cx);
+            assert!(panel.settings.startup_options.is_none());
+            assert!(
+                panel
+                    .selects
+                    .field(&"settings.startup.target.0".into())
+                    .is_none()
+            );
+        });
+        select.update(cx, |_, cx| {
+            cx.emit(NyaSelectEvent::Changed(Some("group:stale".into())))
+        });
+    });
+    vcx.update(|_, cx| {
+        assert_eq!(
+            app.read(cx).settings.summary().startup_targets[0]
+                .reference()
+                .unwrap()
+                .1,
+            "first"
+        );
+    });
+}
+
+#[test]
 fn startup_settings_render_long_lists_and_publish_reordered_selections() {
     use nyaterm_core::models::startup::StartupMode;
     let root = TestConfigDir::new("nyaterm-startup-settings-view");
@@ -1850,9 +1988,16 @@ fn keyword_swatches_follow_independent_terminal_themes_in_the_cached_panel() {
                 snapshot.settings.terminal_theme_is_dark(),
                 app.terminal_theme_is_dark()
             );
+            assert_eq!(
+                snapshot.settings.terminal_background,
+                app.terminal_theme_palette().terminal_bg
+            );
             for rule in app.resolved_keyword_highlight_rules().iter() {
                 assert_eq!(
-                    snapshot.settings.builtin_keyword_swatch(&rule.id),
+                    snapshot
+                        .settings
+                        .keyword_terminal_colors()
+                        .builtin_swatch(&rule.id),
                     rule.color,
                     "{} under terminal theme {theme:?}",
                     rule.id
@@ -1940,7 +2085,7 @@ fn drawn_text_inputs(app: &Entity<NyaTermApp>, vcx: &mut VisualTestContext, ids:
         let snapshot = panel.snapshot().expect("the panel drew with a snapshot");
         for id in ids {
             assert!(
-                snapshot.text_inputs.contains_key(*id),
+                snapshot.text_inputs.contains_key(id),
                 "{id} is drawn but no boundary built it"
             );
         }
@@ -2530,5 +2675,357 @@ fn ai_rule_drafts_apply_while_collapsed_and_cancel_restores_the_applied_values()
             app.ai.action_editor().expanded(AiActionListKind::Terminal),
             None
         );
+    });
+}
+
+#[test]
+fn keyword_pickers_follow_only_the_expanded_rule_on_the_visible_tab() {
+    use crate::models::KeywordHighlightEditorField;
+    let dir = TestConfigDir::new("nyaterm-settings-keyword-pickers");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
+    let picker = |cx: &gpui::App, id: &str| {
+        app.read(cx)
+            .settings_panel
+            .read(cx)
+            .keyword_color_pickers
+            .get(id, KeywordHighlightEditorField::ColorDark)
+            .cloned()
+    };
+    app.update(vcx, |app, cx| {
+        app.focus_settings_tab(SettingsTab::TerminalGeneral, cx);
+        let mut config = app.settings.keyword_config().clone();
+        config.enabled = true;
+        config.rules = ["first", "second"]
+            .map(|id| nyaterm_core::KeywordHighlightRule {
+                id: id.to_string(),
+                ..Default::default()
+            })
+            .into();
+        app.settings.replace_keyword_config(config);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| assert!(picker(cx, "first").is_none()));
+    let expand = |vcx: &mut VisualTestContext, id: &str| {
+        app.update(vcx, |app, cx| {
+            app.expand_keyword_highlight_rule(id.to_string(), cx);
+            app.flush_settings_panel_snapshots(cx);
+        });
+        draw(&app, vcx);
+    };
+    expand(vcx, "first");
+    let first = vcx.update(|_, cx| {
+        assert!(picker(cx, "second").is_none());
+        picker(cx, "first").unwrap().downgrade()
+    });
+    expand(vcx, "second");
+    vcx.update(|_, cx| {
+        assert!(picker(cx, "first").is_none());
+        assert!(first.upgrade().is_none());
+        assert!(picker(cx, "second").is_some());
+    });
+    expand(vcx, "second");
+    vcx.update(|_, cx| assert!(picker(cx, "second").is_none()));
+    expand(vcx, "first");
+    app.update(vcx, |app, cx| {
+        app.focus_settings_tab(SettingsTab::General, cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| assert!(picker(cx, "first").is_none()));
+    app.update(vcx, |app, cx| {
+        app.focus_settings_tab(SettingsTab::TerminalGeneral, cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| assert!(picker(cx, "first").is_some()));
+    app.update(vcx, |app, cx| {
+        app.toggle_keyword_highlights(cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| assert!(picker(cx, "first").is_none()));
+}
+
+#[test]
+fn section_selects_apply_to_the_live_draft_and_cancel_restores_the_original_settings() {
+    use nyaterm_core::RecordingRotationPolicy;
+    use nyaterm_settings_gpui::models::SettingsSelect;
+    let dir = TestConfigDir::new("nyaterm-settings-section-selects");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
+    let before = app.read_with(vcx, |app, _| app.settings.summary().clone());
+    let choose =
+        |vcx: &mut VisualTestContext, tab: SettingsTab, field: SettingsSelect, value: &str| {
+            app.update(vcx, |app, cx| {
+                app.focus_settings_tab(tab, cx);
+                app.flush_settings_panel_snapshots(cx);
+            });
+            draw(&app, vcx);
+            let select = app.read_with(vcx, |app, cx| {
+                let id = field.id().into();
+                assert!(app.selects.field(&id).is_none());
+                app.settings_panel
+                    .read(cx)
+                    .selects
+                    .field(&id)
+                    .expect("select is mounted")
+            });
+            select.update(vcx, |_, cx| {
+                cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some(value.into())))
+            });
+            vcx.run_until_parked();
+        };
+    choose(
+        vcx,
+        SettingsTab::TerminalGeneral,
+        SettingsSelect::RecordingRotation,
+        "size",
+    );
+    app.update(vcx, |app, _| {
+        assert!(matches!(
+            app.settings.summary().recording_rotation,
+            RecordingRotationPolicy::Size { .. }
+        ));
+        app.settings.set_recording_rotation_size_mib(73);
+    });
+    choose(
+        vcx,
+        SettingsTab::TerminalGeneral,
+        SettingsSelect::RecordingRotation,
+        "size",
+    );
+    choose(
+        vcx,
+        SettingsTab::TerminalGeneral,
+        SettingsSelect::Encoding,
+        "invalid-encoding",
+    );
+    app.read_with(vcx, |app, _| {
+        assert_eq!(
+            app.settings.summary().interaction_default_encoding,
+            before.interaction_default_encoding
+        );
+        assert!(
+            nyaterm_i18n::available_locales()
+                .iter()
+                .any(|locale| app.shell.status()
+                    == nyaterm_i18n::t!("terminal.encodingUnsupported", locale = locale.as_ref()))
+        );
+        assert_eq!(
+            app.settings.summary().recording_rotation,
+            RecordingRotationPolicy::Size {
+                max_bytes: 73 * 1024 * 1024
+            }
+        );
+    });
+    choose(
+        vcx,
+        SettingsTab::Security,
+        SettingsSelect::HostKeyPolicy,
+        "strict",
+    );
+    app.update(vcx, |app, cx| {
+        assert_eq!(app.settings.summary().host_key_policy, "strict");
+        app.cancel_settings(cx);
+        assert_eq!(
+            app.settings.summary().host_key_policy,
+            before.host_key_policy
+        );
+        assert_eq!(
+            app.settings.summary().recording_rotation,
+            before.recording_rotation
+        );
+    });
+}
+
+#[test]
+fn settings_snapshots_share_registered_handles_and_exclude_workspace_prompts() {
+    use crate::features::text_inputs::TextInputSetup;
+    use std::rc::Rc;
+    let dir = TestConfigDir::new("nyaterm-settings-registered-handles");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    let (previous, weak) = cx.update_entity(&app, |app, cx| {
+        app.open_page(NavItem::Settings, cx);
+        app.focus_settings_tab(SettingsTab::TerminalGeneral, cx);
+        app.flush_settings_panel_snapshots(cx);
+        let previous = app.build_settings_snapshot(cx);
+        let builds = app.settings_panel.read(cx).rebuild_count;
+        let field = app.text_input("unrelated.prompt", "", TextInputSetup::default(), cx);
+        app.number_input("unrelated.number", "5", Default::default(), cx);
+        app.flush_settings_panel_snapshots(cx);
+        let panel = app.settings_panel.read(cx);
+        assert_eq!(panel.rebuild_count, builds);
+        let current = app.build_settings_snapshot(cx);
+        assert!(Rc::ptr_eq(
+            &previous.text_inputs.registered,
+            &current.text_inputs.registered
+        ));
+        assert!(Rc::ptr_eq(&previous.number_inputs, &current.number_inputs));
+        assert!(!current.text_inputs.contains_key("unrelated.prompt"));
+        assert!(!current.number_inputs.contains_key("unrelated.number"));
+        app.forget_text_inputs("unrelated.");
+        (previous, field.downgrade())
+    });
+    cx.run_until_parked();
+    assert!(weak.upgrade().is_none());
+    cx.update_entity(&app, |app, cx| {
+        let id = "settings.terminal.local-shell";
+        assert!(previous.text_inputs.contains_key(id));
+        app.forget_text_inputs(id);
+        let next = app.build_settings_snapshot(cx);
+        assert!(!next.text_inputs.contains_key(id));
+        assert!(previous.text_inputs.contains_key(id));
+        assert!(Rc::ptr_eq(&previous.number_inputs, &next.number_inputs));
+    });
+}
+
+#[test]
+fn cloud_snapshot_projects_validation_and_connection_status_only_for_relevant_tabs() {
+    use nyaterm_core::cloud_sync::provider_config::CloudSyncSecretDraft;
+
+    let dir = TestConfigDir::new("nyaterm-settings-sync-projection");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    cx.update_entity(&app, |app, cx| {
+        app.open_page(NavItem::Settings, cx);
+        let mut settings = nyaterm_core::CloudSyncSettings {
+            enabled: true,
+            provider: "github_gist".into(),
+            ..Default::default()
+        };
+        settings.github_gist.gist_id = "example".into();
+        app.cloud_sync
+            .replace_settings(settings.clone(), Default::default());
+        app.focus_settings_tab(SettingsTab::SyncBackup, cx);
+        let before = app.build_settings_snapshot(cx);
+        assert!(!before.cloud_sync.github_connected);
+        assert_eq!(
+            before.cloud_sync.validation_key,
+            Some("settings.githubGistTokenRequired")
+        );
+        app.cloud_sync.replace_settings(
+            settings.clone(),
+            CloudSyncSecretDraft {
+                github_token: "pending-fixture".into(),
+                ..Default::default()
+            },
+        );
+        let pending = app.build_settings_snapshot(cx);
+        assert!(pending.cloud_sync.github_connected);
+        assert!(pending.cloud_sync.validation_key.is_none());
+        assert!(app.cloud_sync.settings().github_gist.access_token.is_none());
+        settings.github_gist.access_token = Some("stored-fixture".into());
+        app.cloud_sync
+            .replace_settings(settings, Default::default());
+        app.cloud_sync.set_status("test status");
+        let stored = app.build_settings_snapshot(cx);
+        assert!(stored.cloud_sync.github_connected);
+        assert_eq!(stored.cloud_sync.status, "test status");
+        app.focus_settings_tab(SettingsTab::Security, cx);
+        let security = app.build_settings_snapshot(cx);
+        assert!(security.cloud_sync.enabled);
+        assert!(security.cloud_sync.gist_id.is_empty());
+        assert!(security.cloud_sync.status.is_empty());
+        assert!(!security.cloud_sync.github_connected);
+        app.cloud_sync.toggle_enabled();
+        let disabled = app.build_settings_snapshot(cx);
+        assert!(!disabled.cloud_sync.enabled);
+        assert!(security != disabled);
+        app.focus_settings_tab(SettingsTab::General, cx);
+        assert!(app.build_settings_snapshot(cx).cloud_sync.as_ref() == &Default::default());
+    });
+}
+
+#[test]
+fn sync_preview_requests_require_the_current_tab_generation_and_preview() {
+    use nyaterm_settings_gpui::sections::cloud_sync_preview::{PreviewCommand, PreviewRequest};
+
+    let dir = TestConfigDir::new("nyaterm-sync-preview-routing");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    let (panel, generation) = cx.update_entity(&app, |app, cx| {
+        app.open_page(NavItem::Settings, cx);
+        app.focus_settings_tab(SettingsTab::General, cx);
+        app.cloud_sync.toggle_enabled();
+        assert!(app.settings_draft_dirty());
+        app.cloud_sync.set_status("unchanged");
+        (
+            app.settings_panel.read(cx).sync_preview.clone(),
+            app.cloud_sync.preview_generation(),
+        )
+    });
+    let run = |cx: &mut TestAppContext, generation, has_preview| {
+        cx.update_entity(&panel, |_, cx| {
+            cx.emit(PreviewRequest {
+                generation,
+                has_preview,
+                command: PreviewCommand::Run,
+            })
+        });
+        cx.run_until_parked();
+        cx.update_entity(&app, |app, _| {
+            assert!(!app.cloud_sync.job_running());
+            app.cloud_sync.status().to_string()
+        })
+    };
+    assert_eq!(run(&mut cx, generation, false), "unchanged");
+    cx.update_entity(&app, |app, cx| {
+        app.focus_settings_tab(SettingsTab::SyncBackup, cx)
+    });
+    assert_eq!(run(&mut cx, generation.wrapping_sub(1), false), "unchanged");
+    assert_eq!(run(&mut cx, generation, true), "unchanged");
+    // A current request reaches the app, which still enforces draft validation.
+    assert_eq!(
+        run(&mut cx, generation, false),
+        nyaterm_i18n::t!("settings.applySettingsFirst").to_string()
+    );
+}
+
+#[test]
+fn cloud_provider_select_applies_only_on_the_live_sync_tab() {
+    let dir = TestConfigDir::new("nyaterm-cloud-provider-select");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
+    let before = app.update(vcx, |app, cx| {
+        let mut summary = app.settings.summary().clone();
+        summary.has_master_password = true;
+        app.settings.replace_summary(summary);
+        app.settings.rebase_master_password();
+        app.focus_settings_tab(SettingsTab::SyncBackup, cx);
+        app.flush_settings_panel_snapshots(cx);
+        assert!(app.cloud_sync_form_enabled());
+        app.cloud_sync.settings().provider.clone()
+    });
+    draw(&app, vcx);
+    let select = app.read_with(vcx, |app, cx| {
+        let id = "cloud-provider-select".into();
+        assert!(app.selects.field(&id).is_none());
+        app.settings_panel.read(cx).selects.field(&id).unwrap()
+    });
+    let choose = |vcx: &mut VisualTestContext, provider: &str| {
+        select.update(vcx, |_, cx| {
+            cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some(provider.into())))
+        });
+        vcx.run_until_parked();
+    };
+    choose(vcx, "s3");
+    app.update(vcx, |app, cx| {
+        assert_eq!(app.cloud_sync.settings().provider, "s3");
+        app.focus_settings_tab(SettingsTab::General, cx);
+    });
+    choose(vcx, "google_drive");
+    app.update(vcx, |app, cx| {
+        assert_eq!(app.cloud_sync.settings().provider, "s3");
+        app.cancel_settings(cx);
+        assert_eq!(app.cloud_sync.settings().provider, before);
     });
 }

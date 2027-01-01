@@ -47,6 +47,22 @@ impl NyaTermApp {
         self.session.serial_ports_in_use(None, None)
     }
 
+    pub(in crate::features::connections::connection_runtime) fn first_available_serial_port(
+        &self,
+    ) -> String {
+        let ports = self.connection_state.serial_ports();
+        if ports.is_empty() {
+            return String::new();
+        }
+        let busy = self.serial_ports_in_use();
+        ports
+            .iter()
+            .find(|port| !busy.contains(port.port_name.trim()))
+            .map(|port| port.port_name.clone())
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
     pub(in crate::features) fn serial_port_in_use(&self, port_name: &str) -> bool {
         self.serial_ports_in_use().contains(port_name.trim())
     }
@@ -80,12 +96,10 @@ impl NyaTermApp {
             let result = await_blocking_job(task).await.and_then(|result| result);
             let _ = this.update(cx, |this, cx| {
                 match result {
-                    Ok(ports) => {
-                        this.connection_state.replace_serial_ports(ports);
-                        this.seed_serial_connect_prompt_device(cx);
-                    }
+                    Ok(ports) => this.connection_state.replace_serial_ports(ports),
                     Err(error) => this.connection_state.fail_serial_ports_refresh(error),
                 }
+                this.sync_serial_dialogs(cx);
                 cx.notify();
             });
         })

@@ -19,6 +19,10 @@ use super::{
 
 use super::{TransferEditorFeatureState, TransferEditorSaveOutcome, TransferFeatureState};
 
+struct EditorInputChange {
+    changed_strip: Option<nyaterm_core::InternalEditorDisplay>,
+}
+
 impl TransferFeatureState {
     pub(in crate::features) fn set_editor_read_encoding(
         &mut self,
@@ -79,24 +83,12 @@ impl TransferFeatureState {
         true
     }
 
-    pub(in crate::features) fn window_editor_workspace(
+    pub(in crate::features) fn window_editor_tabs(
         &self,
-    ) -> Option<TransferEditorWorkspaceState> {
-        let mut workspace = self.editor.workspace.clone()?;
-        workspace
-            .tabs
-            .retain(|tab| tab.display == nyaterm_core::InternalEditorDisplay::Window);
-        if workspace.tabs.is_empty() {
-            return None;
-        }
-        if !workspace
-            .tabs
+    ) -> impl Iterator<Item = &TransferEditorState> {
+        self.editor_documents()
             .iter()
-            .any(|tab| tab.id == workspace.active_tab_id)
-        {
-            workspace.active_tab_id = workspace.tabs[0].id.clone();
-        }
-        Some(workspace)
+            .filter(|tab| tab.display == nyaterm_core::InternalEditorDisplay::Window)
     }
 
     pub(in crate::features) fn begin_editor_document_reload(&mut self, id: &str) {
@@ -128,9 +120,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn has_window_editor_documents(&self) -> bool {
-        self.editor_documents()
-            .iter()
-            .any(|tab| tab.display == nyaterm_core::InternalEditorDisplay::Window)
+        self.window_editor_tabs().next().is_some()
     }
 
     pub(in crate::features) fn remove_editor_document(&mut self, id: &str) {
@@ -194,20 +184,10 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn active_editor_tab(&self) -> Option<&TransferEditorState> {
-        let workspace = self.editor.workspace.as_ref()?;
-        workspace
-            .tabs
-            .iter()
-            .find(|tab| {
-                tab.id == workspace.active_tab_id
-                    && tab.display == nyaterm_core::InternalEditorDisplay::Window
-            })
-            .or_else(|| {
-                workspace
-                    .tabs
-                    .iter()
-                    .find(|tab| tab.display == nyaterm_core::InternalEditorDisplay::Window)
-            })
+        let active = &self.editor.workspace.as_ref()?.active_tab_id;
+        self.window_editor_tabs()
+            .find(|tab| &tab.id == active)
+            .or_else(|| self.window_editor_tabs().next())
     }
 
     #[cfg(test)]
@@ -223,17 +203,8 @@ impl TransferFeatureState {
             .find(|tab| tab.id == id)
     }
 
-    pub(in crate::features) fn editor_tab_snapshot(
-        &self,
-        tab_id: &str,
-    ) -> Option<TransferEditorState> {
-        self.editor
-            .workspace
-            .as_ref()?
-            .tabs
-            .iter()
-            .find(|tab| tab.id == tab_id)
-            .cloned()
+    pub(in crate::features) fn editor_tab(&self, tab_id: &str) -> Option<&TransferEditorState> {
+        self.editor_documents().iter().find(|tab| tab.id == tab_id)
     }
 
     pub(in crate::features) fn open_editor_tab(&mut self, tab: TransferEditorState) -> bool {
@@ -633,9 +604,14 @@ impl TransferFeatureState {
         let active_removed = workspace
             .active_tab()
             .is_some_and(|tab| tab.session_id.as_deref() == Some(session_id));
-        workspace
-            .tabs
-            .retain(|tab| tab.session_id.as_deref() != Some(session_id));
+        workspace.tabs.retain(|tab| {
+            if tab.session_id.as_deref() == Some(session_id) {
+                self.editor.views.remove(&tab.id);
+                false
+            } else {
+                true
+            }
+        });
         let removed = before.saturating_sub(workspace.tabs.len());
         if active_removed {
             workspace.active_tab_id = workspace
@@ -653,38 +629,60 @@ impl TransferFeatureState {
         removed
     }
 
+    /// Text, cursor and error changes repaint the local view. Only the first
+    /// edit changes the dirty marker in the enclosing tab strip.
+    pub(in crate::features::transfers) fn apply_editor_input(
+        &mut self,
+        id: &str,
+        owner: gpui::EntityId,
+        content: NyaDocumentSnapshot,
+    ) -> Option<nyaterm_core::InternalEditorDisplay> {
+        // A closed document may have queued events when its path is reopened.
+        if self.editor.views.get(id)?.entity_id() != owner {
+            return None;
+        }
+        self.replace_editor_content(id, content)?.changed_strip
+    }
+
+    #[cfg(test)]
     pub(in crate::features) fn sync_editor_content(
         &mut self,
         tab_id: &str,
         content: impl Into<NyaDocumentSnapshot>,
     ) -> bool {
-        let Some(workspace) = self.editor.workspace.as_mut() else {
-            return false;
-        };
-        let Some(index) = workspace.tabs.iter().position(|tab| tab.id == tab_id) else {
-            return false;
-        };
+        self.replace_editor_content(tab_id, content.into())
+            .is_some()
+    }
+
+    fn replace_editor_content(
+        &mut self,
+        tab_id: &str,
+        content: NyaDocumentSnapshot,
+    ) -> Option<EditorInputChange> {
+        let workspace = self.editor.workspace.as_mut()?;
+        let index = workspace.tabs.iter().position(|tab| tab.id == tab_id)?;
         if workspace.tabs[index].loading || workspace.tabs[index].saving {
-            return false;
+            return None;
         }
         Self::clear_editor_close_state(workspace);
         let tab = &mut workspace.tabs[index];
         tab.focused_field = crate::models::TransferEditorField::Content;
-        let content = content.into();
+
         // Length-changing typing is an O(1) comparison. Equal-length replacements
         // still compare text so replacing a selection with itself stays clean.
         if tab.content == content {
-            return false;
+            return None;
         }
         tab.content = content;
         tab.encoding.content_dirty = true;
+        let changed_strip = (!tab.dirty).then_some(tab.display);
         tab.dirty = true;
         tab.conflict = false;
         tab.close_after_save = false;
         tab.reload_confirm = false;
         tab.error = None;
         tab.backup_warning_path = None;
-        true
+        Some(EditorInputChange { changed_strip })
     }
 
     pub(in crate::features) fn editor_window(&self) -> Option<NyaWindowHandle> {

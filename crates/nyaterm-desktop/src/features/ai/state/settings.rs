@@ -177,6 +177,14 @@ impl AiFeatureState {
         Ok(changed)
     }
 
+    pub(in crate::features) fn agent_form_profiles(
+        &self,
+    ) -> &[nyaterm_core::ai::external_agents::ExternalAgentProfile] {
+        self.settings
+            .agent_editor
+            .form_profiles(&self.settings.config)
+    }
+
     pub(in crate::features) fn agent_editor_generation(&self) -> u64 {
         self.settings.agent_editor.generation()
     }
@@ -1096,11 +1104,11 @@ impl AiFeatureState {
         true
     }
 
-    pub(in crate::features) fn settings_manual_model_draft(&self, group_key: &str) -> String {
+    pub(in crate::features) fn settings_manual_model_draft(&self, group_key: &str) -> &str {
         self.settings
             .manual_model_drafts
             .get(group_key)
-            .cloned()
+            .map(String::as_str)
             .unwrap_or_default()
     }
 
@@ -1367,6 +1375,13 @@ impl AiFeatureState {
         }
         self.panel.status = "AI credential removed".to_string();
         AiSettingsMutation::Persist
+    }
+
+    pub(in crate::features) fn settings_actions(
+        &self,
+        kind: AiActionListKind,
+    ) -> &[AiCustomActionConfig] {
+        self.settings.actions(kind)
     }
 
     #[cfg(test)]

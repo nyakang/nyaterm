@@ -433,7 +433,7 @@ pub(crate) fn saved_protocol_matches_kind(config: &ConnectionType, kind: Session
     )
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum QuickSwitchItem {
     Extension {
         contribution: nyaterm_plugin_host::manager::Contribution,
@@ -449,7 +449,9 @@ pub(crate) enum QuickSwitchItem {
         endpoint: Option<(String, u16)>,
     },
     Connection {
-        connection: std::sync::Arc<SavedConnection>,
+        id: String,
+        description: Option<String>,
+        endpoint: Option<(String, u16)>,
         title: String,
         subtitle: String,
     },
@@ -468,7 +470,7 @@ impl QuickSwitchItem {
         match self {
             Self::Extension { contribution, .. } => format!("extension:{}", contribution.id),
             Self::Session { id, .. } => format!("session:{id}"),
-            Self::Connection { connection, .. } => format!("connection:{}", connection.id),
+            Self::Connection { id, .. } => format!("connection:{id}"),
             Self::Pending { request_id, .. } => format!("session:{request_id}"),
         }
     }
@@ -488,41 +490,6 @@ impl QuickSwitchItem {
             | Self::Session { subtitle, .. }
             | Self::Connection { subtitle, .. }
             | Self::Pending { subtitle, .. } => subtitle,
-        }
-    }
-
-    pub(crate) fn search_text(&self) -> String {
-        match self {
-            Self::Extension {
-                title, subtitle, ..
-            } => format!("{title} {subtitle}"),
-            Self::Session {
-                id,
-                title,
-                subtitle,
-                ..
-            } => format!("{title} {subtitle} {id}"),
-            Self::Connection {
-                connection,
-                title,
-                subtitle,
-            } => format!(
-                "{} {} {} {}",
-                title,
-                subtitle,
-                connection.description.clone().unwrap_or_default(),
-                connection.endpoint()
-            ),
-            Self::Pending {
-                request_id,
-                title,
-                subtitle,
-                search_detail,
-                ..
-            } => format!(
-                "{title} {subtitle} {request_id} {}",
-                search_detail.as_deref().unwrap_or_default()
-            ),
         }
     }
 }

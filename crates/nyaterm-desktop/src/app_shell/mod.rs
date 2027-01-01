@@ -478,11 +478,11 @@ impl AppShell {
                 }
             }));
         let mut tray_key = app.read(cx).tray_change_key();
-        let mut tray_locale = rust_i18n::locale().to_string();
+        let mut tray_locale = nyaterm_i18n::current_locale();
         self._subscriptions
             .push(cx.observe(&app, move |shell, app, cx| {
                 let key = app.read(cx).tray_change_key();
-                let locale = rust_i18n::locale();
+                let locale = nyaterm_i18n::active_locale();
                 if key == tray_key && *locale == tray_locale {
                     return;
                 }

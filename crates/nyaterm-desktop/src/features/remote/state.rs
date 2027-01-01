@@ -136,6 +136,16 @@ impl RemoteOpsFeatureState {
         self.docker.require_authorization(required);
     }
 
+    pub(in crate::features) fn docker_details_id(&self) -> Option<&str> {
+        self.docker.details_id()
+    }
+
+    pub(in crate::features) fn docker_details_snapshot(
+        &self,
+    ) -> nyaterm_remote_monitor_gpui::presentation::DockerDetailsSnapshot {
+        self.docker.details_snapshot()
+    }
+
     pub(in crate::features) fn docker_presentation(&self) -> DockerPresentationState {
         self.docker.docker_presentation()
     }

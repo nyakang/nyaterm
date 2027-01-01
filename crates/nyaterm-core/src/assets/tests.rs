@@ -89,6 +89,19 @@ fn group_paths_and_descendants_tolerate_cycles_and_missing_parents() {
         ["assets.root", "Orphan"]
     );
     assert_eq!(build_group_path(&groups, Some("a")).len(), 3);
+    let index = crate::assets::build_group_index(&groups);
+    for parent in [
+        None,
+        Some("lab"),
+        Some("orphan"),
+        Some("a"),
+        Some("missing"),
+    ] {
+        assert_eq!(
+            crate::assets::build_group_path_with_index(&index, parent),
+            build_group_path(&groups, parent)
+        );
+    }
     let descendants = collect_descendant_group_ids(&groups, Some("root"));
     assert_eq!(descendants, ["root".to_string(), "lab".to_string()].into());
 }

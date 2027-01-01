@@ -444,7 +444,6 @@ pub(crate) struct ConnectionEditorState {
     pub(crate) agent_picker_purpose: AgentIdentityPickerPurpose,
     pub(crate) agent_forwarding_config: nyaterm_core::SshAgentForwardingConfig,
     pub(crate) agent_allow_all_confirmed: bool,
-    pub(crate) agent_forwarding_endpoint_index: usize,
     pub(crate) agent_preview: Option<nyaterm_transport::SshAgentIdentityPreviewResponse>,
     pub(crate) agent_preview_loading: bool,
     pub(crate) backspace_mode: String,
@@ -531,7 +530,6 @@ impl ConnectionEditorState {
         snapshot.error = None;
         snapshot.field_errors.clear();
         snapshot.agent_allow_all_confirmed = false;
-        snapshot.agent_forwarding_endpoint_index = 0;
         snapshot.agent_preview = None;
         snapshot.agent_preview_loading = false;
         snapshot.ssh_algorithm_tab = ConnectionEditorSshAlgorithmTab::KeyExchange;

@@ -1,11 +1,11 @@
 use super::super::NATIVE_EDITOR_MAX_BYTES;
 use crate::features::NyaTermApp;
+use crate::features::transfers::EditorWindowChanged;
 use crate::models::{
     TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobState,
     TransferJobStatus,
 };
 use gpui::{Context, Window};
-use nyaterm_files::remote_file::{RemoteTextGeneration, RemoteTextRevision};
 use nyaterm_files::sftp::RemoteFilePath;
 
 impl NyaTermApp {
@@ -15,6 +15,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if self.transfer.activate_editor_tab(tab_id) {
+            cx.emit(EditorWindowChanged);
             if let Some(view) = self.transfer.workspace_editor_view(tab_id) {
                 view.update(cx, |view, cx| view.request_focus(cx));
             }
@@ -54,7 +55,14 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         let remote_path = remote_file_path.display_path.clone();
-        let Some((generation, selection)) = self.transfer.editor_tab_snapshot(&tab_id).map(|tab| {
+        if self
+            .transfer
+            .active_editor_tab()
+            .is_some_and(|tab| tab.id == tab_id)
+        {
+            cx.emit(EditorWindowChanged);
+        }
+        let Some((generation, selection)) = self.transfer.editor_tab(&tab_id).map(|tab| {
             (
                 tab.generation,
                 tab.encoding.pending_read.unwrap_or(tab.encoding.read),
@@ -138,14 +146,17 @@ impl NyaTermApp {
         &mut self,
         tab_id: &str,
         force: bool,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(snapshot) = self.transfer.editor_tab_snapshot(tab_id) else {
+        let Some(snapshot) = self.transfer.editor_tab(tab_id) else {
             return;
         };
         if snapshot.loading || snapshot.saving || snapshot.revision.is_none() {
             return;
+        }
+        if snapshot.display == nyaterm_core::InternalEditorDisplay::Window {
+            cx.emit(EditorWindowChanged);
         }
         if !snapshot.encoding.can_save() {
             self.transfer.fail_editor_operation_tab(
@@ -158,38 +169,17 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
+        // Freeze the revision and immutable rope together. Flatten it only on the writer thread.
+        let remote_file_path = snapshot.remote_file_path();
+        let session_id = snapshot.session_id.clone();
+        let generation = snapshot.generation;
+        let content = snapshot.content.clone();
+        let format = snapshot.encoding.target;
+        let expected_revision = snapshot.revision.clone();
         if !self.transfer.begin_editor_tab_save(tab_id) {
             return;
         }
-        let remote_file_path = snapshot.remote_file_path();
-        self.start_sftp_editor_save_job(
-            snapshot.session_id,
-            snapshot.id,
-            remote_file_path,
-            snapshot.content.to_string(),
-            snapshot.encoding.target,
-            snapshot.revision,
-            snapshot.generation,
-            force,
-            window,
-            cx,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::features) fn start_sftp_editor_save_job(
-        &mut self,
-        session_id: Option<String>,
-        tab_id: String,
-        remote_file_path: RemoteFilePath,
-        content: String,
-        format: nyaterm_core::file_encoding::FileTextFormat,
-        expected_revision: Option<RemoteTextRevision>,
-        generation: RemoteTextGeneration,
-        force: bool,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+        let tab_id = tab_id.to_owned();
         let remote_path = remote_file_path.display_path.clone();
         let service = match self.transfer_file_browser_service(session_id.as_deref()) {
             Ok(service) => service,
@@ -231,7 +221,7 @@ impl NyaTermApp {
                     .write_encoded_document_path(
                         &remote_file_path,
                         nyaterm_files::file_browser::text_document::EncodedDocumentWrite {
-                            content: &content,
+                            content: content.as_str(),
                             format,
                             expected_revision: expected_revision.as_ref(),
                             force,

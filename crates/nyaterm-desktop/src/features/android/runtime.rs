@@ -461,6 +461,7 @@ impl NyaTermApp {
                     }
                     Err(error) => {
                         app.shell.set_status(error.message);
+                        app.sync_temporary_adb(cx);
                         cx.notify();
                     }
                 }
@@ -722,9 +723,7 @@ impl NyaTermApp {
                 self.request_android_view(config, kind, SavedConnectionStartOptions::default(), cx);
             } else if let Some(connection) = self
                 .connection_state
-                .connections()
-                .iter()
-                .find(|connection| connection.id == config.device_key)
+                .connection_by_id(&config.device_key)
                 .cloned()
             {
                 let existing = self.android.views.iter().find_map(|(id, view)| {
@@ -785,19 +784,19 @@ impl NyaTermApp {
         window.focus(&screen.focus, cx);
     }
     /// Whether some surface in this window needs device discovery.
-    pub(in crate::features) fn android_discovery_needed(&self) -> bool {
+    pub(in crate::features) fn android_discovery_needed(&self, cx: &gpui::App) -> bool {
         // A start that is still binding its device has no view or session yet
         // but is talking to the server right now; counting it keeps the tick
         // from releasing the lease in the middle of that bind.
         !self.android.pending.is_empty()
-            || self.session.dialog_temporary_link_protocol() == crate::temporary_ssh_link::TemporaryLinkProtocol::Adb
+            || self.temporary_adb_open(cx)
             || self
                 .session
                 .start_pending_entries()
-                .any(|(_, pending)| android_session(pending.kind) && !pending.source_connection_id.as_ref().and_then(|id| self.connection_state.connections().iter().find(|c| &c.id == id)).is_some_and(|c| matches!(&c.config, ConnectionType::Adb { device, .. } if device.is_mtp())))
+                .any(|(_, pending)| android_session(pending.kind) && !pending.source_connection_id.as_ref().and_then(|id| self.connection_state.connection_by_id(id)).is_some_and(|c| matches!(&c.config, ConnectionType::Adb { device, .. } if device.is_mtp())))
             || self
                 .connection_state
-                .active_editor_draft()
+                .editor_draft_ref()
                 .is_some_and(|editor| editor.kind == crate::models::ConnectionKindTab::Adb && !editor.android_mtp && self.android.holds_discovery())
             || self.android.views.keys().filter(|id| self.android_config_for_session(id).is_some_and(|c| !c.is_mtp())).any(|id| {
                 self.session
@@ -818,9 +817,9 @@ impl NyaTermApp {
             })
     }
 
-    pub(in crate::features) fn sync_android_discovery(&mut self) {
+    pub(in crate::features) fn sync_android_discovery(&mut self, cx: &gpui::App) {
         self.collect_android_devices();
-        let needed = self.android_discovery_needed();
+        let needed = self.android_discovery_needed(cx);
         self.android.sync_discovery(needed);
     }
 
@@ -843,7 +842,7 @@ impl NyaTermApp {
     pub(in crate::features) fn prepare_android_tracker(&mut self, cx: &mut Context<Self>) {
         if self
             .connection_state
-            .active_editor_draft()
+            .editor_draft_ref()
             .is_some_and(|editor| editor.android_mtp)
         {
             self.discover_mtp_devices(cx);
@@ -906,6 +905,7 @@ impl NyaTermApp {
                         app.android.tracker_retry_after = None;
                         app.android.tracker_error = Some(error.message.clone());
                         app.shell.set_status(error.message);
+                        app.sync_temporary_adb(cx);
                         cx.notify();
                     }
                 }
@@ -974,6 +974,7 @@ impl NyaTermApp {
                         }
                     }
                 }
+                app.sync_temporary_adb(cx);
                 cx.notify();
             });
         })
@@ -1012,7 +1013,7 @@ impl NyaTermApp {
                     .await;
                 if !this
                     .update(cx, |app, cx| {
-                        app.sync_android_discovery();
+                        app.sync_android_discovery(cx);
                         if !app.android.holds_discovery()
                             && app.android.tracker_start_pending.is_none()
                         {
@@ -1090,6 +1091,7 @@ impl NyaTermApp {
                             }
                         }
                         if changed {
+                            app.sync_temporary_adb(cx);
                             cx.notify();
                         }
                         true

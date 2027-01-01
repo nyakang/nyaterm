@@ -169,7 +169,7 @@ pub struct VariableDialogProps {
     pub surface: gpui::Rgba,
     pub execute: bool,
     pub rows: AnyElement,
-    pub preview: String,
+    pub preview: SharedString,
 }
 
 pub fn variable_dialog(
@@ -272,7 +272,7 @@ pub fn variable_dialog(
                                         .line_height(gpui::rems(1.125))
                                         .text_color(rgb(palette.text_muted))
                                         .child(if preview.trim().is_empty() {
-                                            t!("quickCommands.emptyCommand").to_string()
+                                            t!("quickCommands.emptyCommand").into()
                                         } else {
                                             preview
                                         }),

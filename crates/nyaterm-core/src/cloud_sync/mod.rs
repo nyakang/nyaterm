@@ -17,6 +17,7 @@ mod history;
 pub mod io;
 pub mod metadata_cache;
 mod protocol;
+pub mod provider_config;
 mod remote;
 mod s3;
 mod settings;

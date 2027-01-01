@@ -152,7 +152,7 @@ impl NyaTermApp {
                 true
             }
             "enter" => {
-                let input_focused = self.text_input_fields_snapshot().iter().any(|(id, field)| {
+                let input_focused = self.text_inputs.text_fields().any(|(id, field)| {
                     id.starts_with("security.editor.pw-")
                         && field.read(cx).component_focus_handle(cx).is_focused(window)
                 });
@@ -268,7 +268,7 @@ impl NyaTermApp {
                             // second, unrelated reference behind.
                             let select = if this
                                 .connection_state
-                                .active_editor_draft()
+                                .editor_draft_ref()
                                 .is_some_and(|draft| draft.kind.uses_account_identity())
                             {
                                 crate::models::ConnectionEditorSelect::Account
@@ -297,7 +297,7 @@ impl NyaTermApp {
                         if origin.is_some() && this.connection_state.editor_token() == origin {
                             let select = if this
                                 .connection_state
-                                .active_editor_draft()
+                                .editor_draft_ref()
                                 .is_some_and(|draft| draft.kind.uses_account_identity())
                             {
                                 crate::models::ConnectionEditorSelect::Account

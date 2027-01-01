@@ -547,9 +547,7 @@ impl NyaTermApp {
             PaneEndpoint::Adb(key) => self.android.device_name(key),
             PaneEndpoint::Mtp(key) => self
                 .connection_state
-                .connections()
-                .iter()
-                .find(|c| &c.id == key)
+                .connection_by_id(key)
                 .map(|c| c.name.clone())
                 .unwrap_or_else(|| "Android MTP".into()),
             PaneEndpoint::OfflineConnection(id) => self

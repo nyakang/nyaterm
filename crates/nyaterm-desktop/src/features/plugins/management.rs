@@ -186,14 +186,15 @@ impl PluginProcess {
                         && !this
                             .update(cx, |this, _| {
                                 this.refresh();
-                                super::projection::entries(this).iter().any(|entry| {
-                                    entry.key.id() == item_key
-                                        && entry.installed
-                                        && entry.update_available
-                                        && entry.compatible
-                                        && !entry.pending_uninstall
-                                        && !entry.busy
-                                })
+                                super::projection::entry(this, &PluginKey::from_id(&item_key))
+                                    .is_some_and(|entry| {
+                                        entry.key.id() == item_key
+                                            && entry.installed
+                                            && entry.update_available
+                                            && entry.compatible
+                                            && !entry.pending_uninstall
+                                            && !entry.busy
+                                    })
                             })
                             .unwrap_or(false)
                     {

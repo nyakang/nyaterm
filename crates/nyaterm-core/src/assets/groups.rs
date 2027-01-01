@@ -44,7 +44,8 @@ pub fn build_group_path(
     build_group_path_with_index(&build_group_index(groups), selected_group_id)
 }
 
-pub(super) fn build_group_path_with_index(
+/// Resolve multiple breadcrumbs against a single index from [build_group_index].
+pub fn build_group_path_with_index(
     groups_by_id: &HashMap<&str, &Group>,
     selected_group_id: Option<&str>,
 ) -> Vec<AssetGroupPathSegment> {

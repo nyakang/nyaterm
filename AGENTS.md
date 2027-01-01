@@ -20,6 +20,7 @@ must include explicit conversion logic and tests.
   contracts, command-completion fill planning and candidate merging, quick-command
   variable parsing/substitution, time-injected capability idempotency,
   quick-switch matching, batch-field policy, keyword rule merging,
+  session activation history and split-tab group ordering,
   and shared pure logic. Do not add GPUI
   dependencies here. Desktop authorizes and executes completion plans.
 * `crates/nyaterm-desktop`: GPUI application composition, `AppShell`,
@@ -28,14 +29,21 @@ must include explicit conversion logic and tests.
 * Presentation crates depend on core, ui and i18n, never desktop, store,
   transport, gpui-kit or another presentation crate, including tests:
   * `nyaterm-remote-monitor-gpui`: Stats/GPU/NPU/Processes/Docker panel entities,
-    dashboard projections and rendering, chart geometry and polling clocks.
+    dashboard projections and rendering, Docker detail dialogs and typed
+    actions, chart geometry and polling clocks.
     May also depend on remote-ops. Desktop owns refresh jobs, caches, host-token validation
     against the current session and SSH lease, and deferred snapshot delivery.
   * `nyaterm-file-browser-gpui`: file cells, path projections, transfer queue
     presentation, transfer-browser row/tree/queue components and typed interactions,
     path bar, two-pane navigation and table layout, favorites, toolbar,
-    context menu policy, progress formatting, properties and preview components. May also depend on files and preview.
+    context menu policy, progress formatting, properties, creation forms, external edit prompts and preview components. May also depend on files and preview.
     Desktop owns panes, navigation, frozen operation targets and transfer jobs.
+    The file creation panel owns controls and permission edits. Files owns
+    creation defaults, character limits, backend-specific name validation
+    and move planning. The move prompt freezes its source identities and
+    keeps the destination in one local input until confirmation.
+    File browser GPUI renders identity pickers and permission grids. Desktop
+    owns the properties form, request validation and catalog generations.
   * `nyaterm-ai-gpui`: AI presentation contracts, layout, message/tool components,
     approval cards, model and history menus, mentions, composer layout, and
     immutable transcript indexing/grouping/diff plans. May also depend on mcp-protocol for tool names. Desktop
@@ -46,7 +54,9 @@ must include explicit conversion logic and tests.
   * `nyaterm-settings-gpui`: settings tab/chrome models, form and navigation
     presentation, global search catalog/indexing/results, theme designer state
     and views, and settings section renderers including shortcuts, profile summaries,
-    model rows, cloud provider fields and keyword controls. Desktop owns `NyaTermApp`
+    model rows, cloud provider fields and keyword controls. Its About dialog owns
+    branding, motion and support information. Desktop supplies ConPTY status,
+    routes typed link requests and retains only a weak appearance target. Desktop owns `NyaTermApp`
     wiring, input/select/picker entities, snapshot delivery, and store persistence.
   * `nyaterm-networktools-gpui`: network-tool service config forms and pure
     validation, bind-address option projection, host/port scan result tables,
@@ -55,18 +65,24 @@ must include explicit conversion logic and tests.
     and store persistence.
   * `nyaterm-commands-gpui`: quick command list, tile, compact, sidebar and
     command bar presentation, menus, drag previews, script editor and binding
-    layouts, dialogs, run rows and macro controls.
-    Core owns filtering and ordering. Desktop owns drafts, inputs, focus, drag
-    validation, execution authorization, terminal writes and persistence.
+    layouts, dialogs, variable prompt models and rows, run rows and macro controls.
+    The presentation crate virtualizes history, macro step and trigger scope rows.
+    Core owns trigger validation and submission, filtering, ordering, session
+    command history reconciliation, staged macro edits, step transitions and the
+    saved baseline. Desktop owns drafts, inputs, focus, drag validation,
+    execution authorization, terminal writes and persistence.
   * `nyaterm-remote-desktop-gpui`: framebuffer and cursor painting, display
     scaling, pointer event translation, certificate and status views, fullscreen
     and SPICE toolbars. May also depend on remote-desktop. Desktop owns session
     and texture lifetimes, input routing, certificate decisions and native windows.
   * `nyaterm-workspace-gpui`: quick-switch overlay, activity bar layout, title
     status, session tab presentation, drag previews, transient reorder geometry
-    and split layout. Desktop owns the search cache, tab identities, drag
+    and split layout. Its `shortcuts` module owns the keyboard grammar, registry,
+    conflict policy, scoped resolution, GPUI actions and binding construction.
+    Desktop installs the live keymap, maintains browser protocol mappings and
+    routes actions. Desktop owns the search cache, tab identities, drag
     validation and commits, focus, window management and layout persistence.
-  * `nyaterm-tunnels-gpui`: tunnel/proxy tab and editor models, section grouping,
+  * `nyaterm-tunnels-gpui`: tunnel/proxy page state, editor validation, section grouping,
     row/section/page presentation, overflow menus, and tunnel/proxy editor layouts.
     Desktop owns SSH tunnel jobs, batch runs, input entities, and store persistence.
   * `nyaterm-connections-gpui`: connection list panel, immutable snapshots,
@@ -78,6 +94,8 @@ must include explicit conversion logic and tests.
     and saving. Its default-off `test-support` exposes controlled drag observations
     and render counters for desktop integration tests. Core's `connection_list`
     owns pure list projections, sorting, cache-key contracts and import summaries.
+    Its IndexedConnections keeps the ordered records and ID positions together.
+    Use connection_by_id for individual lookups in desktop.
   The default-off remote-monitor `test-support` feature exposes only fixtures
   and observations needed by desktop integration tests.
 * `crates/nyaterm-executor`: UI-independent bounded blocking executor, cancellation,
@@ -94,14 +112,16 @@ must include explicit conversion logic and tests.
   by non-generic functions to avoid proc-macro expansion bloat across consumer
   crates). No workspace dependencies, including tests. Desktop and presentation
   crates call `nyaterm_i18n::t!` rather than compiling another catalog or
-  expanding `rust_i18n::t!` per call site; desktop retains language settings
+  expanding `rust_i18n::t!` per call site. Use `active_locale()` for borrowed
+  reads and `catalog_entry()` for exact catalog tests. Desktop retains language settings
   and component-label updates.
 * `crates/nyaterm-completion-runtime`: UI-independent completion worker, bounded
   queue, history caches, user-spec loader and progressive result publication. Only core is allowed as a workspace
   dependency, including tests. Desktop injects the blocking history repository
   and event sink and owns persistence, approvals, settings and UI lifecycle.
 * `crates/nyaterm-automation-runtime`: UI-independent NyaScript parser, bounded
-  interpreter, structured tasks and streaming output matching. Only core is
+  interpreter, structured tasks, batch admission and streaming output matching.
+  Desktop freezes targets and connection snapshots at submission. Only core is
   allowed as a workspace dependency, including tests. Desktop injects connection,
   credential and terminal capabilities and owns input authorization and UI.
   Script source uses version 2 of the existing terminal-macro document envelope;
@@ -125,7 +145,10 @@ must include explicit conversion logic and tests.
   Runtime/task ownership and AI feature orchestration remain in desktop.
 * `crates/nyaterm-preview`: UI-independent image/PDF decoding, text preview
   parsing, delimited table ordering, pixel transformations and decoded-content contracts. Desktop owns
-  fetching, job lifecycle, GPUI image conversion and preview caches. Its `icons`,
+  fetching, job lifecycle, GPUI image conversion and preview caches.
+  The preview window subscribes to PreviewChanged and shares the active
+  document during rendering. Keep changes to tabs, content, session teardown
+  and connection labels covered by preview events. Its `icons`,
   `wallpaper` and `qr` modules own decoding; OTP URI interpretation stays in desktop.
 * `crates/nyaterm-translation-client`: UI-independent native translation HTTP
   clients and provider request/response adapters. Desktop owns translation
@@ -140,6 +163,11 @@ must include explicit conversion logic and tests.
   cancellation and helper progress execution are injected through callbacks.
   These adapter crates may depend on `nyaterm-core`, but not GPUI, desktop,
   store, other business crates, or each other, including in development dependencies.
+* `crates/nyaterm-plugin-host`: its `catalog::inventory` joins borrowed
+  installed and store metadata and compares available versions. The service
+  shares immutable catalog snapshots across windows. Desktop
+  owns localized presentation, job state and live checks before submitting
+  an update.
 * `crates/nyaterm-browser`: UI-independent asynchronous helper supervision,
   bounded IPC queues, process-wide admission, watchdogs and ephemeral profile
   leases. It may depend on the pinned native protocol, never GPUI or desktop.
@@ -156,7 +184,10 @@ must include explicit conversion logic and tests.
   its default-off `test-support` feature exposes only integration fixtures.
 * `crates/nyaterm-terminal-gpui`: GPUI-specific terminal layout, input,
   highlighting (including request keys and viewport range planning), images, and
-  painting. Its `scrollbar`, `decorations`, `gutter` and `ime`
+  painting. Its `keywords::draft` owns validation generations, matching input
+  changes and publication of accepted session rules. Desktop schedules the
+  checks and retains editor controls, session updates and store writes.
+  Its `scrollbar`, `decorations`, `gutter` and `ime`
   modules own reusable presentation; desktop retains drag/session routing,
   action-link cache selection and composition editing state.
 * `crates/nyaterm-et`: UI-independent Eternal Terminal protocol, authenticated
@@ -165,12 +196,16 @@ must include explicit conversion logic and tests.
   SSH recovery and notices. Session credentials are memory-only.
 * `crates/nyaterm-mosh`: UI-independent authenticated Mosh UDP protocol, state synchronization, framebuffer and prediction engine, adapted from NyaMosh. It has no workspace dependencies. Transport owns SSH bootstrap and worker lifetimes; desktop owns auxiliary SSH recovery.
 * `crates/nyaterm-transport`: local PTY, SSH authentication and channels, Mosh, ET, Telnet,
-  Serial, tunnels, session lifecycle, tmux, and transfer-protocol runtime. It
+  Serial, tunnels, session lifecycle, tmux, and transfer-protocol runtime.
+  Its `tunnel_batch` module owns pure group dispatch limits and result aggregation.
+  Desktop owns live membership, individual jobs and notifications. Transport
   exposes file-session probe injection and must not depend on the file,
   recording, or remote-operations crates.
 * `crates/nyaterm-files`: local and remote file services, SFTP and shell file
   backends, file revisions, path safety, listing/sort and navigation policies, and
-  file-transfer policies, transfer path helpers and time-injected progress gating. Desktop owns listing caches and navigation state. Its
+  file-transfer policies, transfer path helpers, per-direction FIFO admission,
+  job status and time-injected progress gating. Desktop owns worker lifetimes,
+  terminal events, listing caches and navigation state. Its
   `external_edit` module owns private workspaces and blocking file watching;
   desktop injects platform permissions and owns editor/upload orchestration.
 * `crates/nyaterm-remote-ops`: system metrics, process management, Docker, and
@@ -178,7 +213,12 @@ must include explicit conversion logic and tests.
   the desktop SSH connection lease, not owned by transport. Its `query` module
   owns process/Docker/accelerator matching and ordering; desktop owns query caches.
 * `crates/nyaterm-recording`: recording, transcripts, rotation, and terminal
-  history search over the core and terminal contracts. Its `pipeline` module
+  history search over the core and terminal contracts. Its `library::index` owns
+  history filtering, segment order and playback timeline projection. Desktop
+  owns scan generations and writer status. Recording `playback` owns the blocking
+  timeline, controls and bounded frame delivery. Desktop owns its thread,
+  generation guards, terminal acknowledgements and window visibility.
+  The recording `pipeline` module
   owns the recording writer, bounded queues, and coalesced events; desktop owns
   lifecycle coordination. Its default-off `test-support` feature exposes only
   cross-crate test helpers.
@@ -266,6 +306,18 @@ The completion feature separates input, search, interaction, fill, view and diag
 core owns candidate merging, and completion-runtime publishes caller-owned futures.
 Desktop retains path I/O, scheduling, stale-result checks and terminal fill authorization.
 
+Quick command layouts share a LocalForm search control owned by the list.
+Keep virtual row indices paired with their immutable catalog snapshot.
+
+A pending macro run binds one document and terminal instance to its optional
+MacroVariablesPanel. The panel owns parameter values and controls. Retire it
+on replacement, close, cancellation and successful handoff to the runner.
+Revalidate the target and input permissions when starting the runner.
+
+CommandHistoryPanel owns the search field, query, visible indices and scroll
+handle. Session state owns the history and source filter. The panel receives
+a weak row snapshot and emits session and entry IDs for desktop to revalidate.
+
 Settings transaction baselines and dirty domains belong to
 `SettingsFeatureState.draft`; shell owns settings navigation only. Retained terminal
 snapshots, rows and window synthesis belong to the desktop surface's
@@ -282,6 +334,52 @@ The GPUI Entity stores each own state that `NyaTermApp` does not own:
 * `StartupRestoreStore`: startup-restore queue.
 * `OverlayStore`: authoritative quick-switch overlay state.
 
+Borrow active connection drafts for read-only decisions. Keep the active
+draft out of the inactive protocol cache and transfer ownership on a switch.
+
+Each SSH Agent forwarding endpoint has one indexed editor. Core checks row
+bounds and endpoint types. Never bind a second pair of generic fields to a
+selected endpoint. Keep agent identity policy and explicit consent separate.
+
+`models::sessions::post_login_editor` in core owns interactive step edits.
+Connection editor controls use typed row addresses. Preserve focused inputs
+on redraw and release indexed controls on reorder, removal and close.
+Resolve credential references in desktop and keep resolved values out of edits.
+
+`TemporaryLinkPanel` owns the protocol and temporary connection draft.
+Core parses links and validates the live preview. Desktop delivers device
+snapshots, manages discovery leases and dispatches accepted targets through
+the same session start paths as external links.
+
+`SerialPromptPanel` owns the deferred port and baud draft and its local controls.
+Core validates the one-time selection. Desktop holds the saved start or reconnect
+continuation, delivers discovery results and rechecks device occupancy on submit.
+The connections presentation crate renders the fields without transport types.
+
+`ScriptEditorPanel` owns metadata, the mounted source or dormant text, and
+automatic checks. Keep at most one compile in flight and one latest pending
+snapshot per mounted editor. Validate the originating panel and run generation
+before preparing bindings. Desktop authorizes runs and coordinates writes.
+
+`ScriptBindingsPanel` owns each pending run's parameter choices and controls.
+Share one immutable option list per binding kind. Presentation receives only
+option labels and indices. Desktop validates the originating panel and page
+and resolves the selected targets before dispatch.
+
+`TriggerEditorPanel` owns the rule draft, query, local fields and select
+subscriptions. It receives terminal IDs and labels when the connection catalog
+changes. The automation window retains the draft across closes and drops its
+controls. Desktop checks the originating panel before applying save replies.
+
+`RecordingPanel` owns the search control, normalized query, measured list,
+count view and elapsed-time clock. It requests filtered rows through typed
+events. The recording feature owns scans, writers and the history projection.
+Clock ticks must stay local and reuse the existing rows. Render visible
+rows from borrowed session snapshots and indexed files. Resolve live
+menu items and start labels only when requested. Recording rename
+controls live with the dialog. Revalidate the source library at confirmation
+and keep name normalization and filesystem checks in nyaterm-recording.
+
 The desktop `ImportWizardPanel` owns the only connection import draft, its
 inputs, table entities and local interactions. The application subscribes to
 typed requests, supplies appearance changes and coordinates blocking jobs.
@@ -289,6 +387,14 @@ Check the originating panel and operation generation before applying replies.
 Closing the window invalidates preview work. A submitted transaction retains
 the workspace's import slot until the application handles its result, including
 catalog refresh and status delivery, even when the window has closed.
+
+`NetworkGroupPanel` owns the tunnel or proxy group name input and validation.
+`NetworkProfilePanel` owns one tunnel or proxy draft and its text, port and
+select controls. Desktop validates SSH and group selections against live
+catalogs on selection and save. It masks proxy input when locking.
+Desktop keeps a weak panel identity and commits successful writes even when
+the dialog has closed. `nyaterm_ui::dialog::async_form` owns the pending
+footer and checks the originating dialog before closing on completion.
 
 Each network service has its own `NetworkToolConfigPanel`. Locking the
 workspace suspends its native window and preserves the panel. The
@@ -302,6 +408,15 @@ controls and pending save generation. Native and inline surfaces share the
 same entity. Reopening preserves the draft. Desktop validates shortcuts against
 the live catalogs and applies store results to the originating panel only.
 Successful writes still refresh the catalog after the editor closes.
+
+`QuickCategoryPanel` owns one create or rename field. Core validates names
+and sibling placement. The store checks again under the writer lock. Once
+submitted, completion updates the catalog and status only.
+
+`QuickVariablePanel` owns the active variable draft, preview, focus and local
+subscriptions. Retain text controls by position across prompts until clearing
+the command catalog. Rebuild choices on open and validate the originating
+panel and generation before dispatch. Desktop owns execution authorization.
 
 `SyncGroupsPanel` owns local search, filters and input controls. It receives
 coalesced session and group snapshots only while open. `SyncInputFeatureState`
@@ -359,7 +474,7 @@ Ordinary text inputs should use `nyaterm-ui::NyaInput` and `NyaInputState`,
 either owned by a focused feature or through the id-keyed registry in
 `features/text_inputs.rs`. Do not add hand-painted ordinary text inputs.
 
-Network tool, asset batch, quick command and sync group forms use
+Network profile, network group, network tool, asset batch, quick command and sync group forms use
 `LocalForm` for panel-local input and select subscriptions. Keep service-specific
 parsing in the feature. Retain control identities across redraws and lock
 suspension. Discard the controls and their subscriptions when leaving a

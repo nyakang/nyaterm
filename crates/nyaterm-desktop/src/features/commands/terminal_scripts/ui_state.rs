@@ -1,11 +1,12 @@
-use std::collections::{BTreeSet, VecDeque};
+use std::{collections::BTreeSet, rc::Rc, sync::Arc};
 
-use gpui::{Entity, Subscription, Task};
-use nyaterm_automation_runtime::syntax::{BindingRequirement, Diagnostic, Program};
+use nyaterm_automation_runtime::{
+    batch::Summary,
+    syntax::{BindingKind, BindingRequirement, Program},
+};
 use nyaterm_core::terminal_macro::TerminalMacro;
-use nyaterm_ui::{NyaDocumentEditorState, document_snapshot::NyaDocumentSnapshot};
 
-use super::ScriptBindings;
+use super::{batch::ScriptBatch, editor::ScriptMount};
 use crate::models::CredentialAutofillTarget;
 
 #[derive(Default)]
@@ -13,120 +14,193 @@ pub(in crate::features) struct ScriptUiState {
     pub busy: bool,
     pub status: String,
     pub generation: u64,
-    pub editor_generation: u64,
-    pub editor: Option<ScriptEditor>,
-    pub pending: Option<ScriptRunPrompt>,
+    pub editor: Option<ScriptMount>,
+    pub pending: Option<super::bindings::BindingMount>,
     pub batch: Option<ScriptBatch>,
     pub selected_run: Option<u64>,
-    pub batch_summary: ScriptBatchSummary,
+    pub(super) last_batch: Summary,
 }
 
-pub(in crate::features) struct ScriptEditor {
-    pub document: TerminalMacro,
-    pub expected: Option<TerminalMacro>,
-    /// A mounted editor is tied to its native window. Only one variant owns the
-    /// editable source; the document is metadata and a persistence snapshot.
-    pub source: ScriptSource,
-    pub diagnostics: Vec<Diagnostic>,
-    pub dirty: bool,
-    pub checks: ScriptEditorChecks,
-}
-
-#[derive(Default)]
-pub(in crate::features) struct ScriptEditorChecks {
-    pub revision: u64,
-    pub next_request: u64,
-    pub pending: Option<ScriptEditorCheck>,
-    pub in_flight: Option<u64>,
-    pub debounce: Option<Task<()>>,
-    pub status: String,
-}
-
-pub(in crate::features) struct ScriptEditorCheck {
-    pub id: u64,
-    pub revision: u64,
-    pub snapshot: NyaDocumentSnapshot,
-    pub run: Option<TerminalMacro>,
-    pub run_request: Option<u64>,
-    pub ready: bool,
-}
-
-impl ScriptEditorChecks {
-    pub fn queue(
-        &mut self,
-        snapshot: NyaDocumentSnapshot,
-        run: Option<TerminalMacro>,
-        immediate: bool,
-    ) -> u64 {
-        self.next_request += 1;
-        self.pending = Some(ScriptEditorCheck {
-            id: self.next_request,
-            revision: self.revision,
-            snapshot,
-            run,
-            run_request: None,
-            ready: immediate,
-        });
-        self.next_request
+impl ScriptUiState {
+    pub(super) fn batch_summary(&self) -> Summary {
+        self.batch
+            .as_ref()
+            .map_or(self.last_batch, |batch| batch.schedule.summary())
     }
 
-    pub fn take_ready(&mut self) -> Option<ScriptEditorCheck> {
-        if self.in_flight.is_some() || !self.pending.as_ref().is_some_and(|pending| pending.ready) {
-            return None;
+    pub(super) fn cancel_batch(&mut self) {
+        if let Some(batch) = self.batch.take() {
+            self.last_batch = batch.schedule.cancel();
         }
-        let pending = self.pending.take()?;
-        self.in_flight = Some(pending.id);
-        Some(pending)
     }
-}
 
-pub(in crate::features) enum ScriptSource {
-    Dormant(String),
-    Mounted {
-        entity: Entity<NyaDocumentEditorState>,
-        _subscription: Subscription,
-    },
+    pub(in crate::features) fn editor_id<'a>(&'a self, cx: &'a gpui::App) -> Option<&'a str> {
+        self.editor.as_ref().map(|mount| mount.panel.read(cx).id())
+    }
+    pub(in crate::features) fn editor_is_dirty(&self, cx: &gpui::App) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|mount| mount.panel.read(cx).is_dirty())
+    }
+    pub(in crate::features) fn unmount_editor(&self, cx: &mut gpui::App) {
+        if let Some(mount) = &self.editor {
+            mount.panel.update(cx, |panel, cx| panel.unmount(cx));
+        }
+    }
 }
 
 #[derive(Clone)]
-pub(in crate::features) enum BindingValue {
+pub(super) enum BindingValue {
     Target(super::ScriptTarget),
     Secret(CredentialAutofillTarget),
 }
 
 #[derive(Clone)]
-pub(in crate::features) struct BindingChoice {
+pub(super) struct BindingChoice {
     pub label: String,
     pub value: BindingValue,
 }
 
-pub(in crate::features) struct ScriptBindingRow {
+pub(super) struct BindingCatalog {
+    pub values: Vec<BindingValue>,
+    pub options: Arc<[nyaterm_ui::NyaSelectOption]>,
+}
+
+impl FromIterator<BindingChoice> for BindingCatalog {
+    fn from_iter<I: IntoIterator<Item = BindingChoice>>(choices: I) -> Self {
+        let (values, options): (Vec<_>, Vec<_>) = choices
+            .into_iter()
+            .enumerate()
+            .map(|(index, choice)| {
+                (
+                    choice.value,
+                    nyaterm_ui::NyaSelectOption::new(index.to_string(), choice.label),
+                )
+            })
+            .unzip();
+        Self {
+            values,
+            options: options.into(),
+        }
+    }
+}
+
+pub(super) struct ScriptBindingRow {
     pub requirement: BindingRequirement,
-    pub choices: Vec<BindingChoice>,
+    pub choices: Rc<BindingCatalog>,
     pub selected: Option<usize>,
     pub batch_selected: BTreeSet<usize>,
 }
 
-pub(in crate::features) struct ScriptRunPrompt {
+pub(super) struct ScriptRunPrompt {
     pub document: TerminalMacro,
     pub rows: Vec<ScriptBindingRow>,
     pub batch: bool,
     pub batch_alias: Option<String>,
-    pub program: Option<std::sync::Arc<Program>>,
+    pub program: Option<Arc<Program>>,
     pub concurrency: String,
     pub target_query: String,
 }
 
-pub(in crate::features) struct ScriptBatch {
-    pub queued: VecDeque<(TerminalMacro, ScriptBindings)>,
-    pub active: BTreeSet<u64>,
-    pub concurrency: usize,
-}
+impl ScriptRunPrompt {
+    pub(super) fn is_batch_row(&self, row: &ScriptBindingRow) -> bool {
+        self.batch
+            && self.batch_alias.as_deref() == Some(row.requirement.alias.as_str())
+            && row.requirement.kind != BindingKind::Secret
+    }
 
-#[derive(Default)]
-pub(in crate::features) struct ScriptBatchSummary {
-    pub total: usize,
-    pub succeeded: usize,
-    pub failed: usize,
-    pub cancelled: usize,
+    pub(super) fn concurrency_limit(&self) -> Option<usize> {
+        self.concurrency
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=nyaterm_automation_runtime::runtime::MAX_WORKERS).contains(n))
+    }
+
+    pub(super) fn is_complete(&self) -> bool {
+        if self.batch
+            && (self.concurrency_limit().is_none()
+                || !self.rows.iter().any(|row| self.is_batch_row(row)))
+        {
+            return false;
+        }
+        self.rows.iter().all(|row| {
+            if self.is_batch_row(row) {
+                (1..=nyaterm_automation_runtime::batch::MAX_TARGETS)
+                    .contains(&row.batch_selected.len())
+                    && row.batch_selected.iter().all(|&index| {
+                        matches!(row.choices.values.get(index), Some(BindingValue::Target(_)))
+                    })
+            } else {
+                row.selected
+                    .is_some_and(|index| index < row.choices.values.len())
+            }
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use nyaterm_automation_runtime::syntax::{BindingKind, BindingRequirement};
+    use nyaterm_core::terminal_macro::TerminalMacro;
+
+    use crate::features::commands::terminal_scripts::{
+        ScriptTarget,
+        ui_state::{BindingChoice, BindingValue, ScriptBindingRow, ScriptRunPrompt},
+    };
+    use std::rc::Rc;
+
+    #[test]
+    fn run_form_requires_a_valid_target_and_batch_concurrency() {
+        let mut prompt = ScriptRunPrompt {
+            document: TerminalMacro::new_script("script".into(), "Test".into(), "sleep(1);".into()),
+            rows: Vec::new(),
+            batch: false,
+            batch_alias: None,
+            program: None,
+            concurrency: "4".into(),
+            target_query: String::new(),
+        };
+        assert!(prompt.is_complete());
+        prompt.rows.push(ScriptBindingRow {
+            requirement: BindingRequirement {
+                alias: "target".into(),
+                kind: BindingKind::Session,
+            },
+            choices: Rc::new(
+                (0..2)
+                    .map(|id| BindingChoice {
+                        label: format!("session-{id}"),
+                        value: BindingValue::Target(ScriptTarget::Existing {
+                            session_id: id.to_string(),
+                            instance: 1,
+                        }),
+                    })
+                    .collect(),
+            ),
+            selected: None,
+            batch_selected: BTreeSet::new(),
+        });
+        assert!(!prompt.is_complete());
+        prompt.rows[0].selected = Some(0);
+        assert!(prompt.is_complete());
+        prompt.rows[0].selected = Some(2);
+        assert!(!prompt.is_complete());
+        prompt.batch = true;
+        prompt.batch_alias = Some("target".into());
+        assert!(!prompt.is_complete());
+        prompt.rows[0].batch_selected.insert(1);
+        assert!(prompt.is_complete());
+        // Filtering hides rows without removing the user's chosen target.
+        prompt.target_query = "no matching sessions".into();
+        assert!(prompt.is_complete());
+        for value in ["", "0", "17", "four"] {
+            prompt.concurrency = value.into();
+            assert!(!prompt.is_complete());
+        }
+        prompt.concurrency = "16".into();
+        assert!(prompt.is_complete());
+        prompt.rows[0].batch_selected.insert(2);
+        assert!(!prompt.is_complete());
+    }
 }

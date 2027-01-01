@@ -7,8 +7,8 @@ use crate::models::{
     TransferBrowserContextTarget, TransferBrowserNavigationSnapshot,
     TransferBrowserSessionCacheState, TransferEditorField, TransferEditorState,
     TransferExternalSyncPromptState, TransferJobEvent, TransferJobKind, TransferJobResult,
-    TransferJobState, TransferJobStatus, TransferNewFolderState, TransferPathPromptKind,
-    TransferPropertiesField, TransferPropertiesState, TransferRenameState,
+    TransferJobState, TransferJobStatus, TransferPathPromptKind, TransferPropertiesField,
+    TransferPropertiesState, TransferRenameState,
 };
 use futures::channel::mpsc::unbounded;
 use gpui::TestForegroundExecutorExt as _;
@@ -1064,6 +1064,28 @@ fn editor_tab(session_id: &str, remote_path: &str) -> TransferEditorState {
 }
 
 #[test]
+fn window_tabs_borrow_documents_and_fall_back_in_display_order() {
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut transfer = transfer_state(&cx);
+    let mut workspace = editor_tab("session", "/workspace");
+    workspace.display = nyaterm_core::InternalEditorDisplay::Workspace;
+    let workspace_id = workspace.id.clone();
+    transfer.open_editor_tab(workspace);
+    assert!(transfer.active_editor_tab().is_none());
+    transfer.open_editor_tab(editor_tab("session", "/first"));
+    transfer.open_editor_tab(editor_tab("session", "/second"));
+    assert_eq!(transfer.active_editor_tab().unwrap().remote_path, "/second");
+    transfer.activate_editor_tab(&workspace_id);
+    let mut tabs = transfer.window_editor_tabs();
+    let first = tabs.next().unwrap();
+    assert_eq!(first.remote_path, "/first");
+    assert!(std::ptr::eq(first, transfer.active_editor_tab().unwrap()));
+    assert_eq!(tabs.next().unwrap().remote_path, "/second");
+    assert!(tabs.next().is_none());
+}
+
+#[test]
 fn editor_changes_keep_save_snapshots_independent_and_reject_busy_tabs() {
     let cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -1072,10 +1094,10 @@ fn editor_changes_keep_save_snapshots_independent_and_reject_busy_tabs() {
     tab.content = "original".into();
     let tab_id = tab.id.clone();
     transfer.open_editor_tab(tab);
-    let saved = transfer.editor_tab_snapshot(&tab_id).unwrap();
+    let saved = transfer.editor_tab(&tab_id).unwrap().content.clone();
     assert!(!transfer.sync_editor_content(&tab_id, "original"));
     assert!(!transfer.active_editor_tab().unwrap().dirty);
-    let mut edited = saved.content.clone();
+    let mut edited = saved.clone();
     edited.push('🙂');
     assert!(transfer.sync_editor_content(&tab_id, edited.clone()));
     assert!(
@@ -1086,7 +1108,7 @@ fn editor_changes_keep_save_snapshots_independent_and_reject_busy_tabs() {
             .same_version(&edited)
     );
     assert!(!transfer.sync_editor_content(&tab_id, edited.clone()));
-    assert_eq!(saved.content, "original");
+    assert_eq!(saved, "original");
     assert!(transfer.begin_editor_tab_save(&tab_id));
     assert!(!transfer.sync_editor_content(&tab_id, "during save"));
     assert_eq!(transfer.active_editor_tab().unwrap().content, "original🙂");
@@ -1247,21 +1269,9 @@ fn transfer_file_ops_track_real_rename_input_focus_and_creation_options() {
     assert!(!transfer.rename_dialog_is_open());
     assert!(!transfer.rename_focus_is_pending());
 
-    transfer.open_new_folder_dialog(TransferNewFolderState {
-        parent_path: "/srv".to_string(),
-        value: String::new(),
-        mode: 0o755,
-        open_after_create: false,
-    });
-    assert!(transfer.set_new_folder_name("logs".to_string()));
-    assert!(transfer.toggle_new_folder_open_after_create());
-    assert!(transfer.toggle_new_folder_mode_bit(0o020));
-    let folder = transfer
-        .new_folder_dialog()
-        .expect("new folder dialog should remain open");
-    assert_eq!(folder.value, "logs");
-    assert!(folder.open_after_create);
-    assert_eq!(folder.mode, 0o775);
+    // Creation controls now live in the mounted panel. Draft transitions
+    // are exercised in nyaterm_files::file_browser::creation.
+    assert!(transfer.creation_panel().is_none());
 }
 
 #[test]
@@ -1282,26 +1292,29 @@ fn external_sync_prompts_are_filtered_by_session_and_window_admission() {
         transfer
             .active_external_sync_prompt("session-a")
             .map(|(prompt_id, _)| prompt_id),
-        Some("prompt-a".to_string())
+        Some("prompt-a")
     );
+    assert!(transfer.external_sync_origin_matches("prompt-a", None));
     assert!(transfer.begin_external_sync_window_open("prompt-a"));
+    assert!(!transfer.external_sync_origin_matches("prompt-a", None));
     assert!(!transfer.begin_external_sync_window_open("prompt-a"));
     assert!(transfer.active_external_sync_prompt("session-a").is_none());
     assert_eq!(
         transfer
             .active_external_sync_prompt("session-b")
             .map(|(prompt_id, _)| prompt_id),
-        Some("prompt-b".to_string())
+        Some("prompt-b")
     );
     assert!(!transfer.begin_external_sync_window_open("missing"));
 
     assert!(transfer.clear_external_sync_window_tracking("prompt-a"));
     assert!(!transfer.external_sync_window_open_is_pending("prompt-a"));
+    assert!(transfer.external_sync_origin_matches("prompt-a", None));
     assert_eq!(
         transfer
             .active_external_sync_prompt("session-a")
             .map(|(prompt_id, _)| prompt_id),
-        Some("prompt-a".to_string())
+        Some("prompt-a")
     );
 
     assert!(transfer.begin_external_sync_window_open("prompt-b"));
@@ -1309,6 +1322,7 @@ fn external_sync_prompts_are_filtered_by_session_and_window_admission() {
     assert!(transfer.external_sync_prompt("prompt-b").is_none());
     assert!(!transfer.external_sync_window_open_is_pending("prompt-b"));
     assert!(!transfer.dismiss_external_sync_prompt("prompt-b"));
+    assert!(!transfer.external_sync_origin_matches("prompt-b", None));
 }
 
 #[test]
@@ -1604,13 +1618,12 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         error: None,
     });
 
+    transfer.track_properties_job("load");
     assert!(!transfer.complete_properties_load(
+        "load",
         Some("session-b"),
         "/srv/file.txt",
         file_properties("/srv/file.txt"),
-        "0600".to_string(),
-        "updated-owner".to_string(),
-        "updated-group".to_string(),
     ));
     assert!(
         transfer
@@ -1619,12 +1632,10 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
     );
 
     assert!(transfer.complete_properties_load(
+        "load",
         Some("session-a"),
         "/srv/file.txt",
         file_properties("/srv/file.txt"),
-        "0600".to_string(),
-        "updated-owner".to_string(),
-        "updated-group".to_string(),
     ));
     assert_eq!(
         transfer
@@ -1633,7 +1644,9 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         Some("updated-owner")
     );
     assert!(transfer.begin_properties_save());
+    transfer.track_properties_job("save");
     assert!(!transfer.fail_properties_operation(
+        "save",
         Some("session-b"),
         "/srv/file.txt",
         "stale".to_string(),
@@ -1644,6 +1657,7 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
             .is_some_and(|state| state.saving && state.error.is_none())
     );
     assert!(transfer.fail_properties_operation(
+        "save",
         Some("session-a"),
         "/srv/file.txt",
         "denied".to_string(),
@@ -1683,16 +1697,9 @@ fn transfer_properties_ignore_stale_results_and_close_for_the_owner_session() {
         saving: true,
         error: None,
     });
-    assert!(!transfer.complete_properties_update(
-        Some("session-a"),
-        "/srv/other.txt",
-        file_properties("/srv/other.txt"),
-    ));
-    assert!(transfer.complete_properties_update(
-        Some("session-a"),
-        "/srv/file.txt",
-        file_properties("/srv/file.txt"),
-    ));
+    transfer.track_properties_job("save");
+    assert!(!transfer.complete_properties_update("save", Some("session-a"), "/srv/other.txt"));
+    assert!(transfer.complete_properties_update("save", Some("session-a"), "/srv/file.txt"));
     assert!(transfer.properties_dialog().is_none());
 }
 
@@ -1841,6 +1848,7 @@ fn sidebar_property_results_cannot_overwrite_a_manager_dialog_for_the_same_sessi
         saving: false,
         error: None,
     });
+    transfer.track_properties_job("load");
     transfer.set_properties_target(FileManagerPropertiesTarget {
         request_id: "manager-request".into(),
         dialog: None,
@@ -1852,25 +1860,37 @@ fn sidebar_property_results_cannot_overwrite_a_manager_dialog_for_the_same_sessi
         access_generation: None,
     });
     assert!(!transfer.complete_properties_load(
+        "load",
         Some("session"),
         "/srv/file.txt",
         file_properties("/srv/file.txt"),
-        "0600".into(),
-        "owner".into(),
-        "group".into()
     ));
-    assert!(!transfer.complete_properties_update(
-        Some("session"),
-        "/srv/file.txt",
-        file_properties("/srv/file.txt")
-    ));
+    transfer.track_properties_job("save");
+    assert!(!transfer.complete_properties_update("save", Some("session"), "/srv/file.txt"));
     assert!(!transfer.fail_properties_operation(
+        "save",
         Some("session"),
         "/srv/file.txt",
         "old request failed".into()
     ));
     assert!(transfer.properties_dialog().unwrap().properties.is_none());
     assert!(transfer.properties_dialog().unwrap().error.is_none());
+    assert_eq!(
+        transfer.properties_target().unwrap().request_id,
+        "manager-request"
+    );
+    let mut loaded = file_properties("/srv/file.txt");
+    loaded.owner.clear();
+    loaded.group.clear();
+    loaded.gid = None;
+    loaded.permissions = None;
+    assert!(!transfer.complete_manager_properties_load("previous-request", loaded.clone()));
+    assert!(transfer.properties_dialog().unwrap().properties.is_none());
+    assert!(transfer.complete_manager_properties_load("manager-request", loaded));
+    let dialog = transfer.properties_dialog().unwrap();
+    assert_eq!(dialog.mode_value, "0644");
+    assert_eq!(dialog.owner_value, "1000");
+    assert_eq!(dialog.group_value, "");
     assert_eq!(
         transfer.properties_target().unwrap().request_id,
         "manager-request"
@@ -2754,4 +2774,27 @@ fn file_probes_are_replaced_per_identity_and_revoked_per_session() {
     assert!(!other.is_cancelled());
     state.cancel_session_jobs("b", false);
     assert!(other.is_cancelled());
+}
+
+#[test]
+fn privilege_change_invalidates_only_the_affected_preview_and_rejects_late_reads() {
+    use crate::models::PreviewContent;
+    let cx = TestAppContext::single();
+    let mut state = transfer_state(&cx);
+    let first = preview_tab("a", "/file");
+    let id = first.id.clone();
+    let generation = first.generation;
+    state.open_preview_tab(first);
+    state.open_preview_tab(preview_tab("b", "/file"));
+    assert!(!state.invalidate_file_readers(&["a".into()]));
+    assert!(matches!(
+        state.preview_tab(&id).unwrap().content,
+        PreviewContent::Error(_)
+    ));
+    assert!(!state.complete_preview_tab(&id, generation, PreviewContent::Text("late".into())));
+    assert!(state.invalidate_file_readers(&["b".into()]));
+    assert!(matches!(
+        state.active_preview_tab().unwrap().content,
+        PreviewContent::Error(_)
+    ));
 }

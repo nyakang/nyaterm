@@ -187,7 +187,7 @@ impl SettingsFeatureState {
         &mut self,
         saved: &KeywordHighlightConfig,
     ) {
-        if &self.keyword_config == saved {
+        if self.keyword_config() == saved {
             self.keyword_persistence_dirty = false;
         }
     }

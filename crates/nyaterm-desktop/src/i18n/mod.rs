@@ -26,30 +26,13 @@ pub(crate) fn language_options() -> Vec<nyaterm_ui::NyaSelectOption> {
 #[cfg(test)]
 mod tests {
     use crate::shortcuts::{SHORTCUT_CATEGORIES, SHORTCUT_REGISTRY, ShortcutCategory};
-    use rust_i18n::Backend as _;
     use std::borrow::Cow;
-    use std::collections::HashMap;
     fn text(language: &str, key: &'static str) -> Cow<'static, str> {
         crate::preload_i18n().unwrap();
         nyaterm_i18n::t!(
             key,
             locale = nyaterm_i18n::normalize_locale(language).as_ref()
         )
-    }
-    fn catalogs() -> Vec<(String, HashMap<String, String>)> {
-        crate::preload_i18n().unwrap();
-        nyaterm_i18n::available_locales()
-            .into_iter()
-            .map(|locale| {
-                let entries = nyaterm_i18n::SharedCatalogBackend
-                    .messages_for_locale(&locale)
-                    .unwrap()
-                    .into_iter()
-                    .map(|(key, value)| (key.into_owned(), value.into_owned()))
-                    .collect();
-                (locale.into_owned(), entries)
-            })
-            .collect()
     }
     #[test]
     fn settings_offer_russian_once_under_its_native_name() {
@@ -62,18 +45,17 @@ mod tests {
 
     #[test]
     fn shortcut_registry_translation_keys_exist_in_every_catalog() {
-        for (locale, catalog) in catalogs() {
+        crate::preload_i18n().unwrap();
+        for locale in nyaterm_i18n::available_locales() {
             for category in SHORTCUT_CATEGORIES {
                 let key = category.label_key();
-                let value = catalog
-                    .get(key)
+                let value = nyaterm_i18n::catalog_entry(&locale, key)
                     .unwrap_or_else(|| panic!("{locale} missing shortcut category key {key}"));
                 assert!(!value.trim().is_empty(), "{locale}/{key} is blank");
             }
             for shortcut in SHORTCUT_REGISTRY {
                 let key = shortcut.label_key;
-                let value = catalog
-                    .get(key)
+                let value = nyaterm_i18n::catalog_entry(&locale, key)
                     .unwrap_or_else(|| panic!("{locale} missing shortcut label key {key}"));
                 assert!(!value.trim().is_empty(), "{locale}/{key} is blank");
             }

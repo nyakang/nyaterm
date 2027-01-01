@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
 use nyaterm_core::plugins::management::{InstallProgress, PluginKey};
-use nyaterm_core::plugins::native::{NativeComponentId, NativeStatus};
+use nyaterm_core::plugins::native::{NativeComponentId, NativeSnapshot, NativeStatus};
 use nyaterm_core::plugins::{PluginError, PluginStatus};
 use nyaterm_i18n::t;
-use nyaterm_plugin_host::manager::PluginSource;
+use nyaterm_plugin_host::catalog::inventory::{self, Extension, newer};
 
 use crate::features::plugins::native::{native_description, native_display_name};
 use crate::features::plugins::process::PluginProcess;
@@ -77,6 +77,9 @@ impl PluginEntry {
         }
     }
     pub fn matches(&self, query: &str) -> bool {
+        if query.is_empty() {
+            return true;
+        }
         [
             &self.name,
             &self.description,
@@ -105,134 +108,121 @@ pub(super) fn native_icon(id: NativeComponentId) -> &'static str {
     }
 }
 
-fn newer(available: Option<&str>, installed: Option<&str>) -> bool {
-    available
-        .and_then(|v| semver::Version::parse(v).ok())
-        .zip(installed.and_then(|v| semver::Version::parse(v).ok()))
-        .is_some_and(|(available, installed)| available > installed)
-}
-
 pub(super) fn entries(process: &PluginProcess) -> Vec<PluginEntry> {
-    let mut entries = Vec::new();
-    for native in &process.native {
-        let id = native.id;
-        let job = process.jobs.get(&id.plugin_id());
-        entries.push(PluginEntry {
-            key: PluginKey::Native(id),
-            name: native_display_name(id),
-            description: native_description(id),
-            publisher: "NyaTerm".into(),
-            installed: native.installed_version.is_some(),
-            enabled: native.enabled,
-            compatible: id.supported(),
-            damaged: matches!(
-                native.status,
-                NativeStatus::Damaged | NativeStatus::NeedsUpdate
-            ),
-            pending_uninstall: native.status == NativeStatus::PendingUninstall,
-            in_use: native.in_use,
-            installed_version: native.installed_version.clone(),
-            available_version: native.available_version.clone(),
-            update_available: newer(
-                native.available_version.as_deref(),
-                native.installed_version.as_deref(),
-            ),
-            progress: native.phase.map(|phase| InstallProgress {
-                phase,
-                downloaded: native.downloaded,
-                total: native.download_size,
-            }),
-            busy: native.phase.is_some() || job.is_some_and(|j| j.task.is_some()),
-            error: job
-                .and_then(|j| j.error.clone())
-                .or_else(|| native.error.clone()),
-            install_path: native.install_path.clone(),
-            download_size: native.download_size,
-            development: false,
-            rollback: native.rollback_available,
-        });
-    }
-    let mut ids: std::collections::BTreeSet<String> = process
-        .snapshot
-        .plugins
+    process
+        .native
         .iter()
-        .map(|p| p.id.clone())
-        .collect();
-    if let Some(catalog) = &process.store {
-        ids.extend(catalog.extensions.iter().map(|p| p.id.clone()));
-    }
-    for id in ids {
-        let installed = process.snapshot.plugins.iter().find(|p| p.id == id);
-        let manifest = installed.and_then(|p| p.manifest.as_ref());
-        let listing = process
-            .store
-            .as_ref()
-            .and_then(|c| c.extensions.iter().find(|p| p.id == id));
-        let release = listing.and_then(|p| p.compatible_release(env!("CARGO_PKG_VERSION")));
-        let version = manifest.map(|m| m.version.clone());
-        let available = release.map(|r| r.version.clone());
-        let development =
-            installed.is_some_and(|p| matches!(p.source, PluginSource::Development(_)));
-        let job = process.jobs.get(&id);
-        entries.push(PluginEntry {
-            key: PluginKey::Wasm(id.clone()),
-            name: manifest
-                .map(|m| m.name.clone())
-                .or_else(|| listing.map(|l| l.name.clone()))
-                .unwrap_or_else(|| id.clone()),
-            description: manifest
-                .map(|m| m.description.clone())
-                .or_else(|| listing.map(|l| l.description.clone()))
-                .unwrap_or_default(),
-            publisher: manifest
-                .map(|m| m.publisher.clone())
-                .filter(|s| !s.is_empty())
-                .or_else(|| listing.map(|l| l.publisher.clone()))
-                .unwrap_or_default(),
-            installed: installed.is_some(),
-            enabled: installed.is_some_and(|p| p.enabled),
-            compatible: installed.map_or(release.is_some(), |p| {
-                p.status != PluginStatus::Incompatible
-            }),
-            damaged: installed.is_some_and(|p| {
-                matches!(p.status, PluginStatus::LoadFailed | PluginStatus::Faulted)
-            }),
-            pending_uninstall: false,
-            in_use: false,
-            update_available: !development && newer(available.as_deref(), version.as_deref()),
-            installed_version: version,
-            available_version: available,
-            progress: process.progress.get(&id).cloned(),
-            busy: process.progress.contains_key(&id) || job.is_some_and(|j| j.task.is_some()),
-            error: job
-                .and_then(|j| j.error.clone())
-                .or_else(|| installed.and_then(|p| p.error.clone())),
-            install_path: installed.map(|p| p.install_path.clone()),
-            download_size: release.map(|r| r.artifact.size),
-            development,
-            rollback: false,
-        });
-    }
-    entries
+        .map(|native| native_entry(process, native))
+        .chain(
+            inventory::extensions(&process.snapshot.plugins, process.store.as_ref())
+                .map(|extension| wasm_entry(process, extension)),
+        )
+        .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use crate::features::plugins::projection::newer;
+pub(super) fn entry(process: &PluginProcess, key: &PluginKey) -> Option<PluginEntry> {
+    match key {
+        PluginKey::Native(id) => process
+            .native
+            .iter()
+            .find(|n| n.id == *id)
+            .map(|native| native_entry(process, native)),
+        PluginKey::Wasm(id) => {
+            inventory::find(&process.snapshot.plugins, process.store.as_ref(), id)
+                .map(|extension| wasm_entry(process, extension))
+        }
+    }
+}
 
-    #[test]
-    fn updates_require_a_strictly_newer_valid_installed_version() {
-        assert!(newer(Some("1.10.0"), Some("1.2.0")));
-        assert!(!newer(Some("1.0.0"), Some("1.0.0")));
-        assert!(!newer(Some("1.0.0"), None));
-        assert!(!newer(Some("bad"), Some("1.0.0")));
+fn native_entry(process: &PluginProcess, native: &NativeSnapshot) -> PluginEntry {
+    let id = native.id;
+    let job = process.jobs.get(&id.plugin_id());
+    PluginEntry {
+        key: PluginKey::Native(id),
+        name: native_display_name(id),
+        description: native_description(id),
+        publisher: "NyaTerm".into(),
+        installed: native.installed_version.is_some(),
+        enabled: native.enabled,
+        compatible: id.supported(),
+        damaged: matches!(
+            native.status,
+            NativeStatus::Damaged | NativeStatus::NeedsUpdate
+        ),
+        pending_uninstall: native.status == NativeStatus::PendingUninstall,
+        in_use: native.in_use,
+        installed_version: native.installed_version.clone(),
+        available_version: native.available_version.clone(),
+        update_available: newer(
+            native.available_version.as_deref(),
+            native.installed_version.as_deref(),
+        ),
+        progress: native.phase.map(|phase| InstallProgress {
+            phase,
+            downloaded: native.downloaded,
+            total: native.download_size,
+        }),
+        busy: native.phase.is_some() || job.is_some_and(|j| j.task.is_some()),
+        error: job
+            .and_then(|j| j.error.clone())
+            .or_else(|| native.error.clone()),
+        install_path: native.install_path.clone(),
+        download_size: native.download_size,
+        development: false,
+        rollback: native.rollback_available,
+    }
+}
+
+fn wasm_entry(process: &PluginProcess, extension: Extension<'_>) -> PluginEntry {
+    let id = extension.id;
+    let listing = extension.listing;
+    let installed = extension.installed;
+    let manifest = installed.and_then(|p| p.manifest.as_ref());
+    let release = listing.and_then(|p| p.compatible_release(env!("CARGO_PKG_VERSION")));
+    let version = manifest.map(|m| m.version.clone());
+    let available = release.map(|r| r.version.clone());
+    let development = extension.development();
+    let job = process.jobs.get(id);
+    PluginEntry {
+        key: PluginKey::Wasm(id.to_owned()),
+        name: extension.name().to_owned(),
+        description: manifest
+            .map(|m| m.description.clone())
+            .or_else(|| listing.map(|l| l.description.clone()))
+            .unwrap_or_default(),
+        publisher: manifest
+            .map(|m| m.publisher.clone())
+            .filter(|s| !s.is_empty())
+            .or_else(|| listing.map(|l| l.publisher.clone()))
+            .unwrap_or_default(),
+        installed: installed.is_some(),
+        enabled: installed.is_some_and(|p| p.enabled),
+        compatible: installed.map_or(release.is_some(), |p| {
+            p.status != PluginStatus::Incompatible
+        }),
+        damaged: installed
+            .is_some_and(|p| matches!(p.status, PluginStatus::LoadFailed | PluginStatus::Faulted)),
+        pending_uninstall: false,
+        in_use: false,
+        update_available: !development && newer(available.as_deref(), version.as_deref()),
+        installed_version: version,
+        available_version: available,
+        progress: process.progress.get(id).cloned(),
+        busy: process.progress.contains_key(id) || job.is_some_and(|j| j.task.is_some()),
+        error: job
+            .and_then(|j| j.error.clone())
+            .or_else(|| installed.and_then(|p| p.error.clone())),
+        install_path: installed.map(|p| p.install_path.clone()),
+        download_size: release.map(|r| r.artifact.size),
+        development,
+        rollback: false,
     }
 }
 
 #[cfg(test)]
 mod state_tests {
     use crate::features::plugins::process::PluginProcess;
-    use crate::features::plugins::projection::{InstalledGroup, entries};
+    use crate::features::plugins::projection::{InstalledGroup, entries, entry};
     use nyaterm_core::plugins::management::OperationPhase;
     use nyaterm_core::plugins::native::{NativeComponentId, NativeSnapshot, NativeStatus};
     use nyaterm_core::plugins::{ErrorCode, PluginError, PluginStatus};
@@ -263,19 +253,31 @@ mod state_tests {
             component(NativeComponentId::Vnc),
         ];
         process.native[1].installed_version = Some("1.0.0".into());
-        process.snapshot.plugins.push(PluginSnapshot {
-            install_path: "/plugins/local".into(),
-            session_events_authorized: false,
-            id: "local".into(),
-            manifest: None,
-            enabled: false,
-            source: PluginSource::Managed,
-            status: PluginStatus::LoadFailed,
-            revision: 1,
-            error: Some(PluginError::new(ErrorCode::Io, "Unavailable")),
-        });
+        std::sync::Arc::make_mut(&mut process.snapshot)
+            .plugins
+            .push(PluginSnapshot {
+                install_path: "/plugins/local".into(),
+                session_events_authorized: false,
+                id: "local".into(),
+                manifest: None,
+                enabled: false,
+                source: PluginSource::Managed,
+                status: PluginStatus::LoadFailed,
+                revision: 1,
+                error: Some(PluginError::new(ErrorCode::Io, "Unavailable")),
+            });
         let rows = entries(&process);
         assert_eq!(rows.iter().filter(|row| row.installed).count(), 2);
+        for row in &rows {
+            let one = entry(&process, &row.key).unwrap();
+            assert_eq!(one.name, row.name);
+            assert_eq!(one.group(), row.group());
+            assert_eq!(one.update_available, row.update_available);
+        }
+        std::sync::Arc::make_mut(&mut process.snapshot)
+            .plugins
+            .clear();
+        assert!(entry(&process, &rows[2].key).is_none());
         assert!(!rows[0].installed);
         assert_eq!(rows[1].group(), InstalledGroup::Updates);
         assert!(!rows[1].enabled);

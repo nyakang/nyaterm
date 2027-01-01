@@ -24,7 +24,9 @@ use nyaterm_ui::{
 
 use crate::features::NyaTermApp;
 use crate::features::networktools::common::target_error_message;
+use crate::features::networktools::host_scan::open_target::EndpointLabels;
 use crate::features::networktools::ping::view::{LocalIpOption, usable_local_ipv4};
+use crate::features::networktools::state::DiagnosticChange;
 use crate::features::view_widgets::{
     ChildWindowChrome, ChildWindowCloseHandler, child_window_header, child_window_options,
     child_window_root, focus_child_window_shell_if_idle,
@@ -77,16 +79,19 @@ pub struct HostScanWindow {
     /// request pushed in from another tool is applied exactly once.
     applied_target_request: u64,
     rows_scroll: UniformListScrollHandle,
-    /// The scan runs on the app entity, so this window has to repaint on its
-    /// notifications; without it the table would stay frozen at its first frame.
-    _app_subscription: Subscription,
+    labels: EndpointLabels,
+    _updates: Subscription,
 }
 
 impl HostScanWindow {
     pub fn new(app: Entity<NyaTermApp>, chrome: ChildWindowChrome, cx: &mut Context<Self>) -> Self {
-        let app_subscription = cx.observe(&app, |this, app, cx| {
-            this.sync_locale(cx);
-            this.apply_target_request(&app, cx);
+        let events = app.update(cx, |app, cx| app.networktools.host_scan.updates.attach(cx));
+        let updates = cx.subscribe(&events, |this, _, change: &DiagnosticChange, cx| {
+            match change {
+                DiagnosticChange::Appearance => this.sync_locale(cx),
+                DiagnosticChange::Controls => this.apply_target_request(cx),
+                DiagnosticChange::Connections => {}
+            }
             cx.notify();
         });
         // A request that opened this window is already reflected by the seed
@@ -106,17 +111,18 @@ impl HostScanWindow {
             drawer_open: false,
             target_error: None,
             focus_drawer_on_next_frame: false,
-            locale: rust_i18n::locale().to_string(),
+            locale: nyaterm_i18n::current_locale(),
             applied_target_request,
             rows_scroll: UniformListScrollHandle::new(),
-            _app_subscription: app_subscription,
+            labels: EndpointLabels::default(),
+            _updates: updates,
         }
     }
 
     /// Input placeholders live inside the input entity, so a locale change has
     /// to push them again.
     fn sync_locale(&mut self, cx: &mut Context<Self>) {
-        let locale = rust_i18n::locale().to_string();
+        let locale = nyaterm_i18n::current_locale();
         if self.locale == locale {
             return;
         }
@@ -138,17 +144,18 @@ impl HostScanWindow {
     }
 
     /// Put a target chosen in another tool (the ping sweep) into the drawer
-    /// draft. The generation keeps a repeated app notification from overwriting
+    /// draft. The generation keeps a repeated control notification from overwriting
     /// targets the user typed afterwards.
-    fn apply_target_request(&mut self, app: &Entity<NyaTermApp>, cx: &mut Context<Self>) {
-        let request = app.read(cx).networktools.host_scan.target_request.clone();
+    fn apply_target_request(&mut self, cx: &mut Context<Self>) {
+        let request = &self.app.read(cx).networktools.host_scan.target_request;
         let Some((id, ip)) = request else {
             return;
         };
-        if id == self.applied_target_request {
+        if *id == self.applied_target_request {
             return;
         }
-        self.applied_target_request = id;
+        self.applied_target_request = *id;
+        let ip = ip.clone();
         self.ensure_drawer(cx);
         if let Some(form) = self.drawer.as_ref().map(|drawer| drawer.form.clone()) {
             form.update(cx, |state, cx| state.set_content(&ip, cx));
@@ -504,11 +511,7 @@ impl Render for HostScanWindow {
                     app.update(cx, |app, cx| app.open_port_scan_for(&ip.to_string(), cx));
                 })
             },
-            existing: Rc::new(
-                crate::features::networktools::host_scan::open_target::existing_endpoints(
-                    self.app.read(cx).connection_state.connections(),
-                ),
-            ),
+            existing: self.labels.read(&self.app.read(cx).connection_state),
         };
 
         let table = if rows.is_empty() {

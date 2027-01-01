@@ -79,14 +79,37 @@ pub(in crate::features) fn matching_saved_connection(
         .cloned()
 }
 
+type EndpointNames = HashMap<(ConnectionBatchKind, Ipv4Addr, u16), String>;
+
+/// Reuse labels between result frames. Clicks still resolve against the live catalog.
+#[derive(Default)]
+pub(in crate::features::networktools) struct EndpointLabels {
+    revision: Option<u64>,
+    names: std::rc::Rc<EndpointNames>,
+}
+
+impl EndpointLabels {
+    pub(in crate::features::networktools) fn read(
+        &mut self,
+        state: &crate::features::connections::ConnectionFeatureState,
+    ) -> std::rc::Rc<EndpointNames> {
+        let revision = state.catalog_revisions().0;
+        if self.revision != Some(revision) {
+            self.names = std::rc::Rc::new(existing_endpoints(state.connections()));
+            self.revision = Some(revision);
+        }
+        self.names.clone()
+    }
+}
+
 /// Name of the saved connection behind every endpoint.
 ///
 /// The cells are pure presentation and cannot read the catalog themselves, so
-/// the window builds this once per repaint to decide between "open" and "new".
+/// the window builds this once per catalog revision to decide between "open" and "new".
 /// The key is the same triple [`matching_saved_connection`] compares, and the
 /// first connection for an endpoint wins, so the tooltip can never promise a
 /// different connection than the click opens.
-pub(in crate::features) fn existing_endpoints(
+fn existing_endpoints(
     connections: &[SavedConnection],
 ) -> HashMap<(ConnectionBatchKind, Ipv4Addr, u16), String> {
     let mut endpoints = HashMap::new();

@@ -23,29 +23,16 @@ impl NyaTermApp {
             .macros
             .editor
             .as_ref()
-            .is_some_and(|editor| editor.document.id == document.id)
+            .is_some_and(|editor| editor.document().id == document.id)
         {
             self.open_automation_page(AutomationPage::MacroEditor, cx);
             return;
         }
-        if self
-            .commands
-            .scripts
-            .ui
-            .editor
-            .as_ref()
-            .is_some_and(|editor| editor.document.id == document.id)
-        {
+        if self.commands.scripts.ui.editor_id(cx) == Some(document.id.as_str()) {
             self.open_automation_page(AutomationPage::ScriptEditor, cx);
             return;
         }
-        if self
-            .commands
-            .triggers
-            .editor
-            .as_ref()
-            .is_some_and(|editor| editor.document.id == document.id)
-        {
+        if self.commands.triggers.editor_id(cx) == Some(document.id.as_str()) {
             self.open_automation_page(AutomationPage::TriggerEditor, cx);
             return;
         }
@@ -76,9 +63,9 @@ impl NyaTermApp {
         if self.commands.automation.pending_action.is_some() || self.commands.macros.busy {
             return;
         }
-        if !self.macro_editor_is_dirty()
-            && !self.script_editor_is_dirty(cx)
-            && !self.trigger_editor_is_dirty()
+        if !self.commands.macros.editor_is_dirty()
+            && !self.commands.scripts.ui.editor_is_dirty(cx)
+            && !self.commands.triggers.dirty(cx)
         {
             self.apply_automation_draft_action(action, cx);
             return;
@@ -246,15 +233,13 @@ impl NyaTermApp {
 
     fn apply_automation_draft_action(&mut self, action: DraftAction, cx: &mut Context<Self>) {
         self.commands.macros.editor = None;
+        self.commands.scripts.ui.unmount_editor(cx);
         self.commands.scripts.ui.editor = None;
+        self.commands.triggers.discard_controls(cx);
         self.commands.triggers.editor = None;
         self.commands.scripts.ui.generation += 1;
         self.forget_text_inputs("macro.");
-        self.forget_text_inputs("script.");
-        self.forget_text_inputs("trigger.");
         self.forget_send_command_selects("macro.");
-        self.forget_send_command_selects("script.");
-        self.forget_send_command_selects("trigger.");
         match action {
             DraftAction::Edit(edit) => {
                 let DraftEdit { document, expected } = *edit;
@@ -284,27 +269,15 @@ impl NyaTermApp {
             .macros
             .editor
             .as_ref()
-            .map(|editor| &editor.document.id)
-            .or_else(|| {
-                self.commands
-                    .scripts
-                    .ui
-                    .editor
-                    .as_ref()
-                    .map(|editor| &editor.document.id)
-            })
-            .or_else(|| {
-                self.commands
-                    .triggers
-                    .editor
-                    .as_ref()
-                    .map(|editor| &editor.document.id)
-            });
+            .map(|editor| editor.document().id.as_str())
+            .or_else(|| self.commands.scripts.ui.editor_id(cx))
+            .or_else(|| self.commands.triggers.editor_id(cx));
+        let same_document = current == Some(submitted.id.as_str());
         let action = self.commands.automation.pending_action.take();
-        if current == Some(&submitted.id)
-            && !self.macro_editor_is_dirty()
-            && !self.script_editor_is_dirty(cx)
-            && !self.trigger_editor_is_dirty()
+        if same_document
+            && !self.commands.macros.editor_is_dirty()
+            && !self.commands.scripts.ui.editor_is_dirty(cx)
+            && !self.commands.triggers.dirty(cx)
             && let Some(action) = action
         {
             self.apply_automation_draft_action(action, cx);

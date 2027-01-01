@@ -8,12 +8,12 @@ mod source;
 
 // Preserve the public facade used by the desktop and presentation crates.
 pub use catalog::{
-    SharedCatalogBackend, preload, tr, tr_args, tr_locale, tr_locale_args, tr_locale_static,
-    tr_static,
+    SharedCatalogBackend, catalog_entry, preload, tr, tr_args, tr_locale, tr_locale_args,
+    tr_locale_static, tr_static,
 };
 pub use locale::{
-    apply_locale, available_locales, current_locale, detect_system_locale, locale_display_name,
-    normalize_locale,
+    active_locale, apply_locale, available_locales, current_locale, detect_system_locale,
+    locale_display_name, normalize_locale,
 };
 
 /// Declarative drop-in replacement for `rust_i18n::t!` that expands directly

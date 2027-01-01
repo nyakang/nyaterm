@@ -6,7 +6,6 @@ use super::start::{
 };
 use crate::features::shell::tab_mouse::TabActionTarget;
 use crate::models::{StartupCommandAction, StartupCommandRequest, TabActionsSubmenu};
-use crate::temporary_ssh_link::TemporaryLinkProtocol;
 use gpui::{FocusHandle, ScrollHandle, point, px};
 use nyaterm_core::SavedConnection;
 
@@ -35,78 +34,17 @@ pub(in crate::features::session) struct SessionDialogState {
     pub(super) startup_command_action: StartupCommandAction,
     pub(super) startup_command_draft: String,
     pub(super) startup_command_delay_ms: u64,
-    pub(super) temporary_ssh_link_open: bool,
-    pub(super) temporary_link_protocol: TemporaryLinkProtocol,
-    pub(super) temporary_ssh_link_draft: String,
-    pub(super) temporary_serial_port_name: String,
-    pub(super) temporary_serial_baud_rate: String,
-    pub(super) temporary_ssh_link_error: Option<&'static str>,
+    pub(in crate::features::session) temporary_link:
+        Option<super::super::temporary_ssh_link::Mount>,
     /// A serial start or reconnect waiting for its device and framing.
     pub(super) serial_connect_prompt: Option<SerialConnectPromptState>,
 }
 
-/// Runtime questions for one serial start or reconnect.
-///
-/// The saved values are only defaults here: the pending start resumes with
-/// `SerialConnectSelection` built from this state, and the saved connection is
-/// never rewritten.
+/// A continuation holds the start request while its panel owns the editable answer.
 pub(in crate::features) struct SerialConnectPromptState {
-    pub(in crate::features) connection_name: String,
-    pub(in crate::features) default_baud_rate: u32,
+    pub(in crate::features::session) panel:
+        gpui::Entity<super::super::serial_connect_prompt::SerialPromptPanel>,
     pub(in crate::features) continuation: SerialConnectContinuation,
-    pub(in crate::features) port_name: String,
-    pub(in crate::features) baud_rate: String,
-    /// The device is being typed rather than picked from the list, which is
-    /// also what decides whether the free-text field is on screen.
-    pub(in crate::features) custom_port: bool,
-    /// Discovery may seed an empty field only until the user edits or selects it.
-    pub(in crate::features) device_edited: bool,
-    pub(in crate::features) ask_port: bool,
-    pub(in crate::features) ask_baud_rate: bool,
-    pub(in crate::features) error: Option<&'static str>,
-}
-
-impl SerialConnectPromptState {
-    pub(in crate::features) fn set_port_text(&mut self, text: String) {
-        self.device_edited = true;
-        self.port_name = text;
-        self.error = None;
-    }
-
-    pub(in crate::features) fn select_port(&mut self, port: Option<String>) {
-        self.device_edited = true;
-        self.custom_port = port.is_none();
-        if let Some(port) = port {
-            self.port_name = port;
-        }
-        self.error = None;
-    }
-
-    pub(in crate::features) fn set_baud_text(&mut self, text: String) {
-        self.baud_rate = text.chars().filter(|ch| ch.is_ascii_digit()).collect();
-        self.error = None;
-    }
-
-    pub(in crate::features) fn seed_device(
-        &mut self,
-        ports: &[nyaterm_transport::SerialPortInfo],
-        in_use: &std::collections::HashSet<String>,
-    ) -> bool {
-        if !self.ask_port || self.device_edited {
-            return false;
-        }
-        let old_port = self.port_name.clone();
-        let old_custom = self.custom_port;
-        if self.port_name.trim().is_empty() {
-            self.port_name = ports
-                .iter()
-                .find(|port| !in_use.contains(&port.port_name))
-                .map(|port| port.port_name.clone())
-                .unwrap_or_default();
-        }
-        self.custom_port = !ports.iter().any(|port| port.port_name == self.port_name);
-        self.port_name != old_port || self.custom_port != old_custom
-    }
 }
 
 /// What the connect prompt was standing in for.
@@ -450,67 +388,6 @@ impl SessionDialogState {
         self.startup_command_delay_ms = 0;
     }
 
-    pub(in crate::features) fn temporary_ssh_link_draft(&self) -> &str {
-        &self.temporary_ssh_link_draft
-    }
-
-    pub(in crate::features) fn temporary_link_protocol(&self) -> TemporaryLinkProtocol {
-        self.temporary_link_protocol
-    }
-
-    pub(in crate::features) fn temporary_serial_port_name(&self) -> &str {
-        &self.temporary_serial_port_name
-    }
-
-    pub(in crate::features) fn temporary_serial_baud_rate(&self) -> &str {
-        &self.temporary_serial_baud_rate
-    }
-
-    pub(in crate::features) fn temporary_ssh_link_error(&self) -> Option<&'static str> {
-        self.temporary_ssh_link_error
-    }
-
-    pub(in crate::features) fn open_temporary_ssh_link(&mut self) {
-        self.temporary_ssh_link_open = true;
-        self.temporary_ssh_link_error = None;
-    }
-
-    pub(in crate::features) fn close_temporary_ssh_link(&mut self) {
-        self.temporary_ssh_link_open = false;
-        self.temporary_link_protocol = TemporaryLinkProtocol::Ssh;
-        self.temporary_ssh_link_draft.clear();
-        self.temporary_serial_port_name.clear();
-        self.temporary_serial_baud_rate = "115200".to_string();
-        self.temporary_ssh_link_error = None;
-    }
-
-    pub(in crate::features) fn set_temporary_link_protocol(
-        &mut self,
-        protocol: TemporaryLinkProtocol,
-    ) {
-        self.temporary_link_protocol = protocol;
-        self.temporary_ssh_link_error = None;
-    }
-
-    pub(in crate::features) fn reject_temporary_ssh_link(&mut self, error: &'static str) {
-        self.temporary_ssh_link_error = Some(error);
-    }
-
-    pub(in crate::features) fn apply_temporary_ssh_link(&mut self, text: String) {
-        self.temporary_ssh_link_draft = text;
-        self.temporary_ssh_link_error = None;
-    }
-
-    pub(in crate::features) fn apply_temporary_serial_port_name(&mut self, text: String) {
-        self.temporary_serial_port_name = text;
-        self.temporary_ssh_link_error = None;
-    }
-
-    pub(in crate::features) fn apply_temporary_serial_baud_rate(&mut self, text: String) {
-        self.temporary_serial_baud_rate = text.chars().filter(|ch| ch.is_ascii_digit()).collect();
-        self.temporary_ssh_link_error = None;
-    }
-
     pub(in crate::features) fn begin_serial_connect_prompt(
         &mut self,
         state: SerialConnectPromptState,
@@ -520,12 +397,6 @@ impl SessionDialogState {
 
     pub(in crate::features) fn serial_connect_prompt(&self) -> Option<&SerialConnectPromptState> {
         self.serial_connect_prompt.as_ref()
-    }
-
-    pub(in crate::features) fn serial_connect_prompt_mut(
-        &mut self,
-    ) -> Option<&mut SerialConnectPromptState> {
-        self.serial_connect_prompt.as_mut()
     }
 
     /// Remove the pending prompt together with everything it captured.
@@ -546,10 +417,6 @@ impl SessionDialogState {
 }
 
 impl SessionFeatureState {
-    pub(in crate::features) fn serial_connect_prompt(&self) -> Option<&SerialConnectPromptState> {
-        self.dialogs.serial_connect_prompt()
-    }
-
     pub(in crate::features) fn dialog_tab_actions_session_id(&self) -> Option<&str> {
         self.dialogs.tab_actions_session_id()
     }
@@ -659,21 +526,6 @@ impl SessionFeatureState {
     }
     pub(in crate::features) fn dialog_reset_startup_command_delay(&mut self) {
         self.dialogs.reset_startup_command_delay();
-    }
-    pub(in crate::features) fn dialog_temporary_ssh_link_draft(&self) -> &str {
-        self.dialogs.temporary_ssh_link_draft()
-    }
-    pub(in crate::features) fn dialog_temporary_link_protocol(&self) -> TemporaryLinkProtocol {
-        self.dialogs.temporary_link_protocol()
-    }
-    pub(in crate::features) fn dialog_temporary_serial_port_name(&self) -> &str {
-        self.dialogs.temporary_serial_port_name()
-    }
-    pub(in crate::features) fn dialog_temporary_serial_baud_rate(&self) -> &str {
-        self.dialogs.temporary_serial_baud_rate()
-    }
-    pub(in crate::features) fn dialog_temporary_ssh_link_error(&self) -> Option<&'static str> {
-        self.dialogs.temporary_ssh_link_error()
     }
     pub(in crate::features) fn clear_start_tab_placements(&mut self) {
         // Placement reservations are temporary; an open rename must retain the

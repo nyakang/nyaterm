@@ -1,13 +1,17 @@
-use super::{MacroEditor, Recording, Running};
+use super::{
+    Recording, Running,
+    variables::{MacroVariablesPanel, PendingMacroRun, VariableAction},
+};
 use crate::features::NyaTermApp;
 use crate::features::commands::automation::{AutomationPage, MacroPromptIdentity};
 use crate::features::terminal::terminal_runtime::{
     StagedCommandInput, StagedQuickCommandWriteError,
 };
 use crate::shortcuts::{CommandShortcutTarget, validate_command_shortcut};
-use gpui::{Context, KeyDownEvent, Keystroke, Modifiers};
+use gpui::{AppContext as _, Context, KeyDownEvent, Keystroke, Modifiers};
 use nyaterm_core::terminal_macro::{
     MacroKey, MacroStep, TerminalMacro,
+    editor::MacroEditor,
     recorder::MacroRecorder,
     runner::{MacroRunner, PauseReason, RunAction, WaitResult},
 };
@@ -97,14 +101,8 @@ impl NyaTermApp {
         self.commands.macros.status.clear();
         self.commands.scripts.ui.status.clear();
         self.activate_terminal_macro_sync(cx);
-        self.commands.macros.editor = Some(MacroEditor {
-            baseline: document.clone(),
-            document,
-            expected,
-            selected: 0,
-            step_draft: None,
-            number: String::new(),
-        });
+        self.commands.macros.editor = Some(MacroEditor::new(document, expected));
+        self.commands.macros.step_scroll = gpui::UniformListScrollHandle::new();
         self.open_automation_page(AutomationPage::MacroEditor, cx);
     }
     pub(in crate::features) fn save_terminal_macro(&mut self, cx: &mut Context<Self>) {
@@ -115,12 +113,12 @@ impl NyaTermApp {
         let Some(editor) = &self.commands.macros.editor else {
             return;
         };
-        if editor.document.variables().is_err() {
+        if editor.document().variables().is_err() {
             self.macro_status("macro.invalid");
             cx.notify();
             return;
         }
-        let document = editor.document.clone();
+        let document = editor.document().clone();
         if let Some(shortcut) = document.shortcut.as_deref()
             && let Err(error) = validate_command_shortcut(
                 shortcut,
@@ -136,23 +134,20 @@ impl NyaTermApp {
             return;
         }
         let submitted = document.clone();
-        let expected = editor.expected.clone();
+        let expected = editor.expected().cloned();
         self.commands.macros.busy = true;
         self.submit_store_request(
             0,
             store_mutation(StoreDomain::Commands, move |store| {
-                store.upsert_terminal_macro(document, expected.as_ref())
+                store.upsert_terminal_macro((*document).clone(), expected.as_deref())
             }),
             move |this, event, cx| {
                 this.commands.macros.busy = false;
                 match event.outcome {
                     Ok(catalog) => {
                         this.replace_terminal_macro_catalog(catalog);
-                        if let Some(editor) = &mut this.commands.macros.editor
-                            && editor.document.id == submitted.id
-                        {
-                            editor.expected = Some(submitted.clone());
-                            editor.baseline = submitted.clone();
+                        if let Some(editor) = &mut this.commands.macros.editor {
+                            editor.saved(submitted.clone());
                         }
                         this.macro_status("macro.saved");
                         this.automation_save_completed(&submitted, cx);
@@ -383,18 +378,50 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        self.commands.macros.pending_target = Some((session, instance));
         let Ok(variables) = document.variables() else {
             self.macro_status("macro.invalid");
             cx.notify();
             return;
         };
-        self.commands.macros.variables = variables
-            .into_iter()
-            .map(|name| (name, String::new()))
-            .collect();
-        self.commands.macros.pending_run = Some(document);
-        if self.commands.macros.variables.is_empty() {
+        self.commands.macros.take_pending(cx);
+        let needs_prompt = !variables.is_empty();
+        let prompt = needs_prompt.then(|| {
+            let panel = cx.new(|cx| {
+                MacroVariablesPanel::new(
+                    document.name.clone(),
+                    variables,
+                    self.theme_palette(),
+                    self.effective_ui_metrics(),
+                    cx,
+                )
+            });
+            let subscription = cx.subscribe(&panel, |app, origin, event, cx| {
+                if app.security.screen_locked()
+                    || app.commands.automation.page != AutomationPage::MacroVariables
+                    || app
+                        .commands
+                        .macros
+                        .pending_run
+                        .as_ref()
+                        .and_then(PendingMacroRun::panel)
+                        != Some(&origin)
+                {
+                    return;
+                }
+                match event {
+                    VariableAction::Run => app.start_macro_run(cx),
+                    VariableAction::Cancel => app.cancel_automation_prompt(cx),
+                }
+            });
+            (panel, subscription)
+        });
+        self.commands.macros.pending_run = Some(PendingMacroRun {
+            document,
+            session,
+            instance,
+            prompt,
+        });
+        if !needs_prompt {
             self.start_macro_run(cx);
         } else {
             self.open_automation_page(AutomationPage::MacroVariables, cx);
@@ -403,36 +430,39 @@ impl NyaTermApp {
     }
     pub(in crate::features) fn start_macro_run(&mut self, cx: &mut Context<Self>) {
         cx.notify();
-        let Some(document) = self.commands.macros.pending_run.clone() else {
+        let Some(pending) = self.commands.macros.pending_run.as_ref() else {
             return;
         };
-        let Some((session, instance)) = self.commands.macros.pending_target.clone() else {
-            return;
-        };
-        if !self.macro_session_available(&session)
-            || self.session.input_instance(&session) != Some(instance)
+        let session = pending.session.as_str();
+        let instance = pending.instance;
+        if !self.macro_session_available(session)
+            || self.session.input_instance(session) != Some(instance)
         {
             self.macro_status("macro.noSession");
             return;
         }
-        if self
-            .mcp
-            .capabilities
-            .terminal_executions
-            .capturing(&session)
-            || self.commands.staged.has_owner(&session)
+        if self.mcp.capabilities.terminal_executions.capturing(session)
+            || self.commands.staged.has_owner(session)
         {
             self.macro_status("macro.occupied");
             return;
         }
-        let Ok(runner) = MacroRunner::new(&document, &self.commands.macros.variables) else {
+        let empty = Default::default();
+        let values = pending
+            .panel()
+            .map(|panel| &panel.read(cx).values)
+            .unwrap_or(&empty);
+        let Ok(runner) = MacroRunner::new(&pending.document, values) else {
             self.macro_status("macro.invalid");
             return;
         };
-        self.commands.macros.pending_run = None;
-        self.commands.macros.pending_target = None;
-        self.commands.macros.variables.clear();
-        self.forget_text_inputs("macro.variable.");
+        let PendingMacroRun {
+            document, session, ..
+        } = self
+            .commands
+            .macros
+            .take_pending(cx)
+            .expect("validated run");
         let run_id = self.commands.staged.begin(std::slice::from_ref(&session));
         self.commands.macros.running = Some(Running {
             session,
@@ -817,7 +847,7 @@ mod tests {
                 .editor
                 .as_ref()
                 .unwrap()
-                .document
+                .document()
                 .program()
                 .unwrap();
             assert!(matches!(
@@ -848,7 +878,7 @@ mod tests {
             );
             app.request_macro_run(document.clone(), cx);
             assert_eq!(
-                app.commands.macros.pending_target.as_ref().unwrap().0,
+                app.commands.macros.pending_run.as_ref().unwrap().session,
                 "macro"
             );
             app.session.clear_active_session();
@@ -858,10 +888,71 @@ mod tests {
                 "macro"
             );
             app.stop_macro_run(cx);
-            app.commands.macros.pending_run = Some(document);
-            app.commands.macros.pending_target = Some(("macro".into(), u64::MAX));
+            app.session.select_active_session("macro");
+            app.request_macro_run(document, cx);
+            let pending = app.commands.macros.pending_run.as_mut().unwrap();
+            assert!(pending.panel().is_some());
+            pending.instance = u64::MAX;
             app.start_macro_run(cx);
             assert!(app.commands.macros.running.is_none());
+        });
+    }
+
+    #[test]
+    fn macro_variable_replacement_rejects_stale_actions_and_substitutes_the_current_value() {
+        let dir = TestConfigDir::new("nyaterm-macro-parameters");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "macro");
+        let open = |cx: &mut TestAppContext| {
+            app.update(cx, |app, cx| {
+                let mut document = TerminalMacro::new("example".into(), "Example".into());
+                document.steps.push(
+                    MacroStep::SendText {
+                        text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
+                        text: "{{value}} / {{value}}".into(),
+                        enter: true,
+                    }
+                    .value(),
+                );
+                app.request_macro_run(document, cx);
+                app.commands
+                    .macros
+                    .pending_run
+                    .as_ref()
+                    .unwrap()
+                    .panel()
+                    .unwrap()
+                    .clone()
+            })
+        };
+        let old = open(&mut cx);
+        let current = open(&mut cx);
+        assert_ne!(old, current);
+        old.update(&mut cx, |panel, cx| {
+            assert!(panel.first_field().is_none());
+            assert!(panel.values.is_empty());
+            cx.emit(super::VariableAction::Run);
+            cx.emit(super::VariableAction::Cancel);
+        });
+        app.read_with(&cx, |app, _| {
+            assert_eq!(
+                app.commands.macros.pending_run.as_ref().unwrap().panel(),
+                Some(&current)
+            );
+            assert!(app.commands.macros.running.is_none());
+        });
+        let field = current.read_with(&cx, |panel, _| panel.first_field().unwrap());
+        field.update(&mut cx, |_, cx| {
+            cx.emit(nyaterm_ui::NyaInputEvent::Changed("one".into()))
+        });
+        current.update(&mut cx, |_, cx| cx.emit(super::VariableAction::Run));
+        app.update(&mut cx,|app,cx|{
+            assert!(app.commands.macros.pending_run.is_none());
+            assert!(current.read(cx).first_field().is_none());
+            let runner=&mut app.commands.macros.running.as_mut().unwrap().runner;
+            assert!(matches!(runner.poll(0),super::RunAction::Send(MacroStep::SendText{text,..}) if text=="one / one"));
+            app.stop_macro_run(cx);
         });
     }
 

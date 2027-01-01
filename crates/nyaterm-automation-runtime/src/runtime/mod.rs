@@ -22,7 +22,7 @@ pub use control::RunControl;
 use value::Memory;
 
 static WORKERS: AtomicUsize = AtomicUsize::new(0);
-const MAX_WORKERS: usize = 16;
+pub const MAX_WORKERS: usize = 16;
 
 struct WorkerPermit {
     released: AtomicBool,

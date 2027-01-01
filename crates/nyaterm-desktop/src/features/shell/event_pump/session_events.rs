@@ -1,4 +1,3 @@
-use crate::features::session::CommandHistoryLearning;
 use crate::features::session::notice_runtime::session_notice_text;
 use crate::features::session::notices::SessionNoticeKind;
 use crate::features::shell::event_pump::helpers::{
@@ -12,6 +11,7 @@ use crate::features::shell::event_pump::helpers::{
 use crate::features::{NyaTermApp, formatting::short_id};
 use crate::models::recording::ExecutionRecordingEvent;
 use gpui::Context;
+use nyaterm_core::completion::session_history::CommandHistoryLearning;
 use nyaterm_transport::SessionEvent;
 use std::time::{Duration, Instant};
 

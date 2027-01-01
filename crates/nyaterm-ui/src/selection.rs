@@ -484,7 +484,8 @@ impl NyaSelectOption {
         self
     }
 
-    pub(crate) fn matches_query(&self, query: &str) -> bool {
+    /// Matches an already lowercased query against the cached label and search text.
+    pub fn matches_query(&self, query: &str) -> bool {
         self.normalized_search.contains(query)
     }
 

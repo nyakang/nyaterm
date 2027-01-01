@@ -186,7 +186,7 @@ fn screen_lock_closes_the_native_editor_without_losing_draft_or_stealing_lock_fo
         assert!(app.security.screen_lock_focus().is_focused(window));
         assert!(!app.commands.automation.window.is_open_or_pending());
         assert_eq!(
-            app.commands.macros.editor.as_ref().unwrap().document.name,
+            app.commands.macros.editor.as_ref().unwrap().document().name,
             "Retained while locked"
         );
     })
@@ -207,7 +207,7 @@ fn screen_lock_closes_the_native_editor_without_losing_draft_or_stealing_lock_fo
         assert!(!app.security.screen_locked());
         assert!(app.commands.automation.page == AutomationPage::MacroEditor);
         assert_eq!(
-            app.commands.macros.editor.as_ref().unwrap().document.name,
+            app.commands.macros.editor.as_ref().unwrap().document().name,
             "Retained while locked"
         );
     });

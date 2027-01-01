@@ -8,7 +8,6 @@ repository.workspace = true
 
 [dependencies]
 arboard = { version = "3.7", features = ["wayland-data-control"] }
-semver.workspace = true
 nyaterm-x11.workspace = true
 nyaterm-remote-monitor-gpui.workspace = true
 nyaterm-connections-gpui.workspace = true
@@ -61,7 +60,6 @@ nyaterm-files.workspace = true
 nyaterm-ui.workspace = true
 nyaterm-updater.workspace = true
 regex.workspace = true
-rust-i18n.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -20,6 +20,7 @@ pub(in crate::features) struct RemoteTextEditor {
 impl RemoteTextEditor {
     pub(in crate::features) fn new(
         app: Entity<NyaTermApp>,
+        owner: gpui::EntityId,
         tab: &TransferEditorState,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -40,10 +41,19 @@ impl RemoteTextEditor {
                 NyaDocumentEditorEvent::Changed(content) => {
                     this.synced_content = content.clone();
                     let _ = app_for_events.update(cx, |app, cx| {
-                        app.transfer.sync_editor_content(&tab_id, content.clone());
-
-                        cx.notify();
+                        if let Some(display) =
+                            app.transfer
+                                .apply_editor_input(&tab_id, owner, content.clone())
+                        {
+                            match display {
+                                nyaterm_core::InternalEditorDisplay::Workspace => cx.notify(),
+                                nyaterm_core::InternalEditorDisplay::Window => {
+                                    cx.emit(super::EditorWindowChanged)
+                                }
+                            }
+                        }
                     });
+                    cx.notify();
                 }
                 NyaDocumentEditorEvent::Updated => cx.notify(),
                 NyaDocumentEditorEvent::Blurred(_) => {}
@@ -103,22 +113,22 @@ impl RemoteTextEditor {
         }
     }
 
-    pub(in crate::features) fn sync_from_tab(
+    pub(super) fn sync_from_tab(
         &mut self,
-        tab: &TransferEditorState,
+        content: NyaDocumentSnapshot,
+        read_only: bool,
         cx: &mut Context<Self>,
     ) {
         // User changes already carry this exact immutable snapshot. Only external
         // replacements need a text comparison, which also preserves undo on save.
-        if !self.synced_content.same_version(&tab.content) {
-            if !self.document.read(cx).snapshot_equals(&tab.content, cx) {
+        if !self.synced_content.same_version(&content) {
+            if !self.document.read(cx).snapshot_equals(&content, cx) {
                 self.document.update(cx, |document, cx| {
-                    document.set_content(tab.content.as_str(), cx)
+                    document.set_content(content.as_str(), cx)
                 });
             }
-            self.synced_content = tab.content.clone();
+            self.synced_content = content;
         }
-        let read_only = tab.loading || tab.saving || tab.revision.is_none();
         if self.read_only != read_only {
             self.read_only = read_only;
             cx.notify();

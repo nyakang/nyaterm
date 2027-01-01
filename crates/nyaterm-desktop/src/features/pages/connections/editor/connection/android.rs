@@ -131,7 +131,7 @@ pub(super) fn section(
         cx.listener(move |app, _, _, cx| {
             app.connection_state.set_android_editor_mtp(!mtp);
             app.connection_state.sync_editor_fields_from_draft(cx);
-            app.sync_android_discovery();
+            app.sync_android_discovery(cx);
             if !mtp {
                 app.discover_mtp_devices(cx);
             } else {
