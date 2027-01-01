@@ -377,6 +377,13 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
 
 
 def settings_choice_errors(path: str, source: str) -> list[str]:
+    if path == "pages/settings/inputs.rs" and re.search(
+        r"\bself\.ai\.pending_settings\s*\(|\bself\.ai\.settings_config\(\)\.clone\("
+        r"|\b(?:terminal|file)_ai_actions\.clone\(|\bself\.settings\.summary\(\)\.clone\(",
+        source.partition("#[cfg(test)]")[0],
+    ):
+        return ["settings forms: borrow the draft while registering fields"]
+
     if path == "pages/settings/flush.rs" and re.search(
         r"\b(?:text|number)_input_fields_snapshot\s*\(", source
     ):

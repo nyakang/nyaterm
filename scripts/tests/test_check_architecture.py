@@ -132,6 +132,16 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check(path, "validation::validate_keyword_highlight_patterns(&patterns)"))
         self.assertFalse(check(path, "input.validate(policy)"))
 
+    def test_settings_forms_borrow_source_lists(self):
+        check = check_architecture.settings_choice_errors
+        path = "pages/settings/inputs.rs"
+        for expr in ["self.ai.pending_settings()", "self.ai.settings_config().clone()",
+                     "config.terminal_ai_actions.clone()", "config.file_ai_actions.clone()",
+                     "self.settings.summary().clone()"]:
+            self.assertTrue(check(path, expr))
+        self.assertFalse(check(path, "let config = self.ai.settings_config();"))
+        self.assertFalse(check(path, "#[cfg(test)] let old = self.ai.settings_config().clone();"))
+
     def test_settings_snapshot_rejects_registry_and_panel_copies(self):
         check = check_architecture.settings_choice_errors
         for kind in ["text", "number"]:

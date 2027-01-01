@@ -1,20 +1,6 @@
-//! Building the inputs each Settings tab draws.
-//!
-//! Creating an input is a mutation: `text_input` and `number_input` build the entity
-//! and its change subscription on first use, so a render that calls them writes to
-//! authoritative state on the first frame that shows the field. Every Settings
-//! section did exactly that, unconditionally, so the first paint of each tab created
-//! between one and seven inputs.
-//!
-//! The seeds and options live here now rather than at the render sites, which look
-//! their inputs up by id and cannot create one. That is a relocation, not a
-//! duplication: the render sites lost those arguments entirely.
-//!
-//! One consequence worth naming, because it looks like a behaviour change and is not:
-//! `number_input` returns early for an id it already holds, so options derived from
-//! state -- `range(1.0, max_chars)`, `disabled(!debounce_enabled)` -- were only ever
-//! honoured on the frame that created the input. Building at tab activation keeps that
-//! exactly, because activation is the moment that first frame used to be.
+//! Register controls at tab activation or when an edit reveals a row.
+//! Rendering reads existing handles. Reopening a tab preserves both the
+//! field buffer and the options captured when the control was created.
 
 use nyaterm_i18n::t;
 
@@ -22,8 +8,11 @@ use gpui::Context;
 use nyaterm_ui::NyaNumberInputOptions;
 
 use crate::features::NyaTermApp;
-use crate::features::text_inputs::{TextInputSetup, secret_input_setup};
+use crate::features::ai::AiFeatureState;
+use crate::features::text_inputs::{TextInputRegistry, TextInputSetup, secret_input_setup};
 use nyaterm_core::RecordingRotationPolicy;
+use nyaterm_core::ai::external_agents::{ExternalAgentProfile, profiles};
+use nyaterm_core::{AiCustomActionConfig, AiProviderCredential, AiSettings};
 
 use crate::models::{
     AiActionEditorField, AiActionListKind, AiInputField, CloudSyncInputField, SettingsTab,
@@ -32,7 +21,8 @@ use crate::models::{
 impl NyaTermApp {
     /// Rebase existing buffers after a save or rollback without creating inactive inputs.
     pub(in crate::features) fn reset_ai_settings_inputs(&mut self, cx: &mut Context<Self>) {
-        let settings = self.ai.settings_config().external_mcp.clone();
+        let config = self.ai.settings_config();
+        let settings = &config.external_mcp;
         for (id, value) in [
             ("ai.mcp.http-port", settings.http_port.to_string()),
             (
@@ -45,67 +35,55 @@ impl NyaTermApp {
             }
         }
 
-        for (id, value, _) in acp_input_values(self.ai.settings_config()) {
-            if let Some(input) = self.existing_text_input(&id) {
-                input.update(cx, |state, cx| state.set_content_silent(&value, cx));
+        let valid = visit_agent_inputs(profiles(config), |id, value, _| {
+            if let Some(input) = self.existing_text_input(id) {
+                input.update(cx, |state, cx| state.set_content_silent(value, cx));
             }
-        }
-        let valid = acp_input_values(self.ai.settings_config())
+        });
+        for (field, value) in general_text_values(config, &config.proxy.port.to_string())
             .into_iter()
-            .map(|(id, _, _)| id)
-            .collect();
-        self.retain_acp_inputs(&valid);
-        let config = self.ai.settings_config().clone();
-        for (field, value) in [
-            (AiInputField::RequestUserAgent, config.request_user_agent),
-            (AiInputField::ProxyHost, config.proxy.host.clone()),
-            (AiInputField::ProxyPort, config.proxy.port.to_string()),
-            (
-                AiInputField::ProxyUsername,
-                config.proxy.username.clone().unwrap_or_default(),
-            ),
-            (
-                AiInputField::ProxyPassword,
-                config
-                    .proxy
-                    .password
-                    .as_deref()
-                    .unwrap_or_default()
-                    .to_owned(),
-            ),
-            (AiInputField::ProxyBypass, config.proxy.no_proxy.clone()),
-            (
-                AiInputField::CodexExecutable,
-                config.codex.executable_path.unwrap_or_default(),
-            ),
-            (
-                AiInputField::CodexDefaultModel,
-                config.codex.default_model.unwrap_or_default(),
-            ),
-            (
-                AiInputField::CodexConfigDirectory,
-                config.codex.config_directory.unwrap_or_default(),
-            ),
-            (
-                AiInputField::ClaudeExecutable,
-                config.claude_code.executable_path.unwrap_or_default(),
-            ),
-            (
-                AiInputField::ClaudeDefaultModel,
-                config.claude_code.default_model.unwrap_or_default(),
-            ),
-            (
-                AiInputField::ClaudeConfigDirectory,
-                config.claude_code.config_directory.unwrap_or_default(),
-            ),
-            (
-                AiInputField::AgentCustomInstructions,
-                config.agent_custom_instructions.clone(),
-            ),
-        ] {
+            .chain([
+                (
+                    AiInputField::CodexExecutable,
+                    config.codex.executable_path.as_deref().unwrap_or_default(),
+                ),
+                (
+                    AiInputField::CodexDefaultModel,
+                    config.codex.default_model.as_deref().unwrap_or_default(),
+                ),
+                (
+                    AiInputField::CodexConfigDirectory,
+                    config.codex.config_directory.as_deref().unwrap_or_default(),
+                ),
+                (
+                    AiInputField::ClaudeExecutable,
+                    config
+                        .claude_code
+                        .executable_path
+                        .as_deref()
+                        .unwrap_or_default(),
+                ),
+                (
+                    AiInputField::ClaudeDefaultModel,
+                    config
+                        .claude_code
+                        .default_model
+                        .as_deref()
+                        .unwrap_or_default(),
+                ),
+                (
+                    AiInputField::ClaudeConfigDirectory,
+                    config
+                        .claude_code
+                        .config_directory
+                        .as_deref()
+                        .unwrap_or_default(),
+                ),
+            ])
+        {
             if let Some(input) = self.existing_text_input(format!("ai.input.{}", field.input_key()))
             {
-                input.update(cx, |input, cx| input.set_content_silent(&value, cx));
+                input.update(cx, |input, cx| input.set_content_silent(value, cx));
             }
         }
         for (id, value) in [
@@ -137,6 +115,7 @@ impl NyaTermApp {
                 input.update(cx, |input, cx| input.set_content_silent(&value, cx));
             }
         }
+        self.retain_acp_inputs(&valid);
     }
 
     /// Build every input the given tab draws.
@@ -201,30 +180,30 @@ impl NyaTermApp {
 
     /// The AI Agents tab owns the external-agent registry inputs.
     pub(in crate::features) fn ensure_ai_agent_inputs(&mut self, cx: &mut Context<Self>) {
-        let settings = self.ai.pending_settings().external_mcp;
-        self.ensure_settings_text_input(
+        let settings = &self.ai.settings_config().external_mcp;
+        self.text_inputs.settings_text_input(
             "ai.mcp.http-port",
             &settings.http_port.to_string(),
             TextInputSetup::default(),
             cx,
         );
-        self.ensure_settings_text_input(
+        self.text_inputs.settings_text_input(
             "ai.mcp.http-origins",
             &settings.http_allowed_origins.join("\n"),
             TextInputSetup::multi_line("https://client.example"),
             cx,
         );
 
-        let values = acp_input_values(&self.ai.pending_settings());
-        self.retain_acp_inputs(&values.iter().map(|(id, _, _)| id.clone()).collect());
-        for (id, value, secret) in values {
+        let valid = visit_agent_inputs(self.ai.agent_form_profiles(), |id, value, secret| {
             let setup = if id.ends_with(".model") {
                 TextInputSetup::placeholder(t!("ai.acp.defaultModel"))
             } else {
                 secret_input_setup(secret)
             };
-            self.ensure_settings_text_input(id, &value, setup, cx);
-        }
+            self.text_inputs
+                .settings_text_input(id.to_owned(), value, setup, cx);
+        });
+        self.retain_acp_inputs(&valid);
     }
 
     /// Masking comes from `TranslateInputField::is_secret` rather than a list repeated
@@ -232,7 +211,7 @@ impl NyaTermApp {
     /// silently seed an unmasked input.
     pub(in crate::features) fn ensure_translation_inputs(&mut self, cx: &mut Context<Self>) {
         for (field, value) in self.translation.settings_input_values() {
-            self.ensure_settings_text_input(
+            self.text_inputs.settings_text_input(
                 format!("translation.input.{}", field.input_key()),
                 &value,
                 secret_input_setup(field.is_secret()),
@@ -260,7 +239,7 @@ impl NyaTermApp {
     ) {
         for field in CloudSyncInputField::ALL {
             let value = self.cloud_sync.input_value(field);
-            self.ensure_settings_text_input(
+            self.text_inputs.settings_text_input(
                 format!("cloud-sync.input.{}", field.input_key()),
                 &value,
                 if field == CloudSyncInputField::WebdavPassword {
@@ -278,7 +257,7 @@ impl NyaTermApp {
             && settings.auto_push_on_change
             && (!crate::features::sync::uses_causal_sync(settings)
                 || settings.auto_pull_remote_changes);
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "cloud-sync.number.debounce",
             &settings.sync_debounce_seconds.to_string(),
             NyaNumberInputOptions::default()
@@ -289,33 +268,16 @@ impl NyaTermApp {
         );
     }
 
-    /// Every action row the rules tab draws, in the order it draws them.
-    ///
-    /// Both lists are drawn together, so both are built together.
-    fn ai_action_ids(&self) -> Vec<(AiActionListKind, String)> {
-        let mut ids = Vec::new();
-        for kind in [AiActionListKind::Terminal, AiActionListKind::File] {
-            let actions = match kind {
-                AiActionListKind::Terminal => self.ai.settings_config().terminal_ai_actions.clone(),
-                AiActionListKind::File => self.ai.settings_config().file_ai_actions.clone(),
-            };
-            for action in actions {
-                ids.push((kind, action.id.clone()));
-            }
-        }
-        ids
-    }
-
     fn ensure_appearance_inputs(&mut self, cx: &mut Context<Self>) {
         let terminal_font_size = self.settings.summary().terminal_font_size.to_string();
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "appearance.number.terminal-font-size",
             &terminal_font_size,
             NyaNumberInputOptions::default().range(8.0, 72.0).step(1.0),
             cx,
         );
         for field in crate::features::settings::spacing::TerminalSpacing::ALL {
-            self.ensure_settings_number_input(
+            self.text_inputs.ensure_settings_number_input(
                 field.input_id(),
                 &field.value(self.settings.summary()).to_string(),
                 field.options(),
@@ -323,7 +285,7 @@ impl NyaTermApp {
             );
         }
         let ui_font_size = self.settings.summary().ui_font_size.to_string();
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "appearance.number.ui-font-size",
             &ui_font_size,
             NyaNumberInputOptions::default().range(12.0, 24.0).step(1.0),
@@ -332,10 +294,10 @@ impl NyaTermApp {
     }
 
     fn ensure_interaction_inputs(&mut self, cx: &mut Context<Self>) {
-        let word_separators = self.settings.summary().interaction_word_separators.clone();
-        self.ensure_settings_text_input(
+        let word_separators = &self.settings.summary().interaction_word_separators;
+        self.text_inputs.settings_text_input(
             "settings.interaction.word-separators",
-            &word_separators,
+            word_separators,
             TextInputSetup::default(),
             cx,
         );
@@ -344,7 +306,7 @@ impl NyaTermApp {
         let max_chars = summary.interaction_command_suggestion_max_chars;
         let delay_ms = summary.interaction_duplicate_session_command_delay_ms;
         let page_scroll_overlap = summary.interaction_page_scroll_overlap_lines;
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "settings.number.command-suggestion-min-chars",
             &min_chars.to_string(),
             NyaNumberInputOptions::default()
@@ -352,7 +314,7 @@ impl NyaTermApp {
                 .step(1.0),
             cx,
         );
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "settings.number.command-suggestion-max-chars",
             &max_chars.to_string(),
             NyaNumberInputOptions::default()
@@ -360,7 +322,7 @@ impl NyaTermApp {
                 .step(1.0),
             cx,
         );
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "settings.number.duplicate-session-command-delay",
             &delay_ms.to_string(),
             NyaNumberInputOptions::default()
@@ -369,7 +331,7 @@ impl NyaTermApp {
                 .suffix("ms"),
             cx,
         );
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "settings.number.page-scroll-overlap-lines",
             &page_scroll_overlap.to_string(),
             NyaNumberInputOptions::default()
@@ -384,7 +346,7 @@ impl NyaTermApp {
 
     fn ensure_keybinding_inputs(&mut self, cx: &mut Context<Self>) {
         let search = self.settings.keybinding_presentation().search_draft;
-        self.ensure_settings_text_input(
+        self.text_inputs.settings_text_input(
             "settings.keybindings.search",
             &search,
             TextInputSetup::placeholder(t!("settings.keybindingsSearch")),
@@ -393,38 +355,38 @@ impl NyaTermApp {
     }
 
     fn ensure_terminal_inputs(&mut self, cx: &mut Context<Self>) {
-        let summary = self.settings.summary().clone();
-        self.ensure_settings_text_input(
+        let summary = self.settings.summary();
+        self.text_inputs.settings_text_input(
             "settings.terminal.local-shell",
             &summary.default_local_shell,
             TextInputSetup::placeholder(t!("dialog.shellPathPlaceholder")),
             cx,
         );
-        self.ensure_settings_text_input(
+        self.text_inputs.settings_text_input(
             "settings.terminal.local-shell-args",
             summary.default_local_shell_args.expose_secret(),
             TextInputSetup::placeholder(t!("dialog.shellArgsPlaceholder")),
             cx,
         );
-        self.ensure_settings_text_input(
+        self.text_inputs.settings_text_input(
             "settings.terminal.x11-display",
             &summary.x11_display,
             TextInputSetup::placeholder(t!("settings.x11DisplayPlaceholder")),
             cx,
         );
-        self.ensure_settings_text_input(
+        self.text_inputs.settings_text_input(
             "settings.terminal.timestamp-format",
             &summary.terminal_timestamp_format,
             TextInputSetup::placeholder("[HH:mm:ss]"),
             cx,
         );
-        self.ensure_settings_text_input(
+        self.text_inputs.settings_text_input(
             "settings.recording.path",
             &summary.recording_path,
             TextInputSetup::placeholder(t!("settings.recordingPath")),
             cx,
         );
-        self.ensure_settings_text_input(
+        self.text_inputs.settings_text_input(
             "settings.recording.path-template",
             &summary.recording_path_template,
             TextInputSetup::placeholder(nyaterm_core::DEFAULT_RECORDING_PATH_TEMPLATE),
@@ -435,7 +397,7 @@ impl NyaTermApp {
             RecordingRotationPolicy::Size { max_bytes } => (max_bytes / (1024 * 1024)).max(1),
             _ => 50,
         };
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "settings.number.recording-rotation-size",
             &rotation_size_mib.to_string(),
             NyaNumberInputOptions::default()
@@ -444,7 +406,7 @@ impl NyaTermApp {
                 .suffix("MiB"),
             cx,
         );
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "settings.number.recording-memory-limit",
             &memory_mib.to_string(),
             NyaNumberInputOptions::default()
@@ -457,7 +419,7 @@ impl NyaTermApp {
             0 => "∞".to_string(),
             lines => lines.to_string(),
         };
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "settings.number.terminal-scrollback-lines",
             &scrollback,
             NyaNumberInputOptions::default()
@@ -470,7 +432,7 @@ impl NyaTermApp {
                 .allow_infinity(true),
             cx,
         );
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "settings.number.terminal-keep-alive-interval",
             &summary.terminal_keep_alive_interval.to_string(),
             NyaNumberInputOptions::default()
@@ -487,7 +449,7 @@ impl NyaTermApp {
     /// is the one number it draws.
     fn ensure_general_inputs(&mut self, cx: &mut Context<Self>) {
         let value = self.settings.summary().browser_max_live_tabs;
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "settings.number.browser-live-tabs",
             &value.to_string(),
             NyaNumberInputOptions::default()
@@ -502,7 +464,7 @@ impl NyaTermApp {
     }
 
     fn ensure_remote_monitoring_inputs(&mut self, cx: &mut Context<Self>) {
-        let summary = self.settings.summary().clone();
+        let summary = self.settings.summary();
         for (id, value, min, max, step) in [
             (
                 "settings.number.remote-stats-interval",
@@ -540,7 +502,7 @@ impl NyaTermApp {
                 1.0,
             ),
         ] {
-            self.ensure_settings_number_input(
+            self.text_inputs.ensure_settings_number_input(
                 id,
                 &format!("{}", value as i64),
                 NyaNumberInputOptions::default()
@@ -554,7 +516,7 @@ impl NyaTermApp {
     }
 
     fn ensure_transfer_inputs(&mut self, cx: &mut Context<Self>) {
-        let summary = self.settings.summary().clone();
+        let summary = self.settings.summary();
         for (id, value, min, max, step) in [
             (
                 "settings.number.transfer-internal-editor-font-size",
@@ -592,7 +554,7 @@ impl NyaTermApp {
                 8.0,
             ),
         ] {
-            self.ensure_settings_number_input(
+            self.text_inputs.ensure_settings_number_input(
                 id,
                 &format!("{}", value as i64),
                 NyaNumberInputOptions::default().range(min, max).step(step),
@@ -603,23 +565,23 @@ impl NyaTermApp {
         for (id, value, placeholder) in [
             (
                 "settings.transfer.default-permissions",
-                summary.transfer_default_file_permissions.clone(),
+                &summary.transfer_default_file_permissions,
                 "644".to_string(),
             ),
             (
                 "settings.transfer.default-editor",
-                summary.transfer_default_editor.clone(),
+                &summary.transfer_default_editor,
                 t!("settings.defaultEditor").to_string(),
             ),
             (
                 "settings.transfer.download-path",
-                summary.transfer_download_path.clone(),
+                &summary.transfer_download_path,
                 t!("settings.downloadPath").to_string(),
             ),
         ] {
-            self.ensure_settings_text_input(
+            self.text_inputs.settings_text_input(
                 id,
-                &value,
+                value,
                 TextInputSetup::placeholder(placeholder),
                 cx,
             );
@@ -627,15 +589,15 @@ impl NyaTermApp {
     }
 
     fn ensure_security_inputs(&mut self, cx: &mut Context<Self>) {
-        let master_password_draft = self.settings.master_password().draft.to_owned();
-        self.ensure_settings_text_input(
+        let master_password_draft = self.settings.master_password().draft;
+        self.text_inputs.settings_text_input(
             "settings.security.master-password",
-            &master_password_draft,
+            master_password_draft,
             TextInputSetup::new_password(),
             cx,
         );
         let idle_minutes = self.settings.summary().idle_lock_minutes;
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "settings.number.idle-lock-minutes",
             &idle_minutes.to_string(),
             NyaNumberInputOptions::default()
@@ -647,48 +609,19 @@ impl NyaTermApp {
     }
 
     fn ensure_ai_general_inputs(&mut self, cx: &mut Context<Self>) {
-        self.ensure_settings_text_input(
-            format!("ai.input.{}", AiInputField::RequestUserAgent.input_key()),
-            &self.ai.settings_config().request_user_agent.clone(),
-            TextInputSetup::default(),
-            cx,
-        );
-        self.ensure_settings_text_input(
-            format!(
-                "ai.input.{}",
-                AiInputField::AgentCustomInstructions.input_key()
-            ),
-            &self.ai.settings_config().agent_custom_instructions.clone(),
-            TextInputSetup::multi_line(t!("ai.agentCustomInstructionsPlaceholder")),
-            cx,
-        );
-        let config = self.ai.settings_config().clone();
-        for (field, value) in [
-            (AiInputField::ProxyHost, config.proxy.host.clone()),
-            (AiInputField::ProxyPort, config.proxy.port.to_string()),
-            (
-                AiInputField::ProxyUsername,
-                config.proxy.username.clone().unwrap_or_default(),
-            ),
-            (
-                AiInputField::ProxyPassword,
-                config
-                    .proxy
-                    .password
-                    .as_deref()
-                    .unwrap_or_default()
-                    .to_owned(),
-            ),
-            (AiInputField::ProxyBypass, config.proxy.no_proxy.clone()),
-        ] {
-            self.ensure_settings_text_input(
+        let config = self.ai.settings_config();
+        for (field, value) in general_text_values(config, &config.proxy.port.to_string()) {
+            let setup = match field {
+                AiInputField::AgentCustomInstructions => {
+                    TextInputSetup::multi_line(t!("ai.agentCustomInstructionsPlaceholder"))
+                }
+                AiInputField::ProxyPassword => TextInputSetup::masked(),
+                _ => TextInputSetup::default(),
+            };
+            self.text_inputs.settings_text_input(
                 format!("ai.input.{}", field.input_key()),
-                &value,
-                if field == AiInputField::ProxyPassword {
-                    TextInputSetup::masked()
-                } else {
-                    TextInputSetup::default()
-                },
+                value,
+                setup,
                 cx,
             );
         }
@@ -730,7 +663,7 @@ impl NyaTermApp {
                 1.0,
             ),
         ] {
-            self.ensure_settings_number_input(
+            self.text_inputs.ensure_settings_number_input(
                 id,
                 &format!("{}", value as i64),
                 NyaNumberInputOptions::default().range(min, max).step(step),
@@ -742,15 +675,8 @@ impl NyaTermApp {
     fn ensure_ai_model_inputs(&mut self, cx: &mut Context<Self>) {
         self.ai.prepare_provider_settings();
         self.load_ai_provider_icons(cx);
-        let credential_ids: Vec<String> = self
-            .ai
-            .settings_config()
-            .provider_credentials
-            .iter()
-            .map(|credential| credential.id.clone())
-            .collect();
-        for credential_id in credential_ids {
-            self.ensure_ai_credential_inputs(&credential_id, cx);
+        for credential in &self.ai.settings_config().provider_credentials {
+            register_credential_inputs(&mut self.text_inputs, &self.ai, credential, cx);
         }
     }
 
@@ -774,86 +700,22 @@ impl NyaTermApp {
             .provider_credentials
             .iter()
             .find(|credential| credential.id == credential_id)
-            .cloned()
         else {
             return;
         };
-        let secret = self
-            .ai
-            .settings_credential_secret_drafts()
-            .get(credential_id)
-            .cloned()
-            .unwrap_or_default();
-        for (suffix, value, secret_field) in [
-            ("name", credential.name.clone(), false),
-            (
-                "base-url",
-                credential.base_url.clone().unwrap_or_default(),
-                false,
-            ),
-            ("api-key", secret, true),
-        ] {
-            self.ensure_settings_text_input(
-                format!("ai.credential.{credential_id}.{suffix}"),
-                &value,
-                TextInputSetup {
-                    placeholder: if secret_field && credential.api_key.is_some() {
-                        "••••••••".into()
-                    } else {
-                        "".into()
-                    },
-                    ..secret_input_setup(secret_field)
-                },
-                cx,
-            );
-        }
-        for header in &credential.extra_headers {
-            let header_secret = self
-                .ai
-                .settings_credential_header_secret_drafts()
-                .get(&(credential_id.to_string(), header.id.clone()))
-                .cloned()
-                .unwrap_or_default();
-            self.ensure_settings_text_input(
-                format!("ai.credential.{credential_id}.header.{}.name", header.id),
-                &header.name,
-                TextInputSetup {
-                    placeholder: t!("ai.customHeaderName").to_string().into(),
-                    ..secret_input_setup(false)
-                },
-                cx,
-            );
-            self.ensure_settings_text_input(
-                format!("ai.credential.{credential_id}.header.{}.value", header.id),
-                &header_secret,
-                TextInputSetup {
-                    placeholder: if !header.value.is_empty() {
-                        "••••••••".into()
-                    } else {
-                        t!("ai.customHeaderValue").to_string().into()
-                    },
-                    ..secret_input_setup(true)
-                },
-                cx,
-            );
-        }
-        let manual_draft = self.ai.settings_manual_model_draft(credential_id);
-        self.ensure_settings_text_input(
-            format!("ai.settings.manual-model.{credential_id}"),
-            &manual_draft,
-            TextInputSetup::placeholder(t!("ai.manualModelPlaceholder").to_string()),
-            cx,
-        );
+        register_credential_inputs(&mut self.text_inputs, &self.ai, credential, cx);
     }
 
     fn ensure_ai_rule_inputs(&mut self, cx: &mut Context<Self>) {
         // One name and one prompt per action, all drawn together.
-        for (kind, action_id) in self.ai_action_ids() {
-            self.ensure_ai_action_inputs(kind, &action_id, cx);
+        for kind in [AiActionListKind::Terminal, AiActionListKind::File] {
+            for action in self.ai.settings_actions(kind) {
+                register_action_inputs(&mut self.text_inputs, kind, action, cx);
+            }
         }
         let file_size_mb =
             (self.ai.settings_config().max_ai_file_size_bytes / (1024 * 1024)).max(1);
-        self.ensure_settings_number_input(
+        self.text_inputs.ensure_settings_number_input(
             "ai.number.file-size-mb",
             &file_size_mb.to_string(),
             NyaNumberInputOptions::default().range(1.0, 256.0).step(1.0),
@@ -871,64 +733,176 @@ impl NyaTermApp {
         action_id: &str,
         cx: &mut Context<Self>,
     ) {
-        let actions = match kind {
-            AiActionListKind::Terminal => self.ai.settings_config().terminal_ai_actions.clone(),
-            AiActionListKind::File => self.ai.settings_config().file_ai_actions.clone(),
-        };
-        let Some(action) = actions.iter().find(|action| action.id == action_id) else {
-            return;
-        };
-        let name = action.name.clone();
-        let prompt = action.prompt.clone();
-        self.ensure_settings_text_input(
-            Self::ai_action_text_input_id(kind, action_id, AiActionEditorField::Name),
-            &name,
-            TextInputSetup::placeholder(""),
-            cx,
-        );
-        self.ensure_settings_text_input(
-            Self::ai_action_text_input_id(kind, action_id, AiActionEditorField::Prompt),
-            &prompt,
-            TextInputSetup::multi_line(""),
-            cx,
-        );
+        if let Some(action) = self
+            .ai
+            .settings_actions(kind)
+            .iter()
+            .find(|action| action.id == action_id)
+        {
+            register_action_inputs(&mut self.text_inputs, kind, action, cx);
+        }
     }
 }
 
-fn acp_input_values(settings: &nyaterm_core::AiSettings) -> Vec<(String, String, bool)> {
-    let mut values = Vec::new();
-    for profile in nyaterm_core::ai::external_agents::profiles(settings) {
-        for (field, value) in [
-            ("name", profile.name.clone()),
-            ("strategy", profile.strategy.0.clone()),
-            ("executable", profile.executable.clone()),
+fn register_action_inputs(
+    inputs: &mut TextInputRegistry,
+    kind: AiActionListKind,
+    action: &AiCustomActionConfig,
+    cx: &mut Context<NyaTermApp>,
+) {
+    inputs.settings_text_input(
+        NyaTermApp::ai_action_text_input_id(kind, &action.id, AiActionEditorField::Name),
+        &action.name,
+        TextInputSetup::placeholder(""),
+        cx,
+    );
+    inputs.settings_text_input(
+        NyaTermApp::ai_action_text_input_id(kind, &action.id, AiActionEditorField::Prompt),
+        &action.prompt,
+        TextInputSetup::multi_line(""),
+        cx,
+    );
+}
+
+fn register_credential_inputs(
+    inputs: &mut TextInputRegistry,
+    ai: &AiFeatureState,
+    credential: &AiProviderCredential,
+    cx: &mut Context<NyaTermApp>,
+) {
+    let credential_id = credential.id.as_str();
+    let secret = ai
+        .settings_credential_secret_drafts()
+        .get(credential_id)
+        .map(String::as_str)
+        .unwrap_or_default();
+    for (suffix, value, secret_field) in [
+        ("name", credential.name.as_str(), false),
+        (
+            "base-url",
+            credential.base_url.as_deref().unwrap_or_default(),
+            false,
+        ),
+        ("api-key", secret, true),
+    ] {
+        inputs.settings_text_input(
+            format!("ai.credential.{credential_id}.{suffix}"),
+            value,
+            TextInputSetup {
+                placeholder: if secret_field && credential.api_key.is_some() {
+                    "••••••••".into()
+                } else {
+                    "".into()
+                },
+                ..secret_input_setup(secret_field)
+            },
+            cx,
+        );
+    }
+    for header in &credential.extra_headers {
+        let header_secret = ai
+            .settings_credential_header_secret_drafts()
+            .get(&(credential_id.to_string(), header.id.clone()))
+            .map(nyaterm_core::SecretString::expose_secret)
+            .unwrap_or_default();
+        inputs.settings_text_input(
+            format!("ai.credential.{credential_id}.header.{}.name", header.id),
+            &header.name,
+            TextInputSetup {
+                placeholder: t!("ai.customHeaderName").to_string().into(),
+                ..secret_input_setup(false)
+            },
+            cx,
+        );
+        inputs.settings_text_input(
+            format!("ai.credential.{credential_id}.header.{}.value", header.id),
+            header_secret,
+            TextInputSetup {
+                placeholder: if !header.value.is_empty() {
+                    "••••••••".into()
+                } else {
+                    t!("ai.customHeaderValue").to_string().into()
+                },
+                ..secret_input_setup(true)
+            },
+            cx,
+        );
+    }
+    let manual_draft = ai.settings_manual_model_draft(credential_id);
+    inputs.settings_text_input(
+        format!("ai.settings.manual-model.{credential_id}"),
+        manual_draft,
+        TextInputSetup::placeholder(t!("ai.manualModelPlaceholder").to_string()),
+        cx,
+    );
+}
+
+fn general_text_values<'a>(config: &'a AiSettings, port: &'a str) -> [(AiInputField, &'a str); 7] {
+    [
+        (AiInputField::RequestUserAgent, &config.request_user_agent),
+        (
+            AiInputField::AgentCustomInstructions,
+            &config.agent_custom_instructions,
+        ),
+        (AiInputField::ProxyHost, &config.proxy.host),
+        (AiInputField::ProxyPort, port),
+        (
+            AiInputField::ProxyUsername,
+            config.proxy.username.as_deref().unwrap_or_default(),
+        ),
+        (
+            AiInputField::ProxyPassword,
+            config.proxy.password.as_deref().unwrap_or_default(),
+        ),
+        (AiInputField::ProxyBypass, &config.proxy.no_proxy),
+    ]
+}
+
+fn visit_agent_inputs(
+    profiles: &[ExternalAgentProfile],
+    mut visit: impl FnMut(&str, &str, bool),
+) -> std::collections::HashSet<String> {
+    let mut valid = std::collections::HashSet::new();
+    let mut field = |id: String, value: &str, secret| {
+        visit(&id, value, secret);
+        valid.insert(id);
+    };
+    for profile in profiles {
+        let args = serde_json::to_string(&profile.args).unwrap_or_else(|_| "[]".into());
+        for (suffix, value) in [
+            ("name", profile.name.as_str()),
+            ("strategy", profile.strategy.0.as_str()),
+            ("executable", profile.executable.as_str()),
+            ("args", args.as_str()),
             (
-                "args",
-                serde_json::to_string(&profile.args).unwrap_or_else(|_| "[]".into()),
+                "cwd",
+                profile.working_directory.as_deref().unwrap_or_default(),
             ),
-            ("cwd", profile.working_directory.clone().unwrap_or_default()),
             (
                 "config",
-                profile.config_directory.clone().unwrap_or_default(),
+                profile.config_directory.as_deref().unwrap_or_default(),
             ),
-            ("model", profile.default_model.clone().unwrap_or_default()),
+            (
+                "model",
+                profile.default_model.as_deref().unwrap_or_default(),
+            ),
         ] {
-            values.push((format!("ai.agent.{}.{field}", profile.id), value, false));
+            field(format!("ai.agent.{}.{suffix}", profile.id), value, false);
         }
         for env in &profile.environment {
-            values.push((
+            field(
                 format!("ai.agent.{}.env.{}.name", profile.id, env.id),
-                env.name.clone(),
+                &env.name,
                 false,
-            ));
-            values.push((
+            );
+            field(
                 format!("ai.agent.{}.env.{}.value", profile.id, env.id),
-                env.value.expose_secret().to_owned(),
+                env.value.expose_secret(),
                 true,
-            ));
+            );
         }
     }
-    values
+    valid
 }
 
 /// Every tab, so the tests below cannot silently miss one that gets added.
@@ -1168,10 +1142,59 @@ mod tests {
         });
     }
 
-    /// Static tab inputs outlive the page; only the row-scoped ones are released.
-    ///
-    /// Keyword controls belong to the expanded row. Their handles join the
-    /// settings snapshot without entering the workspace registry.
+    #[test]
+    fn provider_forms_seed_only_pending_secrets_and_reuse_the_existing_fields() {
+        let test_dir = TestConfigDir::new("nyaterm-provider-form-seeds");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = hosted(&mut cx, test_dir.path());
+        cx.update_entity(&app, |app, cx| {
+            let id = app
+                .ai
+                .add_settings_provider_preset(nyaterm_core::AiProviderKind::OpenaiCompatible);
+            let row = app
+                .ai
+                .settings_config_mut()
+                .provider_credentials
+                .iter_mut()
+                .find(|row| row.id == id)
+                .unwrap();
+            row.api_key = Some("stored-fixture".into());
+            row.extra_headers.push(nyaterm_core::ai::AiHttpHeader {
+                id: "example".into(),
+                name: "X-Example".into(),
+                value: "stored-fixture".into(),
+            });
+            app.ensure_ai_model_inputs(cx);
+            let key = format!("ai.credential.{id}.api-key");
+            let header = format!("ai.credential.{id}.header.example.value");
+            for field in [&key, &header] {
+                let input = app.existing_text_input(field).unwrap();
+                assert!(input.read(cx).is_masked());
+                assert!(input.read(cx).value(cx).is_empty());
+            }
+            app.forget_text_inputs(&format!("ai.credential.{id}."));
+            assert!(
+                app.ai.apply_settings_credential_input(
+                    &format!("{id}.api-key"),
+                    "draft-fixture".into()
+                )
+            );
+            assert!(app.ai.apply_settings_credential_input(
+                &format!("{id}.header.example.value"),
+                "draft-fixture".into()
+            ));
+            app.ensure_ai_credential_inputs(&id, cx);
+            for field in [&key, &header] {
+                let input = app.existing_text_input(field).unwrap();
+                assert!(input.read(cx).is_masked());
+                assert!(input.read(cx).value(cx) == "draft-fixture");
+                app.ensure_ai_model_inputs(cx);
+                assert_eq!(app.existing_text_input(field).as_ref(), Some(&input));
+            }
+        });
+    }
+
     #[test]
     fn cancelling_ai_settings_restores_existing_text_and_number_buffers() {
         let test_dir = TestConfigDir::new("nyaterm-ai-input-rollback");
@@ -1241,6 +1264,7 @@ mod tests {
         });
     }
 
+    /// Static tab inputs outlive the page. Only row-scoped inputs are released.
     #[test]
     fn static_settings_inputs_outlive_the_page() {
         let test_dir = TestConfigDir::new("nyaterm-settings-inputs");

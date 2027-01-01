@@ -63,6 +63,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 keyword window | 354293 / 196909 | 1346 | 572 / 479 / 499 / 3719 | 56 / 64 | 12 | 14 | 83 / 42 / 45 |
 | P5 section selects | 354305 / 197002 | 1346 | 572 / 479 / 499 / 3719 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
 | P5 input snapshots | 354395 / 197081 | 1346 | 572 / 479 / 499 / 3718 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
+| P5 form initialization | 354396 / 197148 | 1346 | 572 / 479 / 499 / 3715 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -894,3 +895,18 @@ GPUI tests check shared map identity across unrelated prompt changes,
 existing control identities and isolation after registration. CI guards
 against restoring whole-workspace copies in settings. Next work covers
 AI form initialization and rollback.
+
+## P5 form initialization
+
+The registry creates controls and subscriptions while the caller borrows
+the configuration. Opening AI rules or models scans each list once.
+Previously each action copied its entire list and each credential was
+looked up again from the start. Agent activation no longer assembles two
+pending AI configurations. Rollback visits the applied profiles once,
+using the same field mapping. The editor still merges permissions when
+projecting settings for persistence.
+
+Tests exercise profile draft ownership, cancellation, provider input
+identity, masking and replacement drafts. CI guards against copying
+configuration and action lists for input registration. Next work covers
+the cost of publishing settings snapshots.
