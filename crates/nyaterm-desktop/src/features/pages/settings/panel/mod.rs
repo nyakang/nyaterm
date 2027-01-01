@@ -58,7 +58,6 @@ pub(in crate::features) struct SettingsPanel {
     snapshot: Option<SettingsSnapshot>,
     pub(in crate::features) settings: SettingsPresentation,
     pub(in crate::features) ai: AiSettingsPresentation,
-    pub(in crate::features) cloud_sync: CloudSyncPresentation,
     pub(in crate::features) translation: TranslationSettingsView,
     pub(super) ai_rule_focus: super::ai::rules::AiRuleFocus,
     pub(super) translation_focus: super::translation::TranslationPanelFocus,
@@ -172,7 +171,6 @@ impl SettingsPanel {
             snapshot: None,
             settings: SettingsPresentation::empty(cx),
             ai: AiSettingsPresentation::empty(cx),
-            cloud_sync: CloudSyncPresentation::default(),
             translation: TranslationSettingsView::default(),
             ai_rule_focus: Default::default(),
             translation_focus: super::translation::TranslationPanelFocus::default(),
@@ -217,6 +215,13 @@ impl SettingsPanel {
 
     pub(in crate::features) fn snapshot(&self) -> Option<&SettingsSnapshot> {
         self.snapshot.as_ref()
+    }
+
+    pub(super) fn cloud_sync_view(&self) -> std::rc::Rc<CloudSyncPresentation> {
+        self.snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.cloud_sync.clone())
+            .unwrap_or_default()
     }
 
     #[cfg(test)]
@@ -315,7 +320,6 @@ impl SettingsPanel {
         }
         self.settings = snapshot.settings.clone();
         self.ai = snapshot.ai.clone();
-        self.cloud_sync = snapshot.cloud_sync.clone();
         self.translation = snapshot.translation.clone();
         self.transfer = snapshot.transfer.clone();
         self.snapshot = Some(snapshot);

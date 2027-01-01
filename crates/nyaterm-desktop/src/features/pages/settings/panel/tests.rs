@@ -2884,3 +2884,61 @@ fn settings_snapshots_share_registered_handles_and_exclude_workspace_prompts() {
         assert!(Rc::ptr_eq(&previous.number_inputs, &next.number_inputs));
     });
 }
+
+#[test]
+fn cloud_snapshot_projects_validation_and_connection_status_only_for_relevant_tabs() {
+    use nyaterm_core::cloud_sync::provider_config::CloudSyncSecretDraft;
+
+    let dir = TestConfigDir::new("nyaterm-settings-sync-projection");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    cx.update_entity(&app, |app, cx| {
+        app.open_page(NavItem::Settings, cx);
+        let mut settings = nyaterm_core::CloudSyncSettings {
+            enabled: true,
+            provider: "github_gist".into(),
+            ..Default::default()
+        };
+        settings.github_gist.gist_id = "example".into();
+        app.cloud_sync
+            .replace_settings(settings.clone(), Default::default());
+        app.focus_settings_tab(SettingsTab::SyncBackup, cx);
+        let before = app.build_settings_snapshot(cx);
+        assert!(!before.cloud_sync.github_connected);
+        assert_eq!(
+            before.cloud_sync.validation_key,
+            Some("settings.githubGistTokenRequired")
+        );
+        app.cloud_sync.replace_settings(
+            settings.clone(),
+            CloudSyncSecretDraft {
+                github_token: "pending-fixture".into(),
+                ..Default::default()
+            },
+        );
+        let pending = app.build_settings_snapshot(cx);
+        assert!(pending.cloud_sync.github_connected);
+        assert!(pending.cloud_sync.validation_key.is_none());
+        assert!(app.cloud_sync.settings().github_gist.access_token.is_none());
+        settings.github_gist.access_token = Some("stored-fixture".into());
+        app.cloud_sync
+            .replace_settings(settings, Default::default());
+        app.cloud_sync.set_status("test status");
+        let stored = app.build_settings_snapshot(cx);
+        assert!(stored.cloud_sync.github_connected);
+        assert_eq!(stored.cloud_sync.status, "test status");
+        app.focus_settings_tab(SettingsTab::Security, cx);
+        let security = app.build_settings_snapshot(cx);
+        assert!(security.cloud_sync.enabled);
+        assert!(security.cloud_sync.gist_id.is_empty());
+        assert!(security.cloud_sync.status.is_empty());
+        assert!(!security.cloud_sync.github_connected);
+        app.cloud_sync.toggle_enabled();
+        let disabled = app.build_settings_snapshot(cx);
+        assert!(!disabled.cloud_sync.enabled);
+        assert!(security != disabled);
+        app.focus_settings_tab(SettingsTab::General, cx);
+        assert!(app.build_settings_snapshot(cx).cloud_sync.as_ref() == &Default::default());
+    });
+}

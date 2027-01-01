@@ -132,6 +132,17 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check(path, "validation::validate_keyword_highlight_patterns(&patterns)"))
         self.assertFalse(check(path, "input.validate(policy)"))
 
+    def test_cloud_panel_receives_display_fields_only(self):
+        check = check_architecture.cloud_form_errors
+        path = "pages/settings/panel/snapshot.rs"
+        for field in ["CloudSyncSettings", "CloudSyncSecretDraft", "CloudSyncState"]:
+            self.assertTrue(check(path, f"state: Arc<{field}>"))
+        self.assertTrue(check("pages/settings/flush.rs", "self.cloud_sync.pending_settings()"))
+        self.assertFalse(check(path, "sync.pending_validation_key()"))
+        preview = "pages/settings/sync_backup/cloud_sync/preview.rs"
+        self.assertTrue(check(preview, "summary.conflicts.clone()"))
+        self.assertFalse(check(preview, "let conflicts = &summary.conflicts"))
+
     def test_cloud_forms_use_one_provider_validation_policy(self):
         check = check_architecture.cloud_form_errors
         path = "settings/settings_runtime/draft/validation.rs"

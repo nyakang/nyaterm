@@ -17,13 +17,14 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.theme_palette();
-        let generation = self.cloud_sync.preview_generation;
+        let cloud = self.cloud_sync_view();
+        let generation = cloud.preview_generation;
         if self.sync_preview_generation != generation {
             self.sync_preview_generation = generation;
             self.cloud_sync_conflict_selection.clear();
             self.cloud_sync_conflict_choices.clear();
         }
-        let Some(summary) = self.cloud_sync.v4_preview.clone() else {
+        let Some(summary) = cloud.v4_preview.clone() else {
             return div()
                 .flex()
                 .flex_col()
@@ -87,11 +88,10 @@ impl SettingsPanel {
             self.cloud_sync_conflict_selection.clear();
             self.cloud_sync_conflict_choices.clear();
         }
-        let conflicts_for_actions = summary.conflicts.clone();
         let panel = cx.entity().downgrade();
         let on_action = Rc::new(
             move |action: CloudSyncPreviewAction, _: &mut gpui::Window, cx: &mut gpui::App| {
-                let conflicts = conflicts_for_actions.clone();
+                let conflicts = &summary.conflicts;
                 let _ = panel.update(cx, |panel, cx| match action {
                     CloudSyncPreviewAction::RunPreview => {
                         panel.with_app(cx, move |app, cx| {
@@ -124,7 +124,7 @@ impl SettingsPanel {
                         cx.notify();
                     }
                     CloudSyncPreviewAction::KeepLocal => {
-                        for conflict in &conflicts {
+                        for conflict in conflicts {
                             let Some(candidate) = conflict.local_candidate else {
                                 continue;
                             };
@@ -140,7 +140,7 @@ impl SettingsPanel {
                         cx.notify();
                     }
                     CloudSyncPreviewAction::KeepRemote => {
-                        for conflict in &conflicts {
+                        for conflict in conflicts {
                             if !panel
                                 .cloud_sync_conflict_selection
                                 .contains(&conflict.index)

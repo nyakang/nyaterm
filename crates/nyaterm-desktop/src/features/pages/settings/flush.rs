@@ -133,25 +133,11 @@ impl NyaTermApp {
                 agent_editor: self.ai.agent_editor_view().clone(),
                 mcp_activity: self.mcp.activity.view.clone(),
             },
-            cloud_sync: CloudSyncPresentation {
-                v4_preview: self.cloud_sync.v4_summary().cloned(),
-                settings: Arc::new(self.cloud_sync.settings().clone()),
-                state: self.cloud_sync.state().clone(),
-                pending_settings: self.cloud_sync.pending_settings(),
-                secret_draft: self.cloud_sync.secret_draft().clone(),
-                status: self.cloud_sync.status().to_string(),
-                job_running: self.cloud_sync.job_running(),
-                live_state: self
-                    .cloud_sync
-                    .display_state(self.cloud_sync_form_enabled()),
-                preview_generation: self.cloud_sync.preview_generation(),
-                conflict: self.cloud_sync.conflict().cloned(),
-                github_auth: self.cloud_sync.github_auth().clone(),
-                compatibility_repair_candidates: self
-                    .cloud_sync
-                    .compatibility_repair_candidates()
-                    .map(|candidates| candidates.to_vec()),
-            },
+            cloud_sync: std::rc::Rc::new(CloudSyncPresentation::for_tab(
+                &self.cloud_sync,
+                active_tab,
+                self.cloud_sync_form_enabled(),
+            )),
             translation: self.translation.settings_view(
                 self.settings
                     .settings_draft_snapshot()

@@ -19,10 +19,8 @@ use gpui::Entity;
 use gpui::SharedString;
 use nyaterm_core::AiSettings;
 use nyaterm_core::AppSettingsSummary;
-use nyaterm_core::CloudSyncSettings;
-use nyaterm_core::CloudSyncState;
 use nyaterm_core::KeywordHighlightConfig;
-use nyaterm_core::cloud_sync::provider_config::CloudSyncSecretDraft;
+use nyaterm_core::sync_schema::selection::CloudSyncSelection;
 use nyaterm_ui::NyaNumberInputState;
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -64,7 +62,7 @@ pub(in crate::features) struct SettingsSnapshot {
     pub active_tab: SettingsTab,
     pub settings: SettingsPresentation,
     pub ai: AiSettingsPresentation,
-    pub cloud_sync: CloudSyncPresentation,
+    pub cloud_sync: Rc<CloudSyncPresentation>,
     pub translation: TranslationSettingsView,
     pub transfer: TransferSettingsPresentation,
     pub text_inputs: SettingsTextInputs,
@@ -116,8 +114,11 @@ impl SettingsSnapshot {
             | SettingsTab::Keybindings
             | SettingsTab::RemoteMonitoring
             | SettingsTab::TerminalGeneral
-            | SettingsTab::Search
-            | SettingsTab::Security => self.settings == other.settings,
+            | SettingsTab::Search => self.settings == other.settings,
+            SettingsTab::Security => {
+                self.settings == other.settings
+                    && self.cloud_sync.enabled == other.cloud_sync.enabled
+            }
         }
     }
 }
@@ -344,77 +345,81 @@ impl AiSettingsPresentation {
     }
 }
 
-#[derive(Clone, PartialEq)]
+/// Display data only. Provider credentials stay with the sync feature and
+/// the input controls that own the user's edits.
+#[derive(Default, PartialEq)]
 pub(in crate::features) struct CloudSyncPresentation {
-    pub(in crate::features) preview_generation: u64,
-    pub(in crate::features) v4_preview: Option<crate::features::sync::V4PreviewSummary>,
-    pub(in crate::features) settings: Arc<CloudSyncSettings>,
-    pub(in crate::features) state: CloudSyncState,
-    pub(in crate::features) pending_settings: CloudSyncSettings,
-    pub(in crate::features) secret_draft: CloudSyncSecretDraft,
-    pub(in crate::features) status: String,
-    pub(in crate::features) job_running: bool,
-    pub(in crate::features) live_state: CloudSyncLiveState,
-    pub(in crate::features) conflict: Option<CloudSyncConflictState>,
-    pub(in crate::features) github_auth: GithubGistAuthState,
-    pub(in crate::features) compatibility_repair_candidates:
+    pub enabled: bool,
+    pub provider: String,
+    pub provider_label_id: String,
+    pub selection: CloudSyncSelection,
+    pub causal: bool,
+    pub auto_check_on_startup: bool,
+    pub auto_push_on_change: bool,
+    pub auto_pull_remote_changes: bool,
+    pub s3_virtual_host_style: bool,
+    pub github_connected: bool,
+    pub gist_id: String,
+    pub validation_key: Option<&'static str>,
+    pub last_checked_at_ms: Option<u64>,
+    pub last_synced_at_ms: Option<u64>,
+    pub preview_generation: u64,
+    pub v4_preview: Option<Rc<crate::features::sync::V4PreviewSummary>>,
+    pub status: String,
+    pub job_running: bool,
+    pub live_state: CloudSyncLiveState,
+    pub conflict: Option<CloudSyncConflictState>,
+    pub github_auth: GithubGistAuthState,
+    pub compatibility_repair_candidates:
         Option<Vec<nyaterm_core::cloud_sync::CompatibilityPointerCandidate>>,
 }
 
-impl Default for CloudSyncPresentation {
-    fn default() -> Self {
-        Self {
-            preview_generation: 0,
-            v4_preview: None,
-            settings: Arc::new(CloudSyncSettings::default()),
-            state: CloudSyncState::default(),
-            pending_settings: CloudSyncSettings::default(),
-            secret_draft: CloudSyncSecretDraft::default(),
-            status: String::new(),
-            job_running: false,
-            live_state: CloudSyncLiveState::Idle,
-            conflict: None,
-            github_auth: GithubGistAuthState::default(),
-            compatibility_repair_candidates: None,
-        }
-    }
-}
-
 impl CloudSyncPresentation {
-    pub(in crate::features) fn settings(&self) -> &CloudSyncSettings {
-        &self.settings
-    }
-
-    pub(in crate::features) fn state(&self) -> &CloudSyncState {
-        &self.state
-    }
-
-    pub(in crate::features) fn pending_settings(&self) -> CloudSyncSettings {
-        self.pending_settings.clone()
-    }
-
-    pub(in crate::features) fn secret_draft(&self) -> &CloudSyncSecretDraft {
-        &self.secret_draft
-    }
-
-    pub(in crate::features) fn status(&self) -> &str {
-        &self.status
-    }
-
-    pub(in crate::features) fn job_running(&self) -> bool {
-        self.job_running
-    }
-
-    pub(in crate::features) fn live_state(&self) -> CloudSyncLiveState {
-        self.live_state
-    }
-
-    pub(in crate::features) fn conflict(&self) -> Option<&CloudSyncConflictState> {
-        self.conflict.as_ref()
-    }
-
-    pub(in crate::features) fn github_auth(&self) -> &GithubGistAuthState {
-        &self.github_auth
+    pub(in crate::features) fn for_tab(
+        sync: &crate::features::sync::CloudSyncFeatureState,
+        tab: SettingsTab,
+        form_enabled: bool,
+    ) -> Self {
+        let settings = sync.settings();
+        if tab != SettingsTab::SyncBackup {
+            return Self {
+                enabled: tab == SettingsTab::Security && settings.enabled,
+                ..Default::default()
+            };
+        }
+        Self {
+            enabled: settings.enabled,
+            provider: settings.provider.clone(),
+            provider_label_id: crate::features::formatting::configured_cloud_sync_provider(
+                settings,
+            ),
+            selection: settings.selection.clone(),
+            causal: crate::features::sync::uses_causal_sync(settings),
+            auto_check_on_startup: settings.auto_check_on_startup,
+            auto_push_on_change: settings.auto_push_on_change,
+            auto_pull_remote_changes: settings.auto_pull_remote_changes,
+            s3_virtual_host_style: settings.s3.virtual_host_style,
+            github_connected: !sync.secret_draft().github_token.is_empty()
+                || settings
+                    .github_gist
+                    .access_token
+                    .as_deref()
+                    .is_some_and(|token| !token.trim().is_empty()),
+            gist_id: settings.github_gist.gist_id.clone(),
+            validation_key: sync.pending_validation_key(),
+            last_checked_at_ms: sync.state().last_checked_at_ms,
+            last_synced_at_ms: sync.state().last_synced_at_ms,
+            preview_generation: sync.preview_generation(),
+            v4_preview: sync.v4_summary().cloned().map(Rc::new),
+            status: sync.status().to_string(),
+            job_running: sync.job_running(),
+            live_state: sync.display_state(form_enabled),
+            conflict: sync.conflict().cloned(),
+            github_auth: sync.github_auth().clone(),
+            compatibility_repair_candidates: sync
+                .compatibility_repair_candidates()
+                .map(<[_]>::to_vec),
+        }
     }
 }
 
