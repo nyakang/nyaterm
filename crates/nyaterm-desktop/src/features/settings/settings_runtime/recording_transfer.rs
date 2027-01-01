@@ -217,8 +217,8 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if let Some(input) = self
-            .number_input_fields_snapshot()
-            .get("settings.number.transfer-internal-editor-font-size")
+            .text_inputs
+            .number_field("settings.number.transfer-internal-editor-font-size")
         {
             let value = self
                 .settings

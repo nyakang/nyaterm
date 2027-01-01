@@ -27,6 +27,7 @@ use nyaterm_ui::NyaNumberInputState;
 use nyaterm_ui::NyaSelectOption;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use super::SettingsPanel;
@@ -34,6 +35,29 @@ use super::SettingsPanel;
 pub(in crate::features) use nyaterm_settings_gpui::{
     MasterPasswordPresentation, SettingsChrome, SettingsSectionPresentation,
 };
+
+/// A rule's local controls can change without copying the long-lived tab fields.
+#[derive(Clone, PartialEq)]
+pub(in crate::features) struct SettingsTextInputs {
+    pub registered: Rc<HashMap<SharedString, Entity<nyaterm_ui::NyaInputState>>>,
+    pub row: HashMap<SharedString, Entity<nyaterm_ui::NyaInputState>>,
+}
+
+impl SettingsTextInputs {
+    pub(super) fn get(&self, id: &str) -> Option<&Entity<nyaterm_ui::NyaInputState>> {
+        self.row.get(id).or_else(|| self.registered.get(id))
+    }
+
+    #[cfg(test)]
+    pub(in crate::features) fn contains_key(&self, id: &str) -> bool {
+        self.get(id).is_some()
+    }
+
+    #[cfg(test)]
+    pub(in crate::features) fn len(&self) -> usize {
+        self.registered.len() + self.row.len()
+    }
+}
 
 #[derive(Clone)]
 pub(in crate::features) struct SettingsSnapshot {
@@ -44,8 +68,8 @@ pub(in crate::features) struct SettingsSnapshot {
     pub cloud_sync: CloudSyncPresentation,
     pub translation: TranslationSettingsView,
     pub transfer: TransferSettingsPresentation,
-    pub text_inputs: HashMap<SharedString, Entity<nyaterm_ui::NyaInputState>>,
-    pub number_inputs: HashMap<SharedString, Entity<NyaNumberInputState>>,
+    pub text_inputs: SettingsTextInputs,
+    pub number_inputs: Rc<HashMap<SharedString, Entity<NyaNumberInputState>>>,
     pub draft_open: bool,
     pub draft_dirty: bool,
     pub validation_error: Option<String>,

@@ -30,13 +30,13 @@ impl NyaTermApp {
         else {
             return;
         };
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             format!("settings.search-engine.{index}.name"),
             &engine.name,
             TextInputSetup::placeholder(t!("settings.engineName")),
             cx,
         );
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             format!("settings.search-engine.{index}.url"),
             &engine.url_template,
             TextInputSetup::default(),

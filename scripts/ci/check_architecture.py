@@ -377,6 +377,15 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
 
 
 def settings_choice_errors(path: str, source: str) -> list[str]:
+    if path == "pages/settings/flush.rs" and re.search(
+        r"\b(?:text|number)_input_fields_snapshot\s*\(", source
+    ):
+        return ["settings snapshot: publish only settings input handles"]
+    if path == "pages/settings/panel/mod.rs" and re.search(
+        r"snapshot\.(?:text|number)_inputs\.clone\(", source
+    ):
+        return ["settings snapshot: look up input handles on the retained snapshot"]
+
     if path == "selects.rs" and re.search(
         r'"settings\.(?:recording\.|transfer\.|terminal\.(?:wrap-mode|keep-alive-mode|x11-mode)|'
         r'interaction\.default-encoding|security\.host-key-policy)', source

@@ -336,7 +336,6 @@ impl NyaTermApp {
 
     pub(in crate::features) fn sync_remote_monitoring_inputs(&mut self, cx: &mut Context<Self>) {
         let settings = self.settings.summary();
-        let inputs = self.number_input_fields_snapshot();
         for (id, value) in [
             (
                 "settings.number.remote-stats-interval",
@@ -359,7 +358,7 @@ impl NyaTermApp {
                 settings.ui_docker_manager_interval,
             ),
         ] {
-            if let Some(input) = inputs.get(id) {
+            if let Some(input) = self.text_inputs.number_field(id) {
                 input.update(cx, |input, cx| {
                     input.set_content_silent(&value.to_string(), cx)
                 });

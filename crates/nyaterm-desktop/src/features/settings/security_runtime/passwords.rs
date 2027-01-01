@@ -152,7 +152,7 @@ impl NyaTermApp {
                 true
             }
             "enter" => {
-                let input_focused = self.text_input_fields_snapshot().iter().any(|(id, field)| {
+                let input_focused = self.text_inputs.text_fields().any(|(id, field)| {
                     id.starts_with("security.editor.pw-")
                         && field.read(cx).component_focus_handle(cx).is_focused(window)
                 });

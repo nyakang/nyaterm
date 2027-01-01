@@ -131,8 +131,8 @@ impl NyaTermApp {
             ),
         ] {
             if let Some(input) = self
-                .number_input_fields_snapshot()
-                .get(format!("ai.number.{id}").as_str())
+                .text_inputs
+                .number_field(format!("ai.number.{id}").as_str())
             {
                 input.update(cx, |input, cx| input.set_content_silent(&value, cx));
             }
@@ -202,13 +202,13 @@ impl NyaTermApp {
     /// The AI Agents tab owns the external-agent registry inputs.
     pub(in crate::features) fn ensure_ai_agent_inputs(&mut self, cx: &mut Context<Self>) {
         let settings = self.ai.pending_settings().external_mcp;
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             "ai.mcp.http-port",
             &settings.http_port.to_string(),
             TextInputSetup::default(),
             cx,
         );
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             "ai.mcp.http-origins",
             &settings.http_allowed_origins.join("\n"),
             TextInputSetup::multi_line("https://client.example"),
@@ -223,7 +223,7 @@ impl NyaTermApp {
             } else {
                 secret_input_setup(secret)
             };
-            self.ensure_text_input(id, &value, setup, cx);
+            self.ensure_settings_text_input(id, &value, setup, cx);
         }
     }
 
@@ -232,7 +232,7 @@ impl NyaTermApp {
     /// silently seed an unmasked input.
     pub(in crate::features) fn ensure_translation_inputs(&mut self, cx: &mut Context<Self>) {
         for (field, value) in self.translation.settings_input_values() {
-            self.ensure_text_input(
+            self.ensure_settings_text_input(
                 format!("translation.input.{}", field.input_key()),
                 &value,
                 secret_input_setup(field.is_secret()),
@@ -260,7 +260,7 @@ impl NyaTermApp {
     ) {
         for field in CloudSyncInputField::ALL {
             let value = self.cloud_sync.input_value(field);
-            self.ensure_text_input(
+            self.ensure_settings_text_input(
                 format!("cloud-sync.input.{}", field.input_key()),
                 &value,
                 if field == CloudSyncInputField::WebdavPassword {
@@ -278,7 +278,7 @@ impl NyaTermApp {
             && settings.auto_push_on_change
             && (!crate::features::sync::uses_causal_sync(settings)
                 || settings.auto_pull_remote_changes);
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "cloud-sync.number.debounce",
             &settings.sync_debounce_seconds.to_string(),
             NyaNumberInputOptions::default()
@@ -308,14 +308,14 @@ impl NyaTermApp {
 
     fn ensure_appearance_inputs(&mut self, cx: &mut Context<Self>) {
         let terminal_font_size = self.settings.summary().terminal_font_size.to_string();
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "appearance.number.terminal-font-size",
             &terminal_font_size,
             NyaNumberInputOptions::default().range(8.0, 72.0).step(1.0),
             cx,
         );
         for field in crate::features::settings::spacing::TerminalSpacing::ALL {
-            self.ensure_number_input(
+            self.ensure_settings_number_input(
                 field.input_id(),
                 &field.value(self.settings.summary()).to_string(),
                 field.options(),
@@ -323,7 +323,7 @@ impl NyaTermApp {
             );
         }
         let ui_font_size = self.settings.summary().ui_font_size.to_string();
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "appearance.number.ui-font-size",
             &ui_font_size,
             NyaNumberInputOptions::default().range(12.0, 24.0).step(1.0),
@@ -333,7 +333,7 @@ impl NyaTermApp {
 
     fn ensure_interaction_inputs(&mut self, cx: &mut Context<Self>) {
         let word_separators = self.settings.summary().interaction_word_separators.clone();
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             "settings.interaction.word-separators",
             &word_separators,
             TextInputSetup::default(),
@@ -344,7 +344,7 @@ impl NyaTermApp {
         let max_chars = summary.interaction_command_suggestion_max_chars;
         let delay_ms = summary.interaction_duplicate_session_command_delay_ms;
         let page_scroll_overlap = summary.interaction_page_scroll_overlap_lines;
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "settings.number.command-suggestion-min-chars",
             &min_chars.to_string(),
             NyaNumberInputOptions::default()
@@ -352,7 +352,7 @@ impl NyaTermApp {
                 .step(1.0),
             cx,
         );
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "settings.number.command-suggestion-max-chars",
             &max_chars.to_string(),
             NyaNumberInputOptions::default()
@@ -360,7 +360,7 @@ impl NyaTermApp {
                 .step(1.0),
             cx,
         );
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "settings.number.duplicate-session-command-delay",
             &delay_ms.to_string(),
             NyaNumberInputOptions::default()
@@ -369,7 +369,7 @@ impl NyaTermApp {
                 .suffix("ms"),
             cx,
         );
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "settings.number.page-scroll-overlap-lines",
             &page_scroll_overlap.to_string(),
             NyaNumberInputOptions::default()
@@ -384,7 +384,7 @@ impl NyaTermApp {
 
     fn ensure_keybinding_inputs(&mut self, cx: &mut Context<Self>) {
         let search = self.settings.keybinding_presentation().search_draft;
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             "settings.keybindings.search",
             &search,
             TextInputSetup::placeholder(t!("settings.keybindingsSearch")),
@@ -394,37 +394,37 @@ impl NyaTermApp {
 
     fn ensure_terminal_inputs(&mut self, cx: &mut Context<Self>) {
         let summary = self.settings.summary().clone();
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             "settings.terminal.local-shell",
             &summary.default_local_shell,
             TextInputSetup::placeholder(t!("dialog.shellPathPlaceholder")),
             cx,
         );
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             "settings.terminal.local-shell-args",
             summary.default_local_shell_args.expose_secret(),
             TextInputSetup::placeholder(t!("dialog.shellArgsPlaceholder")),
             cx,
         );
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             "settings.terminal.x11-display",
             &summary.x11_display,
             TextInputSetup::placeholder(t!("settings.x11DisplayPlaceholder")),
             cx,
         );
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             "settings.terminal.timestamp-format",
             &summary.terminal_timestamp_format,
             TextInputSetup::placeholder("[HH:mm:ss]"),
             cx,
         );
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             "settings.recording.path",
             &summary.recording_path,
             TextInputSetup::placeholder(t!("settings.recordingPath")),
             cx,
         );
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             "settings.recording.path-template",
             &summary.recording_path_template,
             TextInputSetup::placeholder(nyaterm_core::DEFAULT_RECORDING_PATH_TEMPLATE),
@@ -435,7 +435,7 @@ impl NyaTermApp {
             RecordingRotationPolicy::Size { max_bytes } => (max_bytes / (1024 * 1024)).max(1),
             _ => 50,
         };
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "settings.number.recording-rotation-size",
             &rotation_size_mib.to_string(),
             NyaNumberInputOptions::default()
@@ -444,7 +444,7 @@ impl NyaTermApp {
                 .suffix("MiB"),
             cx,
         );
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "settings.number.recording-memory-limit",
             &memory_mib.to_string(),
             NyaNumberInputOptions::default()
@@ -457,7 +457,7 @@ impl NyaTermApp {
             0 => "∞".to_string(),
             lines => lines.to_string(),
         };
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "settings.number.terminal-scrollback-lines",
             &scrollback,
             NyaNumberInputOptions::default()
@@ -470,7 +470,7 @@ impl NyaTermApp {
                 .allow_infinity(true),
             cx,
         );
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "settings.number.terminal-keep-alive-interval",
             &summary.terminal_keep_alive_interval.to_string(),
             NyaNumberInputOptions::default()
@@ -487,7 +487,7 @@ impl NyaTermApp {
     /// is the one number it draws.
     fn ensure_general_inputs(&mut self, cx: &mut Context<Self>) {
         let value = self.settings.summary().browser_max_live_tabs;
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "settings.number.browser-live-tabs",
             &value.to_string(),
             NyaNumberInputOptions::default()
@@ -540,7 +540,7 @@ impl NyaTermApp {
                 1.0,
             ),
         ] {
-            self.ensure_number_input(
+            self.ensure_settings_number_input(
                 id,
                 &format!("{}", value as i64),
                 NyaNumberInputOptions::default()
@@ -592,7 +592,7 @@ impl NyaTermApp {
                 8.0,
             ),
         ] {
-            self.ensure_number_input(
+            self.ensure_settings_number_input(
                 id,
                 &format!("{}", value as i64),
                 NyaNumberInputOptions::default().range(min, max).step(step),
@@ -617,20 +617,25 @@ impl NyaTermApp {
                 t!("settings.downloadPath").to_string(),
             ),
         ] {
-            self.ensure_text_input(id, &value, TextInputSetup::placeholder(placeholder), cx);
+            self.ensure_settings_text_input(
+                id,
+                &value,
+                TextInputSetup::placeholder(placeholder),
+                cx,
+            );
         }
     }
 
     fn ensure_security_inputs(&mut self, cx: &mut Context<Self>) {
         let master_password_draft = self.settings.master_password().draft.to_owned();
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             "settings.security.master-password",
             &master_password_draft,
             TextInputSetup::new_password(),
             cx,
         );
         let idle_minutes = self.settings.summary().idle_lock_minutes;
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "settings.number.idle-lock-minutes",
             &idle_minutes.to_string(),
             NyaNumberInputOptions::default()
@@ -642,13 +647,13 @@ impl NyaTermApp {
     }
 
     fn ensure_ai_general_inputs(&mut self, cx: &mut Context<Self>) {
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             format!("ai.input.{}", AiInputField::RequestUserAgent.input_key()),
             &self.ai.settings_config().request_user_agent.clone(),
             TextInputSetup::default(),
             cx,
         );
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             format!(
                 "ai.input.{}",
                 AiInputField::AgentCustomInstructions.input_key()
@@ -676,7 +681,7 @@ impl NyaTermApp {
             ),
             (AiInputField::ProxyBypass, config.proxy.no_proxy.clone()),
         ] {
-            self.ensure_text_input(
+            self.ensure_settings_text_input(
                 format!("ai.input.{}", field.input_key()),
                 &value,
                 if field == AiInputField::ProxyPassword {
@@ -725,7 +730,7 @@ impl NyaTermApp {
                 1.0,
             ),
         ] {
-            self.ensure_number_input(
+            self.ensure_settings_number_input(
                 id,
                 &format!("{}", value as i64),
                 NyaNumberInputOptions::default().range(min, max).step(step),
@@ -788,7 +793,7 @@ impl NyaTermApp {
             ),
             ("api-key", secret, true),
         ] {
-            self.ensure_text_input(
+            self.ensure_settings_text_input(
                 format!("ai.credential.{credential_id}.{suffix}"),
                 &value,
                 TextInputSetup {
@@ -809,7 +814,7 @@ impl NyaTermApp {
                 .get(&(credential_id.to_string(), header.id.clone()))
                 .cloned()
                 .unwrap_or_default();
-            self.ensure_text_input(
+            self.ensure_settings_text_input(
                 format!("ai.credential.{credential_id}.header.{}.name", header.id),
                 &header.name,
                 TextInputSetup {
@@ -818,7 +823,7 @@ impl NyaTermApp {
                 },
                 cx,
             );
-            self.ensure_text_input(
+            self.ensure_settings_text_input(
                 format!("ai.credential.{credential_id}.header.{}.value", header.id),
                 &header_secret,
                 TextInputSetup {
@@ -833,7 +838,7 @@ impl NyaTermApp {
             );
         }
         let manual_draft = self.ai.settings_manual_model_draft(credential_id);
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             format!("ai.settings.manual-model.{credential_id}"),
             &manual_draft,
             TextInputSetup::placeholder(t!("ai.manualModelPlaceholder").to_string()),
@@ -848,7 +853,7 @@ impl NyaTermApp {
         }
         let file_size_mb =
             (self.ai.settings_config().max_ai_file_size_bytes / (1024 * 1024)).max(1);
-        self.ensure_number_input(
+        self.ensure_settings_number_input(
             "ai.number.file-size-mb",
             &file_size_mb.to_string(),
             NyaNumberInputOptions::default().range(1.0, 256.0).step(1.0),
@@ -875,13 +880,13 @@ impl NyaTermApp {
         };
         let name = action.name.clone();
         let prompt = action.prompt.clone();
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             Self::ai_action_text_input_id(kind, action_id, AiActionEditorField::Name),
             &name,
             TextInputSetup::placeholder(""),
             cx,
         );
-        self.ensure_text_input(
+        self.ensure_settings_text_input(
             Self::ai_action_text_input_id(kind, action_id, AiActionEditorField::Prompt),
             &prompt,
             TextInputSetup::multi_line(""),
@@ -1300,7 +1305,7 @@ mod tests {
             let snapshot = panel.snapshot().expect("the panel has a snapshot");
             for id in text {
                 assert!(
-                    snapshot.text_inputs.contains_key(*id),
+                    snapshot.text_inputs.contains_key(id),
                     "{id} is drawn by its row but no boundary built it"
                 );
             }
@@ -1321,7 +1326,7 @@ mod tests {
             let snapshot = panel.snapshot().expect("the panel has a snapshot");
             for id in text {
                 assert!(
-                    !snapshot.text_inputs.contains_key(*id),
+                    !snapshot.text_inputs.contains_key(id),
                     "{id} outlived the row that revealed it"
                 );
             }

@@ -62,6 +62,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 keyword presentation | 354209 / 196816 | 1346 | 572 / 479 / 499 / 3719 | 56 / 64 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword window | 354293 / 196909 | 1346 | 572 / 479 / 499 / 3719 | 56 / 64 | 12 | 14 | 83 / 42 / 45 |
 | P5 section selects | 354305 / 197002 | 1346 | 572 / 479 / 499 / 3719 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
+| P5 input snapshots | 354395 / 197081 | 1346 | 572 / 479 / 499 / 3718 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -879,3 +880,17 @@ and the existing 50 MiB default.
 Integration checks exercise local handles, invalid encodings, host key policy,
 live size changes and cancellation. CI guards the retired string routes.
 Next work covers remaining presentation boundaries and settings input costs.
+
+## P5 input snapshots
+
+The input registry partitions handles when a settings tab registers its
+fields. Each input has one subscription and belongs to one partition.
+Successive snapshots share both settings maps until membership changes.
+The active keyword row contributes its small local map separately.
+The panel reads its snapshot directly. Numeric updates and password
+focus look up individual handles without copying a registry.
+
+GPUI tests check shared map identity across unrelated prompt changes,
+existing control identities and isolation after registration. CI guards
+against restoring whole-workspace copies in settings. Next work covers
+AI form initialization and rollback.

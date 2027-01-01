@@ -147,12 +147,11 @@ impl NyaTermApp {
             transfer: TransferSettingsPresentation {
                 duplicate_policy: self.transfer.duplicate_policy(),
             },
-            text_inputs: {
-                let mut fields = self.text_input_fields_snapshot();
-                fields.extend(self.settings.keyword_inputs().input_handles());
-                fields
+            text_inputs: super::panel::SettingsTextInputs {
+                registered: self.text_inputs.settings_text_fields(),
+                row: self.settings.keyword_inputs().input_handles().collect(),
             },
-            number_inputs: self.number_input_fields_snapshot(),
+            number_inputs: self.text_inputs.settings_number_fields(),
             draft_open: self.settings.has_settings_draft(),
             draft_dirty,
             validation_error: draft_dirty

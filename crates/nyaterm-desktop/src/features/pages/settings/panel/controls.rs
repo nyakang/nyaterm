@@ -357,7 +357,7 @@ impl SettingsPanel {
         &self,
         id: impl AsRef<str>,
     ) -> Option<Entity<nyaterm_ui::NyaInputState>> {
-        self.text_inputs.get(id.as_ref()).cloned()
+        self.snapshot()?.text_inputs.get(id.as_ref()).cloned()
     }
 
     /// The text input for `id`, which an activation boundary must already have built.
@@ -450,7 +450,11 @@ impl SettingsPanel {
     ) -> AnyElement {
         let id = id.into();
         let palette = self.theme_palette();
-        match self.number_inputs.get(id.as_ref()).cloned() {
+        match self
+            .snapshot()
+            .and_then(|snapshot| snapshot.number_inputs.get(id.as_ref()))
+            .cloned()
+        {
             Some(field) => {
                 number_input_box_from_state_with_metrics(id, palette, field, self.ui_metrics())
                     .into_any_element()
