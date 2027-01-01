@@ -1878,9 +1878,16 @@ fn keyword_swatches_follow_independent_terminal_themes_in_the_cached_panel() {
                 snapshot.settings.terminal_theme_is_dark(),
                 app.terminal_theme_is_dark()
             );
+            assert_eq!(
+                snapshot.settings.terminal_background,
+                app.terminal_theme_palette().terminal_bg
+            );
             for rule in app.resolved_keyword_highlight_rules().iter() {
                 assert_eq!(
-                    snapshot.settings.builtin_keyword_swatch(&rule.id),
+                    snapshot
+                        .settings
+                        .keyword_terminal_colors()
+                        .builtin_swatch(&rule.id),
                     rule.color,
                     "{} under terminal theme {theme:?}",
                     rule.id

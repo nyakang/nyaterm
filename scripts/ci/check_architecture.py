@@ -388,6 +388,10 @@ def settings_choice_errors(path: str, source: str) -> list[str]:
 
 
 def keyword_editor_errors(path: str, source: str) -> list[str]:
+    if path == "pages/settings/terminal/keywords.rs" and re.search(
+        r"\b(?:builtin_keyword_rule_ids|keyword_highlight_preview_panel|terminal_background)\s*\(", source
+    ):
+        return ["keyword settings: use the settings presentation and snapshot terminal colors"]
     if path == "text_inputs.rs" and '"keyword.highlight.' in source:
         return ["keyword settings: keep row subscriptions in the local form"]
     if path.startswith("pages/settings/") and re.search(

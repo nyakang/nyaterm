@@ -59,6 +59,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 keyword pickers | 354732 / 196700 | 1347 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword inputs | 354750 / 196781 | 1347 | 572 / 479 / 499 / 3719 | 56 / 68 | 13 | 14 | 83 / 42 / 45 |
 | P5 settings choices | 354684 / 196809 | 1347 | 572 / 479 / 499 / 3719 | 56 / 64 | 13 | 14 | 83 / 42 / 45 |
+| P5 keyword presentation | 354209 / 196816 | 1346 | 572 / 479 / 499 / 3719 | 56 / 64 | 13 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -835,3 +836,17 @@ longer travel through the application's general select dispatcher.
 GPUI tests exercise the fallback after resizing, theme mode changes,
 cancellation, engine selection and entity reuse. CI guards the four routes
 and single registry. Next work covers keyword section presentation.
+
+## P5 keyword presentation
+
+The settings presentation crate renders built-in groups, custom rule headers,
+detail layout and both terminal previews. Actions return typed requests.
+Desktop supplies the current field entities, handles key events and commits
+changes to the draft. Including the terminal background in the snapshot
+removes a workspace read during paint. The inactive preview still uses
+its stock theme.
+
+Presentation tests cover preview selection and the number of detail
+builders invoked. Desktop compares published colors with live terminal
+appearance. CI guards the rendering and snapshot boundary. Next work
+covers session keyword editor lifetimes.

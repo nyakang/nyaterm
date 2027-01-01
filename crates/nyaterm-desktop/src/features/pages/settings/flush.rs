@@ -91,6 +91,7 @@ impl NyaTermApp {
                 config_path_prompt_active: self.settings.config_path_prompt_active(),
                 terminal_theme_is_dark: self.terminal_theme_is_dark(),
                 terminal_ansi: self.terminal_theme_palette().terminal_ansi,
+                terminal_background: self.terminal_theme_palette().terminal_bg,
                 data_directory: self.runtime.data_dir().display().to_string().into(),
                 data_directory_custom: self.runtime.data_dir_custom(),
                 data_directory_editable: self.runtime.mode() != nyaterm_core::RuntimeMode::Portable,
