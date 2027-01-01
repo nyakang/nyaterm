@@ -56,6 +56,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P4 editor events | 355040 / 196737 | 1349 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword validation | 354797 / 196658 | 1348 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword list | 354713 / 196612 | 1347 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
+| P5 keyword pickers | 354732 / 196700 | 1347 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -791,3 +792,18 @@ Tests cover reverting edits, deletion, shared order, Unicode filtering and
 drag targets, including identity checks for unchanged rows. CI guards the
 selection and paint paths. Next work covers remaining workspace observers
 and the terminal editor's application lifetime.
+
+## P5 keyword pickers
+
+The settings owner publishes the keyword config by Arc. Mutations preserve
+older snapshots through copy on write. Collapsed rows skip the detail
+controls, including joining the pattern text. Settings now retains four
+picker entities and subscriptions for one expanded, enabled rule on the
+active tab and zero for a hidden editor. Previously it retained four per
+rule. Both the popup and settings pass a borrowed rule to the shared
+controls. Matching picker values reuse their stored strings.
+
+Tests cover snapshot identity, previous values, switching rules, releasing
+old pickers, collapsing, tab navigation and disabling highlighting. CI
+guards the snapshot and rendering paths against deep copies. Next work
+covers text inputs and the regex engine choice.

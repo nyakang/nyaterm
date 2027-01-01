@@ -132,6 +132,12 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check(path, "validation::validate_keyword_highlight_patterns(&patterns)"))
         self.assertFalse(check(path, "input.validate(policy)"))
 
+    def test_keyword_settings_share_the_configuration(self):
+        check = check_architecture.keyword_editor_errors
+        self.assertTrue(check("pages/settings/flush.rs", "self.settings.keyword_config().clone()"))
+        self.assertTrue(check("pages/settings/panel/mod.rs", "panel.settings.keyword_config().rules.clone()"))
+        self.assertFalse(check("pages/settings/terminal/keywords.rs", "let config = self.settings.keyword_config.clone()"))
+
     def test_keyword_selection_reuses_the_list(self):
         check = check_architecture.keyword_editor_errors
         path = "terminal/keyword_highlight_popup.rs"

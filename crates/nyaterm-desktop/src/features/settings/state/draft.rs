@@ -73,7 +73,7 @@ impl SettingsFeatureState {
         if let Some(snapshot) = self.draft.snapshot.as_mut() {
             snapshot.keyword_highlights = config.clone();
         }
-        self.keyword_config = config;
+        self.replace_keyword_config(config);
         self.keyword_persistence_dirty = false;
     }
 

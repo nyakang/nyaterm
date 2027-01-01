@@ -377,6 +377,10 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
 
 
 def keyword_editor_errors(path: str, source: str) -> list[str]:
+    if path.startswith("pages/settings/") and re.search(
+        r"\.keyword_config\(\)\s*\.(?:rules\s*\.)?clone\(", source
+    ) and path in {"pages/settings/panel/mod.rs", "pages/settings/terminal/keywords.rs", "pages/settings/flush.rs"}:
+        return ["keyword settings: borrow or share rules when building controls and snapshots"]
     if path.startswith("terminal/keyword_highlight_popup") and re.search(
         r"\bstruct\s+(?:SessionValidation|MatchInput)\b|\bvalidate_keyword_highlight_patterns\s*\(", source
     ):

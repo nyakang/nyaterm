@@ -2532,3 +2532,74 @@ fn ai_rule_drafts_apply_while_collapsed_and_cancel_restores_the_applied_values()
         );
     });
 }
+
+#[test]
+fn keyword_pickers_follow_only_the_expanded_rule_on_the_visible_tab() {
+    use crate::models::KeywordHighlightEditorField;
+    let dir = TestConfigDir::new("nyaterm-settings-keyword-pickers");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
+    let picker = |cx: &gpui::App, id: &str| {
+        app.read(cx)
+            .settings_panel
+            .read(cx)
+            .keyword_color_pickers
+            .get(id, KeywordHighlightEditorField::ColorDark)
+            .cloned()
+    };
+    app.update(vcx, |app, cx| {
+        app.focus_settings_tab(SettingsTab::TerminalGeneral, cx);
+        let mut config = app.settings.keyword_config().clone();
+        config.enabled = true;
+        config.rules = ["first", "second"]
+            .map(|id| nyaterm_core::KeywordHighlightRule {
+                id: id.to_string(),
+                ..Default::default()
+            })
+            .into();
+        app.settings.replace_keyword_config(config);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| assert!(picker(cx, "first").is_none()));
+    let expand = |vcx: &mut VisualTestContext, id: &str| {
+        app.update(vcx, |app, cx| {
+            app.expand_keyword_highlight_rule(id.to_string(), cx);
+            app.flush_settings_panel_snapshots(cx);
+        });
+        draw(&app, vcx);
+    };
+    expand(vcx, "first");
+    let first = vcx.update(|_, cx| {
+        assert!(picker(cx, "second").is_none());
+        picker(cx, "first").unwrap().downgrade()
+    });
+    expand(vcx, "second");
+    vcx.update(|_, cx| {
+        assert!(picker(cx, "first").is_none());
+        assert!(first.upgrade().is_none());
+        assert!(picker(cx, "second").is_some());
+    });
+    expand(vcx, "second");
+    vcx.update(|_, cx| assert!(picker(cx, "second").is_none()));
+    expand(vcx, "first");
+    app.update(vcx, |app, cx| {
+        app.focus_settings_tab(SettingsTab::General, cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| assert!(picker(cx, "first").is_none()));
+    app.update(vcx, |app, cx| {
+        app.focus_settings_tab(SettingsTab::TerminalGeneral, cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| assert!(picker(cx, "first").is_some()));
+    app.update(vcx, |app, cx| {
+        app.toggle_keyword_highlights(cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| assert!(picker(cx, "first").is_none()));
+}
