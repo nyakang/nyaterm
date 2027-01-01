@@ -132,6 +132,14 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check(path, "validation::validate_keyword_highlight_patterns(&patterns)"))
         self.assertFalse(check(path, "input.validate(policy)"))
 
+    def test_cloud_forms_use_one_provider_validation_policy(self):
+        check = check_architecture.cloud_form_errors
+        path = "settings/settings_runtime/draft/validation.rs"
+        self.assertTrue(check(path, "self.cloud_sync.pending_settings()"))
+        self.assertTrue(check(path, 'Some("settings.s3CredentialsIncomplete")'))
+        self.assertTrue(check("sync/state.rs", "fn cloud_sync_drive_validation_key("))
+        self.assertFalse(check(path, "self.cloud_sync.pending_validation_key()"))
+
     def test_startup_rows_keep_the_shared_catalog_and_local_binding(self):
         check = check_architecture.settings_choice_errors
         path = "pages/settings/workspace/startup.rs"

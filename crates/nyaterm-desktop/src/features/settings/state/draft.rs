@@ -6,7 +6,8 @@ use nyaterm_core::{
     AiSettings, AppSettingsSummary, CloudSyncSettings, KeywordHighlightConfig, TranslationSettings,
 };
 
-use crate::models::{CloudSyncSecretDraft, TranslationSecretDraft};
+use crate::models::TranslationSecretDraft;
+use nyaterm_core::cloud_sync::provider_config::CloudSyncSecretDraft;
 
 #[derive(Debug, Clone)]
 pub(in crate::features) struct SettingsDraftSnapshot {

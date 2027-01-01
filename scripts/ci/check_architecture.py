@@ -376,6 +376,16 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
     return []
 
 
+def cloud_form_errors(path: str, source: str) -> list[str]:
+    if path == "settings/settings_runtime/draft/validation.rs" and re.search(
+        r"cloud_sync\.pending_settings\(|settings\.(?:s3CredentialsIncomplete|driveRefreshTokenRequired)", source
+    ):
+        return ["cloud settings: reuse provider checks from the sync state"]
+    if path == "sync/state.rs" and "fn cloud_sync_drive_validation_key(" in source:
+        return ["cloud settings: keep provider requirements in core"]
+    return []
+
+
 def settings_choice_errors(path: str, source: str) -> list[str]:
     if path == "selects.rs" and '"settings.startup.target.' in source:
         return ["startup: bind target indexes at the settings panel"]
@@ -519,6 +529,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         errors.extend(transfer_state_errors(feature_path, source))
         errors.extend(keyword_editor_errors(feature_path, source))
         errors.extend(settings_choice_errors(feature_path, source))
+        errors.extend(cloud_form_errors(feature_path, source))
         errors.extend(docker_details_errors(feature_path, source))
         errors.extend(quick_switch_errors(feature_path, source))
         errors.extend(plugin_catalog_errors(feature_path, source))
