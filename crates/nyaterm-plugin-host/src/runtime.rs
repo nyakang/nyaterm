@@ -860,9 +860,78 @@ impl Drop for RuntimeInstance {
 
 #[cfg(test)]
 mod tests {
-    use crate::runtime::RuntimeEngine;
+    use crate::runtime::{RuntimeEngine, RuntimeInstance, RuntimeLimits};
+    use futures::executor::block_on;
+    use nyaterm_core::plugins::ErrorCode;
+    use nyaterm_core::plugins::invocation::ActionInput;
+    use nyaterm_core::plugins::manifest::{PluginManifest, ResultKind};
+    use std::sync::{Arc, mpsc};
     use std::thread;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn stop_reaps_a_running_guest_before_its_execution_deadline() {
+        const WAIT: Duration = Duration::from_secs(10);
+        let manifest = PluginManifest::parse(
+            r#"
+schema_version = 2
+id = "stop-fixture"
+name = "Stop fixture"
+version = "1.0.0"
+authors = []
+description = "Runtime interruption fixture"
+host_version = ">=2.0.0-preview.4"
+api_version = "2.0.0"
+component = "plugin.wasm"
+
+[[actions]]
+id = "loop"
+name = "Loop"
+description = "Infinite loop"
+result = "text"
+"#,
+            "2.0.0-preview.4",
+        )
+        .unwrap();
+        let (entered, arrived) = mpsc::sync_channel(1);
+        let instance = RuntimeInstance::prepare(
+            RuntimeEngine::new().unwrap(),
+            include_bytes!("../tests/fixtures/lifecycle.wasm"),
+            &manifest,
+            RuntimeLimits {
+                fuel: u64::MAX,
+                // A missing interruption must exceed the watchdog, rather than
+                // passing because the guest hit its normal execution deadline.
+                timeout: WAIT * 6,
+                on_call_epoch: Some(Arc::new(move |action| {
+                    assert_eq!(action, "loop");
+                    entered.send(()).unwrap();
+                })),
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap();
+        let looping = instance
+            .invoke("loop", ResultKind::Text, ActionInput::default())
+            .unwrap();
+        arrived
+            .recv_timeout(WAIT)
+            .expect("guest did not enter its loop");
+
+        let (stopped, reaped) = mpsc::sync_channel(1);
+        let worker = thread::spawn(move || {
+            instance.stop();
+            stopped.send(()).unwrap();
+        });
+        reaped
+            .recv_timeout(WAIT)
+            .expect("stop did not join the guest worker");
+        worker.join().unwrap();
+        assert_eq!(
+            block_on(looping.result()).err().unwrap().code,
+            ErrorCode::Cancelled
+        );
+    }
 
     #[test]
     fn epoch_clock_parks_without_calls_and_resumes_then_parks_again() {
