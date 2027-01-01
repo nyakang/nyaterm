@@ -65,6 +65,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 input snapshots | 354395 / 197081 | 1346 | 572 / 479 / 499 / 3718 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
 | P5 form initialization | 354396 / 197148 | 1346 | 572 / 479 / 499 / 3715 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
 | P5 startup settings | 354248 / 197246 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
+| P5 provider checks | 354029 / 197269 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -925,3 +926,18 @@ array. Missing targets still receive an individual disabled fallback.
 Tests cover cyclic paths, shared arrays, invalidation, reordering and
 callbacks after navigation. CI guards the removed select route and the
 catalog boundary. Next work covers other inactive settings sections.
+
+## P5 provider checks
+
+Core owns the non-serialized credential draft, replacement rules and typed
+provider issues. The sync feature maps those issues to existing translation
+keys. Draft validation borrows the selected provider and its replacements.
+Operations continue to check applied credentials. The workspace still
+enforces the master password and authorizes the operation.
+
+Provider tests compare draft checks with validation after resolution,
+including blank input, explicit whitespace, paired credentials, drive
+settings and unsupported provider names. Desktop tests verify that
+editing the draft leaves live status unchanged. CI guards against adding
+a separate provider policy to settings. Next work reduces the data sent
+to the sync settings page.

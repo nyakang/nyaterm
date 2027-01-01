@@ -8,13 +8,13 @@ use std::sync::{
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
+use nyaterm_core::cloud_sync::provider_config::{CloudSyncSecretDraft, ProviderIssue};
 use nyaterm_i18n::t;
 
 use nyaterm_core::{CloudSyncError, CloudSyncHistoryEntry, CloudSyncSettings, CloudSyncState};
 
 use crate::models::{
-    CloudSyncConflictState, CloudSyncInputField, CloudSyncSecretDraft, GithubGistAuthJobEvent,
-    GithubGistAuthState,
+    CloudSyncConflictState, CloudSyncInputField, GithubGistAuthJobEvent, GithubGistAuthState,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -62,92 +62,25 @@ impl CloudSyncLiveState {
 pub(in crate::features) fn cloud_sync_validation_key(
     settings: &CloudSyncSettings,
 ) -> Option<&'static str> {
-    match settings.provider.as_str() {
-        "webdav" if settings.webdav.endpoint.trim().is_empty() => {
-            Some("settings.webdavEndpointRequired")
-        }
-        "s3" if settings.s3.endpoint.trim().is_empty() => Some("settings.s3EndpointRequired"),
-        "s3" if settings.s3.bucket.trim().is_empty() => Some("settings.s3BucketRequired"),
-        "s3" if settings
-            .s3
-            .access_key_id
-            .as_deref()
-            .unwrap_or_default()
-            .trim()
-            .is_empty()
-            != settings
-                .s3
-                .secret_access_key
-                .as_deref()
-                .unwrap_or_default()
-                .trim()
-                .is_empty() =>
-        {
-            Some("settings.s3CredentialsIncomplete")
-        }
-        "gitee_snippet" if settings.gitee_snippet.api_endpoint.trim().is_empty() => {
-            Some("settings.giteeSnippetEndpointRequired")
-        }
-        "gitee_snippet" if settings.gitee_snippet.gist_id.trim().is_empty() => {
-            Some("settings.giteeSnippetIdRequired")
-        }
-        "gitee_snippet"
-            if settings
-                .gitee_snippet
-                .access_token
-                .as_deref()
-                .unwrap_or_default()
-                .trim()
-                .is_empty() =>
-        {
-            Some("settings.giteeSnippetTokenRequired")
-        }
-        "google_drive" => cloud_sync_drive_validation_key(
-            settings.google_drive.refresh_token.as_deref(),
-            settings.google_drive.client_id.as_deref(),
-            settings.google_drive.client_secret.as_deref(),
-        ),
-        "onedrive" => cloud_sync_drive_validation_key(
-            settings.onedrive.refresh_token.as_deref(),
-            settings.onedrive.client_id.as_deref(),
-            settings.onedrive.client_secret.as_deref(),
-        ),
-        "aliyun_drive" => cloud_sync_drive_validation_key(
-            settings.aliyun_drive.refresh_token.as_deref(),
-            settings.aliyun_drive.client_id.as_deref(),
-            settings.aliyun_drive.client_secret.as_deref(),
-        ),
-        "github_gist" if settings.github_gist.gist_id.trim().is_empty() => {
-            Some("settings.githubGistRequired")
-        }
-        "github_gist"
-            if settings
-                .github_gist
-                .access_token
-                .as_deref()
-                .unwrap_or_default()
-                .trim()
-                .is_empty() =>
-        {
-            Some("settings.githubGistTokenRequired")
-        }
-        _ => None,
-    }
+    CloudSyncSecretDraft::default()
+        .provider_issue(settings)
+        .map(issue_key)
 }
 
-fn cloud_sync_drive_validation_key(
-    refresh_token: Option<&str>,
-    client_id: Option<&str>,
-    client_secret: Option<&str>,
-) -> Option<&'static str> {
-    if refresh_token.unwrap_or_default().trim().is_empty() {
-        Some("settings.driveRefreshTokenRequired")
-    } else if client_id.unwrap_or_default().trim().is_empty() {
-        Some("settings.driveClientIdRequired")
-    } else if client_secret.unwrap_or_default().trim().is_empty() {
-        Some("settings.driveClientSecretRequired")
-    } else {
-        None
+fn issue_key(issue: ProviderIssue) -> &'static str {
+    match issue {
+        ProviderIssue::WebdavEndpointRequired => "settings.webdavEndpointRequired",
+        ProviderIssue::S3EndpointRequired => "settings.s3EndpointRequired",
+        ProviderIssue::S3BucketRequired => "settings.s3BucketRequired",
+        ProviderIssue::S3CredentialsIncomplete => "settings.s3CredentialsIncomplete",
+        ProviderIssue::GiteeSnippetEndpointRequired => "settings.giteeSnippetEndpointRequired",
+        ProviderIssue::GiteeSnippetIdRequired => "settings.giteeSnippetIdRequired",
+        ProviderIssue::GiteeSnippetTokenRequired => "settings.giteeSnippetTokenRequired",
+        ProviderIssue::DriveRefreshTokenRequired => "settings.driveRefreshTokenRequired",
+        ProviderIssue::DriveClientIdRequired => "settings.driveClientIdRequired",
+        ProviderIssue::DriveClientSecretRequired => "settings.driveClientSecretRequired",
+        ProviderIssue::GithubGistRequired => "settings.githubGistRequired",
+        ProviderIssue::GithubGistTokenRequired => "settings.githubGistTokenRequired",
     }
 }
 
@@ -551,54 +484,13 @@ impl CloudSyncFeatureState {
     }
 
     pub(in crate::features) fn pending_settings(&self) -> CloudSyncSettings {
-        let mut next = self.settings.clone();
-        let draft = &self.secret_draft;
-        if !draft.webdav_password.is_empty() {
-            next.webdav.password = Some(draft.webdav_password.clone());
-        }
-        if !draft.s3_access_key_id.is_empty() {
-            next.s3.access_key_id = Some(draft.s3_access_key_id.clone());
-        }
-        if !draft.s3_secret_access_key.is_empty() {
-            next.s3.secret_access_key = Some(draft.s3_secret_access_key.clone());
-        }
-        if !draft.s3_session_token.is_empty() {
-            next.s3.session_token = Some(draft.s3_session_token.clone());
-        }
-        if !draft.google_drive_access_token.is_empty() {
-            next.google_drive.access_token = Some(draft.google_drive_access_token.clone());
-        }
-        if !draft.google_drive_refresh_token.is_empty() {
-            next.google_drive.refresh_token = Some(draft.google_drive_refresh_token.clone());
-        }
-        if !draft.google_drive_client_secret.is_empty() {
-            next.google_drive.client_secret = Some(draft.google_drive_client_secret.clone());
-        }
-        if !draft.onedrive_access_token.is_empty() {
-            next.onedrive.access_token = Some(draft.onedrive_access_token.clone());
-        }
-        if !draft.onedrive_refresh_token.is_empty() {
-            next.onedrive.refresh_token = Some(draft.onedrive_refresh_token.clone());
-        }
-        if !draft.onedrive_client_secret.is_empty() {
-            next.onedrive.client_secret = Some(draft.onedrive_client_secret.clone());
-        }
-        if !draft.aliyun_drive_access_token.is_empty() {
-            next.aliyun_drive.access_token = Some(draft.aliyun_drive_access_token.clone());
-        }
-        if !draft.aliyun_drive_refresh_token.is_empty() {
-            next.aliyun_drive.refresh_token = Some(draft.aliyun_drive_refresh_token.clone());
-        }
-        if !draft.aliyun_drive_client_secret.is_empty() {
-            next.aliyun_drive.client_secret = Some(draft.aliyun_drive_client_secret.clone());
-        }
-        if !draft.gitee_token.is_empty() {
-            next.gitee_snippet.access_token = Some(draft.gitee_token.clone());
-        }
-        if !draft.github_token.is_empty() {
-            next.github_gist.access_token = Some(draft.github_token.clone());
-        }
-        next
+        self.secret_draft.resolve(&self.settings)
+    }
+
+    pub(in crate::features) fn pending_validation_key(&self) -> Option<&'static str> {
+        self.secret_draft
+            .provider_issue(&self.settings)
+            .map(issue_key)
     }
 
     pub(in crate::features) fn set_status(&mut self, status: impl Into<String>) {
@@ -1099,11 +991,36 @@ mod tests {
         CloudSyncSettings, CloudSyncState,
     };
 
-    use crate::models::{
-        CloudSyncInputField, CloudSyncSecretDraft, GithubGistAuthEvent, GithubGistAuthJobEvent,
-    };
+    use crate::models::{CloudSyncInputField, GithubGistAuthEvent, GithubGistAuthJobEvent};
 
     use super::{CloudSyncFeatureState, CloudSyncLiveState, SyncHistoryFilter};
+    use nyaterm_core::cloud_sync::provider_config::CloudSyncSecretDraft;
+
+    #[test]
+    fn draft_validation_uses_replacements_without_changing_live_provider_status() {
+        let mut settings = CloudSyncSettings {
+            provider: "s3".into(),
+            enabled: true,
+            ..Default::default()
+        };
+        settings.s3.endpoint = "https://storage.example".into();
+        settings.s3.bucket = "test".into();
+        settings.s3.access_key_id = Some("test".into());
+        let mut state = CloudSyncFeatureState::new(settings, Default::default(), vec![]);
+        assert_eq!(
+            state.pending_validation_key(),
+            Some("settings.s3CredentialsIncomplete")
+        );
+        assert!(state.apply_input(CloudSyncInputField::S3SecretAccessKey, "replacement".into()));
+        assert_eq!(state.pending_validation_key(), None);
+        assert_eq!(state.display_state(true), CloudSyncLiveState::Incomplete);
+        assert!(state.settings().s3.secret_access_key.is_none());
+        assert!(state.apply_input(CloudSyncInputField::S3SecretAccessKey, String::new()));
+        assert_eq!(
+            state.pending_validation_key(),
+            Some("settings.s3CredentialsIncomplete")
+        );
+    }
 
     #[test]
     fn mixed_automatic_settings_are_preserved_until_the_switch_is_changed() {
