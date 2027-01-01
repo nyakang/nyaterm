@@ -2,6 +2,7 @@ use nyaterm_i18n::t;
 use nyaterm_remote_desktop_gpui::{
     frame::{Frame, remote_cursor_hides_native},
     pointer::PointerAction,
+    status,
 };
 
 use std::borrow::Cow;
@@ -24,7 +25,6 @@ use super::runtime::lifecycle::RemoteDesktopRecovery;
 use super::runtime::{
     format_remote_desktop_error, rdp_error_is_logon_failure, rdp_error_requires_nla,
 };
-use super::state::RdpCertificatePrompt;
 use super::{REMOTE_DESKTOP_KEY_CONTEXT, RemoteDesktopShiftTab, RemoteDesktopTab};
 use nyaterm_ui::chat::NyaDisclosure;
 
@@ -75,78 +75,37 @@ impl NyaTermApp {
                 )
                 .into_any_element();
         };
-        if let Some((request, previous)) = session.vnc_key_request.clone() {
-            let reject = request.clone();
-            let once = request.clone();
-            let remember = request.clone();
-            let changed = previous.is_some();
-            let detail = format!(
-                "{}:{}\nRSA {} bits\n{}\n{}",
-                request.host,
-                request.port,
-                request.key_bits,
-                request.sha256_fingerprint,
-                previous
-                    .map(|key| format!("{}: {key}", t!("remoteDesktop.previousFingerprint")))
-                    .unwrap_or_default()
+        if let Some((request, previous)) = &session.vnc_key_request {
+            let reviewed = request.clone();
+            return status::server_key(
+                palette,
+                &session_id,
+                request,
+                previous.as_deref(),
+                cx.listener(move |this, action, _, cx| {
+                    let (accept, remember) = match action {
+                        status::ServerKeyAction::Reject => (false, false),
+                        status::ServerKeyAction::TrustOnce => (true, false),
+                        status::ServerKeyAction::Remember => (true, true),
+                    };
+                    this.resolve_vnc_key_request(&reviewed, accept, remember, cx);
+                }),
             );
-            return div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .px_6()
-                .bg(rgb(palette.surface))
-                .child(div().text_color(rgb(palette.warning)).child(if changed {
-                    t!("remoteDesktop.certificateChangedWarning")
-                } else {
-                    t!("remoteDesktop.vncServerKeyVerify")
-                }))
-                .child(
-                    div()
-                        .max_w(px(620.))
-                        .text_color(rgb(palette.text_dimmed))
-                        .child(detail),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(small_button(
-                            palette,
-                            format!("vnc-key-reject-{session_id}"),
-                            t!("remoteDesktop.reject"),
-                            cx.listener(move |this, _, _, cx| {
-                                this.resolve_vnc_key_request(&reject, false, false, cx)
-                            }),
-                        ))
-                        .when(!changed, |row| {
-                            row.child(small_button(
-                                palette,
-                                format!("vnc-key-once-{session_id}"),
-                                t!("remoteDesktop.trustOnce"),
-                                cx.listener(move |this, _, _, cx| {
-                                    this.resolve_vnc_key_request(&once, true, false, cx)
-                                }),
-                            ))
-                        })
-                        .child(small_button(
-                            palette,
-                            format!("vnc-key-remember-{session_id}"),
-                            t!("remoteDesktop.vncTrustAndRemember"),
-                            cx.listener(move |this, _, _, cx| {
-                                this.resolve_vnc_key_request(&remember, true, true, cx)
-                            }),
-                        )),
-                )
-                .into_any_element();
         }
-        if let Some(request) = session.certificate_request.clone() {
-            return self
-                .rdp_certificate_view(session_id, request, cx)
-                .into_any_element();
+        if let Some(prompt) = &session.certificate_request {
+            let request_id = prompt.request.request_id.clone();
+            let target = session_id.clone();
+            return status::certificate(
+                palette,
+                &session_id,
+                &prompt.request,
+                &prompt.reason,
+                cx.listener(move |this, response: &RdpCertificateResponse, _, cx| {
+                    this.resolve_rdp_certificate(&target, &request_id, *response, cx);
+                    cx.notify();
+                }),
+            )
+            .into_any_element();
         }
         if let Some(error) = session.error.clone()
             && matches!(session.state, RemoteDesktopViewState::Failed)
@@ -669,25 +628,6 @@ impl NyaTermApp {
         }
     }
 
-    fn rdp_certificate_view(
-        &mut self,
-        session_id: String,
-        prompt: RdpCertificatePrompt,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let request_id = prompt.request.request_id.clone();
-        let target = session_id.clone();
-        nyaterm_remote_desktop_gpui::status::certificate(
-            self.theme_palette(),
-            &session_id,
-            prompt.request,
-            prompt.reason,
-            cx.listener(move |this, response: &RdpCertificateResponse, _, cx| {
-                this.resolve_rdp_certificate(&target, &request_id, *response, cx);
-                cx.notify();
-            }),
-        )
-    }
     fn rdp_status_view(
         &self,
         title: &'static str,
