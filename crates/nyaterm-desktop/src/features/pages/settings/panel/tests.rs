@@ -1396,6 +1396,34 @@ fn keyword_pattern_box_exposes_the_three_matching_options() {
     vcx.simulate_resize(gpui::size(px(720.), px(1800.)));
     draw(&app, vcx);
 
+    let engine = vcx.update(|_, cx| {
+        app.read(cx)
+            .settings_panel
+            .read(cx)
+            .selects
+            .field(&"settings-keyword-regex-engine".into())
+            .unwrap()
+    });
+    engine.update(vcx, |_, cx| {
+        cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some(
+            "linear_only".into(),
+        )));
+    });
+    draw(&app, vcx);
+    vcx.update(|_, cx| {
+        let app = app.read(cx);
+        assert_eq!(
+            app.settings.keyword_config().engine_policy,
+            nyaterm_core::regex_engine::RegexEnginePolicy::LinearOnly
+        );
+        assert!(
+            app.settings_panel
+                .read(cx)
+                .selects
+                .owns("settings-keyword-regex-engine", &engine)
+        );
+    });
+
     // The options only show up once the rule is expanded.
     vcx.update(|_, cx| {
         app.update(cx, |app, cx| {

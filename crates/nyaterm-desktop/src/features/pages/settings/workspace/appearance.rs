@@ -1058,7 +1058,15 @@ impl SettingsPanel {
             .into_iter()
             .map(|style| NyaSelectOption::new(style, label_for(style)))
             .collect();
-        self.settings_choice_control(id, options, current, cx)
+        self.settings_choice_control(
+            id,
+            options,
+            current,
+            |panel, value, cx| {
+                panel.with_app(cx, |app, cx| app.set_cursor_style(value, cx));
+            },
+            cx,
+        )
     }
 }
 

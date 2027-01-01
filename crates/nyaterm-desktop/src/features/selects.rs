@@ -7,14 +7,12 @@
 use super::NyaTermApp;
 use super::ai::AiFullAccessSetting;
 use crate::features::shell::TabMouseActionTarget;
-use crate::models::terminal::keyword_highlights::KEYWORD_REGEX_ENGINE_SELECT_ID;
 use crate::models::{ConnectionEditorSelect, HeaderStatusMode};
 use crate::send_command::{SendCommandLineEnding, SendCommandMode};
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Subscription, Window, div, px,
 };
-use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_core::{
     AiAgentKind, AiPermissionMode, CodexThreadMode, ExistingFileBehavior, ExternalMcpSessionScope,
     McpTerminalDisplayMode, RecordingMode, RecordingRotationPolicy, RiskLevel,
@@ -109,14 +107,6 @@ impl SelectRegistry {
 
     pub(in crate::features) fn field(&self, id: &SharedString) -> Option<Entity<NyaSelectState>> {
         self.fields.get(id).cloned()
-    }
-
-    pub(in crate::features) fn insert_field(
-        &mut self,
-        id: SharedString,
-        field: Entity<NyaSelectState>,
-    ) {
-        self.fields.insert(id, field);
     }
 }
 
@@ -328,15 +318,6 @@ impl NyaTermApp {
             return;
         }
 
-        if id == KEYWORD_REGEX_ENGINE_SELECT_ID {
-            let policy = match value {
-                "linear_only" => RegexEnginePolicy::LinearOnly,
-                _ => RegexEnginePolicy::Auto,
-            };
-            self.set_keyword_engine_policy(policy, cx);
-            return;
-        }
-
         if self.change_android_screen_select(id, value, cx) {
             return;
         }
@@ -440,16 +421,6 @@ impl NyaTermApp {
                     self.set_terminal_font_weight_bold(weight, cx);
                 }
             }
-            "appearance-theme-mode" => {
-                match value {
-                    "manual" => self
-                        .update_theme_mode(nyaterm_core::themes::appearance::ThemeMode::Manual, cx),
-                    "system" => self
-                        .update_theme_mode(nyaterm_core::themes::appearance::ThemeMode::System, cx),
-                    _ => {}
-                }
-            }
-            "appearance-cursor-style" => self.set_cursor_style(value, cx),
             "settings.general.language" => self.update_ui_language(value, cx),
             "settings.general.header-status" => {
                 if value == "hidden" {
@@ -519,11 +490,6 @@ impl NyaTermApp {
                 nyaterm_core::InternalEditorDisplay::from_compat_value(value),
                 cx,
             ),
-            "settings.interaction.terminal-right-click-action" => self
-                .set_terminal_right_click_action(
-                    nyaterm_core::TerminalRightClickAction::from_compat_value(value),
-                    cx,
-                ),
             "settings.recording.default-mode" => match value {
                 "raw" => self.set_recording_default_mode(RecordingMode::Raw, cx),
                 "asciicast" => self.set_recording_default_mode(RecordingMode::Asciicast, cx),

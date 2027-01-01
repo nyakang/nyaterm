@@ -11,7 +11,6 @@ use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::view_widgets::keyword_match_option_toggles;
 use crate::models::KeywordHighlightEditorField;
 use crate::models::KeywordMatchOption;
-use crate::models::terminal::keyword_highlights::KEYWORD_REGEX_ENGINE_SELECT_ID;
 
 use nyaterm_core::keyword_highlight_presets::{
     builtin_keyword_rule_ids, builtin_keyword_rule_is_specialized, builtin_keyword_rule_label,
@@ -117,7 +116,19 @@ impl SettingsPanel {
                 t!("settings.keywordHighlightRegexEngineLinearOnly"),
             ),
         ];
-        self.settings_choice_control(KEYWORD_REGEX_ENGINE_SELECT_ID, options, current, cx)
+        self.settings_choice_control(
+            "settings-keyword-regex-engine",
+            options,
+            current,
+            |panel, value, cx| {
+                let policy = match value {
+                    "linear_only" => RegexEnginePolicy::LinearOnly,
+                    _ => RegexEnginePolicy::Auto,
+                };
+                panel.with_app(cx, |app, cx| app.set_keyword_engine_policy(policy, cx));
+            },
+            cx,
+        )
     }
 
     pub(in crate::features) fn keyword_highlights_settings_section(

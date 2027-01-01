@@ -97,7 +97,6 @@ pub(in crate::features) struct SettingsPanel {
     pub(in crate::features::pages::settings) appearance_font_drag:
         Option<super::workspace::appearance::AppearanceFontReorderPreview>,
     selects: SelectRegistry,
-    select_subscriptions: Vec<Subscription>,
     ui_font_select_options: FontSelectOptionCache,
     terminal_font_select_options: FontSelectOptionCache,
     #[cfg(test)]
@@ -213,7 +212,6 @@ impl SettingsPanel {
             connection_type_drop_clock_armed: false,
             appearance_font_drag: None,
             selects: SelectRegistry::default(),
-            select_subscriptions: Vec::new(),
             ui_font_select_options: FontSelectOptionCache::empty(),
             terminal_font_select_options: FontSelectOptionCache::empty(),
             #[cfg(test)]

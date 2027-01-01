@@ -132,6 +132,14 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check(path, "validation::validate_keyword_highlight_patterns(&patterns)"))
         self.assertFalse(check(path, "input.validate(policy)"))
 
+    def test_settings_choices_keep_one_owner_for_both_controls(self):
+        check = check_architecture.settings_choice_errors
+        for option in ["settings-keyword-regex-engine", "appearance-theme-mode", "appearance-cursor-style",
+                       "settings.interaction.terminal-right-click-action"]:
+            self.assertTrue(check("selects.rs", f'"{option}" => change(value)'))
+            self.assertFalse(check("pages/settings/terminal/keywords.rs", f'"{option}"'))
+        self.assertTrue(check("pages/settings/panel/mod.rs", "select_subscriptions: Vec<Subscription>"))
+
     def test_keyword_input_is_local_to_the_row(self):
         check = check_architecture.keyword_editor_errors
         self.assertTrue(check("text_inputs.rs", 'id.strip_prefix("keyword.highlight.")'))
