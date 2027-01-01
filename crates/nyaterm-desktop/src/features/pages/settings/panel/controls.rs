@@ -483,6 +483,40 @@ impl SettingsPanel {
         )
     }
 
+    pub(in crate::features::pages::settings) fn startup_select(
+        &mut self,
+        index: usize,
+        options: Arc<[NyaSelectOption]>,
+        selected: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Entity<NyaSelectState> {
+        let select = self.selects.get_or_create(
+            format!("settings.startup.target.{index}").into(),
+            SelectOptions::Shared(options),
+            selected,
+            false,
+            move |panel, id, field, value, cx| {
+                if let Some(value) = value
+                    && panel.selects.owns(id, field)
+                {
+                    panel.with_app(cx, |app, cx| {
+                        if app.settings.has_settings_draft()
+                            && app.shell.settings_active_tab()
+                                == crate::models::SettingsTab::General
+                            && app.settings.summary().startup_mode
+                                == nyaterm_core::models::startup::StartupMode::Specified
+                        {
+                            app.set_startup_target(index, value, cx);
+                        }
+                    });
+                }
+            },
+            cx,
+        );
+        select.update(cx, |select, cx| select.set_searchable(true, cx));
+        select
+    }
+
     fn settings_select(
         &mut self,
         id: SharedString,

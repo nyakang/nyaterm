@@ -5,6 +5,7 @@ pub mod keyword_rules;
 pub mod recording;
 pub mod remote_monitoring;
 pub mod security;
+pub mod startup;
 pub mod terminal_general;
 pub mod terminal_search;
 pub mod transfer;

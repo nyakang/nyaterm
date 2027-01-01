@@ -132,6 +132,14 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check(path, "validation::validate_keyword_highlight_patterns(&patterns)"))
         self.assertFalse(check(path, "input.validate(policy)"))
 
+    def test_startup_rows_keep_the_shared_catalog_and_local_binding(self):
+        check = check_architecture.settings_choice_errors
+        path = "pages/settings/workspace/startup.rs"
+        self.assertTrue(check(path, "self.settings.startup_options.to_vec()"))
+        self.assertTrue(check(path, "build_group_path(groups, parent)"))
+        self.assertTrue(check("selects.rs", 'id.strip_prefix("settings.startup.target.")'))
+        self.assertFalse(check(path, "catalog.choices(index, target)"))
+
     def test_settings_forms_borrow_source_lists(self):
         check = check_architecture.settings_choice_errors
         path = "pages/settings/inputs.rs"

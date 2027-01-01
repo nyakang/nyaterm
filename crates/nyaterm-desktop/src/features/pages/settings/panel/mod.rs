@@ -301,6 +301,18 @@ impl SettingsPanel {
                     }
                 });
         }
+        if self.settings.startup_options.is_some() {
+            if snapshot.settings.startup_options.is_none() {
+                self.selects.forget_prefix("settings.startup.target.");
+            } else {
+                // The add selector occupies the slot immediately after the final row.
+                let remaining = snapshot.settings.summary.startup_targets.len();
+                for index in remaining + 1..=self.settings.summary.startup_targets.len() {
+                    self.selects
+                        .forget(&format!("settings.startup.target.{index}"));
+                }
+            }
+        }
         self.settings = snapshot.settings.clone();
         self.ai = snapshot.ai.clone();
         self.cloud_sync = snapshot.cloud_sync.clone();

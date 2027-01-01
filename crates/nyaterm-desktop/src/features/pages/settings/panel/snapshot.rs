@@ -24,7 +24,6 @@ use nyaterm_core::CloudSyncSettings;
 use nyaterm_core::CloudSyncState;
 use nyaterm_core::KeywordHighlightConfig;
 use nyaterm_ui::NyaNumberInputState;
-use nyaterm_ui::NyaSelectOption;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -131,7 +130,8 @@ pub(in crate::features) struct SettingsPresentation {
     pub(in crate::features) workspace_layout_mode:
         nyaterm_core::models::workspace_layout::BaseLayoutMode,
     pub(in crate::features) workspace_focus_active: bool,
-    pub(in crate::features) startup_options: Arc<[NyaSelectOption]>,
+    pub(in crate::features) startup_options:
+        Option<Arc<nyaterm_settings_gpui::sections::startup::StartupOptions>>,
     pub(in crate::features) theme_options: Arc<[(String, String)]>,
     pub(in crate::features) system_appearance: nyaterm_core::themes::appearance::SystemAppearance,
     pub(in crate::features) effective_theme: SharedString,
@@ -170,7 +170,7 @@ impl SettingsPresentation {
             workspace_layout: None,
             workspace_layout_mode: Default::default(),
             workspace_focus_active: false,
-            startup_options: Arc::from([]),
+            startup_options: None,
             theme_options: nyaterm_ui::available_themes(&Default::default()).into(),
             system_appearance: Default::default(),
             effective_theme: "github-dark".into(),

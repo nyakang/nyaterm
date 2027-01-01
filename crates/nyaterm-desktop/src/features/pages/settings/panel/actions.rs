@@ -484,7 +484,6 @@ forward_app_action!(
     toggle_idle_lock_enabled,
     toggle_settings_master_password,
     toggle_remote_stats_show_users,
-    toggle_startup_restore_window_layout,
     toggle_terminal_action_links,
     toggle_terminal_action_links_insert_commands,
     toggle_terminal_reconnect_restore_cwd,

@@ -64,6 +64,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 section selects | 354305 / 197002 | 1346 | 572 / 479 / 499 / 3719 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
 | P5 input snapshots | 354395 / 197081 | 1346 | 572 / 479 / 499 / 3718 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
 | P5 form initialization | 354396 / 197148 | 1346 | 572 / 479 / 499 / 3715 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
+| P5 startup settings | 354248 / 197246 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -910,3 +911,17 @@ Tests exercise profile draft ownership, cancellation, provider input
 identity, masking and replacement drafts. CI guards against copying
 configuration and action lists for input registration. Next work covers
 the cost of publishing settings snapshots.
+
+## P5 startup settings
+
+The presentation crate builds group paths with a single core index and
+renders the mode, target rows, actions and search anchors. Desktop retains
+the searchable controls and binds their indexes locally. Only the General
+tab with specified targets in an open draft requests the catalog. Connection
+and group revisions and the current locale determine whether it can reuse
+the previous snapshot. Valid rows and the add control share one option
+array. Missing targets still receive an individual disabled fallback.
+
+Tests cover cyclic paths, shared arrays, invalidation, reordering and
+callbacks after navigation. CI guards the removed select route and the
+catalog boundary. Next work covers other inactive settings sections.
