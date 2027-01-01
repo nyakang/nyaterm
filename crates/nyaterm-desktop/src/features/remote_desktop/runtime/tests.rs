@@ -13,13 +13,11 @@ use nyaterm_remote_desktop::{
 use super::{
     MAINTENANCE_INTERVAL, POINTER_MOVE_INTERVAL, RESIZE_DEBOUNCE, cancel_rdp_reconnect_schedule,
     clear_rdp_reconnect_after_frame, defer_rdp_pointer_move, inline_remote_desktop_password,
-    rdp_error_is_retryable, rdp_key_modifiers, rdp_reconnect_delay,
-    record_remote_cursor_position_if_sent, remote_committed_text_supported,
+    rdp_key_modifiers, record_remote_cursor_position_if_sent, remote_committed_text_supported,
     remote_cursor_repaint_interval, remote_desktop_authentication_disabled,
     remote_desktop_frame_interval, remote_desktop_password_id, remote_desktop_periodic_delay,
     remote_modifier_transitions, remote_state_clears_input, swap_control_and_platform,
-    vnc_auth_failure_accepts_password_prompt, vnc_capabilities_for_state, vnc_input_allowed,
-    vnc_keysym_for_key, vnc_retry_requires_password,
+    vnc_capabilities_for_state, vnc_input_allowed, vnc_keysym_for_key,
 };
 use crate::features::remote_desktop::state::RemoteDesktopSessionState;
 
@@ -592,61 +590,6 @@ fn vnc_auth_retry_without_password_opens_and_cancels_dialog_without_leasing_root
     });
 }
 
-#[test]
-fn vnc_password_prompts_follow_the_security_policy() {
-    let config = |mode, password: Option<&str>| VncSessionConfig {
-        username: String::new(),
-        relay: None,
-        name: "VNC".into(),
-        host: "127.0.0.1".into(),
-        port: 5900,
-        password: password.map(|password| password.to_string().into()),
-        security: VncSecurityConfig { mode },
-        display: Default::default(),
-        clipboard: Default::default(),
-        reconnect: Default::default(),
-        shared: true,
-        view_only: false,
-    };
-
-    // Only an explicit `vnc-auth` connection needs a password before it starts.
-    assert!(vnc_retry_requires_password(&config(
-        VncSecurityMode::VncAuth,
-        None
-    )));
-    assert!(!vnc_retry_requires_password(&config(
-        VncSecurityMode::VncAuth,
-        Some("secret")
-    )));
-    assert!(!vnc_retry_requires_password(&config(
-        VncSecurityMode::Auto,
-        None
-    )));
-    assert!(!vnc_retry_requires_password(&config(
-        VncSecurityMode::None,
-        None
-    )));
-
-    // A server-reported authentication failure is only worth a prompt where a
-    // password could change the outcome.
-    assert!(vnc_auth_failure_accepts_password_prompt(&config(
-        VncSecurityMode::Auto,
-        None
-    )));
-    assert!(vnc_auth_failure_accepts_password_prompt(&config(
-        VncSecurityMode::VncAuth,
-        None
-    )));
-    assert!(!vnc_auth_failure_accepts_password_prompt(&config(
-        VncSecurityMode::Auto,
-        Some("secret")
-    )));
-    assert!(!vnc_auth_failure_accepts_password_prompt(&config(
-        VncSecurityMode::None,
-        None
-    )));
-}
-
 /// A passwordless `auto` connection reaches the server without a prompt. When that
 /// server turns out to demand VNC authentication, the failure must ask for a
 /// password instead of parking a dead session (NyaTerm issue #1046).
@@ -850,35 +793,6 @@ fn assert_vnc_authentication_failure_reports_the_error(password: Option<&str>, s
 }
 
 #[test]
-fn reconnect_classification_only_accepts_transient_failures() {
-    for kind in [
-        RdpErrorKind::Timeout,
-        RdpErrorKind::ConnectionRefused,
-        RdpErrorKind::Tls,
-        RdpErrorKind::Transport,
-    ] {
-        assert!(rdp_error_is_retryable(kind), "{kind:?}");
-    }
-    for kind in [
-        // The server ended the session and said why, or the session broke in a way that
-        // is not a lost connection. Retrying restarts the same decision.
-        RdpErrorKind::Session,
-        RdpErrorKind::Authentication,
-        RdpErrorKind::CertificateRejected,
-        RdpErrorKind::Negotiation,
-        RdpErrorKind::Clipboard,
-        RdpErrorKind::HelperMissing,
-        RdpErrorKind::HelperCrashed,
-        RdpErrorKind::Ipc,
-        RdpErrorKind::Protocol,
-        RdpErrorKind::Unsupported,
-        RdpErrorKind::ResourceExhausted,
-    ] {
-        assert!(!rdp_error_is_retryable(kind), "{kind:?}");
-    }
-}
-
-#[test]
 fn reconnect_password_selection_resolves_locked_values_by_id() {
     let auth = ConnectionAuth {
         mode: "password".to_string(),
@@ -955,18 +869,6 @@ fn no_authentication_mode_skips_the_password_prompt() {
     };
     assert!(!remote_desktop_authentication_disabled(Some(&password)));
     assert!(!remote_desktop_authentication_disabled(None));
-}
-
-#[test]
-fn reconnect_backoff_caps_and_bounds_jitter() {
-    let expected = [1, 2, 4, 8, 15, 30, 30];
-    for (index, seconds) in expected.into_iter().enumerate() {
-        assert_eq!(
-            rdp_reconnect_delay(index as u32 + 1, 0),
-            Duration::from_secs(seconds)
-        );
-    }
-    assert_eq!(rdp_reconnect_delay(1, 999), Duration::from_millis(1_249));
 }
 
 /// A waiting pointer move is the one thing here that needs a fine cadence.

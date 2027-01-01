@@ -390,6 +390,15 @@ def remote_status_errors(path: str, source: str) -> list[str]:
     return []
 
 
+def remote_policy_errors(path: str, source: str) -> list[str]:
+    if path == "remote_desktop/runtime/lifecycle.rs" and re.search(
+        r"fn (?:rdp_error_is_retryable|rdp_reconnect_delay|vnc_retry_requires_password|vnc_auth_failure_accepts_password_prompt)",
+        source,
+    ):
+        return ["remote desktop: keep recovery policy in nyaterm-remote-desktop"]
+    return []
+
+
 def note_editor_errors(path: str, source: str) -> list[str]:
     if path == "notes/editor.rs":
         constructor = source.partition("fn new(")[2].partition("fn sync_target_observation(")[0]
@@ -587,6 +596,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         errors.extend(keyword_editor_errors(feature_path, source))
         errors.extend(settings_choice_errors(feature_path, source))
         errors.extend(remote_status_errors(feature_path, source))
+        errors.extend(remote_policy_errors(feature_path, source))
         errors.extend(note_editor_errors(feature_path, source))
         errors.extend(cloud_form_errors(feature_path, source))
         errors.extend(docker_details_errors(feature_path, source))

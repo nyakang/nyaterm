@@ -73,6 +73,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 note refresh | 353158 / 197432 | 1344 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 provider selection | 353148 / 197473 | 1344 | 572 / 479 / 499 / 3716 | 56 / 51 | 12 | 14 | 83 / 42 / 45 |
 | P3 remote trust prompts | 353088 / 197529 | 1344 | 572 / 479 / 499 / 3715 | 56 / 51 | 12 | 14 | 83 / 42 / 45 |
+| P3 remote recovery policy | 353043 / 197423 | 1344 | 572 / 479 / 499 / 3715 | 56 / 51 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -1064,3 +1065,28 @@ Tests exercise the first-use and changed-key choices, stale button clicks
 after a request replacement and rejection of the current key. CI checks
 that desktop does not construct the prompt buttons or clone whole prompts.
 Next work covers recovery policy and error presentation.
+
+## P3 remote recovery policy
+
+`nyaterm_remote_desktop::recovery_policy` owns the retryable RDP error
+set, capped backoff and VNC password rules for launch and authentication
+failure. Desktop supplies jitter, schedules retries, resolves credentials
+and checks the active session before presenting a prompt. The three policy
+tests moved with their rules. A new test covers attempt zero and saturation
+at the largest attempt and jitter. CI checks the lifecycle module for
+duplicate implementations.
+
+## Pause checkpoint
+
+Since `243f47886b`, desktop has shed 9,686 production lines and 115
+application methods. Global text and select branches fell from 160 to 107.
+Production files observing the workspace fell from 21 to 12. These are
+structural measures. No build time or frame latency improvement is assumed.
+
+On resumption, review RDP negotiation error classification and localized
+recovery views. Keep automatic retry authorization and current session
+validation in desktop. Then revisit the largest remaining groups of
+`NyaTermApp` methods in terminal (546), shell (412) and settings (345).
+Separate local state transitions from cross-feature routing before moving
+code. The application still owns session and window lifetimes, input
+authorization, native integration and job coordination.
