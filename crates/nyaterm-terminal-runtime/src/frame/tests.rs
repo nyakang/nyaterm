@@ -160,6 +160,42 @@ fn inference_moves_with_the_session_but_reconnect_drops_pending_evidence() {
 }
 
 #[test]
+fn reconnect_stream_reset_leaves_alternate_screen_and_keeps_history() {
+    let mut session = TerminalFrameSession::new("UTF-8", 1000);
+    for line in 0..200 {
+        session
+            .screen
+            .advance(format!("history {line}\r\n").as_bytes());
+    }
+    let history = session.screen.scrollback_len();
+    let primary = session.screen.all_lines();
+    // tmux attach when the network dropped: alternate screen with wheel mouse
+    // reporting, and the clean-exit `CSI ? 1049 l` never arrived.
+    session
+        .screen
+        .advance(b"\x1b[?1049h\x1b[?1000;1006;1007h\x1b[?2004h");
+    assert!(session.screen.alternate_screen());
+    assert!(session.screen.mouse_reporting());
+
+    session.reset_reconnect_stream("UTF-8", 1000);
+
+    assert!(!session.screen.alternate_screen());
+    assert!(!session.screen.mouse_reporting());
+    // The wheel keeps scrolling local history instead of sending cursor keys.
+    assert!(session.screen.alternate_scroll_payload(1).is_none());
+    assert_eq!(session.screen.scrollback_len(), history);
+    assert_eq!(session.screen.all_lines(), primary);
+
+    // tmux re-attaches on the fresh stream and re-enters the alternate screen;
+    // a normal detach leaves it again.
+    session.screen.advance(b"\x1b[?1049h\x1b[?1000;1006;1007h");
+    assert!(session.screen.alternate_screen());
+    session.screen.advance(b"\x1b[?1049l");
+    assert!(!session.screen.alternate_screen());
+    assert_eq!(session.screen.all_lines(), primary);
+}
+
+#[test]
 fn navigation_reset_does_not_let_program_output_impersonate_local_editing() {
     use nyaterm_core::terminal::input_tracker::TerminalInputState;
     use nyaterm_terminal::command_navigation::command_submission_evidence;
@@ -1271,7 +1307,7 @@ fn terminal_frame_rekey_preserves_full_scrollback_and_search_after_new_output() 
 }
 
 #[test]
-fn terminal_frame_rekey_resets_input_protocols_and_partial_ansi_preserving_alternate_screen() {
+fn terminal_frame_rekey_resets_input_protocols_and_partial_ansi_restoring_primary_screen() {
     let pipeline = TerminalFramePipeline::default();
     let mut old = TerminalFrameSession::new("UTF-8", 1_000);
     old.screen
@@ -1283,11 +1319,13 @@ fn terminal_frame_rekey_resets_input_protocols_and_partial_ansi_preserving_alter
     pipeline.submit_output("new", b"31mNEW\r\n".to_vec(), "UTF-8", 1_000);
 
     let moved = pipeline.take_session_for_transfer("new").unwrap().unwrap();
-    assert!(moved.screen.alternate_screen());
+    // The drop lost the program's `CSI ? 1049 l`; the reconnect reset leaves
+    // the alternate screen so the wheel scrolls local history again, and a
+    // re-attached remote re-enters it with a fresh `CSI ? 1049 h`.
+    assert!(!moved.screen.alternate_screen());
     assert_eq!(
         TerminalProtocolState::from_screen(&moved.screen),
         TerminalProtocolState {
-            alternate_screen: true,
             alternate_scroll: true,
             ..TerminalProtocolState::default()
         }
@@ -1330,6 +1368,60 @@ fn terminal_frame_rekey_keeps_local_disconnect_and_reconnect_notices() {
     let live = moved.screen.lines().join("\n");
     assert!(live.contains("[Session disconnected]"));
     assert!(live.contains("[Reconnecting]"));
+}
+
+#[test]
+fn terminal_frame_local_notices_stay_on_primary_when_reconnecting_from_alternate_screen() {
+    let pipeline = TerminalFramePipeline::default();
+    let mut old = TerminalFrameSession::new("UTF-8", 1_000);
+    for line in 0..200 {
+        old.screen.advance(format!("history {line}\r\n").as_bytes());
+    }
+    // `all_text_rows` is the exact row-by-row buffer view; unlike
+    // `all_lines` its contents do not shift with the scrollback window.
+    let primary: Vec<String> = old
+        .screen
+        .all_text_rows()
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect();
+    // The network dropped while tmux still held the alternate screen with
+    // wheel mouse reporting; the clean-exit `CSI ? 1049 l` never arrived.
+    old.screen
+        .advance(b"\x1b[?1049h\x1b[?1000;1006;1007h\x1b[2Jtmux status line\r\ntui alt content\r\n");
+    assert!(old.screen.alternate_screen());
+    pipeline
+        .insert_sessions_from_transfer(vec![("old".into(), old)])
+        .unwrap();
+
+    // The reconnect flow appends its local notices before rekeying the stream.
+    pipeline.append_local_text("old", "\r\n[Session disconnected]\r\n");
+    pipeline.append_local_text("old", "[Reconnecting]\r\n");
+    assert!(pipeline.rekey_session("old", "new", "UTF-8", 1_000));
+
+    let moved = pipeline.take_session_for_transfer("new").unwrap().unwrap();
+    // Notices must be visible on the primary screen, not lost with the alt grid.
+    assert!(!moved.screen.alternate_screen());
+    let live = moved.screen.lines().join("\n");
+    assert!(live.contains("[Session disconnected]"));
+    assert!(live.contains("[Reconnecting]"));
+    // The whole primary history is preserved, unmodified, in front of them.
+    let all: Vec<String> = moved
+        .screen
+        .all_text_rows()
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect();
+    assert_eq!(&all[..primary.len()], &primary[..]);
+    // Only the notice lines were added; no TUI alt-screen contents were
+    // copied into primary history.
+    assert!(all[primary.len()..].iter().all(|line| line.is_empty()
+        || line.contains("[Session disconnected]")
+        || line.contains("[Reconnecting]")));
+    assert!(
+        all.iter()
+            .all(|line| !line.contains("tui alt content") && !line.contains("tmux status line"))
+    );
 }
 
 #[test]
