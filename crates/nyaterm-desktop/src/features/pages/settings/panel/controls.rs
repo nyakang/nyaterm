@@ -483,6 +483,37 @@ impl SettingsPanel {
         )
     }
 
+    pub(in crate::features::pages::settings) fn cloud_sync_provider_select(
+        &mut self,
+        provider: &str,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = SharedString::from("cloud-provider-select");
+        let select = self.selects.get_or_create(
+            id.clone(),
+            SelectOptions::Shared(nyaterm_settings_gpui::cloud_sync::provider_options()),
+            Some(provider.to_owned()),
+            !enabled,
+            |panel, id, field, value, cx| {
+                if let Some(value) = value
+                    && panel.selects.owns(id, field)
+                {
+                    panel.with_app(cx, |app, cx| {
+                        if app.settings.has_settings_draft()
+                            && app.shell.settings_active_tab()
+                                == crate::models::SettingsTab::SyncBackup
+                        {
+                            app.update_cloud_sync_provider(value, cx);
+                        }
+                    });
+                }
+            },
+            cx,
+        );
+        self.form_select_shell(id, &select).into_any_element()
+    }
+
     pub(in crate::features::pages::settings) fn startup_select(
         &mut self,
         index: usize,

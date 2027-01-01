@@ -71,6 +71,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 conflict cards | 353395 / 197383 | 1345 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 sync history rows | 353114 / 197385 | 1344 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 note refresh | 353158 / 197432 | 1344 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
+| P5 provider selection | 353148 / 197473 | 1344 | 572 / 479 / 499 / 3716 | 56 / 51 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -1036,3 +1037,16 @@ after close approval invalidates that approval and alerts the workspace.
 Tests cover notification counts, appearance and entering and leaving
 runbook mode. CI checks the editor constructor for broad observations.
 Next work covers remaining editor and window refresh paths.
+
+## P5 provider selection
+
+The cloud settings selector and the overview use one ordered catalog.
+Repaints reuse all seven option descriptors and their normalized search
+strings. The settings panel binds the control directly and checks its
+identity, active draft and tab before calling the existing provider change
+handler. That handler still checks master password availability and cancels
+pending GitHub authentication when switching away.
+
+Tests cover option reuse, labels, unknown providers, selection, leaving the
+tab and canceling the draft. CI guards the catalog and global dispatcher.
+The next batch covers remote desktop recovery and trust prompt presentation.

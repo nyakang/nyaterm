@@ -2988,3 +2988,44 @@ fn sync_preview_requests_require_the_current_tab_generation_and_preview() {
         nyaterm_i18n::t!("settings.applySettingsFirst").to_string()
     );
 }
+
+#[test]
+fn cloud_provider_select_applies_only_on_the_live_sync_tab() {
+    let dir = TestConfigDir::new("nyaterm-cloud-provider-select");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
+    let before = app.update(vcx, |app, cx| {
+        let mut summary = app.settings.summary().clone();
+        summary.has_master_password = true;
+        app.settings.replace_summary(summary);
+        app.settings.rebase_master_password();
+        app.focus_settings_tab(SettingsTab::SyncBackup, cx);
+        app.flush_settings_panel_snapshots(cx);
+        assert!(app.cloud_sync_form_enabled());
+        app.cloud_sync.settings().provider.clone()
+    });
+    draw(&app, vcx);
+    let select = app.read_with(vcx, |app, cx| {
+        let id = "cloud-provider-select".into();
+        assert!(app.selects.field(&id).is_none());
+        app.settings_panel.read(cx).selects.field(&id).unwrap()
+    });
+    let choose = |vcx: &mut VisualTestContext, provider: &str| {
+        select.update(vcx, |_, cx| {
+            cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some(provider.into())))
+        });
+        vcx.run_until_parked();
+    };
+    choose(vcx, "s3");
+    app.update(vcx, |app, cx| {
+        assert_eq!(app.cloud_sync.settings().provider, "s3");
+        app.focus_settings_tab(SettingsTab::General, cx);
+    });
+    choose(vcx, "google_drive");
+    app.update(vcx, |app, cx| {
+        assert_eq!(app.cloud_sync.settings().provider, "s3");
+        app.cancel_settings(cx);
+        assert_eq!(app.cloud_sync.settings().provider, before);
+    });
+}
