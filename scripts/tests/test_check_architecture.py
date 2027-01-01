@@ -138,6 +138,11 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check("group.conflicts.push(conflict.clone());"))
         self.assertFalse(check("groups[*position].conflicts.push(conflict);"))
 
+    def test_notes_observe_terminal_context_only_for_runbooks(self):
+        check = check_architecture.note_editor_errors
+        self.assertTrue(check("notes/editor.rs", "fn new() { cx.observe(&app, |_, _, cx| cx.notify()) }"))
+        self.assertFalse(check("notes/editor.rs", "target_observation: Option<Subscription>"))
+
     def test_sync_history_render_borrows_sorted_entries(self):
         check = check_architecture.cloud_form_errors
         path = "layout/sync_history_panel.rs"

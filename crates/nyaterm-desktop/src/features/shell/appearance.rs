@@ -162,6 +162,7 @@ impl NyaTermApp {
 
     pub(in crate::features) fn sync_component_theme(&self, cx: &mut App) {
         self.terminal.keyword_appearance_changed();
+        self.notes.appearance_changed(cx);
         if let Some(about) = self.settings.about() {
             about.update(cx, |dialog, cx| {
                 dialog.sync_appearance(

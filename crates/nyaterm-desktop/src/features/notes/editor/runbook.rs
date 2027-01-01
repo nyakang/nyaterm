@@ -24,6 +24,10 @@ pub(super) struct NoteRunState {
     last_target: Option<NoteTerminalTarget>,
 }
 impl NoteRunState {
+    pub(super) fn needs_terminal_context(&self) -> bool {
+        self.target.is_some() || self.pending.is_some() || self.last_target.is_some()
+    }
+
     fn clear_target(&mut self) {
         self.target = None;
         self.pending = None;
@@ -74,6 +78,12 @@ fn target_key(target: &NoteTerminalTarget) -> String {
 
 impl NoteEditor {
     pub(super) fn runbook_view(&self, cx: &App) -> RunbookView {
+        if !self.has_executable_code && !self.run.needs_terminal_context() {
+            return RunbookView {
+                feedback: self.run.feedback.clone(),
+                ..Default::default()
+            };
+        }
         let Some(app) = self.app.upgrade() else {
             return RunbookView::default();
         };
@@ -163,6 +173,7 @@ impl NoteEditor {
                     return;
                 }
                 editor.handle_runbook_action(action, window, cx);
+                editor.sync_target_observation(cx);
             });
         })
     }

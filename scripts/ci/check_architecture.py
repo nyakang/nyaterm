@@ -382,6 +382,14 @@ def sync_preview_errors(source: str) -> list[str]:
     return []
 
 
+def note_editor_errors(path: str, source: str) -> list[str]:
+    if path == "notes/editor.rs":
+        constructor = source.partition("fn new(")[2].partition("fn sync_target_observation(")[0]
+        if APP_OBSERVER.search(constructor) or re.search(r"\b_observation:\s*Subscription", source):
+            return ["notes: scope terminal observation to notes with runbook context"]
+    return []
+
+
 def cloud_form_errors(path: str, source: str) -> list[str]:
     if path == "layout/sync_history_panel.rs" and re.search(
         r"\bhistory\(\)\.to_vec\(|history_expanded\(\)\.clone\(|history\.sort|to_string_pretty\(&entry\)",
@@ -564,6 +572,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         errors.extend(transfer_state_errors(feature_path, source))
         errors.extend(keyword_editor_errors(feature_path, source))
         errors.extend(settings_choice_errors(feature_path, source))
+        errors.extend(note_editor_errors(feature_path, source))
         errors.extend(cloud_form_errors(feature_path, source))
         errors.extend(docker_details_errors(feature_path, source))
         errors.extend(quick_switch_errors(feature_path, source))
