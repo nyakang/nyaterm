@@ -220,6 +220,26 @@ impl NyaTermApp {
                     self.export_import_report(&panel, text, cx);
                 }
             }
+            Event::OpenInAssets if wizard.phase == WizardPhase::Done => {
+                // Capture the ticked ids before discarding the wizard; the
+                // selection lives on the wizard, not the asset list.
+                let ids = wizard.result_selected_ids();
+                let handle = self.connection_state.import_wizard_window_handle();
+                self.connection_state.clear_import_wizard_window();
+                self.connection_state.release_import_wizard();
+                if let Some(handle) = handle {
+                    cx.defer(move |cx| {
+                        let _ = handle.update(cx, |_, window, _| window.remove_window());
+                    });
+                }
+                if ids.is_empty() {
+                    cx.notify();
+                    return;
+                }
+                self.open_assets_workspace_tab(cx);
+                self.start_workspace.select_assets_only(&ids);
+                cx.notify();
+            }
             _ => {}
         }
     }

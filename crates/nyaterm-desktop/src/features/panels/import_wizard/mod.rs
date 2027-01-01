@@ -37,6 +37,7 @@ pub(in crate::features) enum ImportWizardEvent {
     CopyReport,
     ExportReport,
     Close,
+    OpenInAssets,
 }
 
 #[derive(Default)]
@@ -349,6 +350,13 @@ impl ImportWizardPanel {
                     &name,
                 );
                 self.sync_query(cx);
+            }
+            Action::ToggleResultRow(record_id, selected) => {
+                wizard.toggle_result_row(&record_id, selected);
+            }
+            Action::ToggleResultAll(selected) => {
+                let visible = wizard.result_view_rows();
+                wizard.set_result_all(selected, &visible);
             }
         }
         cx.notify();

@@ -4164,6 +4164,7 @@
     "importWizardColumnUsername": "사용자 이름",
     "importWizardCopied": "복사됨",
     "importWizardCopyReport": "보고서 복사",
+    "importWizardOpenInAssets": "자산에서 보기",
     "importWizardCredentialsSummary": "계정 %{accounts}개 · SSH 키 %{keys}개 · 중복 %{duplicates}",
     "importWizardAutofillHint": "사용자 이름·비밀번호 프롬프트 정규식을 포함한 자동 입력 자격 증명을 %{count}개 만듭니다. 따를 계정이 없는 자격 증명은 단독으로 입력됩니다",
     "importWizardAutofillSection": "자동 입력 자격 증명 · %{count}",

@@ -1035,6 +1035,32 @@ fn asset_batch_edit_opens_directly_when_the_selection_has_one_protocol() {
 }
 
 #[test]
+fn select_assets_only_replaces_the_whole_selection_from_another_flow() {
+    let root = TestTempDir::new("nyaterm-select-only-many");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = mixed_protocol_app(&mut cx, &root);
+    let cx = &mut host(&mut cx, &app);
+    draw(cx);
+    app.update(cx, |app, _cx| {
+        let records = app.start_workspace.visible_records().to_vec();
+        let ids: Vec<String> = records
+            .iter()
+            .map(|record| record.connection.id.clone())
+            .collect();
+        app.start_workspace.select_asset_only(&ids[0]);
+        app.start_workspace.toggle_asset_selection(&ids[1]);
+        let replacement = vec![ids[2].clone(), ids[3].clone()];
+        app.start_workspace.select_assets_only(&replacement);
+        assert!(!app.start_workspace.is_asset_selected(&ids[0]));
+        assert!(!app.start_workspace.is_asset_selected(&ids[1]));
+        assert!(app.start_workspace.is_asset_selected(&ids[2]));
+        assert!(app.start_workspace.is_asset_selected(&ids[3]));
+        assert_eq!(app.start_workspace.selected_asset_count(), 2);
+    });
+}
+
+#[test]
 fn visible_selection_keeps_shift_anchor_and_preserves_hidden_items() {
     let root = TestTempDir::new("nyaterm-visible-selection");
     let mut cx = TestAppContext::single();

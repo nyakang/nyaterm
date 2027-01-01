@@ -4164,6 +4164,7 @@
     "importWizardColumnUsername": "使用者名稱",
     "importWizardCopied": "已複製",
     "importWizardCopyReport": "複製報告",
+    "importWizardOpenInAssets": "在資產中檢視",
     "importWizardCredentialsSummary": "%{accounts} 個帳戶 · %{keys} 個 SSH 金鑰 · 重複 %{duplicates}",
     "importWizardAutofillHint": "將產生 %{count} 個終端機聯想憑證（含使用者名稱、密碼提示正則）；沒有可關聯帳戶的憑證會獨立填寫帳戶與密碼",
     "importWizardAutofillSection": "終端聯想憑證 · %{count}",
