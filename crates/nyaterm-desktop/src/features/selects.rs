@@ -14,10 +14,9 @@ use gpui::{
     SharedString, Styled as _, Subscription, Window, div, px,
 };
 use nyaterm_core::{
-    AiAgentKind, AiPermissionMode, CodexThreadMode, ExistingFileBehavior, ExternalMcpSessionScope,
-    McpTerminalDisplayMode, RecordingMode, RecordingRotationPolicy, RiskLevel,
+    AiAgentKind, AiPermissionMode, CodexThreadMode, ExternalMcpSessionScope,
+    McpTerminalDisplayMode, RiskLevel,
 };
-use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
 use nyaterm_ui::{NyaSelect, NyaSelectEvent, NyaSelectOption, NyaSelectState};
 use std::collections::HashMap;
 
@@ -444,29 +443,7 @@ impl NyaTermApp {
                     self.set_diagnostics_log_shard_bytes(bytes, cx);
                 }
             }
-            "settings.terminal.wrap-mode" => self.set_terminal_wrap_mode(
-                nyaterm_core::models::settings::TerminalWrapMode::from_compat_value(value),
-                cx,
-            ),
             "settings.terminal.local-shell-preset" => self.select_default_local_shell(value, cx),
-            "settings.terminal.x11-mode" => {
-                self.set_x11_mode(nyaterm_core::x11::X11Mode::parse(value), cx)
-            }
-            "settings.terminal.keep-alive-mode" => match value {
-                "strict" => self.set_terminal_keep_alive_mode("strict", cx),
-                "disabled" => self.set_terminal_keep_alive_mode("disabled", cx),
-                _ => self.set_terminal_keep_alive_mode("compatible", cx),
-            },
-            "settings.interaction.default-encoding" => {
-                match nyaterm_core::character_encoding::CharacterEncoding::parse(value) {
-                    Ok(encoding) => self.set_interaction_encoding(encoding.label(), cx),
-                    Err(error) => {
-                        self.shell
-                            .set_status(crate::features::terminal::encoding_error_text(error));
-                        cx.notify();
-                    }
-                }
-            }
             "settings.interaction.tab-double" => {
                 self.set_tab_mouse_action(TabMouseActionTarget::Double, value, cx);
             }
@@ -476,55 +453,6 @@ impl NyaTermApp {
             "settings.interaction.tab-right" => {
                 self.set_tab_mouse_action(TabMouseActionTarget::Right, value, cx);
             }
-            "settings.transfer.duplicate-strategy" => {
-                self.update_transfer_duplicate_policy(
-                    SftpDuplicatePolicy::from_legacy_value(value),
-                    cx,
-                );
-            }
-            "settings.transfer.editor-type" => match value {
-                "internal" => self.update_transfer_editor_type("internal", cx),
-                _ => self.update_transfer_editor_type("external", cx),
-            },
-            "settings.transfer.internal-editor-display" => self.update_internal_editor_display(
-                nyaterm_core::InternalEditorDisplay::from_compat_value(value),
-                cx,
-            ),
-            "settings.recording.default-mode" => match value {
-                "raw" => self.set_recording_default_mode(RecordingMode::Raw, cx),
-                "asciicast" => self.set_recording_default_mode(RecordingMode::Asciicast, cx),
-                _ => self.set_recording_default_mode(RecordingMode::Transcript, cx),
-            },
-            "settings.recording.rotation" => match value {
-                "daily" => self.set_recording_rotation(RecordingRotationPolicy::Daily, cx),
-                "size" => {
-                    let bytes = match self.settings.summary().recording_rotation {
-                        RecordingRotationPolicy::Size { max_bytes } => max_bytes,
-                        _ => 50 * 1024 * 1024,
-                    };
-                    self.set_recording_rotation(
-                        RecordingRotationPolicy::Size { max_bytes: bytes },
-                        cx,
-                    );
-                }
-                _ => self.set_recording_rotation(RecordingRotationPolicy::Session, cx),
-            },
-            "settings.recording.existing-file" => match value {
-                "append" => {
-                    self.set_recording_existing_file_behavior(ExistingFileBehavior::Append, cx)
-                }
-                "overwrite" => {
-                    self.set_recording_existing_file_behavior(ExistingFileBehavior::Overwrite, cx)
-                }
-                _ => {
-                    self.set_recording_existing_file_behavior(ExistingFileBehavior::Unique, cx);
-                }
-            },
-            "settings.security.host-key-policy" => match value {
-                "strict" => self.update_host_key_policy("strict", cx),
-                "accept" => self.update_host_key_policy("accept", cx),
-                _ => self.update_host_key_policy("prompt", cx),
-            },
             "settings.translation.target-language" => {
                 self.translation.select_target_language(value);
                 self.save_translation_settings(cx);

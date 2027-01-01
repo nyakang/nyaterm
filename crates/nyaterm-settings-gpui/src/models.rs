@@ -113,6 +113,41 @@ pub struct MasterPasswordPresentation {
     pub draft: nyaterm_core::SecretString,
 }
 
+/// Stable identities for the selects built by settings sections. The host
+/// binds the field once and uses the string only for widget identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsSelect {
+    HostKeyPolicy,
+    RecordingMode,
+    RecordingRotation,
+    RecordingExistingFile,
+    TransferDuplicates,
+    TransferEditor,
+    InternalEditorDisplay,
+    KeepAlive,
+    X11Mode,
+    WrapMode,
+    Encoding,
+}
+
+impl SettingsSelect {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::HostKeyPolicy => "settings.security.host-key-policy",
+            Self::RecordingMode => "settings.recording.default-mode",
+            Self::RecordingRotation => "settings.recording.rotation",
+            Self::RecordingExistingFile => "settings.recording.existing-file",
+            Self::TransferDuplicates => "settings.transfer.duplicate-strategy",
+            Self::TransferEditor => "settings.transfer.editor-type",
+            Self::InternalEditorDisplay => "settings.transfer.internal-editor-display",
+            Self::KeepAlive => "settings.terminal.keep-alive-mode",
+            Self::X11Mode => "settings.terminal.x11-mode",
+            Self::WrapMode => "settings.terminal.wrap-mode",
+            Self::Encoding => "settings.interaction.default-encoding",
+        }
+    }
+}
+
 /// Host adapter supplying caller-owned GPUI input entities, selects, and search-anchor wrappers
 /// to pure settings section views without exposing `NyaTermApp` or `SettingsPanel`.
 pub trait SettingsControlHost {
@@ -120,7 +155,7 @@ pub trait SettingsControlHost {
     fn number_input_box(&mut self, id: &str) -> AnyElement;
     fn form_select_control(
         &mut self,
-        id: &str,
+        field: SettingsSelect,
         options: Vec<NyaSelectOption>,
         selected: &str,
         disabled: bool,

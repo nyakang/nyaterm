@@ -10,7 +10,7 @@ use crate::forms::{
     settings_preference_section, settings_preference_toggle_row, settings_switch,
     settings_switch_with_enabled,
 };
-use crate::models::{MasterPasswordPresentation, SettingsControlHost};
+use crate::models::{MasterPasswordPresentation, SettingsControlHost, SettingsSelect};
 
 pub enum SecuritySectionAction {
     ToggleMasterPassword,
@@ -65,7 +65,7 @@ pub fn render_security_settings_section(
         .enable_idle_lock
         .then(|| host.number_input_box("settings.number.idle-lock-minutes"));
     let host_key_select = host.form_select_control(
-        "settings.security.host-key-policy",
+        SettingsSelect::HostKeyPolicy,
         vec![
             NyaSelectOption::new("strict", t!("settings.hostKeyStrict")),
             NyaSelectOption::new("prompt", t!("settings.hostKeyPrompt")),

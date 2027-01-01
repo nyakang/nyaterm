@@ -2638,3 +2638,96 @@ fn keyword_pickers_follow_only_the_expanded_rule_on_the_visible_tab() {
     draw(&app, vcx);
     vcx.update(|_, cx| assert!(picker(cx, "first").is_none()));
 }
+
+#[test]
+fn section_selects_apply_to_the_live_draft_and_cancel_restores_the_original_settings() {
+    use nyaterm_core::RecordingRotationPolicy;
+    use nyaterm_settings_gpui::models::SettingsSelect;
+    let dir = TestConfigDir::new("nyaterm-settings-section-selects");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = hosted(&mut cx, dir.path());
+    let before = app.read_with(vcx, |app, _| app.settings.summary().clone());
+    let choose =
+        |vcx: &mut VisualTestContext, tab: SettingsTab, field: SettingsSelect, value: &str| {
+            app.update(vcx, |app, cx| {
+                app.focus_settings_tab(tab, cx);
+                app.flush_settings_panel_snapshots(cx);
+            });
+            draw(&app, vcx);
+            let select = app.read_with(vcx, |app, cx| {
+                let id = field.id().into();
+                assert!(app.selects.field(&id).is_none());
+                app.settings_panel
+                    .read(cx)
+                    .selects
+                    .field(&id)
+                    .expect("select is mounted")
+            });
+            select.update(vcx, |_, cx| {
+                cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some(value.into())))
+            });
+            vcx.run_until_parked();
+        };
+    choose(
+        vcx,
+        SettingsTab::TerminalGeneral,
+        SettingsSelect::RecordingRotation,
+        "size",
+    );
+    app.update(vcx, |app, _| {
+        assert!(matches!(
+            app.settings.summary().recording_rotation,
+            RecordingRotationPolicy::Size { .. }
+        ));
+        app.settings.set_recording_rotation_size_mib(73);
+    });
+    choose(
+        vcx,
+        SettingsTab::TerminalGeneral,
+        SettingsSelect::RecordingRotation,
+        "size",
+    );
+    choose(
+        vcx,
+        SettingsTab::TerminalGeneral,
+        SettingsSelect::Encoding,
+        "invalid-encoding",
+    );
+    app.read_with(vcx, |app, _| {
+        assert_eq!(
+            app.settings.summary().interaction_default_encoding,
+            before.interaction_default_encoding
+        );
+        assert!(
+            nyaterm_i18n::available_locales()
+                .iter()
+                .any(|locale| app.shell.status()
+                    == nyaterm_i18n::t!("terminal.encodingUnsupported", locale = locale.as_ref()))
+        );
+        assert_eq!(
+            app.settings.summary().recording_rotation,
+            RecordingRotationPolicy::Size {
+                max_bytes: 73 * 1024 * 1024
+            }
+        );
+    });
+    choose(
+        vcx,
+        SettingsTab::Security,
+        SettingsSelect::HostKeyPolicy,
+        "strict",
+    );
+    app.update(vcx, |app, cx| {
+        assert_eq!(app.settings.summary().host_key_policy, "strict");
+        app.cancel_settings(cx);
+        assert_eq!(
+            app.settings.summary().host_key_policy,
+            before.host_key_policy
+        );
+        assert_eq!(
+            app.settings.summary().recording_rotation,
+            before.recording_rotation
+        );
+    });
+}

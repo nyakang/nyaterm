@@ -13,6 +13,10 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::rgb;
+use nyaterm_core::{ExistingFileBehavior, RecordingMode};
+use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
+use nyaterm_settings_gpui::models::SettingsSelect;
+use nyaterm_settings_gpui::sections::recording::rotation_from_choice;
 use nyaterm_ui::NyaInputShell;
 use nyaterm_ui::NyaSelect;
 use nyaterm_ui::NyaSelectOption;
@@ -87,11 +91,86 @@ impl SettingsPanel {
         let id = id.into();
         let select = self.select_entity(id.clone(), options, selected_value, disabled, cx);
 
+        self.form_select_shell(id, &select)
+    }
+
+    fn form_select_shell(
+        &self,
+        id: SharedString,
+        select: &Entity<NyaSelectState>,
+    ) -> impl IntoElement + use<> {
         div()
             .id(id)
             .w_full()
             .h(px(self.ui_metrics().form_control_height()))
-            .child(NyaSelect::new(&select).metrics(self.ui_metrics()))
+            .child(NyaSelect::new(select).metrics(self.ui_metrics()))
+    }
+
+    fn change_section_select(&self, field: SettingsSelect, value: &str, cx: &mut Context<Self>) {
+        self.with_app(cx, |app, cx| match field {
+            SettingsSelect::WrapMode => app.set_terminal_wrap_mode(
+                nyaterm_core::models::settings::TerminalWrapMode::from_compat_value(value),
+                cx,
+            ),
+            SettingsSelect::X11Mode => {
+                app.set_x11_mode(nyaterm_core::x11::X11Mode::parse(value), cx)
+            }
+            SettingsSelect::KeepAlive => match value {
+                "strict" => app.set_terminal_keep_alive_mode("strict", cx),
+                "disabled" => app.set_terminal_keep_alive_mode("disabled", cx),
+                _ => app.set_terminal_keep_alive_mode("compatible", cx),
+            },
+            SettingsSelect::Encoding => {
+                match nyaterm_core::character_encoding::CharacterEncoding::parse(value) {
+                    Ok(encoding) => app.set_interaction_encoding(encoding.label(), cx),
+                    Err(error) => {
+                        app.shell
+                            .set_status(crate::features::terminal::encoding_error_text(error));
+                        cx.notify();
+                    }
+                }
+            }
+            SettingsSelect::TransferDuplicates => {
+                app.update_transfer_duplicate_policy(
+                    SftpDuplicatePolicy::from_legacy_value(value),
+                    cx,
+                );
+            }
+            SettingsSelect::TransferEditor => match value {
+                "internal" => app.update_transfer_editor_type("internal", cx),
+                _ => app.update_transfer_editor_type("external", cx),
+            },
+            SettingsSelect::InternalEditorDisplay => app.update_internal_editor_display(
+                nyaterm_core::InternalEditorDisplay::from_compat_value(value),
+                cx,
+            ),
+            SettingsSelect::RecordingMode => match value {
+                "raw" => app.set_recording_default_mode(RecordingMode::Raw, cx),
+                "asciicast" => app.set_recording_default_mode(RecordingMode::Asciicast, cx),
+                _ => app.set_recording_default_mode(RecordingMode::Transcript, cx),
+            },
+            SettingsSelect::RecordingRotation => {
+                let rotation =
+                    rotation_from_choice(value, &app.settings.summary().recording_rotation);
+                app.set_recording_rotation(rotation, cx);
+            }
+            SettingsSelect::RecordingExistingFile => match value {
+                "append" => {
+                    app.set_recording_existing_file_behavior(ExistingFileBehavior::Append, cx)
+                }
+                "overwrite" => {
+                    app.set_recording_existing_file_behavior(ExistingFileBehavior::Overwrite, cx)
+                }
+                _ => {
+                    app.set_recording_existing_file_behavior(ExistingFileBehavior::Unique, cx);
+                }
+            },
+            SettingsSelect::HostKeyPolicy => match value {
+                "strict" => app.update_host_key_policy("strict", cx),
+                "accept" => app.update_host_key_policy("accept", cx),
+                _ => app.update_host_key_policy("prompt", cx),
+            },
+        });
     }
 
     pub(in crate::features::pages::settings) fn font_select_option_catalog(
@@ -448,20 +527,25 @@ impl nyaterm_settings_gpui::SettingsControlHost for DesktopSettingsHost<'_, '_> 
 
     fn form_select_control(
         &mut self,
-        id: &str,
+        field: SettingsSelect,
         options: Vec<NyaSelectOption>,
         selected: &str,
         disabled: bool,
     ) -> AnyElement {
-        self.panel
-            .form_select_control(
-                id.to_owned(),
-                options,
-                Some(selected.to_owned()),
-                disabled,
-                self.cx,
-            )
-            .into_any_element()
+        let id = SharedString::from(field.id());
+        let select = self.panel.selects.get_or_create(
+            id.clone(),
+            SelectOptions::Owned(options),
+            Some(selected.to_owned()),
+            disabled,
+            move |panel, _, _, value, cx| {
+                if let Some(value) = value {
+                    panel.change_section_select(field, value, cx);
+                }
+            },
+            self.cx,
+        );
+        self.panel.form_select_shell(id, &select).into_any_element()
     }
 
     fn wrap_search_item(&self, key: &'static str, content: AnyElement) -> AnyElement {
