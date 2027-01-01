@@ -55,39 +55,6 @@ impl SettingsPanel {
         });
     }
 
-    pub(in crate::features) fn prompt_cloud_sync_force_push(
-        &mut self,
-        provider_action: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.with_app(cx, |app, cx| {
-            app.prompt_cloud_sync_force_push(provider_action, window, cx);
-        });
-    }
-
-    pub(in crate::features) fn prompt_cloud_sync_force_pull(
-        &mut self,
-        provider_action: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.with_app(cx, |app, cx| {
-            app.prompt_cloud_sync_force_pull(provider_action, window, cx);
-        });
-    }
-
-    pub(in crate::features) fn prompt_cloud_sync_recover_current(
-        &mut self,
-        provider_action: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.with_app(cx, |app, cx| {
-            app.prompt_cloud_sync_recover_current(provider_action, window, cx);
-        });
-    }
-
     pub(in crate::features) fn toggle_terminal_action_links_matcher(
         &mut self,
         matcher: &'static str,

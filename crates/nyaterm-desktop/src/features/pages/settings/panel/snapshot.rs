@@ -369,7 +369,7 @@ pub(in crate::features) struct CloudSyncPresentation {
     pub status: String,
     pub job_running: bool,
     pub live_state: CloudSyncLiveState,
-    pub conflict: Option<CloudSyncConflictState>,
+    pub conflict: Option<Arc<CloudSyncConflictState>>,
     pub github_auth: GithubGistAuthState,
     pub compatibility_repair_candidates:
         Option<Vec<nyaterm_core::cloud_sync::CompatibilityPointerCandidate>>,

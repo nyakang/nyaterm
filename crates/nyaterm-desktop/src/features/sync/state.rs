@@ -114,7 +114,7 @@ pub(in crate::features) struct CloudSyncFeatureState {
     history_expanded: HashSet<String>,
     history_filter: SyncHistoryFilter,
     history_visible_limit: usize,
-    conflict: Option<CloudSyncConflictState>,
+    conflict: Option<Arc<CloudSyncConflictState>>,
     pending_resolution: Option<nyaterm_core::cloud_sync::conflict::CloudResolutionRequest>,
     secret_draft: CloudSyncSecretDraft,
     status: String,
@@ -287,8 +287,15 @@ impl CloudSyncFeatureState {
         }
     }
 
-    pub(in crate::features) fn conflict(&self) -> Option<&CloudSyncConflictState> {
+    pub(in crate::features) fn conflict(&self) -> Option<&Arc<CloudSyncConflictState>> {
         self.conflict.as_ref()
+    }
+
+    pub(in crate::features) fn accepts_conflict_action(
+        &self,
+        reviewed: &Arc<CloudSyncConflictState>,
+    ) -> bool {
+        !self.job_running() && self.conflict.as_ref() == Some(reviewed)
     }
 
     pub(in crate::features) fn secret_draft(&self) -> &CloudSyncSecretDraft {
@@ -634,26 +641,27 @@ impl CloudSyncFeatureState {
         provider_action: bool,
     ) {
         if let CloudSyncError::Conflict(preview) = error {
-            self.conflict = Some(CloudSyncConflictState {
+            self.conflict = Some(Arc::new(CloudSyncConflictState {
                 selected_revision: {
                     let readable: Vec<_> = preview.branches.iter().filter(|b| b.readable).collect();
                     (readable.len() == 1).then(|| readable[0].revision.clone())
                 },
                 preview: preview.as_ref().clone(),
                 provider_action,
-            });
+            }));
         }
     }
 
     pub(in crate::features) fn select_conflict_branch(&mut self, revision: &str) {
         if let Some(conflict) = &mut self.conflict
+            && conflict.selected_revision.as_deref() != Some(revision)
             && conflict
                 .preview
                 .branches
                 .iter()
                 .any(|branch| branch.readable && branch.revision == revision)
         {
-            conflict.selected_revision = Some(revision.to_string());
+            Arc::make_mut(conflict).selected_revision = Some(revision.to_string());
         }
     }
 
@@ -1330,9 +1338,18 @@ mod tests {
         );
         assert!(state.conflict().unwrap().selected_revision.is_none());
         assert!(!state.prepare_resolution(true));
+        let review = state.conflict().unwrap().clone();
         state.select_conflict_branch("c");
         assert!(!state.prepare_resolution(true));
+        assert!(std::sync::Arc::ptr_eq(&review, state.conflict().unwrap()));
+        assert!(state.accepts_conflict_action(&review));
         state.select_conflict_branch("b");
+        assert!(!state.accepts_conflict_action(&review));
+        assert!(review.selected_revision.is_none());
+        let current = state.conflict().unwrap().clone();
+        assert!(state.accepts_conflict_action(&current));
+        state.select_conflict_branch("b");
+        assert!(std::sync::Arc::ptr_eq(&current, state.conflict().unwrap()));
         assert!(state.prepare_resolution(true));
         let request = state.take_resolution().unwrap();
         assert_eq!(request.selected_revision.as_deref(), Some("b"));
@@ -1347,6 +1364,7 @@ mod tests {
             "test".into(),
             true,
         );
+        assert!(!state.accepts_conflict_action(&current));
         assert_eq!(
             state.conflict().unwrap().selected_revision.as_deref(),
             Some("a")

@@ -71,6 +71,25 @@ impl NyaTermApp {
         self.run_provider_cloud_sync_pull(false, cx);
     }
 
+    pub(in crate::features) fn request_conflict_action(
+        &mut self,
+        reviewed: &std::sync::Arc<crate::models::CloudSyncConflictState>,
+        action: &nyaterm_settings_gpui::sections::cloud_conflict::ConflictAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use nyaterm_settings_gpui::sections::cloud_conflict::ConflictAction;
+        if !self.cloud_sync.accepts_conflict_action(reviewed) {
+            return;
+        }
+        let provider = reviewed.provider_action;
+        match action {
+            ConflictAction::Push => self.prompt_cloud_sync_force_push(provider, window, cx),
+            ConflictAction::Pull => self.prompt_cloud_sync_force_pull(provider, window, cx),
+            ConflictAction::Recover => self.prompt_cloud_sync_recover_current(provider, window, cx),
+        }
+    }
+
     pub(in crate::features) fn prompt_cloud_sync_force_push(
         &mut self,
         provider_action: bool,
