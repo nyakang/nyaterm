@@ -61,6 +61,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 settings choices | 354684 / 196809 | 1347 | 572 / 479 / 499 / 3719 | 56 / 64 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword presentation | 354209 / 196816 | 1346 | 572 / 479 / 499 / 3719 | 56 / 64 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword window | 354293 / 196909 | 1346 | 572 / 479 / 499 / 3719 | 56 / 64 | 12 | 14 | 83 / 42 / 45 |
+| P5 section selects | 354305 / 197002 | 1346 | 572 / 479 / 499 / 3719 | 56 / 53 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -865,3 +866,16 @@ Tests cover unrelated notifications, transfer rollback, rekeying, pending
 validation cancellation, repeated opening and release. An obsolete close
 or save completion cannot clear the replacement's slot. CI guards the old
 workspace observation. Next work covers typed settings controls.
+
+## P5 section selects
+
+Recording, transfer, security and terminal sections pass typed fields to the
+settings host. The registry captures the field at creation. Widget IDs stay
+stable and no longer select an application action. The panel reads the live
+draft on commit and still uses the same validation and persistence adapters.
+Recording rotation selection has its own presentation tests for custom limits
+and the existing 50 MiB default.
+
+Integration checks exercise local handles, invalid encodings, host key policy,
+live size changes and cancellation. CI guards the retired string routes.
+Next work covers remaining presentation boundaries and settings input costs.

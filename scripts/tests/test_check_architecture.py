@@ -132,6 +132,13 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check(path, "validation::validate_keyword_highlight_patterns(&patterns)"))
         self.assertFalse(check(path, "input.validate(policy)"))
 
+    def test_settings_section_fields_do_not_reenter_the_global_dispatcher(self):
+        check = check_architecture.settings_choice_errors
+        for field in ["transfer.editor-type", "terminal.wrap-mode", "recording.rotation",
+                      "security.host-key-policy", "interaction.default-encoding"]:
+            self.assertTrue(check("selects.rs", f'"settings.{field}" => change(value)'))
+        self.assertFalse(check("selects.rs", '"settings.terminal.local-shell-preset" => change(value)'))
+
     def test_settings_choices_keep_one_owner_for_both_controls(self):
         check = check_architecture.settings_choice_errors
         for option in ["settings-keyword-regex-engine", "appearance-theme-mode", "appearance-cursor-style",

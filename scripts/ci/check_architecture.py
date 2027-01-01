@@ -378,6 +378,12 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
 
 def settings_choice_errors(path: str, source: str) -> list[str]:
     if path == "selects.rs" and re.search(
+        r'"settings\.(?:recording\.|transfer\.|terminal\.(?:wrap-mode|keep-alive-mode|x11-mode)|'
+        r'interaction\.default-encoding|security\.host-key-policy)', source
+    ):
+        return ["settings sections: bind SettingsSelect in the panel"]
+
+    if path == "selects.rs" and re.search(
         r'KEYWORD_REGEX_ENGINE_SELECT_ID|"settings-keyword-regex-engine"|"appearance-(?:theme-mode|cursor-style)"'
         r'|"settings\.interaction\.terminal-right-click-action"', source
     ):

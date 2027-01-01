@@ -15,7 +15,7 @@ use crate::forms::{
     settings_preference_section, settings_preference_toggle_row, settings_switch,
     settings_switch_with_enabled,
 };
-use crate::models::SettingsControlHost;
+use crate::models::{SettingsControlHost, SettingsSelect};
 
 pub enum TerminalGeneralAction {
     ToggleBell,
@@ -88,7 +88,7 @@ fn render_session_behavior_section(
         _ => t!("settings.keepAliveModeCompatibleDescription"),
     };
     let keep_alive_select = settings_input_control(host.form_select_control(
-        "settings.terminal.keep-alive-mode",
+        SettingsSelect::KeepAlive,
         vec![
             NyaSelectOption::new("compatible", t!("settings.keepAliveModeCompatible")),
             NyaSelectOption::new("strict", t!("settings.keepAliveModeStrict")),
@@ -98,7 +98,7 @@ fn render_session_behavior_section(
         false,
     ));
     let x11_mode_select = settings_input_control(host.form_select_control(
-        "settings.terminal.x11-mode",
+        SettingsSelect::X11Mode,
         {
             let mut modes = vec![
                 NyaSelectOption::new("auto", t!("x11.auto")),
@@ -113,7 +113,7 @@ fn render_session_behavior_section(
         false,
     ));
     let wrap_mode_select = settings_input_control(host.form_select_control(
-        "settings.terminal.wrap-mode",
+        SettingsSelect::WrapMode,
         vec![
             NyaSelectOption::new("character", t!("settings.terminalWrapCharacter")),
             NyaSelectOption::new("none", t!("settings.terminalWrapNone")),
@@ -530,7 +530,7 @@ fn render_encoding_section(
         .map(|encoding| encoding.label())
         .unwrap_or(raw_encoding);
     let encoding_select = host.form_select_control(
-        "settings.interaction.default-encoding",
+        SettingsSelect::Encoding,
         nyaterm_core::character_encoding::CharacterEncoding::ALL
             .into_iter()
             .map(|encoding| NyaSelectOption::new(encoding.label(), encoding.label()))
