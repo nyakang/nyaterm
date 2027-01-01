@@ -6,18 +6,16 @@ use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_store::StoreDomain;
 use std::io::Read as _;
 
-use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};
+use crate::features::{
+    NyaTermApp, runtime_jobs::await_blocking_job, settings::KeywordHighlightPresentationState,
+};
 use crate::models::{KeywordHighlightEditorField, KeywordHighlightPathPromptResult};
 
 const MAX_KEYWORD_HIGHLIGHT_IMPORT_BYTES: u64 = 4 * 1024 * 1024;
 
 impl NyaTermApp {
     pub(in crate::features) fn toggle_keyword_highlights(&mut self, cx: &mut Context<Self>) {
-        let enabled = self.settings.toggle_keyword_highlights();
-        if !enabled {
-            self.settings.clear_keyword_highlight_edit();
-            self.forget_text_inputs("keyword.highlight.");
-        }
+        self.settings.toggle_keyword_highlights();
         self.save_keyword_highlights(cx);
     }
 
@@ -179,7 +177,6 @@ impl NyaTermApp {
                 self.settings.adopt_imported_keyword_config(config);
                 self.invalidate_paint_theme_caches();
                 self.refresh_visible_terminal_surfaces(cx);
-                self.forget_text_inputs("keyword.highlight.");
                 self.request_settings_panel_refresh(cx);
                 let mut status = t!(
                     "settings.keywordHighlightImportSuccess",
@@ -241,49 +238,29 @@ impl NyaTermApp {
         }
     }
 
-    /// Build the four inputs an opened keyword row draws.
-    ///
-    /// The row is the reveal boundary, so it is where they are created; the row's
-    /// render only looks them up.
-    pub(in crate::features) fn ensure_keyword_highlight_inputs(
-        &mut self,
-        rule_id: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(rule) = self
+    // Reconcile replacement configurations before publishing the snapshot.
+    // The same controls survive unrelated refreshes and changes of focus.
+    pub(in crate::features) fn ensure_keyword_highlight_inputs(&mut self, cx: &mut Context<Self>) {
+        if self
             .settings
-            .keyword_config()
-            .rules
-            .iter()
-            .find(|rule| rule.id == rule_id)
-            .cloned()
-        else {
+            .keyword_inputs()
+            .input_handles()
+            .next()
+            .is_some()
+        {
+            return;
+        }
+        let Some(rule_id) = self.settings.active_keyword_rule_id().map(str::to_owned) else {
             return;
         };
-        for (field, value, setup) in [
-            (
-                KeywordHighlightEditorField::Name,
-                rule.name.clone(),
-                TextInputSetup::placeholder(t!("settings.keywordHighlightNewRule")),
-            ),
-            (
-                KeywordHighlightEditorField::Patterns,
-                rule.patterns.join("\n"),
-                TextInputSetup::multi_line(""),
-            ),
-            (
-                KeywordHighlightEditorField::ColorDark,
-                rule.color_dark.clone(),
-                TextInputSetup::placeholder("#rrggbb"),
-            ),
-            (
-                KeywordHighlightEditorField::ColorLight,
-                rule.color_light.clone(),
-                TextInputSetup::placeholder("#rrggbb"),
-            ),
+        for field in [
+            KeywordHighlightEditorField::Name,
+            KeywordHighlightEditorField::Patterns,
+            KeywordHighlightEditorField::ColorDark,
+            KeywordHighlightEditorField::ColorLight,
         ] {
-            let id = Self::keyword_highlight_text_input_id(rule_id, field);
-            self.ensure_text_input(id, &value, setup, cx);
+            self.settings
+                .keyword_input(&rule_id, field, Self::apply_keyword_highlight_input, cx);
         }
     }
 
@@ -292,23 +269,8 @@ impl NyaTermApp {
         rule_id: String,
         cx: &mut Context<Self>,
     ) {
-        for forgotten_id in self
-            .settings
-            .toggle_keyword_highlight_expanded(rule_id.clone())
-        {
-            self.forget_text_inputs(&keyword_highlight_text_input_prefix(&forgotten_id));
-        }
-        // Opening a row is what reveals its four fields, so it is what builds them.
-        // A row that just closed forgot its inputs above, and re-opening rebuilds.
-        if self
-            .settings
-            .keyword_highlight_presentation()
-            .expanded_id
-            .as_deref()
-            == Some(rule_id.as_str())
-        {
-            self.ensure_keyword_highlight_inputs(&rule_id, cx);
-        }
+        self.settings.toggle_keyword_highlight_expanded(rule_id);
+        self.ensure_keyword_highlight_inputs(cx);
         cx.notify();
     }
 
@@ -338,14 +300,8 @@ impl NyaTermApp {
                 whole_word: false,
                 use_regex: true,
             });
-        self.ensure_keyword_highlight_inputs(&id, cx);
-        let input = self.text_input(
-            keyword_highlight_text_input_id(&id, KeywordHighlightEditorField::Name),
-            "New rule",
-            TextInputSetup::placeholder(t!("settings.keywordHighlightNewRule")),
-            cx,
-        );
-        window.focus(&input.read(cx).focus_handle(), cx);
+        self.ensure_keyword_highlight_inputs(cx);
+        self.focus_keyword_highlight_field(id, KeywordHighlightEditorField::Name, window, cx);
         self.save_keyword_highlights(cx);
     }
 
@@ -357,7 +313,6 @@ impl NyaTermApp {
         if !self.settings.remove_keyword_highlight_rule(&rule_id) {
             return;
         }
-        self.forget_text_inputs(&keyword_highlight_text_input_prefix(&rule_id));
         self.save_keyword_highlights(cx);
     }
 
@@ -389,11 +344,7 @@ impl NyaTermApp {
             .set_keyword_highlight_rule_color_field(&rule_id, field, color.clone())
         {
             if !is_background {
-                self.reset_text_input(
-                    &keyword_highlight_text_input_id(&rule_id, field),
-                    &color,
-                    cx,
-                );
+                self.sync_keyword_color_input(&rule_id, field, &color, cx);
             }
             self.save_keyword_highlights(cx);
         }
@@ -406,37 +357,12 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let value = self
-            .settings
-            .keyword_config()
-            .rules
-            .iter()
-            .find(|rule| rule.id == rule_id)
-            .map(|rule| match field {
-                KeywordHighlightEditorField::Name => rule.name.clone(),
-                KeywordHighlightEditorField::Patterns => rule.patterns.join("\n"),
-                KeywordHighlightEditorField::ColorDark => rule.color_dark.clone(),
-                KeywordHighlightEditorField::ColorLight => rule.color_light.clone(),
-                KeywordHighlightEditorField::BgDark => rule.bg_color_dark.clone(),
-                KeywordHighlightEditorField::BgLight => rule.bg_color_light.clone(),
-            })
-            .unwrap_or_default();
-        let setup = match field {
-            KeywordHighlightEditorField::Name => {
-                TextInputSetup::placeholder(t!("settings.keywordHighlightNewRule"))
-            }
-            KeywordHighlightEditorField::Patterns => TextInputSetup::multi_line(""),
-            KeywordHighlightEditorField::ColorDark
-            | KeywordHighlightEditorField::ColorLight
-            | KeywordHighlightEditorField::BgDark
-            | KeywordHighlightEditorField::BgLight => TextInputSetup::placeholder("#rrggbb"),
+        let Some(input) =
+            self.settings
+                .keyword_input(&rule_id, field, Self::apply_keyword_highlight_input, cx)
+        else {
+            return;
         };
-        let input = self.text_input(
-            keyword_highlight_text_input_id(&rule_id, field),
-            &value,
-            setup,
-            cx,
-        );
         self.settings.begin_keyword_highlight_edit(rule_id, field);
         window.focus(&input.read(cx).focus_handle(), cx);
         cx.notify();
@@ -482,49 +408,53 @@ impl NyaTermApp {
         true
     }
 
-    pub(in crate::features) fn apply_keyword_highlight_input(
+    fn apply_keyword_highlight_input(
         &mut self,
-        field_id: &str,
-        text: String,
+        rule_id: &str,
+        field: KeywordHighlightEditorField,
+        text: &str,
         cx: &mut Context<Self>,
     ) {
-        let Some((rule_id, field)) = parse_keyword_highlight_text_input_id(field_id) else {
-            return;
-        };
-        let normalized_color = matches!(
-            field,
-            KeywordHighlightEditorField::ColorDark | KeywordHighlightEditorField::ColorLight
-        )
-        .then(|| normalize_keyword_highlight_color(&text));
-        let value = normalized_color.clone().unwrap_or(text);
-        if !self
-            .settings
-            .apply_keyword_highlight_rule_input(rule_id, field, value)
+        if !self.settings.keyword_config().enabled
+            || self.settings.active_keyword_rule_id() != Some(rule_id)
         {
             return;
         }
-        if let Some(color) = normalized_color {
-            self.reset_text_input(&keyword_highlight_text_input_id(rule_id, field), &color, cx);
+        let value = if matches!(
+            field,
+            KeywordHighlightEditorField::ColorDark | KeywordHighlightEditorField::ColorLight
+        ) {
+            let color = normalize_keyword_highlight_color(text);
+            if color != text {
+                self.sync_keyword_color_input(rule_id, field, &color, cx);
+            }
+            color
+        } else {
+            text.to_owned()
+        };
+        if self
+            .settings
+            .apply_keyword_highlight_rule_input(rule_id, field, value)
+        {
+            self.save_keyword_highlights(cx);
         }
-        self.save_keyword_highlights(cx);
     }
 
-    pub(in crate::features) fn keyword_highlight_text_input_id(
+    fn sync_keyword_color_input(
+        &self,
         rule_id: &str,
         field: KeywordHighlightEditorField,
-    ) -> String {
-        keyword_highlight_text_input_id(rule_id, field)
+        color: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let id = KeywordHighlightPresentationState::input_id(rule_id, field);
+        if let Some(input) = self.settings.keyword_inputs().field(&id) {
+            input.update(cx, |input, cx| input.set_content_silent(color, cx));
+        }
     }
 }
 
-fn keyword_highlight_text_input_id(rule_id: &str, field: KeywordHighlightEditorField) -> String {
-    format!("keyword.highlight.{rule_id}.{}", field.input_key())
-}
-
-fn keyword_highlight_text_input_prefix(rule_id: &str) -> String {
-    format!("keyword.highlight.{rule_id}.")
-}
-
+#[cfg(test)]
 fn parse_keyword_highlight_text_input_id(
     field_id: &str,
 ) -> Option<(&str, KeywordHighlightEditorField)> {
@@ -575,6 +505,11 @@ mod tests {
 
     #[test]
     fn parses_keyword_highlight_rule_ids_containing_dots() {
+        let id = crate::features::settings::KeywordHighlightPresentationState::input_id(
+            "custom.rule",
+            KeywordHighlightEditorField::ColorDark,
+        );
+        assert_eq!(id, "keyword.highlight.custom.rule.color-dark");
         assert_eq!(
             parse_keyword_highlight_text_input_id("custom.rule.color-dark"),
             Some(("custom.rule", KeywordHighlightEditorField::ColorDark))

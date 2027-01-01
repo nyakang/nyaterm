@@ -150,6 +150,7 @@ impl SettingsFeatureState {
                 focus: focus.search_engine,
             },
             keyword_highlights: KeywordHighlightSettingsState {
+                inputs: Default::default(),
                 expanded_id: None,
                 edit_id: None,
                 edit_field: KeywordHighlightEditorField::Name,

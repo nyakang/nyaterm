@@ -475,7 +475,7 @@ fn settings_owner_reconciles_keyword_highlight_edit_lifecycle() {
 
     assert_eq!(
         state.toggle_keyword_highlight_expanded("second".to_string()),
-        vec!["first".to_string()]
+        Some("first".to_string())
     );
     let interaction = state.keyword_highlight_presentation();
     assert_eq!(interaction.expanded_id.as_deref(), Some("second"));
