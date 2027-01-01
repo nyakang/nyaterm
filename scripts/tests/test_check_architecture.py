@@ -132,6 +132,12 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check(path, "validation::validate_keyword_highlight_patterns(&patterns)"))
         self.assertFalse(check(path, "input.validate(policy)"))
 
+    def test_sync_preview_groups_borrow_members(self):
+        check = check_architecture.sync_preview_errors
+        self.assertTrue(check("groups.iter_mut().find(|group| matches(group))"))
+        self.assertTrue(check("group.conflicts.push(conflict.clone());"))
+        self.assertFalse(check("groups[*position].conflicts.push(conflict);"))
+
     def test_cloud_panel_receives_display_fields_only(self):
         check = check_architecture.cloud_form_errors
         path = "pages/settings/panel/snapshot.rs"

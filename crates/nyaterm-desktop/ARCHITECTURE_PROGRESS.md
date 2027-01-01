@@ -955,3 +955,14 @@ input strings, and preview actions borrow the shared conflict list.
 Tests cover draft and stored connection indicators, validation and
 navigation to Security and General. CI guards the projection types and
 preview callback. Next work covers sync preview interactions and layout.
+
+## P5 conflict grouping
+
+The settings presentation crate builds one sorted, deduplicated identity
+key per conflict and indexes the first group with that key. It preserves
+the first row's choice order and borrows every member. For 256 distinct
+pairs this replaces 32,640 comparisons that each built two ordered sets
+with 256 key constructions. Tooltip labels are copied only for the first
+12 members. Tests cover duplicates, reordered candidates, pointer identity
+and encounter order. CI guards group scans and member copies. Desktop
+metrics are unchanged. Next work covers staged conflict decisions.
