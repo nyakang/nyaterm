@@ -145,6 +145,12 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check("remote_desktop/view.rs", "session.vnc_key_request.clone()"))
         self.assertFalse(check("remote_desktop/view.rs", "status::server_key(palette, request)"))
 
+    def test_remote_recovery_policy_stays_ui_independent(self):
+        check = check_architecture.remote_policy_errors
+        path = "remote_desktop/runtime/lifecycle.rs"
+        self.assertTrue(check(path, "fn rdp_reconnect_delay(attempt: u32, jitter_ms: u64)"))
+        self.assertFalse(check(path, "nyaterm_remote_desktop::rdp_reconnect_delay(attempt, jitter_ms)"))
+
     def test_notes_observe_terminal_context_only_for_runbooks(self):
         check = check_architecture.note_editor_errors
         self.assertTrue(check("notes/editor.rs", "fn new() { cx.observe(&app, |_, _, cx| cx.notify()) }"))

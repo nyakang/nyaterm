@@ -11,6 +11,7 @@ pub mod presentation;
 pub mod probe;
 mod protocol;
 pub mod rdp_probe;
+pub mod recovery_policy;
 mod session;
 pub mod spice;
 mod vnc;
