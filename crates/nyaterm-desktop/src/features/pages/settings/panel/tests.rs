@@ -61,7 +61,12 @@ fn agent_executable_picker_updates_draft_and_input_and_ignores_cancelled_or_stal
             app.flush_settings_panel_snapshots(cx);
             let panel = app.settings_panel.read(cx);
             assert_eq!(
-                panel.text_inputs["ai.agent.builtin-codex.executable"]
+                panel
+                    .snapshot()
+                    .unwrap()
+                    .text_inputs
+                    .get("ai.agent.builtin-codex.executable")
+                    .unwrap()
                     .read(cx)
                     .value(cx),
                 selected.to_str().unwrap()
@@ -403,7 +408,13 @@ fn agent_cards_keep_switches_independent_and_restore_focus_when_collapsing_input
             .is_some()
     );
     let input = panel.read_with(vcx, |panel, _| {
-        panel.text_inputs["ai.agent.builtin-codex.name"].clone()
+        panel
+            .snapshot()
+            .unwrap()
+            .text_inputs
+            .get("ai.agent.builtin-codex.name")
+            .unwrap()
+            .clone()
     });
     vcx.update(|window, cx| {
         input.update(cx, |input, cx| input.focus_with_cursor_at_end(window, cx));
@@ -748,7 +759,8 @@ fn terminal_spacing_controls_resize_the_grid_and_cancel_restores_both_dimensions
     let (slider, input) = panel.read_with(&cx, |panel, _| {
         (
             panel.spacing_sliders[0].clone(),
-            panel.number_inputs[TerminalSpacing::LetterSpacing.input_id()].clone(),
+            panel.snapshot().unwrap().number_inputs[TerminalSpacing::LetterSpacing.input_id()]
+                .clone(),
         )
     });
     slider.update(&mut cx, |_, cx| {
@@ -1975,7 +1987,7 @@ fn drawn_text_inputs(app: &Entity<NyaTermApp>, vcx: &mut VisualTestContext, ids:
         let snapshot = panel.snapshot().expect("the panel drew with a snapshot");
         for id in ids {
             assert!(
-                snapshot.text_inputs.contains_key(*id),
+                snapshot.text_inputs.contains_key(id),
                 "{id} is drawn but no boundary built it"
             );
         }
@@ -2729,5 +2741,48 @@ fn section_selects_apply_to_the_live_draft_and_cancel_restores_the_original_sett
             app.settings.summary().recording_rotation,
             before.recording_rotation
         );
+    });
+}
+
+#[test]
+fn settings_snapshots_share_registered_handles_and_exclude_workspace_prompts() {
+    use crate::features::text_inputs::TextInputSetup;
+    use std::rc::Rc;
+    let dir = TestConfigDir::new("nyaterm-settings-registered-handles");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    let (previous, weak) = cx.update_entity(&app, |app, cx| {
+        app.open_page(NavItem::Settings, cx);
+        app.focus_settings_tab(SettingsTab::TerminalGeneral, cx);
+        app.flush_settings_panel_snapshots(cx);
+        let previous = app.build_settings_snapshot();
+        let builds = app.settings_panel.read(cx).rebuild_count;
+        let field = app.text_input("unrelated.prompt", "", TextInputSetup::default(), cx);
+        app.number_input("unrelated.number", "5", Default::default(), cx);
+        app.flush_settings_panel_snapshots(cx);
+        let panel = app.settings_panel.read(cx);
+        assert_eq!(panel.rebuild_count, builds);
+        let current = app.build_settings_snapshot();
+        assert!(Rc::ptr_eq(
+            &previous.text_inputs.registered,
+            &current.text_inputs.registered
+        ));
+        assert!(Rc::ptr_eq(&previous.number_inputs, &current.number_inputs));
+        assert!(!current.text_inputs.contains_key("unrelated.prompt"));
+        assert!(!current.number_inputs.contains_key("unrelated.number"));
+        app.forget_text_inputs("unrelated.");
+        (previous, field.downgrade())
+    });
+    cx.run_until_parked();
+    assert!(weak.upgrade().is_none());
+    cx.update_entity(&app, |app, _| {
+        let id = "settings.terminal.local-shell";
+        assert!(previous.text_inputs.contains_key(id));
+        app.forget_text_inputs(id);
+        let next = app.build_settings_snapshot();
+        assert!(!next.text_inputs.contains_key(id));
+        assert!(previous.text_inputs.contains_key(id));
+        assert!(Rc::ptr_eq(&previous.number_inputs, &next.number_inputs));
     });
 }

@@ -195,7 +195,7 @@ impl NyaTermApp {
         fields.extend(COLOR_FIELDS.iter().map(|f| (f.path(), theme.color(*f))));
         for (field, value) in fields {
             let id = format!("theme.designer.{field}");
-            self.ensure_text_input(id.clone(), value, TextInputSetup::default(), cx);
+            self.ensure_settings_text_input(id.clone(), value, TextInputSetup::default(), cx);
             if let Some(input) = self.existing_text_input(id) {
                 let needs_sync = {
                     let input = input.read(cx);

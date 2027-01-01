@@ -465,8 +465,8 @@ impl NyaTermApp {
     pub(in crate::features) fn sync_browser_live_tabs_input(&mut self, cx: &mut Context<Self>) {
         let value = self.settings.summary().browser_max_live_tabs.to_string();
         if let Some(input) = self
-            .number_input_fields_snapshot()
-            .get("settings.number.browser-live-tabs")
+            .text_inputs
+            .number_field("settings.number.browser-live-tabs")
         {
             input.update(cx, |input, cx| input.set_content_silent(&value, cx));
         }

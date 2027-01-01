@@ -20,15 +20,13 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::FocusHandle;
 use gpui::Focusable;
-use gpui::SharedString;
 use gpui::Subscription;
 use gpui::WeakEntity;
-use nyaterm_ui::NyaNumberInputState;
 use nyaterm_ui::NyaSliderState;
 use nyaterm_ui::NyaSliderValue;
 pub(in crate::features) use snapshot::{
     AiSettingsPresentation, CloudSyncPresentation, MasterPasswordPresentation, SettingsChrome,
-    SettingsPresentation, SettingsSectionPresentation, SettingsSnapshot,
+    SettingsPresentation, SettingsSectionPresentation, SettingsSnapshot, SettingsTextInputs,
     TransferSettingsPresentation,
 };
 use std::collections::BTreeMap;
@@ -65,8 +63,6 @@ pub(in crate::features) struct SettingsPanel {
     pub(super) ai_rule_focus: super::ai::rules::AiRuleFocus,
     pub(super) translation_focus: super::translation::TranslationPanelFocus,
     pub(in crate::features) transfer: TransferSettingsPresentation,
-    text_inputs: HashMap<SharedString, Entity<nyaterm_ui::NyaInputState>>,
-    number_inputs: HashMap<SharedString, Entity<NyaNumberInputState>>,
     pub(in crate::features::pages::settings) image_opacity_slider: Entity<NyaSliderState>,
     pub(in crate::features::pages::settings) content_opacity_slider: Entity<NyaSliderState>,
     pub(in crate::features::pages::settings) window_opacity_slider: Entity<NyaSliderState>,
@@ -181,8 +177,6 @@ impl SettingsPanel {
             ai_rule_focus: Default::default(),
             translation_focus: super::translation::TranslationPanelFocus::default(),
             transfer: TransferSettingsPresentation::default(),
-            text_inputs: HashMap::new(),
-            number_inputs: HashMap::new(),
             image_opacity_slider,
             content_opacity_slider,
             window_opacity_slider,
@@ -221,7 +215,6 @@ impl SettingsPanel {
         }
     }
 
-    #[cfg(test)]
     pub(in crate::features) fn snapshot(&self) -> Option<&SettingsSnapshot> {
         self.snapshot.as_ref()
     }
@@ -313,8 +306,6 @@ impl SettingsPanel {
         self.cloud_sync = snapshot.cloud_sync.clone();
         self.translation = snapshot.translation.clone();
         self.transfer = snapshot.transfer.clone();
-        self.text_inputs = snapshot.text_inputs.clone();
-        self.number_inputs = snapshot.number_inputs.clone();
         self.snapshot = Some(snapshot);
         cx.spawn(async move |this, cx| {
             let _ = this.update_in(cx, |panel, window, cx| {

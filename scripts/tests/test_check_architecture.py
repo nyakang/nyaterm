@@ -132,6 +132,13 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check(path, "validation::validate_keyword_highlight_patterns(&patterns)"))
         self.assertFalse(check(path, "input.validate(policy)"))
 
+    def test_settings_snapshot_rejects_registry_and_panel_copies(self):
+        check = check_architecture.settings_choice_errors
+        for kind in ["text", "number"]:
+            self.assertTrue(check("pages/settings/flush.rs", f"self.{kind}_input_fields_snapshot()"))
+            self.assertTrue(check("pages/settings/panel/mod.rs", f"snapshot.{kind}_inputs.clone()"))
+        self.assertFalse(check("pages/settings/flush.rs", "self.text_inputs.settings_number_fields()"))
+
     def test_settings_section_fields_do_not_reenter_the_global_dispatcher(self):
         check = check_architecture.settings_choice_errors
         for field in ["transfer.editor-type", "terminal.wrap-mode", "recording.rotation",

@@ -12,6 +12,7 @@
 //! edits arrive as one event with the id attached.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use gpui::{
     App, AppContext, Context, Entity, IntoElement, ParentElement as _, SharedString, Styled as _,
@@ -150,13 +151,78 @@ pub(in crate::features) fn secret_input_setup(secret: bool) -> TextInputSetup {
     }
 }
 
+/// Each handle has exactly one home. Settings snapshots share the settings
+/// partition, so unrelated prompts neither invalidate nor outlive a snapshot.
+struct InputHandles<T: 'static> {
+    workspace: HashMap<SharedString, Entity<T>>,
+    settings: Rc<HashMap<SharedString, Entity<T>>>,
+}
+
+impl<T: 'static> Default for InputHandles<T> {
+    fn default() -> Self {
+        Self {
+            workspace: HashMap::new(),
+            settings: Rc::default(),
+        }
+    }
+}
+
+impl<T: 'static> InputHandles<T> {
+    fn get(&self, id: &str) -> Option<&Entity<T>> {
+        self.workspace.get(id).or_else(|| self.settings.get(id))
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (&SharedString, &Entity<T>)> {
+        self.workspace.iter().chain(self.settings.iter())
+    }
+
+    fn values(&self) -> impl Iterator<Item = &Entity<T>> {
+        self.workspace.values().chain(self.settings.values())
+    }
+
+    fn include_in_settings(&mut self, id: SharedString) {
+        if let Some(handle) = self.workspace.remove(&id) {
+            Rc::make_mut(&mut self.settings).insert(id, handle);
+        }
+    }
+
+    fn retain(&mut self, keep: impl Fn(&SharedString) -> bool) {
+        self.workspace.retain(|id, _| keep(id));
+        if self.settings.keys().any(|id| !keep(id)) {
+            Rc::make_mut(&mut self.settings).retain(|id, _| keep(id));
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::features) struct TextInputRegistry {
-    fields: HashMap<SharedString, Entity<NyaInputState>>,
-    number_fields: HashMap<SharedString, Entity<NyaNumberInputState>>,
+    fields: InputHandles<NyaInputState>,
+    number_fields: InputHandles<NyaNumberInputState>,
     /// Kept alive alongside its field, so edits keep arriving.
     subscriptions: HashMap<SharedString, Subscription>,
     number_subscriptions: HashMap<SharedString, Subscription>,
+}
+
+impl TextInputRegistry {
+    pub(super) fn settings_text_fields(&self) -> Rc<HashMap<SharedString, Entity<NyaInputState>>> {
+        self.fields.settings.clone()
+    }
+
+    pub(super) fn settings_number_fields(
+        &self,
+    ) -> Rc<HashMap<SharedString, Entity<NyaNumberInputState>>> {
+        self.number_fields.settings.clone()
+    }
+
+    pub(super) fn number_field(&self, id: &str) -> Option<&Entity<NyaNumberInputState>> {
+        self.number_fields.get(id)
+    }
+
+    pub(super) fn text_fields(
+        &self,
+    ) -> impl Iterator<Item = (&SharedString, &Entity<NyaInputState>)> {
+        self.fields.iter()
+    }
 }
 
 impl NyaTermApp {
@@ -166,7 +232,7 @@ impl NyaTermApp {
     ) {
         self.text_inputs
             .fields
-            .retain(|id, _| !id.starts_with("ai.agent.") || valid.contains(id.as_ref()));
+            .retain(|id| !id.starts_with("ai.agent.") || valid.contains(id.as_ref()));
         self.text_inputs
             .subscriptions
             .retain(|id, _| !id.starts_with("ai.agent.") || valid.contains(id.as_ref()));
@@ -231,16 +297,26 @@ impl NyaTermApp {
         self.text_inputs.fields.get(id.as_ref()).cloned()
     }
 
+    #[cfg(test)]
     pub(in crate::features) fn text_input_fields_snapshot(
         &self,
     ) -> HashMap<SharedString, Entity<NyaInputState>> {
-        self.text_inputs.fields.clone()
+        self.text_inputs
+            .fields
+            .iter()
+            .map(|(id, field)| (id.clone(), field.clone()))
+            .collect()
     }
 
+    #[cfg(test)]
     pub(in crate::features) fn number_input_fields_snapshot(
         &self,
     ) -> HashMap<SharedString, Entity<NyaNumberInputState>> {
-        self.text_inputs.number_fields.clone()
+        self.text_inputs
+            .number_fields
+            .iter()
+            .map(|(id, field)| (id.clone(), field.clone()))
+            .collect()
     }
 
     /// The input for `id`, created on first use and seeded with `seed`.
@@ -302,7 +378,10 @@ impl NyaTermApp {
                     }
                 },
             );
-        self.text_inputs.fields.insert(id.clone(), entity.clone());
+        self.text_inputs
+            .fields
+            .workspace
+            .insert(id.clone(), entity.clone());
         self.text_inputs.subscriptions.insert(id, subscription);
         entity
     }
@@ -398,6 +477,7 @@ impl NyaTermApp {
             );
         self.text_inputs
             .number_fields
+            .workspace
             .insert(id.clone(), entity.clone());
         self.text_inputs
             .number_subscriptions
@@ -417,14 +497,28 @@ impl NyaTermApp {
     /// for an id it already has, so a range or a disabled flag derived from state was
     /// already frozen at first creation. Moving creation to an activation boundary
     /// keeps that behaviour rather than changing it.
-    pub(in crate::features) fn ensure_number_input(
+    pub(in crate::features) fn ensure_settings_number_input(
         &mut self,
         id: impl Into<SharedString>,
         seed: &str,
         setup: NyaNumberInputOptions,
         cx: &mut Context<Self>,
     ) {
-        let _ = self.number_input(id, seed, setup, cx);
+        let id = id.into();
+        self.number_input(id.clone(), seed, setup, cx);
+        self.text_inputs.number_fields.include_in_settings(id);
+    }
+
+    pub(in crate::features) fn ensure_settings_text_input(
+        &mut self,
+        id: impl Into<SharedString>,
+        seed: &str,
+        setup: TextInputSetup,
+        cx: &mut Context<Self>,
+    ) {
+        let id = id.into();
+        self.text_input(id.clone(), seed, setup, cx);
+        self.text_inputs.fields.include_in_settings(id);
     }
 
     pub(in crate::features) fn ensure_text_input(
@@ -736,15 +830,13 @@ impl NyaTermApp {
     /// Called when the thing being edited closes, so reopening it seeds fresh
     /// values rather than showing what was typed into the previous one.
     pub(in crate::features) fn forget_text_inputs(&mut self, prefix: &str) {
-        self.text_inputs
-            .fields
-            .retain(|id, _| !id.starts_with(prefix));
+        self.text_inputs.fields.retain(|id| !id.starts_with(prefix));
         self.text_inputs
             .subscriptions
             .retain(|id, _| !id.starts_with(prefix));
         self.text_inputs
             .number_fields
-            .retain(|id, _| !id.starts_with(prefix));
+            .retain(|id| !id.starts_with(prefix));
         self.text_inputs
             .number_subscriptions
             .retain(|id, _| !id.starts_with(prefix));
