@@ -1259,13 +1259,14 @@ pub(crate) async fn open_ssh_shell_from_pending(
         } else {
             (None, None, None)
         };
-    // CNB's SSH gateway only allocates a PTY for reply-requested pty-req
-    // (a want_reply=false request is accepted but produces no shell output
-    // there), and its acknowledgement then sits on the channel where the
-    // shell reply wait could mistake it for shell acceptance. Ask for the
-    // reply and consume it before starting the shell, mirroring the X11
-    // request above. A re-attached remote re-requests the PTY itself, so an
-    // explicit denial is a real failure and must not proceed to the shell.
+    // Observed on CNB's SSH gateway: a pty-req sent without a requested
+    // reply is accepted but no PTY is allocated there, so the shell produces
+    // no output. Once the request asks for a reply, that PTY reply lands on
+    // the channel ahead of the shell reply, and the shell reply wait could
+    // mistake it for shell acceptance; so consume the requested PTY reply
+    // before starting the shell, mirroring the X11 request above. A
+    // re-attached remote re-requests the PTY itself, so an explicit denial
+    // is a real failure and must not proceed to the shell.
     let pty_reply = async {
         channel
             .request_pty(
@@ -1620,6 +1621,11 @@ mod ssh_pty_reply_tests {
             Ok(())
         }
 
+        // russh's server Handler does not surface the request's want_reply
+        // flag, so this mock answers pty-req regardless of it. The tests below
+        // therefore cover the pre-fix behavior and the reply wait ordering,
+        // not the wire-level want_reply=true; live CNB/OpenSSH smoke covers
+        // the wire.
         async fn pty_request(
             &mut self,
             channel: russh::ChannelId,
@@ -1783,7 +1789,14 @@ mod ssh_pty_reply_tests {
         );
         // The shell request must never be sent after a PTY denial, and the
         // denial reply must not linger to be mistaken for a shell reply.
+        // `wait_until` returns the current log on timeout, so assert the
+        // close itself landed: a denial path that never closed the channel
+        // must fail here instead of passing on a timed-out snapshot.
         let entries = wait_until(&log, |entries| entries.contains(&"close")).await;
+        assert!(
+            entries.contains(&"close"),
+            "the PTY denial path never closed the channel: {entries:?}"
+        );
         assert!(entries.contains(&"pty"), "requests: {entries:?}");
         assert!(!entries.contains(&"shell"), "requests: {entries:?}");
         assert_eq!(
@@ -1810,6 +1823,17 @@ mod ssh_pty_reply_tests {
             ShellAvailability::Unavailable
         );
         let entries = wait_until(&log, |entries| entries.contains(&"shell")).await;
-        assert_eq!(entries, vec!["channel", "pty", "shell"]);
+        // The error path closes the channel, so a trailing `close` may or may
+        // not be in the snapshot when the wait returns. Assert the ordered
+        // prefix only: it still proves the shell request was made after the
+        // PTY reply was consumed, and the denial produced the error.
+        assert!(
+            entries.starts_with(&["channel", "pty", "shell"]),
+            "requests: {entries:?}"
+        );
+        assert!(
+            entries[3..].iter().all(|entry| *entry == "close"),
+            "unexpected requests after the shell denial: {entries:?}"
+        );
     }
 }
