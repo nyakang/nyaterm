@@ -22,6 +22,7 @@ use gpui::FocusHandle;
 use gpui::Focusable;
 use gpui::Subscription;
 use gpui::WeakEntity;
+use nyaterm_settings_gpui::sections::cloud_sync_preview::CloudSyncPreviewPanel;
 use nyaterm_ui::NyaSliderState;
 use nyaterm_ui::NyaSliderValue;
 pub(in crate::features) use snapshot::{
@@ -29,8 +30,6 @@ pub(in crate::features) use snapshot::{
     SettingsPresentation, SettingsSectionPresentation, SettingsSnapshot, SettingsTextInputs,
     TransferSettingsPresentation,
 };
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 use std::collections::HashMap;
 
 pub(in crate::features) struct SettingsPanel {
@@ -41,19 +40,10 @@ pub(in crate::features) struct SettingsPanel {
     pub(in crate::features::pages::settings) agent_disclosure_focus:
         HashMap<(String, &'static str), FocusHandle>,
     pub(in crate::features::pages::settings) pane_width: f32,
-    pub(in crate::features::pages::settings) pane_height: f32,
     pub(in crate::features::pages::settings) content_width: f32,
-    /// Staged V4 conflict selections and candidate choices. They survive
-    /// presentation refreshes and are reset whenever the conflict summary
-    /// changes (a new preview or an applied batch).
-    pub(in crate::features::pages::settings) cloud_sync_conflict_selection: BTreeSet<usize>,
-    pub(in crate::features::pages::settings) cloud_sync_conflict_choices: BTreeMap<usize, usize>,
-    pub(in crate::features::pages::settings) cloud_sync_conflict_signature: u64,
-    /// Whether the per-field conflict rows are expanded below the group cards.
-    /// Off by default: the grouped cards are the primary surface.
+    pub(super) sync_preview: Entity<CloudSyncPreviewPanel>,
+    _sync_preview_subscription: Subscription,
     pub(in crate::features::pages::settings) sync_advanced_open: bool,
-    pub(in crate::features::pages::settings) sync_preview_generation: u64,
-    pub(in crate::features::pages::settings) cloud_sync_conflict_rows_visible: bool,
     app: WeakEntity<NyaTermApp>,
     snapshot: Option<SettingsSnapshot>,
     pub(in crate::features) settings: SettingsPresentation,
@@ -102,6 +92,7 @@ pub(in crate::features) struct SettingsPanel {
 
 impl SettingsPanel {
     pub(in crate::features) fn new(app: WeakEntity<NyaTermApp>, cx: &mut Context<Self>) -> Self {
+        let (sync_preview, sync_preview_subscription) = Self::create_sync_preview(cx);
         let mut spacing_subscriptions = Vec::new();
         let spacing_sliders = TerminalSpacing::ALL.map(|field| {
             let options = field.options();
@@ -156,14 +147,10 @@ impl SettingsPanel {
             search: super::global_search::SettingsSearchState::new(cx),
             content_scroll_handles: HashMap::new(),
             pane_width: 0.,
-            pane_height: 0.,
             content_width: 0.,
-            cloud_sync_conflict_selection: BTreeSet::new(),
-            cloud_sync_conflict_choices: BTreeMap::new(),
-            cloud_sync_conflict_signature: 0,
+            sync_preview,
+            _sync_preview_subscription: sync_preview_subscription,
             sync_advanced_open: false,
-            sync_preview_generation: 0,
-            cloud_sync_conflict_rows_visible: false,
             app,
             focus: cx.focus_handle(),
             quake_focus: cx.focus_handle(),
@@ -323,6 +310,7 @@ impl SettingsPanel {
         self.translation = snapshot.translation.clone();
         self.transfer = snapshot.transfer.clone();
         self.snapshot = Some(snapshot);
+        self.deliver_sync_preview(cx);
         cx.spawn(async move |this, cx| {
             let _ = this.update_in(cx, |panel, window, cx| {
                 for (field, slider) in TerminalSpacing::ALL.into_iter().zip(&panel.spacing_sliders)

@@ -289,11 +289,7 @@ impl SettingsPanel {
                 .map(|key| t!(key))
                 .or_else(|| empty.then(|| t!("settings.syncSelectAtLeastOne")))
         };
-        let prompt_busy = self.settings.snapshot_password_prompt_active()
-            || self.settings.config_path_prompt_active();
-        let actions_busy = prompt_busy || cloud.job_running;
-        let can_run_actions =
-            form_enabled && !settings_dirty && validation_key.is_none() && !actions_busy;
+        let can_run_actions = self.sync_actions_enabled();
         let can_run_enabled_actions =
             can_run_actions && cloud.enabled && !cloud.selection.is_empty();
         let causal = cloud.causal;
@@ -504,7 +500,7 @@ impl SettingsPanel {
                     }),
                     None,
                     if causal {
-                        self.cloud_sync_preview(can_run_enabled_actions, cx)
+                        self.sync_preview.clone().into_any_element()
                     } else if let Some(conflict) = cloud_conflict {
                         self.cloud_sync_conflict_banner(conflict, cx)
                             .into_any_element()

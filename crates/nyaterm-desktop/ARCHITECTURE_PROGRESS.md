@@ -67,6 +67,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 startup settings | 354248 / 197246 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 provider checks | 354029 / 197269 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 sync snapshot | 353991 / 197327 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
+| P5 sync preview panel | 353847 / 197373 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -966,3 +967,18 @@ with 256 key constructions. Tooltip labels are copied only for the first
 12 members. Tests cover duplicates, reordered candidates, pointer identity
 and encounter order. CI guards group scans and member copies. Desktop
 metrics are unchanged. Next work covers staged conflict decisions.
+
+## P5 sync preview panel
+
+CloudSyncPreviewPanel in nyaterm-settings-gpui owns row visibility,
+selection and staged choices. These edits notify only the preview. The
+parent and child share one projected summary. The child releases it when
+hidden and rejects old controls. Returning to the same generation and
+conflict identity restores choices. Only run, cancel, apply and resolve
+requests reach desktop, where the live tab, draft, generation and presence
+of a preview are checked before the existing job authorization runs.
+The event panel count above covers desktop only.
+
+Tests cover ambiguous remote candidates, batch ordering, stale controls,
+tab changes, generation changes and draft validation. CI rejects desktop
+ownership of staged choices. Next work covers provider and category rows.

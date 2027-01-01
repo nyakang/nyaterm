@@ -2942,3 +2942,49 @@ fn cloud_snapshot_projects_validation_and_connection_status_only_for_relevant_ta
         assert!(app.build_settings_snapshot(cx).cloud_sync.as_ref() == &Default::default());
     });
 }
+
+#[test]
+fn sync_preview_requests_require_the_current_tab_generation_and_preview() {
+    use nyaterm_settings_gpui::sections::cloud_sync_preview::{PreviewCommand, PreviewRequest};
+
+    let dir = TestConfigDir::new("nyaterm-sync-preview-routing");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    let (panel, generation) = cx.update_entity(&app, |app, cx| {
+        app.open_page(NavItem::Settings, cx);
+        app.focus_settings_tab(SettingsTab::General, cx);
+        app.cloud_sync.toggle_enabled();
+        assert!(app.settings_draft_dirty());
+        app.cloud_sync.set_status("unchanged");
+        (
+            app.settings_panel.read(cx).sync_preview.clone(),
+            app.cloud_sync.preview_generation(),
+        )
+    });
+    let run = |cx: &mut TestAppContext, generation, has_preview| {
+        cx.update_entity(&panel, |_, cx| {
+            cx.emit(PreviewRequest {
+                generation,
+                has_preview,
+                command: PreviewCommand::Run,
+            })
+        });
+        cx.run_until_parked();
+        cx.update_entity(&app, |app, _| {
+            assert!(!app.cloud_sync.job_running());
+            app.cloud_sync.status().to_string()
+        })
+    };
+    assert_eq!(run(&mut cx, generation, false), "unchanged");
+    cx.update_entity(&app, |app, cx| {
+        app.focus_settings_tab(SettingsTab::SyncBackup, cx)
+    });
+    assert_eq!(run(&mut cx, generation.wrapping_sub(1), false), "unchanged");
+    assert_eq!(run(&mut cx, generation, true), "unchanged");
+    // A current request reaches the app, which still enforces draft validation.
+    assert_eq!(
+        run(&mut cx, generation, false),
+        nyaterm_i18n::t!("settings.applySettingsFirst").to_string()
+    );
+}
