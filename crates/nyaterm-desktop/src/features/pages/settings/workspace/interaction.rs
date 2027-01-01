@@ -51,6 +51,13 @@ impl SettingsPanel {
                         .summary()
                         .interaction_terminal_right_click_action
                         .compat_value(),
+                    |panel, value, cx| {
+                        let action =
+                            nyaterm_core::TerminalRightClickAction::from_compat_value(value);
+                        panel.with_app(cx, |app, cx| {
+                            app.set_terminal_right_click_action(action, cx)
+                        });
+                    },
                     cx,
                 )
                 .into_any_element(),

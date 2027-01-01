@@ -376,6 +376,17 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
     return []
 
 
+def settings_choice_errors(path: str, source: str) -> list[str]:
+    if path == "selects.rs" and re.search(
+        r'KEYWORD_REGEX_ENGINE_SELECT_ID|"settings-keyword-regex-engine"|"appearance-(?:theme-mode|cursor-style)"'
+        r'|"settings\.interaction\.terminal-right-click-action"', source
+    ):
+        return ["settings choices: bind both tabs and fallback to the same panel callback"]
+    if path == "pages/settings/panel/mod.rs" and "select_subscriptions:" in source:
+        return ["settings choices: keep subscriptions in the select registry"]
+    return []
+
+
 def keyword_editor_errors(path: str, source: str) -> list[str]:
     if path == "text_inputs.rs" and '"keyword.highlight.' in source:
         return ["keyword settings: keep row subscriptions in the local form"]
@@ -474,6 +485,7 @@ def check_desktop_panels(desktop_files: tuple[Path, ...]) -> list[str]:
         errors.extend(local_panel_errors(feature_path, source))
         errors.extend(transfer_state_errors(feature_path, source))
         errors.extend(keyword_editor_errors(feature_path, source))
+        errors.extend(settings_choice_errors(feature_path, source))
         errors.extend(docker_details_errors(feature_path, source))
         errors.extend(quick_switch_errors(feature_path, source))
         errors.extend(plugin_catalog_errors(feature_path, source))

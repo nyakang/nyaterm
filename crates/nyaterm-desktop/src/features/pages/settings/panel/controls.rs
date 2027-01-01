@@ -1,7 +1,7 @@
 use crate::features::FontCatalogLoadState;
 use crate::features::normalize_font_family;
+use crate::features::selects::SelectOptions;
 use gpui::AnyElement;
-use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
 use gpui::InteractiveElement as _;
@@ -152,7 +152,13 @@ impl SettingsPanel {
     {
         let id = id.into();
         let placeholder = selected_value.clone().unwrap_or_default();
-        let select = self.select_entity_shared(id.clone(), options, selected_value, disabled, cx);
+        let select = self.settings_select(
+            id.clone(),
+            SelectOptions::Shared(options),
+            selected_value,
+            disabled,
+            cx,
+        );
         select.update(cx, |state, cx| state.set_placeholder(placeholder, cx));
         let mut select_element = NyaSelect::new(&select)
             .metrics(self.ui_metrics())
@@ -172,6 +178,7 @@ impl SettingsPanel {
         id: &'static str,
         options: Vec<NyaSelectOption>,
         selected: &str,
+        changed: fn(&mut Self, &str, &mut Context<Self>),
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let selected_index = options.iter().position(|option| option.value() == selected);
@@ -179,11 +186,16 @@ impl SettingsPanel {
             .iter()
             .map(|option| nyaterm_ui::NyaTabItem::new(option.label().clone()))
             .collect::<Vec<_>>();
-        let select = self.select_entity(
+        let select = self.selects.get_or_create(
             id.into(),
-            options.clone(),
+            SelectOptions::Owned(options.clone()),
             Some(selected.to_owned()),
             false,
+            move |panel, _, _, value, cx| {
+                if let Some(value) = value {
+                    changed(panel, value, cx);
+                }
+            },
             cx,
         );
         let available = (self.content_width
@@ -206,9 +218,7 @@ impl SettingsPanel {
                     )
                     .on_select(cx.listener(move |panel, index: &usize, _, cx| {
                         if let Some(option) = options.get(*index) {
-                            panel.with_app(cx, |app, cx| {
-                                app.on_select_changed(id, Some(option.value()), cx)
-                            });
+                            changed(panel, option.value(), cx);
                         }
                     })),
             )
@@ -381,101 +391,33 @@ impl SettingsPanel {
         disabled: bool,
         cx: &mut Context<Self>,
     ) -> Entity<NyaSelectState> {
-        let select = if let Some(select) = self.selects.field(&id) {
-            select
-        } else {
-            self.create_select_entity(
-                id.clone(),
-                options.clone(),
-                selected_value.clone(),
-                disabled,
-                cx,
-            )
-        };
-
-        select.update(cx, |select, cx| {
-            select.set_options(options, cx);
-            select.set_selected_value(selected_value, cx);
-            select.set_disabled(disabled, cx);
-        });
-        select
+        self.settings_select(
+            id,
+            SelectOptions::Owned(options),
+            selected_value,
+            disabled,
+            cx,
+        )
     }
 
-    fn select_entity_shared(
+    fn settings_select(
         &mut self,
         id: SharedString,
-        options: Arc<[NyaSelectOption]>,
+        options: SelectOptions,
         selected_value: Option<String>,
         disabled: bool,
         cx: &mut Context<Self>,
     ) -> Entity<NyaSelectState> {
-        let select = if let Some(select) = self.selects.field(&id) {
-            select
-        } else {
-            self.create_select_entity_shared(
-                id.clone(),
-                Arc::clone(&options),
-                selected_value.clone(),
-                disabled,
-                cx,
-            )
-        };
-
-        select.update(cx, |select, cx| {
-            select.set_options_shared(options, cx);
-            select.set_selected_value(selected_value, cx);
-            select.set_disabled(disabled, cx);
-        });
-        select
-    }
-
-    fn create_select_entity(
-        &mut self,
-        id: SharedString,
-        options: Vec<NyaSelectOption>,
-        selected_value: Option<String>,
-        disabled: bool,
-        cx: &mut Context<Self>,
-    ) -> Entity<NyaSelectState> {
-        let select =
-            cx.new(|cx| NyaSelectState::new(cx, options, selected_value).disabled(disabled));
-        self.register_select_entity(id, select, cx)
-    }
-
-    fn create_select_entity_shared(
-        &mut self,
-        id: SharedString,
-        options: Arc<[NyaSelectOption]>,
-        selected_value: Option<String>,
-        disabled: bool,
-        cx: &mut Context<Self>,
-    ) -> Entity<NyaSelectState> {
-        let select =
-            cx.new(|cx| NyaSelectState::new_shared(cx, options, selected_value).disabled(disabled));
-        self.register_select_entity(id, select, cx)
-    }
-
-    fn register_select_entity(
-        &mut self,
-        id: SharedString,
-        select: Entity<NyaSelectState>,
-        cx: &mut Context<Self>,
-    ) -> Entity<NyaSelectState> {
-        let subscription_id = id.clone();
-        let subscription =
-            cx.subscribe(
-                &select,
-                move |panel: &mut SettingsPanel, _, event, cx| match event {
-                    nyaterm_ui::NyaSelectEvent::Changed(value) => {
-                        panel.with_app(cx, |app, cx| {
-                            app.on_select_changed(&subscription_id, value.as_deref(), cx);
-                        });
-                    }
-                },
-            );
-        self.selects.insert_field(id, select.clone());
-        self.select_subscriptions.push(subscription);
-        select
+        self.selects.get_or_create(
+            id,
+            options,
+            selected_value,
+            disabled,
+            |panel, id, _, value, cx| {
+                panel.with_app(cx, |app, cx| app.on_select_changed(id, value, cx));
+            },
+            cx,
+        )
     }
 }
 

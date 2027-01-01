@@ -58,6 +58,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 keyword list | 354713 / 196612 | 1347 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword pickers | 354732 / 196700 | 1347 | 572 / 479 / 499 / 3719 | 57 / 68 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword inputs | 354750 / 196781 | 1347 | 572 / 479 / 499 / 3719 | 56 / 68 | 13 | 14 | 83 / 42 / 45 |
+| P5 settings choices | 354684 / 196809 | 1347 | 572 / 479 / 499 / 3719 | 56 / 64 | 13 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -822,3 +823,15 @@ The change handler continues to reject edits while disabled.
 Tests retain old handles across switching, removing, reopening and cancelling
 and check multiline edits and snapshot membership. CI checks the workspace
 text dispatcher. Next work covers the settings select registry.
+
+## P5 settings choices
+
+Settings now uses SelectRegistry for both owned and shared option lists,
+removing duplicate creation, initialization and subscription storage.
+Four responsive choices bind their tabs and fallback menus to the same
+local handler. The engine, cursor, theme mode and right-click action no
+longer travel through the application's general select dispatcher.
+
+GPUI tests exercise the fallback after resizing, theme mode changes,
+cancellation, engine selection and entity reuse. CI guards the four routes
+and single registry. Next work covers keyword section presentation.
