@@ -60,6 +60,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 keyword inputs | 354750 / 196781 | 1347 | 572 / 479 / 499 / 3719 | 56 / 68 | 13 | 14 | 83 / 42 / 45 |
 | P5 settings choices | 354684 / 196809 | 1347 | 572 / 479 / 499 / 3719 | 56 / 64 | 13 | 14 | 83 / 42 / 45 |
 | P5 keyword presentation | 354209 / 196816 | 1346 | 572 / 479 / 499 / 3719 | 56 / 64 | 13 | 14 | 83 / 42 / 45 |
+| P5 keyword window | 354293 / 196909 | 1346 | 572 / 479 / 499 / 3719 | 56 / 64 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -850,3 +851,17 @@ Presentation tests cover preview selection and the number of detail
 builders invoked. Desktop compares published colors with live terminal
 appearance. CI guards the rendering and snapshot boundary. Next work
 covers session keyword editor lifetimes.
+
+## P5 keyword window
+
+The child owns its subscription task. The workspace keeps the window
+slot, editor identity, target session and a coalescing notification sender.
+It no longer retains the editor entity. Session changes wake only the
+matching window. Theme and engine changes refresh the local presentation
+including the independent terminal background. Rendering no longer reads
+the workspace for font or terminal colors.
+
+Tests cover unrelated notifications, transfer rollback, rekeying, pending
+validation cancellation, repeated opening and release. An obsolete close
+or save completion cannot clear the replacement's slot. CI guards the old
+workspace observation. Next work covers typed settings controls.
