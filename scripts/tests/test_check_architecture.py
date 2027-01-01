@@ -138,6 +138,15 @@ class LocalPanelTests(unittest.TestCase):
         self.assertTrue(check("group.conflicts.push(conflict.clone());"))
         self.assertFalse(check("groups[*position].conflicts.push(conflict);"))
 
+    def test_sync_history_render_borrows_sorted_entries(self):
+        check = check_architecture.cloud_form_errors
+        path = "layout/sync_history_panel.rs"
+        for expr in ["history().to_vec()", "history_expanded().clone()", "history.sort_by_key(key)",
+                     "serde_json::to_string_pretty(&entry)"]:
+            self.assertTrue(check(path, expr))
+        self.assertFalse(check(path, "let displayed = history.clone();"))
+        self.assertTrue(check("view_widgets/rows.rs", "fn cloud_sync_history_row("))
+
     def test_sync_cards_share_conflict_presentation(self):
         check = check_architecture.cloud_form_errors
         for path in ["layout/sync_history_panel.rs", "pages/settings/sync_backup/cloud_sync/mod.rs"]:

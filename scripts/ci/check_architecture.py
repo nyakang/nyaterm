@@ -383,6 +383,13 @@ def sync_preview_errors(source: str) -> list[str]:
 
 
 def cloud_form_errors(path: str, source: str) -> list[str]:
+    if path == "layout/sync_history_panel.rs" and re.search(
+        r"\bhistory\(\)\.to_vec\(|history_expanded\(\)\.clone\(|history\.sort|to_string_pretty\(&entry\)",
+        source.split("#[cfg(test)]")[0],
+    ):
+        return ["cloud sync: borrow ordered history and serialize only on copy"]
+    if path == "view_widgets/rows.rs" and "fn cloud_sync_history_row(" in source:
+        return ["cloud sync: keep history rows in settings presentation"]
     if path in {"pages/settings/sync_backup/cloud_sync/mod.rs", "layout/sync_history_panel.rs"} and re.search(
         r"\b(?:CloudConflictKind::RemoteInconsistent|cloud_sync_conflict_stat|branch_details)\b", source.split("#[cfg(test)]")[0]
     ):

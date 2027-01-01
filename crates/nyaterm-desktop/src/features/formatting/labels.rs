@@ -1,11 +1,8 @@
-use gpui::rgb;
 use nyaterm_core::{CloudSyncError, CloudSyncSettings, TunnelConfig};
 pub(in crate::features) use nyaterm_remote_monitor_gpui::formatting::docker_compose_project_key;
 pub(in crate::features) use nyaterm_remote_monitor_gpui::formatting::format_uptime;
 use nyaterm_transport::{SessionKind, SshTunnelMode, TelnetEnterMode};
 pub(in crate::features) use nyaterm_ui::presentation::compact_id;
-
-use crate::theme::ThemePalette;
 
 pub(in crate::features) fn format_rate(bytes_per_sec: f64) -> String {
     if bytes_per_sec >= 1024. * 1024. {
@@ -82,21 +79,6 @@ pub(in crate::features) fn recent_terminal_output(output: &str, max_lines: usize
     lines[start..].join("\n")
 }
 
-pub(in crate::features) fn format_cloud_provider(provider: &str) -> String {
-    match provider.trim() {
-        "" => "Unknown".to_string(),
-        "local_directory" => "Local directory".to_string(),
-        "webdav" => "WebDAV".to_string(),
-        "s3" => "S3".to_string(),
-        "gitee_snippet" => "Gitee snippet".to_string(),
-        "github_gist" => "GitHub gist".to_string(),
-        "aliyun_drive" => "Aliyun Drive".to_string(),
-        "google_drive" => "Google Drive".to_string(),
-        "onedrive" => "OneDrive".to_string(),
-        other => other.to_string(),
-    }
-}
-
 pub(in crate::features) fn format_history_timestamp_ms(timestamp_ms: u64) -> String {
     if timestamp_ms == 0 {
         return "never".to_string();
@@ -142,33 +124,6 @@ pub(in crate::features) fn format_ai_message_time(created_at: &str) -> Option<St
             date.day()
         )
     })
-}
-
-pub(in crate::features) fn format_duration_ms(duration_ms: Option<u64>) -> Option<String> {
-    let value = duration_ms?;
-    if value < 1000 {
-        Some(format!("{value} ms"))
-    } else if value < 60_000 {
-        Some(format!("{:.1} s", value as f64 / 1000.0))
-    } else {
-        let minutes = value / 60_000;
-        let seconds = (value % 60_000) as f64 / 1000.0;
-        Some(format!("{minutes}m {seconds:.0}s"))
-    }
-}
-
-pub(in crate::features) fn cloud_sync_status_dot_color(
-    palette: ThemePalette,
-    status: &str,
-) -> gpui::Rgba {
-    match status {
-        "running" => rgb(palette.link),
-        "success" => rgb(palette.success),
-        "failed" => rgb(palette.danger),
-        "conflict" => rgb(palette.warning),
-        "disabled" => rgb(palette.text_dimmed),
-        _ => rgb(palette.text_muted),
-    }
 }
 
 pub(in crate::features) fn normalize_startup_command(value: &str) -> String {

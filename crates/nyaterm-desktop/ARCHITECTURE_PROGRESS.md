@@ -69,6 +69,7 @@ and `python3 scripts/ci/check_architecture.py` for regression checks.
 | P5 sync snapshot | 353991 / 197327 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 sync preview panel | 353847 / 197373 | 1346 | 572 / 479 / 499 / 3715 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 | P5 conflict cards | 353395 / 197383 | 1345 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
+| P5 sync history rows | 353114 / 197385 | 1344 | 572 / 479 / 499 / 3716 | 56 / 52 | 12 | 14 | 83 / 42 / 45 |
 
 All checkpoints use the corrected test import handling. At the baseline,
 the old estimator classified 665 production lines as test code because a
@@ -999,3 +1000,21 @@ Tests cover readable choices, timestamp calls, retained snapshots and
 stale requests alongside the sidebar keyboard and resolution scenarios.
 CI checks ownership of the card and snapshot. Next work covers history
 sorting, presentation and the cost of preparing copy actions.
+
+## P5 sync history rows
+
+History is stably ordered when loaded or replaced. Rendering borrows
+the ordered entries and expansion set, looks ahead by one match for
+paging and stops at the first matching provider success. With a full
+100-entry history and the initial 20 visible rows, a repaint previously
+cloned 100 records, sorted the copy and serialized 20 diagnostics. It
+now does none of those operations. Copy serializes the displayed entry
+on demand, retaining the exact original data even after a refresh.
+
+The settings presentation crate owns rows, trigger labels, duration,
+status colors and localized outcomes. It indexes immutable translations
+once and looks up the current label at render time. Desktop retains
+the local calendar, filter controls, clipboard access and history jobs.
+Tests cover stable ties, old snapshots, language changes and formatting.
+CI guards against per-render copies, sorting and eager serialization.
+Next work targets the remaining settings controls and observers.

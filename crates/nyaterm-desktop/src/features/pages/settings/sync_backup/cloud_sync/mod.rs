@@ -5,6 +5,7 @@ use crate::features::pages::settings::{
 };
 use nyaterm_i18n::t;
 use nyaterm_settings_gpui::sections::cloud_conflict::{ConflictCard, ConflictLayout};
+use nyaterm_settings_gpui::sections::cloud_history::format_cloud_provider;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div,
@@ -14,8 +15,7 @@ use nyaterm_ui::NyaSelectOption;
 
 use crate::features::pages::settings::settings_button;
 use crate::features::{
-    formatting::format_cloud_provider, formatting::format_history_timestamp_ms,
-    pages::settings::panel::SettingsPanel,
+    formatting::format_history_timestamp_ms, pages::settings::panel::SettingsPanel,
 };
 use crate::models::{CloudSyncConflictState, CloudSyncInputField, SettingsTab};
 use crate::theme::ThemePalette;
