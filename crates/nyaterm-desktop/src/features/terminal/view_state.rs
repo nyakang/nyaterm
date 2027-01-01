@@ -144,6 +144,7 @@ impl TerminalFeatureState {
         let entries = frames
             .into_iter()
             .map(|(session_id, frame)| {
+                self.keyword_popup.session_changed(&session_id);
                 self.cancel_pending_automatic_input(&session_id);
                 self.view.surfaces.remove(&session_id);
                 self.layout.session_surface_bounds.remove(&session_id);
@@ -261,6 +262,7 @@ impl TerminalFeatureState {
             }
             if let Some(mut view) = entry.view {
                 view.invalidate_wrap_layout();
+                self.keyword_popup.session_changed(&entry.session_id);
                 self.view.views.insert(entry.session_id, view);
             }
         }
@@ -310,7 +312,10 @@ impl TerminalFeatureState {
             .view
             .views
             .entry(session_id.clone())
-            .or_insert_with(TerminalViewState::new);
+            .or_insert_with(|| {
+                self.keyword_popup.session_changed(&session_id);
+                TerminalViewState::new()
+            });
         view.set_encoding(&encoding);
         self.view
             .frame_pipeline
@@ -329,6 +334,7 @@ impl TerminalFeatureState {
         self.cancel_pending_automatic_input(session_id);
         self.editing.sessions.remove(session_id);
         self.view.views.remove(session_id);
+        self.keyword_popup.session_changed(session_id);
         self.view
             .frame_pipeline
             .remove_session(session_id.to_string());
@@ -370,6 +376,7 @@ impl TerminalFeatureState {
         output: String,
         encoding: &str,
     ) {
+        self.keyword_popup.session_changed(&session_id);
         self.view.views.insert(
             session_id,
             TerminalViewState::from_output_with_encoding(output, encoding),
@@ -436,6 +443,8 @@ impl TerminalFeatureState {
         if self.view.retired_session_ids.len() > 256 {
             self.view.retired_session_ids.pop_front();
         }
+        self.keyword_popup.session_changed(old_id);
+        self.keyword_popup.session_changed(new_id);
         if let Some(mut view) = self.view.views.remove(old_id) {
             view.reset_reconnect_stream(encoding);
             self.view.views.insert(new_id.to_string(), view);
@@ -515,11 +524,10 @@ impl TerminalFeatureState {
         encoding: &str,
         bytes: usize,
     ) {
-        let view = self
-            .view
-            .views
-            .entry(session_id)
-            .or_insert_with(TerminalViewState::new);
+        let view = self.view.views.entry(session_id).or_insert_with_key(|id| {
+            self.keyword_popup.session_changed(id);
+            TerminalViewState::new()
+        });
         view.set_encoding(encoding);
         view.note_output_discontinuity(bytes);
     }
