@@ -6,6 +6,7 @@ use crate::models::KeywordMatchOption;
 use gpui::FocusHandle;
 use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_core::{KeywordHighlightConfig, KeywordHighlightRule};
+use std::sync::Arc;
 
 pub(super) struct KeywordHighlightSettingsState {
     pub(super) expanded_id: Option<String>,
@@ -25,11 +26,14 @@ impl SettingsFeatureState {
     pub(in crate::features) fn keyword_config(&self) -> &KeywordHighlightConfig {
         &self.keyword_config
     }
+    pub(in crate::features) fn keyword_config_snapshot(&self) -> Arc<KeywordHighlightConfig> {
+        self.keyword_config.clone()
+    }
     pub(in crate::features) fn replace_keyword_config(&mut self, config: KeywordHighlightConfig) {
-        self.keyword_config = config;
+        self.keyword_config = Arc::new(config);
     }
     pub(in crate::features) fn toggle_keyword_highlights(&mut self) -> bool {
-        self.keyword_config.enabled = !self.keyword_config.enabled;
+        Arc::make_mut(&mut self.keyword_config).enabled = !self.keyword_config.enabled;
         self.keyword_config.enabled
     }
 
@@ -41,7 +45,7 @@ impl SettingsFeatureState {
         if self.keyword_config.engine_policy == policy {
             return false;
         }
-        self.keyword_config.engine_policy = policy;
+        Arc::make_mut(&mut self.keyword_config).engine_policy = policy;
         true
     }
     pub(in crate::features) fn toggle_keyword_highlight_builtin(&mut self, rule_id: String) {
@@ -51,11 +55,12 @@ impl SettingsFeatureState {
             .get(&rule_id)
             .copied()
             .unwrap_or(true);
-        self.keyword_config.builtin_rules.insert(rule_id, !enabled);
+        Arc::make_mut(&mut self.keyword_config)
+            .builtin_rules
+            .insert(rule_id, !enabled);
     }
     pub(in crate::features) fn toggle_keyword_highlight_rule(&mut self, rule_id: &str) -> bool {
-        let Some(rule) = self
-            .keyword_config
+        let Some(rule) = Arc::make_mut(&mut self.keyword_config)
             .rules
             .iter_mut()
             .find(|rule| rule.id == rule_id)
@@ -72,8 +77,7 @@ impl SettingsFeatureState {
         field: KeywordHighlightEditorField,
         color: String,
     ) -> bool {
-        let Some(rule) = self
-            .keyword_config
+        let Some(rule) = Arc::make_mut(&mut self.keyword_config)
             .rules
             .iter_mut()
             .find(|rule| rule.id == rule_id)
@@ -95,8 +99,7 @@ impl SettingsFeatureState {
         field: KeywordHighlightEditorField,
         text: String,
     ) -> bool {
-        let Some(rule) = self
-            .keyword_config
+        let Some(rule) = Arc::make_mut(&mut self.keyword_config)
             .rules
             .iter_mut()
             .find(|rule| rule.id == rule_id)
@@ -124,8 +127,7 @@ impl SettingsFeatureState {
         rule_id: &str,
         option: KeywordMatchOption,
     ) -> Option<bool> {
-        let rule = self
-            .keyword_config
+        let rule = Arc::make_mut(&mut self.keyword_config)
             .rules
             .iter_mut()
             .find(|rule| rule.id == rule_id)?;
@@ -193,7 +195,9 @@ impl SettingsFeatureState {
     }
     pub(in crate::features) fn remove_keyword_highlight_rule(&mut self, rule_id: &str) -> bool {
         let previous_len = self.keyword_config.rules.len();
-        self.keyword_config.rules.retain(|rule| rule.id != rule_id);
+        Arc::make_mut(&mut self.keyword_config)
+            .rules
+            .retain(|rule| rule.id != rule_id);
         if self.keyword_config.rules.len() == previous_len {
             return false;
         }
@@ -202,7 +206,7 @@ impl SettingsFeatureState {
     }
     pub(in crate::features) fn add_keyword_highlight_rule(&mut self, rule: KeywordHighlightRule) {
         let id = rule.id.clone();
-        self.keyword_config.rules.push(rule);
+        Arc::make_mut(&mut self.keyword_config).rules.push(rule);
         self.begin_keyword_highlight_edit(id, KeywordHighlightEditorField::Name);
     }
     /// Replace the whole set of global custom rules (used by the popup editor).
@@ -210,6 +214,6 @@ impl SettingsFeatureState {
         &mut self,
         rules: Vec<KeywordHighlightRule>,
     ) {
-        self.keyword_config.rules = rules;
+        Arc::make_mut(&mut self.keyword_config).rules = rules;
     }
 }

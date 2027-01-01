@@ -66,7 +66,7 @@ impl NyaTermApp {
                 effective_theme: self.settings.effective_theme_id().to_owned().into(),
                 theme_diagnostics: self.settings.theme_diagnostics(),
                 theme_designer: self.settings.theme_designer().clone(),
-                keyword_config: Arc::new(self.settings.keyword_config().clone()),
+                keyword_config: self.settings.keyword_config_snapshot(),
                 search_engine_presentation: self.settings.search_engine_presentation(),
                 keyword_highlight_presentation: self.settings.keyword_highlight_presentation(),
                 keybinding_presentation: self.settings.keybinding_presentation(),

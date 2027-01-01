@@ -328,9 +328,24 @@ impl SettingsPanel {
                     }
                 }
                 panel.sync_theme_picker_controls(window, cx);
-                let rules = panel.settings.keyword_config().rules.clone();
+                let config = panel.settings.keyword_config();
+                let expanded = panel
+                    .settings
+                    .keyword_highlight_presentation
+                    .expanded_id
+                    .as_deref();
+                let rule = expanded
+                    .filter(|_| {
+                        config.enabled
+                            && panel.snapshot.as_ref().is_some_and(|snapshot| {
+                                snapshot.draft_open
+                                    && snapshot.active_tab
+                                        == crate::models::SettingsTab::TerminalGeneral
+                            })
+                    })
+                    .and_then(|id| config.rules.iter().find(|rule| rule.id == id));
                 panel.keyword_color_pickers.sync(
-                    &rules,
+                    rule,
                     |panel, rule_id, field, value, cx| {
                         panel.with_app(cx, |app, cx| {
                             app.set_keyword_highlight_rule_color_field(

@@ -145,10 +145,15 @@ impl SettingsPanel {
                 stock_terminal_bg(true),
             )
         };
-        let rules = self.settings.keyword_config().rules.clone();
+        let config = self.settings.keyword_config.clone();
+        let rules = &config.rules;
         let keyword_highlighting_enabled = self.settings.keyword_config().enabled;
         let line_role_highlights = self.settings.summary().ui_highlight_line_roles;
-        let expanded = self.settings.keyword_highlight_presentation().expanded_id;
+        let expanded = self
+            .settings
+            .keyword_highlight_presentation
+            .expanded_id
+            .clone();
         let untitled_rule_label = t!("settings.keywordHighlightNewRule");
 
         settings_preference_section(
@@ -306,7 +311,7 @@ impl SettingsPanel {
                                         ),
                                 )
                             })
-                            .children(rules.into_iter().map(|rule| {
+                            .children(rules.iter().map(|rule| {
                                 let is_open = expanded.as_deref() == Some(rule.id.as_str());
                                 let pattern_count =
                                     rule.patterns.iter().filter(|p| !p.trim().is_empty()).count();
@@ -319,135 +324,6 @@ impl SettingsPanel {
                                 let rule_id = rule.id.clone();
                                 let rule_id_toggle = rule.id.clone();
                                 let rule_id_delete = rule.id.clone();
-                                let patterns_value = rule.patterns.join("\n");
-                                let name_control = if is_open && keyword_highlighting_enabled {
-                                    let input = self.existing_text_input_box(Self::keyword_highlight_text_input_id(
-                                            &rule.id,
-                                            KeywordHighlightEditorField::Name,
-                                        ), false);
-                                    div()
-                                        .id(SharedString::from(format!(
-                                            "settings-keyword-rule-name-{}",
-                                            rule.id
-                                        )))
-                                        .min_w(px(160.))
-                                        .on_click(cx.listener({
-                                            let rule_id = rule_id.clone();
-                                            move |this, _, window, cx| {
-                                                this.focus_keyword_highlight_field(
-                                                    rule_id.clone(),
-                                                    KeywordHighlightEditorField::Name,
-                                                    window,
-                                                    cx,
-                                                );
-                                            }
-                                        }))
-                                        .child(input)
-                                        .into_any_element()
-                                } else {
-                                    keyword_highlight_static_input(self.ui_metrics(),
-                                        palette,
-                                        &rule.name,
-                                        false,
-                                        false,
-                                        160.,
-                                    )
-                                };
-                                let patterns_control = if is_open && keyword_highlighting_enabled {
-                                    let toggle_rule_id = rule.id.clone();
-                                    let panel = cx.entity().downgrade();
-                                    let input = self.existing_text_input_box_with(
-                                        Self::keyword_highlight_text_input_id(
-                                            &rule.id,
-                                            KeywordHighlightEditorField::Patterns,
-                                        ),
-                                        true,
-                                        |shell| {
-                                            shell.bottom_right(keyword_match_option_toggles(
-                                                palette,
-                                                rule.case_sensitive,
-                                                rule.whole_word,
-                                                rule.use_regex,
-                                                std::rc::Rc::new(
-                                                    move |option: KeywordMatchOption,
-                                                          _window: &mut Window,
-                                                          cx: &mut App| {
-                                                        let toggle_rule_id = toggle_rule_id.clone();
-                                                        panel
-                                                            .update(cx, |panel, cx| {
-                                                                panel.toggle_keyword_highlight_rule_match_option(
-                                                                    toggle_rule_id,
-                                                                    option,
-                                                                    cx,
-                                                                );
-                                                            })
-                                                            .ok();
-                                                    },
-                                                ),
-                                            ))
-                                        },
-                                    );
-                                    div()
-                                        .id(SharedString::from(format!(
-                                            "settings-keyword-rule-patterns-{}",
-                                            rule.id
-                                        )))
-                                        .font_family(crate::features::shell::gpui_code_font_family())
-                                        .on_click(cx.listener({
-                                            let rule_id = rule_id.clone();
-                                            move |this, _, window, cx| {
-                                                this.focus_keyword_highlight_field(
-                                                    rule_id.clone(),
-                                                    KeywordHighlightEditorField::Patterns,
-                                                    window,
-                                                    cx,
-                                                );
-                                            }
-                                        }))
-                                        .child(input)
-                                        .into_any_element()
-                                } else {
-                                    keyword_highlight_static_input(self.ui_metrics(),
-                                        palette,
-                                        &patterns_value,
-                                        true,
-                                        true,
-                                        0.,
-                                    )
-                                };
-                                let dark_text_control = self.keyword_color_select(
-                                    &rule.id,
-                                    KeywordHighlightEditorField::ColorDark,
-                                    &rule.color_dark,
-                                    is_open && keyword_highlighting_enabled,
-                                    is_dark,
-                                    cx,
-                                );
-                                let dark_bg_control = self.keyword_color_select(
-                                    &rule.id,
-                                    KeywordHighlightEditorField::BgDark,
-                                    &rule.bg_color_dark,
-                                    is_open && keyword_highlighting_enabled,
-                                    is_dark,
-                                    cx,
-                                );
-                                let light_text_control = self.keyword_color_select(
-                                    &rule.id,
-                                    KeywordHighlightEditorField::ColorLight,
-                                    &rule.color_light,
-                                    is_open && keyword_highlighting_enabled,
-                                    is_dark,
-                                    cx,
-                                );
-                                let light_bg_control = self.keyword_color_select(
-                                    &rule.id,
-                                    KeywordHighlightEditorField::BgLight,
-                                    &rule.bg_color_light,
-                                    is_open && keyword_highlighting_enabled,
-                                    is_dark,
-                                    cx,
-                                );
-
                                 div()
                                     .id(SharedString::from(format!(
                                         "settings-keyword-rule-{}",
@@ -561,6 +437,134 @@ impl SettingsPanel {
                                             ),
                                     )
                                     .when(is_open, |this| {
+                                        let name_control = if keyword_highlighting_enabled {
+                                            let input = self.existing_text_input_box(Self::keyword_highlight_text_input_id(
+                                                    &rule.id,
+                                                    KeywordHighlightEditorField::Name,
+                                                ), false);
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "settings-keyword-rule-name-{}",
+                                                    rule.id
+                                                )))
+                                                .min_w(px(160.))
+                                                .on_click(cx.listener({
+                                                    let rule_id = rule_id.clone();
+                                                    move |this, _, window, cx| {
+                                                        this.focus_keyword_highlight_field(
+                                                            rule_id.clone(),
+                                                            KeywordHighlightEditorField::Name,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    }
+                                                }))
+                                                .child(input)
+                                                .into_any_element()
+                                        } else {
+                                            keyword_highlight_static_input(self.ui_metrics(),
+                                                palette,
+                                                &rule.name,
+                                                false,
+                                                false,
+                                                160.,
+                                            )
+                                        };
+                                        let patterns_control = if keyword_highlighting_enabled {
+                                            let toggle_rule_id = rule.id.clone();
+                                            let panel = cx.entity().downgrade();
+                                            let input = self.existing_text_input_box_with(
+                                                Self::keyword_highlight_text_input_id(
+                                                    &rule.id,
+                                                    KeywordHighlightEditorField::Patterns,
+                                                ),
+                                                true,
+                                                |shell| {
+                                                    shell.bottom_right(keyword_match_option_toggles(
+                                                        palette,
+                                                        rule.case_sensitive,
+                                                        rule.whole_word,
+                                                        rule.use_regex,
+                                                        std::rc::Rc::new(
+                                                            move |option: KeywordMatchOption,
+                                                                  _window: &mut Window,
+                                                                  cx: &mut App| {
+                                                                let toggle_rule_id = toggle_rule_id.clone();
+                                                                panel
+                                                                    .update(cx, |panel, cx| {
+                                                                        panel.toggle_keyword_highlight_rule_match_option(
+                                                                            toggle_rule_id,
+                                                                            option,
+                                                                            cx,
+                                                                        );
+                                                                    })
+                                                                    .ok();
+                                                            },
+                                                        ),
+                                                    ))
+                                                },
+                                            );
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "settings-keyword-rule-patterns-{}",
+                                                    rule.id
+                                                )))
+                                                .font_family(crate::features::shell::gpui_code_font_family())
+                                                .on_click(cx.listener({
+                                                    let rule_id = rule_id.clone();
+                                                    move |this, _, window, cx| {
+                                                        this.focus_keyword_highlight_field(
+                                                            rule_id.clone(),
+                                                            KeywordHighlightEditorField::Patterns,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    }
+                                                }))
+                                                .child(input)
+                                                .into_any_element()
+                                        } else {
+                                            keyword_highlight_static_input(self.ui_metrics(),
+                                                palette,
+                                                &rule.patterns.join("\n"),
+                                                true,
+                                                true,
+                                                0.,
+                                            )
+                                        };
+                                        let dark_text_control = self.keyword_color_select(
+                                            &rule.id,
+                                            KeywordHighlightEditorField::ColorDark,
+                                            &rule.color_dark,
+                                            keyword_highlighting_enabled,
+                                            is_dark,
+                                            cx,
+                                        );
+                                        let dark_bg_control = self.keyword_color_select(
+                                            &rule.id,
+                                            KeywordHighlightEditorField::BgDark,
+                                            &rule.bg_color_dark,
+                                            keyword_highlighting_enabled,
+                                            is_dark,
+                                            cx,
+                                        );
+                                        let light_text_control = self.keyword_color_select(
+                                            &rule.id,
+                                            KeywordHighlightEditorField::ColorLight,
+                                            &rule.color_light,
+                                            keyword_highlighting_enabled,
+                                            is_dark,
+                                            cx,
+                                        );
+                                        let light_bg_control = self.keyword_color_select(
+                                            &rule.id,
+                                            KeywordHighlightEditorField::BgLight,
+                                            &rule.bg_color_light,
+                                            keyword_highlighting_enabled,
+                                            is_dark,
+                                            cx,
+                                        );
+
                                         this.child(
                                             div()
                                                 .border_t_1()
@@ -684,7 +688,7 @@ impl SettingsPanel {
                                                                             t!("settings.keywordHighlightPreviewLight"),
                                                                             keyword_highlight_preview_panel(
                                                                                 palette,
-                                                                                &rule,
+                                                                                rule,
                                                                                 false,
                                                                                 preview_bg_light,
                                                                             ),
@@ -694,7 +698,7 @@ impl SettingsPanel {
                                                                             t!("settings.keywordHighlightPreviewDark"),
                                                                             keyword_highlight_preview_panel(
                                                                                 palette,
-                                                                                &rule,
+                                                                                rule,
                                                                                 true,
                                                                                 preview_bg_dark,
                                                                             ),

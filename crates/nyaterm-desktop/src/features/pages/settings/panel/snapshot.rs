@@ -199,12 +199,6 @@ impl SettingsPresentation {
         self.search_engine_presentation
     }
 
-    pub(in crate::features) fn keyword_highlight_presentation(
-        &self,
-    ) -> KeywordHighlightPresentationState {
-        self.keyword_highlight_presentation.clone()
-    }
-
     pub(in crate::features) fn keybinding_presentation(&self) -> KeybindingPresentationState {
         self.keybinding_presentation.clone()
     }

@@ -1483,13 +1483,14 @@ impl Render for KeywordHighlightWindow {
                 let _ = editor.update(cx, |_, cx| cx.notify());
             });
         }
-        let selected_for_pickers = self.selected_rule().cloned();
-        self.color_pickers.sync(
-            selected_for_pickers.as_slice(),
-            Self::set_color_value,
-            window,
-            cx,
-        );
+        let selected = self.selected.as_ref().and_then(|id| {
+            self.session
+                .iter()
+                .chain(&self.global)
+                .find(|rule| rule.id == *id)
+        });
+        self.color_pickers
+            .sync(selected, Self::set_color_value, window, cx);
         self.sync_list(window, cx);
         let root = self.app.read(cx);
         let font = root.gpui_ui_font().font();
