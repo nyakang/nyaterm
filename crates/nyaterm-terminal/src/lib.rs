@@ -1863,6 +1863,30 @@ impl TerminalCore {
         let _ = self.proxy.drain();
     }
 
+    /// Reconnect-only repair: leave the alternate screen (DECSET 1049) when the
+    /// interrupted stream was still presenting it.
+    ///
+    /// A clean tmux/TUI exit sends `CSI ? 1049 l` before the connection ends,
+    /// but a network drop loses that sequence, so the reconnect reset would
+    /// otherwise keep the alternate-screen presentation and its wheel-to-
+    /// cursor-key emulation, and the mouse wheel could no longer scroll local
+    /// history. A re-attached remote sends a fresh `CSI ? 1049 h` itself, so
+    /// restoring the primary screen here is safe; normal program exits keep
+    /// their own `CSI ? 1049 l` handling. Reconnect reset and local-notice
+    /// entry points should call this.
+    pub fn restore_primary_screen_after_reconnect(&mut self) {
+        if !self.alternate_screen() {
+            return;
+        }
+        self.term.unset_private_mode(ansi::PrivateMode::Named(
+            NamedPrivateMode::SwapScreenAndSetRestoreCursor,
+        ));
+        self.sync_presentation_state();
+        // The screen swap re-emits presentation events; reconnect output starts
+        // fresh, so drop them like `reset_session_input_protocols` does.
+        let _ = self.proxy.drain();
+    }
+
     pub fn total_rows(&self) -> usize {
         self.scrollback_len() + self.rows
     }

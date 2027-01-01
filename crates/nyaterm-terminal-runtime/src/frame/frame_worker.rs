@@ -148,6 +148,7 @@ impl TerminalFrameSession {
         }
         self.screen.reset_stream_state();
         self.screen.reset_session_input_protocols();
+        self.screen.restore_primary_screen_after_reconnect();
         self.output_decoder.reset_decoder();
         self.recording_decoder.reset_decoder();
         self.set_encoding_and_limit(encoding, scrollback_limit);
@@ -1031,6 +1032,12 @@ pub(super) fn run_terminal_frame_processor(
                     session.output_watch = None;
                     session.observed_text = Default::default();
                     session.screen.reset_stream_state();
+                    // Notices are user-facing shell-level text, so they must
+                    // land on the primary grid. If the stream was cut while a
+                    // TUI still held the alternate screen, leave it first;
+                    // otherwise the notice would be written to the alt grid
+                    // and vanish from history at the reconnect reset.
+                    session.screen.restore_primary_screen_after_reconnect();
                     session.output_decoder.reset_decoder();
                     session.recording_decoder.reset_decoder();
                     session.screen.advance_decoded_text(&text);

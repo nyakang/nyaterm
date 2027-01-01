@@ -434,10 +434,13 @@ impl TerminalViewState {
         self.invalidate_shell_evidence();
         self.screen.reset_stream_state();
         self.screen.reset_session_input_protocols();
-        // The UI screen mirrors geometry; only the worker knows the active
-        // screen. Keep that presentation bit while resetting input protocols.
+        self.screen.restore_primary_screen_after_reconnect();
+        // A network drop loses the `CSI ? 1049 l` a clean tmux/TUI exit sends;
+        // the reconnect reset above restores the primary screen so the wheel
+        // scrolls local history again until a re-attached remote re-enters the
+        // alternate screen with its own `CSI ? 1049 h`.
         self.protocol_state = TerminalProtocolState {
-            alternate_screen: self.protocol_state.alternate_screen,
+            alternate_screen: false,
             alternate_scroll: self.screen.alternate_scroll(),
             ..TerminalProtocolState::default()
         };

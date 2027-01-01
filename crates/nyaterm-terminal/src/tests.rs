@@ -3677,6 +3677,50 @@ fn session_input_reset_preserves_screens_and_history_and_allows_new_protocols() 
 }
 
 #[test]
+fn reconnect_primary_restore_keeps_wheel_on_local_scrollback() {
+    let mut screen = TerminalScreen::new(32, 3);
+    screen.advance(b"history\r\none\r\ntwo\r\nthree\r\n");
+    let history = screen.scrollback_len();
+    let primary = screen.all_lines();
+    // tmux attach: alternate screen plus wheel mouse reporting; the clean-exit
+    // `CSI ? 1049 l` is lost because the network dropped mid-session.
+    screen.advance(b"\x1b[?1049h\x1b[?1000;1006;1007h");
+    assert!(screen.alternate_screen());
+    assert!(screen.mouse_reporting());
+
+    // The reconnect entry sequence from frame_worker/desktop reset paths.
+    screen.reset_stream_state();
+    screen.reset_session_input_protocols();
+    screen.restore_primary_screen_after_reconnect();
+
+    assert!(!screen.alternate_screen());
+    assert!(!screen.mouse_reporting());
+    assert!(screen.alternate_scroll());
+    // The wheel must scroll local history, not take the alternate-screen
+    // cursor-key path.
+    assert!(screen.alternate_scroll_payload(1).is_none());
+    assert!(screen.alternate_scroll_payload(-1).is_none());
+    assert_eq!(screen.scrollback_len(), history);
+    assert_eq!(screen.all_lines(), primary);
+
+    // A tmux re-attach enters the alternate screen again through the normal
+    // stream, and a normal tmux detach leaves it again.
+    screen.advance(b"\x1b[?1049h\x1b[?1000;1006;1007h");
+    assert!(screen.alternate_screen());
+    screen.advance(b"\x1b[?1049l");
+    assert!(!screen.alternate_screen());
+    assert_eq!(screen.scrollback_len(), history);
+    assert_eq!(screen.all_lines(), primary);
+
+    // Reconnecting a plain primary-screen session is a no-op.
+    screen.reset_stream_state();
+    screen.reset_session_input_protocols();
+    screen.restore_primary_screen_after_reconnect();
+    assert!(!screen.alternate_screen());
+    assert_eq!(screen.all_lines(), primary);
+}
+
+#[test]
 fn stream_discontinuity_keeps_negotiated_input_protocols() {
     let mut screen = TerminalScreen::new(32, 3);
     screen.advance(b"\x1b[>31u\x1b[?1;1003;1004;1006;2004h\x1b=\x1b[");

@@ -725,10 +725,12 @@ fn reconnect_view_resets_worker_protocol_cache_before_any_new_frame() {
 
     view.reset_reconnect_stream("UTF-8");
 
+    // The reconnect cache drops the lost alternate-screen presentation (the
+    // stream was still on tmux's screen when the network dropped) along with
+    // the negotiated input modes.
     assert_eq!(
         view.protocol_state,
         TerminalProtocolState {
-            alternate_screen: true,
             alternate_scroll: true,
             ..TerminalProtocolState::default()
         }
@@ -739,6 +741,39 @@ fn reconnect_view_resets_worker_protocol_cache_before_any_new_frame() {
         view.frame_snapshot.as_ref().unwrap(),
         &snapshot
     ));
+}
+
+#[test]
+fn reconnect_restores_primary_screen_wheel_scrollback() {
+    let mut view = TerminalViewState::new();
+    // The UI-side mirrored screen sees the same stream: shell history, then a
+    // tmux attach (alternate screen + wheel mouse reporting) whose clean-exit
+    // `CSI ? 1049 l` was lost when the network dropped.
+    view.append_bytes_unprotected(b"history\r\nlost network\r\n");
+    let primary = view.screen.all_lines();
+    view.append_bytes_unprotected(b"\x1b[?1049h\x1b[?1000;1006;1007h");
+    assert!(view.protocol_state.alternate_screen);
+    assert!(view.protocol_state.mouse_reporting);
+
+    view.reset_reconnect_stream("UTF-8");
+
+    // Wheel input must go to local scrollback again, not the alternate-screen
+    // cursor-key path.
+    assert!(!view.protocol_state.alternate_screen);
+    assert!(!view.protocol_state.mouse_reporting);
+    assert!(view.protocol_state.alternate_scroll);
+    assert!(view.protocol_state.alternate_scroll_payload(1).is_none());
+    assert!(view.protocol_state.alternate_scroll_payload(-1).is_none());
+    assert_eq!(view.screen.all_lines(), primary);
+
+    // tmux re-attaching re-enters the alternate screen from the live stream,
+    // and a normal detach leaves it again.
+    view.append_bytes_unprotected(b"\x1b[?1049h\x1b[?1000;1006;1007h");
+    assert!(view.protocol_state.alternate_screen);
+    assert!(view.protocol_state.mouse_reporting);
+    view.append_bytes_unprotected(b"\x1b[?1049l");
+    assert!(!view.protocol_state.alternate_screen);
+    assert_eq!(view.screen.all_lines(), primary);
 }
 
 #[test]
