@@ -376,6 +376,12 @@ def transfer_state_errors(path: str, source: str) -> list[str]:
     return []
 
 
+def sync_preview_errors(source: str) -> list[str]:
+    if re.search(r"groups\.iter_mut\(\)\.find\(|conflicts\.push\(conflict\.clone\(", source):
+        return ["sync preview: index candidate sets and borrow conflict rows"]
+    return []
+
+
 def cloud_form_errors(path: str, source: str) -> list[str]:
     if path == "pages/settings/panel/snapshot.rs" and re.search(
         r"\b(?:CloudSyncSettings|CloudSyncState|CloudSyncSecretDraft)\b", source
@@ -621,6 +627,8 @@ def main() -> int:
     errors.extend(check_budget("raw_scroll_container", raw_scrolls, allowlist))
     errors.extend(dependency_errors())
     errors.extend(sync_classification_errors())
+    preview = ROOT / "crates/nyaterm-settings-gpui/src/sections/cloud_sync_preview.rs"
+    errors.extend(sync_preview_errors(preview.read_text(encoding="utf-8")))
 
     if errors:
         print("Architecture check failed:", file=sys.stderr)
