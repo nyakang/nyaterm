@@ -166,7 +166,21 @@ impl NyaTermApp {
                 if committed_now {
                     let key = format!("{manager_id}/{}", pane_id.as_str());
                     let _ = app.update(cx, |app, _| {
-                        app.file_manager.initial_reloads.remove(&key);
+                        let retries = app.file_manager.initial_reloads.remove(&key).unwrap_or(0);
+                        // How long a first listing actually took is the only way
+                        // to tell a slow backend from a slow recovery path; the
+                        // retry count says which of the two it was.
+                        if let Some(started) = app.file_manager.initial_listing_started.remove(&key)
+                        {
+                            tracing::info!(
+                                stage = "file_manager_first_listing",
+                                manager_id = manager_id.as_str(),
+                                pane = pane_id.as_str(),
+                                elapsed_ms = started.elapsed().as_millis() as u64,
+                                retries,
+                                "the first listing is on screen"
+                            );
+                        }
                     });
                 }
                 if missing {

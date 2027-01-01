@@ -757,10 +757,15 @@ impl NyaTermApp {
 
     /// Reload the panes of a file-only session that never produced a listing.
     ///
-    /// Only panes with no successful load are touched, so a settled pane is
-    /// never re-listed just because the session view was ensured again. While
-    /// the backend is not ready the panes say so instead of staying blank.
-    fn reload_unloaded_sftp_panes(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// Only panes with no successful load are touched, so a settled pane is never
+    /// re-listed just because the session view was ensured again, and a listing
+    /// that already failed stays with the retry ladder. While the backend is not
+    /// ready the panes say so instead of staying blank.
+    pub(in crate::features) fn reload_unloaded_sftp_panes(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
         let ready = self.sftp_session_ready(id);
         let manager_id = format!("sftp-{id}");
         let Some(workspace) = self.file_manager.sftp_workspaces.get(id).cloned() else {
@@ -770,16 +775,18 @@ impl NyaTermApp {
             workspace.mark_waiting_for_backend(id, !ready);
             cx.notify();
         });
-        if !ready {
-            return;
+        if ready {
+            let panes: Vec<PaneId> = [PaneId::Left, PaneId::Right]
+                .into_iter()
+                .filter(|pane| workspace.read(cx).pane(*pane).needs_initial_listing())
+                .collect();
+            for pane in panes {
+                self.refresh_file_manager_pane(manager_id.clone(), pane, cx);
+            }
         }
-        let panes: Vec<PaneId> = [PaneId::Left, PaneId::Right]
-            .into_iter()
-            .filter(|pane| workspace.read(cx).pane(*pane).needs_initial_listing())
-            .collect();
-        for pane in panes {
-            self.refresh_file_manager_pane(manager_id.clone(), pane, cx);
-        }
+        // The readiness signal is one event per session, and a missed one would
+        // leave the pane empty with nothing else to ask again.
+        self.watch_file_manager_initial_listing(id, cx);
     }
 
     pub(in crate::features) fn sftp_session_content(&self, id: &str) -> gpui::AnyElement {
