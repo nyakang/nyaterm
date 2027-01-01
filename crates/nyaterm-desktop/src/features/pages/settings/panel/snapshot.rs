@@ -129,6 +129,7 @@ pub(in crate::features) struct SettingsPresentation {
     pub(in crate::features) terminal_theme_is_dark: bool,
     /// Read-only palette projection from the settings owner, matching terminal paint.
     pub(in crate::features) terminal_ansi: [u32; 16],
+    pub(in crate::features) terminal_background: u32,
     /// Active data directory and its bootstrap state, sourced from `AppRuntime`.
     pub(in crate::features) data_directory: SharedString,
     pub(in crate::features) data_directory_custom: bool,
@@ -176,6 +177,7 @@ impl SettingsPresentation {
             config_path_prompt_active: false,
             terminal_theme_is_dark: true,
             terminal_ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            terminal_background: nyaterm_ui::theme_palette("github-dark").terminal_bg,
             data_directory: SharedString::default(),
             data_directory_custom: false,
             data_directory_editable: false,
@@ -267,12 +269,14 @@ impl SettingsPresentation {
         self.terminal_theme_is_dark
     }
 
-    pub(in crate::features) fn builtin_keyword_swatch(&self, id: &str) -> String {
-        nyaterm_core::keyword_highlight_presets::builtin_keyword_rule_swatch_ansi(
-            id,
-            self.terminal_ansi,
-            self.terminal_theme_is_dark,
-        )
+    pub(in crate::features) fn keyword_terminal_colors(
+        &self,
+    ) -> nyaterm_settings_gpui::sections::keyword_rules::TerminalColors {
+        nyaterm_settings_gpui::sections::keyword_rules::TerminalColors {
+            ansi: self.terminal_ansi,
+            dark: self.terminal_theme_is_dark,
+            background: self.terminal_background,
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 pub mod appearance;
 pub mod cloud_sync_preview;
 pub mod keyword_controls;
+pub mod keyword_rules;
 pub mod recording;
 pub mod remote_monitoring;
 pub mod security;

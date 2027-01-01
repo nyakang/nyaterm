@@ -2,8 +2,8 @@ use gpui::{
     AnyElement, App, ClickEvent, IntoElement, SharedString, Window, div, prelude::*, px, rgb,
 };
 use nyaterm_i18n::t;
-use nyaterm_ui::{NyaSwitch, ThemePalette};
-pub fn parse_keyword_swatch(value: &str) -> Option<u32> {
+use nyaterm_ui::ThemePalette;
+pub(super) fn parse_keyword_swatch(value: &str) -> Option<u32> {
     let hex = value.trim().strip_prefix('#').unwrap_or(value.trim());
     if hex.len() != 6 {
         return None;
@@ -40,7 +40,7 @@ pub fn keyword_highlight_static_input(
         .into_any_element()
 }
 
-pub fn keyword_highlight_action_button(
+pub(super) fn keyword_highlight_action_button(
     _palette: ThemePalette,
     id: impl Into<String>,
     icon_path: &'static str,
@@ -71,25 +71,8 @@ pub fn keyword_highlight_icon_button(
         .on_click(on_click)
 }
 
-pub fn keyword_highlight_rule_switch(
-    _palette: ThemePalette,
-    id: impl Into<String>,
-    checked: bool,
-    enabled: bool,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    NyaSwitch::new(id.into())
-        .checked(checked)
-        .disabled(!enabled)
-        .on_click(move |_, window, cx| {
-            if enabled {
-                on_click(&ClickEvent::default(), window, cx);
-            }
-        })
-}
-
 /// One column of the combined preview: a caption over the painted panel.
-pub fn keyword_highlight_preview_cell(
+pub(super) fn keyword_highlight_preview_cell(
     palette: ThemePalette,
     caption: impl Into<SharedString>,
     panel: AnyElement,
@@ -114,7 +97,7 @@ pub fn keyword_highlight_preview_cell(
 /// Painted like the rule editor's preview: the sample text in the rule's
 /// colour over the rule's background, or over that theme's terminal background
 /// when the rule does not set one.
-pub fn keyword_highlight_preview_panel(
+pub(super) fn keyword_highlight_preview_panel(
     palette: ThemePalette,
     rule: &nyaterm_core::KeywordHighlightRule,
     is_dark: bool,

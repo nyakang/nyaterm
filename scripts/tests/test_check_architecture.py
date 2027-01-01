@@ -140,6 +140,13 @@ class LocalPanelTests(unittest.TestCase):
             self.assertFalse(check("pages/settings/terminal/keywords.rs", f'"{option}"'))
         self.assertTrue(check("pages/settings/panel/mod.rs", "select_subscriptions: Vec<Subscription>"))
 
+    def test_keyword_rows_and_preview_use_settings_presentation(self):
+        check = check_architecture.keyword_editor_errors
+        path = "pages/settings/terminal/keywords.rs"
+        self.assertTrue(check(path, "self.terminal_background(cx)"))
+        self.assertTrue(check(path, "builtin_keyword_rule_ids().iter()"))
+        self.assertFalse(check(path, "self.settings.keyword_terminal_colors()"))
+
     def test_keyword_input_is_local_to_the_row(self):
         check = check_architecture.keyword_editor_errors
         self.assertTrue(check("text_inputs.rs", 'id.strip_prefix("keyword.highlight.")'))
