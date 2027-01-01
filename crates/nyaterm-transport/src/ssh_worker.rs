@@ -18,7 +18,8 @@ use crate::x11::X11ChannelOpen;
 use crate::x11::{MIT_MAGIC_COOKIE, X11Forwarder, spawn_x11_forwarder};
 use crate::{
     SessionEvent, SftpCwdFollowMode, ShellEnvironmentCache, SshMultiplexHandle, SshSessionConfig,
-    connection_attempt, prepare_x11_forwarding, ssh_mailbox, ssh_shell_integration, tmux,
+    SshSessionProfile, connection_attempt, prepare_x11_forwarding, ssh_mailbox,
+    ssh_shell_integration, tmux,
 };
 use nyaterm_core::models::ssh_runtime::SshRuntimeMode;
 use russh::{ChannelMsg, Disconnect, client};
@@ -1259,36 +1260,70 @@ pub(crate) async fn open_ssh_shell_from_pending(
         } else {
             (None, None, None)
         };
-    // Observed on CNB's SSH gateway: a pty-req sent without a requested
-    // reply is accepted but no PTY is allocated there, so the shell produces
-    // no output. Once the request asks for a reply, that PTY reply lands on
-    // the channel ahead of the shell reply, and the shell reply wait could
-    // mistake it for shell acceptance; so consume the requested PTY reply
-    // before starting the shell, mirroring the X11 request above. A
-    // re-attached remote re-requests the PTY itself, so an explicit denial
-    // is a real failure and must not proceed to the shell.
-    let pty_reply = async {
-        channel
-            .request_pty(
-                true,
-                &config.term,
-                dimensions.cols.into(),
-                dimensions.rows.into(),
-                dimensions.pixel_width.into(),
-                dimensions.pixel_height.into(),
-                &[],
-            )
-            .await?;
-        wait_ssh_request_reply(&mut channel, &mut early_output).await
-    }
-    .await;
-    if let Err(error) = pty_reply {
-        if let Some(multiplex) = x11_multiplex_registration.as_ref() {
-            multiplex.unregister_x11_sender(session_id).await;
+    // Scope the PTY reply handling by profile (#1738).
+    //
+    // Standard: observed on CNB's SSH gateway, a pty-req sent without a
+    // requested reply is accepted there but no PTY is allocated, so the shell
+    // produces no output (the blank terminal of #1738). Once the request asks
+    // for a reply, that PTY reply lands on the channel ahead of the shell
+    // reply and the shell reply wait could mistake it for shell acceptance,
+    // so consume the requested PTY reply before starting the shell, mirroring
+    // the X11 request above. A re-attached remote re-requests the PTY itself,
+    // so an explicit denial is a real failure and must not proceed to the
+    // shell.
+    //
+    // NetworkDevice keeps the legacy compatibility path unchanged: switch and
+    // console-server targets in this class accept pty-req without ever
+    // sending a reply, so it sends the request without asking for a reply and
+    // never waits for one; only the shell request's reply is awaited below.
+    match config.profile {
+        SshSessionProfile::NetworkDevice => {
+            if let Err(error) = channel
+                .request_pty(
+                    false,
+                    &config.term,
+                    dimensions.cols.into(),
+                    dimensions.rows.into(),
+                    dimensions.pixel_width.into(),
+                    dimensions.pixel_height.into(),
+                    &[],
+                )
+                .await
+            {
+                if let Some(multiplex) = x11_multiplex_registration.as_ref() {
+                    multiplex.unregister_x11_sender(session_id).await;
+                }
+                let _ = channel.close().await;
+                return Err(error.into());
+            }
         }
-        let _ = channel.close().await;
-        return Err(error.into());
+        SshSessionProfile::Standard => {
+            let pty_reply = async {
+                channel
+                    .request_pty(
+                        true,
+                        &config.term,
+                        dimensions.cols.into(),
+                        dimensions.rows.into(),
+                        dimensions.pixel_width.into(),
+                        dimensions.pixel_height.into(),
+                        &[],
+                    )
+                    .await?;
+                wait_ssh_request_reply(&mut channel, &mut early_output).await
+            }
+            .await;
+            if let Err(error) = pty_reply {
+                if let Some(multiplex) = x11_multiplex_registration.as_ref() {
+                    multiplex.unregister_x11_sender(session_id).await;
+                }
+                let _ = channel.close().await;
+                return Err(error.into());
+            }
+        }
     }
+    // On the Standard path this follows the confirmed PTY reply; on the
+    // NetworkDevice path, as before, it only follows the request send.
     tracing::debug!(
         stage = "pty",
         total_elapsed_ms = started.elapsed().as_millis(),
@@ -1569,6 +1604,14 @@ mod fallback_policy_tests {
     }
 }
 
+// Covers the profile-scoped PTY reply handling of open_ssh_shell_from_pending
+// (#1738). Standard requests a pty-req reply and consumes it before the shell
+// (CNB gateways allocate a PTY only for reply-requested pty-req); NetworkDevice
+// keeps the legacy fire-and-forget request and must never wait for a reply
+// (switch/console servers of that class answer pty-req with nothing). The
+// three denial/ordering tests run on the default Standard profile; the last
+// one exercises the NetworkDevice path against a server that stays silent on
+// pty-req.
 #[cfg(test)]
 mod ssh_pty_reply_tests {
     use super::{
@@ -1576,7 +1619,8 @@ mod ssh_pty_reply_tests {
     };
     use crate::connection_attempt::ShellAvailability;
     use crate::{
-        ShellEnvironmentCache, SshHostKey, SshHostKeyDecision, SshHostKeyVerifier, SshSessionConfig,
+        ShellEnvironmentCache, SshHostKey, SshHostKeyDecision, SshHostKeyVerifier,
+        SshSessionConfig, SshSessionProfile,
     };
     use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
     use russh::server;
@@ -1600,6 +1644,7 @@ mod ssh_pty_reply_tests {
         channels: Vec<russh::Channel<server::Msg>>,
         deny_pty: bool,
         deny_shell: bool,
+        silent_pty: bool,
     }
 
     impl server::Handler for Peer {
@@ -1622,10 +1667,10 @@ mod ssh_pty_reply_tests {
         }
 
         // russh's server Handler does not surface the request's want_reply
-        // flag, so this mock answers pty-req regardless of it. The tests below
-        // therefore cover the pre-fix behavior and the reply wait ordering,
-        // not the wire-level want_reply=true; live CNB/OpenSSH smoke covers
-        // the wire.
+        // flag, so this mock cannot branch on it. The tests below cover the
+        // reply-wait ordering and the NetworkDevice no-wait path (via
+        // `silent_pty`), not the wire-level want_reply boolean itself; live
+        // CNB/OpenSSH smoke covers the wire.
         async fn pty_request(
             &mut self,
             channel: russh::ChannelId,
@@ -1638,6 +1683,11 @@ mod ssh_pty_reply_tests {
             session: &mut server::Session,
         ) -> Result<(), Self::Error> {
             self.log.push("pty");
+            if self.silent_pty {
+                // Like legacy switch/console servers: accept the request but
+                // never send a reply of any kind.
+                return Ok(());
+            }
             if self.deny_pty {
                 session.channel_failure(channel)?;
             } else {
@@ -1696,6 +1746,7 @@ mod ssh_pty_reply_tests {
     async fn start_server(
         deny_pty: bool,
         deny_shell: bool,
+        silent_pty: bool,
     ) -> (SshSessionConfig, RequestLog, tokio::task::JoinHandle<()>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1716,6 +1767,7 @@ mod ssh_pty_reply_tests {
                 channels: Vec::new(),
                 deny_pty,
                 deny_shell,
+                silent_pty,
             };
             let session = server::run_stream(Arc::new(config), socket, peer)
                 .await
@@ -1762,7 +1814,7 @@ mod ssh_pty_reply_tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn pty_then_shell_success_opens_the_shell_in_order() {
-        let (config, log, _server) = start_server(false, false).await;
+        let (config, log, _server) = start_server(false, false, false).await;
         let session = open_shell(&config).await.expect("both replies succeed");
         assert!(session.early_output.is_empty());
         assert_eq!(
@@ -1776,7 +1828,7 @@ mod ssh_pty_reply_tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn pty_failure_stops_before_the_shell_and_closes_the_channel() {
-        let (config, log, _server) = start_server(true, false).await;
+        let (config, log, _server) = start_server(true, false, false).await;
         let error = match open_shell(&config).await {
             Err(error) => error,
             Ok(_) => panic!("a denied PTY must fail the open"),
@@ -1807,7 +1859,7 @@ mod ssh_pty_reply_tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn shell_reply_wait_does_not_accept_the_pty_reply() {
-        let (config, log, _server) = start_server(false, true).await;
+        let (config, log, _server) = start_server(false, true, false).await;
         let error = match open_shell(&config).await {
             Err(error) => error,
             Ok(_) => panic!("a denied shell must fail the open"),
@@ -1835,5 +1887,30 @@ mod ssh_pty_reply_tests {
             entries[3..].iter().all(|entry| *entry == "close"),
             "unexpected requests after the shell denial: {entries:?}"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn network_device_profile_never_waits_for_the_pty_reply() {
+        // The legacy NetworkDevice path must not be stalled by a server that
+        // accepts the channel and the shell but never answers pty-req. If the
+        // profile regressed into waiting for a PTY reply, the reply wait
+        // would time out and the open would fail.
+        let (mut config, log, _server) = start_server(false, false, true).await;
+        config.profile = SshSessionProfile::NetworkDevice;
+        let session = open_shell(&config)
+            .await
+            .expect("a silent pty-req must not stall a NetworkDevice open");
+        assert_eq!(
+            config.attempt.shell_availability(),
+            ShellAvailability::Available
+        );
+        let entries = wait_until(&log, |entries| entries.contains(&"shell")).await;
+        // The PTY request was still sent and the shell request followed it;
+        // nothing answered the PTY, and the open survived.
+        assert!(
+            entries.starts_with(&["channel", "pty", "shell"]),
+            "requests: {entries:?}"
+        );
+        drop(session);
     }
 }
