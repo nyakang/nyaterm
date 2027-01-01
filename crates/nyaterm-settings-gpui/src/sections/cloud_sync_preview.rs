@@ -83,7 +83,6 @@ type CloudSyncPreviewHandler = Rc<dyn Fn(CloudSyncPreviewAction, &mut Window, &m
 fn conflict_signature(conflicts: &[SyncConflictView]) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for conflict in conflicts {
-        conflict.index.hash(&mut hasher);
         conflict.field.hash(&mut hasher);
         conflict.candidate_ids.hash(&mut hasher);
         conflict.operation_ids.hash(&mut hasher);
