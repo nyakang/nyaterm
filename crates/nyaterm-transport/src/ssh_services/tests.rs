@@ -25,6 +25,24 @@ impl server::Handler for Peer {
         Ok(server::Auth::Accept)
     }
 
+    // The shell open waits for the PTY reply before requesting the shell,
+    // so this harness must answer pty-req for the shell denial below to be
+    // the observed failure.
+    async fn pty_request(
+        &mut self,
+        channel: russh::ChannelId,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: u32,
+        _: u32,
+        _: &[(russh::Pty, u32)],
+        session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        session.channel_success(channel)?;
+        Ok(())
+    }
+
     async fn shell_request(
         &mut self,
         channel: russh::ChannelId,
