@@ -103,8 +103,18 @@ impl NyaTermApp {
                 .map(|index| index + 1)
         });
         let insert_index = options.insert_index.or(after_index).unwrap_or_else(|| {
-            self.ordered_tab_session_count()
-                .saturating_add(self.session.start_visible_tab_reservation_count())
+            // The default slot is the end of the session block, read off the
+            // visible strip. Counting sessions instead (the old formula) treats
+            // that count as a strip index, so a browser/editor/note tab that
+            // already sits in front of every session would be pushed right by
+            // the new tab (#1733). Start placeholders are skipped: they are not
+            // part of the formal order.
+            tabs.iter()
+                .rposition(|tab| {
+                    !tab.id.is_start()
+                        && WorkspaceTabId::from_layout_key(&tab.id.layout_key()).is_session()
+                })
+                .map_or(tabs.len(), |index| index + 1)
         });
         let placement = self.session.start.allocate_tab_placement(insert_index);
         if options.insert_index.is_none() && after_index.is_some() {
