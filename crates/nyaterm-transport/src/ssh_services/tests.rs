@@ -16,6 +16,7 @@ use tokio::sync::Notify;
 #[derive(Default)]
 struct Peer {
     channels: Vec<russh::Channel<server::Msg>>,
+    deny_pty: bool,
 }
 
 impl server::Handler for Peer {
@@ -23,6 +24,28 @@ impl server::Handler for Peer {
 
     async fn auth_none(&mut self, _: &str) -> Result<server::Auth, Self::Error> {
         Ok(server::Auth::Accept)
+    }
+
+    // Standard shell open waits for the PTY reply before requesting the shell.
+    // Exercise both SFTP-only peers that accept pty-req and those (like OpenSSH
+    // PermitTTY no or NyaTerm's built-in SFTP-only server) that deny it too.
+    async fn pty_request(
+        &mut self,
+        channel: russh::ChannelId,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: u32,
+        _: u32,
+        _: &[(russh::Pty, u32)],
+        session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        if self.deny_pty {
+            session.channel_failure(channel)?;
+        } else {
+            session.channel_success(channel)?;
+        }
+        Ok(())
     }
 
     async fn shell_request(
@@ -79,6 +102,12 @@ impl SshFileSessionProbe for Probe {
 }
 
 async fn start_server() -> (SshSessionConfig, tokio::task::JoinHandle<()>) {
+    start_server_with_pty_policy(false).await
+}
+
+async fn start_server_with_pty_policy(
+    deny_pty: bool,
+) -> (SshSessionConfig, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let key = russh::keys::PrivateKey::new(
@@ -92,9 +121,11 @@ async fn start_server() -> (SshSessionConfig, tokio::task::JoinHandle<()>) {
         config.keys = vec![key];
         config.auth_rejection_time = Duration::ZERO;
         let config = Arc::new(config);
-        let session = server::run_stream(config, socket, Peer::default())
-            .await
-            .unwrap();
+        let peer = Peer {
+            deny_pty,
+            ..Peer::default()
+        };
+        let session = server::run_stream(config, socket, peer).await.unwrap();
         let _ = session.await;
     });
     let config = SshSessionConfig {
@@ -268,91 +299,96 @@ mod concurrent_start;
 async fn shell_denial_confirms_sftp_only_after_successful_probe() {
     use crate::SessionEvent;
     use nyaterm_core::models::ssh_runtime::SshRuntimeMode;
-    for deferred in [false, true] {
-        for fail in [false, true] {
-            let (mut config, server) = start_server().await;
-            config.deferred_pty = deferred;
-            let entered = Arc::new(Notify::new());
-            let release = Arc::new(Notify::new());
-            let services = SshSessionServices {
-                file_session_probe: Some(Arc::new(Probe {
-                    entered: entered.clone(),
-                    release: release.clone(),
-                    fail,
-                })),
-            };
-            let (manager, multiplex, config) = tokio::task::spawn_blocking(move || {
-                let multiplex = open_ssh_multiplex_handle(config.clone()).unwrap();
-                (
-                    SessionManager::with_ssh_services(services),
-                    multiplex,
-                    config,
-                )
-            })
-            .await
-            .unwrap();
-            let manager = Arc::new(manager);
-            let start_manager = manager.clone();
-            let start_multiplex = multiplex.clone();
-            let job = tokio::task::spawn_blocking(move || {
-                start_manager.create_ssh_session_with_multiplex(config, start_multiplex)
-            });
-            tokio::time::timeout(Duration::from_secs(10), entered.notified())
-                .await
-                .unwrap();
-            assert!(
-                manager
-                    .drain_events(64)
-                    .unwrap()
-                    .events
-                    .iter()
-                    .all(|event| !matches!(event, SessionEvent::SshRuntimeModeConfirmed { .. }))
-            );
-            release.notify_one();
-            let result = tokio::time::timeout(Duration::from_secs(10), job)
-                .await
-                .unwrap()
-                .unwrap();
-            if !deferred && fail {
-                assert!(result.is_err());
-            } else {
-                let session = result.unwrap();
-                tokio::time::timeout(Duration::from_secs(5), async {
-                    loop {
-                        let events = manager.drain_events(64).unwrap().events;
-                        if fail {
-                            assert!(events.iter().all(|event| !matches!(
-                                event,
-                                SessionEvent::SshRuntimeModeConfirmed { .. }
-                            )));
-                            if events
-                                .iter()
-                                .any(|event| matches!(event, SessionEvent::Error { .. }))
-                            {
-                                break;
-                            }
-                        } else if events.iter().any(|event| {
-                            matches!(
-                                event,
-                                SessionEvent::SshRuntimeModeConfirmed {
-                                    mode: SshRuntimeMode::Sftp,
-                                    ..
-                                }
-                            )
-                        }) {
-                            break;
-                        }
-                        tokio::time::sleep(Duration::from_millis(10)).await;
-                    }
+    for deny_pty in [false, true] {
+        for deferred in [false, true] {
+            for fail in [false, true] {
+                let (mut config, server) = start_server_with_pty_policy(deny_pty).await;
+                config.deferred_pty = deferred;
+                let entered = Arc::new(Notify::new());
+                let release = Arc::new(Notify::new());
+                let services = SshSessionServices {
+                    file_session_probe: Some(Arc::new(Probe {
+                        entered: entered.clone(),
+                        release: release.clone(),
+                        fail,
+                    })),
+                };
+                let (manager, multiplex, config) = tokio::task::spawn_blocking(move || {
+                    let multiplex = open_ssh_multiplex_handle(config.clone()).unwrap();
+                    (
+                        SessionManager::with_ssh_services(services),
+                        multiplex,
+                        config,
+                    )
                 })
                 .await
                 .unwrap();
-                manager.close(&session.id).unwrap();
+                let manager = Arc::new(manager);
+                let start_manager = manager.clone();
+                let start_multiplex = multiplex.clone();
+                let job = tokio::task::spawn_blocking(move || {
+                    start_manager.create_ssh_session_with_multiplex(config, start_multiplex)
+                });
+                tokio::time::timeout(Duration::from_secs(10), entered.notified())
+                    .await
+                    .unwrap();
+                assert!(
+                    manager
+                        .drain_events(64)
+                        .unwrap()
+                        .events
+                        .iter()
+                        .all(|event| !matches!(
+                            event,
+                            SessionEvent::SshRuntimeModeConfirmed { .. }
+                        ))
+                );
+                release.notify_one();
+                let result = tokio::time::timeout(Duration::from_secs(10), job)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                if !deferred && fail {
+                    assert!(result.is_err());
+                } else {
+                    let session = result.unwrap();
+                    tokio::time::timeout(Duration::from_secs(5), async {
+                        loop {
+                            let events = manager.drain_events(64).unwrap().events;
+                            if fail {
+                                assert!(events.iter().all(|event| !matches!(
+                                    event,
+                                    SessionEvent::SshRuntimeModeConfirmed { .. }
+                                )));
+                                if events
+                                    .iter()
+                                    .any(|event| matches!(event, SessionEvent::Error { .. }))
+                                {
+                                    break;
+                                }
+                            } else if events.iter().any(|event| {
+                                matches!(
+                                    event,
+                                    SessionEvent::SshRuntimeModeConfirmed {
+                                        mode: SshRuntimeMode::Sftp,
+                                        ..
+                                    }
+                                )
+                            }) {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    })
+                    .await
+                    .unwrap();
+                    manager.close(&session.id).unwrap();
+                }
+                tokio::task::spawn_blocking(move || multiplex.disconnect().unwrap())
+                    .await
+                    .unwrap();
+                server.abort();
             }
-            tokio::task::spawn_blocking(move || multiplex.disconnect().unwrap())
-                .await
-                .unwrap();
-            server.abort();
         }
     }
 }

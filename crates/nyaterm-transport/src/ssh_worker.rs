@@ -18,7 +18,8 @@ use crate::x11::X11ChannelOpen;
 use crate::x11::{MIT_MAGIC_COOKIE, X11Forwarder, spawn_x11_forwarder};
 use crate::{
     SessionEvent, SftpCwdFollowMode, ShellEnvironmentCache, SshMultiplexHandle, SshSessionConfig,
-    connection_attempt, prepare_x11_forwarding, ssh_mailbox, ssh_shell_integration, tmux,
+    SshSessionProfile, connection_attempt, prepare_x11_forwarding, ssh_mailbox,
+    ssh_shell_integration, tmux,
 };
 use nyaterm_core::models::ssh_runtime::SshRuntimeMode;
 use russh::{ChannelMsg, Disconnect, client};
@@ -1175,7 +1176,7 @@ pub(crate) async fn open_pending_ssh_shell(
 }
 
 /// Requests sharing a channel must consume their own acknowledgement, otherwise
-/// an X11 reply can be mistaken for acceptance of the shell request.
+/// an X11 or PTY reply can be mistaken for acceptance of the shell request.
 pub(crate) async fn wait_ssh_request_reply(
     channel: &mut russh::Channel<client::Msg>,
     early_output: &mut Vec<u8>,
@@ -1285,35 +1286,83 @@ pub(crate) async fn open_ssh_shell_from_pending(
         } else {
             (None, None, None)
         };
-    if let Err(error) = channel
-        .request_pty(
-            false,
-            &config.term,
-            dimensions.cols.into(),
-            dimensions.rows.into(),
-            dimensions.pixel_width.into(),
-            dimensions.pixel_height.into(),
-            &[],
-        )
-        .await
-    {
-        if let Some(multiplex) = x11_multiplex_registration.as_ref() {
-            multiplex.unregister_x11_sender(session_id).await;
+    // Scope PTY reply handling by profile (#1738).
+    //
+    // Standard: CNB's SSH gateway allocates a PTY only when pty-req sets
+    // want_reply=true; without it the shell starts without a TTY and produces
+    // no output. Requesting a reply means the PTY acknowledgement lands ahead
+    // of the shell reply, so consume it before starting the shell (mirroring
+    // the X11 request above). An explicit RequestDenied consumes a definite
+    // reply, so continuing to request_shell keeps channel framing synchronized,
+    // matches OpenSSH on PermitTTY-no hosts, and lets SFTP-only servers that
+    // reject both pty-req and shell surface ShellRequestDenied for SFTP
+    // fallback. Any indeterminate error (timeout/disconnect/write failure)
+    // must abort and close the channel so a late reply cannot be mistaken for
+    // shell acceptance.
+    //
+    // NetworkDevice keeps the legacy compatibility path unchanged: switch and
+    // console-server targets in this class may accept pty-req without ever
+    // replying, so it sends want_reply=false and only awaits the shell reply.
+    let want_pty_reply = matches!(config.profile, SshSessionProfile::Standard);
+    let pty_result = async {
+        channel
+            .request_pty(
+                want_pty_reply,
+                &config.term,
+                dimensions.cols.into(),
+                dimensions.rows.into(),
+                dimensions.pixel_width.into(),
+                dimensions.pixel_height.into(),
+                &[],
+            )
+            .await?;
+        if want_pty_reply {
+            wait_ssh_request_reply(&mut channel, &mut early_output).await?;
         }
-        let _ = channel.close().await;
-        return Err(error.into());
+        Ok::<(), russh::Error>(())
     }
-    tracing::debug!(
-        stage = "pty",
-        total_elapsed_ms = started.elapsed().as_millis(),
-        host = %config.host,
-        port = config.port,
-        profile = ?config.profile,
-        term = %config.term,
-        cols = dimensions.cols,
-        rows = dimensions.rows,
-        "SSH PTY accepted"
-    );
+    .await;
+    match pty_result {
+        Ok(()) => {
+            // On the Standard path this follows the confirmed PTY reply; on the
+            // NetworkDevice path, as before, it only follows the request send.
+            tracing::debug!(
+                stage = "pty",
+                total_elapsed_ms = started.elapsed().as_millis(),
+                host = %config.host,
+                port = config.port,
+                profile = ?config.profile,
+                term = %config.term,
+                cols = dimensions.cols,
+                rows = dimensions.rows,
+                reply_confirmed = want_pty_reply,
+                "SSH PTY accepted"
+            );
+        }
+        Err(russh::Error::RequestDenied) => {
+            tracing::warn!(
+                stage = "pty",
+                total_elapsed_ms = started.elapsed().as_millis(),
+                host = %config.host,
+                port = config.port,
+                profile = ?config.profile,
+                term = %config.term,
+                "SSH PTY request was denied; continuing to shell request without PTY"
+            );
+        }
+        Err(error) => {
+            if let Some(forwarder) = x11_forwarder.as_ref()
+                && let Some(lifetime) = forwarder.config.lifetime.as_ref()
+            {
+                lifetime.shutdown();
+            }
+            if let Some(multiplex) = x11_multiplex_registration.as_ref() {
+                multiplex.unregister_x11_sender(session_id).await;
+            }
+            let _ = channel.close().await;
+            return Err(error.into());
+        }
+    }
     let shell_reply = async {
         channel.request_shell(true).await?;
         wait_ssh_request_reply(&mut channel, &mut early_output).await
@@ -1323,6 +1372,11 @@ pub(crate) async fn open_ssh_shell_from_pending(
         if matches!(error, russh::Error::RequestDenied) {
             attempt.record_shell_reply(false);
             config.attempt.record_shell_reply(false);
+        }
+        if let Some(forwarder) = x11_forwarder.as_ref()
+            && let Some(lifetime) = forwarder.config.lifetime.as_ref()
+        {
+            lifetime.shutdown();
         }
         if let Some(multiplex) = x11_multiplex_registration.as_ref() {
             multiplex.unregister_x11_sender(session_id).await;
@@ -1620,5 +1674,349 @@ mod fallback_policy_tests {
         config.profile = SshSessionProfile::default();
         config.sftp.enabled = false;
         assert!(!allows_sftp_fallback(&config, &ShellRequestDenied.into()));
+    }
+}
+
+// Covers the profile-scoped PTY reply handling of open_ssh_shell_from_pending
+// (#1738). Standard requests a pty-req reply and consumes it before the shell
+// (CNB gateways allocate a PTY only for reply-requested pty-req); an explicit
+// PTY denial consumes its reply and still proceeds to request_shell so
+// PermitTTY-no hosts and SFTP-only fallback keep working, whereas a disconnect
+// or timeout aborts before the shell request. NetworkDevice keeps the legacy
+// want_reply=false request and never waits for a PTY reply.
+#[cfg(test)]
+mod ssh_pty_reply_tests {
+    use super::{
+        ShellRequestDenied, SshPtyDimensions, allows_sftp_fallback, open_pending_ssh_shell,
+        open_ssh_shell_from_pending,
+    };
+    use crate::connection_attempt::ShellAvailability;
+    use crate::{
+        ShellEnvironmentCache, SshHostKey, SshHostKeyDecision, SshHostKeyVerifier,
+        SshSessionConfig, SshSessionProfile,
+    };
+    use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
+    use russh::server;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    #[derive(Clone, Default)]
+    struct RequestLog(Arc<Mutex<Vec<&'static str>>>);
+
+    impl RequestLog {
+        fn push(&self, entry: &'static str) {
+            self.0.lock().unwrap().push(entry);
+        }
+        fn snapshot(&self) -> Vec<&'static str> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum PtyBehavior {
+        Accept,
+        Deny,
+        CloseChannel,
+        Silent,
+    }
+
+    struct Peer {
+        log: RequestLog,
+        channels: Vec<russh::Channel<server::Msg>>,
+        pty: PtyBehavior,
+        deny_shell: bool,
+    }
+
+    impl server::Handler for Peer {
+        type Error = russh::Error;
+
+        async fn auth_none(&mut self, _: &str) -> Result<server::Auth, Self::Error> {
+            Ok(server::Auth::Accept)
+        }
+
+        async fn channel_open_session(
+            &mut self,
+            channel: russh::Channel<server::Msg>,
+            reply: server::ChannelOpenHandle,
+            _: &mut server::Session,
+        ) -> Result<(), Self::Error> {
+            self.log.push("channel");
+            self.channels.push(channel);
+            reply.accept().await;
+            Ok(())
+        }
+
+        // russh's server::Session::channel_success/channel_failure only emit a
+        // reply packet when the peer sent want_reply=true on the wire, so these
+        // tests exercise both the wire-level want_reply flag and client reply
+        // ordering without needing a separate wire-level sniffer.
+        async fn pty_request(
+            &mut self,
+            channel: russh::ChannelId,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: u32,
+            _: u32,
+            _: &[(russh::Pty, u32)],
+            session: &mut server::Session,
+        ) -> Result<(), Self::Error> {
+            self.log.push("pty");
+            match self.pty {
+                PtyBehavior::Accept => session.channel_success(channel)?,
+                PtyBehavior::Deny => session.channel_failure(channel)?,
+                PtyBehavior::CloseChannel => session.close(channel)?,
+                PtyBehavior::Silent => {}
+            }
+            Ok(())
+        }
+
+        async fn shell_request(
+            &mut self,
+            channel: russh::ChannelId,
+            session: &mut server::Session,
+        ) -> Result<(), Self::Error> {
+            self.log.push("shell");
+            if self.deny_shell {
+                session.channel_failure(channel)?;
+            } else {
+                session.channel_success(channel)?;
+            }
+            Ok(())
+        }
+
+        async fn channel_close(
+            &mut self,
+            _: russh::ChannelId,
+            _: &mut server::Session,
+        ) -> Result<(), Self::Error> {
+            self.log.push("close");
+            Ok(())
+        }
+
+        // A default config has shell integration enabled, so the shell open
+        // also probes the login shell on a second channel once the shell
+        // reply landed. Deny it: the probe is not under test here and must
+        // not stall on an unanswered request.
+        async fn exec_request(
+            &mut self,
+            channel: russh::ChannelId,
+            _: &[u8],
+            session: &mut server::Session,
+        ) -> Result<(), Self::Error> {
+            self.log.push("exec");
+            session.channel_failure(channel)?;
+            Ok(())
+        }
+    }
+
+    struct AcceptTestKey;
+
+    impl SshHostKeyVerifier for AcceptTestKey {
+        fn verify(&self, _: &SshHostKey) -> Result<SshHostKeyDecision, String> {
+            Ok(SshHostKeyDecision::Accept)
+        }
+    }
+
+    async fn start_server(
+        pty: PtyBehavior,
+        deny_shell: bool,
+    ) -> (SshSessionConfig, RequestLog, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let key = russh::keys::PrivateKey::new(
+            KeypairData::Ed25519(Ed25519Keypair::from_seed(&[9; 32])),
+            "pty-test",
+        )
+        .unwrap();
+        let log = RequestLog::default();
+        let peer_log = log.clone();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut config = server::Config::default();
+            config.keys = vec![key];
+            config.auth_rejection_time = Duration::ZERO;
+            let peer = Peer {
+                log: peer_log,
+                channels: Vec::new(),
+                pty,
+                deny_shell,
+            };
+            let session = server::run_stream(Arc::new(config), socket, peer)
+                .await
+                .unwrap();
+            let _ = session.await;
+        });
+        let config = SshSessionConfig {
+            host: "127.0.0.1".into(),
+            port,
+            username: "test".into(),
+            allow_none_auth: true,
+            host_key_verifier: Some(Arc::new(AcceptTestKey)),
+            ..Default::default()
+        };
+        (config, log, server)
+    }
+
+    async fn wait_until<F: Fn(&[&'static str]) -> bool>(
+        log: &RequestLog,
+        ready: F,
+    ) -> Vec<&'static str> {
+        for _ in 0..100 {
+            let entries = log.snapshot();
+            if ready(&entries) {
+                return entries;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        log.snapshot()
+    }
+
+    async fn open_shell(config: &SshSessionConfig) -> anyhow::Result<super::OpenSshShellSession> {
+        let pending = open_pending_ssh_shell(config, None, ShellEnvironmentCache::new())
+            .await
+            .expect("pending shell opens");
+        open_ssh_shell_from_pending(
+            "test",
+            config,
+            pending,
+            SshPtyDimensions::from_config(config),
+        )
+        .await
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn pty_then_shell_success_opens_the_shell_in_order() {
+        let (config, log, _server) = start_server(PtyBehavior::Accept, false).await;
+        let session = open_shell(&config).await.expect("both replies succeed");
+        assert!(session.early_output.is_empty());
+        assert_eq!(
+            config.attempt.shell_availability(),
+            ShellAvailability::Available
+        );
+        let entries = wait_until(&log, |entries| entries.contains(&"exec")).await;
+        assert_eq!(&entries[..3], &["channel", "pty", "shell"]);
+        drop(session);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn pty_denial_continues_to_shell_request_without_pty() {
+        let (config, log, _server) = start_server(PtyBehavior::Deny, false).await;
+        let session = open_shell(&config)
+            .await
+            .expect("a denied PTY still proceeds to the shell request");
+        assert_eq!(
+            config.attempt.shell_availability(),
+            ShellAvailability::Available
+        );
+        let entries = wait_until(&log, |entries| entries.contains(&"exec")).await;
+        assert_eq!(&entries[..3], &["channel", "pty", "shell"]);
+        drop(session);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn pty_and_shell_denial_preserves_sftp_fallback_signal() {
+        let (config, log, _server) = start_server(PtyBehavior::Deny, true).await;
+        let error = match open_shell(&config).await {
+            Err(error) => error,
+            Ok(_) => panic!("an SFTP-only peer denying both PTY and shell must fail shell open"),
+        };
+        assert!(
+            error.downcast_ref::<ShellRequestDenied>().is_some(),
+            "unexpected error: {error}"
+        );
+        assert!(allows_sftp_fallback(&config, &error));
+        assert_eq!(
+            config.attempt.shell_availability(),
+            ShellAvailability::Unavailable
+        );
+        let entries = wait_until(&log, |entries| entries.contains(&"close")).await;
+        assert!(
+            entries.contains(&"close"),
+            "the denial path never closed the channel: {entries:?}"
+        );
+        assert!(
+            entries.starts_with(&["channel", "pty", "shell"]),
+            "requests: {entries:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn pty_disconnect_stops_before_the_shell() {
+        let (config, log, _server) = start_server(PtyBehavior::CloseChannel, false).await;
+        let error = match open_shell(&config).await {
+            Err(error) => error,
+            Ok(_) => panic!("a channel close during PTY wait must fail the open"),
+        };
+        assert!(
+            error
+                .downcast_ref::<russh::Error>()
+                .is_some_and(|error| matches!(error, russh::Error::Disconnect)),
+            "unexpected error: {error}"
+        );
+        let entries = wait_until(&log, |entries| entries.contains(&"pty")).await;
+        assert!(entries.contains(&"pty"), "requests: {entries:?}");
+        assert!(!entries.contains(&"shell"), "requests: {entries:?}");
+        assert_eq!(
+            config.attempt.shell_availability(),
+            ShellAvailability::Unknown
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn shell_reply_wait_does_not_accept_the_pty_reply() {
+        let (config, log, _server) = start_server(PtyBehavior::Accept, true).await;
+        let error = match open_shell(&config).await {
+            Err(error) => error,
+            Ok(_) => panic!("a denied shell must fail the open"),
+        };
+        assert!(
+            error.downcast_ref::<ShellRequestDenied>().is_some(),
+            "unexpected error: {error}"
+        );
+        // If the PTY acknowledgement could satisfy the shell reply wait, this
+        // open would have reported success despite the shell failure.
+        assert_eq!(
+            config.attempt.shell_availability(),
+            ShellAvailability::Unavailable
+        );
+        let entries = wait_until(&log, |entries| entries.contains(&"shell")).await;
+        // The error path closes the channel, so a trailing `close` may or may
+        // not be in the snapshot when the wait returns. Assert the ordered
+        // prefix only: it still proves the shell request was made after the
+        // PTY reply was consumed, and the denial produced the error.
+        assert!(
+            entries.starts_with(&["channel", "pty", "shell"]),
+            "requests: {entries:?}"
+        );
+        assert!(
+            entries[3..].iter().all(|entry| *entry == "close"),
+            "unexpected requests after the shell denial: {entries:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn network_device_profile_sends_want_reply_false_and_never_waits() {
+        // Test both a silent peer (never answers pty-req) and a peer that calls
+        // channel_failure on pty-req (which russh suppresses on the wire only
+        // when want_reply=false). If NetworkDevice sent want_reply=true without
+        // waiting, the Deny case would leak a Failure into the shell reply wait.
+        for pty in [PtyBehavior::Silent, PtyBehavior::Deny] {
+            let (mut config, log, _server) = start_server(pty, false).await;
+            config.profile = SshSessionProfile::NetworkDevice;
+            let session = open_shell(&config)
+                .await
+                .expect("NetworkDevice must neither wait for nor request a PTY reply");
+            assert_eq!(
+                config.attempt.shell_availability(),
+                ShellAvailability::Available
+            );
+            let entries = wait_until(&log, |entries| entries.contains(&"shell")).await;
+            assert!(
+                entries.starts_with(&["channel", "pty", "shell"]),
+                "requests: {entries:?}"
+            );
+            drop(session);
+        }
     }
 }
