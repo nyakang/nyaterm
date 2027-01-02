@@ -1,9 +1,16 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use gpui::Entity;
+use gpui::{Entity, Task};
 
+use super::pane::PaneId;
 use super::workspace::FileManagerWorkspace;
 use crate::models::NavItem;
+
+#[derive(Default)]
+pub(super) struct InitialListingWatch {
+    pub(super) checks: u16,
+    pub(super) task: Option<Task<()>>,
+}
 
 #[derive(Clone)]
 pub(in crate::features) struct FileManagerSidebarRestore {
@@ -22,12 +29,8 @@ pub(in crate::features) struct FileManagerFeatureState {
     /// Reload attempts spent on a pane whose first listing never completed.
     /// Keyed by `"{manager_id}/{pane}"`.
     pub(super) initial_reloads: HashMap<String, u8>,
-    /// File-only sessions with a first-listing check already waiting on a timer,
-    /// so the several paths that ask for one collapse into a single check.
-    pub(super) initial_listing_checks: HashSet<String>,
-    /// Checks a file-only session has spent, so a backend that never becomes
-    /// usable is dropped instead of being asked on every tick forever.
-    pub(super) initial_listing_watches: HashMap<String, u16>,
+    /// Each session owns its check budget and at most one cancellable timer.
+    pub(super) initial_listing_watches: HashMap<String, InitialListingWatch>,
     /// When the first listing of a pane was requested, keyed by
     /// `"{manager_id}/{pane}"`, so the wait that ends on screen can be measured
     /// instead of guessed at.
@@ -47,8 +50,47 @@ impl FileManagerFeatureState {
     /// touched here: it belongs to the retry ladder and must only be cleared when
     /// a backend is replaced.
     pub(in crate::features) fn forget_initial_listing(&mut self, session_id: &str) {
-        self.initial_listing_checks.remove(session_id);
+        // Dropping the owned task also cancels a timer that has not fired yet.
         self.initial_listing_watches.remove(session_id);
+    }
+
+    pub(super) fn start_initial_listing(&mut self, manager_id: &str, pane: PaneId, unlisted: bool) {
+        if !unlisted {
+            return;
+        }
+        let key = format!("{manager_id}/{}", pane.as_str());
+        if let std::collections::hash_map::Entry::Vacant(entry) =
+            self.initial_listing_started.entry(key)
+        {
+            entry.insert(std::time::Instant::now());
+            tracing::info!(
+                stage = "file_manager_first_listing",
+                manager_id,
+                pane = pane.as_str(),
+                "requested the first listing"
+            );
+        }
+    }
+
+    pub(super) fn finish_initial_listing(&mut self, manager_id: &str, pane: PaneId) {
+        let key = format!("{manager_id}/{}", pane.as_str());
+        let retries = self.initial_reloads.remove(&key).unwrap_or(0);
+        if let Some(started) = self.initial_listing_started.remove(&key) {
+            tracing::info!(
+                stage = "file_manager_first_listing",
+                manager_id,
+                pane = pane.as_str(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                retries,
+                "the first listing is on screen"
+            );
+        }
+    }
+
+    pub(super) fn forget_initial_listing_pane(&mut self, manager_id: &str, pane: PaneId) {
+        let key = format!("{manager_id}/{}", pane.as_str());
+        self.initial_reloads.remove(&key);
+        self.initial_listing_started.remove(&key);
     }
 
     /// The same for a file manager workspace that is going away entirely.
@@ -57,6 +99,8 @@ impl FileManagerFeatureState {
             self.forget_initial_listing(session_id);
         }
         let prefix = format!("{manager_id}/");
+        self.initial_reloads
+            .retain(|key, _| !key.starts_with(&prefix));
         self.initial_listing_started
             .retain(|key, _| !key.starts_with(&prefix));
     }
@@ -116,6 +160,7 @@ impl FileManagerFeatureState {
     }
 
     pub(in crate::features) fn remove(&mut self, id: &str) -> Option<Entity<FileManagerWorkspace>> {
+        self.forget_initial_listing_manager(id);
         self.workspaces.remove(id)
     }
 
