@@ -545,7 +545,7 @@ impl NyaSelectState {
             )
             .child(Caret::new(form_control_size()))
             .when_some(selected.filter(|_| !open), |el, item| {
-                let detail = picker.tree.detail(item);
+                let detail = picker.tree.tooltip(item);
                 el.tooltip(move |window, cx| NyaTooltip::new(detail.clone()).build(window, cx))
             })
             .when(!self.disabled && !open, |el| {
@@ -841,6 +841,14 @@ impl Menu {
                 )
             }
         };
+        let detail: SharedString = detail.into();
+        let tooltip = match self.rows[index] {
+            Row::Folder(_) => detail.clone(),
+            Row::Item(i) => select.options[i]
+                .tooltip
+                .clone()
+                .unwrap_or_else(|| detail.clone()),
+        };
         let target = picker.row_target(self.rows[index], &select.options);
         let state = state.clone();
         div()
@@ -913,7 +921,7 @@ impl Menu {
                         })
                     })
             })
-            .tooltip(move |window, cx| NyaTooltip::new(detail.clone()).build(window, cx))
+            .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
             .map(|el| match self.rows[index] {
                 Row::Folder(i) => {
                     let closed = !self.searching && picker.collapsed.contains(&picker.groups[i].id);
@@ -1001,6 +1009,12 @@ impl GroupTree {
         }
     }
 
+    fn tooltip(&self, item: &NyaSelectOption) -> SharedString {
+        item.tooltip
+            .clone()
+            .unwrap_or_else(|| self.detail(item).into())
+    }
+
     fn detail(&self, item: &NyaSelectOption) -> String {
         [
             Some(item.label.as_ref()),
@@ -1049,6 +1063,24 @@ mod tests {
             NyaSelectGroup::new("empty".into(), "Empty", 1),
             NyaSelectGroup::new("c".into(), "Tokyo", 0),
         ]
+    }
+
+    #[test]
+    fn explicit_tooltip_overrides_grouped_hover_without_changing_accessible_detail() {
+        let tree = GroupTree::new(groups());
+        let item = NyaSelectOption::new("custom", "Gateway")
+            .group_id(Some("b".into()))
+            .subtitle("admin@one:2222")
+            .tooltip("Custom explanation");
+        assert_eq!(tree.tooltip(&item).as_ref(), "Custom explanation");
+        assert_eq!(
+            tree.detail(&item),
+            "Gateway\nProduction / Tokyo\nadmin@one:2222"
+        );
+        assert_eq!(
+            tree.tooltip(&options()[1]).as_ref(),
+            tree.detail(&options()[1])
+        );
     }
 
     fn options() -> Vec<NyaSelectOption> {

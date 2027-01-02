@@ -1,4 +1,5 @@
 mod grouped;
+mod option_tooltip;
 pub use grouped::NyaSelectGroup;
 
 use std::collections::HashMap;
@@ -442,6 +443,7 @@ pub struct NyaSelectOption {
     normalized_search: String,
     subtitle: Option<SharedString>,
     font_family: Option<SharedString>,
+    tooltip: Option<SharedString>,
     disabled: bool,
 }
 
@@ -457,6 +459,7 @@ impl NyaSelectOption {
             search_text: None,
             subtitle: None,
             font_family: None,
+            tooltip: None,
             disabled: false,
         }
     }
@@ -514,6 +517,13 @@ impl NyaSelectOption {
         self
     }
 
+    /// Hover text that replaces the derived text, including in grouped selectors.
+    /// Explicit hints are shown even when the option text fits.
+    pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(tooltip.into());
+        self
+    }
+
     pub fn value(&self) -> &str {
         &self.value
     }
@@ -530,38 +540,61 @@ struct NyaSelectItem {
     search_text: Option<SharedString>,
     subtitle: Option<SharedString>,
     font_family: Option<SharedString>,
+    tooltip: Option<SharedString>,
     disabled: bool,
 }
 
 impl NyaSelectItem {
+    fn tooltip_hitbox(&self, content: AnyElement, menu: bool) -> AnyElement {
+        option_tooltip::OptionTooltip::new(self, content, menu).into_any_element()
+    }
+
     fn subtitle_title(&self) -> Option<AnyElement> {
         let subtitle = self.subtitle.clone()?;
         Some(
+            self.tooltip_hitbox(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .debug_selector(|| "nya-select-current-label".into())
+                            .child(self.label.clone()),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .opacity(0.65)
+                            .child(subtitle),
+                    )
+                    .into_any_element(),
+                false,
+            ),
+        )
+    }
+
+    /// Keep the closed selector on the UI font, including font-preview options.
+    fn plain_title(&self) -> AnyElement {
+        self.tooltip_hitbox(
             div()
-                .flex()
-                .items_center()
-                .gap_2()
                 .min_w_0()
                 .overflow_hidden()
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .debug_selector(|| "nya-select-current-label".into())
-                        .child(self.label.clone()),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .opacity(0.65)
-                        .child(subtitle),
-                )
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .debug_selector(|| "nya-select-current-label".into())
+                .child(self.label.clone())
                 .into_any_element(),
+            false,
         )
     }
 }
@@ -579,11 +612,11 @@ impl gpui_kit::component::select::SelectItem for NyaSelectItem {
 
     fn display_title(&self) -> Option<AnyElement> {
         // Font options keep the closed selector on the ordinary UI font.
-        self.subtitle_title()
+        Some(self.subtitle_title().unwrap_or_else(|| self.plain_title()))
     }
 
     fn render(&self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div()
+        let row = div()
             .flex()
             .items_center()
             .gap_3()
@@ -610,6 +643,10 @@ impl gpui_kit::component::select::SelectItem for NyaSelectItem {
                         .child(subtitle),
                 )
             })
+            .into_any_element();
+        // The menu follows the labelled column, so a long name or subtitle clips
+        // at the row's ellipsis; the row's own hitbox reports the full text.
+        self.tooltip_hitbox(row, true)
     }
 
     fn value(&self) -> &Self::Value {
@@ -841,6 +878,7 @@ impl NyaSelectState {
                 search_text: option.search_text.clone(),
                 subtitle: option.subtitle.clone(),
                 font_family: option.font_family.clone(),
+                tooltip: option.tooltip.clone(),
                 disabled: option.disabled,
             })
             .collect()
@@ -1332,8 +1370,8 @@ mod tests {
         for item in items {
             assert_eq!(item.title().as_ref(), item.value());
             assert!(
-                item.display_title().is_none(),
-                "font names inherit the UI font"
+                item.display_title().is_some(),
+                "font titles support hover measurement"
             );
             assert_eq!(item.font_family.as_deref(), Some(item.value().as_str()));
         }
