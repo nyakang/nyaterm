@@ -171,7 +171,6 @@ impl NyaTermApp {
             };
             let missing = result.as_ref().err().is_some_and(|(missing, _)| *missing);
             let success = result.is_ok();
-            let reload_key = format!("{manager_id}/{}", pane_id.as_str());
             let retry_manager_id = manager_id.clone();
             let _ = this.update(cx, |app, cx| {
                 let show_hidden = app.settings.summary().ui_file_explorer_show_hidden_files;
@@ -195,7 +194,8 @@ impl NyaTermApp {
                     changed
                 });
                 if changed && success {
-                    app.file_manager.initial_reloads.remove(&reload_key);
+                    app.file_manager
+                        .finish_initial_listing(&manager_id, pane_id);
                     app.persist_file_manager_settings(cx);
                 }
                 if !success {
@@ -331,7 +331,7 @@ impl NyaTermApp {
         pane_id: PaneId,
         cx: &mut Context<Self>,
     ) {
-        const MAX_INITIAL_RELOADS: u8 = 4;
+        const MAX_INITIAL_RELOADS: u8 = 6;
         let Some(workspace) = self.file_manager.workspace(&manager_id) else {
             return;
         };
@@ -363,21 +363,42 @@ impl NyaTermApp {
             return;
         }
         *attempts += 1;
-        // A first listing fails almost exclusively because the backend needed a
-        // moment longer than the readiness signal suggested, which is a fraction
-        // of a second — never the seconds the last attempt of a broken endpoint
-        // would want. Waiting longer than that only makes the rare slow open
-        // slower, so the waits stay short and only widen as attempts pile up.
+        // Recover short readiness races quickly, while retaining later attempts
+        // for backends that need several seconds to recover.
         let delay = match *attempts {
             1 => Duration::from_millis(100),
             2 => Duration::from_millis(200),
             3 => Duration::from_millis(400),
-            _ => Duration::from_millis(800),
+            4 => Duration::from_millis(800),
+            5 => Duration::from_secs(3),
+            _ => Duration::from_secs(5),
         };
+        let workspace_id = workspace.entity_id();
+        let generation = workspace.read(cx).pane(pane_id).generation;
         let app = cx.entity().downgrade();
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(delay).await;
             let _ = app.update(cx, |app, cx| {
+                let Some(workspace) = app.file_manager.workspace(&manager_id) else {
+                    return;
+                };
+                let pane = workspace.read(cx).pane(pane_id);
+                if workspace.entity_id() != workspace_id
+                    || pane.generation != generation
+                    || pane.endpoint != endpoint
+                    || !pane.needs_initial_listing()
+                    || pane
+                        .error
+                        .as_deref()
+                        .is_some_and(listing_failure_is_permanent)
+                {
+                    return;
+                }
+                if let PaneEndpoint::Session(id) = &endpoint
+                    && (app.session.is_disconnected(id) || !app.sftp_session_ready(id))
+                {
+                    return;
+                }
                 app.refresh_file_manager_pane(manager_id, pane_id, cx);
             });
         })
@@ -413,40 +434,50 @@ impl NyaTermApp {
         let waiting = [PaneId::Left, PaneId::Right]
             .into_iter()
             .any(|pane| workspace.read(cx).pane(pane).waiting_for_backend);
-        let checks = self
-            .file_manager
-            .initial_listing_watches
-            .get(session_id)
-            .copied()
-            .unwrap_or(0);
-        if !waiting || checks >= MAX_CHECKS {
+        if !waiting || self.session.is_disconnected(session_id) {
             self.file_manager.forget_initial_listing(session_id);
             return;
         }
-        if !self
+        let watch = self
             .file_manager
-            .initial_listing_checks
-            .insert(session_id.to_string())
-        {
+            .initial_listing_watches
+            .entry(session_id.to_string())
+            .or_default();
+        if watch.checks >= MAX_CHECKS || watch.task.is_some() {
             // One check per session at a time; a burst of asks is still one check.
             return;
         }
         let session_id = session_id.to_string();
         let app = cx.entity().downgrade();
-        cx.spawn(async move |_, cx| {
+        watch.task = Some(cx.spawn(async move |_, cx| {
             cx.background_executor().timer(CHECK).await;
             let _ = app.update(cx, |app, cx| {
-                app.file_manager.initial_listing_checks.remove(&session_id);
-                let checks = app
+                let Some(watch) = app
                     .file_manager
                     .initial_listing_watches
-                    .entry(session_id.clone())
-                    .or_insert(0);
-                *checks = checks.saturating_add(1);
-                app.reload_unloaded_sftp_panes(&session_id, cx);
+                    .get_mut(&session_id)
+                else {
+                    return;
+                };
+                watch.task.take();
+                watch.checks += 1;
+                let waiting = app
+                    .file_manager
+                    .workspace(&manager_id)
+                    .is_some_and(|workspace| {
+                        [PaneId::Left, PaneId::Right].into_iter().any(|pane| {
+                            let pane = workspace.read(cx).pane(pane);
+                            pane.endpoint.session_id() == Some(session_id.as_str())
+                                && pane.waiting_for_backend
+                        })
+                    });
+                if !waiting || app.session.is_disconnected(&session_id) {
+                    app.file_manager.forget_initial_listing(&session_id);
+                    return;
+                }
+                app.poll_sftp_session_readiness(&session_id, cx);
             });
-        })
-        .detach();
+        }));
     }
 
     pub(in crate::features) fn refresh_file_manager_pane(
@@ -468,7 +499,7 @@ impl NyaTermApp {
         self.transfer
             .directory_browser
             .invalidate_path(&endpoint, &path);
-        self.mark_initial_listing_requested(
+        self.file_manager.start_initial_listing(
             &manager_id,
             pane_id,
             workspace
@@ -482,34 +513,6 @@ impl NyaTermApp {
         } else {
             self.navigate_file_manager_pane(manager_id, pane_id, path, cx);
         }
-    }
-
-    /// Remember when a pane that has never listed anything was first asked to.
-    ///
-    /// Only the first request is recorded: the point is to measure how long the
-    /// wait that ends on screen was, not to time every refresh of a settled pane.
-    fn mark_initial_listing_requested(
-        &mut self,
-        manager_id: &str,
-        pane_id: PaneId,
-        unlisted: bool,
-    ) {
-        if !unlisted {
-            return;
-        }
-        let key = format!("{manager_id}/{}", pane_id.as_str());
-        if self.file_manager.initial_listing_started.contains_key(&key) {
-            return;
-        }
-        self.file_manager
-            .initial_listing_started
-            .insert(key, std::time::Instant::now());
-        tracing::info!(
-            stage = "file_manager_first_listing",
-            manager_id,
-            pane = pane_id.as_str(),
-            "requested the first listing"
-        );
     }
 
     pub(in crate::features) fn refresh_file_manager_directory(
@@ -663,6 +666,7 @@ impl NyaTermApp {
             .collect();
         for key in keys {
             self.file_manager.initial_reloads.remove(&key);
+            self.file_manager.initial_listing_started.remove(&key);
         }
         // A reconnect reuses the session id, so the watch that counted checks for
         // the previous connection must start over with the new one.

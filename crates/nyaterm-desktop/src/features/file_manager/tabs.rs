@@ -424,6 +424,9 @@ impl NyaTermApp {
         let Some(workspace) = self.file_manager.workspace(&id) else {
             return;
         };
+        if workspace.read(cx).pane(pane).endpoint != endpoint {
+            self.file_manager.forget_initial_listing_pane(&id, pane);
+        }
         let source = match &endpoint {
             PaneEndpoint::Local => Some(FileManagerSourceRestore::Local),
             PaneEndpoint::Mtp(id) | PaneEndpoint::Adb(id) | PaneEndpoint::OfflineConnection(id) => {
@@ -758,28 +761,43 @@ impl NyaTermApp {
     /// Reload the panes of a file-only session that never produced a listing.
     ///
     /// Only panes with no successful load are touched, so a settled pane is never
-    /// re-listed just because the session view was ensured again, and a listing
-    /// that already failed stays with the retry ladder. While the backend is not
-    /// ready the panes say so instead of staying blank.
+    /// re-listed just because the session view was ensured again. While the
+    /// backend is not ready the panes say so instead of staying blank.
     pub(in crate::features) fn reload_unloaded_sftp_panes(
         &mut self,
         id: &str,
         cx: &mut Context<Self>,
     ) {
+        self.reload_initial_sftp_panes(id, false, cx);
+    }
+
+    pub(super) fn poll_sftp_session_readiness(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.reload_initial_sftp_panes(id, true, cx);
+    }
+
+    fn reload_initial_sftp_panes(&mut self, id: &str, from_watch: bool, cx: &mut Context<Self>) {
         let ready = self.sftp_session_ready(id);
         let manager_id = format!("sftp-{id}");
         let Some(workspace) = self.file_manager.sftp_workspaces.get(id).cloned() else {
+            self.file_manager.forget_initial_listing(id);
             return;
         };
+        // Capture waiting panes before clearing the hint. A poll must leave
+        // failed requests on their retry schedule; an explicit tab ensure can
+        // still recover a request made before readiness without spending retries.
+        let panes: Vec<PaneId> = [PaneId::Left, PaneId::Right]
+            .into_iter()
+            .filter(|pane| {
+                let pane = workspace.read(cx).pane(*pane);
+                pane.needs_initial_listing()
+                    && (!from_watch || pane.waiting_for_backend || pane.error.is_none())
+            })
+            .collect();
         workspace.update(cx, |workspace, cx| {
             workspace.mark_waiting_for_backend(id, !ready);
             cx.notify();
         });
         if ready {
-            let panes: Vec<PaneId> = [PaneId::Left, PaneId::Right]
-                .into_iter()
-                .filter(|pane| workspace.read(cx).pane(*pane).needs_initial_listing())
-                .collect();
             for pane in panes {
                 self.refresh_file_manager_pane(manager_id.clone(), pane, cx);
             }
