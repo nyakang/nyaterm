@@ -1,8 +1,24 @@
 //! Application diagnostics carried beside terminal bytes, never through the decoder.
 use std::fmt;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DockerRelayStatus {
+    Off,
+    Starting,
+    Pending,
+    Ready,
+    Stopping,
+    RouteFailed,
+    ContextFailed,
+    ForwardFailed,
+    SocketFailed,
+    StopFailed,
+    IntegrationFailed,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub enum SessionNotice {
+    DockerRelay(DockerRelayStatus),
     EtNetwork { online: bool },
     EtHistoryReset,
     EtInputRejected,
@@ -19,6 +35,7 @@ pub enum SessionNotice {
 impl SessionNotice {
     pub fn category(&self) -> &'static str {
         match self {
+            Self::DockerRelay(_) => "docker-relay",
             Self::EtNetwork { .. } => "et-network",
             Self::EtHistoryReset => "et-history-reset",
             Self::EtInputRejected => "et-input-rejected",

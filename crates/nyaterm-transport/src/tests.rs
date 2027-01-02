@@ -1541,14 +1541,6 @@ fn run_bash_injection_history_probe(
     mode: super::ShellIntegrationMode,
     history_initially_enabled: bool,
 ) -> Option<String> {
-    if std::process::Command::new("bash")
-        .arg("--version")
-        .output()
-        .is_err()
-    {
-        return None;
-    }
-
     let ready = crate::ssh_shell_integration::build_ssh_ready_marker("history-probe");
     let script = super::ssh_shell_injection_script(
         crate::ssh_shell_integration::ShellKind::Bash,
@@ -1556,6 +1548,65 @@ fn run_bash_injection_history_probe(
         mode,
     )
     .expect("bash injection script");
+    run_interactive_bash_probe(&script, history_initially_enabled)
+}
+
+#[cfg(unix)]
+#[test]
+fn docker_relay_first_pull_refreshes_before_bash_history_capture() {
+    use crate::ssh_shell_integration::{
+        ShellIntegrationMode, ShellKind, prepare_shell_integration,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let route = dir.path().join("route");
+    let route = route.to_str().unwrap();
+    let mut integration =
+        prepare_shell_integration(ShellKind::Bash, "probe", ShellIntegrationMode::Full).unwrap();
+    integration.bind_docker_relay("/tmp/nyaterm-route-probe/route", false);
+    let script = String::from_utf8(integration.inline_script())
+        .unwrap()
+        .replace(
+            "/tmp/nyaterm-route-probe/route",
+            &route.replace('\'', "'\\''"),
+        );
+    // Emulate the remote write after the prompt refresh and before the
+    // next user command. Never invoke a real Docker executable.
+    for mode in [
+        "true",
+        "HISTSIZE=0",
+        "set +o history; history -c",
+        "history -c; HISTCONTROL=ignorespace",
+    ] {
+        std::fs::write(route, "off\n").unwrap();
+        let probe = format!(
+            r#"{script}
+{mode}
+activate() {{ echo pending > '{}'; }}
+precmd_functions+=(activate)
+ PATH=/nonexistent docker pull alpine; printf "relay-result=%s\n" "$?"
+"#,
+            route.replace('\'', "'\\''")
+        );
+        let Some(output) = run_interactive_bash_probe(&probe, true) else {
+            return;
+        };
+        assert!(
+            output.contains("NyaTerm: Docker Relay unavailable"),
+            "{mode}: {output}"
+        );
+        assert!(output.contains("relay-result=1"), "{mode}: {output}");
+    }
+}
+
+#[cfg(unix)]
+fn run_interactive_bash_probe(script: &str, history_initially_enabled: bool) -> Option<String> {
+    if std::process::Command::new("bash")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return None;
+    }
     let pty = native_pty_system()
         .openpty(PtySize {
             rows: 24,
@@ -1627,7 +1678,7 @@ fn run_bash_injection_history_probe(
     if !history_initially_enabled {
         commands.push_str("set +o history\n");
     }
-    commands.push_str(&script);
+    commands.push_str(script);
     commands.push_str(
         "if [[ -o history ]]; then printf '__NYATERM_HISTORY_STATE__:enabled\\n'; else printf '__NYATERM_HISTORY_STATE__:disabled\\n'; fi\nprintf '__NYATERM_HISTORY_BEGIN__\\n'\nHISTTIMEFORMAT= builtin history\nprintf '__NYATERM_HISTORY_END__\\n'\nexit\n",
     );

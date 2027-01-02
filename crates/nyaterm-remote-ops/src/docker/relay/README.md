@@ -3,8 +3,12 @@
 Both the global switch and the SSH connection switch must be on. The
 connection switch defaults to off. Only the legacy relay strategy opts in.
 Disabled connections use native Docker without starting any relay services.
-Enabled sessions prepare the reverse tunnel in the background. Managed pulls
-never try the original registry directly from the server.
+An initially enabled session blocks managed pulls while the relay starts in
+the background. The SSH prompt does not wait for Docker discovery or forwarding.
+For a live switch, Docker may still connect directly until the remote host
+confirms the pending route. Wait for the session's ready notice before pulling.
+A failed route update leaves the previous routing state uncertain. Reconnect
+before pulling if the session reports a route or shutdown failure.
 
 Integrated Bash, Zsh and Fish sessions register a prompt and pre-command hook.
 Until the first activation, no route directory or SSH relay service is created
@@ -13,7 +17,9 @@ session-local functions when a route appears, respecting existing functions
 and aliases. The functions read the route on each managed pull. A pending
 route blocks pulls during startup. Disabling writes an explicit `off` marker,
 removes the wrappers at the next hook and lets active transfers finish.
-Re-enabling creates a fresh socket. Older sessions need one reconnect.
+Each activation has a distinct generation. Disabling retires it permanently,
+including new requests on existing HTTP connections. Re-enabling creates a fresh
+socket. Older sessions need one reconnect.
 
 ## Sudo and permission boundaries
 
