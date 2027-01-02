@@ -13,6 +13,49 @@ The documentation site builds its changelog page from this file. The Simplified
 Chinese edition is `docs-site/i18n/CHANGELOG.zh-CN.md`; update both files when
 preparing a release and keep their releases and sections in step.
 
+## [2.2.3] - 2027-01-03
+
+### Added
+
+- **Workspace:** Add a modern layout alongside standard and compact modes, with separate saved layout profiles.
+- **Cloud sync:** Restore settings on a new device from the cloud after backing up local data, without uploading; show setup warnings for missing SSH keys, saved accounts, OTP, proxies, jump hosts and other dependencies.
+- **SSH Docker Relay:** Pull images for remote SSH sessions through this computer's network, with local proxy support, interactive terminal and Agent / MCP execution, and per-session status notices.
+- **Import and selection:** Select imported connections and view them directly in Assets; hover over clipped select options to read their full contents.
+
+### Fixed
+
+- **SSH:** Wait for the PTY reply before starting the shell in the Standard profile, and continue trying the shell when the server denies the PTY request.
+- **Terminal:** Synchronize disconnect protocol state and reset alternate-screen and TUI modes on reconnect so the mouse wheel can scroll history again.
+- **File manager:** Recover failed first directory listings with bounded readiness polling and retries; cancel stale recovery after navigation, page closing or session replacement.
+- **Tabs and import:** Preserve the position of sessions opened after a page tab, reserve visible slots for overlapping starts, and retain and reveal imported asset selections.
+- **Interface:** Keep submenus open during diagonal pointer movement, restore file-browser toolbar icons and the auto-sync lock badge, and align menu, dialog and prompt backgrounds.
+
+### Performance and stability
+
+- **SSH Docker Relay:** Start the relay in the background without blocking the SSH prompt; improve forwarding readiness checks, connection draining and isolation between session activations.
+- **Diagnostic privacy:** Replace sensitive connection names, target addresses and endpoints in multiple log paths with process-local anonymous correlation tags.
+
+### UI and interaction
+
+- **Assets:** Refresh list, card and detail views, including sorting, filters, batch connection, address copying and hardware information.
+- **Workspace:** Refine modern tab contours, active-tab contrast, panel dividers and the activity bar; unify list selection states, forms and overlay surfaces.
+- **Cloud sync and transfers:** Improve sync sidebar, preview and settings layouts, highlight review and setup states, and refine file browsing and transfer-queue presentation.
+
+### Documentation and localization
+
+- Update Assets, layout, cloud sync and Docker Relay strings across all eight interface languages, and document relay usage and limitations.
+
+### Contributors
+
+- @moonmicah: Add SSH Docker Relay and Agent / MCP execution support (PR #1710).
+- @symowl: Fix SSH PTY request ordering and terminal modes after reconnect (PR #1749, PR #1748).
+- @fonaix: Improve first-listing recovery, session-tab placement, imported asset selection and select-option tooltips (PR #1745, PR #1744, PR #1746, PR #1747).
+
+### Upgrade notes
+
+- Docker Relay requires both the global switch and the selected SSH connection's switch; connections default to off. Interactive terminals require shell integration and a ready notice before pulling. The relay currently targets public tagged images; use native Docker for digest-pinned pulls.
+- Restoring from the cloud changes this device only. Complete any credentials or other dependencies excluded from sync before connecting.
+
 ## [2.2.2] - 2027-01-01
 
 ### Added
