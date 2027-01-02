@@ -7,6 +7,16 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+base64.workspace = true
+bytes.workspace = true
+futures.workspace = true
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server", "client"] }
+tokio-util = { workspace = true, features = ["rt"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+reqwest = { workspace = true, features = ["rustls"] }
+uuid.workspace = true
+url.workspace = true
 nyaterm-core.workspace = true
 nyaterm-transport.workspace = true
 anyhow.workspace = true

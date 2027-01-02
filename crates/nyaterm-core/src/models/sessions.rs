@@ -458,6 +458,20 @@ impl Default for ConnectionExtensions {
 }
 
 impl ConnectionExtensions {
+    // Keep the old extension key readable by earlier clients. Only an
+    // explicit relay selection opts a connection in, never an old AUTO value.
+    pub fn docker_relay_enabled(&self) -> bool {
+        self.0
+            .get("docker_relay_strategy")
+            .and_then(serde_json::Value::as_str)
+            == Some("relay")
+    }
+
+    pub fn with_docker_relay_enabled(mut self, enabled: bool) -> Self {
+        self.0["docker_relay_strategy"] = if enabled { "relay" } else { "disabled" }.into();
+        self
+    }
+
     /// Fold unknown fields from an imported record into this one.
     ///
     /// Values already present win, so merging never rewrites a property this
@@ -734,6 +748,31 @@ impl ConnectionCustomIcon {
 #[cfg(test)]
 mod extension_tests {
     use super::SavedConnection;
+    #[test]
+    fn docker_relay_is_opt_in_and_reads_legacy_strategies() {
+        let old: SavedConnection = serde_json::from_value(serde_json::json!({
+            "id":"c", "name":"c", "type":"ssh", "host":"host", "future":7
+        }))
+        .unwrap();
+        assert!(!old.extensions.docker_relay_enabled());
+        for mode in ["relay", "disabled", "direct", "auto", "future"] {
+            let mut value = serde_json::to_value(&old).unwrap();
+            value["docker_relay_strategy"] = mode.into();
+            let mut connection: SavedConnection = serde_json::from_value(value).unwrap();
+            assert_eq!(
+                connection.extensions.docker_relay_enabled(),
+                mode == "relay"
+            );
+            for enabled in [true, false] {
+                connection.extensions = connection.extensions.with_docker_relay_enabled(enabled);
+                let saved = serde_json::to_value(&connection).unwrap();
+                assert_eq!(saved["future"], 7);
+                connection = serde_json::from_value(saved).unwrap();
+                assert_eq!(connection.extensions.docker_relay_enabled(), enabled);
+            }
+        }
+    }
+
     #[test]
     fn defaulted_known_fields_do_not_become_extensions() {
         let mut connection: SavedConnection = serde_json::from_value(serde_json::json!({

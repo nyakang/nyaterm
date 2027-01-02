@@ -2,7 +2,7 @@ use crate::features::NyaTermApp;
 use crate::features::session::notices::SessionNoticeKind;
 use nyaterm_core::ai::sanitize_ai_diagnostic;
 use nyaterm_i18n::t;
-use nyaterm_transport::session_notice::SessionNotice;
+use nyaterm_transport::session_notice::{DockerRelayStatus, SessionNotice};
 
 impl NyaTermApp {
     pub(in crate::features) fn publish_session_notice(
@@ -32,6 +32,22 @@ pub(in crate::features) fn session_notice_text(kind: &SessionNoticeKind) -> (Str
             t!("sessionNotice.droppedBytes", bytes = bytes).to_string(),
         ),
         SessionNoticeKind::Transport(notice) => match notice {
+            SessionNotice::DockerRelay(status) => {
+                let key = match status {
+                    DockerRelayStatus::Off => "sessionNotice.relayOff",
+                    DockerRelayStatus::Starting => "sessionNotice.relayStarting",
+                    DockerRelayStatus::Pending => "sessionNotice.relayPending",
+                    DockerRelayStatus::Ready => "sessionNotice.relayReady",
+                    DockerRelayStatus::Stopping => "sessionNotice.relayStopping",
+                    DockerRelayStatus::RouteFailed => "sessionNotice.relayRouteFailed",
+                    DockerRelayStatus::ContextFailed => "sessionNotice.relayContextFailed",
+                    DockerRelayStatus::ForwardFailed => "sessionNotice.relayForwardFailed",
+                    DockerRelayStatus::SocketFailed => "sessionNotice.relaySocketFailed",
+                    DockerRelayStatus::StopFailed => "sessionNotice.relayStopFailed",
+                    DockerRelayStatus::IntegrationFailed => "sessionNotice.relayIntegrationFailed",
+                };
+                ("settings.dockerRelay", t!(key).to_string())
+            }
             SessionNotice::EtNetwork { online } => (
                 "et.network",
                 t!(if *online { "et.online" } else { "et.waiting" }).to_string(),

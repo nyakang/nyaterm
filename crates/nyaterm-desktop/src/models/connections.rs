@@ -449,6 +449,7 @@ pub(crate) struct ConnectionEditorState {
     pub(crate) backspace_mode: String,
     pub(crate) encoding: String,
     pub(crate) allow_short_rsa_host_keys: bool,
+    pub(crate) docker_relay_enabled: bool,
     pub(crate) ssh_compatibility_mode: bool,
     pub(crate) ssh_profile: nyaterm_core::SshProfile,
     pub(crate) terminal_type: Option<nyaterm_core::SshTerminalType>,

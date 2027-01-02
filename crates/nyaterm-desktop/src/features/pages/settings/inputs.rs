@@ -132,7 +132,10 @@ impl NyaTermApp {
             SettingsTab::Appearance => self.ensure_appearance_inputs(cx),
             SettingsTab::Interaction => self.ensure_interaction_inputs(cx),
             SettingsTab::Keybindings => self.ensure_keybinding_inputs(cx),
-            SettingsTab::TerminalGeneral => self.ensure_terminal_inputs(cx),
+            SettingsTab::TerminalGeneral => {
+                self.ensure_terminal_inputs(cx);
+                self.ensure_docker_relay_inputs(cx);
+            }
             SettingsTab::RemoteMonitoring => self.ensure_remote_monitoring_inputs(cx),
             SettingsTab::Search => self.ensure_expanded_search_engine_inputs(cx),
             SettingsTab::Translation => self.ensure_translation_inputs(cx),
@@ -586,6 +589,21 @@ impl NyaTermApp {
                 cx,
             );
         }
+    }
+
+    fn ensure_docker_relay_inputs(&mut self, cx: &mut Context<Self>) {
+        let relay = self.settings.summary().docker_relay.clone();
+        self.text_inputs.settings_text_input(
+            "settings.docker-relay.proxy",
+            &relay.proxy,
+            TextInputSetup {
+                placeholder: "http://localhost:8080".into(),
+                submit_on_enter: true,
+                masked: true,
+                ..Default::default()
+            },
+            cx,
+        );
     }
 
     fn ensure_security_inputs(&mut self, cx: &mut Context<Self>) {
@@ -1605,6 +1623,35 @@ mod tests {
             &["settings.security.master-password"],
             &["settings.number.idle-lock-minutes"],
         );
+    }
+
+    #[test]
+    fn relay_proxy_only_commits_valid_completed_edits() {
+        use nyaterm_ui::NyaInputEvent;
+
+        let test_dir = TestConfigDir::new("nyaterm-relay-proxy-input");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx, test_dir.path());
+        let field = cx.update_entity(&app, |app, cx| {
+            app.ensure_settings_tab_inputs(SettingsTab::TerminalGeneral, cx);
+            app.existing_text_input("settings.docker-relay.proxy")
+                .unwrap()
+        });
+        let address = "http://proxy.example:8080";
+        for (event, expected) in [
+            (NyaInputEvent::Submitted(address.into()), address),
+            (NyaInputEvent::Changed(String::new()), address),
+            (NyaInputEvent::Changed("http://".into()), address),
+            (NyaInputEvent::Blurred("http://".into()), address),
+            (NyaInputEvent::Blurred(String::new()), ""),
+        ] {
+            cx.update_entity(&field, |_, cx| cx.emit(event));
+            cx.run_until_parked();
+            cx.update_entity(&app, |app, _| {
+                assert_eq!(app.settings.summary().docker_relay.proxy, expected);
+            });
+        }
     }
 
     /// The full keystroke path behind the WebDAV grey-apply report.

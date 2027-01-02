@@ -716,7 +716,7 @@ fn command_stages(tokens: &[String]) -> Vec<Vec<String>> {
 
 /// Splits a command into words and operators. The flag reports an unquoted `&>`, `>|` or
 /// `>&file`, whose target the stage splitter would otherwise read as a command.
-fn tokenize_shell(command: &str, shell: CommandShell) -> (Vec<String>, bool) {
+pub(crate) fn tokenize_shell(command: &str, shell: CommandShell) -> (Vec<String>, bool) {
     let mut tokens = Vec::new();
     let mut compound_redirection = false;
     let mut current = String::new();

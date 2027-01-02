@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 mod auth_runtime;
 mod directory_inheritance;
+mod docker_relay;
 mod duplicate_prompts;
 pub(in crate::features) mod notice_runtime;
 pub(in crate::features) mod notices;
