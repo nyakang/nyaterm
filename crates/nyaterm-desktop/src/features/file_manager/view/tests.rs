@@ -456,9 +456,9 @@ fn a_standalone_sftp_view_waits_for_the_backend_before_its_first_listing(cx: &mu
 fn a_missed_readiness_signal_still_lists_the_first_directory(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let root = TestTempDir::new("nyaterm-sftp-missed-readiness");
-    std::fs::write(root.path().join("ready.txt"), "fixture").unwrap();
     let session_id = "sftp-missed-readiness";
     let app = app_with_visible_ssh_session(cx, root.path(), session_id);
+    std::fs::write(root.path().join("ready.txt"), "fixture").unwrap();
     let workspace = app.update(cx, |app, cx| {
         let mut ssh = app
             .session
