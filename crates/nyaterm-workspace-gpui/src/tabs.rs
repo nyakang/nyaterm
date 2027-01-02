@@ -502,7 +502,11 @@ impl SessionTab {
                     .flex_1()
                     .max_w(px(160.))
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(FontWeight::NORMAL)
+                    .font_weight(if modern && is_active {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
                     .text_color(if is_disconnected {
                         rgb(palette.text_dimmed)
                     } else if is_active {

@@ -225,6 +225,16 @@ impl NyaTermApp {
                 .min_w_0()
                 .truncate()
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .font_weight(if self.workspace_modern_chrome() && selected {
+                    gpui::FontWeight::MEDIUM
+                } else {
+                    gpui::FontWeight::NORMAL
+                })
+                .text_color(rgb(if selected {
+                    palette.text
+                } else {
+                    palette.text_muted
+                }))
                 .child(title),
         )
         .child(

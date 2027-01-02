@@ -213,17 +213,44 @@ impl ThemePalette {
     }
 
     /// Subtle header band behind connected tabs inside the Modern workspace card.
+    /// Picks a palette surface guaranteed to separate visibly from both `bg`
+    /// (non-session active tabs) and `terminal_bg` (session active tabs).
     pub fn modern_tab_strip_surface(self) -> u32 {
         if self.is_high_contrast() {
-            self.surface
-        } else if self.is_dark() {
-            blend_rgb(self.modern_island_surface(), self.bg, 0.42)
+            return if self.surface != self.bg {
+                self.surface
+            } else {
+                self.surface_elevated
+            };
+        }
+        let min_sep = |candidate: u32| {
+            contrast_ratio(candidate, self.bg).min(contrast_ratio(candidate, self.terminal_bg))
+        };
+        if self.is_dark() {
+            let lifted = blend_rgb(self.surface, self.surface_elevated, 0.55);
+            for candidate in [self.surface, lifted, self.surface_elevated] {
+                if min_sep(candidate) >= 1.08 {
+                    return candidate;
+                }
+            }
+            let target = self.surface_elevated;
+            if min_sep(target) >= min_sep(self.modern_shell_canvas()) {
+                blend_rgb(target, self.text, 0.08)
+            } else {
+                self.modern_shell_canvas()
+            }
         } else {
-            blend_rgb(
-                self.modern_shell_canvas(),
-                self.modern_island_surface(),
-                0.45,
-            )
+            let canvas = self.modern_shell_canvas();
+            for candidate in [
+                canvas,
+                blend_rgb(canvas, self.border, 0.35),
+                scale_rgb(canvas, 0.93),
+            ] {
+                if min_sep(candidate) >= 1.08 {
+                    return candidate;
+                }
+            }
+            scale_rgb(canvas, 0.90)
         }
     }
 
@@ -1906,6 +1933,23 @@ mod tests {
                     "{id}: HC modern card border must remain opaque"
                 );
             }
+            let strip = palette.modern_tab_strip_surface();
+            assert_ne!(
+                strip, palette.bg,
+                "{id}: modern tab strip must separate from non-session active tab bg"
+            );
+            assert_ne!(
+                strip, palette.terminal_bg,
+                "{id}: modern tab strip must separate from session active tab terminal_bg"
+            );
+            let min_tab_sep = super::contrast_ratio(strip, palette.bg)
+                .min(super::contrast_ratio(strip, palette.terminal_bg));
+            assert!(
+                min_tab_sep >= 1.07,
+                "{id}: modern tab strip contrast too low ({min_tab_sep:.3}; strip=#{strip:06x}, bg=#{:06x}, term=#{:06x})",
+                palette.bg,
+                palette.terminal_bg
+            );
         }
     }
 }

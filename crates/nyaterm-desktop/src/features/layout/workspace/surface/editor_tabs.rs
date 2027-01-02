@@ -181,7 +181,11 @@ impl NyaTermApp {
                     .min_w_0()
                     .max_w(px(160.))
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(FontWeight::NORMAL)
+                    .font_weight(if self.workspace_modern_chrome() && selected {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
                     .text_color(rgb(if selected {
                         palette.text
                     } else {
@@ -422,7 +426,11 @@ impl NyaTermApp {
                     .min_w_0()
                     .max_w(px(160.))
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(FontWeight::NORMAL)
+                    .font_weight(if self.workspace_modern_chrome() && selected {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
                     .text_color(rgb(if selected {
                         palette.text
                     } else {
@@ -619,6 +627,16 @@ impl NyaTermApp {
                     .flex_1()
                     .min_w_0()
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                    .font_weight(if self.workspace_modern_chrome() && selected {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(rgb(if selected {
+                        palette.text
+                    } else {
+                        palette.text_muted
+                    }))
                     .overflow_hidden()
                     .text_ellipsis()
                     .child(t!("fileManager.tabTitle").to_string()),
@@ -800,7 +818,11 @@ impl NyaTermApp {
                     .min_w_0()
                     .max_w(px(160.))
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(FontWeight::NORMAL)
+                    .font_weight(if self.workspace_modern_chrome() && selected {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
                     .text_color(rgb(if selected {
                         palette.text
                     } else {
