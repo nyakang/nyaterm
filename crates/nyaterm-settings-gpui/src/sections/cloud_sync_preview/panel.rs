@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use gpui::{Context, EventEmitter, IntoElement, Render, SharedString, Window, div, prelude::*};
+use gpui::{
+    Context, EventEmitter, IntoElement, Render, SharedString, Window, div, prelude::*, px, rgb,
+};
 use nyaterm_i18n::t;
 use nyaterm_ui::ThemePalette;
 
@@ -203,22 +205,35 @@ impl Render for CloudSyncPreviewPanel {
             let _ = panel.update(cx, |panel, cx| panel.handle(revision, action, cx));
         });
         let Some(summary) = snapshot.summary.as_ref() else {
+            let palette = snapshot.palette;
             return div()
                 .flex()
-                .flex_col()
-                .gap_2()
-                .items_start()
-                .child(div().text_sm().child(t!("settings.syncPreviewHint")))
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .py_1()
                 .child(
-                    settings_button(
-                        "sync-v3-preview",
-                        t!("settings.syncNow"),
-                        move |_, window, cx| {
-                            handler(Action::RunPreview, window, cx);
-                        },
-                    )
-                    .variant(nyaterm_ui::NyaButtonVariant::Primary)
-                    .disabled(!snapshot.actions_enabled),
+                    div()
+                        .flex_1()
+                        .min_w(px(220.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .line_height(nyaterm_ui::typography::UI_CAPTION_LINE)
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("settings.syncPreviewHint")),
+                )
+                .child(
+                    div().flex_none().child(
+                        settings_button(
+                            "sync-v3-preview",
+                            t!("settings.syncNow"),
+                            move |_, window, cx| {
+                                handler(Action::RunPreview, window, cx);
+                            },
+                        )
+                        .variant(nyaterm_ui::NyaButtonVariant::Primary)
+                        .disabled(!snapshot.actions_enabled),
+                    ),
                 )
                 .into_any_element();
         };

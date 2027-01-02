@@ -239,6 +239,8 @@ mod tests {
     fn assets_and_nyaterm_import_icons_are_embedded() {
         const REQUIRED: &[&str] = &[
             "icons/assets.svg",
+            "icons/cloud-sync.svg",
+            "icons/fe/sync.svg",
             "color/brand/nyaterm-json.svg",
             "color/brand/nyaterm-backup.svg",
         ];

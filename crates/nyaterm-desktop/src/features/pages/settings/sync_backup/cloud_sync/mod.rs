@@ -1,33 +1,33 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
-use crate::features::pages::settings::settings_preference_toggle_row;
 use crate::features::pages::settings::{
-    settings_preference_row, settings_preference_rows, settings_preference_section,
+    settings_preference_disclosure_row, settings_preference_row, settings_preference_rows,
+    settings_preference_section, settings_preference_toggle_row,
 };
 use nyaterm_i18n::t;
 use nyaterm_settings_gpui::sections::cloud_conflict::{ConflictCard, ConflictLayout};
 use nyaterm_settings_gpui::{
-    cloud_sync::provider_label, sections::cloud_history::format_cloud_provider,
+    cloud_sync::provider_label,
+    sections::cloud_history::{cloud_sync_status_dot_color, format_cloud_provider},
 };
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div,
-    prelude::*, rgb, rgba,
+    prelude::*, px, rgb, rgba,
 };
 
 use crate::features::pages::settings::settings_button;
 use crate::features::{
     formatting::format_history_timestamp_ms, pages::settings::panel::SettingsPanel,
+    sync::CloudSyncLiveState,
 };
 use crate::models::{CloudSyncConflictState, CloudSyncInputField, SettingsTab};
 use crate::theme::ThemePalette;
 
-use super::super::{
-    settings_form_row, settings_form_section, settings_input_control, settings_switch_with_enabled,
-};
+use super::super::{settings_form_section, settings_input_control, settings_switch_with_enabled};
 
 mod preview;
 mod providers;
-mod selection;
+pub(in crate::features) mod selection;
 impl SettingsPanel {
     fn cloud_sync_input(
         &mut self,
@@ -127,12 +127,24 @@ impl SettingsPanel {
             can_run_actions && cloud.enabled && !cloud.selection.is_empty();
         let causal = cloud.causal;
         let sync_state_key = cloud.live_state.label_key();
+        let sync_state_label = t!(sync_state_key);
         let sync_running = cloud.job_running;
-        let current_operation = if sync_running {
-            cloud.status.clone()
-        } else {
-            t!("settings.none").to_string()
+        let sync_status_kind = match cloud.live_state {
+            CloudSyncLiveState::Running
+            | CloudSyncLiveState::Checking
+            | CloudSyncLiveState::Applying => "running",
+            CloudSyncLiveState::Success | CloudSyncLiveState::Current => "success",
+            CloudSyncLiveState::Failed => "failed",
+            CloudSyncLiveState::Conflict
+            | CloudSyncLiveState::Preview
+            | CloudSyncLiveState::Attention
+            | CloudSyncLiveState::Unpublished
+            | CloudSyncLiveState::Incomplete => "conflict",
+            CloudSyncLiveState::Disabled => "disabled",
+            CloudSyncLiveState::Idle => "idle",
         };
+        let show_status_callout =
+            !cloud.status.trim().is_empty() && cloud.status.trim() != sync_state_label.trim();
         let provider_label = provider_label(active_cloud_provider).to_string();
         let last_checked = cloud
             .last_checked_at_ms
@@ -143,6 +155,22 @@ impl SettingsPanel {
             .map(format_history_timestamp_ms)
             .unwrap_or_else(|| t!("settings.never").to_string());
         let provider_fields = self.cloud_sync_provider_fields(active_cloud_provider, cx);
+        let status_indicator = if sync_running {
+            nyaterm_ui::chat::running_indicator("settings-cloud-sync-running", rgb(palette.link))
+                .into_any_element()
+        } else {
+            div()
+                .size(px(8.))
+                .rounded_full()
+                .flex_none()
+                .bg(cloud_sync_status_dot_color(palette, sync_status_kind))
+                .into_any_element()
+        };
+        let advanced_open = self.sync_advanced_open
+            || matches!(
+                cloud.live_state,
+                CloudSyncLiveState::Failed | CloudSyncLiveState::Unpublished
+            );
 
         div()
             .flex()
@@ -231,53 +259,112 @@ impl SettingsPanel {
                         })
                         .child(
                             div()
+                                .pt_3()
+                                .border_t_1()
+                                .border_color(rgba(palette.divider_border_rgba()))
                                 .grid()
-                                .grid_cols(2)
-                                .gap_2()
-                                .child(cloud_sync_status_item(
+                                .grid_cols(if self.content_width >= 460. { 2 } else { 1 })
+                                .gap_2p5()
+                                .child(cloud_sync_status_tile(
                                     palette,
                                     t!("settings.syncStatus"),
-                                    t!(sync_state_key).to_string(),
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .min_w_0()
+                                        .child(status_indicator)
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                                                .font_weight(FontWeight(500.))
+                                                .text_color(rgb(palette.text))
+                                                .child(sync_state_label.to_string()),
+                                        )
+                                        .into_any_element(),
                                 ))
-                                .child(cloud_sync_status_item(
+                                .child(cloud_sync_status_tile(
                                     palette,
                                     t!("settings.syncProvider"),
-                                    provider_label,
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                                        .font_weight(FontWeight(500.))
+                                        .text_color(rgb(palette.text))
+                                        .child(provider_label)
+                                        .into_any_element(),
                                 ))
-                                .child(cloud_sync_status_item(
+                                .child(cloud_sync_status_tile(
                                     palette,
                                     t!("settings.lastSyncCheck"),
-                                    last_checked,
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .font_family(
+                                            nyaterm_ui::presentation::gpui_code_font_family(),
+                                        )
+                                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                                        .text_color(rgb(palette.text))
+                                        .child(last_checked)
+                                        .into_any_element(),
                                 ))
-                                .child(cloud_sync_status_item(
+                                .child(cloud_sync_status_tile(
                                     palette,
                                     t!("settings.lastSyncAt"),
-                                    last_synced,
-                                ))
-                                .child(cloud_sync_status_item(
-                                    palette,
-                                    t!("settings.currentOperation"),
-                                    current_operation,
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .font_family(
+                                            nyaterm_ui::presentation::gpui_code_font_family(),
+                                        )
+                                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                                        .text_color(rgb(palette.text))
+                                        .child(last_synced)
+                                        .into_any_element(),
                                 )),
                         )
-                        .when(!cloud.status.is_empty(), |this| {
+                        .when(show_status_callout, |this| {
+                            let (border_color, bg_color, text_color) = match cloud.live_state {
+                                CloudSyncLiveState::Failed => (
+                                    rgba((palette.danger << 8) | 0x66),
+                                    rgba((palette.danger << 8) | 0x14),
+                                    rgb(palette.danger),
+                                ),
+                                CloudSyncLiveState::Conflict
+                                | CloudSyncLiveState::Attention
+                                | CloudSyncLiveState::Unpublished => (
+                                    rgba((palette.warning << 8) | 0x66),
+                                    rgba((palette.warning << 8) | 0x14),
+                                    rgb(palette.text),
+                                ),
+                                _ => (
+                                    rgba(palette.card_border_rgba()),
+                                    rgba((palette.surface_elevated << 8) | 0xff),
+                                    rgb(palette.text_muted),
+                                ),
+                            };
                             this.child(
                                 div()
                                     .min_w_0()
                                     .rounded_md()
                                     .border_1()
-                                    .border_color(rgb(palette.border))
-                                    .bg(rgb(palette.surface_elevated))
+                                    .border_color(border_color)
+                                    .bg(bg_color)
                                     .px_3()
                                     .py_2()
                                     .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                    .text_color(rgb(palette.text_muted))
+                                    .line_height(nyaterm_ui::typography::UI_CAPTION_LINE)
+                                    .text_color(text_color)
                                     .child(cloud.status.clone()),
                             )
                         })
                         .when(!causal, |section| {
                             section.child(
                                 div()
+                                    .pt_1()
                                     .flex()
                                     .flex_wrap()
                                     .gap_2()
@@ -356,64 +443,88 @@ impl SettingsPanel {
                 settings_preference_section(
                     palette,
                     Some(t!("settings.syncProviderConfig")),
-                    None,
+                    Some(t!("settings.syncProviderConfigDesc")),
                     div()
                         .flex()
                         .flex_col()
-                        .gap_0()
-                        .child(settings_search_item(
-                            "settings.syncProvider",
-                            settings_form_row(
-                                palette,
-                                t!("settings.syncProvider"),
-                                None,
-                                self.cloud_sync_provider_select(
-                                    active_cloud_provider,
-                                    form_enabled,
+                        .child(
+                            settings_preference_rows(palette)
+                                .child(settings_search_item(
+                                    "settings.syncProvider",
+                                    settings_preference_row(
+                                        palette,
+                                        self.content_width,
+                                        t!("settings.syncProvider"),
+                                        None,
+                                        self.cloud_sync_provider_select(
+                                            active_cloud_provider,
+                                            form_enabled,
+                                            cx,
+                                        ),
+                                    )
+                                    .into_any_element(),
                                     cx,
-                                ),
-                            )
-                            .into_any_element(),
-                            cx,
-                        ))
-                        .child(settings_search_item(
-                            "settings.deviceName",
-                            settings_form_row(
-                                palette,
-                                t!("settings.deviceName"),
-                                None,
-                                self.cloud_sync_input(
-                                    t!("settings.deviceName"),
-                                    CloudSyncInputField::DeviceName,
-                                ),
-                            )
-                            .into_any_element(),
-                            cx,
-                        ))
-                        .child(settings_search_item(
-                            "settings.remoteNamespace",
-                            settings_form_row(
-                                palette,
-                                t!("settings.remoteNamespace"),
-                                None,
-                                self.cloud_sync_input(
-                                    t!("settings.remoteNamespace"),
-                                    CloudSyncInputField::RemoteRoot,
-                                ),
-                            )
-                            .into_any_element(),
-                            cx,
-                        ))
-                        .child(provider_fields)
-                        .child(cloud_sync_action_button(
-                            palette,
-                            "settings-provider-cloud-sync-test",
-                            t!("settings.testConnection"),
-                            can_run_actions,
-                            cx.listener(|this, _, _, cx| {
-                                this.run_provider_cloud_sync_test(cx);
-                            }),
-                        )),
+                                ))
+                                .child(settings_search_item(
+                                    "settings.deviceName",
+                                    settings_preference_row(
+                                        palette,
+                                        self.content_width,
+                                        t!("settings.deviceName"),
+                                        None,
+                                        self.cloud_sync_input(
+                                            t!("settings.deviceName"),
+                                            CloudSyncInputField::DeviceName,
+                                        ),
+                                    )
+                                    .into_any_element(),
+                                    cx,
+                                ))
+                                .child(settings_search_item(
+                                    "settings.remoteNamespace",
+                                    settings_preference_row(
+                                        palette,
+                                        self.content_width,
+                                        t!("settings.remoteNamespace"),
+                                        None,
+                                        self.cloud_sync_input(
+                                            t!("settings.remoteNamespace"),
+                                            CloudSyncInputField::RemoteRoot,
+                                        ),
+                                    )
+                                    .into_any_element(),
+                                    cx,
+                                )),
+                        )
+                        .child(
+                            div()
+                                .mt_2()
+                                .pt_4()
+                                .border_t_1()
+                                .border_color(rgba(palette.divider_border_rgba()))
+                                .child(provider_fields),
+                        )
+                        .child(
+                            div()
+                                .mt_4()
+                                .pt_3()
+                                .pb_1()
+                                .border_t_1()
+                                .border_color(rgba(palette.divider_border_rgba()))
+                                .flex()
+                                .items_center()
+                                .justify_end()
+                                .gap_2()
+                                .child(cloud_sync_action_button(
+                                    palette,
+                                    "settings-provider-cloud-sync-test",
+                                    t!("settings.testConnection"),
+                                    can_run_actions,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.run_provider_cloud_sync_test(cx);
+                                    }),
+                                )),
+                        ),
                 )
                 .into_any_element(),
                 cx,
@@ -538,41 +649,52 @@ impl SettingsPanel {
                 .into_any_element(),
                 cx,
             ))
-            .child(
+            .child(settings_preference_section(
+                palette,
+                None,
+                None,
                 div()
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .child(settings_button(
-                        "sync-advanced",
-                        t!("settings.advanced"),
-                        cx.listener(|this, _, _, cx| {
+                    .child(
+                        settings_preference_disclosure_row(
+                            palette,
+                            self.content_width,
+                            "sync-advanced",
+                            t!("settings.advanced").into(),
+                            t!("settings.syncAdvancedDesc").into(),
+                            advanced_open,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
                             this.sync_advanced_open = !this.sync_advanced_open;
                             cx.notify();
-                        }),
-                    ))
-                    .when(
-                        self.sync_advanced_open
-                            || matches!(
-                                cloud.live_state,
-                                crate::features::sync::CloudSyncLiveState::Failed
-                                    | crate::features::sync::CloudSyncLiveState::Unpublished
-                            ),
-                        |section| {
-                            section.child(cloud_sync_action_button(
-                                palette,
-                                "settings-provider-cloud-sync-repair",
-                                t!("settings.syncRepairScan"),
-                                can_run_enabled_actions,
-                                cx.listener(|this, _, _, cx| {
-                                    this.with_app(cx, |app, cx| {
-                                        app.scan_cloud_sync_pointer_repair(cx);
-                                    });
-                                }),
-                            ))
-                        },
-                    ),
-            )
+                        })),
+                    )
+                    .when(advanced_open, |section| {
+                        section.child(
+                            div()
+                                .border_t_1()
+                                .border_color(rgba(palette.divider_border_rgba()))
+                                .child(settings_preference_toggle_row(
+                                    palette,
+                                    self.content_width,
+                                    t!("settings.syncRepairScan"),
+                                    Some(t!("settings.syncRepairScanDesc").into()),
+                                    cloud_sync_action_button(
+                                        palette,
+                                        "settings-provider-cloud-sync-repair",
+                                        t!("settings.syncRepairScan"),
+                                        can_run_enabled_actions,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.with_app(cx, |app, cx| {
+                                                app.scan_cloud_sync_pointer_repair(cx);
+                                            });
+                                        }),
+                                    ),
+                                )),
+                        )
+                    }),
+            ))
             .when_some(
                 cloud.compatibility_repair_candidates.as_ref(),
                 |page, candidates| {
@@ -596,7 +718,7 @@ impl SettingsPanel {
                                         "{} · {} · {} · {} · {} bytes",
                                         pointer.revision_id,
                                         pointer.device_id,
-                                        pointer.created_at_ms,
+                                        format_history_timestamp_ms(pointer.created_at_ms),
                                         pointer.payload_hash.chars().take(12).collect::<String>(),
                                         candidate.bytes
                                     );
@@ -630,16 +752,23 @@ fn cloud_sync_action_button(
     settings_button(id, label, on_click).disabled(!enabled)
 }
 
-fn cloud_sync_status_item(
+fn cloud_sync_status_tile(
     palette: ThemePalette,
     label: impl Into<SharedString>,
-    value: String,
+    value: AnyElement,
 ) -> impl IntoElement {
     let label: SharedString = label.into();
     div()
+        .rounded_md()
+        .border_1()
+        .border_color(rgba(palette.card_border_rgba()))
+        .bg(rgb(palette.surface_elevated))
         .px_3()
-        .py_2()
+        .py_2p5()
         .min_w_0()
+        .flex()
+        .flex_col()
+        .gap_1()
         .child(
             div()
                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
@@ -647,12 +776,5 @@ fn cloud_sync_status_item(
                 .text_color(rgb(palette.text_muted))
                 .child(label),
         )
-        .child(
-            div()
-                .mt_1()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text))
-                .overflow_hidden()
-                .child(value),
-        )
+        .child(value)
 }

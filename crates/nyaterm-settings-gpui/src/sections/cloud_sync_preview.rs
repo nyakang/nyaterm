@@ -5,7 +5,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use gpui::{AnyElement, AnyView, App, IntoElement, SharedString, Window, div, prelude::*, px, rgb};
+use gpui::{
+    AnyElement, AnyView, App, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px,
+    rgb, rgba,
+};
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaCheckbox, NyaScrollable as _, NyaTooltip, ThemePalette};
 
@@ -205,23 +208,63 @@ struct CloudSyncPreviewProps<'a> {
 }
 
 fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
+    let palette = props.palette;
     let conflicts = &props.summary.conflicts;
     let groups = group_conflicts(conflicts);
     let list_max_height = px((props.pane_height - 320.).clamp(240., 760.));
+    let has_conflicts = !conflicts.is_empty();
 
-    let mut content = div().flex().flex_col().gap_3();
-    content = content.child(div().text_sm().child(t!(
-        "settings.syncV3PreviewCounts",
-        resources = props.summary.resources,
-        conflicts = conflicts.len()
-    )));
+    let mut content = div().flex().flex_col().gap_3().py_1();
+    let mut summary_bar = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded_md()
+        .border_1()
+        .border_color(if has_conflicts {
+            rgba((palette.warning << 8) | 0x66)
+        } else {
+            rgba(palette.card_border_rgba())
+        })
+        .bg(if has_conflicts {
+            rgba((palette.warning << 8) | 0x12)
+        } else {
+            rgb(palette.surface_elevated)
+        })
+        .child(
+            div()
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                .font_weight(FontWeight(600.))
+                .text_color(rgb(palette.text))
+                .child(t!(
+                    "settings.syncV3PreviewCounts",
+                    resources = props.summary.resources,
+                    conflicts = conflicts.len()
+                )),
+        );
     if props.summary.local_edits > 0 {
-        content = content.child(div().text_sm().child(t!(
-            "settings.syncLocalEdits",
-            count = props.summary.local_edits
-        )));
+        summary_bar = summary_bar.child(
+            div()
+                .px_2()
+                .py(px(2.))
+                .rounded(px(4.))
+                .bg(rgba((palette.primary << 8) | 0x1f))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                .font_weight(FontWeight(500.))
+                .text_color(rgb(palette.link))
+                .child(t!(
+                    "settings.syncLocalEdits",
+                    count = props.summary.local_edits
+                )),
+        );
     }
-    let mut changes = props
+    content = content.child(summary_bar);
+
+    let changed: Vec<_> = props
         .summary
         .categories
         .iter()
@@ -233,40 +276,151 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
                 + category.conflicts
                 > 0
         })
-        .peekable();
-    if changes.peek().is_some() {
-        content = content.child(div().text_sm().child(t!("settings.syncLocalChanges")));
-    }
-    for category in changes {
-        content = content.child(div().text_sm().child(t!(
-            "settings.syncCategoryPreview",
-            category = category.label,
-            resources = category.resources,
-            added = category.added,
-            modified = category.modified,
-            deleted = category.deleted,
-            deferred = category.deferred,
-            conflicts = category.conflicts
-        )));
+        .collect();
+    if !changed.is_empty() {
+        let mut category_list = div()
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(palette.card_border_rgba()))
+            .bg(rgb(palette.surface_elevated))
+            .overflow_hidden()
+            .flex()
+            .flex_col();
+        for (idx, category) in changed.iter().enumerate() {
+            let mut chips = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .flex_none();
+            if category.added > 0 {
+                chips = chips.child(preview_delta_chip(
+                    palette.success,
+                    format!("+{}", category.added),
+                ));
+            }
+            if category.modified > 0 {
+                chips = chips.child(preview_delta_chip(
+                    palette.link,
+                    format!("~{}", category.modified),
+                ));
+            }
+            if category.deleted > 0 {
+                chips = chips.child(preview_delta_chip(
+                    palette.danger,
+                    format!("−{}", category.deleted),
+                ));
+            }
+            if category.deferred > 0 {
+                chips = chips.child(preview_delta_chip(
+                    palette.text_muted,
+                    format!("⏸ {}", category.deferred),
+                ));
+            }
+            if category.conflicts > 0 {
+                chips = chips.child(preview_delta_chip(
+                    palette.warning,
+                    format!("!{}", category.conflicts),
+                ));
+            }
+            category_list = category_list.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .when(idx > 0, |row| {
+                        row.border_t_1()
+                            .border_color(rgba(palette.divider_border_rgba()))
+                    })
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                            .font_weight(FontWeight(500.))
+                            .text_color(rgb(palette.text))
+                            .child(category.label.clone()),
+                    )
+                    .child(chips),
+            );
+        }
+        content = content.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("settings.syncLocalChanges")),
+                )
+                .child(category_list),
+        );
     }
     if props.summary.browser_upgrade {
         content = content.child(
             div()
-                .text_sm()
+                .rounded_md()
+                .border_1()
+                .border_color(rgba(palette.card_border_rgba()))
+                .bg(rgb(palette.surface_elevated))
+                .px_3()
+                .py_2()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .text_color(rgb(palette.text_muted))
                 .child(t!("settings.syncBrowserUpgradeNotice")),
         );
     }
     if props.summary.migration {
-        content = content.child(div().text_sm().child(t!("settings.syncV3MigrationNotice")));
+        content = content.child(
+            div()
+                .rounded_md()
+                .border_1()
+                .border_color(rgba((palette.primary << 8) | 0x44))
+                .bg(rgba((palette.primary << 8) | 0x10))
+                .px_3()
+                .py_2()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .text_color(rgb(palette.text_muted))
+                .child(t!("settings.syncV3MigrationNotice")),
+        );
     }
     if !props.summary.deferred.is_empty() {
-        content = content.child(div().text_sm().child(t!(
-            "settings.syncV3Deferred",
-            count = props.summary.deferred.len()
-        )));
+        let mut deferred_box = div()
+            .rounded_md()
+            .border_1()
+            .border_color(rgba((palette.warning << 8) | 0x55))
+            .bg(rgba((palette.warning << 8) | 0x10))
+            .px_3()
+            .py_2()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .font_weight(FontWeight(500.))
+                    .text_color(rgb(palette.text))
+                    .child(t!(
+                        "settings.syncV3Deferred",
+                        count = props.summary.deferred.len()
+                    )),
+            );
         for field in &props.summary.deferred {
-            content = content.child(div().text_sm().child(field.clone()));
+            deferred_box = deferred_box.child(
+                div()
+                    .font_family(props.code_font_family.clone())
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                    .text_color(rgb(palette.text_muted))
+                    .child(field.clone()),
+            );
         }
+        content = content.child(deferred_box);
     }
 
     if !conflicts.is_empty() {
@@ -274,7 +428,7 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
 
         let total = conflicts.len();
         let on_toggle_details = props.on_action.clone();
-        content = content.child(settings_button(
+        content = content.child(div().flex().child(settings_button(
             "sync-conflict-toggle-details",
             if props.rows_visible {
                 t!("settings.syncConflictHideDetails").to_string()
@@ -284,7 +438,7 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
             move |_, window, cx| {
                 on_toggle_details(CloudSyncPreviewAction::ToggleDetails, window, cx)
             },
-        ));
+        )));
 
         content = content.child(render_conflict_groups(&props, &groups));
 
@@ -295,13 +449,13 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
         let staged_count = props.choices.len();
         if props.actions_enabled && staged_count > 0 {
             let on_apply_staged = props.on_action.clone();
-            content = content.child(settings_button(
+            content = content.child(div().flex().child(settings_button(
                 "sync-conflict-apply-staged",
                 t!("settings.syncConflictApplyStaged", count = staged_count),
                 move |_, window, cx| {
                     on_apply_staged(CloudSyncPreviewAction::ApplyStaged, window, cx)
                 },
-            ));
+            )));
         }
     }
 
@@ -315,8 +469,12 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
     };
     content = content.child(
         div()
+            .pt_2()
+            .border_t_1()
+            .border_color(rgba(palette.divider_border_rgba()))
             .flex()
             .flex_wrap()
+            .items_center()
             .gap_2()
             .child(
                 settings_button("sync-v3-apply", apply_label, move |_, window, cx| {
@@ -340,6 +498,18 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
             )),
     );
     content.into_any_element()
+}
+
+fn preview_delta_chip(color: u32, text: String) -> gpui::Div {
+    div()
+        .px_1p5()
+        .py(px(1.))
+        .rounded(px(4.))
+        .bg(rgba((color << 8) | 0x1c))
+        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+        .font_weight(FontWeight(600.))
+        .text_color(rgb(color))
+        .child(text)
 }
 
 fn render_conflict_toolbar(props: &CloudSyncPreviewProps<'_>, total: usize) -> gpui::Div {

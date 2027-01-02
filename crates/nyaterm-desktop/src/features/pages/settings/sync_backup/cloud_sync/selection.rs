@@ -1,11 +1,14 @@
 use super::settings_switch_with_enabled;
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::panel::SettingsPanel;
-use crate::features::pages::settings::settings_preference_toggle_row;
-use crate::features::pages::settings::{settings_preference_rows, settings_preference_section};
-use gpui::{AnyElement, Context, IntoElement, SharedString, prelude::*};
+use crate::features::pages::settings::settings_preference_section_with_action;
+use gpui::{
+    AnyElement, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba,
+};
 use nyaterm_core::sync_schema::selection::CloudSyncCategory;
 use nyaterm_i18n::t;
+use nyaterm_ui::NyaTooltip;
+use nyaterm_ui::icons::mono_icon;
 
 fn label_key(category: CloudSyncCategory) -> &'static str {
     match category {
@@ -25,7 +28,17 @@ fn label_key(category: CloudSyncCategory) -> &'static str {
     }
 }
 
-pub(super) fn label(category: CloudSyncCategory) -> SharedString {
+fn is_secret_category(category: CloudSyncCategory) -> bool {
+    matches!(
+        category,
+        CloudSyncCategory::Credentials
+            | CloudSyncCategory::SshKeys
+            | CloudSyncCategory::Totp
+            | CloudSyncCategory::AiSecrets
+    )
+}
+
+pub(in crate::features) fn label(category: CloudSyncCategory) -> SharedString {
     t!(label_key(category)).into()
 }
 
@@ -37,38 +50,116 @@ impl SettingsPanel {
     ) -> AnyElement {
         let palette = self.theme_palette();
         let cloud = self.cloud_sync_view();
-        let mut rows = settings_preference_rows(palette);
+        let total_count = CloudSyncCategory::ALL.len();
+        let selected_count = CloudSyncCategory::ALL
+            .into_iter()
+            .filter(|category| cloud.selection.enabled(*category))
+            .count();
+        let count_badge = div()
+            .px_2()
+            .py(px(2.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(rgba(palette.card_border_rgba()))
+            .bg(rgb(palette.surface_elevated))
+            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+            .font_weight(FontWeight(500.))
+            .text_color(rgb(palette.text_muted))
+            .child(t!(
+                "settings.syncSelectedCount",
+                selected = selected_count,
+                total = total_count
+            ))
+            .into_any_element();
+        let secret_hint = SharedString::from(t!("settings.syncSecretCategoryHint"));
+        let mut grid = div()
+            .py_1()
+            .grid()
+            .grid_cols(if self.content_width >= 560. { 2 } else { 1 })
+            .gap_2();
         for category in CloudSyncCategory::ALL {
-            rows = rows.child(settings_search_item(
-                label_key(category),
-                settings_preference_toggle_row(
-                    palette,
-                    self.content_width,
-                    label(category),
-                    None,
-                    settings_switch_with_enabled(
-                        palette,
-                        format!("sync-category-{}", category.key()),
-                        cloud.selection.enabled(category),
-                        enabled,
-                        cx.listener(move |this, _, _, cx| {
-                            this.with_app(cx, |app, cx| {
-                                app.toggle_cloud_sync_category(category, cx)
-                            });
+            let checked = cloud.selection.enabled(category);
+            let secret = is_secret_category(category);
+            let hint = secret_hint.clone();
+            let tile = div()
+                .min_w_0()
+                .rounded_md()
+                .border_1()
+                .border_color(if checked {
+                    rgba((palette.primary << 8) | 0x44)
+                } else {
+                    rgba(palette.card_border_rgba())
+                })
+                .bg(rgb(palette.surface_elevated))
+                .px_3()
+                .py_2()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .when(!enabled, |tile| tile.opacity(0.55))
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                                .text_color(if checked {
+                                    rgb(palette.text)
+                                } else {
+                                    rgb(palette.text_muted)
+                                })
+                                .child(label(category)),
+                        )
+                        .when(secret, |row| {
+                            row.child(
+                                div()
+                                    .id(SharedString::from(format!(
+                                        "sync-category-secret-{}",
+                                        category.key()
+                                    )))
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .child(mono_icon(
+                                        "icons/lock.svg",
+                                        rgb(palette.text_dimmed).into(),
+                                        12.,
+                                    ))
+                                    .tooltip(move |window, cx| {
+                                        NyaTooltip::new(hint.clone()).build(window, cx)
+                                    }),
+                            )
                         }),
-                    ),
                 )
-                .into_any_element(),
+                .child(div().flex_none().child(settings_switch_with_enabled(
+                    palette,
+                    format!("sync-category-{}", category.key()),
+                    checked,
+                    enabled,
+                    cx.listener(move |this, _, _, cx| {
+                        this.with_app(cx, |app, cx| app.toggle_cloud_sync_category(category, cx));
+                    }),
+                )));
+            grid = grid.child(settings_search_item(
+                label_key(category),
+                tile.into_any_element(),
                 cx,
             ));
         }
         settings_search_item(
             "settings.syncSelectionTitle",
-            settings_preference_section(
+            settings_preference_section_with_action(
                 palette,
                 Some(t!("settings.syncSelectionTitle")),
                 Some(t!("settings.syncSelectionDescription")),
-                rows,
+                Some(count_badge),
+                grid,
             )
             .into_any_element(),
             cx,

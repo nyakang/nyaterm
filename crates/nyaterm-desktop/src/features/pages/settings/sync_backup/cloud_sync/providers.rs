@@ -7,7 +7,9 @@ use nyaterm_core::truncate_preview;
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::models::CloudSyncInputField;
 
-use super::super::super::{settings_form_row, settings_switch_with_enabled};
+use super::super::super::{
+    settings_form_row, settings_preference_toggle_row, settings_switch_with_enabled,
+};
 use super::cloud_sync_action_button;
 
 impl SettingsPanel {
@@ -35,8 +37,9 @@ impl SettingsPanel {
             .child(grid)
             .child(settings_search_item(
                 "settings.s3VirtualHostStyle",
-                settings_form_row(
+                settings_preference_toggle_row(
                     palette,
+                    self.content_width,
                     t!("settings.s3VirtualHostStyle"),
                     None,
                     settings_switch_with_enabled(

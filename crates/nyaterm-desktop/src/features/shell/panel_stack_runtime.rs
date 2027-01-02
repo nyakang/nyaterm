@@ -1639,14 +1639,14 @@ impl NyaTermApp {
                                 self.effective_ui_metrics(),
                                 palette,
                                 "sync-history-sync-now",
-                                "icons/fe/sync.svg",
+                                "icons/cloud-sync.svg",
                                 if self.cloud_sync.has_preview() {
                                     t!("settings.syncReview")
                                 } else {
                                     t!("settings.syncNow")
                                 },
                                 enabled,
-                                cx.listener(|this, _, _, cx| this.open_manual_sync(cx)),
+                                cx.listener(|this, _, _, cx| this.trigger_sidebar_manual_sync(cx)),
                             ))
                         })
                         .when(!causal, |row| {
@@ -1683,6 +1683,20 @@ impl NyaTermApp {
                             cx.listener(|this, _, _, cx| {
                                 this.queue_cloud_sync_history_refresh(None, cx);
                                 cx.notify();
+                            }),
+                        ))
+                        .child(header_svg_icon_button(
+                            self.effective_ui_metrics(),
+                            palette,
+                            "sync-history-open-settings",
+                            "icons/settings.svg",
+                            t!("settings.syncOpenSettings"),
+                            true,
+                            cx.listener(|this, _, _, cx| {
+                                this.open_settings_page(
+                                    Some(crate::models::SettingsTab::SyncBackup),
+                                    cx,
+                                );
                             }),
                         ))
                         .into_any_element(),

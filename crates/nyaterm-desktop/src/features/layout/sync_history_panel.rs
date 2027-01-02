@@ -1,13 +1,14 @@
 use nyaterm_i18n::t;
 use nyaterm_settings_gpui::sections::cloud_conflict::{ConflictCard, ConflictLayout};
 
-use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
+use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
 use nyaterm_core::truncate_preview;
 
 use crate::features::NyaTermApp;
 use crate::features::formatting::{
     SyncHistoryTimeFormatter, configured_cloud_sync_provider, format_history_timestamp_ms,
 };
+use crate::features::pages::settings::sync_backup::cloud_sync::selection::label as sync_category_label;
 use crate::features::sync::{CloudSyncLiveState, SyncHistoryFilter, uses_causal_sync};
 use nyaterm_settings_gpui::sections::cloud_history::{
     cloud_sync_history_row, cloud_sync_status_dot_color, format_cloud_provider,
@@ -240,6 +241,10 @@ impl NyaTermApp {
                 .bg(cloud_sync_status_dot_color(palette, state))
                 .into_any_element()
         };
+        let settings_dirty = self.settings_draft_dirty();
+        let show_operation_notice = !status_message.trim().is_empty()
+            && status_message.trim() != state_label.trim()
+            && conflict.is_none();
         let heading = div()
             .debug_selector(|| "sync-history-status-row".to_string())
             .min_w_0()
@@ -260,14 +265,58 @@ impl NyaTermApp {
             .child(
                 div()
                     .min_w_0()
-                    .max_w(gpui::relative(0.5))
+                    .max_w(gpui::relative(0.45))
                     .truncate()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .px_1p5()
+                    .py(px(1.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(rgba(palette.card_border_rgba()))
+                    .bg(rgb(palette.surface_elevated))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(provider_label),
             );
         let last_success =
             last_success.unwrap_or_else(|| t!("settings.syncHistory.noSuccess").to_string());
+        let preview = self.cloud_sync.v4_summary();
+        let inline_action = (preview.is_none() && conflict.is_none() && (needs_setup || causal))
+            .then(|| {
+                if needs_setup {
+                    div()
+                        .pt_1()
+                        .debug_selector(|| "sync-history-review".to_string())
+                        .child(
+                            NyaButton::new(
+                                "sync-history-review",
+                                t!("settings.syncProviderConfig"),
+                            )
+                            .variant(NyaButtonVariant::Secondary)
+                            .small()
+                            .full_width()
+                            .disabled(display.running())
+                            .on_click(cx.listener(|this, _, _, cx| this.open_manual_sync(cx))),
+                        )
+                } else {
+                    div()
+                        .pt_1()
+                        .debug_selector(|| "sync-history-inline-sync".to_string())
+                        .child(
+                            NyaButton::new("sync-history-inline-sync", t!("settings.syncNow"))
+                                .variant(if retry {
+                                    NyaButtonVariant::Primary
+                                } else {
+                                    NyaButtonVariant::Secondary
+                                })
+                                .small()
+                                .full_width()
+                                .disabled(display.running() || settings_dirty)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.trigger_sidebar_manual_sync(cx)
+                                })),
+                        )
+                }
+            });
         let header = div()
             .flex_none()
             .px_3()
@@ -285,60 +334,281 @@ impl NyaTermApp {
                     .text_color(rgb(palette.text_muted))
                     .child(t!("settings.syncHistory.lastSuccess", value = last_success)),
             )
-            .when(
-                !status_message.trim().is_empty() && conflict.is_none(),
-                |this| {
-                    this.child(
-                        div()
-                            .pl_4()
-                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                            .line_height(gpui::rems(1.0625))
-                            .text_color(rgb(palette.text_muted))
-                            .child(t!(
-                                "settings.syncHistory.operationNotice",
-                                value = truncate_preview(&status_message, 140)
-                            )),
-                    )
-                },
-            );
-        let preview = self.cloud_sync.v4_summary();
-        let review = (needs_setup || preview.is_some() || retry).then(|| {
-            let label = if needs_setup {
-                "settings.syncProviderConfig"
-            } else if preview.is_some() {
-                "settings.syncReview"
+            .when(show_operation_notice, |this| {
+                this.child(
+                    div()
+                        .pl_4()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .line_height(gpui::rems(1.0625))
+                        .text_color(if display == CloudSyncLiveState::Failed {
+                            rgb(palette.danger)
+                        } else {
+                            rgb(palette.text_muted)
+                        })
+                        .child(t!(
+                            "settings.syncHistory.operationNotice",
+                            value = truncate_preview(&status_message, 140)
+                        )),
+                )
+            })
+            .children(inline_action);
+        let review = preview.map(|summary| {
+            let has_conflicts = !summary.conflicts.is_empty();
+            let accent_color = if has_conflicts {
+                palette.warning
             } else {
-                "settings.syncNow"
+                palette.primary
             };
-            div()
+            let changed_categories: Vec<_> = summary
+                .categories
+                .iter()
+                .filter(|category| {
+                    category.added
+                        + category.modified
+                        + category.deleted
+                        + category.deferred
+                        + category.conflicts
+                        > 0
+                })
+                .collect();
+            let mut card = div()
+                .debug_selector(|| "sync-history-preview-card".to_string())
                 .mx_2()
                 .mt_2()
-                .p_2()
+                .p_2p5()
                 .rounded_md()
-                .bg(rgb(palette.input))
+                .border_1()
+                .border_color(rgba((accent_color << 8) | 0x66))
+                .bg(rgb(palette.surface_elevated))
                 .flex()
                 .flex_col()
                 .gap_2()
-                .when_some(preview, |card, summary| {
-                    card.child(div().text_sm().child(t!(
-                        "settings.syncV3PreviewCounts",
-                        resources = summary.resources,
-                        conflicts = summary.conflicts.len()
-                    )))
-                    .when(summary.local_edits > 0, |card| {
-                        card.child(
-                            div()
-                                .text_xs()
-                                .child(t!("settings.syncLocalEdits", count = summary.local_edits)),
-                        )
-                    })
-                })
                 .child(
-                    NyaButton::new("sync-history-review", t!(label))
-                        .full_width()
-                        .disabled(display.running())
-                        .on_click(cx.listener(|this, _, _, cx| this.open_manual_sync(cx))),
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                                .font_weight(FontWeight(600.))
+                                .text_color(rgb(palette.text))
+                                .child(t!("settings.syncPreviewTitle")),
+                        )
+                        .child(
+                            div()
+                                .px_1p5()
+                                .py(px(1.))
+                                .rounded(px(4.))
+                                .bg(rgba((accent_color << 8) | 0x22))
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                .font_weight(FontWeight(600.))
+                                .text_color(rgb(if has_conflicts {
+                                    palette.warning
+                                } else {
+                                    palette.link
+                                }))
+                                .child(if has_conflicts {
+                                    t!("settings.syncState.conflict")
+                                } else {
+                                    t!("settings.syncAwaiting")
+                                }),
+                        ),
                 )
+                .child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!(
+                            "settings.syncV3PreviewCounts",
+                            resources = summary.resources,
+                            conflicts = summary.conflicts.len()
+                        )),
+                )
+                .when(summary.local_edits > 0, |card| {
+                    card.child(
+                        div()
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                            .text_color(rgb(palette.text_muted))
+                            .child(t!("settings.syncLocalEdits", count = summary.local_edits)),
+                    )
+                });
+            if !changed_categories.is_empty() {
+                let mut list = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .pt_1()
+                    .border_t_1()
+                    .border_color(rgba(palette.divider_border_rgba()));
+                for category in changed_categories.iter().take(6) {
+                    let mut deltas = div().flex().items_center().gap_1().flex_none();
+                    if category.added > 0 {
+                        deltas = deltas.child(
+                            div()
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                .text_color(rgb(palette.success))
+                                .child(format!("+{}", category.added)),
+                        );
+                    }
+                    if category.modified > 0 {
+                        deltas = deltas.child(
+                            div()
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                .text_color(rgb(palette.link))
+                                .child(format!("~{}", category.modified)),
+                        );
+                    }
+                    if category.deleted > 0 {
+                        deltas = deltas.child(
+                            div()
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                .text_color(rgb(palette.danger))
+                                .child(format!("−{}", category.deleted)),
+                        );
+                    }
+                    if category.conflicts > 0 {
+                        deltas = deltas.child(
+                            div()
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                .text_color(rgb(palette.warning))
+                                .child(format!("!{}", category.conflicts)),
+                        );
+                    }
+                    list = list.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                    .text_color(rgb(palette.text))
+                                    .child(sync_category_label(category.category)),
+                            )
+                            .child(deltas),
+                    );
+                }
+                card = card.child(list);
+            }
+            if summary.migration {
+                card = card.child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("settings.syncV3MigrationNotice")),
+                );
+            }
+            if summary.browser_upgrade {
+                card = card.child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("settings.syncBrowserUpgradeNotice")),
+                );
+            }
+            if !summary.deferred.is_empty() {
+                card = card.child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .text_color(rgb(palette.warning))
+                        .child(t!(
+                            "settings.syncV3Deferred",
+                            count = summary.deferred.len()
+                        )),
+                );
+            }
+            if settings_dirty {
+                card = card.child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .text_color(rgb(palette.warning))
+                        .child(t!("settings.applySettingsFirst")),
+                );
+            }
+            let primary_action = if has_conflicts {
+                div()
+                    .debug_selector(|| "sync-history-review".to_string())
+                    .child(
+                        NyaButton::new("sync-history-review", t!("settings.syncResolveInSettings"))
+                            .variant(NyaButtonVariant::Primary)
+                            .small()
+                            .full_width()
+                            .disabled(display.running())
+                            .on_click(cx.listener(|this, _, _, cx| this.open_manual_sync(cx))),
+                    )
+            } else {
+                div()
+                    .debug_selector(|| "sync-history-apply".to_string())
+                    .child(
+                        NyaButton::new("sync-history-apply", t!("settings.syncV3Apply"))
+                            .variant(NyaButtonVariant::Primary)
+                            .small()
+                            .full_width()
+                            .disabled(display.running() || settings_dirty)
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.apply_cloud_sync_v3_preview(cx)),
+                            ),
+                    )
+            };
+            let secondary_actions = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .child(
+                    div()
+                        .debug_selector(|| "sync-history-recheck".to_string())
+                        .child(
+                            NyaButton::new("sync-history-recheck", t!("settings.syncRecheck"))
+                                .variant(NyaButtonVariant::Ghost)
+                                .compact()
+                                .small()
+                                .disabled(display.running() || settings_dirty)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.run_cloud_sync_v3_preview(cx)
+                                    }),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "sync-history-cancel".to_string())
+                        .child(
+                            NyaButton::new("sync-history-cancel", t!("common.cancel"))
+                                .variant(NyaButtonVariant::Ghost)
+                                .compact()
+                                .small()
+                                .disabled(display.running())
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.cancel_manual_preview(cx)),
+                                ),
+                        ),
+                )
+                .when(!has_conflicts, |row| {
+                    row.child(
+                        div()
+                            .ml_auto()
+                            .debug_selector(|| "sync-history-review".to_string())
+                            .child(
+                                NyaButton::new(
+                                    "sync-history-review",
+                                    t!("settings.syncViewInSettings"),
+                                )
+                                .variant(NyaButtonVariant::Ghost)
+                                .compact()
+                                .small()
+                                .on_click(cx.listener(|this, _, _, cx| this.open_manual_sync(cx))),
+                            ),
+                    )
+                });
+            card.child(primary_action).child(secondary_actions)
         });
         div()
             .size_full()
@@ -489,20 +759,23 @@ mod tests {
             draw(cx);
         }
         let generation = app.read_with(cx, |app, _| {
-            assert_eq!(
-                app.shell.settings_active_tab(),
-                crate::models::SettingsTab::SyncBackup
+            assert!(
+                !app.settings.has_settings_draft(),
+                "sidebar sync preview should stay in the side panel instead of jumping to settings"
             );
             assert!(app.cloud_sync.has_preview());
             assert!(app.auto_cloud_sync_pull_blocked());
             assert!(app.cloud_sync.history().is_empty());
             app.cloud_sync.preview_generation()
         });
+        assert!(cx.debug_bounds("sync-history-preview-card").is_some());
+        assert!(cx.debug_bounds("sync-history-apply").is_some());
         click_action(cx, "sync-history-sync-now");
-        app.update(cx, |app, cx| {
+        app.read_with(cx, |app, _| {
             assert_eq!(generation, app.cloud_sync.preview_generation());
-            app.apply_cloud_sync_v3_preview(cx);
+            assert!(!app.settings.has_settings_draft());
         });
+        click_action(cx, "sync-history-apply");
         assert_eq!(wait_for_history(cx, &app, "manual_sync"), "success");
         assert!(!app.read_with(cx, |app, _| app.manual_sync_active()));
     }

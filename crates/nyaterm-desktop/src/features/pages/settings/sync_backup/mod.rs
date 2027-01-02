@@ -1,1 +1,1 @@
-mod cloud_sync;
+pub(in crate::features) mod cloud_sync;

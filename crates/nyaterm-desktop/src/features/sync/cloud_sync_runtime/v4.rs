@@ -137,6 +137,39 @@ impl NyaTermApp {
         cx.defer(move |cx| panel.update(cx, |panel, cx| panel.reveal_sync_section(target, cx)));
     }
 
+    /// Starts or inspects a manual sync directly from the Cloud Sync side panel.
+    /// Routes to Settings only when setup is incomplete or conflicts need the
+    /// full-width resolution view.
+    pub(in crate::features) fn trigger_sidebar_manual_sync(&mut self, cx: &mut Context<Self>) {
+        if self.cloud_sync.job_running() {
+            return;
+        }
+        let settings = self.cloud_sync.settings();
+        let needs_setup = !settings.enabled
+            || !self.cloud_sync_form_enabled()
+            || super::super::cloud_sync_validation_key(settings).is_some()
+            || settings.selection.is_empty();
+        let causal = super::super::uses_causal_sync(settings);
+        if needs_setup {
+            self.open_manual_sync(cx);
+            return;
+        }
+        if self.block_cloud_sync_for_settings_draft(cx) {
+            return;
+        }
+        if !causal {
+            self.open_manual_sync(cx);
+            return;
+        }
+        if let Some(summary) = self.cloud_sync.v4_summary() {
+            if !summary.conflicts.is_empty() {
+                self.open_manual_sync(cx);
+            }
+            return;
+        }
+        self.run_cloud_sync_v3_preview(cx);
+    }
+
     pub(in crate::features) fn cancel_manual_preview(&mut self, cx: &mut Context<Self>) {
         self.cloud_sync.invalidate_preview();
         self.shell.set_status("");
