@@ -1,6 +1,7 @@
 mod panel;
 pub use panel::{CloudSyncPreviewPanel, PreviewCommand, PreviewRequest, PreviewSnapshot};
 
+use nyaterm_ui::visual::radius;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -231,7 +232,7 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
         .gap_2()
         .px_3()
         .py_2()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(if has_conflicts {
             rgba((palette.warning << 8) | 0x66)
@@ -259,8 +260,8 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
             div()
                 .px_2()
                 .py(px(2.))
-                .rounded(px(4.))
-                .bg(rgba((palette.primary << 8) | 0x1f))
+                .rounded(radius::SMALL)
+                .bg(rgb(palette.row_style().selected))
                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .font_weight(FontWeight(500.))
                 .text_color(rgb(palette.link))
@@ -287,7 +288,7 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
         .collect();
     if !changed.is_empty() {
         let mut category_list = div()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgba(palette.card_border_rgba()))
             .bg(rgb(palette.surface_elevated))
@@ -377,7 +378,7 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
     if props.summary.browser_upgrade {
         content = content.child(
             div()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgba(palette.card_border_rgba()))
                 .bg(rgb(palette.surface_elevated))
@@ -391,10 +392,10 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
     if props.summary.migration {
         content = content.child(
             div()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgba((palette.primary << 8) | 0x44))
-                .bg(rgba((palette.primary << 8) | 0x10))
+                .bg(rgb(palette.row_style().inactive))
                 .px_3()
                 .py_2()
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
@@ -433,7 +434,7 @@ fn render_cloud_sync_preview(props: CloudSyncPreviewProps<'_>) -> AnyElement {
     }
     if !props.summary.deferred.is_empty() {
         let mut deferred_box = div()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgba((palette.warning << 8) | 0x55))
             .bg(rgba((palette.warning << 8) | 0x10))
@@ -603,7 +604,7 @@ fn preview_delta_chip(color: u32, text: String) -> gpui::Div {
     div()
         .px_1p5()
         .py(px(1.))
-        .rounded(px(4.))
+        .rounded(radius::SMALL)
         .bg(rgba((color << 8) | 0x1c))
         .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
         .font_weight(FontWeight(600.))
@@ -750,7 +751,7 @@ fn render_conflict_groups(
                     .flex()
                     .items_center()
                     .gap_2()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .px_1()
                     .hover(|style| style.bg(rgb(palette.hover)))
                     .child(
@@ -811,7 +812,7 @@ fn render_conflict_rows(
         let staged = props.choices.get(&index).copied();
         let on_row_check = props.on_action.clone();
         let mut row = div()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgb(palette.surface))

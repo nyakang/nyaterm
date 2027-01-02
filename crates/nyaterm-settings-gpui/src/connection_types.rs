@@ -1,6 +1,7 @@
 use gpui::{
     Context, FontWeight, Point, Render, SharedString, Window, div, prelude::*, px, rgb, rgba,
 };
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     ThemePalette,
     icons::{connection_type_icon, mono_icon, resolve_connection_icon},
@@ -25,7 +26,7 @@ impl Render for ConnectionTypeDragPreview {
             .flex()
             .items_center()
             .gap_2()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.primary))
             .bg(rgba((palette.surface_elevated << 8) | 0xf2))

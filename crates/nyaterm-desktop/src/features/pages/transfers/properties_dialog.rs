@@ -4,10 +4,11 @@ use super::{
 use crate::features::{NyaTermApp, shell::gpui_code_font_family};
 use crate::models::TransferPropertiesField;
 use crate::theme::ThemePalette;
-use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, IntoElement, div, prelude::*, rgb};
 use nyaterm_file_browser_gpui::transfer_view::properties::{identity, permissions};
 use nyaterm_files::sftp::SftpFileType;
 use nyaterm_ui::NyaInputShell;
+use nyaterm_ui::visual::radius;
 
 impl NyaTermApp {
     pub(super) fn transfer_properties_dialog_content(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -72,7 +73,7 @@ impl NyaTermApp {
                     .flex_none()
                     .px_1p5()
                     .py_0p5()
-                    .rounded(px(4.))
+                    .rounded(radius::SMALL)
                     .bg(rgb(palette.surface_elevated))
                     .font_family(gpui_code_font_family())
                     .text_xs()

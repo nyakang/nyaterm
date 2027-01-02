@@ -1,4 +1,5 @@
 use nyaterm_terminal_gpui::keywords::terminal_keyword_highlight_expanded_ranges;
+use nyaterm_ui::visual::radius;
 mod retained;
 use gpui::{
     Context, Entity, FontFallbacks, IntoElement, MouseButton, MouseMoveEvent, Render, ScrollDelta,
@@ -2972,6 +2973,9 @@ impl Render for TerminalSurface {
             } else {
                 labeled_row_count
             };
+            // The rule ends with the last displayed source row. Empty cells
+            // below it still belong to the full-height command hit area.
+            let mut rule_bottom = 0.;
             for display_row in visible_gutter_rows
                 .clone()
                 .take_while(|row| *row < gutter_row_count)
@@ -3005,6 +3009,9 @@ impl Render for TerminalSurface {
                         })
                     })
                     .flatten();
+                if line_index < labeled_row_count {
+                    rule_bottom = visual_y_offset + (display_row + 1) as f32 * cell_h;
+                }
                 let labeled = line_index < labeled_row_count
                     && self
                         .painted_unwrapped
@@ -3050,7 +3057,13 @@ impl Render for TerminalSurface {
                     .overflow_hidden()
                     .child(gutter_rows)
                     .when(self.show_command_blocks, |this| {
-                        this.child(self.command_rail(&snapshot, visual_y_offset, cell_h, cx))
+                        this.child(self.command_rail(
+                            &snapshot,
+                            visual_y_offset,
+                            cell_h,
+                            rule_bottom,
+                            cx,
+                        ))
                     }),
             )
         } else {
@@ -3165,7 +3178,7 @@ impl Render for TerminalSurface {
                                 .top_2()
                                 .px_2()
                                 .py_1()
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .bg(rgb(palette.surface_elevated))
                                 .border_1()
                                 .border_color(rgb(palette.border))

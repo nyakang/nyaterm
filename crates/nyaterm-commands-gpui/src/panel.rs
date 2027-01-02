@@ -17,6 +17,7 @@ use gpui::{
 };
 use nyaterm_core::QuickCommand;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaHoverCard, NyaMenuItem, NyaPopoverAlign, NyaPopoverPlacement, NyaTooltip};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -214,7 +215,7 @@ impl QuickCommandPanelProps {
                         // only a chip wider than the row truncates.
                         .flex_none()
                         .max_w_full()
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .border_1()
                         .border_color(rgba(if modern {
                             (palette.border << 8) | 0x2a
@@ -325,7 +326,7 @@ impl QuickCommandPanelProps {
                         .relative()
                         .h(px(self.metrics.form_control_height()))
                         .w_full()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .px(px(6.))
                         .flex()
                         .items_center()
@@ -441,7 +442,7 @@ impl QuickCommandPanelProps {
                         .relative()
                         .min_h(px(44.))
                         .w_full()
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .border_1()
                         .border_color(rgba((palette.border << 8) | 0x59))
                         .bg(rgba((palette.surface_elevated << 8) | 0x26))
@@ -630,7 +631,7 @@ impl QuickCommandPanelProps {
                 .h(px(26.))
                 .max_w(px(chip_max_width))
                 .flex_none()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgba((palette.border << 8) | 0x59))
                 .bg(rgba((palette.surface_elevated << 8) | 0x3b))
@@ -792,7 +793,7 @@ impl QuickCommandPanelProps {
             .w_full()
             .pl(px(left_indent_px))
             .pr(px(4.))
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .flex()
             .items_center()
             .gap(px(6.))
@@ -853,7 +854,7 @@ impl QuickCommandPanelProps {
                                 "quick-command-sidebar-run-btn-{section_prefix}-{command_id}"
                             )))
                             .size(px(20.))
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -879,7 +880,7 @@ impl QuickCommandPanelProps {
                                 "quick-command-sidebar-edit-btn-{section_prefix}-{command_id}"
                             )))
                             .size(px(20.))
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .flex()
                             .items_center()
                             .justify_center()

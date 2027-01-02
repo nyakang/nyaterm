@@ -422,6 +422,7 @@ impl NyaTermApp {
         }
 
         self.session.select_active_session(session_id);
+        self.defer_connection_panel_snapshot_flush(cx);
         if switching_sessions {
             self.switch_terminal_find_pane(previous_session_id.as_deref(), session_id, cx);
         }

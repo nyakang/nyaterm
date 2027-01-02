@@ -2,6 +2,7 @@ mod assets;
 mod empty;
 mod menus;
 mod sync_tab;
+use nyaterm_ui::visual::radius;
 use nyaterm_workspace_gpui::tab_motion;
 mod tabs;
 
@@ -41,7 +42,7 @@ impl NyaTermApp {
         if self.workspace_modern_chrome() {
             if integrated {
                 tab.h(px((self.workspace_tab_height() - 6.).max(24.)))
-                    .rounded(px(6.))
+                    .rounded(radius::CONTROL)
                     .when(active, |this| {
                         this.border_1()
                             .border_color(rgba(palette.modern_card_border_rgba()))
@@ -52,14 +53,14 @@ impl NyaTermApp {
                 // Full strip height with zero top gap; the first tab lets the
                 // outer rounded card clip its top-left corner without leaking strip grey.
                 tab.h(px(self.workspace_tab_item_height()))
-                    .when(index > 0, |this| this.rounded_tl(px(6.)))
-                    .rounded_tr(px(6.))
+                    .when(index > 0, |this| this.rounded_tl(radius::CONTROL))
+                    .rounded_tr(radius::CONTROL)
                     .bg(active_bg)
             } else {
                 tab.h(px((self.workspace_tab_item_height() - 6.).max(22.)))
                     .my(px(3.))
                     .when(index == 0, |this| this.ml(px(3.)))
-                    .rounded(px(6.))
+                    .rounded(radius::CONTROL)
                     .bg(inactive_bg)
             }
         } else {

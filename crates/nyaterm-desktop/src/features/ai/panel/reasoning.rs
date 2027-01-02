@@ -1,5 +1,6 @@
 //! The slider owns only an uncommitted preview; AI settings own the chosen effort.
 
+use nyaterm_ui::visual::radius;
 use std::sync::Arc;
 
 use gpui::{
@@ -205,7 +206,7 @@ impl AiPanel {
             .debug_selector(|| "ai-reasoning-menu".to_string())
             .occlude()
             .w_full()
-            .rounded(px(12.))
+            .rounded(radius::DIALOG)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(snapshot.chrome.surface)

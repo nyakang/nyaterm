@@ -1,5 +1,6 @@
 use gpui::{App, Window, div, prelude::*, px, rgb};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaCompactMenuRow, NyaFocusTrap, NyaScrollable, ThemePalette};
 pub fn transfer_menu_position(
     x: f32,
@@ -152,7 +153,7 @@ impl FavoritesMenu {
                     .top(px(menu_y))
                     .left(px(menu_x))
                     .w(px(menu_width))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(background)

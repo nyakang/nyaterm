@@ -2486,6 +2486,8 @@
     "directoryLoadFailed": "Falha ao carregar o diretório: %{error}"
   },
   "fileTransfer": {
+    "expandQueue": "Mostrar transferências",
+    "collapseQueue": "Ocultar transferências",
     "removeRecord": "Remover registro",
     "direction": "Direção",
     "directionUpload": "Envio",
@@ -3959,6 +3961,7 @@
     "usersMeaning": "Sessões de login gravadas pelo sistema; nem todas as conexões SSH."
   },
   "savedConnections": {
+    "currentSession": "Sessão atual",
     "tags": "Etiquetas",
     "address": "Endereço",
     "openFileManager": "Abra o gerenciador de arquivos",

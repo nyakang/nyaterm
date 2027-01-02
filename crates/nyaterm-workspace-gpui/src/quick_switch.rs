@@ -1,6 +1,7 @@
 use gpui::{App, Entity, FontWeight, SharedString, Window, div, prelude::*, px, rgb, rgba};
 use nyaterm_core::truncate_preview;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaCommand, NyaCommandItem, NyaCommandState, ThemePalette, command_row_highlight_index,
     command_row_selection_wash, status_pill,
@@ -70,7 +71,7 @@ impl Overlay {
                             QuickSwitchBadge::Active => status_pill(
                                 t!("sessionQuickSwitcher.active"),
                                 rgb(palette.primary),
-                                rgba((palette.primary << 8) | 0x1a),
+                                rgb(palette.row_style().inactive),
                             )
                             .into_any_element(),
                             QuickSwitchBadge::Saved => status_pill(
@@ -85,7 +86,10 @@ impl Overlay {
                             .w_full()
                             .min_w_0()
                             .when(selected, |this| {
-                                this.child(command_row_selection_wash(palette.primary, window))
+                                this.child(command_row_selection_wash(
+                                    palette.row_style_on(palette.floating),
+                                    window,
+                                ))
                             })
                             .child(
                                 div()
@@ -195,7 +199,7 @@ impl Overlay {
                             .px_3()
                             .flex()
                             .items_center()
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .bg(rgb(palette.primary))
                             .text_color(rgb(on_primary))
                             .text_xs()
@@ -215,7 +219,7 @@ impl Overlay {
             .bottom_0()
             .left_0()
             .right_0()
-            .bg(rgba(0x00000080))
+            .bg(nyaterm_ui::dialog::Backdrop::Standard.color(palette))
             .flex()
             .items_start()
             .justify_center()
@@ -227,7 +231,7 @@ impl Overlay {
                     .w(px((viewport_w - 32.).clamp(1., 640.)))
                     .max_w_full()
                     .mx_4()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(background)

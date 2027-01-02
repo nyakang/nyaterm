@@ -9,6 +9,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, px, rgb, rgba};
 use nyaterm_core::truncate_preview;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaCheckbox, NyaScrollArea, NyaScrollable};
 
 impl NyaTermApp {
@@ -144,7 +145,7 @@ impl NyaTermApp {
                     .w_full()
                     .max_w(px(460.))
                     .max_h(px(500.))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.surface_elevated))
@@ -273,7 +274,7 @@ pub(super) fn connection_editor_agent_identity_picker(
                     .id(SharedString::from(format!(
                         "connection-agent-identity-picker-row-{index}"
                     )))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.surface))
@@ -420,7 +421,7 @@ pub(super) fn connection_editor_agent_identity_picker(
         .w(px(560.))
         .max_w_full()
         .max_h_full()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.bg))

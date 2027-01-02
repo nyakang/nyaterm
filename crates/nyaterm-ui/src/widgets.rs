@@ -1,5 +1,6 @@
 use crate::button::{NyaButton, NyaButtonVariant, NyaIconButton};
 use crate::theme::ThemePalette;
+use crate::visual::radius;
 use gpui::{
     AnyElement, App, ClickEvent, FontWeight, Hsla, IntoElement, Pixels, RenderOnce, ScrollHandle,
     SharedString, UniformListScrollHandle, Window, div, prelude::*, px, rgb,
@@ -142,7 +143,7 @@ pub fn status_pill(
 ) -> impl IntoElement {
     let label: SharedString = label.into();
     div()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .px_2()
         .py_1()
         .text_xs()
@@ -170,29 +171,15 @@ fn empty_panel_with_icon_body(
     palette: ThemePalette,
     icon_path: &'static str,
 ) -> gpui::Div {
-    div()
-        .size_full()
-        .min_h_0()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .px_4()
-        .text_center()
-        .child(
-            gpui::svg()
-                .size(px(24.))
-                .path(icon_path)
-                .text_color(rgb(palette.text_dimmed)),
-        )
-        .child(
-            div()
-                .text_sm()
-                .line_height(crate::typography::UI_COMPACT_LINE)
-                .text_color(rgb(palette.text_muted))
-                .child(text),
-        )
+    crate::presentation::empty::state(
+        palette,
+        crate::presentation::empty::Size::Panel,
+        icon_path,
+        text,
+        None,
+    )
+    .size_full()
+    .min_h_0()
 }
 
 pub fn section_header(

@@ -3,6 +3,7 @@ use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_core::ai::mcp_client::{ConfigTransport, McpClient, client_config};
 use nyaterm_core::ai::mcp_http::McpTransport;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaScrollable, NyaSelectOption};
 
 impl SettingsPanel {
@@ -144,7 +145,7 @@ impl SettingsPanel {
                             .min_w_0()
                             .max_h(px(300.))
                             .p_3()
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .bg(rgb(palette.surface))
                             .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .font_family("monospace")

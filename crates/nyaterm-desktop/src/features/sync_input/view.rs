@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use super::panel::{GroupAction, SyncGroupsPanel, SyncGroupsRequest};
 use gpui::{KeyDownEvent, Render, Window};
@@ -7,111 +8,13 @@ use nyaterm_ui::NyaDialogWindowExt as _;
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
 use nyaterm_core::truncate_preview;
 use nyaterm_ui::{
-    NyaButton, NyaButtonVariant, NyaInputShell, NyaScrollable, NyaSearchInput, ThemePalette,
-    mode_button,
+    NyaButton, NyaButtonVariant, NyaInputShell, NyaScrollable, NyaSearchInput, mode_button,
 };
 
 use crate::features::formatting::session_kind_label;
 use crate::features::sync_input::SyncGroupSessionFilter;
 use crate::features::text_inputs::TextInputSetup;
 use crate::widgets::{small_button, status_pill};
-
-/// Tint strength for group-list selection and session-list membership rows.
-///
-/// `ThemePalette::hover` and `ThemePalette::surface_elevated` resolve to the
-/// same colour in most bundled themes, so a membership row filled with
-/// `surface_elevated` would look exactly like an ordinary hovered row. The
-/// accent wash below is the selection language already used by the quick
-/// switch overlay and the quick-command sidebar, and it stays distinct from a
-/// neutral `hover` in every theme without adding a palette token.
-/// Light themes need a slightly stronger wash: pale accents (`nord-light`,
-/// `catppuccin-latte`) otherwise land within a few RGB levels of their own
-/// neutral hover surface.
-const SYNC_SELECTION_TINT_ALPHA_DARK: u8 = 0x4d;
-const SYNC_SELECTION_TINT_ALPHA_LIGHT: u8 = 0x60;
-
-/// Background roles for the selectable rows in the sync-groups window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct SyncRowFills {
-    /// Resting row surface.
-    base: u32,
-    /// Pointer-hover surface; deliberately distinct from `selected`.
-    hover: u32,
-    /// Selected/member surface encoded as `0xRRGGBBAA` so it can be painted
-    /// with `rgba` over the window surface.
-    selected: u32,
-}
-
-/// Smallest per-channel step that still reads as a separate hover surface.
-const MIN_HOVER_CHANNEL_DELTA: u32 = 6;
-
-/// Smallest per-channel step between a neutral hover row and the accent-tinted
-/// selection row. Themes with muted accents (`nord`) can otherwise place
-/// `hover` almost on top of the selection wash.
-const MIN_SELECTION_HOVER_CHANNEL_DELTA: u32 = 0x14;
-
-fn sync_row_fills(palette: ThemePalette) -> SyncRowFills {
-    let base = palette.input;
-    let selected = (palette.primary << 8) | u32::from(selection_tint_alpha(palette));
-    let hover = if channel_delta(palette.hover, base) >= MIN_HOVER_CHANNEL_DELTA
-        && channel_delta(palette.hover, flatten_over(palette.bg, selected))
-            >= MIN_SELECTION_HOVER_CHANNEL_DELTA
-    {
-        palette.hover
-    } else {
-        // Some themes point `hover` at `input` (`windterm-dark`, `nord-light`)
-        // or keep it within a few levels of the selection wash (`nord`,
-        // `catppuccin-latte`), which would leave no visible distinction.
-        derived_hover_fill(palette, base)
-    };
-    SyncRowFills {
-        base,
-        hover,
-        selected,
-    }
-}
-
-fn selection_tint_alpha(palette: ThemePalette) -> u8 {
-    if palette.is_dark() {
-        SYNC_SELECTION_TINT_ALPHA_DARK
-    } else {
-        SYNC_SELECTION_TINT_ALPHA_LIGHT
-    }
-}
-
-fn channel_delta(first: u32, second: u32) -> u32 {
-    let delta = |shift: u32| ((first >> shift) & 0xff).abs_diff((second >> shift) & 0xff);
-    delta(16).max(delta(8)).max(delta(0))
-}
-
-/// Hover step for themes whose `hover` token cannot separate a row from
-/// `input` or from the accent wash.
-///
-/// `ThemePalette::hover_fill` always moves 12% away from the text colour, so
-/// on light surfaces it gets almost invisibly lighter. Moving toward the
-/// theme's own `text` colour instead darkens light rows and lightens dark
-/// rows, keeping the step visible in both directions.
-fn derived_hover_fill(palette: ThemePalette, base: u32) -> u32 {
-    const AMOUNT: u32 = 0x1e; // 30/255 ≈ 12%
-    let mix = |shift: u32| {
-        let start = (base >> shift) & 0xff;
-        let end = (palette.text >> shift) & 0xff;
-        (start * (255 - AMOUNT) + end * AMOUNT + 127) / 255
-    };
-    (mix(16) << 16) | (mix(8) << 8) | mix(0)
-}
-
-/// Flattens a `0xRRGGBBAA` fill onto an opaque surface, matching what GPUI
-/// paints for an `rgba` row over the window background.
-fn flatten_over(background: u32, fill: u32) -> u32 {
-    let alpha = fill & 0xff;
-    let mix = |shift: u32| {
-        let base = (background >> shift) & 0xff;
-        let tint = (fill >> (shift + 8)) & 0xff;
-        (base * (255 - alpha) + tint * alpha + 127) / 255
-    };
-    (mix(16) << 16) | (mix(8) << 8) | mix(0)
-}
 
 impl Render for SyncGroupsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -121,7 +24,7 @@ impl Render for SyncGroupsPanel {
         }
         let viewport_width = f32::from(window.viewport_size().width);
         let palette = self.appearance.palette;
-        let row_fills = sync_row_fills(palette);
+        let row_fills = palette.row_style_on(palette.input);
         let groups_width = (viewport_width * 0.25).clamp(176., 224.);
         let selected_group = self.snapshot.selected_group();
         let selected_group_id = selected_group.as_ref().map(|group| group.id.clone());
@@ -170,7 +73,7 @@ impl Render for SyncGroupsPanel {
         if groups_vec.is_empty() {
             group_list = group_list.child(
                 div()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.input))
@@ -206,7 +109,7 @@ impl Render for SyncGroupsPanel {
                         this.debug_selector(|| "sync-group-selected-row".to_string())
                     })
                     .flex_none()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(if selected {
                         rgb(group.color)
@@ -214,14 +117,14 @@ impl Render for SyncGroupsPanel {
                         rgb(palette.border)
                     })
                     .bg(if selected {
-                        rgba(row_fills.selected)
+                        rgb(row_fills.selected)
                     } else {
-                        rgb(row_fills.base)
+                        rgb(palette.input)
                     })
                     .px_2p5()
                     .py_2()
                     .cursor_pointer()
-                    .hover(move |this| this.bg(rgb(row_fills.hover)))
+                    .hover(move |this| this.bg(rgb(row_fills.hover_for(selected))))
                     .child(
                         div()
                             .flex()
@@ -251,13 +154,21 @@ impl Render for SyncGroupsPanel {
                                                 div()
                                                     .text_sm()
                                                     .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(palette.text))
+                                                    .text_color(rgb(if selected {
+                                                        row_fills.text
+                                                    } else {
+                                                        palette.text
+                                                    }))
                                                     .child(truncate_preview(&display_name, 22)),
                                             )
                                             .child(
                                                 div()
                                                     .text_xs()
-                                                    .text_color(rgb(palette.text_muted))
+                                                    .text_color(rgb(if selected {
+                                                        row_fills.muted
+                                                    } else {
+                                                        palette.text_muted
+                                                    }))
                                                     .child(subtitle),
                                             ),
                                     ),
@@ -303,7 +214,7 @@ impl Render for SyncGroupsPanel {
         if sessions.is_empty() {
             session_rows = session_rows.child(
                 div()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.input))
@@ -343,7 +254,7 @@ impl Render for SyncGroupsPanel {
                     .id(SharedString::from(format!("sync-session-{session_id}")))
                     .debug_selector(move || row_selector.clone())
                     .flex_none()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(if in_group {
                         rgba((selected_group_color << 8) | 0x88)
@@ -351,14 +262,14 @@ impl Render for SyncGroupsPanel {
                         rgb(palette.border)
                     })
                     .bg(if in_group {
-                        rgba(row_fills.selected)
+                        rgb(row_fills.selected)
                     } else {
-                        rgb(row_fills.base)
+                        rgb(palette.input)
                     })
                     .px_3()
                     .py_2()
                     .cursor_pointer()
-                    .hover(move |this| this.bg(rgb(row_fills.hover)))
+                    .hover(move |this| this.bg(rgb(row_fills.hover_for(in_group))))
                     .on_click(self.action(GroupAction::ToggleMember(session_id.clone()), cx))
                     .child(
                         div()
@@ -377,7 +288,7 @@ impl Render for SyncGroupsPanel {
                                         div()
                                             .size(px(16.))
                                             .flex_none()
-                                            .rounded(px(4.))
+                                            .rounded(radius::SMALL)
                                             .border_1()
                                             .border_color(if in_group {
                                                 rgb(selected_group_color)
@@ -411,16 +322,28 @@ impl Render for SyncGroupsPanel {
                                                     .text_sm()
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(if paused {
-                                                        rgb(palette.text_muted)
+                                                        rgb(if in_group {
+                                                            row_fills.muted
+                                                        } else {
+                                                            palette.text_muted
+                                                        })
                                                     } else {
-                                                        rgb(palette.text)
+                                                        rgb(if in_group {
+                                                            row_fills.text
+                                                        } else {
+                                                            palette.text
+                                                        })
                                                     })
                                                     .child(truncate_preview(title, 46)),
                                             )
                                             .child(
                                                 div()
                                                     .text_xs()
-                                                    .text_color(rgb(palette.text_muted))
+                                                    .text_color(rgb(if in_group {
+                                                        row_fills.muted
+                                                    } else {
+                                                        palette.text_muted
+                                                    }))
                                                     .child(meta_line),
                                             ),
                                     ),
@@ -495,7 +418,7 @@ impl Render for SyncGroupsPanel {
                         .id(SharedString::from("sync-group-color"))
                         .size(px(34.))
                         .flex_none()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(rgb(palette.input))
@@ -831,10 +754,15 @@ mod tests {
 
     use crate::features::sync_input::GROUP_COLORS;
 
-    use super::{
-        MIN_HOVER_CHANNEL_DELTA, MIN_SELECTION_HOVER_CHANNEL_DELTA, channel_delta,
-        derived_hover_fill, flatten_over, selection_tint_alpha, sync_row_fills,
-    };
+    fn channel_delta(first: u32, second: u32) -> u32 {
+        first
+            .to_be_bytes()
+            .into_iter()
+            .zip(second.to_be_bytes())
+            .map(|(a, b)| a.abs_diff(b) as u32)
+            .max()
+            .unwrap()
+    }
 
     fn relative_luminance(color: u32) -> f32 {
         let channel = |value: u32| -> f32 {
@@ -874,70 +802,34 @@ mod tests {
     fn sync_row_fills_follow_theme_and_keep_states_distinct() {
         for theme in APPEARANCE_THEME_IDS {
             let palette = theme_palette(theme);
-            let fills = sync_row_fills(palette);
-            let selected = flatten_over(palette.bg, fills.selected);
-
-            assert_eq!(fills.base, palette.input, "{theme}: base must stay input");
-            let theme_hover_usable = channel_delta(palette.hover, fills.base)
-                >= MIN_HOVER_CHANNEL_DELTA
-                && channel_delta(palette.hover, selected) >= MIN_SELECTION_HOVER_CHANNEL_DELTA;
-            if theme_hover_usable {
-                assert_eq!(
-                    fills.hover, palette.hover,
-                    "{theme}: a usable hover token must be used as-is"
-                );
-            } else {
-                assert_eq!(
-                    fills.hover,
-                    derived_hover_fill(palette, fills.base),
-                    "{theme}: a theme without a usable hover token must fall back to a \
-                     derived theme step"
-                );
-            }
-            assert_eq!(
-                fills.selected >> 8,
-                palette.primary,
-                "{theme}: membership must stay the primary accent wash"
-            );
-            assert_eq!(
-                fills.selected & 0xff,
-                u32::from(selection_tint_alpha(palette))
-            );
-
+            let fills = palette.row_style_on(palette.input);
+            let selected = fills.selected;
+            assert_eq!(fills.hover_for(true), fills.selected_hover);
+            assert_ne!(fills.hover_for(true), fills.hover_for(false));
             assert!(
-                channel_delta(fills.hover, fills.base) >= MIN_HOVER_CHANNEL_DELTA,
-                "{theme}: hover {:06x} is indistinguishable from base {:06x}",
-                fills.hover,
-                fills.base
+                channel_delta(fills.hover, palette.input) >= 6,
+                "{theme}: hover blends with input"
             );
             assert!(
-                fills_are_distinct(selected, fills.base),
+                fills_are_distinct(selected, palette.input),
                 "{theme}: selected {selected:06x} is too close to base {:06x}",
-                fills.base
+                palette.input
             );
             assert!(
                 fills_are_distinct(selected, fills.hover),
                 "{theme}: selected {selected:06x} is too close to hover {:06x}",
                 fills.hover
             );
-            // Bold row titles must stay legible on the wash. 3.0 (the WCAG
-            // large-text floor) instead of 4.5 because `solarized-light`
-            // authors its own `text` token at ~5:1 and the accent wash costs
-            // it more than one step; the theme's authored pairing is the
-            // ceiling for what the wash may spend.
-            assert!(
-                contrast_ratio(palette.text, selected) >= 3.0,
-                "{theme}: title {:06x} is unreadable on selected {selected:06x}",
-                palette.text
-            );
-            // Secondary rows keep the theme's muted token. A few light themes
-            // author that token near 2.2:1 on their own base surface, so the
-            // wash may only erode it to the legibility floor.
-            assert!(
-                contrast_ratio(palette.text_muted, selected) >= 1.5,
-                "{theme}: meta {:06x} is unreadable on selected {selected:06x}",
-                palette.text_muted
-            );
+            for background in [selected, fills.selected_hover] {
+                assert!(
+                    contrast_ratio(fills.text, background) >= 4.5,
+                    "{theme}: group title"
+                );
+                assert!(
+                    contrast_ratio(fills.muted, background) >= 4.5,
+                    "{theme}: group metadata"
+                );
+            }
         }
     }
 

@@ -2138,7 +2138,7 @@ fn system_file_drop_on_an_offline_adb_pane_paints_a_localized_error_notification
         });
     });
     draw_file_manager(cx);
-    let surface = gpui::Background::from(gpui::rgb(palette.surface));
+    let surface = gpui::Background::from(gpui::rgb(palette.floating));
     let painted_surfaces = |window: &gpui::Window| {
         window
             .painted_quads()

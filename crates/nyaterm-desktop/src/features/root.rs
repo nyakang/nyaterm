@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::time::{Duration, Instant};
 
 use crate::models::{BottomPanelMode, NavItem, PanelResizeSide, PanelSide};
@@ -767,7 +768,7 @@ impl NyaTermApp {
                         this.top(px(6.))
                             .bottom(px(6.))
                             .left(px(left_rail_width + 6.))
-                            .rounded(px(10.))
+                            .rounded(radius::FLOATING)
                             .overflow_hidden()
                             .border_1()
                             .border_color(rgba(palette.modern_card_border_rgba()))
@@ -809,7 +810,7 @@ impl NyaTermApp {
                         this.top(px(6.))
                             .bottom(px(6.))
                             .right(px(right_rail_width + 6.))
-                            .rounded(px(10.))
+                            .rounded(radius::FLOATING)
                             .overflow_hidden()
                             .border_1()
                             .border_color(rgba(palette.modern_card_border_rgba()))
@@ -841,7 +842,7 @@ impl NyaTermApp {
             if left_drawer_open || right_drawer_open {
                 surface = surface.child(
                     full_window_input_layer("mobile-panel-backdrop")
-                        .bg(rgba(0x00000080))
+                        .bg(nyaterm_ui::dialog::Backdrop::Standard.color(palette))
                         .on_click(cx.listener(|this, _, _, cx| {
                             let browser_was_visible = this.transfer_browser_is_visible();
                             this.shell.close_mobile_panels();
@@ -941,7 +942,7 @@ impl NyaTermApp {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .text_color(rgb(palette.text_muted))
                     .cursor_pointer()
                     .hover(|this| this.bg(rgb(palette.hover)).text_color(rgb(palette.text)))
@@ -1379,7 +1380,7 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x00000080))
+            .bg(nyaterm_ui::dialog::Backdrop::Sensitive.color(self.theme_palette()))
             .on_click(cx.listener(|this, _, _, cx| this.cancel_ai_full_access(cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
@@ -1395,7 +1396,7 @@ impl NyaTermApp {
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .rounded_lg()
+                    .rounded(radius::CARD)
                     .border_1()
                     .border_color(rgb(palette.danger))
                     .bg(rgb(palette.surface))
@@ -1560,7 +1561,7 @@ impl NyaTermApp {
             .bottom_0()
             .left_0()
             .right_0()
-            .bg(rgba(0x00000080))
+            .bg(nyaterm_ui::dialog::Backdrop::Sensitive.color(self.theme_palette()))
             .flex()
             .items_center()
             .justify_center()
@@ -1735,7 +1736,7 @@ fn overlay_button(
         .id(id)
         .px_3()
         .py_2()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(if danger {
             palette.danger

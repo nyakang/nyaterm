@@ -3,6 +3,7 @@ use gpui::{
     AnyElement, App, IntoElement, UniformListScrollHandle, div, prelude::*, px, rgb, uniform_list,
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaCheckbox, NyaScrollable, NyaSelectOption, ThemePalette};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -34,7 +35,7 @@ impl TargetList {
             .w_full()
             .border_1()
             .border_color(rgb(palette.border))
-            .rounded_md();
+            .rounded(radius::CONTROL);
         if indices.is_empty() {
             return shell
                 .p_3()

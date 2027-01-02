@@ -3,6 +3,7 @@
 //! The grid is virtualised by row: a /16 sweep holds 65 534 targets, and only
 //! the rows inside the viewport are built each frame.
 
+use nyaterm_ui::visual::radius;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -192,7 +193,7 @@ fn ping_cell(
         .flex_none()
         .w(px(cell_width))
         .h(cell_height)
-        .rounded(px(3.0))
+        .rounded(radius::XS)
         .border_1()
         .border_color(border)
         .bg(bg)

@@ -1,3 +1,4 @@
+use crate::visual::radius;
 use std::collections::{HashMap, HashSet};
 
 use gpui::{
@@ -872,7 +873,7 @@ impl Menu {
             .gap_2()
             .pl(px(10. + 16. * depth.min(if narrow { 4 } else { 10 }) as f32))
             .pr_2()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .text_size(UI_BODY_REMS)
             .when(selected, |el| {
                 el.bg(theme.list_active).text_color(theme.primary)

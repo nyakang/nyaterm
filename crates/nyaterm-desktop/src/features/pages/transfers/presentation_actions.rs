@@ -201,6 +201,10 @@ impl TransferQueueHost for TransferPanel {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
+        if matches!(action, TransferQueueAction::Toggle) {
+            self.toggle_queue(cx);
+            return;
+        }
         self.with_app(cx, |app, cx| match action {
             TransferQueueAction::PauseAll => app.pause_all_transfer_jobs(cx),
             TransferQueueAction::ResumeAll => app.resume_all_transfer_jobs(cx),

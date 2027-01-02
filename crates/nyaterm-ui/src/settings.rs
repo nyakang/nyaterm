@@ -1,3 +1,4 @@
+use crate::visual::radius;
 use std::rc::Rc;
 
 use gpui::{
@@ -536,7 +537,7 @@ fn group_header(
             .items_center()
             .when(compact, |this| this.justify_center())
             .when(!compact, |this| this.justify_between())
-            .rounded(px(6.))
+            .rounded(radius::CONTROL)
             .cursor_pointer()
             .hover(move |this| this.bg(rgb(palette.hover)))
             .child(
@@ -606,9 +607,9 @@ fn settings_nav_item(
         .items_center()
         .when(compact, |this| this.justify_center())
         .gap_2()
-        .rounded(px(6.))
+        .rounded(radius::CONTROL)
         .bg(if selected {
-            rgba((palette.primary << 8) | if palette.is_dark() { 0x24 } else { 0x18 })
+            rgb(palette.row_style().selected)
         } else {
             rgba(0x00000000)
         })
@@ -630,7 +631,7 @@ fn settings_nav_item(
         .cursor_pointer()
         .hover(move |this| {
             this.bg(if selected {
-                rgba((palette.primary << 8) | if palette.is_dark() { 0x2e } else { 0x22 })
+                rgb(palette.row_style().selected_hover)
             } else {
                 rgb(palette.hover)
             })

@@ -2,6 +2,7 @@ use gpui::{AnyElement, Context, FontWeight, KeyDownEvent, SharedString, div, pre
 use nyaterm_i18n::t;
 use nyaterm_transport::SshCredentialPromptReason;
 use nyaterm_transport::ssh_authentication::{SshAuthMessages, SshAuthenticationMethod};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaScrollArea, NyaSelect, NyaSelectOption,
     NyaTabItem, NyaTabs,
@@ -41,7 +42,7 @@ impl NyaTermApp {
             div()
                 .debug_selector(|| "ssh-server-messages".to_string())
                 .min_w_0()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.surface_elevated))
@@ -467,7 +468,7 @@ impl NyaTermApp {
             )))
             .w_full()
             .min_h_0()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border(px(CARD_BORDER_PX))
             .border_color(rgb(palette.border))
             .bg(self.shell_surface_color(palette.bg))

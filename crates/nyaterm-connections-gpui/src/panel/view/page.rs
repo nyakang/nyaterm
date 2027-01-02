@@ -1,5 +1,6 @@
 use crate::panel::actions::{ConnectionMenuKind, ConnectionPanelAction as A};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{
     AnyElement, Context, IntoElement, KeyDownEvent, ListHorizontalSizingBehavior, MouseButton,
@@ -62,7 +63,7 @@ pub(crate) fn connections_panel(
         .relative()
         .flex_1()
         .min_h_0()
-        .p(px(super::CONNECTION_LIST_PADDING_PX))
+        .p(px(snapshot.chrome.metrics.row_inset()))
         .flex()
         .flex_col()
         .on_mouse_down(
@@ -85,37 +86,33 @@ pub(crate) fn connections_panel(
             panel.release_tree_drag(window.mouse_position(), cx);
             cx.stop_propagation();
         }));
+    use nyaterm_ui::presentation::empty::{Size, state};
     if store_is_empty {
-        list = list.child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .px_4()
-                .py_8()
-                .gap_2()
-                .child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(empty_connections_label),
-                )
-                .child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.text_dimmed))
-                        .child(empty_connections_hint),
-                ),
-        );
+        list = list.child(state(
+            palette,
+            Size::Panel,
+            "icons/conn/server.svg",
+            empty_connections_label.into(),
+            Some(empty_connections_hint.into()),
+        ));
     } else if nothing_matched {
+        let restore = panel.focus_handle().clone();
+        let clear =
+            nyaterm_ui::NyaButton::new("connection-clear-filter", t!("fileExplorer.clearSearch"))
+                .small()
+                .on_click(cx.listener(move |panel, _, window, cx| {
+                    cx.stop_propagation();
+                    panel.dispatch(A::ClearSearch(restore.clone()), Some(window), cx);
+                }));
         list = list.child(
-            div()
-                .px_4()
-                .py_8()
-                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.text_dimmed))
-                .child(no_results_label),
+            state(
+                palette,
+                Size::Panel,
+                "icons/fe/search.svg",
+                no_results_label.into(),
+                None,
+            )
+            .child(clear),
         );
     } else {
         let row_count = panel.pending_rows().map_or(flat_rows.len(), <[_]>::len);
@@ -131,11 +128,13 @@ pub(crate) fn connections_panel(
                 row_count,
                 // Still only the visible range, and now built from the snapshot
                 // rather than by re-entering the app for every row on screen.
-                cx.processor(move |panel, range: std::ops::Range<usize>, _, cx| {
+                cx.processor(move |panel, range: std::ops::Range<usize>, window, cx| {
                     let mut items = Vec::with_capacity(range.len());
                     let Some(snapshot) = panel.snapshot() else {
                         return items;
                     };
+                    let focused = panel.focus_handle().contains_focused(window, cx);
+                    let rows = panel.pending_rows().unwrap_or(&snapshot.rows);
                     for index in range {
                         let Some(row) = panel
                             .pending_rows()
@@ -172,7 +171,7 @@ pub(crate) fn connections_panel(
                             );
                         }
                         let item = item.when(panel.drag_receives(&row), |item| {
-                            item.bg(gpui::rgba((palette.primary << 8) | 0x12))
+                            item.rounded(radius::CONTROL).bg(rgb(palette.row_style().inactive))
                         });
                         items.push(match row {
                             ConnectionListRow::Separator => {
@@ -199,7 +198,9 @@ pub(crate) fn connections_panel(
                                     .flex()
                                     .items_center()
                                     .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                                    .text_color(rgb(palette.text_dimmed))
+                                    .gap(px(nyaterm_ui::visual::space::LABEL))
+                                    .text_color(rgb(palette.muted_text_on(palette.surface)))
+                                    .child(svg().size(px(14.)).path("icons/conn/folder.svg"))
                                     .child(empty_group_label.clone()),
                             ),
                             ConnectionListRow::Connection {
@@ -210,9 +211,24 @@ pub(crate) fn connections_panel(
                                 else {
                                     continue;
                                 };
+                                let joins = |i: usize| matches!(rows.get(i),
+                                    Some(ConnectionListRow::Connection { connection_id, depth: other })
+                                    if *other == depth && snapshot.is_selected(connection_id)
+                                        && snapshot.rename.as_ref().is_none_or(|r| r.id != *connection_id));
+                                let selected = snapshot.is_selected(&connection_id);
+                                let state = nyaterm_ui::visual::RowVisualState {
+                                    selected,
+                                    inactive: !focused,
+                                    keyboard: focused && snapshot.is_keyboard_active(&connection_id),
+                                    position: if selected {
+                                        nyaterm_ui::visual::SelectionPosition::adjacent(index > 0 && joins(index - 1), joins(index + 1))
+                                    } else { Default::default() },
+                                    ..Default::default()
+                                };
                                 item.child(div().w_full().child(saved_connection_row(
                                     snapshot,
                                     connection,
+                                    state,
                                     depth,
                                     &hover_viewport,
                                     cx,
@@ -258,7 +274,7 @@ pub(crate) fn connections_panel(
             .border_color(rgb(palette.border))
             .bg(chrome.transparent_section_header)
             .when(panel.root_receives(), |zone| {
-                zone.bg(gpui::rgba((palette.primary << 8) | 0x28))
+                zone.bg(rgb(palette.row_style().selected_hover))
                     .border_color(rgb(palette.link))
             })
             .on_drag_move(cx.listener(
@@ -382,7 +398,7 @@ fn connections_search_bar(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .cursor_pointer()
@@ -411,7 +427,7 @@ fn connections_search_bar(
                 .bottom(px(4.))
                 .left(px(8.))
                 .right(px(8.))
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.primary))
                 .bg(rgb(palette.surface))
@@ -434,7 +450,7 @@ fn connections_search_bar(
                 .flex_1()
                 .min_w_0()
                 .h(px(chrome.metrics.connection_group_height()))
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .bg(rgb(palette.surface_elevated))
                 .flex()
                 .items_center()

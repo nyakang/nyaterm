@@ -4,6 +4,7 @@ use gpui::{
     prelude::*, px, rgb, rgba, svg,
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable, NyaSwitch, ThemePalette};
 
 pub fn quick_command_category_choice_fill(
@@ -12,7 +13,11 @@ pub fn quick_command_category_choice_fill(
     hovered: bool,
 ) -> Rgba {
     if selected {
-        rgba((palette.primary << 8) | if hovered { 0x29 } else { 0x1f })
+        rgb(if hovered {
+            palette.row_style().selected_hover
+        } else {
+            palette.row_style().selected
+        })
     } else if hovered {
         rgb(palette.hover)
     } else {
@@ -111,7 +116,7 @@ pub fn quick_command_icon_option(
             "quick-command-icon-option-{icon_tag}"
         )))
         .size(px(24.))
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(if selected {
             rgb(palette.text)
@@ -208,7 +213,7 @@ pub fn editor_surface(
                     .bottom_0()
                     .left_0()
                     .right_0()
-                    .bg(rgba(0x00000080))
+                    .bg(nyaterm_ui::dialog::Backdrop::Editor.color(palette))
                     .p_4()
             })
             .when(native_window, |this| this.size_full().bg(rgb(palette.bg)))
@@ -230,7 +235,7 @@ pub fn editor_surface(
                     .when(native_window, |this| this.size_full())
                     .when(!native_window, |this| this.max_w(px(560.)).max_h(px(640.)))
                     .when(!native_window, |this| {
-                        this.rounded_md()
+                        this.rounded(nyaterm_ui::visual::radius::DIALOG)
                             .border_1()
                             .border_color(rgb(palette.border))
                             .shadow_lg()
@@ -261,18 +266,9 @@ pub fn editor_surface(
                             .flex_col()
                             .gap_3()
                             .when_some(general_error, |this, error| {
-                                this.child(
-                                    div()
-                                        .rounded_sm()
-                                        .border_1()
-                                        .border_color(rgb(palette.danger))
-                                        .bg(rgb(0x1f0b0b))
-                                        .p_2()
-                                        .text_xs()
-                                        .text_color(rgb(palette.danger))
-                                        .child(error),
-                                )
+                                this.child(nyaterm_ui::presentation::forms::validation_message(palette, error))
                             })
+                            .child(nyaterm_ui::presentation::forms::section(palette).flex_none()
                             .child(
                                 div()
                                     .flex()
@@ -294,10 +290,10 @@ pub fn editor_surface(
                                     ),
                             )
                             .child(description_input)
-                            .child(shortcut_input)
+                            .child(shortcut_input))
                             .child(
                                 div()
-                                    .rounded_sm()
+                                    .rounded(radius::SMALL)
                                     .border_1()
                                     .border_color(rgb(palette.border))
                                     .bg(rgb(palette.input))
@@ -528,19 +524,16 @@ pub fn category_name_dialog(
             )
         })
         .when_some(error, |this, error| {
-            this.child(
-                div()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.danger))
-                    .child(error),
-            )
+            this.child(nyaterm_ui::presentation::forms::validation_message(
+                palette, error,
+            ))
         })
         .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::{rgb, rgba};
+    use gpui::rgb;
 
     use super::quick_command_category_choice_fill;
     use nyaterm_ui::theme_palette;
@@ -551,12 +544,12 @@ mod tests {
             let palette = theme_palette(id);
             assert_eq!(
                 quick_command_category_choice_fill(palette, true, false),
-                rgba((palette.primary << 8) | 0x1f),
+                rgb(palette.row_style().selected),
                 "{id}: selected fill should be the theme primary wash",
             );
             assert_eq!(
                 quick_command_category_choice_fill(palette, true, true),
-                rgba((palette.primary << 8) | 0x29),
+                rgb(palette.row_style().selected_hover),
                 "{id}: selected hover should deepen the primary wash",
             );
             assert_eq!(

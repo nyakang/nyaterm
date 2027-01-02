@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::rc::Rc;
 
 use gpui::{App, Entity, FontWeight, IntoElement, SharedString, Window, div, prelude::*, rgb};
@@ -68,7 +69,7 @@ fn questionnaire_card(
         .flex_col()
         .gap_3()
         .p_2()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.surface))

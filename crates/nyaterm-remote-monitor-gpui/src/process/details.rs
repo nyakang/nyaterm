@@ -10,6 +10,7 @@ use nyaterm_remote_ops::remote_process::RemoteProcess;
 use nyaterm_ui::ThemePalette;
 use nyaterm_ui::presentation::format_file_size;
 use nyaterm_ui::small_button;
+use nyaterm_ui::visual::radius;
 use std::borrow::Cow;
 
 #[derive(Clone)]
@@ -137,7 +138,7 @@ pub(crate) fn process_details(
                         .flex_none()
                         .flex()
                         .items_center()
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .border_1()
                         .border_color(state_color)
                         .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
@@ -151,7 +152,7 @@ pub(crate) fn process_details(
             div()
                 .flex_none()
                 .min_w_0()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.surface))

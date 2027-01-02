@@ -13,6 +13,7 @@ use nyaterm_core::ai::external_agents::{
     AGENT_PRESETS, ExternalAgentProfile, profile_id, profiles,
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaMenuItem, NyaSelectOption, NyaSwitch,
 };
@@ -218,7 +219,7 @@ impl SettingsPanel {
             .p_4()
             .border_1()
             .border_color(rgb(palette.border))
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .bg(rgb(palette.surface))
             .child(
                 div()

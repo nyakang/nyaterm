@@ -8,6 +8,7 @@ use super::fields::{
 use super::{BatchEditMode, panel::AssetBatchEditPanel};
 use gpui::{AnyElement, Context, IntoElement, Pixels, SharedString, div, prelude::*, px, rgb};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaInputShell, NyaScrollable, NyaSelect, NyaTabItem,
     NyaTabs,
@@ -493,7 +494,7 @@ impl AssetBatchEditPanel {
             div()
                 .w_full()
                 .min_h(px(32.))
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.input_surface()))

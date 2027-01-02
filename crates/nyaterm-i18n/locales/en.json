@@ -2486,6 +2486,8 @@
     "directoryLoadFailed": "Directory load failed: %{error}"
   },
   "fileTransfer": {
+    "expandQueue": "Show transfers",
+    "collapseQueue": "Hide transfers",
     "removeRecord": "Remove record",
     "direction": "Direction",
     "directionUpload": "Upload",
@@ -3959,6 +3961,7 @@
     "usersMeaning": "System-recorded login sessions; not every SSH connection."
   },
   "savedConnections": {
+    "currentSession": "Current session",
     "tags": "Tags",
     "address": "Address",
     "openFileManager": "Open File Manager",

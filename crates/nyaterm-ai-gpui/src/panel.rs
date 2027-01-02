@@ -7,6 +7,7 @@ use nyaterm_core::{
     AiAgentKind, AiModelConfigItem, AiProviderKind, AiSession, AiSessionScopeType, truncate_preview,
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaScrollable, NyaSearchInput, NyaTooltip, ThemePalette, small_button, svg_icon_button,
 };
@@ -96,7 +97,7 @@ pub fn ai_detected_error_banner(
         .flex_none()
         .border_b_1()
         .border_color(rgb(palette.border))
-        .bg(rgba(0xf59e0b1a))
+        .bg(rgb(palette.tinted_surface(palette.warning, 0.10).0))
         .px_3()
         .py_2()
         .flex()
@@ -113,7 +114,10 @@ pub fn ai_detected_error_banner(
                     div()
                         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(0xd97706))
+                        .text_color(rgb(palette.status_on(
+                            nyaterm_ui::visual::StatusTone::Warning,
+                            palette.tinted_surface(palette.warning, 0.10).0,
+                        )))
                         .child(t!("ai.errorDetected")),
                 )
                 .child(
@@ -150,7 +154,7 @@ pub fn ai_quote_bar(
     handler: Handler<()>,
 ) -> impl IntoElement {
     div()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.link))
         .bg(rgb(palette.hover))
@@ -185,7 +189,7 @@ pub fn ai_quote_bar(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .text_color(rgb(palette.text_muted))
                 .cursor_pointer()
                 .hover(move |this| {
@@ -217,7 +221,7 @@ pub fn ai_mention_popover(
         .left_0()
         .right_0()
         .overflow_hidden()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(chrome.surface)
@@ -265,7 +269,7 @@ pub fn ai_mention_popover(
                     .flex()
                     .items_center()
                     .gap_2()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .bg(if focused || candidate.selected {
                         rgb(palette.hover)
                     } else {
@@ -333,7 +337,7 @@ pub fn ai_model_selector(
             .debug_selector(|| "ai-model-control".to_string())
             .h(px(control_height))
             .min_w_0()
-            .rounded(px(6.))
+            .rounded(radius::CONTROL)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 nyaterm_ui::NyaButton::new("ai-model-selector", model_label.clone())
@@ -371,7 +375,7 @@ pub fn ai_model_menu(
         .w_full()
         .max_h(snapshot.picker_height)
         .overflow_hidden()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(snapshot.chrome.surface)
@@ -398,7 +402,7 @@ pub fn ai_model_menu(
                     .px_2()
                     .flex()
                     .items_center()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .cursor_pointer()
                     .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.link))
@@ -453,7 +457,7 @@ pub fn ai_model_menu(
                 .flex()
                 .items_center()
                 .gap_2()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .bg(if focused || is_selected {
                     rgb(palette.hover)
                 } else {
@@ -646,7 +650,7 @@ pub fn ai_background_execution_item(
             div()
                 .mt(px(1.))
                 .size(px(14.))
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .border_1()
                 .border_color(if enabled {
                     rgb(palette.link)
@@ -769,7 +773,7 @@ pub fn ai_history_popover(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_muted))
                     .cursor_pointer()
@@ -845,7 +849,7 @@ pub fn ai_history_popover(
                             })
                             .min_h(px(snapshot.chrome.metrics.choose(32., 28.)))
                             .px_2()
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .flex()
                             .items_center()
                             .gap_1()
@@ -937,7 +941,7 @@ pub fn ai_history_popover(
         .right(px(8.))
         .h(px(if filtered_count == 0 { 156. } else { 352. }))
         .max_h(gpui::relative(0.95))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(snapshot.chrome.surface)
@@ -984,7 +988,7 @@ pub fn ai_history_popover(
                         .id(SharedString::from("ai-history-clear-all"))
                         .h(px(22.))
                         .px_2()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .flex()
                         .items_center()
                         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
@@ -1189,7 +1193,7 @@ pub fn ai_agent_status_badge(palette: ThemePalette, label: String) -> impl IntoE
         .px_2()
         .flex()
         .items_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.text_muted))
         .child(div().min_w_0().text_ellipsis().child(label))

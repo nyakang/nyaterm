@@ -1,5 +1,6 @@
 //! 文件传输重名确认使用窗口级对话框，由后台请求的激活事件直接打开。
 
+use nyaterm_ui::visual::radius;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -190,7 +191,7 @@ impl Render for DuplicatePromptDialogContent {
             )
             .child(
                 div()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgb(self.palette.border))
                     .px_2()

@@ -1,7 +1,9 @@
 //! Stateless presentation helpers. Applications supply labels and actions.
 pub mod actions;
+pub mod empty;
 mod fitted_menu;
 pub mod forms;
+use crate::visual::radius;
 pub use fitted_menu::FittedMenuRows;
 use fitted_menu::{ICON_SLOT, ITEM_GAP, ITEM_ICON, ITEM_TEXT};
 use gpui::{
@@ -12,6 +14,53 @@ use gpui::{
 use crate::sizing::UiMetrics;
 use crate::theme::ThemePalette;
 use crate::typography::{UI_CAPTION_REMS, UI_MICRO_REMS, UI_WEIGHT_ACTIVE, UI_WEIGHT_HEADING};
+
+/// Shared drop target for file panes and terminal uploads.
+pub fn file_drop_overlay(
+    palette: ThemePalette,
+    title: SharedString,
+    hint: SharedString,
+) -> gpui::Div {
+    let colors = crate::visual::FloatingColors::for_palette(palette);
+    div()
+        .absolute()
+        .inset_2()
+        .rounded(radius::CARD)
+        .border_2()
+        .border_color(rgb(colors.accent))
+        .bg(rgba((colors.accent << 8) | 0x24))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .max_w(px(340.))
+                .rounded(radius::FLOATING)
+                .border_1()
+                .border_color(rgb(colors.accent))
+                .bg(rgb(colors.surface.background))
+                .px_6()
+                .py_4()
+                .shadow_lg()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(UI_WEIGHT_HEADING)
+                        .text_color(rgb(colors.surface.text))
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(colors.surface.muted))
+                        .child(hint),
+                ),
+        )
+}
 
 /// Tauri EmptyWorkspaceState row: action label (primary) + shortcut key chips.
 pub fn shortcut_action(
@@ -54,7 +103,7 @@ fn shortcut_action_body(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(5.))
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_b_2()
                 .border_color(rgba(palette.card_border_rgba()))
@@ -127,7 +176,7 @@ fn action_button_body(
     div()
         .id(SharedString::from(id))
         .min_h(px(46.))
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.surface))
@@ -139,8 +188,10 @@ fn action_button_body(
         .gap_1()
         .opacity(if enabled { 1.0 } else { 0.45 })
         .when(enabled, |this| {
-            this.cursor_pointer()
-                .hover(|this| this.bg(rgb(palette.hover)).border_color(rgb(0x3b82f6)))
+            this.cursor_pointer().hover(|this| {
+                this.bg(rgb(palette.hover))
+                    .border_color(rgb(palette.focus_ring))
+            })
         })
         .child(
             div()
@@ -193,13 +244,13 @@ fn styled_progress_bar(palette: ThemePalette, ratio: f64, fill: u32) -> gpui::Di
         .h(px(5.))
         .w_full()
         .overflow_hidden()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .bg(rgb(palette.border))
         .child(
             div()
                 .h(px(5.))
                 .w(gpui::relative(ratio))
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .bg(rgb(fill)),
         )
 }
@@ -299,7 +350,7 @@ fn menu_item_body(
         .flex()
         .items_center()
         .gap(ITEM_GAP)
-        .rounded(px(5.))
+        .rounded(radius::CONTROL)
         .text_size(ITEM_TEXT)
         .text_color(text_color)
         .opacity(if enabled { 1. } else { 0.5 })
@@ -414,7 +465,7 @@ fn panel_header_icon_button_body(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_color(rgb(if enabled {
             icon_color.unwrap_or(palette.text_muted)
         } else {
@@ -528,7 +579,7 @@ fn panel_header_with_meta_styled(
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(UI_CAPTION_REMS)
+                .text_size(crate::typography::UI_COMPACT_REMS)
                 .font_weight(if modern {
                     FontWeight::MEDIUM
                 } else {

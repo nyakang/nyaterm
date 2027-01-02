@@ -3,6 +3,7 @@ use gpui::{
 };
 use nyaterm_i18n::t;
 use nyaterm_ui::ThemePalette;
+use nyaterm_ui::visual::radius;
 pub(super) fn parse_keyword_swatch(value: &str) -> Option<u32> {
     let hex = value.trim().strip_prefix('#').unwrap_or(value.trim());
     if hex.len() != 6 {
@@ -26,7 +27,7 @@ pub fn keyword_highlight_static_input(
             |this| this.h(px(metrics.form_control_height())).items_center(),
         )
         .px_2()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.input_surface()))
@@ -118,7 +119,7 @@ pub(super) fn keyword_highlight_preview_panel(
         .flex_col()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(background))

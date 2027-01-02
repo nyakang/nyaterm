@@ -1,5 +1,6 @@
 use crate::actions::RemoteMonitorAction;
 use gpui::{Context, IntoElement, MouseButton, SharedString, div, prelude::*, px, rgb};
+use nyaterm_ui::visual::radius;
 
 use super::super::super::panels::RemoteMonitorPanel;
 use crate::models::{DockerConfirmAction, DockerConfirmState};
@@ -36,7 +37,7 @@ pub(super) fn docker_compose_project_action_menu(
         )))
         .debug_selector(|| "docker-compose-project-action-menu".into())
         .w(px(140.))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(menu_bg)
@@ -146,7 +147,7 @@ pub(super) fn docker_compose_service_action_menu(
             "docker-compose-service-menu-{short}"
         )))
         .w(px(140.))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(menu_bg)

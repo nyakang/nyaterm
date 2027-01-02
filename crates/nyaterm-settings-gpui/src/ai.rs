@@ -1,6 +1,7 @@
 use gpui::{FontWeight, SharedString, div, prelude::*, px, rgb};
 use nyaterm_core::ai::AiModelSource;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaTooltip, ThemePalette};
 pub fn model_row(
     palette: ThemePalette,
@@ -66,7 +67,7 @@ pub fn model_row(
 fn model_badge(palette: ThemePalette, text: impl Into<SharedString>) -> impl IntoElement {
     div()
         .flex_none()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(rgb(palette.border))
         .px_1()

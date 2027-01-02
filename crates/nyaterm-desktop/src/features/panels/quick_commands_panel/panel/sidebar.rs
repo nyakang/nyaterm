@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{AppContext as _, Context, FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
 use nyaterm_ui::{NyaContextMenu, NyaMenuItem, NyaScrollable};
@@ -95,24 +96,30 @@ impl NyaTermApp {
                 .items_center()
                 .gap_2()
                 .pl(px(8. + depth as f32 * 12.))
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .bg(if selected {
-                    rgb(palette.hover)
+                    rgb(palette.row_style().selected)
                 } else {
                     rgba(0x00000000)
                 })
                 .text_xs()
                 .text_color(if selected {
-                    rgb(palette.link)
+                    rgb(palette.row_style().text)
                 } else {
                     rgb(palette.text)
                 })
                 .cursor_pointer()
-                .hover(move |this| this.bg(rgb(palette.hover)))
+                .hover(move |this| {
+                    this.bg(rgb(if selected {
+                        palette.row_style().selected_hover
+                    } else {
+                        palette.hover
+                    }))
+                })
                 .when(
                     drop_position == Some(QuickCommandDropPosition::Inside),
                     |row| {
-                        row.bg(rgba((palette.primary << 8) | 0x24))
+                        row.bg(rgb(palette.row_style().selected))
                             .border_1()
                             .border_color(rgb(palette.link))
                     },
@@ -157,11 +164,11 @@ impl NyaTermApp {
                 .child(
                     div()
                         .flex_none()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .px(px(6.))
                         .py(px(2.))
                         .bg(if selected {
-                            rgba((palette.primary << 8) | 0x24)
+                            rgb(palette.row_style().selected)
                         } else {
                             rgb(palette.hover)
                         })

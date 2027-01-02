@@ -2,6 +2,7 @@ use crate::models::ConnectionEditorSection;
 use nyaterm_core::models::connection::agent_endpoints::Edit as EndpointEdit;
 use nyaterm_core::models::sessions::post_login_editor::{Edit as LoginEdit, Field as LoginField};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use std::collections::HashSet;
 
@@ -71,7 +72,7 @@ fn ssh_algorithm_move_button(
         .id(SharedString::from(id))
         .size(px(24.))
         .flex_none()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .flex()
         .items_center()
         .justify_center()
@@ -242,7 +243,7 @@ pub(super) fn ssh_algorithm_list(
     div()
         .w_full()
         .flex_none()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.bg))
@@ -407,7 +408,7 @@ fn ssh_authentication(
                 div()
                     .px_3()
                     .py_2()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .bg(rgba((palette.accent << 8) | 0x18))
                     .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_muted))
@@ -425,7 +426,7 @@ fn ssh_authentication(
                     .gap_2()
                     .px_3()
                     .py_3()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .child(
@@ -632,7 +633,7 @@ fn ssh_forwarding(
                                         .gap_1()
                                         .border_1()
                                         .border_color(rgb(palette.border))
-                                        .rounded_md()
+                                        .rounded(radius::CONTROL)
                                         .p_2()
                                         .child(
                                             div()
@@ -746,7 +747,7 @@ fn ssh_forwarding(
                                 .id("connection-agent-choose-identity")
                                 .h(px(32.))
                                 .px_3()
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.input))
@@ -776,7 +777,7 @@ fn ssh_forwarding(
                             }
                             this.child(
                                 div()
-                                    .rounded_md()
+                                    .rounded(radius::CONTROL)
                                     .border_1()
                                     .border_color(rgb(palette.border))
                                     .bg(rgb(palette.bg))
@@ -870,7 +871,7 @@ fn ssh_forwarding(
                                             .when(external_agent, |this| {
                                                 this.child(
                                                     div()
-                                                        .rounded_sm()
+                                                        .rounded(radius::SMALL)
                                                         .border_1()
                                                         .border_color(rgb(palette.border))
                                                         .bg(rgb(palette.surface))
@@ -897,7 +898,7 @@ fn ssh_forwarding(
                                                                         .id("connection-agent-add-endpoint")
                                                                         .px_2()
                                                                         .py_1()
-                                                                        .rounded_sm()
+                                                                        .rounded(radius::SMALL)
                                                                         .border_1()
                                                                         .border_color(rgb(palette.border))
                                                                         .text_xs()
@@ -911,7 +912,7 @@ fn ssh_forwarding(
                                                         .when(endpoints.is_empty(), |this| {
                                                             this.child(
                                                                 div()
-                                                                    .rounded_sm()
+                                                                    .rounded(radius::SMALL)
                                                                     .border_1()
                                                                     .border_color(rgb(palette.border))
                                                                     .px_2()
@@ -1068,7 +1069,7 @@ pub(super) fn post_login_section(
         }));
 
     let mut header_card = div()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.bg))
@@ -1139,7 +1140,7 @@ pub(super) fn post_login_section(
                             div()
                                 .min_w_0()
                                 .flex_1()
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.surface))
@@ -1262,7 +1263,7 @@ pub(super) fn post_login_section(
                         .min_w_0()
                         .flex_1()
                         .px_2p5()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(rgb(palette.surface))
@@ -1306,7 +1307,7 @@ pub(super) fn post_login_section(
                     .min_w_0()
                     .flex_1()
                     .px_2p5()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgba((palette.warning << 8) | 0x55))
                     .bg(rgba((palette.warning << 8) | 0x14))
@@ -1539,7 +1540,7 @@ pub(super) fn post_login_section(
                         div()
                             .size(px(20.))
                             .flex_none()
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .bg(rgba((palette.accent << 8) | 0x20))
                             .text_color(rgb(palette.accent))
                             .flex()
@@ -1561,7 +1562,7 @@ pub(super) fn post_login_section(
                             div()
                                 .px_1p5()
                                 .py(px(1.))
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.bg))
@@ -1631,7 +1632,7 @@ pub(super) fn post_login_section(
         pipeline = pipeline.child(
             div()
                 .debug_selector(move || step_selector.clone())
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.bg))
@@ -1654,7 +1655,7 @@ pub(super) fn post_login_section(
                                         .group(add_branch_id.clone())
                                         .px_2()
                                         .py_1()
-                                        .rounded_sm()
+                                        .rounded(radius::SMALL)
                                         .flex()
                                         .items_center()
                                         .gap_1()
@@ -1729,7 +1730,7 @@ fn post_login_code_input_shell(
         .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
         .flex()
         .items_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(ordinary_input_shell_border_color(palette, focused))
         .when(focused, |this| {
@@ -1784,7 +1785,7 @@ fn post_login_timeout_box(
                 .flex()
                 .items_center()
                 .gap_1()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .border_1()
                 .border_color(ordinary_input_shell_border_color(palette, focused))
                 .when(focused, |this| {
@@ -1872,7 +1873,7 @@ fn post_login_inline_toggle(
         .h(px(height))
         .px_2()
         .flex_none()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(border)
         .bg(background)

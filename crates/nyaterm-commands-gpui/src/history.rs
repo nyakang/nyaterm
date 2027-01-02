@@ -10,6 +10,7 @@ use nyaterm_core::{
     truncate_preview,
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaIconButton, NyaScrollable, NyaSearchInput, NyaTabItem, NyaTabs, NyaTooltip, ThemePalette,
 };
@@ -78,7 +79,7 @@ pub fn history_panel(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .cursor_pointer()
@@ -182,7 +183,7 @@ fn history_row(view: &HistoryView, entry: &SessionHistoryEntry) -> AnyElement {
         )))
         .px_2()
         .h(px(34.))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.surface_elevated))

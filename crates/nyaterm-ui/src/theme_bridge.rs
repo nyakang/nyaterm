@@ -94,6 +94,7 @@ pub fn apply_component_theme(
         font: ui_font.clone(),
         font_size: ui_font_size,
     });
+    cx.set_global(crate::visual::FloatingColors::for_palette(palette));
     cx.set_global(InputSurfaceColor(color(palette.input_surface())));
 
     let (on_primary, primary_hover) = palette.button_colors(palette.primary, palette.primary_hover);
@@ -101,20 +102,22 @@ pub fn apply_component_theme(
     let (on_warning, warning_hover) = palette.button_colors(palette.warning, palette.warning);
     let (on_success, success_hover) = palette.button_colors(palette.success, palette.success);
     let muted = color(palette.muted_text_on(palette.surface_elevated));
+    let rows = palette.row_style();
+    let popup = palette.surface_colors(crate::visual::SurfaceRole::Floating);
     let control_border = color(palette.control_border_rgb());
     let component_theme = Theme::global_mut(cx);
     component_theme.mode = mode;
     component_theme.font_family = ui_font_family;
     component_theme.font_size = ui_font_size;
-    component_theme.radius = px(6.);
-    component_theme.radius_lg = px(8.);
+    component_theme.radius = crate::visual::radius::CONTROL;
+    component_theme.radius_lg = crate::visual::radius::CARD;
     component_theme.colors.background = color(palette.bg);
     component_theme.colors.foreground = color(palette.text);
     component_theme.colors.muted = color(palette.surface_elevated);
     component_theme.colors.muted_foreground = muted;
     component_theme.colors.border = control_border;
     component_theme.colors.button = color(palette.surface_elevated);
-    component_theme.colors.button_active = color(palette.hover);
+    component_theme.colors.button_active = color(rows.pressed);
     component_theme.colors.button_foreground = color(palette.text);
     component_theme.colors.button_hover = color(palette.hover);
     component_theme.colors.button_danger = color(palette.danger);
@@ -122,11 +125,11 @@ pub fn apply_component_theme(
     component_theme.colors.button_danger_foreground = color(on_danger);
     component_theme.colors.button_danger_hover = color(danger_hover);
     component_theme.colors.button_primary = color(palette.primary);
-    component_theme.colors.button_primary_active = color(primary_hover);
+    component_theme.colors.button_primary_active = color(palette.hover_fill(primary_hover));
     component_theme.colors.button_primary_foreground = color(on_primary);
     component_theme.colors.button_primary_hover = color(primary_hover);
     component_theme.colors.button_secondary = color(palette.surface_elevated);
-    component_theme.colors.button_secondary_active = color(palette.hover);
+    component_theme.colors.button_secondary_active = color(rows.pressed);
     component_theme.colors.button_secondary_foreground = color(palette.text);
     component_theme.colors.button_secondary_hover = color(palette.hover);
     component_theme.colors.button_success = color(palette.success);
@@ -138,7 +141,7 @@ pub fn apply_component_theme(
     component_theme.colors.button_warning_foreground = color(on_warning);
     component_theme.colors.button_warning_hover = color(warning_hover);
     component_theme.colors.button_info = color(palette.primary);
-    component_theme.colors.button_info_active = color(primary_hover);
+    component_theme.colors.button_info_active = color(palette.hover_fill(primary_hover));
     component_theme.colors.button_info_foreground = color(on_primary);
     component_theme.colors.button_info_hover = color(primary_hover);
     component_theme.colors.group_box = color(palette.surface);
@@ -157,14 +160,14 @@ pub fn apply_component_theme(
     component_theme.colors.link_active = color(palette.link);
     component_theme.colors.link_hover = color(palette.link);
     component_theme.colors.list = color(palette.surface);
-    component_theme.colors.list_active = color(palette.hover);
+    component_theme.colors.list_active = color(rows.selected);
     component_theme.colors.list_active_border = color(palette.focus_ring);
     component_theme.colors.list_even = color(palette.surface);
     component_theme.colors.list_head = color(palette.surface_elevated);
-    component_theme.colors.list_hover = color(palette.hover);
+    component_theme.colors.list_hover = color(rows.hover);
     component_theme.colors.secondary = color(palette.surface_elevated);
     component_theme.colors.secondary_hover = color(palette.hover);
-    component_theme.colors.secondary_active = color(palette.hover);
+    component_theme.colors.secondary_active = color(rows.pressed);
     component_theme.colors.secondary_foreground = color(palette.text);
     component_theme.colors.danger = color(palette.danger);
     component_theme.colors.danger_hover = color(danger_hover);
@@ -177,12 +180,12 @@ pub fn apply_component_theme(
     component_theme.colors.description_list_label = color(palette.surface_elevated);
     component_theme.colors.description_list_label_foreground = muted;
     component_theme.colors.drag_border = color(palette.focus_ring);
-    component_theme.colors.drop_target = color(palette.hover);
-    component_theme.colors.popover = color(palette.surface);
-    component_theme.colors.popover_foreground = color(palette.text);
+    component_theme.colors.drop_target = color(rows.selected_hover);
+    component_theme.colors.popover = color(popup.background);
+    component_theme.colors.popover_foreground = color(popup.text);
     component_theme.colors.progress_bar = color(palette.primary);
     component_theme.colors.sidebar = color(palette.surface);
-    component_theme.colors.sidebar_accent = color(palette.hover);
+    component_theme.colors.sidebar_accent = color(rows.selected);
     component_theme.colors.sidebar_accent_foreground = color(palette.text);
     component_theme.colors.sidebar_border = control_border;
     component_theme.colors.sidebar_foreground = color(palette.text);
@@ -220,16 +223,21 @@ pub fn apply_component_theme(
     component_theme.colors.tab_bar_segmented = color(palette.surface_elevated);
     component_theme.colors.tab_foreground = color(palette.muted_text_on(palette.input));
     component_theme.colors.table = color(palette.surface);
-    component_theme.colors.table_active = color(palette.hover);
+    component_theme.colors.table_active = color(rows.selected);
     component_theme.colors.table_active_border = color(palette.focus_ring);
     component_theme.colors.table_even = color(palette.surface);
     component_theme.colors.table_head = color(palette.surface_elevated);
     component_theme.colors.table_head_foreground = muted;
     component_theme.colors.table_foot = color(palette.surface_elevated);
     component_theme.colors.table_foot_foreground = muted;
-    component_theme.colors.table_hover = color(palette.hover);
+    component_theme.colors.table_hover = color(rows.hover);
     component_theme.colors.table_row_border = color(palette.border);
-    component_theme.colors.overlay = hsla(0., 0., 0., if mode.is_dark() { 0.2 } else { 0.05 });
+    component_theme.colors.overlay = hsla(
+        0.,
+        0.,
+        0.,
+        crate::dialog::Backdrop::Standard.alpha(mode.is_dark()),
+    );
     component_theme.colors.window_border = color(palette.border);
     component_theme.colors.red = color(palette.danger);
     component_theme.colors.red_light = color(palette.danger);
@@ -420,10 +428,17 @@ mod tests {
             apply_component_theme(palette, cx);
 
             let tokens = &Theme::global(cx).tokens;
-            assert_eq!(tokens.popover.color, color(palette.surface));
-            assert_eq!(tokens.popover_foreground.color, color(palette.text));
+            assert_eq!(tokens.popover.color, color(palette.floating));
+            assert_eq!(
+                tokens.popover_foreground.color,
+                color(
+                    palette
+                        .surface_colors(crate::visual::SurfaceRole::Floating)
+                        .text
+                )
+            );
             assert_eq!(tokens.button.color, color(palette.surface_elevated));
-            assert_eq!(tokens.list_hover.color, color(palette.hover));
+            assert_eq!(tokens.list_hover.color, color(palette.row_style().hover));
         });
     }
 
@@ -520,10 +535,10 @@ mod tests {
             gpui_kit::init(cx);
 
             apply_component_theme(theme_palette("github-dark"), cx);
-            assert_eq!(Theme::global(cx).colors.overlay.a, 0.2);
+            assert_eq!(Theme::global(cx).colors.overlay.a, 0.38);
 
             apply_component_theme(theme_palette("github-light"), cx);
-            assert_eq!(Theme::global(cx).colors.overlay.a, 0.05);
+            assert_eq!(Theme::global(cx).colors.overlay.a, 0.22);
         });
     }
 }

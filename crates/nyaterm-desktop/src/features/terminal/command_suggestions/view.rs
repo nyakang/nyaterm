@@ -11,6 +11,7 @@ use nyaterm_core::completion::types::{
 };
 use nyaterm_core::truncate_preview;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaScrollable, NyaTooltip};
 use std::collections::HashSet;
 pub(in crate::features) const SUGGESTION_OVERLAY_HEADER_HEIGHT: f32 = 24.0;
@@ -280,7 +281,7 @@ impl NyaTermApp {
                             )))
                             .flex_none()
                             .size(px(metrics.text_height(20., 1)))
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -322,7 +323,7 @@ impl NyaTermApp {
             .h(px(placement.height))
             .flex()
             .flex_col()
-            .rounded_lg()
+            .rounded(radius::CARD)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgba((palette.surface << 8) | 0xf2))
@@ -346,7 +347,7 @@ impl NyaTermApp {
                         .max_h(px(preview.height))
                         .flex()
                         .flex_col()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(rgb(palette.surface_elevated))

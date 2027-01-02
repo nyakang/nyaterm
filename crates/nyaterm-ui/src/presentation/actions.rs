@@ -1,7 +1,8 @@
 //! Shared visual construction; callers retain action routing.
 use crate::icons::{color_icon, mono_icon};
+use crate::visual::radius;
 use crate::{NyaTooltip, ThemePalette};
-use gpui::{Div, IntoElement, SharedString, Stateful, div, prelude::*, px, rgb, rgba, svg};
+use gpui::{Div, IntoElement, SharedString, Stateful, div, prelude::*, px, rgb, svg};
 
 #[inline(never)]
 pub fn quick_command_toolbar_button(
@@ -19,7 +20,7 @@ pub fn quick_command_toolbar_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_color(if active {
             rgb(palette.link)
         } else {
@@ -49,12 +50,12 @@ pub fn import_source_card(
     label: SharedString,
     hint: SharedString,
 ) -> Stateful<Div> {
-    let hover = rgba((palette.primary << 8) | 0x14);
+    let hover = rgb(palette.row_style().inactive);
     div()
         .id(id)
         .min_h(px(128.))
         .min_w_0()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .p_3()
@@ -153,10 +154,11 @@ fn transfer_toolbar_button_body(
 ) -> Stateful<Div> {
     let enabled = !matches!(appearance, TransferToolbarAppearance::Enabled(false));
     let active = matches!(appearance, TransferToolbarAppearance::Active(true));
+    let row = palette.row_style();
     let color = rgb(if !enabled {
         palette.text_dimmed
     } else if active {
-        palette.link
+        row.focus
     } else {
         palette.text_muted
     });
@@ -167,13 +169,13 @@ fn transfer_toolbar_button_body(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_color(color)
         .when(
             matches!(appearance, TransferToolbarAppearance::Active(_)),
             |this| {
                 this.bg(rgb(if active {
-                    palette.hover
+                    row.selected
                 } else {
                     palette.surface
                 }))
@@ -184,17 +186,11 @@ fn transfer_toolbar_button_body(
             |this| this.opacity(if enabled { 1.0 } else { 0.45 }),
         )
         .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
-        .child(
-            svg()
-                .size(px(16.))
-                .flex_none()
-                .path(icon_path)
-                .text_color(color),
-        )
+        .child(svg().size(px(16.)).flex_none().path(icon_path))
         .when(enabled, |this| {
             this.cursor_pointer().hover(move |this| {
-                this.bg(rgb(palette.surface_elevated))
-                    .text_color(rgb(if active { 0x79b8ff } else { palette.text }))
+                this.bg(rgb(row.hover_for(active)))
+                    .text_color(rgb(if active { row.focus } else { palette.text }))
             })
         })
 }

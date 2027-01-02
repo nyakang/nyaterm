@@ -76,13 +76,14 @@ pub(super) fn transfer_tree_view(
                             let rows = tree.rows.clone();
                             let selected = tree.selected.clone();
                             let focused = tree.focused.clone();
+                            let active = snapshot.browser.tree_focus.contains_focused(window, cx);
                             let rename = snapshot.browser.rename.clone();
                             let rename_field = snapshot.browser.rename_field.clone();
                             range
-                                .filter_map(|index| rows.get(index).cloned())
-                                .map(|row| {
+                                .filter_map(|index| rows.get(index).cloned().map(|r| (index, r)))
+                                .map(|(index, row)| {
                                     let is_selected = selected.contains(&row.key);
-                                    let is_focused = focused.as_ref() == Some(&row.key);
+                                    let is_focused = active && focused.as_ref() == Some(&row.key);
                                     let is_terminal_cwd = row.directory
                                         && snapshot.browser.terminal_cwd.as_deref().is_some_and(|cwd| {
                                             file_browser_path_eq(
@@ -122,9 +123,32 @@ pub(super) fn transfer_tree_view(
                                         let payload = crate::features::transfers::drag_export::DraggedSelection::new_tree(entry);
                                         Box::new(move |element| super::drag_preview::with_transfer_drag(element, payload, drag_app, drag_name, palette)) as RowDragDecorator
                                     });
+                                    let joins = |i: usize| rows.get(i).is_some_and(|other| {
+                                        other.depth == row.depth && selected.contains(&other.key)
+                                    });
+                                    let position = if is_selected {
+                                        nyaterm_ui::visual::SelectionPosition::adjacent(
+                                            index > 0 && joins(index - 1),
+                                            joins(index + 1),
+                                        )
+                                    } else {
+                                        Default::default()
+                                    };
                                     transfer_tree_row(TreeRowPresentation {
-                                        row, palette, is_selected, is_focused, is_terminal_cwd, cut,
-                                        rename: is_renaming.then_some(InlineRename { input: rename_input, invalid: false }), drag,
+                                        position,
+                                        metrics: snapshot.chrome.metrics,
+                                        row,
+                                        palette,
+                                        is_selected,
+                                        is_focused,
+                                        inactive: !active,
+                                        is_terminal_cwd,
+                                        cut,
+                                        rename: is_renaming.then_some(InlineRename {
+                                            input: rename_input,
+                                            invalid: false,
+                                        }),
+                                        drag,
                                     }, cx)
                                 })
                                 .collect()

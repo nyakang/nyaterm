@@ -54,14 +54,13 @@ pub(in crate::features::pages::transfers) fn sort_header_cell(
         .items_center()
         .gap_1()
         .px_2()
+        .when(column == FileBrowserSortColumn::Name, |e| {
+            e.pl(px(state.name_inset))
+        })
         .border_r_1()
         .border_color(rgb(palette.surface_elevated))
         .cursor_pointer()
-        .bg(if is_active {
-            rgba((palette.primary << 8) | 0x14)
-        } else {
-            state.header_bg
-        })
+        .bg(state.header_bg)
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .font_weight(FontWeight::NORMAL)
         .text_color(if is_active {
@@ -135,6 +134,7 @@ pub(in crate::features::pages::transfers) fn sort_header_cell(
 
 #[derive(Clone, Copy)]
 pub(in crate::features::pages::transfers) struct TransferBrowserSortHeaderState {
+    pub name_inset: f32,
     pub header_height: f32,
     pub header_bg: Rgba,
     pub active_column: FileBrowserSortColumn,

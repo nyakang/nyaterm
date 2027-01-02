@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::rc::Rc;
 
 use gpui::{
@@ -683,7 +684,7 @@ fn builtin_notice(
         .items_start()
         .gap_3()
         .p_4()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.surface))
@@ -1078,7 +1079,7 @@ fn theme_designer_confirmation(
                     .w(px(420.))
                     .max_w_full()
                     .p_5()
-                    .rounded_lg()
+                    .rounded(radius::CARD)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.surface_elevated))
@@ -1136,7 +1137,7 @@ fn swatch(palette: ThemePalette, value: &str, size: f32) -> impl IntoElement {
     div()
         .size(px(size))
         .flex_none()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(rgba((palette.border << 8) | 0xcc))
         .bg(color)
@@ -1146,7 +1147,7 @@ fn tag(palette: ThemePalette, label: impl Into<SharedString>, color: u32) -> imp
     div()
         .flex_none()
         .px_1p5()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(rgba((palette.border << 8) | 0xcc))
         .text_size(nyaterm_ui::typography::UI_MICRO_REMS)

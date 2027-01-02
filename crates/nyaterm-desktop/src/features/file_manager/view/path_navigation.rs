@@ -7,6 +7,7 @@ use nyaterm_files::file_browser::file_browser_name;
 use nyaterm_files::sftp::RemoteFilePath;
 use nyaterm_i18n::t;
 use nyaterm_ui::file_navigation::{BreadcrumbMenu, BreadcrumbRow, PathMetrics, breadcrumb_row};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaInputShell, NyaScrollable};
 
 use nyaterm_file_browser_gpui::path_navigation::{breadcrumbs, child_paths};
@@ -144,7 +145,7 @@ impl FileManagerWorkspace {
                 .min_w_0()
                 .flex_1()
                 .px_1()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .bg(rgb(palette.input_surface()))
                 .font_family(crate::features::shell::gpui_code_font_family())
                 .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
@@ -474,7 +475,7 @@ impl FileManagerWorkspace {
                                     .occlude()
                                     .border_1()
                                     .border_color(rgb(palette.border))
-                                    .rounded_sm()
+                                    .rounded(radius::SMALL)
                                     .bg(rgb(palette.surface))
                                     .shadow_md()
                                     .vertical_scrollbar(&state.menu_scroll)

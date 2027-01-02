@@ -1,6 +1,7 @@
 use nyaterm_core::quick_command_script::QuickCommandTextMode;
 use nyaterm_i18n::t;
 use nyaterm_ui::icons::QUICK_COMMAND_ICON_OPTIONS;
+use nyaterm_ui::visual::radius;
 
 use gpui::{App, Context, IntoElement, KeyDownEvent, Window, div, prelude::*, px, rgb, svg};
 use nyaterm_core::truncate_preview;
@@ -399,7 +400,7 @@ impl Render for QuickCommandEditorPanel {
             .min_h(gpui::rems(2.25))
             .w_full()
             .px_3()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .border_1()
             .border_color(if category_picker_open {
                 rgb(palette.focus_ring)
@@ -435,7 +436,7 @@ impl Render for QuickCommandEditorPanel {
             );
         let category_picker_content = div()
             .w(px((viewport_width - 38.).clamp(320., 560.)))
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(if native_window {
@@ -493,7 +494,7 @@ impl Render for QuickCommandEditorPanel {
             .w(px(192.))
             .max_h(px(220.))
             .p_2()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(if native_window {

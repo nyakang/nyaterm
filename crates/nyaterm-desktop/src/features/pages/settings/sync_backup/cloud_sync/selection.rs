@@ -9,6 +9,7 @@ use nyaterm_core::sync_schema::selection::CloudSyncCategory;
 use nyaterm_i18n::t;
 use nyaterm_ui::NyaTooltip;
 use nyaterm_ui::icons::mono_icon;
+use nyaterm_ui::visual::radius;
 
 fn label_key(category: CloudSyncCategory) -> &'static str {
     match category {
@@ -58,7 +59,7 @@ impl SettingsPanel {
         let count_badge = div()
             .px_2()
             .py(px(2.))
-            .rounded(px(4.))
+            .rounded(radius::SMALL)
             .border_1()
             .border_color(rgba(palette.card_border_rgba()))
             .bg(rgb(palette.surface_elevated))
@@ -83,7 +84,7 @@ impl SettingsPanel {
             let hint = secret_hint.clone();
             let tile = div()
                 .min_w_0()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(if checked {
                     rgba((palette.primary << 8) | 0x44)

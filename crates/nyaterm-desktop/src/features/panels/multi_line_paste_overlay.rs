@@ -1,7 +1,8 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{
-    Context, FontWeight, IntoElement, KeyDownEvent, SharedString, div, prelude::*, px, rgb, rgba,
+    Context, FontWeight, IntoElement, KeyDownEvent, SharedString, div, prelude::*, px, rgb,
 };
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaDocumentEditor};
 
@@ -42,7 +43,7 @@ impl NyaTermApp {
             .bottom_0()
             .left_0()
             .right_0()
-            .bg(rgba(0x00000080))
+            .bg(nyaterm_ui::dialog::Backdrop::Sensitive.color(palette))
             .flex()
             .items_center()
             .justify_center()
@@ -58,7 +59,7 @@ impl NyaTermApp {
                     .max_h(px((viewport_h - 24.).max(240.)))
                     .max_w_full()
                     .mx_4()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(self.shell_surface_color(palette.bg))
@@ -104,7 +105,7 @@ impl NyaTermApp {
                             .min_h_0()
                             .min_w_0()
                             .overflow_hidden()
-                            .rounded_sm()
+                            .rounded(radius::SMALL)
                             .border_1()
                             .border_color(if can_send {
                                 rgb(palette.border)

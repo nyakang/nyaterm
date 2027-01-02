@@ -393,6 +393,7 @@ impl NyaTermApp {
         self.ftp.remove_session(session_id);
         self.clear_zmodem_session(session_id, cx);
         self.session.remove_session_catalog(session_id);
+        self.defer_connection_panel_snapshot_flush(cx);
         self.sync_serial_dialogs(cx);
         self.session.clear_event_bridge_session(session_id);
         self.cleanup_trigger_session(session_id);

@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use std::time::Instant;
 
 use super::tab_motion::{TabMotionElement, TabStripViewportElement};
@@ -175,7 +176,7 @@ impl NyaTermApp {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .text_xs()
                 .text_color(rgb(palette.text_muted))
                 .when(float_close, |this| {
@@ -402,7 +403,7 @@ impl NyaTermApp {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .text_xs()
                 .text_color(rgb(palette.text_muted))
                 .when(float_failed_close, |this| {
@@ -1144,7 +1145,7 @@ impl NyaTermApp {
                 .items_center()
                 .justify_center()
                 .when(!integrated_tabs, |this| this.border_r_1())
-                .when(integrated_tabs, |this| this.rounded_sm())
+                .when(integrated_tabs, |this| this.rounded(radius::SMALL))
                 .border_color(rgb(palette.border))
                 .bg(if open_tabs_menu {
                     self.shell_surface_color(palette.hover)
@@ -1222,7 +1223,9 @@ impl NyaTermApp {
             .items_center()
             .justify_center()
             .when(!integrated_tabs && !modern, |this| this.border_r_1())
-            .when(integrated_tabs || modern, |this| this.rounded(px(6.)))
+            .when(integrated_tabs || modern, |this| {
+                this.rounded(radius::CONTROL)
+            })
             .border_color(rgb(palette.border))
             .bg(if new_session_menu {
                 self.shell_surface_color(palette.hover)

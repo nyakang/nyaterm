@@ -7,6 +7,7 @@ use gpui::{
     AnyElement, App, Div, Entity, FontWeight, MouseButton, SharedString, Stateful, div, prelude::*,
     px, relative, rgb, rgba,
 };
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaHoverCard, NyaPopoverAlign, NyaPopoverPlacement, ThemePalette};
 use std::{sync::Arc, time::Duration};
 
@@ -33,7 +34,7 @@ pub fn inline_name_input(
         .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
         .flex()
         .items_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(if has_error {
             rgb(palette.danger)
@@ -71,8 +72,8 @@ pub struct ConnectionRow {
     pub tags: Vec<String>,
     pub depth: usize,
     pub palette: ThemePalette,
-    pub selected: bool,
-    pub keyboard_active: bool,
+    pub state: nyaterm_ui::visual::RowVisualState,
+    pub current: bool,
     pub drop_before: bool,
     pub drop_after: bool,
     pub drop_inside: bool,
@@ -97,8 +98,7 @@ pub fn saved_connection_row_with_metrics(
     hover_viewport: &gpui::ScrollHandle,
     metrics: nyaterm_ui::sizing::UiMetrics,
 ) -> Stateful<Div> {
-    let selected = view.selected;
-    let keyboard_active = view.keyboard_active;
+    let selected = view.state.selected;
     let show_before = view.drop_before;
     let show_after = view.drop_after;
     let show_inside = view.drop_inside;
@@ -118,22 +118,16 @@ pub fn saved_connection_row_with_metrics(
         .gap_2()
         .px_2()
         .pl(px(connection_tree_indent_px(view.depth)))
-        .bg(if selected {
-            rgba((palette.primary << 8) | 0x1a)
-        } else if keyboard_active {
-            rgba((palette.primary << 8) | 0x12)
-        } else if show_inside {
-            rgb(palette.hover)
-        } else {
-            rgba(0x00000000)
-        })
-        .when(keyboard_active && !selected, |this| {
-            this.border_1().border_color(rgb(palette.primary))
-        })
-        .hover(move |this| this.bg(rgb(palette.hover)))
-        .when(show_inside, |this| {
-            this.border_1().border_color(rgb(palette.link))
-        })
+        .group("nya-list-row")
+        .child(palette.row_style().viewport_background(
+            nyaterm_ui::visual::RowVisualState {
+                drop_target: show_inside,
+                ..view.state
+            },
+            0.,
+            hover_viewport,
+            0.,
+        ))
         .cursor_default()
         // Match Tauri's hoverable TooltipContent with a real HoverCard: the
         // pointer can cross into the card and click host/port/user copy buttons.
@@ -151,13 +145,36 @@ pub fn saved_connection_row_with_metrics(
                     // Match Tauri's `pr-14`: at maximum horizontal scroll the
                     // final glyph can move clear of the viewport-fixed actions.
                     .pr(px(CONNECTION_ACTION_CLEARANCE_PX))
-                    .child(view.icon)
+                    .child(
+                        div()
+                            .relative()
+                            .flex_none()
+                            .size(px(16.))
+                            .child(view.icon)
+                            .when(view.current, |icon| {
+                                icon.child(
+                                    div()
+                                        .absolute()
+                                        .right(px(-3.))
+                                        .bottom(px(-3.))
+                                        .size(px(8.))
+                                        .rounded_full()
+                                        .border_1()
+                                        .border_color(rgb(if selected {
+                                            palette.row_style().selected
+                                        } else {
+                                            palette.surface
+                                        }))
+                                        .bg(rgb(palette.success)),
+                                )
+                            }),
+                    )
                     .child(
                         div()
                             .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                             .font_weight(FontWeight::NORMAL)
                             .text_color(if selected {
-                                rgb(palette.link)
+                                rgb(palette.row_style().text)
                             } else {
                                 rgb(palette.text)
                             })
@@ -218,7 +235,7 @@ fn connection_tags(id: &str, tags: &[String], palette: ThemePalette) -> Div {
         div()
             .h(gpui::rems(1.))
             .px(px(4.))
-            .rounded(px(4.))
+            .rounded(radius::SMALL)
             .border_1()
             .border_color(rgba(palette.card_border_rgba()))
             .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
@@ -278,8 +295,8 @@ mod tests {
                             .collect(),
                         depth: 0,
                         palette,
-                        selected: false,
-                        keyboard_active: false,
+                        state: Default::default(),
+                        current: false,
                         drop_before: false,
                         drop_after: false,
                         drop_inside: false,

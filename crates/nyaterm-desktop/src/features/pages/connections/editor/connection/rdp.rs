@@ -1,5 +1,6 @@
 use crate::models::ConnectionEditorSection;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{
     Context, IntoElement, SharedString, div,
@@ -449,8 +450,8 @@ fn rdp_preset_bar(
                     .debug_selector(|| "connection-rdp-preset-custom".to_string())
                     .px_2()
                     .py_0p5()
-                    .rounded(px(4.))
-                    .bg(rgba((palette.primary << 8) | 0x1a))
+                    .rounded(radius::SMALL)
+                    .bg(rgb(palette.row_style().inactive))
                     .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.primary))
                     .child(t!("dialog.rdpPreset.custom")),

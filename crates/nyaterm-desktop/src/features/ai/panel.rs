@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::sync::Arc;
 
 use nyaterm_i18n::t;
@@ -819,7 +820,7 @@ impl AiPanel {
             .debug_selector(|| "ai-execution-mode-menu".to_string())
             .occlude()
             .w_full()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(snapshot.chrome.surface)

@@ -5,6 +5,7 @@ use nyaterm_ui::icons::mono_icon;
 use nyaterm_ui::text::{
     NyaCodeBlockActions, NyaCodeBlockDecoration, NyaCodeBlockPresentation, NyaCodeBlockPresenter,
 };
+use nyaterm_ui::visual::radius;
 use std::ops::Range;
 
 pub type CommandGrouping =
@@ -238,7 +239,7 @@ pub fn controls(
                 .gap_2()
                 .p_2()
                 .border_1()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .child(
                     div()
                         .id("note-review-target")
@@ -599,7 +600,7 @@ pub fn code_presentation(
                         .track_focus(&focus)
                         .group("note-command")
                         .size_full()
-                        .rounded(px(5.))
+                        .rounded(radius::CONTROL)
                         .flex()
                         .when(enabled && focused, |row| row.bg(rgb(palette.hover)))
                         .when(enabled, |row| {

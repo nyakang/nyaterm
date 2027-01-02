@@ -17,6 +17,7 @@ use nyaterm_remote_ops::ports::PortExposure;
 use nyaterm_remote_ops::services::{ServiceAction, ServiceEntry, ServiceStartup, ServiceState};
 use nyaterm_ui::ThemePalette;
 use nyaterm_ui::empty_panel_with_icon;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaInputShell, NyaMenuItem, NyaScrollable,
     NyaSearchInput, NyaSelect, NyaSelectOption, NyaTooltip,
@@ -40,7 +41,7 @@ fn icon_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .child(
             svg()
                 .size(px(15.))
@@ -71,7 +72,7 @@ fn chip(
         .px_2()
         .flex()
         .items_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .bg(if active {
             rgb(palette.surface_elevated)
         } else {
@@ -290,7 +291,7 @@ fn sudo_banner(
             .flex_col()
             .gap_2()
             .p_2()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.warning).alpha(0.5))
             .bg(rgb(palette.warning).alpha(0.08))
@@ -967,7 +968,7 @@ fn logs_drawer(
         .h(px(190.))
         .flex()
         .flex_col()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.terminal_bg))

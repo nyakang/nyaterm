@@ -6,6 +6,7 @@ use gpui::{
 };
 use nyaterm_files::file_browser::creation::{Draft, Kind};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaCheckbox, ThemePalette, presentation::gpui_code_font_family};
 
 pub enum Action {
@@ -90,11 +91,7 @@ fn create_name_row(
 }
 
 fn create_option_section(palette: ThemePalette) -> gpui::Div {
-    div()
-        .w_full()
-        .pt_4()
-        .border_t_1()
-        .border_color(rgb(palette.border))
+    nyaterm_ui::presentation::forms::section(palette)
 }
 
 fn permissions(
@@ -192,7 +189,7 @@ fn permissions(
                             div()
                                 .px_2()
                                 .py_1()
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .bg(rgb(palette.surface_elevated))
                                 .font_family(gpui_code_font_family())
                                 .text_color(rgb(palette.text))

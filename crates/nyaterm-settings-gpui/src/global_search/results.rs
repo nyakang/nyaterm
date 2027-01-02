@@ -1,8 +1,7 @@
+use nyaterm_ui::visual::radius;
 use std::rc::Rc;
 
-use gpui::{
-    AnyElement, App, Entity, IntoElement, ScrollAnchor, Window, div, prelude::*, px, rgb, rgba,
-};
+use gpui::{AnyElement, App, Entity, IntoElement, ScrollAnchor, Window, div, prelude::*, px, rgb};
 use nyaterm_i18n::t;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaInputState, NyaSearchInput, ThemePalette};
 
@@ -89,13 +88,18 @@ pub fn render_global_search_results(
                 .px_3()
                 .py_3()
                 .anchor_scroll(Some(anchors[position].clone()))
-                .border_b_1()
-                .border_color(rgb(palette.border))
+                .rounded(radius::CONTROL)
                 .cursor_pointer()
                 .when(position == selected, |row| {
-                    row.bg(rgba((palette.primary << 8) | 0x18))
+                    row.bg(rgb(palette.row_style().selected))
                 })
-                .hover(|row| row.bg(rgb(palette.hover)))
+                .hover(move |row| {
+                    row.bg(rgb(if position == selected {
+                        palette.row_style().selected_hover
+                    } else {
+                        palette.row_style().hover
+                    }))
+                })
                 .on_click(move |_, window, cx| on_select(position, window, cx))
                 .child(
                     div()

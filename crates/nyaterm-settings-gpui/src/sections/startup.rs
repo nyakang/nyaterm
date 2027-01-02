@@ -8,6 +8,7 @@ use nyaterm_core::connection_tree::NodeKind;
 use nyaterm_core::models::sessions::{Group, SavedConnection};
 use nyaterm_core::models::startup::{StartupMode, StartupTarget, supports_automatic_start};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaRadioGroup, NyaScrollable, NyaSelectOption, ThemePalette};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -234,7 +235,7 @@ pub fn render(
             .child(
                 div()
                     .min_w_0()
-                    .rounded(px(6.))
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgba((palette.border << 8) | 0x80))
                     .p_3()

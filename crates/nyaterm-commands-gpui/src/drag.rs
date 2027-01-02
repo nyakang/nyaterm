@@ -1,4 +1,5 @@
-use gpui::{Context, FontWeight, Point, Render, Window, div, prelude::*, px, rgb, rgba, svg};
+use gpui::{Context, FontWeight, Point, Render, Window, div, prelude::*, px, rgb, svg};
+use nyaterm_ui::visual::radius;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuickCommandDragKind {
@@ -19,7 +20,8 @@ pub struct QuickCommandDragPreview {
 }
 
 impl Render for QuickCommandDragPreview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = nyaterm_ui::visual::FloatingColors::current(cx);
         let icon = match self.payload.kind {
             QuickCommandDragKind::Command => "icons/conn/terminal.svg",
             QuickCommandDragKind::Category => "icons/conn/folder.svg",
@@ -34,19 +36,24 @@ impl Render for QuickCommandDragPreview {
             .flex()
             .items_center()
             .gap_2()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
-            .border_color(rgb(0x388bfd))
-            .bg(rgba(0x0d1117ee))
+            .border_color(rgb(colors.accent))
+            .bg(rgb(colors.surface.background))
             .shadow_lg()
-            .child(svg().size(px(13.)).path(icon).text_color(rgb(0x58a6ff)))
+            .child(
+                svg()
+                    .size(px(13.))
+                    .path(icon)
+                    .text_color(rgb(colors.accent)),
+            )
             .child(
                 div()
                     .min_w_0()
                     .flex_1()
                     .text_xs()
                     .font_weight(FontWeight(600.))
-                    .text_color(rgb(0xe5edf7))
+                    .text_color(rgb(colors.surface.text))
                     .overflow_hidden()
                     .child(nyaterm_core::truncate_preview(&self.payload.label, 24)),
             )

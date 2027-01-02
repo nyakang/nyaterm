@@ -4,6 +4,7 @@ use nyaterm_i18n::t;
 use nyaterm_ui::ThemePalette;
 use nyaterm_ui::plot::{NyaLinePlot, NyaLinePoint, NyaLineSeries};
 use nyaterm_ui::presentation::gpui_code_font_family;
+use nyaterm_ui::visual::radius;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -130,7 +131,7 @@ pub(super) fn chart_frame(
                 .w_full()
                 .flex()
                 .gap(px(4.))
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.surface))

@@ -4,6 +4,7 @@
 //! when parsing starts, so no secret is copied into the wizard state.
 
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{
     AnyElement, Context, IntoElement, SharedString, Window, div,
@@ -187,7 +188,7 @@ impl ImportWizardPanel {
                 .flex_col()
                 .gap_2()
                 .w_full()
-                .rounded(px(6.))
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.surface))

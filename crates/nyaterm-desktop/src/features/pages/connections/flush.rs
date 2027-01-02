@@ -114,6 +114,10 @@ impl NyaTermApp {
                 .clone(),
         );
 
+        key.current_connection = self
+            .session
+            .active_id()
+            .and_then(|id| self.connection_id_for_session(id));
         key.dependency_revisions = (
             self.security.catalog_generation(),
             self.tunnel_state.proxy_revision,

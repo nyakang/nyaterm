@@ -8,6 +8,7 @@ use gpui::{
 };
 use nyaterm_remote_ops::docker::RemoteDockerOverview;
 use nyaterm_ui::ThemePalette;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaTabItem, NyaTabs};
 use std::collections::HashSet;
 
@@ -168,7 +169,7 @@ pub(crate) fn docker_tab_bar(
             let mut menu = div()
                 .id("docker-tab-more-menu")
                 .w(px(160.))
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(menu_bg)
@@ -214,7 +215,7 @@ fn docker_tab_button(
         .px_2()
         .flex()
         .items_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .bg(if active {
             rgb(palette.surface_elevated)
         } else {

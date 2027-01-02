@@ -1,5 +1,6 @@
 //! Ping child window view.
 
+use nyaterm_ui::visual::radius;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -672,7 +673,7 @@ impl Render for PingWindow {
                 .flex_col()
                 .gap(px(10.0))
                 .p(px(14.0))
-                .rounded(px(8.0))
+                .rounded(radius::CARD)
                 .border_1()
                 .border_color(rgb_hex(palette.border))
                 .bg(rgb_hex(palette.surface_elevated))

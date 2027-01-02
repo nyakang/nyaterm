@@ -2,6 +2,7 @@
 
 use gpui::{AnyElement, Div, div, prelude::*, px, rgb, rgba};
 use nyaterm_ui::ThemePalette;
+use nyaterm_ui::visual::radius;
 
 use crate::layout::{
     ACTION_GAP, COMPOSER_GAP, COMPOSER_PADDING, ComposerToolbar, SESSION_GAP,
@@ -124,7 +125,7 @@ pub fn card(palette: ThemePalette, focused: bool, body: AnyElement, controls: An
         .min_h_0()
         .flex()
         .flex_col()
-        .rounded(px(12.))
+        .rounded(radius::DIALOG)
         .border_1()
         .border_color(rgb(if focused {
             palette.focus_ring

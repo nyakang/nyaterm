@@ -6,6 +6,7 @@
 //! and clicking the active one again takes the filter off.
 
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use std::collections::HashSet;
 
@@ -74,7 +75,7 @@ impl ImportWizardPanel {
                 .w_full()
                 .child(
                     div()
-                        .rounded(px(6.))
+                        .rounded(radius::CONTROL)
                         .border_1()
                         .border_color(rgb(palette.danger))
                         .bg(rgb(palette.surface))

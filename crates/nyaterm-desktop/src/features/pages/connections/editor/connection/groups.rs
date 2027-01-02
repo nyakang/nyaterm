@@ -13,6 +13,7 @@ use gpui::{
     rgba, svg,
 };
 use nyaterm_core::{Group, natural_compare};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaInput, NyaScrollArea};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -118,7 +119,7 @@ pub(super) fn connection_editor_group_control(
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .border_1()
                         .border_color(if select_open {
                             rgb(palette.primary)
@@ -162,7 +163,7 @@ pub(super) fn connection_editor_group_control(
                             div()
                                 .occlude()
                                 .w(popup_width)
-                                .rounded_md()
+                                .rounded(radius::CONTROL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.surface_elevated))
@@ -207,7 +208,7 @@ pub(super) fn connection_editor_group_control(
                                                         .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
                                                         .flex()
                                                         .items_center()
-                                                        .rounded_sm()
+                                                        .rounded(radius::SMALL)
                                                         .border_1()
                                                         .border_color(
                                                             ordinary_input_shell_border_color(
@@ -237,7 +238,7 @@ pub(super) fn connection_editor_group_control(
                                                         .flex()
                                                         .items_center()
                                                         .justify_center()
-                                                        .rounded_sm()
+                                                        .rounded(radius::SMALL)
                                                         .border_1()
                                                         .border_color(rgb(palette.border))
                                                         .bg(rgb(palette.input))
@@ -311,7 +312,7 @@ pub(super) fn connection_editor_group_option_list(
                     .items_center()
                     .gap_2()
                     .bg(if selected {
-                        rgba((palette.primary << 8) | 0x26)
+                        rgb(palette.row_style().selected)
                     } else {
                         rgba(0x00000000)
                     })
@@ -324,7 +325,9 @@ pub(super) fn connection_editor_group_option_list(
                     })
                     .when(!disabled, |this| {
                         this.cursor_pointer()
-                            .hover(|this| this.bg(rgb(palette.hover)))
+                            .hover(move |this| {
+                                this.bg(rgb(palette.row_style().hover_for(selected)))
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.set_connection_editor_select_value(
                                     ConnectionEditorSelect::Group,

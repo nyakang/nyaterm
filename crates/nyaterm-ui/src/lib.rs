@@ -44,6 +44,7 @@ mod theme;
 mod theme_bridge;
 mod tooltip;
 pub mod typography;
+pub mod visual;
 mod widgets;
 pub mod window_chrome;
 

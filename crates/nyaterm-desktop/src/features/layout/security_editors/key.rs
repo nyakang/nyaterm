@@ -1,6 +1,7 @@
 use gpui::{AnyElement, Context, FontWeight, IntoElement, KeyDownEvent, div, prelude::*, px, rgb};
 use nyaterm_i18n::t;
 use nyaterm_transport::ssh_keys::{SshKeyAlgorithm, SshPrivateKeyFormat};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaDialogFooter, NyaInputKind, NyaScrollable,
     NyaSelectableText, NyaTabItem, NyaTabs,
@@ -70,7 +71,7 @@ impl NyaTermApp {
                     .max_h(px(480.))
                     .overflow_y_scrollbar()
                     .p_3()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.input))
@@ -390,7 +391,7 @@ impl NyaTermApp {
                             .flex_col()
                             .gap_1p5()
                             .p_2p5()
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .border_1()
                             .border_color(rgb(palette.border))
                             .bg(rgb(palette.surface))
@@ -669,7 +670,7 @@ impl NyaTermApp {
                     .flex_col()
                     .gap_1()
                     .p_2p5()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.surface))
@@ -727,7 +728,7 @@ impl NyaTermApp {
                             .id("ssh-key-preview")
                             .max_h(px(108.))
                             .overflow_y_scrollbar()
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .border_1()
                             .border_color(rgb(palette.border))
                             .p_2p5()

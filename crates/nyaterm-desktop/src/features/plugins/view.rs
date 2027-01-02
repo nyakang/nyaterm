@@ -21,6 +21,7 @@ use nyaterm_plugin_host::manager::{
 use nyaterm_plugin_host::service::{OperationReply, PluginOperation};
 use nyaterm_ui::notification::{NyaNotificationKind, NyaNotificationWindowExt as _};
 use nyaterm_ui::presentation::progress_bar;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaInput, NyaInputEvent, NyaInputState, NyaScrollable,
 };
@@ -817,7 +818,7 @@ impl PluginPanel {
                 perm_group = perm_group.child(
                     div()
                         .p_2()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(rgb(palette.surface))
@@ -910,7 +911,7 @@ impl PluginPanel {
                 .flex_col()
                 .gap_2()
                 .p(px(10.))
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.surface_elevated))
@@ -954,7 +955,7 @@ impl PluginPanel {
                                 .w_full()
                                 .h(px(160.))
                                 .p_2()
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.surface))
@@ -1008,7 +1009,7 @@ impl PluginPanel {
                                 .id(format!("table-{owner}-{panel_id}-{index}"))
                                 .w_full()
                                 .h(px(180.))
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(rgb(palette.surface))
@@ -1150,7 +1151,7 @@ impl PluginPanel {
                 .min_w_0()
                 .flex_none()
                 .p(px(10.))
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.surface_elevated))
@@ -1273,7 +1274,7 @@ impl PluginPanel {
                 .min_w_0()
                 .flex_none()
                 .p(px(10.))
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.surface_elevated))

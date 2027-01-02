@@ -7,6 +7,7 @@ use nyaterm_recording::{
     recording::{RecordingMode, RecordingStatusState},
 };
 use nyaterm_ui::NyaDropdownMenu;
+use nyaterm_ui::visual::radius;
 
 pub(super) fn recording_session_row(
     row: RecordingRow<'_>,
@@ -187,11 +188,12 @@ pub(super) fn recording_session_row(
         .w_full()
         .min_w_0()
         .overflow_hidden()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .p_2()
         .border_1()
-        .border_color(if is_current {
-            rgba((palette.primary << 8) | 0x73)
+        .when(is_current, |e| e.bg(rgb(palette.row_style().selected)))
+        .border_color(if is_current && palette.is_high_contrast() {
+            rgb(palette.row_style().focus)
         } else {
             rgba(0x00000000)
         })
@@ -200,7 +202,7 @@ pub(super) fn recording_session_row(
         .items_start()
         .gap_2()
         .cursor_pointer()
-        .hover(|this| this.bg(rgb(palette.hover)))
+        .hover(move |this| this.bg(rgb(palette.row_style().hover_for(is_current))))
         .on_click(move |_, _, cx| {
             let request = match &click_recording_file {
                 Some(file) => RecordingRequest::Open(file.clone()),
@@ -266,7 +268,7 @@ pub(super) fn recording_session_row(
                             div()
                                 .flex_none()
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .bg(rgb(palette.hover))
                                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                 .text_color(rgb(palette.text_muted))

@@ -7,6 +7,7 @@ use nyaterm_core::ai::{AiAgentStepStatus, AiCommandCard};
 use nyaterm_i18n::t;
 use nyaterm_ui::chat::{NyaDisclosure, NyaShimmerText, running_indicator};
 use nyaterm_ui::notification::{NyaNotificationKind, NyaNotificationWindowExt as _};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, ThemePalette};
 pub fn disclosure(
     id: String,
@@ -411,7 +412,7 @@ pub fn message_bubble(
         .text_color(rgb(palette.text))
         .when(view.is_user, |body| {
             body.max_w(gpui::relative(0.85))
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgb(palette.hover))

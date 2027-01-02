@@ -4,6 +4,7 @@
 //! publishes, and every mutation goes through `NyaTermApp` (start/stop, open
 //! port scan, create connection). Nothing here touches the network stack.
 
+use nyaterm_ui::visual::radius;
 use std::net::Ipv4Addr;
 use std::rc::Rc;
 
@@ -671,7 +672,7 @@ impl Render for HostScanWindow {
                 .flex_col()
                 .gap(px(10.0))
                 .p(px(14.0))
-                .rounded(px(8.0))
+                .rounded(radius::CARD)
                 .border_1()
                 .border_color(rgb_hex(palette.border))
                 .bg(rgb_hex(palette.surface_elevated))

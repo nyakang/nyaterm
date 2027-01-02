@@ -6,6 +6,7 @@ use gpui::{
 };
 use nyaterm_core::{AgentCommandExecutionMode, AiAgentKind, AiMode};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaInputShell, NyaMenuAnchor, NyaMenuItem,
     NyaSearchInput,
@@ -618,7 +619,7 @@ impl AiPanel {
             .debug_selector(|| "ai-work-mode-toggle".to_string())
             .h(px(session_height))
             .p(px(2.))
-            .rounded(px(7.))
+            .rounded(radius::CARD)
             .bg(rgb(track_bg))
             .flex_none()
             .flex()
@@ -877,7 +878,7 @@ impl AiPanel {
             .min_w_0()
             .when(!short, |chip| chip.flex_none())
             .h(px(session_height))
-            .rounded(px(6.))
+            .rounded(radius::CONTROL)
             .when_some(pill_bg, |chip, fill| chip.bg(rgba(fill)))
             // The chip is part of its popover: keep its mouse-down away from
             // the outside-click handler so a second click closes the menu.

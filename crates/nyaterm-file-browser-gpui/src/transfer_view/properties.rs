@@ -10,6 +10,7 @@ use nyaterm_core::truncate_preview;
 use nyaterm_files::sftp::SftpFileEntry;
 use nyaterm_files::sftp::{SftpFileProperties, SftpFileType};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{ThemePalette, presentation::format_file_size};
 
 pub fn symlink_input_row(
@@ -37,7 +38,7 @@ pub fn symlink_input_row(
                 .min_w_0()
                 // The box draws its own border; a bad name reddens it from here.
                 .when(invalid, |this| {
-                    this.rounded_sm()
+                    this.rounded(radius::SMALL)
                         .border_1()
                         .border_color(rgb(palette.danger))
                 })
@@ -194,7 +195,6 @@ pub fn property_input(
         .child(div().flex_1().min_w_0().child(input))
 }
 
-use gpui::Hsla;
 use nyaterm_ui::NyaCheckbox;
 pub struct PropertiesPresentation<'a> {
     pub entry: &'a SftpFileEntry,
@@ -334,19 +334,9 @@ pub fn dialog_content(
             )
         })
         .when_some(state.error, |this, error| {
-            let danger = Hsla::from(rgb(palette.danger));
             this.child(
-                div()
-                    .mt_3()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(danger.opacity(0.35))
-                    .bg(danger.opacity(0.12))
-                    .px_3()
-                    .py_2()
-                    .text_xs()
-                    .text_color(rgb(palette.danger))
-                    .child(error.to_owned()),
+                nyaterm_ui::presentation::forms::validation_message(palette, error.to_owned())
+                    .mt_3(),
             )
         })
         .when(state.saving, |this| {

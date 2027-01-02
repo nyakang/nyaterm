@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use crate::app_shell::idle_lock::ScreenLockReason;
 use crate::window_chrome::WindowChrome;
@@ -87,7 +88,7 @@ impl NyaTermApp {
                     .px_3()
                     .flex()
                     .items_center()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(if status_is_error {
                         palette.danger
@@ -295,7 +296,7 @@ impl NyaTermApp {
                             .pt(px(LOCK_SCREEN_CARD_PADDING_TOP))
                             .px(px(LOCK_SCREEN_CARD_PADDING_X))
                             .pb(px(LOCK_SCREEN_CARD_PADDING_BOTTOM))
-                            .rounded_xl()
+                            .rounded(radius::DIALOG)
                             .border_1()
                             .border_color(rgb(palette.border))
                             .bg(rgb(card))

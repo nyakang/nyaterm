@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::sync::Arc;
 
 use gpui::{
@@ -411,7 +412,7 @@ fn render_layout_switcher(
         .id("monitoring-view-switcher")
         .h(px(28.))
         .p(px(2.))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.surface))
@@ -456,7 +457,7 @@ fn layout_segment_button(
         .id(id)
         .h_full()
         .px_2p5()
-        .rounded(px(4.))
+        .rounded(radius::SMALL)
         .cursor_pointer()
         .flex()
         .items_center()
@@ -550,7 +551,7 @@ fn target_icon_badge(
     div()
         .size(px(30.))
         .flex_none()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.bg))
@@ -586,7 +587,7 @@ fn card_metric_tile(
         .min_w_0()
         .px_2p5()
         .py_2()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.bg))

@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::{cell::RefCell, rc::Rc};
 
 use gpui::{
@@ -171,7 +172,7 @@ impl NyaTermApp {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .cursor_pointer()
                     .hover(move |this| {
                         this.bg(rgb(palette.surface_elevated))
@@ -197,7 +198,7 @@ impl NyaTermApp {
                     .bottom(px(4.))
                     .left(px(8.))
                     .right(px(8.))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.primary))
                     .bg(rgb(palette.surface))
@@ -214,7 +215,7 @@ impl NyaTermApp {
                     .flex_1()
                     .min_w_0()
                     .h(px(28.))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .bg(rgb(palette.surface_elevated))
                     .flex()
                     .items_center()
@@ -345,7 +346,7 @@ impl NyaTermApp {
                     .mt_6()
                     .mx_auto()
                     .w_full()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .p_4()
@@ -536,7 +537,7 @@ impl NyaTermApp {
             .flex_none()
             .pl(px(8. + depth as f32 * 16.))
             .pr_2()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .flex()
             .items_center()
             .gap(px(6.))

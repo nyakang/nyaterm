@@ -1,5 +1,6 @@
 use crate::{editor::controls::Controls, models::NetworkProxyEditorField as Field};
 use gpui::Entity;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaInputState, NyaNumberInputState, NyaSelectState, sizing::UiMetrics};
 use std::borrow::Cow;
 
@@ -96,7 +97,7 @@ pub fn render_proxy_section_frame(props: ProxySectionFrameProps) -> AnyElement {
 
     div()
         .id(SharedString::from(format!("proxy-section-{}", props.id)))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .child(
@@ -199,55 +200,60 @@ pub fn render_proxy_editor(
             t!("network.group"),
             &inputs.group_selector,
         ))
-        .when(editor.is_proxy_command(), |this| {
-            this.child(div().min_h(px(104.)).child(controls.input(
-                Field::Command.id(),
-                t!("network.proxyCommand"),
-                &inputs.command_input,
-            )))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("network.proxyCommandHint")),
-            )
-        })
-        .when(!editor.is_proxy_command(), |this| {
-            this.child(
-                div()
-                    .grid()
-                    .grid_cols(2)
-                    .gap_2()
-                    .child(controls.input(
-                        Field::Host.id(),
-                        t!("settings.proxyHost"),
-                        &inputs.host_input,
-                    ))
-                    .child(controls.port(
-                        Field::Port.id(),
-                        t!("settings.proxyPort"),
-                        &inputs.port_input,
-                    )),
-            )
-            .child(
-                div()
-                    .grid()
-                    .grid_cols(2)
-                    .gap_2()
-                    .child(controls.input(
-                        Field::Username.id(),
-                        t!("network.proxyUsername"),
-                        &inputs.username_input,
-                    ))
-                    .child(controls.input(
-                        Field::Password.id(),
-                        t!("network.proxyPassword"),
-                        &inputs.password_input,
-                    )),
-            )
-        })
+        .child(
+            nyaterm_ui::presentation::forms::section(palette)
+                .when(editor.is_proxy_command(), |this| {
+                    this.child(div().min_h(px(104.)).child(controls.input(
+                        Field::Command.id(),
+                        t!("network.proxyCommand"),
+                        &inputs.command_input,
+                    )))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette.text_muted))
+                            .child(t!("network.proxyCommandHint")),
+                    )
+                })
+                .when(!editor.is_proxy_command(), |this| {
+                    this.child(
+                        div()
+                            .grid()
+                            .grid_cols(2)
+                            .gap_2()
+                            .child(controls.input(
+                                Field::Host.id(),
+                                t!("settings.proxyHost"),
+                                &inputs.host_input,
+                            ))
+                            .child(controls.port(
+                                Field::Port.id(),
+                                t!("settings.proxyPort"),
+                                &inputs.port_input,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .grid()
+                            .grid_cols(2)
+                            .gap_2()
+                            .child(controls.input(
+                                Field::Username.id(),
+                                t!("network.proxyUsername"),
+                                &inputs.username_input,
+                            ))
+                            .child(controls.input(
+                                Field::Password.id(),
+                                t!("network.proxyPassword"),
+                                &inputs.password_input,
+                            )),
+                    )
+                }),
+        )
         .when_some(editor.error.clone(), |this, error| {
-            this.child(div().text_xs().text_color(rgb(palette.danger)).child(error))
+            this.child(nyaterm_ui::presentation::forms::validation_message(
+                palette, error,
+            ))
         })
         .into_any_element()
 }

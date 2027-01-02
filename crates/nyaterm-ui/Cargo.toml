@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+csscolorparser = "0.7"
 anyhow.workspace = true
 lsp-types = "0.97"
 nyaterm-core.workspace = true

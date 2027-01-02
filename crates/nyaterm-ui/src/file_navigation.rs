@@ -1,5 +1,6 @@
 //! Stateless file-navigation presentation. Hosts retain path identities and I/O.
 
+use crate::visual::radius;
 use crate::{NyaTooltip, ThemePalette};
 use gpui::{
     Context, IntoElement, MouseButton, MouseDownEvent, SharedString, div, prelude::*, px, rgb, svg,
@@ -167,7 +168,7 @@ pub fn breadcrumb_row<V: 'static, K: Clone + PartialEq + 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .cursor_pointer()
                 .hover(move |s| s.bg(rgb(palette.surface_elevated)))
                 .tooltip(move |w, cx| NyaTooltip::new(overflow_label.clone()).build(w, cx))
@@ -309,7 +310,7 @@ pub fn search_overlay(palette: ThemePalette, input: impl IntoElement) -> gpui::D
         .bottom(px(4.))
         .left(px(6.))
         .right(px(6.))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.primary))
         .bg(rgb(palette.surface))
@@ -339,7 +340,7 @@ pub fn path_icon(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .cursor_pointer()
         .hover(move |row| row.bg(rgb(palette.surface_elevated)))
         .tooltip(move |window, cx| NyaTooltip::new(label.clone()).build(window, cx))

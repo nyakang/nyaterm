@@ -1,3 +1,4 @@
+use crate::visual::radius;
 use gpui::{
     App, ClickEvent, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px, rems, rgb,
     svg,
@@ -115,9 +116,17 @@ impl RenderOnce for NyaCompactMenuRow {
             .flex_none()
             .flex()
             .items_center()
-            .rounded(px(5.))
-            .hover(|style| style.bg(rgb(palette.hover)))
-            .when(self.current, |row| row.bg(rgb(palette.surface_elevated)))
+            .rounded(radius::CONTROL)
+            .hover(|style| {
+                style.bg(rgb(if self.current {
+                    palette.row_style().selected_hover
+                } else {
+                    palette.hover
+                }))
+            })
+            .when(self.current, |row| {
+                row.bg(rgb(palette.row_style().selected))
+            })
             .child(
                 Button::new(self.id)
                     .debug_selector(move || debug_id.to_string())

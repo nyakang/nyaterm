@@ -1,6 +1,7 @@
-use gpui::{AnyElement, App, FontWeight, KeyDownEvent, rgba};
+use gpui::{AnyElement, App, FontWeight, KeyDownEvent};
 use gpui::{ClickEvent, IntoElement, SharedString, Window, div, prelude::*, px, rgb, svg};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaScrollable, overlay::dialog_action_button, small_button};
 
 use nyaterm_ui::ThemePalette;
@@ -42,7 +43,7 @@ fn import_docs_link(
         .flex()
         .items_center()
         .gap_1()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.link))
         .cursor_pointer()
@@ -195,7 +196,7 @@ pub fn variable_dialog(
         .bottom_0()
         .left_0()
         .right_0()
-        .bg(rgba(0x00000080))
+        .bg(nyaterm_ui::dialog::Backdrop::Editor.color(palette))
         .flex()
         .items_center()
         .justify_center()
@@ -221,7 +222,7 @@ pub fn variable_dialog(
                 .occlude()
                 .w(px((viewport.0 - 32.).clamp(280., 400.)))
                 .max_w_full()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(surface)
@@ -251,7 +252,7 @@ pub fn variable_dialog(
                         .child(
                             div()
                                 .mt_4()
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .bg(rgb(palette.input))
                                 .p_2()
                                 .child(

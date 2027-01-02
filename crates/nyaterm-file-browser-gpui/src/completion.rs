@@ -2,6 +2,7 @@ use gpui::{
     App, IntoElement, MouseButton, ScrollHandle, SharedString, Window, div, prelude::*, px, rgb,
 };
 use nyaterm_files::sftp::RemoteFilePath;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaScrollable, ThemePalette};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -61,7 +62,7 @@ pub fn path_candidates(
         .w_full()
         .min_w_0()
         .occlude()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.input_surface()))

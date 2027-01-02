@@ -1,5 +1,6 @@
 use gpui::{Context, FontWeight, IntoElement, KeyDownEvent, div, prelude::*, px, rgb, rgba};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaPopover, NyaPopoverAlign, NyaPopoverPlacement,
     NyaScrollable, NyaTooltip,
@@ -56,7 +57,7 @@ impl NyaTermApp {
             .bg(rgb(palette.surface_elevated))
             .border_1()
             .border_color(rgb(palette.border))
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .shadow_md()
             .text_color(rgb(palette.text))
             .flex()
@@ -429,7 +430,7 @@ impl NyaTermApp {
                 .w(px(slot_width))
                 .h(px(metrics.form_control_height()))
                 .flex_none()
-                .rounded(px(6.))
+                .rounded(radius::CONTROL)
                 .when(broadcast_active, |slot| {
                     slot.border_1()
                         .border_color(rgba((palette.warning << 8) | 0x80))

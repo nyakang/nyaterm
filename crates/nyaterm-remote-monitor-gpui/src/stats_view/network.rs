@@ -1,5 +1,6 @@
 use super::history_chart::{TimeAxis, chart_frame};
 use crate::actions::RemoteMonitorAction;
+use nyaterm_ui::visual::radius;
 
 use gpui::{
     Context, Entity, FontWeight, Hsla, IntoElement, ScrollHandle, div, prelude::*, px, rgb,
@@ -102,7 +103,7 @@ fn network_metric(
 ) -> gpui::Div {
     div()
         .min_w_0()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .bg(rgb(palette.surface))
         .p_2()
         .flex()
@@ -374,7 +375,7 @@ fn network_interface_row(
         .items_center()
         .gap_1()
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .when(selected == Some(network.nic.as_str()), |row| {
             row.bg(rgb(palette.surface)).font_weight(FontWeight(600.))
         })

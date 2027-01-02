@@ -4,6 +4,7 @@ use super::{
     rgba, t,
 };
 use gpui::prelude::*;
+use nyaterm_ui::visual::radius;
 fn fixed_time_points(
     history: &[MonitoringSample],
     extract: impl Fn(&MonitoringSample) -> Option<f64>,
@@ -197,7 +198,7 @@ fn chart_box(palette: ThemePalette, plot: NyaLinePlot, has_line: bool) -> gpui::
         .relative()
         .h(px(56.))
         .w_full()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.bg))

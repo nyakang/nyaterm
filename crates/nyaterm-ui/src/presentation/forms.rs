@@ -1,8 +1,57 @@
-//! Concrete layout boundaries shared by settings pages.
+//! Layout primitives for editor fields, validation messages and preferences.
 use crate::typography::{UI_BODY_REMS, UI_CAPTION_REMS, UI_COMPACT_REMS, UI_WEIGHT_HEADING};
 use crate::{NyaTooltip, ThemePalette};
 use gpui::{FontWeight, Role, SharedString, div, prelude::*, px, rgb, rgba, svg};
 use std::borrow::Cow;
+
+use crate::visual::{StatusTone, radius, space};
+
+pub fn field(palette: ThemePalette, label: SharedString, control: impl IntoElement) -> gpui::Div {
+    div()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(space::LABEL))
+        .child(
+            div()
+                .text_size(UI_CAPTION_REMS)
+                .font_weight(crate::typography::UI_WEIGHT_ACTIVE)
+                .text_color(rgb(palette.text))
+                .child(label),
+        )
+        .child(control)
+}
+
+pub fn section(palette: ThemePalette) -> gpui::Div {
+    div()
+        .w_full()
+        .min_w_0()
+        .rounded(radius::CARD)
+        .border_1()
+        .border_color(rgba(palette.card_border_rgba()))
+        .bg(rgb(palette.surface))
+        .p(px(space::GROUP))
+        .flex()
+        .flex_col()
+        .gap(px(space::ACTION))
+}
+
+pub fn validation_message(palette: ThemePalette, error: impl Into<SharedString>) -> gpui::Div {
+    let (background, _, _) =
+        palette.tinted_surface(palette.danger, if palette.is_dark() { 0.14 } else { 0.08 });
+    let foreground = palette.status_on(StatusTone::Danger, background);
+    div()
+        .min_w_0()
+        .flex_none()
+        .rounded(radius::CONTROL)
+        .bg(rgb(background))
+        .px(px(space::GROUP))
+        .py(px(space::ACTION))
+        .text_size(UI_CAPTION_REMS)
+        .line_height(crate::typography::UI_CAPTION_LINE)
+        .text_color(rgb(foreground))
+        .child(error.into())
+}
 
 pub const SETTINGS_LABEL_WIDTH_PX: f32 = 280.;
 pub const SETTINGS_CONTROL_WIDTH_PX: f32 = 260.;
@@ -253,7 +302,7 @@ pub fn settings_section_body(
         .flex_col()
         .gap_3()
         .when(contained, |this| {
-            this.rounded(px(8.))
+            this.rounded(radius::CARD)
                 .border_1()
                 .border_color(rgba(palette.card_border_rgba()))
                 .p_3()
@@ -309,7 +358,7 @@ pub fn settings_section_body(
             div()
                 .min_w_0()
                 .when(grouped, |body| {
-                    body.rounded(px(8.))
+                    body.rounded(radius::CARD)
                         .border_1()
                         .border_color(rgba(palette.card_border_rgba()))
                         .bg(rgb(palette.surface))
@@ -438,7 +487,7 @@ pub fn terminal_action_matcher_row_body(
                             div()
                                 .px_2()
                                 .py(px(1.))
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .bg(rgb(palette.surface_elevated))
                                 .font_family(crate::presentation::gpui_code_font_family())
                                 .text_size(UI_CAPTION_REMS)

@@ -4,6 +4,7 @@ use gpui::{
 };
 use nyaterm_core::terminal_macro::TerminalMacro;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButtonVariant, NyaConfirmDialog, NyaDialogFooter, NyaDialogWindowExt as _, NyaDropdownMenu,
     NyaMenuItem, NyaScrollable as _, NyaSelectOption, NyaSwitch, NyaTooltip,
@@ -264,7 +265,7 @@ impl NyaTermApp {
                             .w(px(34.))
                             .h(px(34.))
                             .flex_none()
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .bg(rgb(palette.surface_elevated))
                             .flex()
                             .items_center()

@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -239,7 +240,7 @@ impl NyaTermApp {
             .gap_3()
             .child(
                 div()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.input))
@@ -274,7 +275,7 @@ impl NyaTermApp {
             )
             .child(
                 div()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.input))
@@ -312,7 +313,7 @@ impl NyaTermApp {
             )
             .child(
                 div()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.input))
@@ -360,7 +361,7 @@ impl NyaTermApp {
             )
             .child(
                 div()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.input))
@@ -385,7 +386,7 @@ impl NyaTermApp {
             )
             .child(
                 div()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.hover))
                     .bg(rgb(palette.input))
@@ -524,7 +525,7 @@ impl NyaTermApp {
             .w_full()
             .min_w_0()
             .min_h(px(48.))
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .px_2()
             .py_1()
             .bg(row_bg)
@@ -593,7 +594,7 @@ impl NyaTermApp {
                                             .whitespace_nowrap()
                                             .px_1()
                                             .py(px(1.))
-                                            .rounded_sm()
+                                            .rounded(radius::SMALL)
                                             .bg(rgb(palette.hover))
                                             .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                             .font_weight(FontWeight::MEDIUM)
@@ -623,7 +624,7 @@ impl NyaTermApp {
                     .flex()
                     .items_center()
                     .gap_0()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .bg(hover_bg)
                     .opacity(0.)
                     .group_hover(row_group, |style| style.opacity(1.))

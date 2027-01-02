@@ -1,5 +1,6 @@
 use gpui::{Context, IntoElement, div, prelude::*};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use super::super::NyaTermApp;
 use crate::models::WorkspacePaneNode;
@@ -90,10 +91,11 @@ impl NyaTermApp {
                     .min_w_0()
                     .flex()
                     .when(modern, |this| {
-                        this.rounded(gpui::px(8.))
+                        this.rounded(radius::CARD)
                             .overflow_hidden()
                             .border_1()
                             .border_color(gpui::rgba(palette.modern_card_border_rgba()))
+                            .shadow(palette.island_shadows())
                             .bg(self.shell_transparent_color(palette.bg))
                     })
                     .child(measurement)
@@ -108,10 +110,11 @@ impl NyaTermApp {
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .rounded(gpui::px(8.))
+                .rounded(radius::CARD)
                 .overflow_hidden()
                 .border_1()
                 .border_color(gpui::rgba(palette.modern_card_border_rgba()))
+                .shadow(palette.island_shadows())
                 .bg(self.shell_transparent_color(palette.bg));
             if show_tab_strip {
                 card = card.child(self.session_tab_strip(cx));

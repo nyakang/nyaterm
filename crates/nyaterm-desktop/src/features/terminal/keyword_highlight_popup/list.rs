@@ -4,6 +4,7 @@
 //! gpui-kit list: two sections, the component's own search box, native
 //! selection and drag-and-drop reordering within each group.
 
+use nyaterm_ui::visual::radius;
 use std::collections::HashSet;
 
 use gpui::{
@@ -65,7 +66,7 @@ impl Render for KeywordDragPreview {
         div()
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(0x378add))
             .bg(rgb(0x1f2937))
@@ -193,7 +194,7 @@ impl RenderOnce for KeywordRuleItem {
             .flex()
             .items_center()
             .gap_2()
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(if selected {
                 rgba((palette.primary << 8) | 0x33)
@@ -201,13 +202,13 @@ impl RenderOnce for KeywordRuleItem {
                 rgba(0)
             })
             .bg(if selected {
-                rgba((palette.primary << 8) | 0x1f)
+                rgb(palette.row_style().selected)
             } else {
                 rgba(0)
             })
             .hover(move |this| {
                 this.bg(if selected {
-                    rgba((palette.primary << 8) | 0x29)
+                    rgb(palette.row_style().selected_hover)
                 } else {
                     rgb(palette.hover)
                 })

@@ -4,6 +4,7 @@ use gpui::{
 };
 use nyaterm_core::truncate_preview;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaContextMenu, NyaDialogWindowExt as _, NyaDropdownMenu,
     NyaMenuItem, NyaTooltip,
@@ -248,7 +249,7 @@ impl NyaTermApp {
                 .flex_none()
                 .flex()
                 .items_center()
-                .rounded(px(5.))
+                .rounded(radius::CONTROL)
                 .border_1()
                 .cursor_pointer()
                 .when(id == active, |row| {
@@ -311,7 +312,7 @@ impl NyaTermApp {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(3.))
+                        .rounded(radius::XS)
                         .when(id != active, |close| {
                             close
                                 .opacity(0.)

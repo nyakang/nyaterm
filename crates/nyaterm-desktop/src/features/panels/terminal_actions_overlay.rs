@@ -1,9 +1,10 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::dialog::{Backdrop, prompt_shell};
 
 use std::borrow::Cow;
 
 use gpui::{
-    Context, FontWeight, IntoElement, KeyDownEvent, SharedString, div, prelude::*, px, rgb, rgba,
+    Context, FontWeight, IntoElement, KeyDownEvent, SharedString, div, prelude::*, px, rgb,
 };
 
 use super::terminal_action_prompt_text;
@@ -43,7 +44,7 @@ impl NyaTermApp {
             .bottom_0()
             .left_0()
             .right_0()
-            .bg(rgba(0x030508d8))
+            .bg(Backdrop::Standard.color(palette))
             .flex()
             .items_start()
             .justify_center()
@@ -74,18 +75,12 @@ impl NyaTermApp {
                 }
             }))
             .child(
-                div()
+                prompt_shell(div(), palette)
                     .id(SharedString::from("terminal-actions-dialog"))
                     .w(px((viewport_w - 32.).clamp(280., 660.)))
                     .max_h(px((viewport_h - 24.).max(260.)))
                     .max_w_full()
                     .mx_4()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(palette.border))
-                    .bg(rgb(0x0b0f16))
-                    .shadow_lg()
-                    .p_4()
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         div()
@@ -103,13 +98,12 @@ impl NyaTermApp {
                                         div()
                                             .text_sm()
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(0xe5edf7))
                                             .child(t!("terminalActions.title")),
                                     )
                                     .child(
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(palette.text_muted))
+                                            .text_color(rgb(palette.muted_text_on(palette.floating)))
                                             .child(summary),
                                     ),
                             )
@@ -123,7 +117,6 @@ impl NyaTermApp {
                     )
                     .child(
                         div()
-                            .mt_4()
                             .grid()
                             .grid_cols(4)
                             .gap_2()
@@ -206,7 +199,6 @@ impl NyaTermApp {
                     )
                     .child(
                         div()
-                            .mt_3()
                             .grid()
                             .grid_cols(4)
                             .gap_2()
@@ -319,7 +311,6 @@ impl NyaTermApp {
                     )
                     .child(
                         div()
-                            .mt_3()
                             .grid()
                             .grid_cols(4)
                             .gap_2()

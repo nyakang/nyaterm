@@ -2,6 +2,7 @@ pub mod targets;
 
 use gpui::{AnyElement, App, ClickEvent, Entity, IntoElement, Window, div, prelude::*, px, rgb};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDocumentEditor, NyaDocumentEditorState, NyaScrollable,
     ThemePalette,
@@ -116,7 +117,7 @@ pub fn editor(palette: ThemePalette, model: EditorPresentation, handler: Handler
                 .flex_col()
                 .border_1()
                 .border_color(rgb(palette.border))
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .overflow_hidden()
                 .child(
                     div()

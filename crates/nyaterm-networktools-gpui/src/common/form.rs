@@ -77,10 +77,7 @@ pub fn bind_options(interfaces: &[InterfaceAddressView], saved: &str) -> Vec<Bin
 }
 
 pub fn section(title: String, palette: ThemePalette, children: Vec<AnyElement>) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
+    nyaterm_ui::presentation::forms::section(palette)
         .child(
             div().flex().items_center().gap_2().child(
                 div()

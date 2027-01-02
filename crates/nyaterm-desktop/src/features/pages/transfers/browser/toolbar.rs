@@ -11,9 +11,10 @@ use gpui::{
     svg,
 };
 use nyaterm_core::TransferBrowserViewMode;
-use nyaterm_core::models::settings::action_layout::ActionSurface;
+use nyaterm_core::models::settings::action_layout::{ActionLayout, ActionSurface};
 use nyaterm_files::file_browser::creation::Kind as CreateKind;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem, NyaSearchInput};
 use std::collections::HashSet;
 
@@ -42,6 +43,40 @@ fn toolbar_state(browser: &TransferBrowserPresentation) -> ToolbarState<'_> {
         shortcut_label: format_label_with_shortcut,
     }
 }
+fn browser_actions<'a>(
+    layout: &ActionLayout,
+    applicable: &'a [&'a str],
+    width: f32,
+    modern: bool,
+) -> (Vec<&'a str>, Vec<&'a str>) {
+    let slots = capacity(width);
+    if modern && width < 360. && layout.is_default_for(ActionSurface::FileBrowserToolbar.catalog())
+    {
+        // Keep destructive actions in More on narrow default toolbars.
+        let priority = [
+            "new_file",
+            "upload",
+            "download",
+            "go_up",
+            "refresh",
+            "view",
+            "new_folder",
+            "search",
+        ];
+        let mut actions = applicable.to_vec();
+        actions.sort_by_key(|id| {
+            priority
+                .iter()
+                .position(|a| a == id)
+                .unwrap_or(priority.len())
+        });
+        let overflow = actions.split_off(actions.len().min(slots).min(6));
+        (actions, overflow)
+    } else {
+        layout.toolbar(applicable, slots)
+    }
+}
+
 pub(super) fn toolbar(
     panel: &TransferPanel,
     selected: bool,
@@ -60,9 +95,12 @@ pub(super) fn toolbar(
                 .is_some_and(|action| action.applicable(browser.ordinary_transfer, tree))
         })
         .collect();
-    let (pinned, overflow) = browser
-        .toolbar_layout
-        .toolbar(&applicable, capacity(snapshot.chrome.panel_width));
+    let (pinned, overflow) = browser_actions(
+        &browser.toolbar_layout,
+        &applicable,
+        snapshot.chrome.panel_width,
+        snapshot.chrome.modern,
+    );
     let mut bar = div()
         .size_full()
         .min_w_0()
@@ -277,7 +315,7 @@ impl NyaTermApp {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(chrome.palette.text_muted))
                 .cursor_pointer()
@@ -322,7 +360,7 @@ impl NyaTermApp {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(chrome.palette.primary))
                     .bg(rgb(chrome.palette.surface))
@@ -570,5 +608,34 @@ mod tests {
             assert_eq!(catalog.contains(&"search"), !tree);
             assert_eq!(catalog.contains(&"reveal"), tree);
         }
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::{ActionLayout, ActionSurface, browser_actions, capacity};
+    #[test]
+    fn narrow_defaults_prioritize_navigation_without_losing_customizations() {
+        let actions = ActionSurface::FileBrowserToolbar.catalog();
+        let mut layout = ActionLayout::default();
+        let (visible, more) = browser_actions(&layout, actions, 316., true);
+        assert_eq!(
+            visible,
+            ["new_file", "upload", "download", "go_up", "refresh", "view"]
+        );
+        assert!(more.contains(&"delete"));
+        assert_eq!(visible.len() + more.len(), actions.len());
+        assert_eq!(
+            browser_actions(&layout, actions, 316., false),
+            layout.toolbar(actions, capacity(316.))
+        );
+        layout.header.push("upload".into());
+        layout.order.push("delete".into());
+        layout.hidden.push("refresh".into());
+        assert_eq!(
+            browser_actions(&layout, actions, 316., true),
+            layout.toolbar(actions, capacity(316.))
+        );
+        assert!(browser_actions(&layout, actions, 20., true).0.is_empty());
     }
 }

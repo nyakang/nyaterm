@@ -8,6 +8,7 @@ use gpui::{
 use nyaterm_i18n::t;
 use nyaterm_remote_ops::docker::DockerContainerDetails;
 use nyaterm_ui::presentation::gpui_code_font_family;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaDialogHandle, NyaDialogWindowExt, ThemePalette, small_button, status_pill,
 };
@@ -299,7 +300,7 @@ fn docker_section(palette: ThemePalette) -> gpui::Div {
         .flex_col()
         .gap_2()
         .p_3()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
 }
@@ -323,7 +324,7 @@ fn docker_metric(
         .min_w_0()
         .px_3()
         .py_2()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .bg(rgb(palette.surface))
         .child(
             div()

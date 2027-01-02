@@ -7,6 +7,7 @@ use crate::models::KeywordMatchOption;
 use crate::theme::ThemePalette;
 use gpui::{App, ClickEvent, IntoElement, SharedString, Window, div, prelude::*, px, rgb, rgba};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{IconName, NyaIcon, NyaTooltip};
 use std::rc::Rc;
 
@@ -74,7 +75,7 @@ fn option_button(
         palette.text_dimmed
     };
     let background = if enabled {
-        rgba((palette.primary << 8) | 0x1f)
+        rgb(palette.row_style().selected)
     } else {
         rgba(0)
     };
@@ -87,7 +88,7 @@ fn option_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .bg(background)
         .text_color(rgb(color))
         .child(NyaIcon::new(icon).size(px(13.)).text_color(rgb(color)))

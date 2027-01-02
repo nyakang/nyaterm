@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -1580,7 +1581,7 @@ impl NyaTermApp {
                                                 cx.stop_propagation()
                                             })
                                             .w(px(160.))
-                                            .rounded_md()
+                                            .rounded(radius::CONTROL)
                                             .border_1()
                                             .border_color(rgb(palette.border))
                                             .bg(self.shell_surface_color(palette.surface))

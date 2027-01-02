@@ -1,6 +1,7 @@
 //! Stateless attachment presentation. Desktop owns bytes, decoding and actions.
 use gpui::{AnyElement, RenderImage, div, img, prelude::*, px, rgb};
 use nyaterm_ui::ThemePalette;
+use nyaterm_ui::visual::radius;
 use std::sync::Arc;
 
 pub fn card(
@@ -17,7 +18,7 @@ pub fn card(
         .items_center()
         .gap_2()
         .p_1()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .when_some(thumbnail, |this, image| {

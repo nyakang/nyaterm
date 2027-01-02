@@ -1,4 +1,5 @@
 use gpui::{Context, div, prelude::*, px, rgba};
+use nyaterm_ui::visual::radius;
 
 use crate::features::NyaTermApp;
 use crate::models::BottomPanelMode;
@@ -39,10 +40,11 @@ impl NyaTermApp {
                 div()
                     .flex_none()
                     .w_full()
-                    .rounded(px(8.))
+                    .rounded(radius::CARD)
                     .overflow_hidden()
                     .border_1()
                     .border_color(rgba(palette.modern_card_border_rgba()))
+                    .shadow(palette.island_shadows())
                     .bg(self.shell_surface_color(palette.modern_island_surface()))
                     .child(element)
                     .into_any_element()

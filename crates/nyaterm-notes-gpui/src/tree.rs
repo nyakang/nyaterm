@@ -3,9 +3,10 @@ pub use projection::visible_note_rows;
 
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, IntoElement, MouseButton, MouseDownEvent,
-    Render, SharedString, Window, div, prelude::*, px, rgb, rgba,
+    Render, SharedString, Window, div, prelude::*, px, rgb,
 };
 use nyaterm_core::NoteNodeKind;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaInputShell, NyaInputState, ThemePalette, icons::mono_icon};
 use std::{cell::RefCell, rc::Rc};
 pub enum TreeAction {
@@ -51,7 +52,7 @@ impl Render for NotesDragPreview {
                     .px_2()
                     .flex()
                     .items_center()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgb(self.palette.border))
                     .bg(rgb(self.palette.surface_elevated))
@@ -140,7 +141,7 @@ pub fn note_row(
             .flex()
             .items_center()
             .justify_center()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .hover(move |this| this.bg(rgb(palette.hover)))
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
@@ -177,18 +178,21 @@ pub fn note_row(
         .gap_1()
         .pr_1()
         .pl(px(4. + row.depth as f32 * 14.))
-        .rounded_sm()
-        .bg(if selected {
-            rgba((palette.primary << 8) | 0x2e)
-        } else {
-            rgba(0x00000000)
-        })
+        .relative()
+        .group("nya-list-row")
+        .child(palette.row_style().background(
+            nyaterm_ui::visual::RowVisualState {
+                selected,
+                ..Default::default()
+            },
+            0.,
+        ))
         .text_color(rgb(if selected {
             palette.text
         } else {
             palette.text_muted
         }))
-        .hover(move |this| this.bg(rgb(palette.hover)).text_color(rgb(palette.text)))
+        .hover(move |this| this.text_color(rgb(palette.text)))
         .cursor_pointer()
         .cursor_move()
         .capture_any_mouse_down(move |event: &MouseDownEvent, _, _| {

@@ -92,7 +92,9 @@ pub trait BrowserViewHost: Sized + 'static {
     );
 }
 
+#[derive(Clone, Copy)]
 pub enum TransferQueueAction<'a> {
+    Toggle,
     Focus,
     KeyDown(&'a KeyDownEvent),
     Select(&'a str),

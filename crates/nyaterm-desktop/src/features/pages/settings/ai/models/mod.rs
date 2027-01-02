@@ -16,6 +16,7 @@ use nyaterm_core::ai::provider_settings::{
 };
 use nyaterm_i18n::t;
 use nyaterm_settings_gpui::ai::model_row;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, NyaSelectOption};
 
 #[cfg(test)]
@@ -102,7 +103,7 @@ impl SettingsPanel {
                         move || format!("ai-provider-card-{id}")
                     })
                     .min_w_0()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(if is_selected {
                         palette.accent

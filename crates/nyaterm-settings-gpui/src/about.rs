@@ -11,6 +11,7 @@ use nyaterm_ui::icons::{
     ABOUT_BLINK_DURATION, ABOUT_ENTRANCE_DURATION, ABOUT_LOGO_SETTLE_DURATION, AboutBrandReveal,
     AboutLogoPlayback, NyaAnimatedAppIcon,
 };
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
 use nyaterm_ui::{ThemePalette, presentation::gpui_code_font_family};
 
@@ -248,7 +249,7 @@ impl Render for AboutDialog {
                 div()
                     .w_full()
                     .p_3()
-                    .rounded(px(6.))
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.surface))

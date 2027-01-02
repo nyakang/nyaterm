@@ -1,4 +1,5 @@
 use super::super::browser_filter::{TransferBrowserFooterStats, transfer_browser_footer_stats};
+use nyaterm_ui::visual::radius;
 
 use super::super::panel::TransferPanel;
 use super::super::{
@@ -67,6 +68,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
         let table_width = transfer_browser_table_width(column_widths);
         let resizing_column = browser.column_resize.map(|state| state.column);
         let sort_header_state = TransferBrowserSortHeaderState {
+            name_inset: chrome.metrics.row_inset() + nyaterm_ui::visual::space::LABEL,
             header_height: chrome.metrics.table_header_height(),
             header_bg: section_header,
             active_column: browser.sort_column,
@@ -130,7 +132,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .cursor_pointer()
@@ -182,25 +184,37 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
             && browser.connection_id.is_some()
             && (browser.cwd_tracking.can_follow() || auto_sync_cwd);
         let external_drop_hover = browser.external_drop_hover;
-        let rows: AnyElement = if browser.loading && browser.all_entries.is_empty() {
-            view::loading(palette)
+        let show_parent_only = browser.all_entries.is_empty()
+            && !browser.loading
+            && has_parent_entry
+            && browser.error.is_none();
+        let message = if browser.loading && browser.all_entries.is_empty() {
+            Some(view::loading(palette))
         } else if browser.all_entries.is_empty() {
-            if has_parent_entry && browser.error.is_none() {
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(transfer_browser_parent_entry_row(
-                        palette,
-                        column_widths,
-                        chrome.metrics,
-                        cx,
-                    ))
-                    .into_any_element()
-            } else {
-                view::empty(palette, browser.error.as_deref())
-            }
+            Some(view::empty(palette, browser.error.as_deref()))
         } else if visible_entries.is_empty() {
-            view::no_results(palette)
+            Some(view::no_results(
+                palette,
+                nyaterm_ui::NyaButton::new(
+                    "file-clear-filter",
+                    nyaterm_i18n::t!("fileExplorer.clearSearch"),
+                )
+                .small()
+                .on_click(cx.listener(|panel, _, window, cx| {
+                    cx.stop_propagation();
+                    panel.with_app(cx, |app, cx| {
+                        app.clear_or_close_transfer_browser_search(window, cx)
+                    });
+                })),
+            ))
+        } else {
+            None
+        };
+        let rows: AnyElement = if show_parent_only {
+            transfer_browser_parent_entry_row(palette, column_widths, chrome.metrics, cx)
+                .into_any_element()
+        } else if message.is_some() {
+            div().into_any_element()
         } else {
             let parent_count = usize::from(has_parent_entry);
             let total_entries = visible_entries.len() + parent_count;
@@ -217,8 +231,17 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                     };
                     let browser = &snapshot.browser;
                     let renaming = browser.rename.clone();
-                    let selected_remote_path = browser.selected_remote_path.clone();
-                    let selected_remote_paths = browser.selected_remote_paths.clone();
+                    let focused = browser.focus.contains_focused(window, cx);
+                    let selected = |id: &String| browser.selected_remote_path.as_ref() == Some(id)
+                        || browser.selected_remote_paths.contains(id);
+                    let joins = |index: usize| index.checked_sub(parent_count)
+                        .and_then(|i| browser.visible_entries.get(i))
+                        .is_some_and(|entry| selected(&entry.identity_key()));
+                    let row_style = palette.row_style_on(if chrome.modern {
+                        palette.modern_island_surface()
+                    } else {
+                        palette.surface
+                    });
                     let visible_entries = browser.visible_entries.clone();
                     for index in range {
                         if has_parent_entry && index == 0 {
@@ -251,15 +274,27 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                                 .compact()
                                 .into_any_element()
                             });
+                        let id = entry.identity_key();
+                        let is_selected = selected(&id);
                         items.push(
                             transfer_browser_entry_row(
                                 TransferBrowserEntryRowPresentation {
                                     palette,
                                     metrics: chrome.metrics,
-                                    cut: browser.cut_paths.contains(&entry.identity_key()),
+                                    cut: browser.cut_paths.contains(&id),
                                     entry,
-                                    selected_remote_path: selected_remote_path.clone(),
-                                    selected_remote_paths: &selected_remote_paths,
+                                    row_style,
+                                    viewport: &browser.horizontal_scroll,
+                                    panel_width: chrome.panel_width,
+                                    row_state: nyaterm_ui::visual::RowVisualState {
+                                        selected: is_selected,
+                                        inactive: !focused,
+                                        position: if is_selected {
+                                            nyaterm_ui::visual::SelectionPosition::adjacent(
+                                                index > 0 && joins(index - 1), joins(index + 1))
+                                        } else { Default::default() },
+                                        ..Default::default()
+                                    },
                                     column_widths,
                                     rename_state: renaming.clone(),
                                     rename_input,
@@ -384,6 +419,16 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                                     horizontal: &browser.horizontal_scroll,
                                     vertical: &browser.list_scroll,
                                     show_list_scrollbar,
+                                    message: message.map(|element| {
+                                        (
+                                            if show_parent_only {
+                                                chrome.metrics.file_row_height()
+                                            } else {
+                                                0.
+                                            },
+                                            element,
+                                        )
+                                    }),
                                     rows,
                                     header: div()
                                         .flex()

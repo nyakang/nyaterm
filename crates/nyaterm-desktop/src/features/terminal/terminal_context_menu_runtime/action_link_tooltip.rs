@@ -1,5 +1,6 @@
 use gpui::{Context, IntoElement, Rgba, anchored, div, point, prelude::*, px, rgb};
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use crate::action_links::{ActionLinkAction, ActionLinkTarget};
 use crate::features::NyaTermApp;
@@ -133,7 +134,7 @@ fn action_link_tooltip_card(
         .min_w_0()
         .flex_none()
         .whitespace_normal()
-        .rounded(px(12.))
+        .rounded(radius::DIALOG)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(background)

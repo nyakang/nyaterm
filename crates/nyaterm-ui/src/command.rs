@@ -1,9 +1,10 @@
+use crate::visual::radius;
 use std::rc::Rc;
 
 use gpui::{
     Action, AnyElement, App, AppContext as _, Context, DefiniteLength, Entity, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
-    SharedString, Styled as _, Window, div, prelude::FluentBuilder as _, px, rgb, rgba,
+    SharedString, Styled as _, Window, div, prelude::FluentBuilder as _, rgb,
 };
 use gpui_base::actions::Cancel;
 use gpui_kit::component::{
@@ -58,7 +59,7 @@ pub fn command_row_highlight_index(
 /// inside the item's `px_2` / `py_1p5` padding (half a rem, and 0.375 rem),
 /// and this layer reaches back out by that same inset. Those two lengths are
 /// the command item's own padding; they have to stay in step with it.
-pub fn command_row_selection_wash(primary: u32, window: &Window) -> gpui::Div {
+pub fn command_row_selection_wash(style: crate::visual::RowStyle, window: &Window) -> gpui::Div {
     let rem = window.rem_size();
     // `px_2` is 0.5rem and `py_1p5` is 0.375rem on the command item row.
     let pad_x = rem * 0.5;
@@ -69,17 +70,11 @@ pub fn command_row_selection_wash(primary: u32, window: &Window) -> gpui::Div {
         .bottom(-pad_y)
         .left(-pad_x)
         .right(-pad_x)
-        .rounded(px(4.))
-        .bg(rgba((primary << 8) | 0x40))
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left_0()
-                .w(px(3.))
-                .bg(rgb(primary)),
-        )
+        .rounded(radius::CONTROL)
+        .bg(rgb(style.selected))
+        .when(style.high_contrast, |e| {
+            e.border_1().border_color(rgb(style.focus))
+        })
 }
 
 pub struct NyaCommandState {
@@ -373,7 +368,7 @@ mod tests {
 
     use gpui::{
         AppContext as _, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-        Styled as _, TestAppContext, div, prelude::FluentBuilder as _, px, rgb, rgba,
+        Styled as _, TestAppContext, div, prelude::FluentBuilder as _, px, rgb,
     };
     use gpui_base::actions::Cancel;
 
@@ -562,7 +557,10 @@ mod tests {
                             .h(px(36.))
                             .w_full()
                             .when(index == highlight, |this| {
-                                this.child(command_row_selection_wash(0x3b82f6, window))
+                                this.child(command_row_selection_wash(
+                                    crate::theme_palette("github-dark").row_style(),
+                                    window,
+                                ))
                             })
                             .child(div().size_full().bg(rgb(marker)))
                     })
@@ -585,7 +583,7 @@ mod tests {
         cx: &mut gpui::VisualTestContext,
         marker: u32,
     ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
-        let wash = rgba(0x3b82f640);
+        let wash = rgb(crate::theme_palette("github-dark").row_style().selected);
         cx.update(|window, _| {
             let scale = window.scale_factor();
             let bounds = |color: gpui::Background| {

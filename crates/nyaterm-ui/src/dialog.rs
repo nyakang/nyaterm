@@ -13,6 +13,44 @@ use gpui_kit::component::{
     dialog::{Confirm, Dialog, DialogButtonProps, DialogClose, DialogFooter},
 };
 
+#[derive(Clone, Copy)]
+pub enum Backdrop {
+    Standard,
+    Editor,
+    Sensitive,
+}
+impl Backdrop {
+    pub fn alpha(self, dark: bool) -> f32 {
+        match (self, dark) {
+            (Self::Standard, true) => 0.38,
+            (Self::Standard, false) => 0.22,
+            (Self::Editor, true) => 0.42,
+            (Self::Editor, false) => 0.25,
+            (Self::Sensitive, true) => 0.48,
+            (Self::Sensitive, false) => 0.30,
+        }
+    }
+    pub fn color(self, palette: crate::ThemePalette) -> gpui::Hsla {
+        gpui::hsla(0., 0., 0., self.alpha(palette.is_dark()))
+    }
+}
+
+/// Shell for custom prompts which must retain their own focus and dismissal policy.
+pub fn prompt_shell<E: gpui::Styled>(element: E, palette: crate::ThemePalette) -> E {
+    let surface = palette.surface_colors(crate::visual::SurfaceRole::Floating);
+    element
+        .rounded(crate::visual::radius::DIALOG)
+        .border_1()
+        .border_color(gpui::rgb(palette.control_border_rgb()))
+        .bg(gpui::rgb(surface.background))
+        .text_color(gpui::rgb(surface.text))
+        .shadow_lg()
+        .p(px(crate::visual::space::DIALOG))
+        .flex()
+        .flex_col()
+        .gap(px(crate::visual::space::FIELD))
+}
+
 pub mod async_form;
 pub mod confirmation;
 
@@ -59,8 +97,15 @@ impl NyaDialogHandle {
 }
 
 impl NyaDialog {
-    fn from_component(inner: Dialog) -> Self {
-        Self { inner }
+    fn from_component(inner: Dialog, cx: &App) -> Self {
+        let colors = crate::visual::FloatingColors::current(cx);
+        Self {
+            inner: inner
+                .rounded(crate::visual::radius::DIALOG)
+                .p(px(crate::visual::space::DIALOG))
+                .bg(gpui::rgb(colors.surface.background))
+                .text_color(gpui::rgb(colors.surface.text)),
+        }
     }
 
     pub fn title(mut self, title: impl IntoElement + 'static) -> Self {
@@ -421,7 +466,7 @@ impl NyaDialogWindowExt for Window {
         let weak = Rc::downgrade(&marker);
         let lifecycle = self.open_tracked_dialog(cx, move |dialog, window, cx| {
             let _lifetime = &marker;
-            build(NyaDialog::from_component(dialog), window, cx)
+            build(NyaDialog::from_component(dialog, cx), window, cx)
                 .into_component()
                 .font(crate::theme_bridge::component_typography(cx).font)
                 .shadow(gpui_base::Theme::global(cx).tokens.shadow.lg)

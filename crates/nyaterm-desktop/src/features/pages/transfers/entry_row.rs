@@ -8,7 +8,7 @@ use nyaterm_file_browser_gpui::transfer_view::{
 };
 use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
 use nyaterm_ui::ThemePalette;
-use std::collections::HashSet;
+use nyaterm_ui::visual::{RowStyle, RowVisualState};
 
 pub(in crate::features) use nyaterm_file_browser_gpui::formatting::format_browser_file_size;
 
@@ -29,8 +29,10 @@ pub(super) fn transfer_browser_entry_row(
         palette,
         metrics,
         entry,
-        selected_remote_path,
-        selected_remote_paths,
+        row_state,
+        row_style,
+        viewport,
+        panel_width,
         column_widths,
         rename_state,
         rename_input,
@@ -71,8 +73,10 @@ pub(super) fn transfer_browser_entry_row(
             palette,
             metrics,
             entry,
-            selected_remote_path,
-            selected_remote_paths,
+            row_state,
+            row_style,
+            viewport,
+            panel_width,
             column_widths,
             rename,
             drag,
@@ -86,8 +90,10 @@ pub(super) struct TransferBrowserEntryRowPresentation<'a> {
     pub palette: ThemePalette,
     pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub entry: SftpFileEntry,
-    pub selected_remote_path: Option<String>,
-    pub selected_remote_paths: &'a HashSet<String>,
+    pub row_state: RowVisualState,
+    pub row_style: RowStyle,
+    pub viewport: &'a gpui::ScrollHandle,
+    pub panel_width: f32,
     pub column_widths: TransferBrowserColumnWidths,
     pub rename_state: Option<TransferRenameState>,
     pub rename_input: Option<AnyElement>,

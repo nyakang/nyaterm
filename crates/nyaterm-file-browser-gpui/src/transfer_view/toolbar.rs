@@ -3,6 +3,7 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::*, px, rgb, svg,
 };
+use nyaterm_ui::visual::radius;
 
 use super::actions::{BrowserAction, BrowserViewHost};
 use nyaterm_core::TransferBrowserViewMode;
@@ -26,7 +27,7 @@ pub fn compact_transfer_footer_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_color(rgb(palette.text_muted))
         .hover(|this| {
             this.bg(rgb(palette.surface_elevated))
@@ -69,7 +70,7 @@ pub fn compact_transfer_footer_button_active(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .bg(if active {
             rgb(palette.hover)
         } else {
@@ -79,7 +80,7 @@ pub fn compact_transfer_footer_button_active(
         .hover(|this| {
             this.bg(rgb(palette.surface_elevated))
                 .text_color(if active {
-                    rgb(0x79b8ff)
+                    rgb(palette.link)
                 } else {
                     rgb(palette.text)
                 })
@@ -114,7 +115,7 @@ pub fn compact_transfer_upload_menu_button<H: BrowserViewHost>(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .text_color(rgb(palette.text_muted))
         .cursor_pointer()
         .hover(|this| {

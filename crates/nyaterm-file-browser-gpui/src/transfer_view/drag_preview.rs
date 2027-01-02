@@ -1,5 +1,6 @@
 use gpui::{Context, IntoElement, Pixels, Point, Render, Window, div, prelude::*, px, rgb};
 use nyaterm_ui::ThemePalette;
+use nyaterm_ui::visual::radius;
 
 pub struct TransferDragPreview {
     pub label: String,
@@ -21,7 +22,7 @@ impl Render for TransferDragPreview {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(self.palette.primary))
                     .bg(rgb(self.palette.surface_elevated))

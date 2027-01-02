@@ -1,5 +1,6 @@
 use crate::models::ConnectionEditorSection;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use gpui::{
     Context, FontWeight, IntoElement, SharedString, div,
@@ -53,7 +54,7 @@ fn serial_baud_picker(
         .items_center()
         .justify_between()
         .gap_2()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(if valid {
             rgb(palette.border)
@@ -103,7 +104,7 @@ fn serial_baud_picker(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .border_1()
                 .border_color(if selected {
                     rgb(palette.primary)
@@ -111,13 +112,13 @@ fn serial_baud_picker(
                     rgb(palette.border)
                 })
                 .bg(if selected {
-                    rgba((palette.primary << 8) | 0x20)
+                    rgb(palette.row_style().selected)
                 } else {
                     rgb(palette.input)
                 })
                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .cursor_pointer()
-                .hover(|this| this.bg(rgb(palette.hover)))
+                .hover(move |this| this.bg(rgb(palette.row_style().hover_for(selected))))
                 .child(preset)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.set_connection_editor_baud_rate(value.clone(), cx);
@@ -128,7 +129,7 @@ fn serial_baud_picker(
     let content = div()
         .occlude()
         .w(px(300.))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.surface_elevated))
@@ -158,7 +159,7 @@ fn serial_baud_picker(
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .border_1()
                         .border_color(if ask_at_connect {
                             rgb(palette.primary)
@@ -166,13 +167,15 @@ fn serial_baud_picker(
                             rgb(palette.border)
                         })
                         .bg(if ask_at_connect {
-                            rgba((palette.primary << 8) | 0x20)
+                            rgb(palette.row_style().selected)
                         } else {
                             rgb(palette.input)
                         })
                         .text_xs()
                         .cursor_pointer()
-                        .hover(|this| this.bg(rgb(palette.hover)))
+                        .hover(move |this| {
+                            this.bg(rgb(palette.row_style().hover_for(ask_at_connect)))
+                        })
                         .child(t!("dialog.askAtConnect").to_string())
                         .when(ask_at_connect, |this| {
                             this.child(

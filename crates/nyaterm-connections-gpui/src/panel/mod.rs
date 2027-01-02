@@ -55,6 +55,7 @@ pub struct ConnectionChrome {
 /// boundaries rather than trusting this.
 #[derive(Clone, Debug)]
 pub struct ConnectionListKey {
+    pub current_connection: Option<String>,
     pub dependency_revisions: (u64, u64),
     rename: Option<(gpui::EntityId, bool)>,
     toolbar_layout: nyaterm_core::models::settings::action_layout::ActionLayout,
@@ -97,6 +98,7 @@ impl ConnectionListKey {
         chrome: ConnectionChrome,
     ) -> Self {
         Self {
+            current_connection: None,
             dependency_revisions: (0, 0),
             rename: None,
             toolbar_layout: Default::default(),
@@ -126,6 +128,7 @@ impl PartialEq for ConnectionListKey {
         // contents changing costs one redundant rebuild, which is the safe direction
         // to be wrong in.
         Arc::ptr_eq(&self.selection, &other.selection)
+            && self.current_connection == other.current_connection
             && self.dependency_revisions == other.dependency_revisions
             && self.rename == other.rename
             && self.toolbar_layout == other.toolbar_layout

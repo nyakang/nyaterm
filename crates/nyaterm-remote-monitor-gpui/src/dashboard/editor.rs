@@ -1,6 +1,7 @@
 use gpui::{FontWeight, SharedString, Window, div, prelude::*, px, rgb, svg};
 use nyaterm_ui::ThemePalette;
 use nyaterm_ui::presentation::gpui_code_font_family;
+use nyaterm_ui::visual::radius;
 pub fn editor_selected_fill(palette: ThemePalette) -> u32 {
     let mix = if palette.is_dark() { 0.22 } else { 0.12 };
     let channel = |shift: u32| {
@@ -35,7 +36,7 @@ pub fn metric_toggle_card(
         .w_full()
         .px_3()
         .py_2()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(border))
         .bg(rgb(bg))
@@ -73,7 +74,7 @@ pub fn metric_toggle_card(
         .child(
             div()
                 .size(px(16.))
-                .rounded_sm()
+                .rounded(radius::SMALL)
                 .border_1()
                 .border_color(rgb(if checked {
                     palette.primary

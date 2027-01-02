@@ -2,6 +2,7 @@ mod grouped;
 mod option_tooltip;
 pub use grouped::NyaSelectGroup;
 
+use crate::visual::radius;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -316,7 +317,7 @@ impl RenderOnce for NyaCheckbox {
                 ))
                 .px_2()
                 .items_center()
-                .rounded(px(5.))
+                .rounded(radius::CONTROL)
                 .text_size(crate::typography::UI_COMPACT_REMS)
                 .when(!self.disabled, |this| {
                     this.cursor_pointer()

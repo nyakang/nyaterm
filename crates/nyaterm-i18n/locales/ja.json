@@ -2486,6 +2486,8 @@
     "directoryLoadFailed": "ディレクトリの読み込みに失敗しました: %{error}"
   },
   "fileTransfer": {
+    "expandQueue": "転送一覧を表示",
+    "collapseQueue": "転送一覧を隠す",
     "removeRecord": "履歴を削除",
     "direction": "方向",
     "directionUpload": "アップロード",
@@ -3959,6 +3961,7 @@
     "usersMeaning": "システムに記録されたログインセッションです。すべての SSH 接続ではありません。"
   },
   "savedConnections": {
+    "currentSession": "現在のセッション",
     "tags": "タグ",
     "address": "アドレス",
     "openFileManager": "ファイルマネージャーを開く",

@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::{cell::RefCell, rc::Rc};
 
 use gpui::{
@@ -441,7 +442,7 @@ fn toolbar_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .cursor_pointer()
         .hover(move |this| this.bg(rgb(palette.hover)))
         .tooltip(move |window, cx| nyaterm_ui::NyaTooltip::new(tooltip.clone()).build(window, cx))

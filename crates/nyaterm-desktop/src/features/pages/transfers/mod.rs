@@ -89,7 +89,12 @@ pub(in crate::features::pages::transfers) fn transfer_panel(
         return div().into_any_element();
     };
     let chrome = snapshot.chrome;
-    let transfer_height = snapshot.panel_height;
+    let collapsed = panel.queue_collapsed(snapshot);
+    let transfer_height = if collapsed {
+        chrome.metrics.panel_header_height()
+    } else {
+        snapshot.panel_height
+    };
 
     // Tauri AppPanelContent: FileExplorer (flex-1) + vertical resize + FileTransfer fixed height.
     div()
@@ -105,12 +110,14 @@ pub(in crate::features::pages::transfers) fn transfer_panel(
                 .overflow_hidden()
                 .child(transfer_browser_view(panel, window, cx)),
         )
-        .child(transfer_height_resize_handle(
-            chrome,
-            snapshot.height_is_resizing,
-            snapshot.resize_handle_highlighted,
-            cx,
-        ))
+        .when(!collapsed, |e| {
+            e.child(transfer_height_resize_handle(
+                chrome,
+                snapshot.height_is_resizing,
+                snapshot.resize_handle_highlighted,
+                cx,
+            ))
+        })
         .child(
             div()
                 .h(px(transfer_height))

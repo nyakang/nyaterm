@@ -1,10 +1,9 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use std::borrow::Cow;
 
-use gpui::{
-    Context, FontWeight, IntoElement, KeyDownEvent, SharedString, div, prelude::*, px, rgb, rgba,
-};
+use gpui::{Context, IntoElement, KeyDownEvent, SharedString, div, prelude::*, px, rgb, rgba};
 use nyaterm_transport::{
     SshAgentPromptAction, SshAgentPromptPhase, SshCredentialPromptKind, SshCredentialPromptReason,
 };
@@ -87,22 +86,19 @@ impl NyaTermApp {
                 .size_0(),
             )
             .w_full()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(palette.border))
-            .bg(self.shell_surface_color(palette.bg))
-            .shadow_lg()
-            .p_6()
-            .flex()
-            .flex_col()
-            .gap_4()
+            .map(|e| nyaterm_ui::dialog::prompt_shell(e, palette))
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().text_sm().font_weight(FontWeight(700.)).child(title))
+                    .child(
+                        div()
+                            .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
+                            .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
+                            .child(title),
+                    )
                     .child(div().text_xs().text_color(rgb(palette.text)).child(target))
                     .child(
                         div()
@@ -195,15 +191,7 @@ impl NyaTermApp {
             .w_full()
             .max_w(px(384.))
             .mx_auto()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(palette.border))
-            .bg(self.shell_surface_color(palette.bg))
-            .shadow_lg()
-            .p_6()
-            .flex()
-            .flex_col()
-            .gap_4()
+            .map(|e| nyaterm_ui::dialog::prompt_shell(e, palette))
             .child(
                 div()
                     .flex()
@@ -211,8 +199,8 @@ impl NyaTermApp {
                     .gap_2()
                     .child(
                         div()
-                            .text_sm()
-                            .font_weight(FontWeight(700.))
+                            .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
+                            .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
                             .text_color(rgb(palette.text))
                             .child(t!("settings.hostKeyVerifyTitle")),
                     )
@@ -244,7 +232,7 @@ impl NyaTermApp {
             .when(changed, |this| {
                 this.child(
                     div()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .border_1()
                         .border_color(rgba((palette.danger << 8) | 0x80))
                         .bg(rgba((palette.danger << 8) | 0x1a))
@@ -344,7 +332,12 @@ impl NyaTermApp {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().text_sm().font_weight(FontWeight(700.)).child(title))
+            .child(
+                div()
+                    .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
+                    .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
+                    .child(title),
+            )
             .child(
                 div()
                     .text_xs()
@@ -379,15 +372,7 @@ impl NyaTermApp {
                 prompt.id
             )))
             .w_full()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(palette.border))
-            .bg(self.shell_surface_color(palette.bg))
-            .shadow_lg()
-            .p_6()
-            .flex()
-            .flex_col()
-            .gap_4()
+            .map(|e| nyaterm_ui::dialog::prompt_shell(e, palette))
             .on_click(|_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.handle_credential_key_down(event, window, cx) {
@@ -461,7 +446,7 @@ impl NyaTermApp {
         if !challenge_title.is_empty() || !challenge_instructions.is_empty() {
             let mut challenge = div()
                 .min_w_0()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgba((palette.surface_elevated << 8) | 0x4d))
@@ -471,7 +456,7 @@ impl NyaTermApp {
                 challenge = challenge.child(
                     div()
                         .text_xs()
-                        .font_weight(FontWeight(600.))
+                        .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
                         .text_color(rgb(palette.text))
                         .child(challenge_title.to_string()),
                 );
@@ -562,7 +547,7 @@ impl NyaTermApp {
                 .unwrap_or_else(|| "--- ---".to_string());
             let mut otp_panel = div()
                 .min_w_0()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgba((palette.surface_elevated << 8) | 0x4d))
@@ -590,7 +575,7 @@ impl NyaTermApp {
                                 .px_2()
                                 .py(px(2.))
                                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                                .font_weight(FontWeight(600.))
+                                .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
                                 .text_color(rgb(palette.text_muted))
                                 .child(otp_type_label),
                         ),
@@ -599,7 +584,7 @@ impl NyaTermApp {
                     div()
                         .font_family(crate::features::shell::gpui_code_font_family())
                         .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
-                        .font_weight(FontWeight(600.))
+                        .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
                         .text_color(rgb(palette.text))
                         .child(display_code),
                 );
@@ -674,15 +659,7 @@ impl NyaTermApp {
             )))
             .w_full()
             .max_h(px((self.shell.viewport_size().1 - 32.).max(240.)))
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(palette.border))
-            .bg(self.shell_surface_color(palette.bg))
-            .shadow_lg()
-            .p_6()
-            .flex()
-            .flex_col()
-            .gap_4()
+            .map(|e| nyaterm_ui::dialog::prompt_shell(e, palette))
             .on_click(|_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.handle_keyboard_interactive_key_down(event, window, cx) {
@@ -695,7 +672,12 @@ impl NyaTermApp {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_sm().font_weight(FontWeight(700.)).child(title))
+                    .child(
+                        div()
+                            .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
+                            .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
+                            .child(title),
+                    )
                     .child(
                         div()
                             .text_xs()

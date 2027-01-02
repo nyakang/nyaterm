@@ -1,4 +1,5 @@
-use gpui::{Context, Focusable as _, IntoElement, KeyDownEvent, Window, div, prelude::*, px, rgb};
+use gpui::{Context, Focusable as _, IntoElement, KeyDownEvent, Window, div, prelude::*, rgb};
+use nyaterm_ui::visual::radius;
 
 use super::state::SendCommandBarViewState;
 use crate::features::NyaTermApp;
@@ -42,7 +43,7 @@ impl NyaTermApp {
             .min_w_0()
             .flex()
             .flex_col()
-            .rounded(px(6.))
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgb(palette.input_surface()))

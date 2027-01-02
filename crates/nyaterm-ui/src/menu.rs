@@ -132,7 +132,7 @@ fn nya_popup_menu_appearance(metrics: crate::sizing::UiMetrics) -> PopupMenuAppe
         .separator_vertical_margin(px(4.))
         .separator_horizontal_margin(px(4.))
         .disabled_opacity(0.5)
-        .item_radius(px(5.))
+        .item_radius(crate::visual::radius::CONTROL)
 }
 
 #[cfg(test)]

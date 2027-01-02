@@ -5,6 +5,7 @@ use gpui::{
     prelude::{ParentElement as _, Styled as _},
     px, rgb,
 };
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
 
 use nyaterm_ui::ThemePalette;
@@ -15,7 +16,7 @@ pub fn table_row(palette: ThemePalette) -> Div {
         .w_full()
         .px_3()
         .py_2()
-        .rounded(px(6.))
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.surface))
@@ -78,7 +79,7 @@ pub fn type_badge(label: impl Into<SharedString>, color: u32) -> AnyElement {
         .flex_none()
         .px(px(5.))
         .py(px(1.))
-        .rounded(px(4.))
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(rgb(color))
         .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
@@ -102,7 +103,7 @@ pub fn check_box(palette: ThemePalette, checked: bool) -> AnyElement {
     div()
         .flex_none()
         .size(px(14.))
-        .rounded(px(3.))
+        .rounded(radius::XS)
         .border_1()
         .border_color(rgb(if checked {
             palette.primary

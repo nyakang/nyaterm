@@ -9,6 +9,7 @@ use nyaterm_remote_ops::process_control::ProcessControlCapabilities;
 use nyaterm_remote_ops::remote_process::RemoteProcess;
 use nyaterm_ui::ThemePalette;
 use nyaterm_ui::overlay::APP_OVERLAY_PRIORITY;
+use nyaterm_ui::visual::radius;
 use std::borrow::Cow;
 
 pub(crate) fn process_sort_button(
@@ -30,7 +31,7 @@ pub(crate) fn process_sort_button(
         .flex()
         .items_center()
         .when(numeric, |this| this.justify_end())
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .font_weight(if active {
             FontWeight::MEDIUM
@@ -128,7 +129,7 @@ where
                         .top(px(26.))
                         .right_0()
                         .w(px(148.))
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(menu_bg)
@@ -296,25 +297,14 @@ where
 
     div()
         .relative()
-        .border_b_1()
-        .border_color(rgb(palette.surface_elevated))
-        .bg(if selected {
-            rgb(palette.hover)
-        } else {
-            rgb(palette.surface)
-        })
-        .hover(|this| this.bg(rgb(palette.hover)))
-        .when(selected, |this| {
-            this.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(2.))
-                    .bg(rgb(palette.primary)),
-            )
-        })
+        .group("nya-list-row")
+        .child(palette.row_style().background(
+            nyaterm_ui::visual::RowVisualState {
+                selected,
+                ..Default::default()
+            },
+            4.,
+        ))
         .child(body)
 }
 

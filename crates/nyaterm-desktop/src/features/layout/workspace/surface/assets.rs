@@ -1,3 +1,4 @@
+use nyaterm_ui::visual::radius;
 use std::{
     collections::{BTreeSet, HashSet},
     ops::Range,
@@ -251,13 +252,7 @@ impl UniformListDecoration for AssetRowActionsDecoration {
 }
 
 fn asset_selected_fill(palette: ThemePalette) -> u32 {
-    let mix = if palette.is_dark() { 0.28 } else { 0.16 };
-    let channel = |shift: u32| {
-        let base = ((palette.bg >> shift) & 255u32) as f32;
-        let accent = ((palette.primary >> shift) & 255u32) as f32;
-        (base * (1. - mix) + accent * mix).round() as u32
-    };
-    (channel(16) << 16) | (channel(8) << 8) | channel(0)
+    palette.row_style_on(palette.bg).selected
 }
 
 fn asset_action_left_in_decoration(viewport_width: Pixels, horizontal_scroll: Pixels) -> Pixels {
@@ -291,12 +286,14 @@ fn asset_row_fills(palette: ThemePalette) -> AssetRowFills {
     if !palette.is_dark() {
         return AssetRowFills {
             stripe: palette.surface,
-            hover: palette.surface_elevated,
+            hover: palette.row_style_on(palette.surface).hover,
         };
     }
     let base = palette.bg;
     let mut ceiling = palette.surface_elevated;
-    if relative_luminance(ceiling) <= relative_luminance(base) {
+    if relative_luminance(ceiling) <= relative_luminance(base)
+        || contrast_ratio(base, ceiling) < ASSET_ROW_TARGET_CONTRAST
+    {
         // Custom themes may point the raised surface at or below the base; lift
         // the ceiling toward the theme text colour instead of inventing a colour.
         ceiling = mix_rgb(base, palette.text, 0.12);
@@ -386,7 +383,7 @@ fn asset_action_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(rgb(border))
         .child(
@@ -677,7 +674,7 @@ impl NyaTermApp {
             .id(SharedString::from(id))
             .size(px(20.))
             .flex_none()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .cursor_pointer()
             .flex()
             .items_center()
@@ -714,7 +711,7 @@ impl NyaTermApp {
                     .text_ellipsis()
                     .px(px(5.))
                     .py(px(1.))
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(self.shell_surface_color(palette.surface))
@@ -734,7 +731,7 @@ impl NyaTermApp {
                     .flex_none()
                     .px(px(4.))
                     .py(px(1.))
-                    .rounded_sm()
+                    .rounded(radius::SMALL)
                     .bg(rgb(palette.hover))
                     .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_dimmed))
@@ -844,7 +841,7 @@ impl NyaTermApp {
                             .items_center()
                             .gap_1()
                             .p(px(2.))
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .border_1()
                             .border_color(rgb(palette.border))
                             .bg(self.shell_surface_color(palette.surface))
@@ -883,7 +880,7 @@ impl NyaTermApp {
             )))
             .h(px(26.))
             .px_3()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .flex()
             .items_center()
             .justify_center()
@@ -1128,7 +1125,7 @@ impl NyaTermApp {
                                             div()
                                                 .size(px(30.))
                                                 .flex_none()
-                                                .rounded_md()
+                                                .rounded(radius::CONTROL)
                                                 .border_1()
                                                 .border_color(rgb(palette.border))
                                                 .bg(self.shell_surface_color(palette.surface))
@@ -1164,7 +1161,7 @@ impl NyaTermApp {
                                     .items_center()
                                     .gap(px(2.))
                                     .p(px(2.))
-                                    .rounded_md()
+                                    .rounded(radius::CONTROL)
                                     .border_1()
                                     .border_color(rgb(palette.border))
                                     .bg(self.shell_surface_color(palette.surface))
@@ -1543,7 +1540,7 @@ impl NyaTermApp {
             .debug_selector(move || selector.clone())
             .h(px(24.))
             .px_2()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .cursor_pointer()
             .flex()
             .items_center()
@@ -1631,7 +1628,7 @@ impl NyaTermApp {
                         .id(SharedString::from(format!("asset-crumb-{index}")))
                         .flex_none()
                         .px_1()
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .cursor_pointer()
                         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
@@ -2579,7 +2576,7 @@ impl NyaTermApp {
                         .flex_none()
                         .px(px(6.))
                         .py(px(2.))
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(self.shell_surface_color(palette.bg))
@@ -2605,7 +2602,7 @@ impl NyaTermApp {
             .w_full()
             .min_w_0()
             .h(px(176.))
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(if focused || selected {
                 palette.primary
@@ -2643,7 +2640,7 @@ impl NyaTermApp {
                                 .relative()
                                 .size(px(30.))
                                 .flex_none()
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .border_1()
                                 .border_color(rgb(palette.border))
                                 .bg(self.shell_surface_color(palette.hover))

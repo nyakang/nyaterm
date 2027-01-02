@@ -7,6 +7,7 @@ use nyaterm_core::{
     format_asset_address, format_asset_port, format_asset_system, format_bytes, format_cpu_summary,
 };
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, NyaScrollable, NyaTooltip};
 
 use crate::features::NyaTermApp;
@@ -262,7 +263,7 @@ impl NyaTermApp {
                     div()
                         .px_2()
                         .py(px(2.))
-                        .rounded_sm()
+                        .rounded(radius::SMALL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(self.shell_surface_color(palette.surface))
@@ -321,7 +322,7 @@ impl NyaTermApp {
                                     .relative()
                                     .size(px(32.))
                                     .flex_none()
-                                    .rounded_sm()
+                                    .rounded(radius::SMALL)
                                     .border_1()
                                     .border_color(rgb(palette.border))
                                     .bg(self.shell_surface_color(palette.hover))
@@ -380,7 +381,7 @@ impl NyaTermApp {
                                                         .flex_none()
                                                         .px(px(6.))
                                                         .py(px(1.))
-                                                        .rounded_sm()
+                                                        .rounded(radius::SMALL)
                                                         .bg(rgb(palette.hover))
                                                         .text_size(
                                                             nyaterm_ui::typography::UI_MICRO_REMS,
@@ -551,7 +552,7 @@ impl NyaTermApp {
                                 .id("asset-detail-inline-copy")
                                 .size(px(20.))
                                 .flex_none()
-                                .rounded_sm()
+                                .rounded(radius::SMALL)
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()

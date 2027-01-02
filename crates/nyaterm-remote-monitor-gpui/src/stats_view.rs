@@ -16,6 +16,7 @@ use nyaterm_remote_ops::gpu::{RemoteGpu, RemoteGpuOverview, RemoteGpuProcess};
 use nyaterm_remote_ops::stats::{CpuCoreUsage, MemoryInfo};
 use nyaterm_ui::plot::NyaRingGauge;
 use nyaterm_ui::presentation::{gpui_code_font_family, resource_progress_bar};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaInputState, NyaPopover, NyaPopoverAlign, NyaPopoverPlacement,
     NyaScrollable, NyaSearchInput, NyaSelectState, NyaTooltip,
@@ -505,7 +506,7 @@ fn accelerator_summary_grid(
     for (label, value) in items {
         grid = grid.child(
             div()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .bg(rgba((palette.surface_elevated << 8) | 0x33))
@@ -772,7 +773,7 @@ fn accelerator_device_card(
         .w_full()
         .min_w_0()
         .flex_none()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(accent))
         .bg(rgba((palette.surface_elevated << 8) | 0x33))
@@ -789,7 +790,7 @@ fn accelerator_device_card(
 fn accelerator_badge(palette: nyaterm_ui::ThemePalette, label: String, primary: bool) -> gpui::Div {
     div()
         .flex_none()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(if primary {
             rgba((palette.link << 8) | 0x66)
@@ -865,7 +866,7 @@ fn accelerator_metric_bar(
             div()
                 .h(px(6.))
                 .w_full()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .bg(rgb(palette.input))
                 .overflow_hidden()
                 .child(
@@ -1024,7 +1025,7 @@ fn accelerator_process_section(
     if total_processes == 0 {
         list_rows = list_rows.child(
             div()
-                .rounded_md()
+                .rounded(radius::CONTROL)
                 .border_1()
                 .border_color(rgb(palette.border))
                 .p_4()
@@ -1630,7 +1631,7 @@ fn resource_section_card_with_action(
     child: impl IntoElement,
 ) -> gpui::Div {
     div()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.bg))
@@ -1724,7 +1725,7 @@ fn resource_ring_gauge(
 fn resource_load_badge(palette: nyaterm_ui::ThemePalette, label: String, value: f64) -> gpui::Div {
     div()
         .min_w_0()
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.input))

@@ -12,6 +12,7 @@ use gpui::{
 use nyaterm_core::assets::{AssetDisplayLabels, format_bytes as core_format_bytes};
 use nyaterm_i18n::t;
 use nyaterm_transport::networktools::{NetworkToolKind, TransferDirection, TransferSnapshot};
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaScrollable, NyaSwitch, NyaTooltip};
 
 use crate::features::NyaTermApp;
@@ -74,7 +75,7 @@ impl NyaTermApp {
                     .min_w_0()
                     .px_2()
                     .py(px(6.))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -281,7 +282,7 @@ fn tool_row(
         .min_w_0()
         .px_2()
         .py(px(6.))
-        .rounded_md()
+        .rounded(radius::CONTROL)
         .cursor_pointer()
         .flex()
         .items_center()

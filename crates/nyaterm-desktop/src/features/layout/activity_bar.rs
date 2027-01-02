@@ -1,4 +1,5 @@
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 
 use std::borrow::Cow;
 
@@ -135,7 +136,7 @@ impl NyaTermApp {
                         .truncate()
                         .mx_1()
                         .px_2()
-                        .rounded(px(5.))
+                        .rounded(radius::CONTROL)
                         .flex()
                         .items_center()
                         .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
@@ -165,7 +166,7 @@ impl NyaTermApp {
                     .truncate()
                     .mx_1()
                     .px_2()
-                    .rounded(px(5.))
+                    .rounded(radius::CONTROL)
                     .flex()
                     .items_center()
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
@@ -192,7 +193,7 @@ impl NyaTermApp {
                         .truncate()
                         .mx_1()
                         .px_2()
-                        .rounded(px(5.))
+                        .rounded(radius::CONTROL)
                         .flex()
                         .items_center()
                         .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
@@ -270,7 +271,7 @@ impl NyaTermApp {
             .top(px(menu_y))
             .left(px(menu_x))
             .w(px(menu_w))
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(self.shell_surface_color(palette.surface))
@@ -299,7 +300,7 @@ impl NyaTermApp {
                             .truncate()
                             .mx_1()
                             .px_2()
-                            .rounded(px(5.))
+                            .rounded(radius::CONTROL)
                             .flex()
                             .items_center()
                             .justify_between()
@@ -346,7 +347,7 @@ impl NyaTermApp {
                             .truncate()
                             .mx_1()
                             .px_2()
-                            .rounded(px(5.))
+                            .rounded(radius::CONTROL)
                             .flex()
                             .items_center()
                             .gap_2()
@@ -376,7 +377,7 @@ impl NyaTermApp {
                         .truncate()
                         .mx_1()
                         .px_2()
-                        .rounded(px(5.))
+                        .rounded(radius::CONTROL)
                         .flex()
                         .items_center()
                         .gap_2()
@@ -413,7 +414,7 @@ impl NyaTermApp {
                         .truncate()
                         .mx_1()
                         .px_2()
-                        .rounded(px(5.))
+                        .rounded(radius::CONTROL)
                         .flex()
                         .items_center()
                         .gap_2()
@@ -443,7 +444,7 @@ impl NyaTermApp {
                         .truncate()
                         .mx_1()
                         .px_2()
-                        .rounded(px(5.))
+                        .rounded(radius::CONTROL)
                         .flex()
                         .items_center()
                         .gap_2()
@@ -484,7 +485,7 @@ impl NyaTermApp {
                         .top(px(submenu_y))
                         .left(px(submenu_x))
                         .w(px(submenu_w))
-                        .rounded_md()
+                        .rounded(radius::CONTROL)
                         .border_1()
                         .border_color(rgb(palette.border))
                         .bg(self.shell_surface_color(palette.surface))
@@ -520,9 +521,33 @@ impl NyaTermApp {
         let show_labels = self.shell.activity_bar_layout().show_labels;
         let palette = self.theme_palette();
 
-        // Tauri DropZone: gap-0.5 pt-1
+        let modern = self.workspace_modern_chrome();
+        let mut previous_monitor = None;
         let mut top = div().flex().flex_col().items_center().gap(px(2.)).pt_1();
         for (index, entry) in top_entries.into_iter().enumerate() {
+            use crate::models::NavItem;
+            let monitor = matches!(
+                entry,
+                ActivityBarEntry::Panel(
+                    NavItem::Stats
+                        | NavItem::GpuMonitor
+                        | NavItem::AscendNpuMonitor
+                        | NavItem::Processes
+                        | NavItem::Docker
+                        | NavItem::Ports
+                        | NavItem::Services
+                )
+            );
+            if modern && previous_monitor.is_some_and(|previous| previous != monitor) {
+                top = top.child(
+                    div()
+                        .w(px(18.))
+                        .h(px(1.))
+                        .my(px(2.))
+                        .bg(rgba(palette.divider_border_rgba())),
+                );
+            }
+            previous_monitor = Some(monitor);
             top = top.child(self.activity_entry_button(
                 entry,
                 side,
@@ -554,7 +579,6 @@ impl NyaTermApp {
         }
         bottom = bottom.child(self.activity_zone_end_drop_target(bottom_zone, bottom_len, cx));
 
-        let modern = self.workspace_modern_chrome();
         nyaterm_workspace_gpui::activity::rail_with_chrome(
             match side {
                 ActivitySide::Left => RailSide::Left,
@@ -605,7 +629,7 @@ impl NyaTermApp {
         let zone_key = zone.persistence_key();
         let palette = self.theme_palette();
         let drop_line = rgb(palette.primary);
-        let drop_wash = rgba((palette.primary << 8) | 0x16);
+        let drop_wash = rgb(palette.row_style().inactive);
         div()
             .id(SharedString::from(format!("activity-zone-end-{zone_key}")))
             .w_full()
@@ -662,7 +686,7 @@ impl NyaTermApp {
         let modern = self.workspace_modern_chrome();
         let modern_bg = palette.modern_activity_active_surface();
         let active_color = rgb(if modern {
-            palette.text
+            palette.status_on(nyaterm_ui::visual::StatusTone::Info, modern_bg)
         } else {
             palette.primary
         });
@@ -727,11 +751,22 @@ impl NyaTermApp {
                 div()
                     .absolute()
                     .inset(px(if modern { 3. } else { 4. }))
-                    .rounded(px(if modern { 7. } else { 6. }))
-                    .when(modern && selected, |this| this.bg(rgb(modern_bg)))
+                    .rounded(if modern {
+                        radius::CARD
+                    } else {
+                        radius::CONTROL
+                    })
+                    .when(modern && selected, |this| {
+                        this.bg(rgb(modern_bg))
+                            .when(palette.is_high_contrast(), |e| {
+                                e.border_1().border_color(active_color)
+                            })
+                    })
                     .group_hover("activity-button", move |style| {
                         style.bg(rgb(if modern && selected {
-                            modern_bg
+                            palette
+                                .row_style_on(palette.modern_shell_canvas())
+                                .selected_hover
                         } else {
                             palette.hover
                         }))
@@ -863,7 +898,7 @@ impl NyaTermApp {
                     if payload.entry_id.is_empty() || payload.entry_id == drop_entry_id {
                         this
                     } else {
-                        this.bg(rgba((palette.primary << 8) | 0x16))
+                        this.bg(rgb(palette.row_style().inactive))
                     }
                 }
             })

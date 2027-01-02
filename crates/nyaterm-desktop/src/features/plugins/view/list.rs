@@ -14,6 +14,7 @@ use nyaterm_plugin_host::native::NativeAction;
 use nyaterm_plugin_host::service::PluginOperation;
 use nyaterm_ui::icons::{color_icon, mono_icon};
 use nyaterm_ui::presentation::progress_bar;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaMenuItem, NyaScrollable, NyaSearchInput,
     NyaTabItem, NyaTabs, NyaTabsVariant,
@@ -528,7 +529,7 @@ impl PluginPanel {
             .flex_none()
             .px_2()
             .py(px(6.))
-            .rounded_md()
+            .rounded(radius::CONTROL)
             .hover(move |style| style.bg(rgb(palette.hover)))
             .cursor_pointer()
             .flex()
@@ -546,7 +547,7 @@ impl PluginPanel {
                         div()
                             .size(px(36.))
                             .flex_none()
-                            .rounded_md()
+                            .rounded(radius::CONTROL)
                             .bg(rgb(palette.surface_elevated))
                             .flex()
                             .items_center()

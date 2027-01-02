@@ -1,6 +1,7 @@
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb, svg};
 use nyaterm_core::models::workspace_layout::BaseLayoutMode;
 use nyaterm_i18n::t;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaSelectOption};
 
 use crate::features::pages::settings::global_search::item as settings_search_item;
@@ -261,7 +262,7 @@ fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoEl
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded_sm()
+            .rounded(radius::SMALL)
             .border_1()
             .border_color(rgb(palette.border))
             .bg(rgb(palette.modern_shell_canvas()))
@@ -308,7 +309,7 @@ fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoEl
                         div()
                             .w(px(22.))
                             .h_full()
-                            .rounded(px(3.))
+                            .rounded(radius::XS)
                             .border_1()
                             .border_color(gpui::rgba(palette.modern_card_border_rgba()))
                             .bg(rgb(palette.modern_island_surface())),
@@ -321,7 +322,7 @@ fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoEl
                             .flex()
                             .flex_col()
                             .overflow_hidden()
-                            .rounded(px(3.))
+                            .rounded(radius::XS)
                             .border_1()
                             .border_color(gpui::rgba(palette.modern_card_border_rgba()))
                             .bg(rgb(palette.bg))
@@ -381,7 +382,7 @@ fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoEl
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded_sm()
+        .rounded(radius::SMALL)
         .border_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.bg))

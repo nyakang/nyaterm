@@ -1,6 +1,7 @@
 use gpui::{Context, FontWeight, IntoElement, MouseButton, SharedString, div, prelude::*, px, rgb};
 use nyaterm_core::mac_address::{MacAddressCase, MacAddressFormat};
 use nyaterm_core::truncate_preview;
+use nyaterm_ui::visual::radius;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable, NyaTooltip};
 
 use crate::action_links::ActionLinkTarget;
@@ -363,7 +364,7 @@ impl NyaTermApp {
                     .top(px(top))
                     .left(px(left))
                     .w(px(SUBMENU_WIDTH))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(self.shell_surface_color(palette.surface))
@@ -429,7 +430,7 @@ impl NyaTermApp {
                     .top(px(menu_y))
                     .left(px(menu_x))
                     .w(px(menu_width))
-                    .rounded_md()
+                    .rounded(radius::CONTROL)
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(self.shell_surface_color(palette.surface))
