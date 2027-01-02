@@ -143,20 +143,36 @@ pub fn network_empty_state(
 ) -> AnyElement {
     div()
         .min_h(px(132.))
-        .rounded(px(nyaterm_ui::tokens::RADIUS_POPOVER))
+        .rounded_md()
         .border_1()
-        .border_color(gpui::rgba(palette.card_border_rgba()))
-        .bg(rgb(palette.surface))
+        .border_color(rgb(palette.border))
+        .px_4()
+        .py_5()
         .flex()
+        .flex_col()
         .items_center()
         .justify_center()
-        .child(nyaterm_ui::presentation::empty_state_view(
-            palette,
-            icon_path,
-            title,
-            Some(description.into()),
-            None,
-        ))
+        .gap_2()
+        .text_center()
+        .child(
+            svg()
+                .size(px(24.))
+                .path(icon_path)
+                .text_color(rgb(palette.text_dimmed)),
+        )
+        .child(
+            div()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .font_weight(FontWeight(600.))
+                .text_color(rgb(palette.text))
+                .child(title),
+        )
+        .child(
+            div()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .text_color(rgb(palette.text_dimmed))
+                .child(description),
+        )
         .into_any_element()
 }
 

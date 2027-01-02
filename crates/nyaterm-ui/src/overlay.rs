@@ -2,7 +2,7 @@
 use crate::{NyaButton, NyaButtonVariant, ThemePalette};
 use gpui::{
     App, Bounds, ClickEvent, IntoElement, MouseButton, Pixels, SharedString, Stateful, Window,
-    deferred, div, point, prelude::*, px, rgba,
+    deferred, div, point, prelude::*, px, rgb, rgba,
 };
 
 pub const MODAL_KEY_CONTEXT: &str = "NyaModal";
@@ -117,7 +117,7 @@ pub fn modal_dialog_shell(
     content: impl IntoElement,
 ) -> impl IntoElement {
     full_window_input_layer(id)
-        .bg(rgba(palette.modal_scrim_rgba()))
+        .bg(rgba(0x00000080))
         .flex()
         .items_center()
         .justify_center()
@@ -127,9 +127,9 @@ pub fn modal_dialog_shell(
                 .w(px(width))
                 .max_w_full()
                 .max_h_full()
-                .rounded(px(crate::tokens::RADIUS_DIALOG))
+                .rounded_md()
                 .border_1()
-                .border_color(rgba(palette.modern_rim_border_rgba()))
+                .border_color(rgb(palette.border))
                 .bg(background)
                 .shadow_lg()
                 .child(content),

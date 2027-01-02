@@ -12,11 +12,7 @@ pub fn quick_command_category_choice_fill(
     hovered: bool,
 ) -> Rgba {
     if selected {
-        rgba(if hovered {
-            palette.selection_hover_rgba()
-        } else {
-            palette.selection_bg_rgba()
-        })
+        rgba((palette.primary << 8) | if hovered { 0x29 } else { 0x1f })
     } else if hovered {
         rgb(palette.hover)
     } else {
@@ -555,12 +551,12 @@ mod tests {
             let palette = theme_palette(id);
             assert_eq!(
                 quick_command_category_choice_fill(palette, true, false),
-                rgba(palette.selection_bg_rgba()),
+                rgba((palette.primary << 8) | 0x1f),
                 "{id}: selected fill should be the theme primary wash",
             );
             assert_eq!(
                 quick_command_category_choice_fill(palette, true, true),
-                rgba(palette.selection_hover_rgba()),
+                rgba((palette.primary << 8) | 0x29),
                 "{id}: selected hover should deepen the primary wash",
             );
             assert_eq!(

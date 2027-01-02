@@ -1138,15 +1138,13 @@ impl NyaTermApp {
                     "workspace-open-tabs-menu-{}",
                     group_id.as_deref().unwrap_or("main")
                 )))
-                .w(px(if modern { 28. } else { SESSION_TAB_ACTION_SIZE }))
-                .h(px(if modern { 26. } else { action_height }))
+                .w(px(SESSION_TAB_ACTION_SIZE))
+                .h(px(action_height))
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(!integrated_tabs && !modern, |this| this.border_r_1())
-                .when(integrated_tabs || modern, |this| {
-                    this.rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
-                })
+                .when(!integrated_tabs, |this| this.border_r_1())
+                .when(integrated_tabs, |this| this.rounded_sm())
                 .border_color(rgb(palette.border))
                 .bg(if open_tabs_menu {
                     self.shell_surface_color(palette.hover)

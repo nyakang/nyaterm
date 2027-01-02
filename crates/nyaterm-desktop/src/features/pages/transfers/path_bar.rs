@@ -61,9 +61,9 @@ pub(in crate::features::pages::transfers) fn transfer_browser_path_row(
                 .px_1()
                 .flex()
                 .items_center()
-                .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
+                .rounded_sm()
                 .border_1()
-                .border_color(rgb(palette.focus_ring))
+                .border_color(rgb(palette.primary))
                 .bg(rgb(palette.input_surface()))
                 .cursor_text()
                 .on_click(move |_, window, cx| {

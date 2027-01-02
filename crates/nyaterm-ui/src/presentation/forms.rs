@@ -215,17 +215,6 @@ impl gpui::RenderOnce for SettingsPreferenceRows {
     }
 }
 
-/// General-purpose grouped form card container shared across settings and
-/// modal/editor surfaces (connection editor, tunnels, quick commands, security).
-pub fn form_card_section(
-    palette: ThemePalette,
-    title: Option<Cow<'static, str>>,
-    desc: Option<Cow<'static, str>>,
-    content: gpui::AnyElement,
-) -> gpui::Div {
-    settings_form_section_with_action_body(palette, title, desc, None, content)
-}
-
 #[inline(never)]
 pub fn settings_form_section_with_action_body(
     palette: ThemePalette,

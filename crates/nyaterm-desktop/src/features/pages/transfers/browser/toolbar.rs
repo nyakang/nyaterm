@@ -69,25 +69,8 @@ pub(super) fn toolbar(
         .flex()
         .items_center()
         .gap(px(2.));
-    let action_group = |action: Action| match action {
-        Action::NewFile
-        | Action::NewFolder
-        | Action::Upload
-        | Action::Download
-        | Action::Delete => 0u8,
-        Action::GoUp | Action::Refresh | Action::Reveal => 1u8,
-        Action::View | Action::HiddenFiles | Action::Search => 2u8,
-    };
-    let mut previous_group: Option<u8> = None;
     for id in pinned {
         let action = Action::from_id(id).expect("catalog action");
-        let group = action_group(action);
-        if let Some(prev) = previous_group
-            && prev != group
-        {
-            bar = bar.child(nyaterm_ui::presentation::toolbar_divider(palette));
-        }
-        previous_group = Some(group);
         let (suffix, icon, label, enabled, active) =
             action.presentation(toolbar_state(browser), selected);
         let button_id = format!("transfer-browser-{suffix}");

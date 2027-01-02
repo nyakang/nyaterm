@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use gpui::{App, Font, Global, Hsla, Pixels, font, px, rgb, transparent_black};
+use gpui::{App, Font, Global, Hsla, Pixels, font, hsla, px, rgb, transparent_black};
 use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::component::{Theme, ThemeMode, ThemeTokens};
 
@@ -106,8 +106,8 @@ pub fn apply_component_theme(
     component_theme.mode = mode;
     component_theme.font_family = ui_font_family;
     component_theme.font_size = ui_font_size;
-    component_theme.radius = px(crate::tokens::RADIUS_CONTROL);
-    component_theme.radius_lg = px(crate::tokens::RADIUS_POPOVER);
+    component_theme.radius = px(6.);
+    component_theme.radius_lg = px(8.);
     component_theme.colors.background = color(palette.bg);
     component_theme.colors.foreground = color(palette.text);
     component_theme.colors.muted = color(palette.surface_elevated);
@@ -229,7 +229,7 @@ pub fn apply_component_theme(
     component_theme.colors.table_foot_foreground = muted;
     component_theme.colors.table_hover = color(palette.hover);
     component_theme.colors.table_row_border = color(palette.border);
-    component_theme.colors.overlay = gpui::rgba(palette.modal_scrim_rgba()).into();
+    component_theme.colors.overlay = hsla(0., 0., 0., if mode.is_dark() { 0.2 } else { 0.05 });
     component_theme.colors.window_border = color(palette.border);
     component_theme.colors.red = color(palette.danger);
     component_theme.colors.red_light = color(palette.danger);
@@ -519,22 +519,11 @@ mod tests {
         cx.update(|cx| {
             gpui_kit::init(cx);
 
-            let dark = theme_palette("github-dark");
-            apply_component_theme(dark, cx);
-            let dark_overlay = Theme::global(cx).colors.overlay.a;
-            assert!(
-                (0.45..=0.65).contains(&dark_overlay),
-                "dark dialog overlay should focus the dialog while staying translucent, got {dark_overlay}"
-            );
+            apply_component_theme(theme_palette("github-dark"), cx);
+            assert_eq!(Theme::global(cx).colors.overlay.a, 0.2);
 
-            let light = theme_palette("github-light");
-            apply_component_theme(light, cx);
-            let light_overlay = Theme::global(cx).colors.overlay.a;
-            assert!(
-                (0.18..=0.35).contains(&light_overlay),
-                "light dialog overlay should gently dim the window while staying translucent, got {light_overlay}"
-            );
-            assert!(dark_overlay > light_overlay);
+            apply_component_theme(theme_palette("github-light"), cx);
+            assert_eq!(Theme::global(cx).colors.overlay.a, 0.05);
         });
     }
 }

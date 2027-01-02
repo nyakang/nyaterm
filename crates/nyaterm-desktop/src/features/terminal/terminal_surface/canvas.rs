@@ -598,7 +598,7 @@ impl NyaTermApp {
                             .top_0()
                             .w(px(1.0))
                             .h_full()
-                            .bg(rgba(palette.divider_border_rgba())),
+                            .bg(rgb(palette.border)),
                     )
                 });
             let gutter_row_count = terminal_gutter_row_count(snapshot.as_ref());

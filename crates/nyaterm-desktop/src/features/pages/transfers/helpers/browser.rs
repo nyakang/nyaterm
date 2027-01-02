@@ -55,22 +55,17 @@ pub(in crate::features::pages::transfers) fn sort_header_cell(
         .gap_1()
         .px_2()
         .border_r_1()
-        .border_b_1()
-        .border_color(rgba(palette.divider_border_rgba()))
+        .border_color(rgb(palette.surface_elevated))
         .cursor_pointer()
         .bg(if is_active {
-            rgba(palette.selection_subtle_rgba())
+            rgba((palette.primary << 8) | 0x14)
         } else {
             state.header_bg
         })
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-        .font_weight(if is_active {
-            nyaterm_ui::typography::UI_WEIGHT_ACTIVE
-        } else {
-            FontWeight::NORMAL
-        })
+        .font_weight(FontWeight::NORMAL)
         .text_color(if is_active {
-            rgb(palette.selection_foreground(palette.modern_island_surface()))
+            rgb(palette.link)
         } else {
             rgb(palette.text_muted)
         })

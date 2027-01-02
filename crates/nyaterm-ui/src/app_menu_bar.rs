@@ -434,7 +434,6 @@ impl Render for NyaAppMenuEntry {
                     .py_0p5()
                     .compact()
                     .ghost()
-                    .rounded(px(crate::tokens::RADIUS_CONTROL))
                     .h(gpui::rems(1.75))
                     .accessibility_label(label.clone())
                     // Button sets a size on its inner label container, overriding the root.

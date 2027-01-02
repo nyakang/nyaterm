@@ -225,27 +225,21 @@ fn session_tab_hover_card_row(
 pub struct SessionTabTooltip {
     pub title: String,
     pub lines: Vec<String>,
-    pub palette: ThemePalette,
 }
 
 impl SessionTabTooltip {
-    pub fn new(title: String, lines: Vec<String>, palette: ThemePalette) -> Self {
-        Self {
-            title,
-            lines,
-            palette,
-        }
+    pub fn new(title: String, lines: Vec<String>) -> Self {
+        Self { title, lines }
     }
 }
 
 impl Render for SessionTabTooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = self.palette;
         let mut body = div().flex().flex_col().gap_1().child(
             div()
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(palette.text))
+                .text_color(rgb(0xe5edf7))
                 .child(self.title.clone()),
         );
         for line in &self.lines {
@@ -261,7 +255,7 @@ impl Render for SessionTabTooltip {
                         .min_w_0()
                         .flex_1()
                         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                        .text_color(rgb(palette.text_muted))
+                        .text_color(rgb(0x8f98aa))
                         .overflow_hidden()
                         .child(line.clone()),
                 )
@@ -277,18 +271,12 @@ impl Render for SessionTabTooltip {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(nyaterm_ui::tokens::RADIUS_CHIP))
+                            .rounded_sm()
                             .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                            .text_color(rgb(palette.text_muted))
-                            .hover(move |style| {
-                                style.bg(rgb(palette.hover)).text_color(rgb(palette.text))
-                            })
+                            .text_color(rgb(0x8f98aa))
+                            .hover(|style| style.bg(rgb(0x334155)).text_color(rgb(0xe5edf7)))
                             .cursor_pointer()
-                            .child(mono_icon(
-                                "icons/copy.svg",
-                                rgb(palette.text_muted).into(),
-                                11.,
-                            ))
+                            .child(mono_icon("icons/copy.svg", rgb(0x8f98aa).into(), 11.))
                             .on_click(cx.listener(move |_, _, window, cx| {
                                 cx.stop_propagation();
                                 cx.write_clipboard(
@@ -310,10 +298,10 @@ impl Render for SessionTabTooltip {
             .px_3()
             .py_2()
             .max_w(px(280.))
-            .rounded(px(nyaterm_ui::tokens::RADIUS_POPOVER))
+            .rounded_md()
             .border_1()
-            .border_color(rgba(palette.modern_rim_border_rgba()))
-            .bg(rgb(palette.surface_elevated))
+            .border_color(rgb(0x334155))
+            .bg(rgba(0x151b24f2))
             .shadow_lg()
             .child(body)
     }
@@ -576,7 +564,7 @@ impl SessionTab {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(nyaterm_ui::tokens::RADIUS_CHIP))
+                .rounded_sm()
                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .when(float_close, |this| {

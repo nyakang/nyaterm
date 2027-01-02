@@ -81,7 +81,7 @@ impl RenderOnce for NyaTabCloseButton {
             .size(px(20.))
             .p_0()
             .border_0()
-            .rounded(px(crate::tokens::RADIUS_CHIP))
+            .rounded_sm()
             .flex_none()
             .group(close_group.clone())
             .accessibility_label(self.tooltip.clone())

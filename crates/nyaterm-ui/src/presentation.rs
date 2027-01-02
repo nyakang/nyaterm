@@ -127,9 +127,9 @@ fn action_button_body(
     div()
         .id(SharedString::from(id))
         .min_h(px(46.))
-        .rounded(px(crate::tokens::RADIUS_CONTROL))
+        .rounded_sm()
         .border_1()
-        .border_color(rgba(palette.card_border_rgba()))
+        .border_color(rgb(palette.border))
         .bg(rgb(palette.surface))
         .px_3()
         .py_2()
@@ -139,10 +139,8 @@ fn action_button_body(
         .gap_1()
         .opacity(if enabled { 1.0 } else { 0.45 })
         .when(enabled, |this| {
-            this.cursor_pointer().hover(|this| {
-                this.bg(rgb(palette.hover))
-                    .border_color(rgb(palette.primary))
-            })
+            this.cursor_pointer()
+                .hover(|this| this.bg(rgb(palette.hover)).border_color(rgb(0x3b82f6)))
         })
         .child(
             div()
@@ -346,124 +344,6 @@ pub fn menu_separator(palette: ThemePalette) -> impl IntoElement {
         .flex_none()
         .my(FittedMenuRows::PADDING)
         .bg(rgba(palette.divider_border_rgba()))
-}
-
-/// Subtle vertical separator between logical button groups inside dense toolbars.
-pub fn toolbar_divider(palette: ThemePalette) -> impl IntoElement {
-    div()
-        .w(px(1.))
-        .h(px(14.))
-        .mx(px(3.))
-        .flex_none()
-        .rounded_full()
-        .bg(rgba(palette.divider_border_rgba()))
-}
-
-/// Consistent count badge used in sidebar category rows, connection groups, and headers.
-pub fn count_pill(
-    palette: ThemePalette,
-    label: impl Into<SharedString>,
-    selected: bool,
-) -> impl IntoElement {
-    let label: SharedString = label.into();
-    let host = palette.modern_island_surface();
-    div()
-        .flex_none()
-        .rounded(px(crate::tokens::RADIUS_CHIP))
-        .px(px(6.))
-        .py(px(1.5))
-        .bg(if selected {
-            rgba(palette.selection_bg_rgba())
-        } else {
-            rgba((palette.surface_elevated << 8) | if palette.is_dark() { 0xb8 } else { 0xcc })
-        })
-        .text_size(UI_MICRO_REMS)
-        .line_height(gpui::rems(0.875))
-        .font_weight(if selected {
-            UI_WEIGHT_ACTIVE
-        } else {
-            FontWeight::NORMAL
-        })
-        .text_color(rgb(if selected {
-            palette.selection_foreground(host)
-        } else {
-            palette.text_muted
-        }))
-        .child(label)
-}
-
-/// Structured empty state with a soft icon medallion, title, optional subtitle,
-/// and optional call-to-action control.
-pub fn empty_state_view(
-    palette: ThemePalette,
-    icon_path: &'static str,
-    title: impl Into<SharedString>,
-    description: Option<SharedString>,
-    action: Option<AnyElement>,
-) -> impl IntoElement {
-    empty_state_view_body(palette, icon_path, title.into(), description, action)
-}
-
-#[inline(never)]
-fn empty_state_view_body(
-    palette: ThemePalette,
-    icon_path: &'static str,
-    title: SharedString,
-    description: Option<SharedString>,
-    action: Option<AnyElement>,
-) -> gpui::Div {
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .px_4()
-        .py_6()
-        .text_center()
-        .child(
-            div()
-                .size(px(36.))
-                .flex_none()
-                .rounded_full()
-                .border_1()
-                .border_color(rgba(palette.divider_border_rgba()))
-                .bg(rgba(
-                    (palette.surface_elevated << 8) | if palette.is_dark() { 0x99 } else { 0xb8 },
-                ))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    svg()
-                        .size(px(17.))
-                        .flex_none()
-                        .path(icon_path)
-                        .text_color(rgb(palette.text_muted)),
-                ),
-        )
-        .child(
-            div()
-                .text_size(crate::typography::UI_COMPACT_REMS)
-                .font_weight(UI_WEIGHT_ACTIVE)
-                .line_height(crate::typography::UI_COMPACT_LINE)
-                .text_color(rgb(palette.text_muted))
-                .child(title),
-        )
-        .when_some(description, |this, description| {
-            this.child(
-                div()
-                    .max_w(px(260.))
-                    .text_size(UI_CAPTION_REMS)
-                    .line_height(crate::typography::UI_CAPTION_LINE)
-                    .text_color(rgb(palette.text_dimmed))
-                    .child(description),
-            )
-        })
-        .when_some(action, |this, action| {
-            this.child(div().pt_1().child(action))
-        })
 }
 
 /// Compact panel-header control. Disabled controls retain their click handler

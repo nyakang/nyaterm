@@ -76,10 +76,10 @@ pub fn compact_transfer_footer_button_active(
             rgb(palette.surface)
         })
         .text_color(color)
-        .hover(move |this| {
+        .hover(|this| {
             this.bg(rgb(palette.surface_elevated))
                 .text_color(if active {
-                    rgb(palette.primary)
+                    rgb(0x79b8ff)
                 } else {
                     rgb(palette.text)
                 })

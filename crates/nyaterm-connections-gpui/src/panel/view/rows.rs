@@ -72,7 +72,7 @@ pub(crate) fn connection_section(
         .gap(px(6.))
         .px_2()
         .pl(px(8. + section.depth as f32 * 16.))
-        .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
+        .rounded_sm()
         .cursor_default()
         .bg({
             let drop_inside = snapshot.drop_position_for_kind_target(
@@ -192,17 +192,17 @@ pub(crate) fn connection_section(
                 .child(group_label.clone())
                 .into_any_element()
         })
-        .child(if let Some(error) = editor_error {
+        .child(
             div()
                 .flex_none()
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                .text_color(rgb(palette.danger))
-                .child(error)
-                .into_any_element()
-        } else {
-            nyaterm_ui::presentation::count_pill(palette, count.to_string(), false)
-                .into_any_element()
-        });
+                .text_color(rgb(if editor_error.is_some() {
+                    palette.danger
+                } else {
+                    palette.text_dimmed
+                }))
+                .child(editor_error.unwrap_or_else(|| count.to_string())),
+        );
     div().flex().flex_col().child(group_header)
 }
 
@@ -230,7 +230,7 @@ pub(crate) fn connection_inline_group_editor_row(
         .gap(px(6.))
         .px_2()
         .pl(px(connection_tree_indent_px(depth)))
-        .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
+        .rounded_sm()
         .bg(rgb(palette.hover))
         .on_mouse_down(
             MouseButton::Left,

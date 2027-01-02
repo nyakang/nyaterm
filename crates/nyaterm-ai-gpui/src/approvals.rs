@@ -43,7 +43,6 @@ pub fn acp_approval_card(
                     .on_click(move |_, _, cx| on_decision(true, cx)),
             ),
         );
-    let (card_bg, card_border, _) = palette.tinted_surface(palette.warning, 0.08);
     div()
         .id(format!("acp-approval-{}", request.id))
         .debug_selector(|| "acp-approval".into())
@@ -53,14 +52,13 @@ pub fn acp_approval_card(
         .flex_col()
         .gap_2()
         .p_3()
-        .rounded(gpui::px(nyaterm_ui::tokens::RADIUS_POPOVER))
+        .rounded_md()
         .border_1()
-        .border_color(rgb(card_border))
-        .bg(rgb(card_bg))
+        .border_color(rgb(palette.warning))
+        .bg(rgb(palette.surface))
         .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .child(
             div()
-                .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
                 .text_color(rgb(palette.warning))
                 .child(t!("ai.acp.permissionTitle", agent = agent)),
         )
@@ -94,24 +92,22 @@ pub fn native_approval_card(
     } else {
         palette.warning
     };
-    let (card_bg, card_border, _) = palette.tinted_surface(accent, 0.08);
     let mut card = div()
         .id(format!("ai-native-approval-{}", request.request_id))
         .debug_selector(|| "ai-native-approval".into())
         .w_full()
         .min_w_0()
-        .p_3()
+        .p_2()
         .flex()
         .flex_col()
         .gap_2()
-        .rounded(gpui::px(nyaterm_ui::tokens::RADIUS_POPOVER))
+        .rounded_md()
         .border_1()
-        .border_color(rgb(card_border))
-        .bg(rgb(card_bg))
+        .border_color(rgb(accent))
+        .bg(rgb(palette.surface))
         .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .child(
             div()
-                .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
                 .text_color(rgb(accent))
                 .child(t!("ai.harness.approvalTitle")),
         )

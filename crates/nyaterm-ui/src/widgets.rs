@@ -1,8 +1,8 @@
 use crate::button::{NyaButton, NyaButtonVariant, NyaIconButton};
 use crate::theme::ThemePalette;
 use gpui::{
-    AnyElement, App, ClickEvent, Hsla, IntoElement, Pixels, RenderOnce, ScrollHandle, SharedString,
-    UniformListScrollHandle, Window, div, prelude::*, px, rgb,
+    AnyElement, App, ClickEvent, FontWeight, Hsla, IntoElement, Pixels, RenderOnce, ScrollHandle,
+    SharedString, UniformListScrollHandle, Window, div, prelude::*, px, rgb,
 };
 use gpui_kit::component::scroll::Scrollbar;
 
@@ -142,11 +142,10 @@ pub fn status_pill(
 ) -> impl IntoElement {
     let label: SharedString = label.into();
     div()
-        .rounded(px(crate::tokens::RADIUS_CHIP))
+        .rounded_sm()
         .px_2()
-        .py(px(2.))
+        .py_1()
         .text_xs()
-        .font_weight(crate::typography::UI_WEIGHT_ACTIVE)
         .text_color(fg.into())
         .bg(bg.into())
         .child(label)
@@ -178,9 +177,22 @@ fn empty_panel_with_icon_body(
         .flex_col()
         .items_center()
         .justify_center()
-        .child(crate::presentation::empty_state_view(
-            palette, icon_path, text, None, None,
-        ))
+        .gap_2()
+        .px_4()
+        .text_center()
+        .child(
+            gpui::svg()
+                .size(px(24.))
+                .path(icon_path)
+                .text_color(rgb(palette.text_dimmed)),
+        )
+        .child(
+            div()
+                .text_sm()
+                .line_height(crate::typography::UI_COMPACT_LINE)
+                .text_color(rgb(palette.text_muted))
+                .child(text),
+        )
 }
 
 pub fn section_header(
@@ -194,12 +206,7 @@ pub fn section_header(
         .flex()
         .flex_col()
         .gap_1()
-        .child(
-            div()
-                .text_2xl()
-                .font_weight(crate::typography::UI_WEIGHT_HEADING)
-                .child(title),
-        )
+        .child(div().text_2xl().font_weight(FontWeight(800.)).child(title))
         .child(
             div()
                 .text_sm()

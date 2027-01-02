@@ -148,7 +148,6 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
                     section.id()
                 )))
                 .debug_selector(move || format!("connection-editor-nav-{}", section.id()))
-                .relative()
                 .w_full()
                 .min_h(px(36.))
                 .px_2p5()
@@ -156,10 +155,10 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
                 .flex()
                 .items_center()
                 .gap_2()
-                .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
+                .rounded(px(6.))
                 .cursor_pointer()
                 .bg(if selected {
-                    rgba(palette.selection_bg_rgba())
+                    rgba((palette.primary << 8) | if palette.is_dark() { 0x24 } else { 0x18 })
                 } else {
                     rgba(0x00000000)
                 })
@@ -176,23 +175,11 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
                 })
                 .hover(move |this| {
                     this.bg(if selected {
-                        rgba(palette.selection_hover_rgba())
+                        rgba((palette.primary << 8) | if palette.is_dark() { 0x2e } else { 0x22 })
                     } else {
                         rgb(palette.hover)
                     })
                     .text_color(rgb(palette.text))
-                })
-                .when(selected, |this| {
-                    this.child(
-                        div()
-                            .absolute()
-                            .left(px(1.5))
-                            .top(px(8.))
-                            .bottom(px(8.))
-                            .w(px(nyaterm_ui::tokens::ROW_INDICATOR_WIDTH_PX))
-                            .rounded_full()
-                            .bg(rgb(palette.primary)),
-                    )
                 })
                 .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
                 .on_click(cx.listener(move |this, _, window, cx| {

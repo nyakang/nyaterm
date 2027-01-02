@@ -1,7 +1,7 @@
 use crate::formatting::format_browser_file_size;
 use gpui::{
     AnyElement, App, IntoElement, MouseButton, MouseDownEvent, Pixels, ScrollHandle, SharedString,
-    UniformListScrollHandle, Window, div, prelude::*, px, rgb, rgba,
+    UniformListScrollHandle, Window, div, prelude::*, px, rgb, rgba, svg,
 };
 use nyaterm_core::truncate_preview;
 use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
@@ -93,13 +93,38 @@ pub fn unavailable(
         .justify_center()
         .overflow_hidden()
         .bg(transparent_surface)
-        .child(nyaterm_ui::presentation::empty_state_view(
-            palette,
-            "icons/fe/folder-off.svg",
-            title,
-            description.map(Into::into),
-            None,
-        ))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .px_4()
+                .gap_1()
+                .text_center()
+                .child(
+                    svg()
+                        .size(px(28.))
+                        .flex_none()
+                        .path("icons/fe/folder-off.svg")
+                        .text_color(rgb(palette.text_dimmed)),
+                )
+                .child(
+                    div()
+                        .mt_1()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .text_color(rgb(palette.text_muted))
+                        .child(title),
+                )
+                .when_some(description, |this, description| {
+                    this.child(
+                        div()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                            .text_color(rgb(palette.text_dimmed))
+                            .child(description),
+                    )
+                }),
+        )
 }
 
 pub fn loading(palette: ThemePalette) -> AnyElement {
@@ -120,42 +145,48 @@ pub fn loading(palette: ThemePalette) -> AnyElement {
         .into_any_element()
 }
 pub fn empty(palette: ThemePalette, error: Option<&str>) -> AnyElement {
-    if let Some(error) = error {
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .px_4()
-            .py_8()
-            .gap_1()
-            .child(
-                div()
-                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-                    .text_color(rgb(palette.danger))
-                    .child(truncate_preview(error, 120)),
-            )
-            .into_any_element()
-    } else {
-        nyaterm_ui::presentation::empty_state_view(
-            palette,
-            "icons/conn/folder.svg",
-            t!("fileExplorer.emptyDirectory"),
-            None,
-            None,
+    div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .px_4()
+                .py_8()
+                .gap_1()
+                .child(if let Some(error) = error {
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .text_color(rgb(palette.danger))
+                        .child(truncate_preview(error, 120))
+                } else {
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("fileExplorer.emptyDirectory"))
+                }),
         )
         .into_any_element()
-    }
 }
 pub fn no_results(palette: ThemePalette) -> AnyElement {
-    nyaterm_ui::presentation::empty_state_view(
-        palette,
-        "icons/search.svg",
-        t!("fileExplorer.noSearchResults"),
-        None,
-        None,
-    )
-    .into_any_element()
+    div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .px_4()
+                .py_8()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .text_color(rgb(palette.text_dimmed))
+                .child(t!("fileExplorer.noSearchResults")),
+        )
+        .into_any_element()
 }
 pub struct BrowserTable<'a> {
     pub table_width: Pixels,

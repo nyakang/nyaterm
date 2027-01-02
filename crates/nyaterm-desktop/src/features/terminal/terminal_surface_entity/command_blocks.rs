@@ -276,7 +276,7 @@ impl TerminalSurface {
                     .top_0()
                     .w(px(1.0))
                     .h_full()
-                    .bg(gpui::rgba(self.palette.divider_border_rgba())),
+                    .bg(rgb(self.palette.border)),
             );
         if self.protocol_state.alternate_screen || self.protocol_state.mouse_reporting {
             return rail.into_any_element();

@@ -71,11 +71,11 @@ fn chip(
         .px_2()
         .flex()
         .items_center()
-        .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
+        .rounded_md()
         .bg(if active {
-            gpui::rgba(palette.selection_bg_rgba())
+            rgb(palette.surface_elevated)
         } else {
-            gpui::rgba(0x00000000)
+            rgb(palette.surface).alpha(0.0)
         })
         .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .font_weight(if active {
@@ -84,18 +84,14 @@ fn chip(
             FontWeight::NORMAL
         })
         .text_color(rgb(if active {
-            palette.selection_foreground(palette.modern_island_surface())
+            palette.text
         } else {
             palette.text_muted
         }))
         .cursor_pointer()
         .hover(move |this| {
-            this.bg(if active {
-                gpui::rgba(palette.selection_hover_rgba())
-            } else {
-                rgb(palette.hover)
-            })
-            .text_color(rgb(palette.text))
+            this.bg(rgb(palette.surface_elevated))
+                .text_color(rgb(palette.text))
         })
         .child(label.into())
         .on_click(on_click)

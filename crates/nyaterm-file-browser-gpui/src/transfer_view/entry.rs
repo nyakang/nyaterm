@@ -29,31 +29,20 @@ pub fn transfer_browser_parent_entry_row<H: BrowserViewHost>(
     metrics: nyaterm_ui::sizing::UiMetrics,
     cx: &mut Context<H>,
 ) -> impl IntoElement {
-    let row_group = SharedString::from("transfer-browser-entry-parent-group");
     div()
         .id(SharedString::from("transfer-browser-entry-parent"))
-        .group(row_group.clone())
         .debug_selector(|| "transfer-browser-entry-parent".into())
         .on_mouse_down(
             MouseButton::Middle,
             middle_click_path(Some(BrowserPath::Parent), cx),
         )
-        .relative()
         .h(px(metrics.file_row_height()))
         .flex()
         .items_center()
+        .rounded_sm()
         .bg(gpui::rgba(0x00000000))
         .cursor_default()
-        .child(
-            div()
-                .absolute()
-                .top(px(1.))
-                .bottom(px(1.))
-                .left(px(4.))
-                .right(px(4.))
-                .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
-                .group_hover(row_group, move |this| this.bg(rgb(palette.hover))),
-        )
+        .hover(|this| this.bg(rgb(palette.hover)))
         .on_click(cx.listener(|panel, event: &ClickEvent, window, cx| {
             if event.click_count() >= 2 && !event.modifiers().modified() {
                 panel.dispatch_browser(BrowserAction::ParentOpen, Some(window), cx);
@@ -229,43 +218,27 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 entry.group.clone()
             },
         ));
-    let row_group = SharedString::from(format!("transfer-browser-entry-group-{entry_identity}"));
     div()
         .opacity(if cut { 0.5 } else { 1.0 })
         .id(SharedString::from(format!(
             "transfer-browser-entry-{entry_identity}"
         )))
-        .group(row_group.clone())
         .debug_selector({
             let entry_identity = entry_identity.clone();
             move || format!("transfer-browser-entry-{entry_identity}")
         })
-        .relative()
         .h(px(metrics.file_row_height()))
         .flex()
         .items_center()
+        .bg(if is_marked_or_selected {
+            gpui::rgba((palette.primary << 8) | 0x1a)
+        } else {
+            gpui::rgba(0x00000000)
+        })
         .cursor_default()
-        .child(
-            div()
-                .absolute()
-                .top(px(1.))
-                .bottom(px(1.))
-                .left(px(4.))
-                .right(px(4.))
-                .rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
-                .bg(if is_marked_or_selected {
-                    gpui::rgba(palette.selection_bg_rgba())
-                } else {
-                    gpui::rgba(0x00000000)
-                })
-                .group_hover(row_group, move |this| {
-                    this.bg(if is_marked_or_selected {
-                        gpui::rgba(palette.selection_hover_rgba())
-                    } else {
-                        rgb(palette.hover)
-                    })
-                }),
-        )
+        .when(!is_marked_or_selected, |this| {
+            this.hover(|this| this.bg(rgb(palette.hover)))
+        })
         .when_some(drag, |this, decorate| decorate(this))
         .on_mouse_down(
             MouseButton::Middle,
@@ -348,13 +321,8 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .gap_2()
                 .px_2()
                 .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                .font_weight(if is_marked_or_selected {
-                    nyaterm_ui::typography::UI_WEIGHT_ACTIVE
-                } else {
-                    gpui::FontWeight::NORMAL
-                })
                 .text_color(if is_marked_or_selected {
-                    rgb(palette.selection_foreground(palette.modern_island_surface()))
+                    rgb(palette.primary)
                 } else {
                     rgb(palette.text)
                 })

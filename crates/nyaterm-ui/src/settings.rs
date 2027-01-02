@@ -606,9 +606,9 @@ fn settings_nav_item(
         .items_center()
         .when(compact, |this| this.justify_center())
         .gap_2()
-        .rounded(px(crate::tokens::RADIUS_CONTROL))
+        .rounded(px(6.))
         .bg(if selected {
-            rgba(palette.selection_bg_rgba())
+            rgba((palette.primary << 8) | if palette.is_dark() { 0x24 } else { 0x18 })
         } else {
             rgba(0x00000000)
         })
@@ -630,7 +630,7 @@ fn settings_nav_item(
         .cursor_pointer()
         .hover(move |this| {
             this.bg(if selected {
-                rgba(palette.selection_hover_rgba())
+                rgba((palette.primary << 8) | if palette.is_dark() { 0x2e } else { 0x22 })
             } else {
                 rgb(palette.hover)
             })

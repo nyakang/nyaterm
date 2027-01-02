@@ -86,21 +86,37 @@ pub(crate) fn connections_panel(
             cx.stop_propagation();
         }));
     if store_is_empty {
-        list = list.child(nyaterm_ui::presentation::empty_state_view(
-            palette,
-            "icons/conn/server.svg",
-            empty_connections_label,
-            Some(empty_connections_hint.into()),
-            None,
-        ));
+        list = list.child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .px_4()
+                .py_8()
+                .gap_2()
+                .child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                        .text_color(rgb(palette.text_muted))
+                        .child(empty_connections_label),
+                )
+                .child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .text_color(rgb(palette.text_dimmed))
+                        .child(empty_connections_hint),
+                ),
+        );
     } else if nothing_matched {
-        list = list.child(nyaterm_ui::presentation::empty_state_view(
-            palette,
-            "icons/search.svg",
-            no_results_label,
-            None,
-            None,
-        ));
+        list = list.child(
+            div()
+                .px_4()
+                .py_8()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .text_color(rgb(palette.text_dimmed))
+                .child(no_results_label),
+        );
     } else {
         let row_count = panel.pending_rows().map_or(flat_rows.len(), <[_]>::len);
         let row_actions =
@@ -156,8 +172,7 @@ pub(crate) fn connections_panel(
                             );
                         }
                         let item = item.when(panel.drag_receives(&row), |item| {
-                            item.rounded(px(nyaterm_ui::tokens::RADIUS_CONTROL))
-                                .bg(gpui::rgba(palette.selection_subtle_rgba()))
+                            item.bg(gpui::rgba((palette.primary << 8) | 0x12))
                         });
                         items.push(match row {
                             ConnectionListRow::Separator => {

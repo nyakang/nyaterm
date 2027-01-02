@@ -146,15 +146,11 @@ impl NyaTermApp {
             .flex_col()
             .overflow_hidden()
             .when(modern, |this| {
-                let radius = if is_multi_leaf {
-                    nyaterm_ui::tokens::RADIUS_POPOVER
-                } else {
-                    nyaterm_ui::tokens::RADIUS_ISLAND
-                };
+                let radius = if is_multi_leaf { 6. } else { 8. };
                 let border = if is_multi_leaf && is_active_group {
                     palette.modern_focus_border_rgba()
                 } else {
-                    palette.modern_rim_border_rgba()
+                    palette.modern_card_border_rgba()
                 };
                 this.rounded(px(radius))
                     .border_1()
