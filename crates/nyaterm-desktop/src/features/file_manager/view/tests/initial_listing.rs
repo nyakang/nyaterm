@@ -246,9 +246,9 @@ fn closing_a_workspace_clears_failed_listing_accounting(cx: &mut TestAppContext)
 fn a_late_backend_can_complete_a_previously_failed_first_listing(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let root = TestTempDir::new("nyaterm-sftp-late-backend");
-    std::fs::write(root.path().join("recovered.txt"), "fixture").unwrap();
     let session_id = "late-backend";
     let app = app_with_visible_ssh_session(cx, root.path(), session_id);
+    std::fs::write(root.path().join("recovered.txt"), "fixture").unwrap();
     let workspace = waiting_sftp(cx, &app, session_id);
     app.update(cx, |app, cx| {
         let metadata = app.session.metadata_mut(session_id).unwrap();
