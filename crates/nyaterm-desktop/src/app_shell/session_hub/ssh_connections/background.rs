@@ -366,25 +366,35 @@ mod tests {
         let pool = SshConnectionPool::default();
         let count = Arc::new(AtomicUsize::new(0));
         let closed = Arc::new(AtomicUsize::new(0));
-        for _ in 0..20 {
-            drop(acquire(
-                &pool,
+        let (cleanup, cleaned) = mpsc::channel();
+        let acquire = || {
+            let connector = pool.clone();
+            let count = count.clone();
+            let closed = closed.clone();
+            let cleanup = cleanup.clone();
+            pool.acquire_with(
                 "saved",
                 SshSessionConfig::default(),
-                "policy",
-                &count,
-                &closed,
-            ));
+                "policy".into(),
+                &CancellationToken::new(),
+                Instant::now() + Duration::from_secs(5),
+                move |_| {
+                    let number = count.fetch_add(1, Ordering::SeqCst);
+                    Ok(
+                        connector.register_for_test(&format!("fixture-{number}"), move || {
+                            closed.fetch_add(1, Ordering::SeqCst);
+                            let _ = cleanup.send(());
+                        }),
+                    )
+                },
+            )
+            .unwrap()
+        };
+        for _ in 0..20 {
+            drop(acquire());
         }
         assert_eq!(count.load(Ordering::SeqCst), 1);
-        let active = acquire(
-            &pool,
-            "saved",
-            SshSessionConfig::default(),
-            "policy",
-            &count,
-            &closed,
-        );
+        let active = acquire();
         pool.inner
             .background
             .reap(Instant::now() + IDLE_TIMEOUT * 2);
@@ -404,6 +414,10 @@ mod tests {
         pool.inner.background.reap(idle_since + IDLE_TIMEOUT);
         pool.finish_disconnects();
         assert!(pool.inner.background.entries.lock().unwrap().is_empty());
+        // The connector may still own the retired entry after waking its waiter.
+        // A disconnect barrier covers only cleanup already queued, so observe
+        // the final lease's cleanup instead of depending on thread scheduling.
+        cleaned.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(closed.load(Ordering::SeqCst), 1);
     }
 
