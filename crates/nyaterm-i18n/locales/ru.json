@@ -4164,6 +4164,7 @@
     "importWizardColumnUsername": "Имя пользователя",
     "importWizardCopied": "Скопировано",
     "importWizardCopyReport": "Копировать отчёт",
+    "importWizardOpenInAssets": "Открыть в активах",
     "importWizardCredentialsSummary": "Учётных записей: %{accounts} · Ключей SSH: %{keys} · Дубликатов: %{duplicates}",
     "importWizardAutofillHint": "Будут созданы записи автозаполнения терминала (%{count}) с шаблонами запросов имени пользователя и пароля. Записи без связи с учётной записью получат собственные данные для входа.",
     "importWizardAutofillSection": "Автозаполнение · %{count}",

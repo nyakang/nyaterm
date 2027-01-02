@@ -308,6 +308,9 @@ pub(in crate::features) struct ImportWizard {
     /// `prepared.credentials`. They are dropped from the commit input.
     autofill_skipped: BTreeSet<usize>,
     outcomes: Vec<ImportOutcome>,
+    /// Written-session record ids ticked on the result page, for the
+    /// "open in assets" follow-up. Keyed by record id, not row index.
+    result_selection: BTreeSet<String>,
     /// Autofill credentials the last commit wrote next to the accounts.
     selection: BTreeSet<usize>,
     credential_selection: BTreeSet<usize>,
@@ -365,6 +368,7 @@ impl ImportWizard {
             password_rejected: false,
             autofill_skipped: BTreeSet::new(),
             outcomes: Vec::new(),
+            result_selection: BTreeSet::new(),
             selection: BTreeSet::new(),
             credential_selection: BTreeSet::new(),
             session_rows: None,
@@ -1889,6 +1893,53 @@ impl ImportWizard {
         self.result_outcome = None;
     }
 
+    /// Tick or untick one written session on the result page.
+    pub(in crate::features) fn toggle_result_row(&mut self, record_id: &str, selected: bool) {
+        if self.phase != WizardPhase::Done {
+            return;
+        }
+        if selected {
+            if self.outcomes.iter().any(|outcome| {
+                outcome.target == ImportOutcomeTarget::Connection
+                    && matches!(&outcome.result,
+                        ImportOutcomeResult::Created { id }
+                        | ImportOutcomeResult::Merged { id }
+                        | ImportOutcomeResult::Replaced { id } if id == record_id)
+            }) {
+                self.result_selection.insert(record_id.to_string());
+            }
+        } else {
+            self.result_selection.remove(record_id);
+        }
+    }
+
+    /// Change only visible selectable rows, preserving choices hidden by filters.
+    pub(in crate::features) fn set_result_all(
+        &mut self,
+        selected: bool,
+        visible: &[WizardResultRow],
+    ) {
+        if self.phase != WizardPhase::Done {
+            return;
+        }
+        for id in visible
+            .iter()
+            .filter(|row| row.is_selectable())
+            .filter_map(|row| row.record_id.as_ref())
+        {
+            if selected {
+                self.result_selection.insert(id.clone());
+            } else {
+                self.result_selection.remove(id);
+            }
+        }
+    }
+
+    /// Record ids ticked on the result page, ready to hand to the asset list.
+    pub(in crate::features) fn result_selected_ids(&self) -> Vec<String> {
+        self.result_selection.iter().cloned().collect()
+    }
+
     /// Remember what the last copy/export did so the wizard window can say it.
     pub(in crate::features) fn set_report_feedback(&mut self, message: Option<String>) {
         self.report_feedback = message;
@@ -1968,6 +2019,7 @@ impl ImportWizard {
         self.step = WizardStep::Result;
         self.phase = WizardPhase::Committing;
         self.outcomes.clear();
+        self.result_selection.clear();
         self.report_feedback = None;
         self.progress = ImportProgress {
             phase: ImportProgressPhase::Preparing,
@@ -2051,19 +2103,24 @@ impl ImportWizard {
                 outcome.name.clone()
             };
             let skip_reason = self.skip_reason_for(outcome.target, outcome.index);
-            let (outcome_kind, detail, reason) = match &outcome.result {
-                ImportOutcomeResult::Created { .. } => {
-                    (WizardOutcomeKind::Written, None, WizardResultReason::None)
-                }
+            let (outcome_kind, detail, reason, record_id) = match &outcome.result {
+                ImportOutcomeResult::Created { id } => (
+                    WizardOutcomeKind::Written,
+                    None,
+                    WizardResultReason::None,
+                    Some(id.clone()),
+                ),
                 ImportOutcomeResult::Merged { id } => (
                     WizardOutcomeKind::Written,
                     self.existing_name_by_id(id),
                     WizardResultReason::None,
+                    Some(id.clone()),
                 ),
                 ImportOutcomeResult::Replaced { id } => (
                     WizardOutcomeKind::Written,
                     self.existing_name_by_id(id),
                     WizardResultReason::None,
+                    Some(id.clone()),
                 ),
                 // A reused credential writes nothing: the stored record was kept
                 // as it is, so it belongs with the ignored rows and must not be
@@ -2072,16 +2129,19 @@ impl ImportWizard {
                     WizardOutcomeKind::Ignored,
                     self.existing_name_by_id(id),
                     WizardResultReason::ReusedExisting,
+                    Some(id.clone()),
                 ),
                 ImportOutcomeResult::Skipped => (
                     WizardOutcomeKind::Ignored,
                     None,
                     skip_reason.unwrap_or(WizardResultReason::UserSkipped),
+                    None,
                 ),
                 ImportOutcomeResult::Failed { message } => (
                     WizardOutcomeKind::Failed,
                     None,
                     WizardResultReason::Failed(message.clone()),
+                    None,
                 ),
             };
             rows.push(WizardResultRow {
@@ -2091,6 +2151,7 @@ impl ImportWizard {
                 detail,
                 reason,
                 autofill: false,
+                record_id,
             });
         }
         for notice in &self.notices {
@@ -2104,6 +2165,7 @@ impl ImportWizard {
                 detail: None,
                 reason: WizardResultReason::ParsingNotice(notice.kind),
                 autofill: false,
+                record_id: None,
             });
         }
         rows
@@ -2137,6 +2199,7 @@ impl ImportWizard {
                 detail: row.duplicate_of,
                 reason,
                 autofill: true,
+                record_id: None,
             });
         }
         rows
@@ -2698,6 +2761,82 @@ mod tests {
         assert_eq!(rows[0].outcome, WizardOutcomeKind::Ignored);
         assert_eq!(rows[0].reason, WizardResultReason::ReusedExisting);
         assert_eq!(wizard.result_counts(), (0, 1, 0));
+    }
+
+    fn finished_result_wizard() -> ImportWizard {
+        let mut wizard = wizard(3);
+        wizard.phase = WizardPhase::Done;
+        wizard.outcomes = vec![
+            ImportOutcome {
+                target: ImportOutcomeTarget::Connection,
+                index: 0,
+                name: "created".into(),
+                result: ImportOutcomeResult::Created { id: "new".into() },
+            },
+            ImportOutcome {
+                target: ImportOutcomeTarget::Connection,
+                index: 1,
+                name: "merged".into(),
+                result: ImportOutcomeResult::Merged {
+                    id: "existing".into(),
+                },
+            },
+            ImportOutcome {
+                target: ImportOutcomeTarget::Connection,
+                index: 2,
+                name: "replaced".into(),
+                result: ImportOutcomeResult::Replaced {
+                    id: "replaced".into(),
+                },
+            },
+            ImportOutcome {
+                target: ImportOutcomeTarget::Account,
+                index: 0,
+                name: "account".into(),
+                result: ImportOutcomeResult::Created {
+                    id: "account".into(),
+                },
+            },
+        ];
+        wizard
+    }
+
+    #[test]
+    fn result_selection_accepts_only_written_connections_after_completion() {
+        let mut wizard = finished_result_wizard();
+        for id in ["new", "existing", "replaced", "account", "unknown"] {
+            wizard.toggle_result_row(id, true);
+        }
+        assert_eq!(
+            wizard.result_selected_ids(),
+            ["existing", "new", "replaced"]
+        );
+        wizard.toggle_result_row("existing", false);
+        assert_eq!(wizard.result_selected_ids(), ["new", "replaced"]);
+        wizard.begin_commit();
+        wizard.toggle_result_row("new", true);
+        assert!(wizard.result_selected_ids().is_empty());
+    }
+
+    #[test]
+    fn result_select_all_changes_only_visible_connections_and_preserves_hidden_choices() {
+        let mut wizard = finished_result_wizard();
+        wizard.toggle_result_row("new", true);
+        let rows = wizard.result_rows();
+        let visible = &rows[1..2];
+        wizard.set_result_all(true, visible);
+        assert_eq!(wizard.result_selected_ids(), ["existing", "new"]);
+        wizard.set_result_all(false, visible);
+        assert_eq!(wizard.result_selected_ids(), ["new"]);
+
+        wizard.set_result_bucket(ResultBucket::Accounts);
+        let accounts = wizard.result_view_rows();
+        wizard.set_result_all(true, &accounts);
+        wizard.set_result_all(false, &accounts);
+        wizard.set_result_all(false, &[]);
+        assert_eq!(wizard.result_selected_ids(), ["new"]);
+        wizard.clear_result_filter();
+        assert_eq!(wizard.result_selected_ids(), ["new"]);
     }
 
     #[test]

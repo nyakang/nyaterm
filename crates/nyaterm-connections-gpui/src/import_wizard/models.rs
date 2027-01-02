@@ -168,6 +168,9 @@ pub struct WizardResultRow {
     /// A terminal autofill credential: it is written next to its account instead
     /// of being planned, so it carries no plan target of its own.
     pub autofill: bool,
+    /// Stored record id carried by the commit outcome, when one was written.
+    /// `None` for skipped/failed rows and parser notices.
+    pub record_id: Option<String>,
 }
 
 impl WizardResultRow {
@@ -178,6 +181,14 @@ impl WizardResultRow {
             ResultTarget::Account => ResultBucket::Accounts,
             ResultTarget::SshKey => ResultBucket::Credentials,
         }
+    }
+
+    /// Whether the row can be ticked on the result page: only a session that
+    /// was actually written can be opened in the asset list afterwards.
+    pub fn is_selectable(&self) -> bool {
+        matches!(self.target, ResultTarget::Connection)
+            && matches!(self.outcome, WizardOutcomeKind::Written)
+            && self.record_id.is_some()
     }
 }
 

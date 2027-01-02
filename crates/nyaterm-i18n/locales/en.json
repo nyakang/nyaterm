@@ -4164,6 +4164,7 @@
     "importWizardColumnUsername": "Username",
     "importWizardCopied": "Copied",
     "importWizardCopyReport": "Copy report",
+    "importWizardOpenInAssets": "View in assets",
     "importWizardCredentialsSummary": "%{accounts} accounts · %{keys} SSH keys · %{duplicates} duplicates",
     "importWizardAutofillHint": "%{count} terminal autofill credentials will be created, carrying their username and password prompt patterns; one without an account to follow is filled in on its own",
     "importWizardAutofillSection": "Autofill credentials · %{count}",

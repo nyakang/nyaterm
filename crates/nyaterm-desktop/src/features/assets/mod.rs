@@ -1,5 +1,8 @@
 use crate::features::NyaTermApp;
-use gpui::{AppContext as _, Context, Entity, ScrollHandle, Subscription, UniformListScrollHandle};
+use gpui::{
+    AppContext as _, Context, Entity, ScrollHandle, ScrollStrategy, Subscription,
+    UniformListScrollHandle,
+};
 use nyaterm_core::{
     AssetAcceleratorSnapshot, AssetAcceleratorType, AssetDiskSnapshot, AssetDisplayLabels,
     AssetFilterKey, AssetMonitoringCache, AssetRecord, AssetSortDirection, AssetSortKey,
@@ -131,6 +134,7 @@ pub(in crate::features) struct StartWorkspaceFeatureState {
     group_options_revision: Option<(u64, String)>,
     asset_selection: HashSet<String>,
     asset_selection_anchor: Option<String>,
+    asset_reveal_pending: bool,
     asset_hovered_id: Option<String>,
     asset_batch: Option<ActiveBatch>,
     batch_window: ChildWindowSlot,
@@ -221,6 +225,7 @@ impl StartWorkspaceFeatureState {
             group_options_revision: None,
             asset_selection: HashSet::new(),
             asset_selection_anchor: None,
+            asset_reveal_pending: false,
             asset_hovered_id: None,
             asset_batch: None,
             batch_window: ChildWindowSlot::default(),
@@ -305,6 +310,51 @@ impl StartWorkspaceFeatureState {
         self.asset_selection.clear();
         self.asset_selection.insert(connection_id.to_string());
         self.asset_selection_anchor = Some(connection_id.to_string());
+        true
+    }
+
+    /// Replace the whole asset selection with an explicit set of ids at once.
+    /// Used when jumping in from another flow (e.g. the import wizard) rather
+    /// than by clicking rows one at a time.
+    pub fn select_assets_only(&mut self, connection_ids: &[String]) {
+        self.asset_reveal_pending = false;
+        self.asset_selection.clear();
+        self.asset_selection.extend(connection_ids.iter().cloned());
+        self.asset_selection_anchor = connection_ids.last().cloned();
+    }
+
+    pub fn reveal_assets(&mut self, connection_ids: &[String], cx: &mut Context<NyaTermApp>) {
+        self.search.clear();
+        self.search_field
+            .update(cx, |field, cx| field.set_content_silent("", cx));
+        self.filters.clear();
+        self.selected_group_id = None;
+        self.sync_selected_group(cx);
+        self.context_connection_id = None;
+        self.select_assets_only(connection_ids);
+        self.asset_reveal_pending = !connection_ids.is_empty();
+    }
+
+    pub fn asset_reveal_pending(&self) -> bool {
+        self.asset_reveal_pending
+    }
+
+    /// Resolve against the current projection after the card width is measured.
+    pub fn reveal_selected_asset(&mut self) -> bool {
+        if !self.asset_reveal_pending {
+            return false;
+        }
+        let Some(index) = self
+            .visible_records
+            .iter()
+            .position(|record| self.asset_selection.contains(&record.connection.id))
+        else {
+            return false;
+        };
+        self.list_scroll.scroll_to_item(index, ScrollStrategy::Top);
+        self.card_scroll
+            .scroll_to_item(index / self.card_columns.max(1), ScrollStrategy::Top);
+        self.asset_reveal_pending = false;
         true
     }
 
@@ -397,6 +447,7 @@ impl StartWorkspaceFeatureState {
         true
     }
     pub fn clear_asset_selection(&mut self) -> bool {
+        self.asset_reveal_pending = false;
         if self.asset_selection.is_empty() && self.asset_selection_anchor.is_none() {
             false
         } else {

@@ -4164,6 +4164,7 @@
     "importWizardColumnUsername": "用户名",
     "importWizardCopied": "已复制",
     "importWizardCopyReport": "复制报告",
+    "importWizardOpenInAssets": "在资产中查看",
     "importWizardCredentialsSummary": "%{accounts} 个账户 · %{keys} 个 SSH 密钥 · 重复 %{duplicates}",
     "importWizardAutofillHint": "将生成 %{count} 个终端联想凭据（含用户名、密码提示正则）；没有可关联账户的凭据会独立填写账户与密码",
     "importWizardAutofillSection": "终端联想凭据 · %{count}",

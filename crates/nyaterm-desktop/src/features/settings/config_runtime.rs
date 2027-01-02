@@ -735,6 +735,14 @@ impl NyaTermApp {
         &mut self,
         cx: &mut Context<Self>,
     ) {
+        self.refresh_store_from_runtime_and_sync_theme_then(|_, _| {}, cx);
+    }
+
+    pub(in crate::features) fn refresh_store_from_runtime_and_sync_theme_then(
+        &mut self,
+        on_refresh: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         if self
             .cloud_sync
             .operations
@@ -766,6 +774,7 @@ impl NyaTermApp {
                         if rebase_draft {
                             this.rebase_open_settings_draft(cx);
                         }
+                        on_refresh(this, cx);
                         cx.notify();
                     }
                     Err(error) => {

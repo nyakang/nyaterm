@@ -4164,6 +4164,7 @@
     "importWizardColumnUsername": "Usuário",
     "importWizardCopied": "Copiado",
     "importWizardCopyReport": "Copiar relatório",
+    "importWizardOpenInAssets": "Ver nos ativos",
     "importWizardCredentialsSummary": "%{accounts} contas · %{keys} chaves SSH · %{duplicates} duplicados",
     "importWizardAutofillHint": "%{count} credenciais de preenchimento automático serão criadas, com os padrões de solicitação de usuário e senha; sem conta a seguir, a credencial é preenchida de forma independente",
     "importWizardAutofillSection": "Credenciais de preenchimento · %{count}",

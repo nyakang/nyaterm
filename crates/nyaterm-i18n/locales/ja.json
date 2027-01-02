@@ -4164,6 +4164,7 @@
     "importWizardColumnUsername": "ユーザー名",
     "importWizardCopied": "コピーしました",
     "importWizardCopyReport": "レポートをコピー",
+    "importWizardOpenInAssets": "アセットで表示",
     "importWizardCredentialsSummary": "%{accounts} アカウント · %{keys} SSH 鍵 · 重複 %{duplicates}",
     "importWizardAutofillHint": "ユーザー名・パスワードのプロンプト正規表現を含む自動入力資格情報を %{count} 件作成します。従うアカウントがない資格情報は単独で入力されます",
     "importWizardAutofillSection": "自動入力資格情報 · %{count}",
