@@ -150,7 +150,7 @@ impl NyaTermApp {
                 let border = if is_multi_leaf && is_active_group {
                     palette.modern_focus_border_rgba()
                 } else {
-                    palette.card_border_rgba()
+                    palette.modern_card_border_rgba()
                 };
                 this.rounded(px(radius))
                     .border_1()

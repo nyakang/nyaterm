@@ -162,15 +162,54 @@ impl ThemePalette {
         }
     }
 
+    /// Quiet recessed outer shell canvas (title bar, activity rails, card gutters)
+    /// in Modern mode: recessed below the island surfaces on both dark and light themes.
+    pub fn modern_shell_canvas(self) -> u32 {
+        if self.is_high_contrast() {
+            self.bg
+        } else if self.is_dark() {
+            let base = if relative_luminance(self.bg) <= relative_luminance(self.surface) {
+                self.bg
+            } else {
+                self.surface
+            };
+            scale_rgb(base, 0.76)
+        } else if relative_luminance(self.surface) < relative_luminance(self.bg) {
+            self.surface
+        } else if relative_luminance(self.bg) < relative_luminance(self.surface) {
+            self.bg
+        } else {
+            scale_rgb(self.surface, 0.96)
+        }
+    }
+
     /// Elevated surface for docked sidebars and bottom panels inside the Modern framed shell.
     pub fn modern_island_surface(self) -> u32 {
         if self.is_high_contrast() {
             self.surface
         } else if self.is_dark() {
-            blend_rgb(self.surface, self.surface_elevated, 0.55)
-        } else {
+            if relative_luminance(self.surface) >= relative_luminance(self.bg) {
+                self.surface
+            } else {
+                self.bg
+            }
+        } else if relative_luminance(self.bg) >= relative_luminance(self.surface) {
             self.bg
+        } else {
+            self.surface
         }
+    }
+
+    /// Whisper-quiet outer stroke for Modern island cards (full contrast on HC themes).
+    pub fn modern_card_border_rgba(self) -> u32 {
+        let alpha = if self.is_high_contrast() {
+            0xff
+        } else if self.is_dark() {
+            0x4d
+        } else {
+            0x52
+        };
+        (self.border << 8) | alpha
     }
 
     /// Subtle header band behind connected tabs inside the Modern workspace card.
@@ -178,7 +217,7 @@ impl ThemePalette {
         if self.is_high_contrast() {
             self.surface
         } else if self.is_dark() {
-            blend_rgb(self.surface, self.bg, 0.45)
+            self.surface
         } else {
             blend_rgb(self.surface, self.bg, 0.35)
         }
@@ -189,9 +228,20 @@ impl ThemePalette {
         if self.is_high_contrast() {
             self.surface
         } else if self.is_dark() {
-            blend_rgb(self.surface, self.surface_elevated, 0.65)
+            self.surface
         } else {
-            blend_rgb(self.surface, self.bg, 0.72)
+            self.bg
+        }
+    }
+
+    /// Neutral elevated fill for an active activity-bar item in Modern mode.
+    pub fn modern_activity_active_surface(self) -> u32 {
+        if self.is_high_contrast() {
+            self.hover
+        } else if self.is_dark() {
+            self.surface_elevated
+        } else {
+            blend_rgb(self.surface, self.border, 0.32)
         }
     }
 
@@ -201,7 +251,7 @@ impl ThemePalette {
             (self.focus_ring << 8) | 0xff
         } else {
             let mixed = blend_rgb(self.border, self.focus_ring, 0.55);
-            (mixed << 8) | if self.is_dark() { 0xd9 } else { 0xb8 }
+            (mixed << 8) | if self.is_dark() { 0xb8 } else { 0xa6 }
         }
     }
 
@@ -1828,5 +1878,30 @@ mod tests {
             super::resolve_theme_palette("missing", &catalog),
             theme_palette("github-dark")
         );
+    }
+
+    #[test]
+    fn modern_chrome_surface_hierarchy_separates_canvas_from_islands() {
+        for id in super::APPEARANCE_THEME_IDS {
+            let palette = super::theme_palette(id);
+            let canvas_lum = super::relative_luminance(palette.modern_shell_canvas());
+            let island_lum = super::relative_luminance(palette.modern_island_surface());
+            if !palette.is_high_contrast() {
+                assert!(
+                    island_lum >= canvas_lum,
+                    "{id}: modern island surface should not sink below outer shell canvas"
+                );
+                assert!(
+                    (palette.modern_card_border_rgba() & 0xff) < 0x80,
+                    "{id}: non-HC modern card border should stay softer than heavy chrome"
+                );
+            } else {
+                assert_eq!(
+                    palette.modern_card_border_rgba() & 0xff,
+                    0xff,
+                    "{id}: HC modern card border must remain opaque"
+                );
+            }
+        }
     }
 }

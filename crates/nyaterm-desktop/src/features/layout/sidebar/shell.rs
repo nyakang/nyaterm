@@ -36,7 +36,7 @@ impl NyaTermApp {
                 this.rounded(px(8.))
                     .overflow_hidden()
                     .border_1()
-                    .border_color(gpui::rgba(palette.card_border_rgba()))
+                    .border_color(gpui::rgba(palette.modern_card_border_rgba()))
                     .bg(self.shell_surface_color(palette.modern_island_surface()))
             })
             .when(!modern, |this| {

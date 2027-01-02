@@ -554,17 +554,22 @@ impl NyaTermApp {
         }
         bottom = bottom.child(self.activity_zone_end_drop_target(bottom_zone, bottom_len, cx));
 
+        let modern = self.workspace_modern_chrome();
         nyaterm_workspace_gpui::activity::rail_with_chrome(
             match side {
                 ActivitySide::Left => RailSide::Left,
                 ActivitySide::Right => RailSide::Right,
             },
             self.effective_ui_metrics().activity_bar_width(show_labels),
-            self.shell_surface_color(palette.surface),
+            self.shell_surface_color(if modern {
+                palette.modern_shell_canvas()
+            } else {
+                palette.surface
+            }),
             palette,
             top,
             bottom,
-            !self.workspace_modern_chrome(),
+            !modern,
         )
         .on_mouse_down(
             MouseButton::Right,
@@ -655,8 +660,12 @@ impl NyaTermApp {
         };
         let palette = self.theme_palette();
         let modern = self.workspace_modern_chrome();
-        let (modern_bg, _, modern_fg) = palette.active_toggle_colors(palette.surface);
-        let active_color = rgb(if modern { modern_fg } else { palette.primary });
+        let modern_bg = palette.modern_activity_active_surface();
+        let active_color = rgb(if modern {
+            palette.text
+        } else {
+            palette.primary
+        });
         let icon_color = if selected {
             active_color
         } else {
@@ -664,7 +673,7 @@ impl NyaTermApp {
         };
         let entry_id = entry.persistence_id().to_string();
         let context_entry_id = entry_id.clone();
-        let indicator = if selected {
+        let indicator = if selected && !modern {
             rgb(palette.primary)
         } else {
             rgba(0x00000000)
@@ -728,20 +737,19 @@ impl NyaTermApp {
                         }))
                     }),
             )
-            .child(
-                div()
-                    .absolute()
-                    .when(modern, |this| this.top(px(10.)).bottom(px(10.)).w(px(3.)))
-                    .when(!modern, |this| this.top(px(6.)).bottom(px(6.)).w(px(2.5)))
-                    .rounded_full()
-                    .bg(indicator)
-                    .when(side == ActivitySide::Left, |this| {
-                        this.left(px(if modern { 1. } else { 0. }))
-                    })
-                    .when(side == ActivitySide::Right, |this| {
-                        this.right(px(if modern { 1. } else { 0. }))
-                    }),
-            )
+            .when(!modern, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top(px(6.))
+                        .bottom(px(6.))
+                        .w(px(2.5))
+                        .rounded_full()
+                        .bg(indicator)
+                        .when(side == ActivitySide::Left, |this| this.left_0())
+                        .when(side == ActivitySide::Right, |this| this.right_0()),
+                )
+            })
             .child(activity_icon(
                 icon_path,
                 icon_color.into(),

@@ -264,7 +264,7 @@ fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoEl
             .rounded_sm()
             .border_1()
             .border_color(rgb(palette.border))
-            .bg(rgb(palette.surface))
+            .bg(rgb(palette.modern_shell_canvas()))
             .child(
                 div()
                     .h(px(10.))
@@ -277,7 +277,7 @@ fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoEl
                             .w(px(40.))
                             .h(px(5.))
                             .rounded(px(2.5))
-                            .bg(rgb(palette.hover)),
+                            .bg(rgb(palette.modern_status_pill_surface())),
                     ),
             )
             .child(
@@ -296,7 +296,7 @@ fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoEl
                             .items_center()
                             .gap(px(3.))
                             .pt(px(3.))
-                            .child(div().size(px(4.)).rounded(px(1.5)).bg(rgb(palette.primary)))
+                            .child(div().size(px(4.)).rounded(px(1.5)).bg(rgb(palette.text)))
                             .child(
                                 div()
                                     .size(px(4.))
@@ -310,7 +310,7 @@ fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoEl
                             .h_full()
                             .rounded(px(3.))
                             .border_1()
-                            .border_color(gpui::rgba(palette.card_border_rgba()))
+                            .border_color(gpui::rgba(palette.modern_card_border_rgba()))
                             .bg(rgb(palette.modern_island_surface())),
                     )
                     .child(
@@ -323,7 +323,7 @@ fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoEl
                             .overflow_hidden()
                             .rounded(px(3.))
                             .border_1()
-                            .border_color(gpui::rgba(palette.card_border_rgba()))
+                            .border_color(gpui::rgba(palette.modern_card_border_rgba()))
                             .bg(rgb(palette.bg))
                             .child(
                                 div()
@@ -331,12 +331,11 @@ fn layout_preview(palette: ThemePalette, kind: LayoutPreviewKind) -> impl IntoEl
                                     .w_full()
                                     .flex()
                                     .items_end()
-                                    .px(px(2.))
                                     .bg(rgb(palette.modern_tab_strip_surface()))
                                     .child(
                                         div()
                                             .w(px(16.))
-                                            .h(px(4.5))
+                                            .h(px(5.))
                                             .rounded_t(px(2.))
                                             .bg(rgb(palette.bg)),
                                     ),

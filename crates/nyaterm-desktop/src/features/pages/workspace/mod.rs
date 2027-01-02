@@ -52,7 +52,7 @@ impl NyaTermApp {
             .flex()
             .flex_col()
             .bg(if modern {
-                self.shell_surface_color(palette.surface)
+                self.shell_surface_color(palette.modern_shell_canvas())
             } else {
                 self.shell_transparent_color(palette.bg)
             });
@@ -93,7 +93,7 @@ impl NyaTermApp {
                         this.rounded(gpui::px(8.))
                             .overflow_hidden()
                             .border_1()
-                            .border_color(gpui::rgba(palette.card_border_rgba()))
+                            .border_color(gpui::rgba(palette.modern_card_border_rgba()))
                             .bg(self.shell_transparent_color(palette.bg))
                     })
                     .child(measurement)
@@ -111,7 +111,7 @@ impl NyaTermApp {
                 .rounded(gpui::px(8.))
                 .overflow_hidden()
                 .border_1()
-                .border_color(gpui::rgba(palette.card_border_rgba()))
+                .border_color(gpui::rgba(palette.modern_card_border_rgba()))
                 .bg(self.shell_transparent_color(palette.bg));
             if show_tab_strip {
                 card = card.child(self.session_tab_strip(cx));
@@ -164,7 +164,7 @@ impl NyaTermApp {
                     .min_h_0()
                     .min_w_0()
                     .bg(if modern {
-                        self.shell_surface_color(palette.surface)
+                        self.shell_surface_color(palette.modern_shell_canvas())
                     } else {
                         self.shell_transparent_color(palette.bg)
                     })

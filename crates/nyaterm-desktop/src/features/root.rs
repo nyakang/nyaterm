@@ -641,7 +641,7 @@ impl NyaTermApp {
                 .relative()
                 .overflow_hidden()
                 .bg(if modern {
-                    self.shell_surface_color(palette.surface)
+                    self.shell_surface_color(palette.modern_shell_canvas())
                 } else {
                     self.shell_transparent_color(palette.bg)
                 })
@@ -770,7 +770,7 @@ impl NyaTermApp {
                             .rounded(px(10.))
                             .overflow_hidden()
                             .border_1()
-                            .border_color(rgba(palette.card_border_rgba()))
+                            .border_color(rgba(palette.modern_card_border_rgba()))
                             .bg(self.shell_surface_color(palette.modern_island_surface()))
                     })
                     .when(!modern, |this| {
@@ -812,7 +812,7 @@ impl NyaTermApp {
                             .rounded(px(10.))
                             .overflow_hidden()
                             .border_1()
-                            .border_color(rgba(palette.card_border_rgba()))
+                            .border_color(rgba(palette.modern_card_border_rgba()))
                             .bg(self.shell_surface_color(palette.modern_island_surface()))
                     })
                     .when(!modern, |this| {

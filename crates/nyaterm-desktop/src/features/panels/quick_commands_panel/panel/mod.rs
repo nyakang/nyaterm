@@ -232,6 +232,7 @@ impl NyaTermApp {
             .into_any_element()
         };
 
+        let modern = self.workspace_modern_chrome();
         // Tauri QuickCommands: PanelHeader-like strip with search + compact actions,
         // then category sidebar + command list (no page metrics cards).
         div()
@@ -239,15 +240,27 @@ impl NyaTermApp {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(self.shell_transparent_color(palette.surface))
+            .bg(self.shell_transparent_color(if modern {
+                palette.modern_island_surface()
+            } else {
+                palette.surface
+            }))
             .child(
                 div()
                     .h(px(36.))
                     .flex_none()
                     .px_2()
                     .border_b_1()
-                    .border_color(rgb(palette.border))
-                    .bg(self.shell_transparent_color(palette.section_header))
+                    .border_color(if modern {
+                        gpui::rgba(palette.divider_border_rgba())
+                    } else {
+                        rgb(palette.border).into()
+                    })
+                    .bg(self.shell_transparent_color(if modern {
+                        palette.modern_island_surface()
+                    } else {
+                        palette.section_header
+                    }))
                     .flex()
                     .items_center()
                     .gap_2()

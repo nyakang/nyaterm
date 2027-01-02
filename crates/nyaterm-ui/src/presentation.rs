@@ -675,11 +675,8 @@ fn panel_header_shell(
         .gap_x(px(metrics.panel_padding()))
         .px(px(metrics.panel_padding()))
         .py(px(3.))
-        .border_b_1()
-        .border_color(if modern {
-            rgba(palette.divider_border_rgba())
-        } else {
-            rgb(palette.border).into()
+        .when(!modern, |this| {
+            this.border_b_1().border_color(rgb(palette.border))
         })
         .bg(background)
         .child(heading)

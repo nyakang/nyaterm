@@ -546,8 +546,20 @@ impl NyaTermApp {
         let drag_source_app = cx.entity().downgrade();
         let hover_card = self.session_tab_hover_card(&session.id, palette);
 
+        let modern = self.workspace_modern_chrome();
+        let terminal_bg = self.terminal_theme_palette().terminal_bg;
         let active_bg = if let Some(custom_color) = custom_color {
-            rgba((custom_color << 8) | 0x24)
+            if modern {
+                self.shell_terminal_surface_color(nyaterm_ui::ThemePalette::blend_color(
+                    terminal_bg,
+                    custom_color,
+                    0.16,
+                ))
+            } else {
+                rgba((custom_color << 8) | 0x24)
+            }
+        } else if modern {
+            self.shell_terminal_surface_color(terminal_bg)
         } else {
             self.shell_surface_color(palette.bg)
         };
@@ -830,7 +842,7 @@ impl NyaTermApp {
             .w_full()
             .flex()
             .when(modern && !integrated_tabs, |this| {
-                this.items_end().gap(px(2.)).pt(px(4.)).pl(px(4.))
+                this.items_end().gap(px(2.)).pt(px(2.))
             })
             .when(modern && integrated_tabs, |this| {
                 this.items_center().gap(px(2.)).px(px(2.))
@@ -970,12 +982,8 @@ impl NyaTermApp {
                     .h_full()
                     .min_w(px(SESSION_TAB_END_DROP_TARGET_MIN_WIDTH))
                     .flex_1()
-                    .when(!integrated_tabs, |this| {
-                        this.border_b_1().border_color(if modern {
-                            rgba(palette.divider_border_rgba())
-                        } else {
-                            rgb(palette.border).into()
-                        })
+                    .when(!integrated_tabs && !modern, |this| {
+                        this.border_b_1().border_color(rgb(palette.border))
                     })
                     .children(title_drag_space)
                     .hover(move |this| this.bg(shell_hover_bg))
@@ -1011,12 +1019,8 @@ impl NyaTermApp {
                     )))
                     .h_full()
                     .flex_1()
-                    .when(!integrated_tabs, |this| {
-                        this.border_b_1().border_color(if modern {
-                            rgba(palette.divider_border_rgba())
-                        } else {
-                            rgb(palette.border).into()
-                        })
+                    .when(!integrated_tabs && !modern, |this| {
+                        this.border_b_1().border_color(rgb(palette.border))
                     })
                     .children(title_drag_space)
                     .drag_over::<WorkspaceTabDragPayload>(move |this, _, _, _| {
@@ -1061,10 +1065,7 @@ impl NyaTermApp {
                     .border_color(rgb(palette.border))
             })
             .when(!integrated_tabs && modern, |this| {
-                this.pr(px(4.))
-                    .gap(px(2.))
-                    .border_b_1()
-                    .border_color(rgba(palette.divider_border_rgba()))
+                this.pr(px(4.)).gap(px(2.))
             });
 
         if show_open_tabs_menu {

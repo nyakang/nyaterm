@@ -455,7 +455,8 @@ impl SessionTab {
                     .bg(accent),
             )
         })
-        // Tauri tab: top accent when active, icon + name + close.
+        // Tauri tab: top accent when active; Modern mode uses clean surface
+        // continuity unless a custom tab color is set.
         .when(is_active, |this| {
             this.child(
                 div()
@@ -467,7 +468,11 @@ impl SessionTab {
                     })
                     .when(!modern, |this| this.left_0().right_0())
                     .h(px(2.))
-                    .bg(accent),
+                    .bg(if modern && !custom {
+                        rgba(0x00000000)
+                    } else {
+                        accent
+                    }),
             )
         })
         .child(

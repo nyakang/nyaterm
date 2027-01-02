@@ -23,7 +23,7 @@ impl NyaTermApp {
 
     pub(in crate::features) fn workspace_tab_item_height(&self) -> f32 {
         if self.workspace_modern_chrome() && !self.workspace_title_tabs_integrated() {
-            (self.workspace_tab_height() - 4.).max(24.)
+            (self.workspace_tab_height() - 2.).max(24.)
         } else {
             self.workspace_tab_height()
         }
@@ -47,17 +47,13 @@ impl NyaTermApp {
                     .rounded(px(6.))
                     .when(active, |this| {
                         this.border_1()
-                            .border_color(rgba(palette.card_border_rgba()))
+                            .border_color(rgba(palette.modern_card_border_rgba()))
                             .bg(active_bg)
                     })
                     .when(!active, |this| this.bg(inactive_bg))
             } else if active {
                 tab.h(px(self.workspace_tab_item_height()))
                     .rounded_t(px(6.))
-                    .border_t_1()
-                    .border_l_1()
-                    .border_r_1()
-                    .border_color(rgba(palette.divider_border_rgba()))
                     .bg(active_bg)
             } else {
                 tab.h(px((self.workspace_tab_item_height() - 2.).max(22.)))

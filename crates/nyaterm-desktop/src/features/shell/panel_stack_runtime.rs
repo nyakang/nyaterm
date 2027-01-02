@@ -1083,11 +1083,8 @@ impl NyaTermApp {
                 .items_center()
                 .px(px(self.effective_ui_metrics().panel_padding()))
                 .py(px(3.))
-                .border_b_1()
-                .border_color(if modern {
-                    gpui::rgba(palette.divider_border_rgba())
-                } else {
-                    rgb(palette.border).into()
+                .when(!modern, |this| {
+                    this.border_b_1().border_color(rgb(palette.border))
                 })
                 .bg(background)
                 .when_some(actions, |this, actions| this.child(actions))

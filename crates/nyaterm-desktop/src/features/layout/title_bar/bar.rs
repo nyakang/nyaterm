@@ -78,7 +78,11 @@ impl NyaTermApp {
                 this.border_b_1()
                     .border_color(rgba(palette.hairline_border_rgba()))
             })
-            .bg(self.shell_surface_color(palette.surface))
+            .bg(self.shell_surface_color(if modern {
+                palette.modern_shell_canvas()
+            } else {
+                palette.surface
+            }))
             .child(
                 div()
                     .h_full()
@@ -310,7 +314,7 @@ impl NyaTermApp {
                     .px_1()
                     .rounded(px(7.))
                     .border_1()
-                    .border_color(rgba(palette.card_border_rgba()))
+                    .border_color(rgba(palette.modern_card_border_rgba()))
                     .bg(pill_bg)
                     .hover(move |this| this.bg(pill_hover_bg))
             })
