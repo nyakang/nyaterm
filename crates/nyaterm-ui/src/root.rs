@@ -1114,6 +1114,46 @@ mod tests {
         draw(cx);
     }
 
+    #[gpui::test]
+    fn context_menus_use_the_panel_surface_while_notifications_stay_raised(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::notification::{NyaNotificationKind, NyaNotificationWindowExt as _};
+
+        let palette = crate::theme_palette("github-dark");
+        cx.update(|cx| {
+            crate::apply_component_theme(palette, font("Inter"), px(14.), cx);
+            cx.set_reduce_motion(true);
+        });
+        let (_, ref mut cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|_| ListContextMenuFixture {
+                target: Rc::new(RefCell::new("none")),
+            });
+            nya_root(view, window, cx)
+        });
+        let count = |cx: &mut VisualTestContext, color| {
+            cx.update(|window, _| {
+                window
+                    .painted_quads()
+                    .iter()
+                    .filter(|quad| quad.background == gpui::Background::from(gpui::rgb(color)))
+                    .count()
+            })
+        };
+        draw(cx);
+        let before = count(cx, palette.surface);
+        let row = cx.debug_bounds("list-row").unwrap();
+        right_click(cx, row.center());
+        assert!(count(cx, palette.surface) > before);
+
+        let before = count(cx, palette.floating);
+        cx.update(|window, cx| {
+            window.notify_operation("test", NyaNotificationKind::Error, "Unavailable", cx);
+        });
+        draw(cx);
+        assert!(count(cx, palette.floating) > before);
+    }
+
     /// A dialog opened from a context-menu item stays dismissable.
     ///
     /// `ContextMenu` re-focuses its own menu on every layout pass while it is

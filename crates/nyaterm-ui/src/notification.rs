@@ -1,4 +1,4 @@
-use gpui::{App, SharedString, Window};
+use gpui::{App, SharedString, Styled as _, Window, rgb};
 use gpui_kit::component::{
     WindowExt as _,
     notification::{Notification, NotificationType},
@@ -30,7 +30,10 @@ impl NyaNotificationWindowExt for Window {
         message: impl Into<SharedString>,
         cx: &mut App,
     ) {
+        let surface = crate::visual::FloatingColors::current(cx).surface;
         let notification = Notification::new()
+            .bg(rgb(surface.background))
+            .text_color(rgb(surface.text))
             .id1::<NyaNotificationKind>(key.into())
             .message(message)
             .with_type(match kind {

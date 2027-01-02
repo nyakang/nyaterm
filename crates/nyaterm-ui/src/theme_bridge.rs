@@ -103,7 +103,9 @@ pub fn apply_component_theme(
     let (on_success, success_hover) = palette.button_colors(palette.success, palette.success);
     let muted = color(palette.muted_text_on(palette.surface_elevated));
     let rows = palette.row_style();
-    let popup = palette.surface_colors(crate::visual::SurfaceRole::Floating);
+    // The kit shares its popover token across title menus, context menus and
+    // dropdowns. Match the panel surface used by the session tab menu.
+    let popup = palette.surface_colors(crate::visual::SurfaceRole::Surface);
     let control_border = color(palette.control_border_rgb());
     let component_theme = Theme::global_mut(cx);
     component_theme.mode = mode;
@@ -418,27 +420,31 @@ mod tests {
     }
 
     #[test]
-    fn popover_tokens_follow_nyaterm_palette() {
+    fn menu_popovers_match_the_session_tab_surface_across_themes() {
         let cx = TestAppContext::single();
 
         cx.update(|cx| {
             gpui_kit::init(cx);
-            let palette = theme_palette("github-dark");
+            for id in crate::theme::APPEARANCE_THEME_IDS {
+                let palette = theme_palette(id);
+                apply_component_theme(palette, cx);
 
-            apply_component_theme(palette, cx);
-
-            let tokens = &Theme::global(cx).tokens;
-            assert_eq!(tokens.popover.color, color(palette.floating));
-            assert_eq!(
-                tokens.popover_foreground.color,
-                color(
-                    palette
-                        .surface_colors(crate::visual::SurfaceRole::Floating)
-                        .text
-                )
-            );
-            assert_eq!(tokens.button.color, color(palette.surface_elevated));
-            assert_eq!(tokens.list_hover.color, color(palette.row_style().hover));
+                let theme = Theme::global(cx);
+                let tokens = &theme.tokens;
+                assert_eq!(theme.popover, color(palette.surface), "{id}");
+                assert_eq!(tokens.popover.color, color(palette.surface), "{id}");
+                assert_eq!(
+                    tokens.popover_foreground.color,
+                    color(
+                        palette
+                            .surface_colors(crate::visual::SurfaceRole::Surface)
+                            .text
+                    ),
+                    "{id}"
+                );
+                assert_eq!(tokens.button.color, color(palette.surface_elevated));
+                assert_eq!(tokens.list_hover.color, color(palette.row_style().hover));
+            }
         });
     }
 
